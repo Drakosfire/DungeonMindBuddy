@@ -262,7 +262,7 @@ def _join_pending_turn_fields(receipt, execution, provenance, intent_fingerprint
         from .native_completion import SurfaceNativeCompletionV1, validate_retained_completion
         if type(completion) is SurfaceNativeCompletionV1:
             validate_retained_completion(completion, receipt, execution, completion.producing_provider_attempt_id, {})
-        elif type(completion) is t.BuildAuthoringCompletionV1:
+        elif type(completion) in (t.BuildAuthoringCompletionV1, t.BuildImagePreparationCompletionV1):
             from .build_authoring import validate_native_authoring_binding
             validate_native_authoring_binding(completion, receipt, execution, completion.provider_attempt_id, {})
         else:
@@ -646,10 +646,15 @@ def pending_source_free_terminal(execution):
         return None
     work = work[0]
     if work.requested_work not in {
-            'clarify_request', 'clarify_creation', 'review_blank_lore_page', 'write_current_page',
+            'clarify_request', 'clarify_creation', 'review_blank_lore_page', 'write_current_page', 'prepare_image',
             *UNAVAILABLE}:
         return None
     validate_resolution_metadata(work, execution.policy)
+    if (work.requested_work == 'prepare_image'
+            and (work.resolution.get('source_scope') != 'anchored'
+                 or work.resolution.get('barrier') is not None
+                 or work.operation != 'prepare_build_image')):
+        return None
     if (work.requested_work in UNAVAILABLE
             and (work.resolution.get('barrier') != 'requested_executor_not_offered'
                  or work.resolution.get('source_scope') not in ('anchored', 'uncertain'))):

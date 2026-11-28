@@ -693,12 +693,17 @@ factual part needs source lookup. Preserve the factual question and explain the
 unavailable action without claiming that it happened. Do not treat creative
 ideas or prose requested in chat as external actions.
 """
-GUIDANCE = FUTURE_MIXED_ACTION_GUIDANCE
+GUIDANCE = FUTURE_MIXED_ACTION_GUIDANCE + """
+When the author asks to draft an illustration, image, or map description as an editable
+prompt for review, choose prepare_image even when the author says not to generate yet.
+Image preparation drafts the direction only. Generate is a separate explicit approval.
+Keep requests to brainstorm or describe an image as prose in chat under discussion."""
 MENU_DIGEST = digest(question(guidance=GUIDANCE))
 FUTURE_MIXED_ACTION_MENU_DIGEST = digest(question(guidance=FUTURE_MIXED_ACTION_GUIDANCE))
 RESOLVER_DIGEST = _resolver_digest(WORK)
 _MENU_CONTRACTS = MappingProxyType({
     MENU_DIGEST: (GUIDANCE, WORK, RESOLVER_DIGEST, frozenset({"lore_outcomes"})),
+    FUTURE_MIXED_ACTION_MENU_DIGEST: (FUTURE_MIXED_ACTION_GUIDANCE, WORK, RESOLVER_DIGEST, frozenset({"lore_outcomes"})),
     digest(question(guidance=PRE_MIXED_ACTION_GUIDANCE, work_options=WORK)):
         (PRE_MIXED_ACTION_GUIDANCE, WORK, RESOLVER_DIGEST, frozenset({"lore_outcomes"})),
     digest(question(guidance=_PRE_CREATIVE_CHAT_GUIDANCE, work_options=WORK)):
