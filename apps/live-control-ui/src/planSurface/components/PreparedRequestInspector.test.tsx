@@ -161,3 +161,18 @@ it('groups retained Luna message frames and keeps the captured envelope intact',
   fireEvent.click(screen.getByRole('checkbox', { name: 'Exact JSON bytes' }))
   expect(screen.getByLabelText('Request details').querySelector('pre')?.textContent).toBe(payloadJson)
 })
+
+it.each([false, true])('shows the native question unless an explicit current request exists (%s)', explicit => {
+  const input = [
+    { role: 'user', content: JSON.stringify({
+      input_status: 'ready', native_body_evidence: [], native_statements: [], native_assertions: [],
+      user_question: 'Question in the native evidence frame',
+    }) },
+    ...(explicit ? [{ role: 'user', content: JSON.stringify({ request_now: 'Explicit current request' }) }] : []),
+  ]
+  render(<PreparedRequestInspector payloadJson={JSON.stringify({ model: 'luna', input })} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Current request', exact: true }))
+  expect(screen.getByLabelText('Captured request').querySelector('pre')?.textContent).toBe(
+    explicit ? 'Explicit current request' : 'Question in the native evidence frame',
+  )
+})
