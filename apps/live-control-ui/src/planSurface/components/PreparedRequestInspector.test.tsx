@@ -118,3 +118,21 @@ it('selects readable prompt sections and groups settings from the same capture',
   expect(request).toHaveTextContent('"reasoning"')
   expect(request).toHaveTextContent('"stream": true')
 })
+
+it('finds the readable sections inside a captured Build writer packet', () => {
+  const input = JSON.stringify({
+    schema: 'dmb_build_jev_writer_packet_v1',
+    user_question: 'What happened in Edge?',
+    dialogue_reference: [{ role: 'user', content: 'Earlier question' }],
+    exposure: { saved_sections: ['Saved page passage'] },
+  })
+  const payloadJson = JSON.stringify({ model: 'luna', instructions: 'Answer directly', input })
+  render(<PreparedRequestInspector payloadJson={payloadJson} />)
+  const request = screen.getByLabelText('Captured request')
+  fireEvent.click(screen.getByRole('button', { name: 'Conversation history' }))
+  expect(request).toHaveTextContent('Earlier question')
+  fireEvent.click(screen.getByRole('button', { name: 'World context' }))
+  expect(request).toHaveTextContent('Saved page passage')
+  fireEvent.click(screen.getByRole('button', { name: 'Current request' }))
+  expect(request.querySelector('pre')?.textContent).toBe('What happened in Edge?')
+})
