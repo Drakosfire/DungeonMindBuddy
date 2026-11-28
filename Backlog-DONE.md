@@ -139,3 +139,27 @@ Verified both direct toolbar actions in hosted Buddy Cloud Pilot on healthy rele
 - The statblock fixture used a saved Workbench revision associated with a
   disposable World creature. This verification did not require PDF review
   writes or a production database grant.
+
+## [DONE] Collapsible execution trace and readable prompt sections — 2026-11-28
+
+Hosted Buddy Cloud Pilot verified release
+`8ab145d205e22eb1ac00db4a73a5044bd0430ff7`.
+[Deployment and readiness checks](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46200866155)
+
+- A fresh Build reply completed and displayed the exact user question under
+  **Current request**. At 1440 px the section menu and text were side by side.
+  At 390 px they stacked and the selected text fit without horizontal overflow.
+- A saved multi-turn Luna capture showed system instructions, World context,
+  chronological You and Buddy dialogue, the current request, and model settings.
+- A saved Pilot turn with a recorded provider failure reopened its error report
+  and execution details. The saved turn was viewed without replaying it.
+- Enter collapsed the trace and Space expanded it. The selected section and
+  expanded exact-JSON disclosure were retained. Server access logs recorded
+  zero additional trace or prompt reads across the observed fold cycles.
+- 55 focused tests covered the release. Trace collection and latency profiling
+  remain in the [open trace performance item](Backlog.md#idea-optimize-buddy-trace-collection-and-presentation--captured-2026-11-19).
+
+[Trace fold #5069](https://github.com/Drakosfire/DungeonMindBuddy/pull/5069),
+[prompt layout #5070](https://github.com/Drakosfire/DungeonMindBuddy/pull/5070),
+[historical grouping #5073](https://github.com/Drakosfire/DungeonMindBuddy/pull/5073),
+and [fresh request label #5076](https://github.com/Drakosfire/DungeonMindBuddy/pull/5076).
