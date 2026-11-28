@@ -411,7 +411,7 @@ async function run() {
       });
     }
     const loreSpec = JSON.parse(process.env.DMB_BENCHMARK_LONG_CHAT_PAGE || "null");
-    const imageFlowEditor = page.getByTestId("build-markdown-editor").locator(".ProseMirror[contenteditable=true]:visible");
+    const imageFlowEditor = page.getByTestId("build-markdown-editor").locator(":scope > div > .ProseMirror[contenteditable=true]:visible");
     const imageFlowDocument = () => imageFlowEditor.evaluate(element => element.pmViewDesc.node.toJSON());
     const originalImagePage = imageFixture ? await imageFlowDocument() : null;
     const loreWorld = process.env.DMB_BENCHMARK_WORLD;
