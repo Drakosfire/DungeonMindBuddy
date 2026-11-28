@@ -61,6 +61,47 @@ function buildPacketSections(parts: Component[]): Component[] {
   })
 }
 
+function retainedMessageSections(parts: Component[]): Component[] {
+  const frames = new Map<string, Component[]>()
+  const grouped = new Set<string>()
+  const add = (pointer: string, label: string, value: unknown) => {
+    const group = frames.get(pointer) ?? []
+    group.push({ pointer, label, value })
+    frames.set(pointer, group)
+  }
+  for (const item of parts) {
+    if (!item.pointer.startsWith('/input/') && !item.pointer.startsWith('/messages/')) continue
+    if (!item.value || typeof item.value !== 'object' || !('content' in item.value)
+        || typeof item.value.content !== 'string') continue
+    let packet: Record<string, unknown>
+    try {
+      const value: unknown = JSON.parse(item.value.content)
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+      packet = value as Record<string, unknown>
+    } catch { continue }
+    if (typeof packet.request_now === 'string' && Object.keys(packet).length === 1) {
+      add('/retained/current-request', 'Current request', packet.request_now)
+    } else if (typeof packet.conversation_turn === 'string' && typeof packet.conversation === 'string') {
+      const role = 'role' in item.value && item.value.role === 'assistant' ? 'Buddy' : 'You'
+      add('/retained/conversation-history', 'Conversation history', role + '\n' + packet.conversation)
+    } else if ('build_work' in packet || 'native_body_evidence' in packet
+        || 'native_statements' in packet || 'native_assertions' in packet) {
+      add('/retained/world-context', 'World context', packet)
+    } else {
+      continue
+    }
+    grouped.add(item.pointer)
+  }
+  return parts.filter(item => !grouped.has(item.pointer)).concat(
+    [...frames.values()].filter(group => group.length).map(group => ({
+      ...group[0],
+      value: group.every(item => typeof item.value === 'string')
+        ? group.map(item => item.value).join('\n\n')
+        : group.map(item => item.value),
+    })),
+  )
+}
+
 /** Presentation of an actual captured request; callers own identity and authorization. */
 export function PreparedRequestInspector({ payloadJson, previousPayloadJson }: { payloadJson: string; previousPayloadJson?: string }) {
   const [selected, setSelected] = useState<string | null>(null)
@@ -100,7 +141,7 @@ export function PreparedRequestInspector({ payloadJson, previousPayloadJson }: {
     'response_format', 'tool_choice', 'parallel_tool_calls', 'store',
   ])
   const settings = Object.fromEntries(Object.entries(body).filter(([key]) => settingKeys.has(key)))
-  const navigation = [...sections, ...buildPacketSections(parts)]
+  const navigation = [...retainedMessageSections(sections), ...buildPacketSections(parts)]
   if (Object.keys(settings).length) {
     navigation.push({ pointer: '/model-settings', label: 'Model settings', value: settings })
   }
