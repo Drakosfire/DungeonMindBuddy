@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const { performance } = require("node:perf_hooks");
-const { generatePrivatePreview } = require("./image_studio.cjs");
+const { generatePrivatePreview, openImageStudioDetails } = require("./image_studio.cjs");
 
 async function generatePreparedConversationImage(page, origin, fixture, preparation) {
   assert.ok(preparation?.action_id && typeof preparation.prompt === "string",
@@ -25,6 +25,7 @@ async function generatePreparedConversationImage(page, origin, fixture, preparat
     preparationId: preparation.action_id,
   });
 
+  await openImageStudioDetails(studio);
   const started = performance.now();
   const savedPath = "/api/live/media/images/" + encodeURIComponent(asset.asset_id) + "/save";
   const saved = page.waitForResponse(response => {

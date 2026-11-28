@@ -144,9 +144,7 @@ async function recoverImageSave(page, origin, studio, assetId, observation) {
   };
   await page.route(saveUrl, loseAcknowledgement);
   try {
-    const details = studio.locator("details.media-image-wizard__details");
-    if (await details.getAttribute("open") === null)
-      await details.locator("summary").filter({ hasText: /^Details$/ }).click();
+    await openImageStudioDetails(studio);
     const reopened = page.waitForResponse(response => response.url() === assetUrl
       && response.request().method() === "GET" && response.ok());
     const [response] = await Promise.all([
@@ -166,4 +164,10 @@ async function recoverImageSave(page, origin, studio, assetId, observation) {
   }
 }
 
-module.exports = { generatePrivatePreview, regeneratePrivatePreview, selectLibraryImage, recoverImageSave };
+async function openImageStudioDetails(studio) {
+  const details = studio.locator("details.media-image-wizard__details");
+  if (await details.getAttribute("open") === null)
+    await details.locator("summary").filter({ hasText: /^Details$/ }).click();
+}
+
+module.exports = { openImageStudioDetails, generatePrivatePreview, regeneratePrivatePreview, selectLibraryImage, recoverImageSave };
