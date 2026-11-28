@@ -550,6 +550,7 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/extract-promote/runs/{run_id}/evidence-corrections"): access.resolve_hosted_worldbuilding_evidence_correction,
             ("POST", "/api/live/workspace-documents"): access.resolve_hosted_build_page_create,
             ("GET", "/api/live/workspace-documents/{document_id}"): access.resolve_hosted_build_page,
+            ("PATCH", "/api/live/workspace-documents/{document_id}"): access.resolve_hosted_build_page_rename,
             ("GET", "/api/live/workspace-documents/{document_id}/snapshot"): access.resolve_hosted_build_page,
             ("GET", "/api/live/workspace-documents/{document_id}/native-world-source"): access.resolve_hosted_build_native_source,
             ("POST", "/api/live/workspace-documents/{document_id}/native-world-source"): access.resolve_hosted_build_native_source,
@@ -2388,6 +2389,21 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
     assert reopened.headers["cache-control"] == "no-store"
     assert "The pilot town has a well." in reopened.json()["markdown"]
 
+
+    previous = reopened.json()
+    rename = {"title": "Renamed Pilot page", "expected_revision": previous["record"]["revision"]}
+    assert hosted.client.request("PATCH", document, json=rename, session="other-session").status_code == 403
+    assert hosted.client.request("PATCH", document, json={**rename, "visibility_state": "player_safe"}).status_code == 403
+    assert hosted.client.request("PATCH", document, json={"title": rename["title"]}).status_code == 403
+    assert hosted.client.request("PATCH", f"{document}?world_id=foreign", json=rename).status_code == 403
+    renamed = hosted.client.request("PATCH", document, json=rename)
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["title"] == rename["title"]
+    assert hosted.client.request("PATCH", document, json=rename).status_code == 409
+    reopened = hosted.client.request("GET", f"{document}/snapshot")
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["record"]["title"] == rename["title"]
+    assert reopened.json()["markdown"] == previous["markdown"]
 
     from apps.live_control_server.services import graph_preview_runner, graph_run_registry
 
