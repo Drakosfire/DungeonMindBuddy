@@ -64,6 +64,8 @@ function buildPacketSections(parts: Component[]): Component[] {
 function retainedMessageSections(parts: Component[]): Component[] {
   const frames = new Map<string, Component[]>()
   const grouped = new Set<string>()
+  const currentRequest = '/retained/current-request'
+  let nativeQuestion: string | undefined
   const add = (pointer: string, label: string, value: unknown) => {
     const group = frames.get(pointer) ?? []
     group.push({ pointer, label, value })
@@ -80,17 +82,22 @@ function retainedMessageSections(parts: Component[]): Component[] {
       packet = value as Record<string, unknown>
     } catch { continue }
     if (typeof packet.request_now === 'string' && Object.keys(packet).length === 1) {
-      add('/retained/current-request', 'Current request', packet.request_now)
+      add(currentRequest, 'Current request', packet.request_now)
     } else if (typeof packet.conversation_turn === 'string' && typeof packet.conversation === 'string') {
       const role = 'role' in item.value && item.value.role === 'assistant' ? 'Buddy' : 'You'
       add('/retained/conversation-history', 'Conversation history', role + '\n' + packet.conversation)
     } else if ('build_work' in packet || 'native_body_evidence' in packet
         || 'native_statements' in packet || 'native_assertions' in packet) {
       add('/retained/world-context', 'World context', packet)
+      if ('native_body_evidence' in packet && 'native_statements' in packet && 'native_assertions' in packet
+          && typeof packet.user_question === 'string') nativeQuestion = packet.user_question
     } else {
       continue
     }
     grouped.add(item.pointer)
+  }
+  if (!frames.has(currentRequest) && nativeQuestion !== undefined) {
+    add(currentRequest, 'Current request', nativeQuestion)
   }
   return parts.filter(item => !grouped.has(item.pointer)).concat(
     [...frames.values()].filter(group => group.length).map(group => ({
