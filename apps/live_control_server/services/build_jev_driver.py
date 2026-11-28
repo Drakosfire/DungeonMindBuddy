@@ -445,11 +445,17 @@ class BuildJevDriver:
                     question="Which offered operation serves this user turn in its conversation context?",
                     options=options),))
         if (adapter.budget.get('buildJevActions') or {}).get('intentional_response_policy') is not None:
-            from application_state.agent_conversation.build_intentional_response import POLICY, WORK, decision_instructions
+            from application_state.agent_conversation.build_intentional_response import (
+                POLICY, IMAGE_DIRECTION_MENU_DIGEST, _menu_work, decision_instructions,
+            )
+
+            action_budget = adapter.budget['buildJevActions']
+            menu = action_budget.get('requested_work_menu_sha256', IMAGE_DIRECTION_MENU_DIGEST)
+            instructions = decision_instructions(menu)
             selection_state = {'user_question': adapter.request.message, 'interaction': self._interaction,
-                               'rules': decision_instructions(), 'requested_work_policy': POLICY}
+                               'rules': instructions, 'requested_work_policy': POLICY}
             self._selection_intent = DecisionIntent(request_id='select:' + digest(selection_state), phase='select', state=selection_state,
-                questions=(DecisionQuestion(name='requested_work', kind='choice', question=decision_instructions(), options=tuple(WORK)),))
+                questions=(DecisionQuestion(name='requested_work', kind='choice', question=instructions, options=tuple(_menu_work(menu))),))
         if self._selection_intent is not None and "related_page_catalog" in self._interaction:
             from application_state.agent_conversation.build_related_pages import PagePointer,question_name,question_text
             extra=tuple(DecisionQuestion(name=question_name(i),kind="choice",question=question_text(PagePointer.model_validate(page)),options=("read","skip"))
@@ -1311,7 +1317,7 @@ class BuildJevDriver:
                 return self.step
             if (a.budget.get('buildJevActions') or {}).get('intentional_response_policy') is not None:
                 from application_state.agent_conversation.build_intentional_response import (
-                    MENU_DIGEST, RESOLVER_DIGEST, UnresolvedDiscussionSource,
+                    _captured_semantics, UnresolvedDiscussionSource,
                     opening_image_choice, opening_work, operation_id, resolution_for,
                 )
                 from generationengine.types import DecisionResult
@@ -1349,12 +1355,13 @@ class BuildJevDriver:
                 _require_guest_build_discussion(a, label=label, graph_reference=graph_reference, image_move=image_move)
                 resolution = resolution_for(execution.policy, label, source_scope=source_scope)
                 placement = paragraph_placement_for(execution.policy, request, actual_response, a.request.message, label)
+                _, _, menu, resolver = _captured_semantics(execution.policy)
                 selected = resolution['operation']
                 authorization = next(e for e in execution.events if isinstance(e, ledger.ProviderAttemptAuthorizedEventV3) and e.provider_attempt_id == a.last_provider_attempt_id)
                 event = ledger.BuildRequestedWorkResolutionV1(kind='build_requested_work_resolved_v1', event_id=uuid4(), sequence=len(execution.events),
                     controller_attempt_id=authorization.provider_attempt_id, controller_envelope_sha256=authorization.envelope_sha256,
                     controller_response_sha256=hashlib.sha256(raw.encode()).hexdigest(), machine_request_id=plan.request_id,
-                    requested_work=label, intent_family=resolution['intent_family'], menu_sha256=MENU_DIGEST, resolver_sha256=RESOLVER_DIGEST,
+                    requested_work=label, intent_family=resolution['intent_family'], menu_sha256=menu, resolver_sha256=resolver,
                     response_capabilities_sha256=(digest(asdict(execution.policy.action.capabilities)) if self._native else execution.policy.response_capabilities_sha256), resolution=resolution,
                     paragraph_placement=placement,
                     typed_graph_reference=graph_reference,

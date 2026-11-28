@@ -173,3 +173,14 @@ def test_apply_owner_checks_current_scope_before_accepting_postimage(postimage, 
         with pytest.raises(ApplicationStateConflictError):
             validate()
         assert admit.call_count == (0 if mode == "stale_pointer" else 1)
+
+
+def test_serving_placement_menu_preserves_the_prior_intentional_build_contract():
+    from application_state.agent_conversation import build_intentional_response as contract
+
+    prior = contract.IMAGE_DIRECTION_MENU_DIGEST
+    assert contract.known_semantics(prior, contract.IMAGE_DIRECTION_RESOLVER_DIGEST)
+    assert contract.known_semantics(contract.MENU_DIGEST, contract.RESOLVER_DIGEST)
+    assert "place_generated_image" not in contract._menu_work(prior)
+    assert contract._menu_work(contract.MENU_DIGEST)["place_generated_image"].operation == "propose_build_insertion"
+    assert "choose prepare_image even when the author says not to generate yet" in contract.decision_instructions(prior)

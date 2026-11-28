@@ -700,6 +700,8 @@ prompt for review, choose prepare_image even when the author says not to generat
 Image preparation drafts the direction only. Generate is a separate explicit approval.
 Keep requests to brainstorm or describe an image as prose in chat under discussion."""
 IMAGE_DIRECTION_GUIDANCE = GUIDANCE
+IMAGE_DIRECTION_MENU_DIGEST = digest(question(guidance=IMAGE_DIRECTION_GUIDANCE, work_options=WORK))
+IMAGE_DIRECTION_RESOLVER_DIGEST = _resolver_digest(WORK)
 PLACE_GENERATED_IMAGE = "place_generated_image"
 PARAGRAPH_TARGET_WORK = frozenset({"write_current_page", PLACE_GENERATED_IMAGE})
 _GENERATED_IMAGE_WORK = MappingProxyType({
@@ -719,8 +721,8 @@ FUTURE_MIXED_ACTION_MENU_DIGEST = digest(question(guidance=FUTURE_MIXED_ACTION_G
 RESOLVER_DIGEST = _resolver_digest(_GENERATED_IMAGE_WORK)
 _MENU_CONTRACTS = MappingProxyType({
     MENU_DIGEST: (GUIDANCE, _GENERATED_IMAGE_WORK, RESOLVER_DIGEST, frozenset({"lore_outcomes"})),
-    digest(question(guidance=IMAGE_DIRECTION_GUIDANCE, work_options=WORK)):
-        (IMAGE_DIRECTION_GUIDANCE, WORK, _resolver_digest(WORK), frozenset({"lore_outcomes"})),
+    IMAGE_DIRECTION_MENU_DIGEST:
+        (IMAGE_DIRECTION_GUIDANCE, WORK, IMAGE_DIRECTION_RESOLVER_DIGEST, frozenset({"lore_outcomes"})),
     FUTURE_MIXED_ACTION_MENU_DIGEST: (FUTURE_MIXED_ACTION_GUIDANCE, WORK, _resolver_digest(WORK), frozenset({"lore_outcomes"})),
     digest(question(guidance=PRE_MIXED_ACTION_GUIDANCE, work_options=WORK)):
         (PRE_MIXED_ACTION_GUIDANCE, WORK, _resolver_digest(WORK), frozenset({"lore_outcomes"})),
@@ -1605,8 +1607,8 @@ def budget_fields(fields):
         key: values[key]
         for key in ("intentional_response_policy", "plan_surface_available")
     } | {
-        "requested_work_menu_sha256": MENU_DIGEST,
-        "response_resolver_sha256": RESOLVER_DIGEST,
+        "requested_work_menu_sha256": IMAGE_DIRECTION_MENU_DIGEST,
+        "response_resolver_sha256": IMAGE_DIRECTION_RESOLVER_DIGEST,
         "response_capabilities_sha256": digest(asdict(caps)),
     }
 
