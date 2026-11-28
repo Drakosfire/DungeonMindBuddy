@@ -50,6 +50,9 @@ export interface PreparedBuildGraphReference {
 export interface BuildGeneratedImagePlacement {
   basis: BuildProposalBasis;
   boundary: BuildProseBoundaryTarget;
+  conversation_id: string;
+  pointer_revision: number;
+  anchor_text: string;
   asset_id: string;
   alt: string;
 }
@@ -474,9 +477,11 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       applied.add(captured);
       changed(captured.editor);
     },
-    async prepareGeneratedImage({basis, boundary, asset_id, alt}) {
+    async prepareGeneratedImage({basis, boundary, asset_id, alt, anchor_text}) {
       if (basis.visibility !== 'internal' || basis.selection || basis.content_sha256 !== basis.draft_sha256)
         throw new Error('Image placement requires the original saved internal page.');
+      if (await sha256(anchor_text) !== boundary.before_text_sha256)
+        throw new Error('The reviewed paragraph differs from the placement target.');
       const content = admitMarkdownInsertion(mediaMarkdown(asset_id, alt)).content;
       const captured = await bridge.restore(basis, undefined, undefined, boundary);
       const result = rootBoundaryTransaction(captured, content, 'page-generated-image');

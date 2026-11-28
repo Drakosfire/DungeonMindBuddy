@@ -115,6 +115,9 @@ class BuildGeneratedImagePlacement(StrictModel):
 
     basis: BuildProposalBasis
     boundary: BuildProseBoundaryTarget
+    conversation_id: UUID
+    pointer_revision: int = Field(strict=True, ge=1)
+    anchor_text: str = Field(min_length=1, max_length=1_000_000)
     asset_id: UUID
     alt: str = Field(min_length=1, max_length=500)
 
@@ -129,6 +132,8 @@ class BuildGeneratedImagePlacement(StrictModel):
             or any(character in self.alt for character in "\r\n")
         ):
             raise ValueError("Image placement requires a saved internal page and single-line alt text")
+        if sha256(self.anchor_text.encode("utf-8")).hexdigest() != self.boundary.before_text_sha256:
+            raise ValueError("Image placement review text must match the offered paragraph")
         return self
 
     def require_postimage(self, editor_json: str, draft: str, after_editor_json: str, after_draft: str) -> None:

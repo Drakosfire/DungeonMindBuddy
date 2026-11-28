@@ -484,9 +484,10 @@ it.each(['bound', 'foreign-receipt', 'unexpected-citations'])(
   },
 );
 
-it.each(['bound', 'foreign-page', 'dirty-draft', 'extra-citations', 'different-receipt'])(
+it.each(['bound', 'foreign-page', 'dirty-draft', 'extra-citations', 'different-receipt', 'different-pointer'])(
   'checks pending generated image placement: %s', mode => {
     const c = structuredClone(pendingBuild);
+    c.receipt.conversation_observation.pointer_revision = 1;
     const saved = c.receipt.work_context.source_basis;
     const placement = {
       basis: {...saved, draft_sha256: saved.content_sha256, editor_sha256: 'a'.repeat(64),
@@ -494,7 +495,9 @@ it.each(['bound', 'foreign-page', 'dirty-draft', 'extra-citations', 'different-r
       boundary: {schema: 'dmb_build_prose_boundary_target_v1', catalog_sha256: 'b'.repeat(64),
         alias: 'passage1:insert_after', operation: 'insert_after', from: 20, to: 20, before_text_sha256: 'c'.repeat(64)},
       asset_id: '11111111-1111-4111-8111-111111111111', alt: 'A copper roof',
+      anchor_text: 'The roof is copper.', ...c.receipt.conversation_observation,
     };
+    if (mode === 'different-pointer') placement.pointer_revision++;
     if (mode === 'foreign-page') placement.basis.document_id = 'other-page';
     if (mode === 'dirty-draft') placement.basis.draft_sha256 = '0'.repeat(64);
     const completion = {

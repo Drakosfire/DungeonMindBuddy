@@ -6769,12 +6769,19 @@ export function WorldPlanAgentConversation({
     const generated = completion?.schema === 'dmb_build_generated_image_completion_v1' ? completion.placement : null;
     const generatedReview = generated && visible && isBuild && !historicalAttempt
       && verifiedWorldId && turn.provenance.world_id === verifiedWorldId
-      && history?.conversation_id && history.active_conversation_id === history.conversation_id
+      && history?.conversation_id === generated.conversation_id
+      && history.active_conversation_id === generated.conversation_id && history.pointer_revision === generated.pointer_revision
       && buildMode?.savedSource?.worldId === verifiedWorldId
       && buildMode.savedSource.documentId === generated.basis.document_id
       && buildMode.savedSource.revision === generated.basis.registry_revision && buildMode.composeBridge
       ? <BuildGeneratedImageReview key={`${history.conversation_id}:${turn.turn_id}`}
-          bridge={buildMode.composeBridge} placement={generated}/> : null;
+          bridge={buildMode.composeBridge} placement={generated} isCurrent={() => {
+            const pointer = historySnapshotRef.current;
+            return pointer?.world_id === generated.basis.world_id
+              && pointer.conversation_id === generated.conversation_id
+              && pointer.active_conversation_id === generated.conversation_id
+              && pointer.pointer_revision === generated.pointer_revision;
+          }}/> : null;
     const review = graphReview || imageReview || generatedReview;
     const pageSuggestion = review ? {element: review}
       : buildCompose.items.find(item => item.originTurnId === turn.turn_id);

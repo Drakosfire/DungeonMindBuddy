@@ -4920,6 +4920,7 @@ class AgentConversationService:
     ):
         """Finalize an inert placement using the admitted Build choice and current App state."""
         from application_state.build_proposal.images import BuildImageService
+        from application_state.build_proposal.prose_catalog import catalog_for_build_capability
         from application_state.build_proposal.types import BuildGeneratedImagePlacement
         from application_state.content import pages, repository
         from . import types as t
@@ -4981,7 +4982,16 @@ class AgentConversationService:
                 else:
                     if asset is not None:
                         asset_id, alt = asset
-                        placement = BuildGeneratedImagePlacement(basis=basis, boundary=target, asset_id=asset_id, alt=alt)
+                        catalog = catalog_for_build_capability(capability)
+                        alias, _ = target.alias.rsplit(":", 1)
+                        occurrence = next((item for item in catalog.passages if item.alias == alias), None) if catalog else None
+                        if occurrence is None:
+                            raise ApplicationStateConflictError("The offered image placement paragraph changed")
+                        placement = BuildGeneratedImagePlacement(
+                            basis=basis, boundary=target, asset_id=asset_id, alt=alt,
+                            conversation_id=conversation_id, pointer_revision=pointer.revision,
+                            anchor_text=occurrence.passage,
+                        )
                         disposition = "ready"
             completion = t.BuildGeneratedImageCompletionV1(
                 context_receipt_sha256=execution.context_receipt_sha256,

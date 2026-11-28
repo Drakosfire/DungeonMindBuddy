@@ -113,7 +113,8 @@ it('prepares one exact generated image at its exact boundary and refuses changed
   const boundary:BuildProseBoundaryTarget={schema:'dmb_build_prose_boundary_target_v1',alias:choice.selector,
    catalog_sha256:await testDigest(JSON.stringify(catalog.choices)),operation:'insert_after',
    from:target.from,to:target.to,before_text_sha256:await testDigest(choice.passage)};
-  const placement={basis:captured.basis,boundary,asset_id:id,alt:'Roof at dusk'};
+  const placement={basis:captured.basis,boundary,asset_id:id,alt:'Roof at dusk',
+   conversation_id:id,pointer_revision:1,anchor_text:choice.passage};
   await expect(bridge.prepareGeneratedImage!({
    ...placement,basis:{...placement.basis,document_id:'foreign-page'},
   })).rejects.toThrow();

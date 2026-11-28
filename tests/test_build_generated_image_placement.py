@@ -27,7 +27,11 @@ def postimage():
     )
     boundary = freeze_build_prose_catalog(basis, editor, draft).target("passage1", "insert_after")
     asset = UUID("34ddb176-487b-4efc-b01b-a8950a49446b")
-    placement = BuildGeneratedImagePlacement(basis=basis, boundary=boundary, asset_id=asset, alt="Roof [at] dusk")
+    placement = BuildGeneratedImagePlacement(
+        basis=basis, boundary=boundary, asset_id=asset, alt="Roof [at] dusk",
+        conversation_id=UUID("423a5099-54be-4526-aef6-48dc80265c20"), pointer_revision=1,
+        anchor_text="The roof is copper.",
+    )
     inserted = {"type": "paragraph", "content": [{"type": "mediaImage", "attrs": {
         "assetId": str(asset), "alt": placement.alt, "width": None, "collapsed": None,
     }}]}
@@ -85,7 +89,10 @@ def test_generated_image_completion_requires_its_acknowledged_boundary(postimage
     )
     execution = SimpleNamespace(
         policy=SimpleNamespace(action=NativeBuildActionV1.model_construct(
-            write_capability=SimpleNamespace(basis=placement.basis),
+            write_capability=SimpleNamespace(
+                basis=placement.basis, conversation_id=placement.conversation_id,
+                expected_pointer_revision=placement.pointer_revision,
+            ),
         )),
         events=[opening, binding],
     )
@@ -97,3 +104,11 @@ def test_generated_image_completion_requires_its_acknowledged_boundary(postimage
     execution.events[0] = opening.model_copy(update={"paragraph_placement": None})
     with pytest.raises(ValueError, match="captured page or paragraph"):
         _join_build_generated_image_completion(completion, receipt, execution, producer, {})
+
+
+def test_review_text_cannot_differ_from_its_offered_paragraph(postimage):
+    placement, _, _, _, _ = postimage
+    with pytest.raises(ValueError, match="must match the offered paragraph"):
+        BuildGeneratedImagePlacement.model_validate(
+            placement.model_dump() | {"anchor_text": "A different paragraph."},
+        )

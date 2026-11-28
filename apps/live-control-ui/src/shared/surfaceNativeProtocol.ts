@@ -276,7 +276,8 @@ export function generatedImageReply(completion: GeneratedImageCompletion): strin
   return generatedImageReplies[completion.disposition];
 }
 
-export function isGeneratedImageCompletion(value: unknown, receipt: Pick<SurfaceNativeContextReceiptV1,'work_context'|'context_receipt_sha256'>): value is GeneratedImageCompletion {
+export function isGeneratedImageCompletion(value: unknown, receipt: Pick<SurfaceNativeContextReceiptV1,'work_context'|'context_receipt_sha256'>
+  & Partial<Pick<BuildPendingContextReceiptV1,'conversation_observation'>>): value is GeneratedImageCompletion {
   if (receipt.work_context.surface_id !== 'build'
       || !exact(value, ['schema','context_receipt_sha256','disposition','placement'])
       || value.schema !== 'dmb_build_generated_image_completion_v1'
@@ -285,8 +286,13 @@ export function isGeneratedImageCompletion(value: unknown, receipt: Pick<Surface
       || !Object.hasOwn(generatedImageReplies, value.disposition)) return false;
   if (value.disposition !== 'ready') return value.placement === null;
   const placement = value.placement;
-  if (!exact(placement, ['basis','boundary','asset_id','alt'])
+  if (!exact(placement, ['basis','boundary','asset_id','alt','conversation_id','pointer_revision','anchor_text'])
       || !isBuildProseBoundaryTarget(placement.boundary)
+      || !uuid(placement.conversation_id) || !integer(placement.pointer_revision, 1)
+      || !text(placement.anchor_text) || placement.anchor_text.length > 1_000_000
+      || (receipt.conversation_observation !== undefined
+        && (receipt.conversation_observation.conversation_id !== placement.conversation_id
+          || receipt.conversation_observation.pointer_revision !== placement.pointer_revision))
       || typeof placement.asset_id !== 'string' || !MEDIA_ASSET_ID.test(placement.asset_id)
       || !text(placement.alt) || placement.alt.length > 500 || /[\r\n]/.test(placement.alt)) return false;
   const basis = placement.basis;

@@ -694,6 +694,8 @@ def _join_build_generated_image_completion(completion, receipt, execution, produ
     if completion.placement is not None:
         if (opening.resolution.get("barrier") is not None or action.write_capability is None
                 or completion.placement.basis != action.write_capability.basis
+                or completion.placement.conversation_id != action.write_capability.conversation_id
+                or completion.placement.pointer_revision != action.write_capability.expected_pointer_revision
                 or completion.placement.boundary != target):
             raise ValueError("Generated image placement changed the captured page or paragraph")
     elif target is None and completion.disposition != "missing_target":
