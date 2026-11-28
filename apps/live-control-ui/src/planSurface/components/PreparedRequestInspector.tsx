@@ -38,6 +38,29 @@ function format(value: unknown, raw: boolean): string {
   return JSON.stringify(raw ? value : readable(value), null, 2)
 }
 
+function buildPacketSections(parts: Component[]): Component[] {
+  const structured = parts.filter(item => item.pointer === '/input' || item.pointer === '/state')
+  return structured.flatMap(item => {
+    let value = item.value
+    if (typeof value === 'string') {
+      try { value = JSON.parse(value) } catch { return [] }
+    }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return []
+    const packet = value as Record<string, unknown>
+    if (typeof packet.schema !== 'string' || !packet.schema.startsWith('dmb_build_jev_')) return []
+    const worldContext = Object.fromEntries(
+      ['source_basis', 'graph_scope', 'initialClaimPacket', 'exposure', 'related_authored_pages']
+        .filter(key => key in packet).map(key => [key, packet[key]]),
+    )
+    return [
+      { pointer: item.pointer + '/user_question', label: 'Current request', value: packet.user_question },
+      { pointer: item.pointer + '/dialogue_reference', label: 'Conversation history', value: packet.dialogue_reference },
+      { pointer: item.pointer + '/world-context', label: 'World context',
+        value: Object.keys(worldContext).length ? worldContext : undefined },
+    ].filter(section => section.value !== undefined && section.value !== null)
+  })
+}
+
 /** Presentation of an actual captured request; callers own identity and authorization. */
 export function PreparedRequestInspector({ payloadJson, previousPayloadJson }: { payloadJson: string; previousPayloadJson?: string }) {
   const [selected, setSelected] = useState<string | null>(null)
@@ -77,9 +100,10 @@ export function PreparedRequestInspector({ payloadJson, previousPayloadJson }: {
     'response_format', 'tool_choice', 'parallel_tool_calls', 'store',
   ])
   const settings = Object.fromEntries(Object.entries(body).filter(([key]) => settingKeys.has(key)))
-  const navigation = Object.keys(settings).length
-    ? [...sections, { pointer: '/model-settings', label: 'Model settings', value: settings }]
-    : sections
+  const navigation = [...sections, ...buildPacketSections(parts)]
+  if (Object.keys(settings).length) {
+    navigation.push({ pointer: '/model-settings', label: 'Model settings', value: settings })
+  }
   const visibleSection = navigation.find(item => item.pointer === activeSection)
   const inputText = (value: unknown) => {
     if (value && typeof value === 'object' && !Array.isArray(value) && 'content' in value) {
