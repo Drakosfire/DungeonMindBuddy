@@ -219,7 +219,7 @@ def resolve_build_boundary_opening(catalog, request, response, *, question, titl
         catalog, decode_build_boundary_decision(boundary_request, boundary_response), caret_target=caret_target)
 
     write_dispositions = {"unique", "explicit_page_end", "explicit_page_body"} if version == 2 else {"unique"}
-    if resolution.disposition in write_dispositions and requested_work != "write_current_page":
+    if resolution.disposition in write_dispositions and requested_work not in {"write_current_page", "place_generated_image"}:
         return BuildBoundaryResolution(disposition="unresolved")
     return resolution
 

@@ -248,6 +248,13 @@ class BuildJevHarness:
             )
             if driver._selection_intent is not None:
                 asyncio.run(self._decide(adapter, driver))
+            if getattr(driver.selection, "requested_work", None) == "place_generated_image":
+                from .agent_turn_service import AgentTurnServiceError
+
+                raise AgentTurnServiceError(
+                    "Image placement review is unavailable.",
+                    code="build_generated_image_review_unavailable", status_code=409,
+                )
             if hasattr(driver, "image_move_opening_proof"):
                 from application_state.errors import ApplicationStateConflictError
                 from .agent_turn_service import AgentTurnServiceError
@@ -764,7 +771,7 @@ class BuildJevHarness:
 
                     conversation_only = (
                         split_proof.get("image_move") in {"move_existing", "unresolved"}
-                        or split_proof["intent"] in {"clarify_request", "clarify_creation"}
+                        or split_proof["intent"] in {"clarify_request", "clarify_creation", "place_generated_image"}
                         or is_prior_conversation_work(split_proof["intent"], split_proof["scope"], allow_discussion=True)
                     )
                 elif wait_for_work:

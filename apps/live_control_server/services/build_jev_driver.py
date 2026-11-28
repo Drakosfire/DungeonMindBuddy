@@ -1381,7 +1381,7 @@ class BuildJevDriver:
                 placement = None
                 if split_proof is None and graph_reference != "place_existing_reference":
                     placement = paragraph_placement_for(execution.policy, request, actual_response, a.request.message, label)
-                elif split_proof is not None and label == "write_current_page" and graph_reference != "place_existing_reference":
+                elif split_proof is not None and label in {"write_current_page", "place_generated_image"} and graph_reference != "place_existing_reference":
                     placement = paragraph_placement_for(execution.policy, json.loads(prepared.body),
                         DecisionResult.model_validate_json(split_proof["response"]), a.request.message, label)
                 _, _, menu, resolver = _captured_semantics(execution.policy)
@@ -1412,7 +1412,7 @@ class BuildJevDriver:
                     self.image_move_opening_proof = {
                         "request_json": prepared.body.decode(), "response_json": producer_proof["response_json"],
                     }
-                if image_terminal or graph_reference == "place_existing_reference":
+                if image_terminal or graph_reference == "place_existing_reference" or label == "place_generated_image":
                     self._selection_intent = None
                     self._pending = None
                     return self.step
