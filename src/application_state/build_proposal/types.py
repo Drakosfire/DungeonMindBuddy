@@ -108,6 +108,38 @@ class BuildProseBoundaryTarget(StrictModel):
         return self
 
 
+class BuildGeneratedImagePlacement(StrictModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    basis: BuildProposalBasis
+    boundary: BuildProseBoundaryTarget
+    conversation_id: UUID
+    pointer_revision: int = Field(strict=True, ge=1)
+    anchor_text: str = Field(min_length=1, max_length=1_000_000)
+    asset_id: UUID
+    alt: str = Field(min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def require_clean_internal_capture(self):
+        if (
+            self.basis.visibility != "internal"
+            or self.basis.selection is not None
+            or self.basis.editor_sha256 is None
+            or self.basis.draft_sha256 != self.basis.content_sha256
+            or not self.alt.strip()
+            or any(character in self.alt for character in "\r\n")
+        ):
+            raise ValueError("Image placement requires a saved internal page and single-line alt text")
+        if sha256(self.anchor_text.encode("utf-8")).hexdigest() != self.boundary.before_text_sha256:
+            raise ValueError("Image placement review text must match the offered paragraph")
+        return self
+
+    def require_postimage(self, editor_json: str, draft: str, after_editor_json: str, after_draft: str) -> None:
+        from .image_placement import require_postimage
+
+        require_postimage(self, editor_json, draft, after_editor_json, after_draft)
+
+
 class BuildProposalReservation(StrictModel):
     idempotency_key: UUID
     conversation_id: UUID
