@@ -456,3 +456,30 @@ it.each(['valid','wrong-question','foreign-receipt','foreign-surface','wrong-que
   if(mutation==='citation')Object.assign(completion,{native_assertion_citations:[{}]});
   expect(isSurfaceNativeContext({...c,receipt:{...c.receipt,native_query:pending},completion},work,()=>true)).toBe(mutation==='valid');
 });
+
+it.each(['bound', 'foreign-receipt', 'unexpected-citations'])(
+  'checks pending image direction completion: %s', mode => {
+    const context = {
+      ...structuredClone(pendingBuild),
+      completion: {
+        schema: 'dmb_build_image_preparation_completion_v1',
+        context_receipt_sha256: mode === 'foreign-receipt'
+          ? '0'.repeat(64) : pendingBuild.receipt.context_receipt_sha256,
+        answer_basis: 'prepared_image_direction',
+        answer_context_status: 'image_preparation_ready',
+        answer_segments: [{
+          kind: 'connective',
+          text: 'Your image prompt is ready in Image Studio. Review it before generating. Nothing has been generated, inserted or saved.',
+        }],
+        citation_map: null,
+        action_id: '11111111-1111-4111-8111-111111111111',
+        provider_attempt_id: '22222222-2222-4222-8222-222222222222',
+        reservation_sha256: 'a'.repeat(64),
+        preparation_result_sha256: 'b'.repeat(64),
+        envelope_sha256: 'c'.repeat(64),
+      },
+      ...(mode === 'unexpected-citations' ? {deferred_build_citations: {}} : {}),
+    };
+    expect(isBuildPendingContext(context, buildWork, () => true)).toBe(mode === 'bound');
+  },
+);

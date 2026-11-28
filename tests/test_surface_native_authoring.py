@@ -322,3 +322,29 @@ def test_image_reservation_keeps_bound_editor_basis_without_host_editor_payload(
     assert reservation.origin == origin
     assert "boundary_editor_json" not in reservation.model_dump()
     assert "draft_markdown" not in reservation.model_dump()
+
+
+@pytest.mark.parametrize("mode", ["bound", "foreign-receipt", "deferred-citations"])
+def test_pending_image_direction_delivery_preserves_typed_receipt(mode):
+    from pathlib import Path
+
+    from apps.live_control_server.models.agent_turn import AgentBuildPendingContextResponseV1
+
+    fixture = (Path(__file__).resolve().parents[1] /
+        "apps/live-control-ui/src/test/pending-build-page-api.json")
+    wire = json.loads(fixture.read_bytes())
+    wire["completion"] = t.BuildImagePreparationCompletionV1(
+        context_receipt_sha256=("0"*64 if mode == "foreign-receipt"
+                               else wire["receipt"]["context_receipt_sha256"]),
+        answer_segments=[t.PlanWorldGraphConnectiveSegmentV1(kind="connective", text=t.BUILD_IMAGE_READY_TEXT)],
+        action_id=uuid4(), reservation_sha256="a"*64, preparation_result_sha256="b"*64,
+        provider_attempt_id=uuid4(), envelope_sha256="c"*64,
+    ).model_dump(mode="json", by_alias=True)
+    if mode == "deferred-citations":
+        wire["deferred_build_citations"] = {}
+    if mode == "bound":
+        response = AgentBuildPendingContextResponseV1.model_validate_json(json.dumps(wire))
+        assert type(response.completion) is t.BuildImagePreparationCompletionV1
+    else:
+        with pytest.raises(ValueError):
+            AgentBuildPendingContextResponseV1.model_validate_json(json.dumps(wire))
