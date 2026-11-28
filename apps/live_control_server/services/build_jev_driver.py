@@ -534,10 +534,11 @@ class BuildJevDriver:
 
     def _init_native(self):
         """Build selects its own work; shared native retrieval owns acquisition."""
-        from application_state.agent_conversation.build_intentional_response import POLICY, MENU_DIGEST, SCOPED_BUILD_MENU_DIGEST, opening_work_question
+        from application_state.agent_conversation.build_intentional_response import POLICY, opening_work_question
         a = self._adapter
         fresh = a.submitted_intent.reviewed_step is None
-        work_question = opening_work_question(SCOPED_BUILD_MENU_DIGEST if fresh else MENU_DIGEST)
+        action = a._broker_execution().policy.action
+        work_question = opening_work_question(action.requested_work_menu_sha256)
         self._interaction = freeze_interaction(a)
         state = dict(user_question=a.request.message, interaction=self._interaction,
             rules=work_question['instructions'], requested_work_policy=POLICY)
