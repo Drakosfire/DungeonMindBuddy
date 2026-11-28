@@ -256,7 +256,7 @@ def _join_pending_turn_fields(receipt, execution, provenance, intent_fingerprint
             if assistant_text != "\n".join(segment.text for segment in completion.answer_segments):
                 raise ValueError("Pending image review differs from its completion text")
             return
-        elif type(completion) is t.BuildAuthoringCompletionV1:
+        elif type(completion) in (t.BuildAuthoringCompletionV1, t.BuildImagePreparationCompletionV1):
             from .build_authoring import validate_native_authoring_binding
             validate_native_authoring_binding(completion, receipt, execution, completion.provider_attempt_id, {})
         else:
