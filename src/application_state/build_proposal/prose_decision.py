@@ -202,7 +202,10 @@ def resolve_build_boundary_opening(catalog, request, response, *, question, titl
     if OPENING_QUESTION_PREFIX + "insertion_location" not in request["questions"]:
         # Retained openings without the caret question keep their original interpretation.
         caret = None
-    generated_image = requested_work == "place_generated_image"
+    generated_image = (
+        requested_work == "place_generated_image"
+        and request["state"].get("selected_work") == requested_work
+    )
     state, questions = build_boundary_opening(
         question, title, catalog, version=version, caret=caret, generated_image=generated_image,
     )

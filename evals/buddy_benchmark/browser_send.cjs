@@ -631,7 +631,17 @@ async function run() {
         await pollBrowserRead(async () =>
           await apply.isVisible() || JSON.stringify(await imageFlowDocument()) !== JSON.stringify(originalImagePage),
         12000, 150, "Buddy placement review or inserted image");
-        if (await apply.isVisible()) await apply.click();
+        if (await apply.isVisible()) {
+          const review = page.getByRole("region", {name: "Generated image placement", exact: true});
+          const validation = page.waitForResponse(response => response.request().method() === "POST"
+            && /^\/api\/live\/agent\/worlds\/[^/]+\/build-generated-images\/[^/]+\/validate-application$/.test(new URL(response.url()).pathname),
+          {timeout: 15000});
+          validation.catch(() => {});
+          await apply.click();
+          const response = await validation;
+          assert.ok(response.ok(), "Image placement validation returned HTTP " + response.status());
+          await review.getByRole("status").waitFor({timeout: 15000});
+        }
         const placed = await imageFlowDocument();
         result.placement_index = verifyConversationImagePlacement(originalImagePage, placed, imageFixture,
           result.generation.asset_id);

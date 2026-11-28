@@ -215,13 +215,15 @@ def test_nonplacement_judgment_has_no_target(captured_page, work, relation, scop
     assert resolution.target is None
 
 
-@pytest.mark.parametrize("version", [1, 2])
-def test_opening_must_match_retained_catalog_and_requested_work(captured_page, version):
+@pytest.mark.parametrize(("version", "image_followup"), [(1, None), (2, None), (2, False), (2, True)])
+def test_opening_must_match_retained_catalog_and_requested_work(captured_page, version, image_followup):
     catalog = freeze_build_prose_catalog(*captured_page)
     question, title = "Insert a line after the moon in East", "Gate"
-    state, choices = build_boundary_opening(question, title, catalog, version=version)
+    requested_work = "write_current_page" if image_followup is None else "place_generated_image"
+    state, choices = build_boundary_opening(question, title, catalog, version=version, generated_image=bool(image_followup))
     request = {
-        "state": {"interaction": {"paragraph_placement": state}},
+        "state": {"interaction": {"paragraph_placement": state},
+                  **({"selected_work": requested_work} if image_followup else {})},
         "questions": {
             choice.name: {"type": "choice", "instructions": choice.question,
                           "criteria": dict.fromkeys(choice.options)}
@@ -231,7 +233,7 @@ def test_opening_must_match_retained_catalog_and_requested_work(captured_page, v
     request["questions"]["requested_work"] = {}
     labels = dict(paragraph_work="place_paragraph", paragraph_scope="named", paragraph_relation="after",
                   paragraph_text0="include", paragraph_scope0="exclude", paragraph_scope1="include",
-                  requested_work="write_current_page")
+                  requested_work=requested_work)
     if version == 2:
         labels["paragraph_destination"] = "current_page"
     response = DecisionResult(
@@ -242,9 +244,11 @@ def test_opening_must_match_retained_catalog_and_requested_work(captured_page, v
         ),
     )
     outcome = resolve_build_boundary_opening(
-        catalog, request, response, question=question, title=title, requested_work="write_current_page",
+        catalog, request, response, question=question, title=title, requested_work=requested_work,
     )
     assert outcome.target.alias == "passage2:insert_after"
+    if image_followup is not None:
+        return
     outcome = resolve_build_boundary_opening(
         catalog, request, response, question=question, title=title, requested_work="discuss",
     )
@@ -252,7 +256,7 @@ def test_opening_must_match_retained_catalog_and_requested_work(captured_page, v
     if version == 2:
         response.answers["paragraph_destination"] = ChoiceDecisionAnswer(selected="different_page")
         outcome = resolve_build_boundary_opening(
-            catalog, request, response, question=question, title=title, requested_work="write_current_page",
+            catalog, request, response, question=question, title=title, requested_work=requested_work,
         )
         assert outcome.disposition == "different_destination"
         assert outcome.target is None
@@ -262,12 +266,12 @@ def test_opening_must_match_retained_catalog_and_requested_work(captured_page, v
         }}
         with pytest.raises(ValueError, match="exact opening offer"):
             resolve_build_boundary_opening(
-                catalog, truncated, response, question=question, title=title, requested_work="write_current_page",
+                catalog, truncated, response, question=question, title=title, requested_work=requested_work,
             )
     request["questions"]["paragraph_scope1"]["criteria"]["maybe"] = None
     with pytest.raises(ValueError, match="exact opening offer"):
         resolve_build_boundary_opening(
-            catalog, request, response, question=question, title=title, requested_work="write_current_page",
+            catalog, request, response, question=question, title=title, requested_work=requested_work,
         )
 
 
