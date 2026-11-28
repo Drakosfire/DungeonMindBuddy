@@ -552,3 +552,16 @@ def test_build_image_followup_projects_only_the_captured_offer():
     with pytest.raises(ValueError, match="opening utterance"):
         c.build_source_followup_wire(state, "write_current_page",
             menu_digest=c.SCOPED_BUILD_MENU_DIGEST, image_move=image_move)
+
+
+def test_scoped_opening_distinguishes_image_direction_from_generation_and_retains_prior_menu():
+    from application_state.agent_conversation import build_intentional_response as contract
+
+    prior_menu = "96ac5b43037a5f8d723aaa5cf200c4c2f99415e9d76c446c1da9a3e3cda6a05d"
+    assert contract.known_semantics(prior_menu, contract.SCOPED_BUILD_RESOLVER_DIGEST)
+    prior = contract.opening_work_question(prior_menu)
+    current = contract.opening_work_question(contract.SCOPED_BUILD_MENU_DIGEST)
+    assert current["criteria"] == prior["criteria"]
+    assert "choose prepare_image even when the author says not to generate yet" in current["instructions"]
+    assert "Generate is a separate explicit approval" in current["instructions"]
+    assert "Generate is a separate explicit approval" not in prior["instructions"]

@@ -665,3 +665,54 @@ def test_pending_work_closes_controller_phase_but_keeps_preselection_retries():
     settled = pending_settlement(receipt, policy, selected).model_copy(update={'sequence': 6})
     execution = pending_execution(receipt, policy, [first, not_sent, retry, *outcomes(retry, 3), selected, settled])
     assert execution.events[-1].work_event_id == selected.event_id
+
+
+@pytest.mark.parametrize("scope,acknowledged,expected", [
+    ("anchored", True, True),
+    ("anchored", False, False),
+    ("source_lookup", True, False),
+])
+def test_pending_image_direction_terminal_requires_acknowledged_anchored_preparation(
+        scope, acknowledged, expected):
+    from dataclasses import replace
+    from hashlib import sha256
+    from uuid import uuid4
+
+    from application_state.agent_conversation import build_intentional_response as semantics
+    from application_state.agent_conversation.build_source_free import pending_source_free_terminal
+    from application_state.build_proposal.types import BuildWriteCapability
+    from tests.test_surface_native_execution import build_resolution, controller, outcomes
+
+    receipt, policy = pending_execution_pair()
+    action = policy.action
+    basis = receipt.work_context.source_basis
+    draft = "Synthetic saved page and image context."
+    capability = BuildWriteCapability(idempotency_key=uuid4(), conversation_id=uuid4(),
+        expected_pointer_revision=1, basis=dict(world_id=basis.world_id,
+            document_id=basis.document_id, registry_revision=basis.registry_revision,
+            content_sha256=basis.content_sha256, visibility=basis.visibility,
+            draft_sha256=sha256(draft.encode()).hexdigest(), editor_sha256="b"*64,
+            caret=0, draft_generation=0, selection_generation=0), draft_markdown=draft)
+    action = action.model_copy(update={
+        "write_capability": capability,
+        "intent": action.intent.model_copy(update={
+            "build_write_capability_sha256": semantics.digest(capability.model_dump(mode="json")),
+        }),
+        "capabilities": replace(action.capabilities, operations=(
+            "answer_from_sources", "propose_build_insertion", "prepare_build_image")),
+    })
+    policy = policy.model_copy(update={"action": action})
+    first = controller("build", policy)
+    resolved = build_resolution(policy, first, 3, requested="prepare_image")
+    resolved = resolved.model_copy(update={
+        "resolution": semantics.resolution_for(policy, "prepare_image", source_scope=scope),
+    })
+    received = outcomes(first, 1)
+    execution = pending_execution(receipt, policy, [first, *received, resolved])
+    if not acknowledged:
+        execution = execution.model_copy(update={
+            "events": (first, received[0], received[-1].model_copy(update={"outcome": "outcome_unknown"}), resolved),
+        })
+    assert pending_source_free_terminal(execution) == (
+        {"status": "ready", "reason": "pending_source_free_prepare_image"} if expected else None
+    )

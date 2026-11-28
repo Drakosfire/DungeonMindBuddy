@@ -394,8 +394,7 @@ def validate_stored_image(conn, turn, completion, *, proposal_payloads=None):
     try:
         payload = _stored_proposal_payload(conn, turn.world_id, completion.action_id, proposal_payloads)
         image = BuildImagePreparation.model_validate(payload)
-        from .native_context import SurfaceNativeContextReceiptV1
-        if type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1:
+        if _native_build(turn):
             return _validate_native_image(turn,completion,image)
         origin = image.reservation.origin
         execution = turn.graph_context_execution

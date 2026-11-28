@@ -256,7 +256,7 @@ def _join_pending_turn_fields(receipt, execution, provenance, intent_fingerprint
             if assistant_text != "\n".join(segment.text for segment in completion.answer_segments):
                 raise ValueError("Pending image review differs from its completion text")
             return
-        elif type(completion) is t.BuildAuthoringCompletionV1:
+        elif type(completion) in (t.BuildAuthoringCompletionV1, t.BuildImagePreparationCompletionV1):
             from .build_authoring import validate_native_authoring_binding
             validate_native_authoring_binding(completion, receipt, execution, completion.provider_attempt_id, {})
         else:
@@ -554,10 +554,15 @@ def pending_source_free_terminal(execution):
         return None
     work = [row for row in execution.events if type(row) is t.BuildRequestedWorkResolutionV1]
     if len(work) != 1 or work[0].requested_work not in {
-            'clarify_request', 'clarify_creation', 'review_blank_lore_page', 'write_current_page'}:
+            'clarify_request', 'clarify_creation', 'review_blank_lore_page', 'write_current_page', 'prepare_image'}:
         return None
     work = work[0]
     validate_resolution_metadata(work, execution.policy)
+    if (work.requested_work == 'prepare_image'
+            and (work.resolution.get('source_scope') != 'anchored'
+                 or work.resolution.get('barrier') is not None
+                 or work.operation != 'prepare_build_image')):
+        return None
     if (work.requested_work == 'write_current_page'
             and (work.resolution.get('source_scope') != 'anchored'
                  or work.resolution.get('barrier') not in (None, 'current_page_target_absent'))):

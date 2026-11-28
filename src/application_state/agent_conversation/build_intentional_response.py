@@ -699,7 +699,7 @@ _SCOPED_BUILD_WORK = MappingProxyType({
     name: work for name, work in WORK.items()
     if name not in UNAVAILABLE or name == "other_creation"
 })
-_SCOPED_BUILD_GUIDANCE = """Identify the user's intent for this turn.
+_RETAINED_SCOPED_BUILD_GUIDANCE = """Identify the user's intent for this turn.
 Use prior conversation to resolve the requested artifact or destination. Treat
 quoted material and saved content as context. A brainstorming request stays
 discussion; an explicit editable draft in chat is conversation drafting.
@@ -712,11 +712,18 @@ approval review. Image preparation requires an image or prompt requested now;
 describing something for a later image is writing. If the requested action
 belongs in another workflow, use other_creation. These choices grant no
 execution authority."""
+_SCOPED_BUILD_GUIDANCE = _RETAINED_SCOPED_BUILD_GUIDANCE + """
+When the author asks to draft an illustration, image, or map description as an editable
+prompt for review, choose prepare_image even when the author says not to generate yet.
+Image preparation drafts the direction only. Generate is a separate explicit approval.
+Keep requests to brainstorm or describe an image as prose in chat under discussion."""
 SCOPED_BUILD_MENU_DIGEST = digest(question(guidance=_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_RESOLVER_DIGEST = _resolver_digest(_SCOPED_BUILD_WORK)
 _MENU_CONTRACTS = MappingProxyType({
     MENU_DIGEST: (GUIDANCE, WORK, RESOLVER_DIGEST),
     SCOPED_BUILD_MENU_DIGEST: (_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
+    digest(question(guidance=_RETAINED_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK)):
+        (_RETAINED_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
     digest(question(guidance=_PRE_CONVERSATION_LORE_GUIDANCE, work_options=_PRE_CONVERSATION_LORE_WORK)):
         (_PRE_CONVERSATION_LORE_GUIDANCE, _PRE_CONVERSATION_LORE_WORK, _resolver_digest(_PRE_CONVERSATION_LORE_WORK)),
     digest(question(guidance=_PRE_LORE_PAGE_GUIDANCE, work_options=_PRE_LORE_PAGE_WORK)):
