@@ -89,3 +89,39 @@ def change_image_move_review(world_id: str, action_id: UUID, body: ImageMoveComm
     except ApplicationStateError as exc:
         raise HTTPException(exc.status_code,
                             detail={"code": "image_move_review_changed", "message": str(exc)}) from exc
+
+
+class GeneratedImagePostimage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    after_editor_json: str = Field(min_length=1, max_length=1_000_000)
+    after_draft: str = Field(min_length=1, max_length=1_000_000)
+
+
+@router.post("/worlds/{world_id}/build-generated-images/{turn_id}/validate-application", status_code=204)
+def validate_generated_image_application(
+    world_id: str, turn_id: UUID, body: GeneratedImagePostimage, request: Request,
+):
+    from apps.live_control_server.services import hosted_auth
+    from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
+    from apps.live_control_server.services.hosted_native_graph_access import (
+        conversation_graph_principal, hosted_world_media_owner,
+    )
+
+    world = scope(world_id, request)
+    principal = conversation_graph_principal(request, world, authorize_local=enforce_native_graph_gm)
+    hosted = hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT
+    asset_owner = hosted_world_media_owner(world) if hosted else principal.subject
+
+    def admit():
+        current = conversation_graph_principal(request, world, authorize_local=enforce_native_graph_gm)
+        if current.role != "gm" or current.subject != principal.subject or scope(world_id, request) != world:
+            raise HTTPException(403, detail="Current World access no longer permits image placement")
+
+    try:
+        AgentConversationService().validate_build_generated_image_application(
+            world_id=world, turn_id=turn_id, owner=principal.subject, asset_owner=asset_owner, admit=admit,
+            **body.model_dump(),
+        )
+    except ApplicationStateError as exc:
+        raise HTTPException(exc.status_code, detail=str(exc)) from exc

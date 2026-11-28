@@ -47,7 +47,7 @@ def _groups(catalog: BuildProseBoundaryCatalog):
 
 def prepare_build_boundary_decision(
     question: str, title: str, dialogue: tuple[RetrievalDialogue, ...],
-    catalog: BuildProseBoundaryCatalog, *, version: Literal[1, 2] = 2, offer_caret: bool = False,
+    catalog: BuildProseBoundaryCatalog, *, version: Literal[1, 2] = 2, offer_caret: bool = False, generated_image: bool = False,
 ) -> DecisionRequest:
     texts, scopes = _groups(catalog)
     work_options = get_args(BuildBoundaryWork)
@@ -107,6 +107,11 @@ def prepare_build_boundary_decision(
                 "directions or when the author does not request new material."
             ),
         ),)
+    if generated_image:
+        work_question += (
+            " A request to insert a just-generated image before or after an existing "
+            "paragraph is also place_paragraph. Judge the action separately from which paragraph matches."
+        )
     continuation = ""
     if "Continue my original Build request using my answers below." in question.splitlines():
         continuation = (
@@ -172,11 +177,13 @@ def decode_build_boundary_decision(request: DecisionRequest, result, *, expected
 
 def build_boundary_opening(
     question: str, title: str, catalog: BuildProseBoundaryCatalog, *,
-    version: Literal[1, 2] = 2, caret: int | None = None,
+    version: Literal[1, 2] = 2, caret: int | None = None, generated_image: bool = False,
 ):
     """Project the catalog into the ordinary Build opening decision."""
     offer_caret = caret is not None and catalog.target_at_caret(caret) is not None
-    request = prepare_build_boundary_decision(question, title, (), catalog, version=version, offer_caret=offer_caret)
+    request = prepare_build_boundary_decision(
+        question, title, (), catalog, version=version, offer_caret=offer_caret, generated_image=generated_image,
+    )
     placement_state = {
         key: request.state[key]
         for key in ("existing_passages", "existing_heading_paths", "placement_policy")
@@ -187,13 +194,15 @@ def build_boundary_opening(
     )
 
 
-def resolve_build_boundary_opening(catalog, request, response, *, question, title, requested_work, caret=None, expected_model=None):
+def resolve_build_boundary_opening(catalog, request, response, *, question, title, requested_work, caret=None, expected_model=None, generated_image=False):
     """Validate exact semantic offers and the real combined opening response."""
     version = 2 if OPENING_QUESTION_PREFIX + "destination" in request["questions"] else 1
     if OPENING_QUESTION_PREFIX + "insertion_location" not in request["questions"]:
         # Retained openings without the caret question keep their original interpretation.
         caret = None
-    state, questions = build_boundary_opening(question, title, catalog, version=version, caret=caret)
+    state, questions = build_boundary_opening(
+        question, title, catalog, version=version, caret=caret, generated_image=generated_image,
+    )
     offered = {
         choice.name: {
             "type": "choice", "instructions": choice.question, "criteria": dict.fromkeys(choice.options),
@@ -214,12 +223,14 @@ def resolve_build_boundary_opening(catalog, request, response, *, question, titl
     })
     caret_target = catalog.target_at_caret(caret) if caret is not None else None
     boundary_request = prepare_build_boundary_decision(
-        question, title, (), catalog, version=version, offer_caret=caret_target is not None)
+        question, title, (), catalog, version=version, offer_caret=caret_target is not None,
+        generated_image=generated_image,
+    )
     resolution = resolve_build_boundary(
         catalog, decode_build_boundary_decision(boundary_request, boundary_response, expected_model=expected_model), caret_target=caret_target)
 
     write_dispositions = {"unique", "explicit_page_end", "explicit_page_body"} if version == 2 else {"unique"}
-    if resolution.disposition in write_dispositions and requested_work != "write_current_page":
+    if resolution.disposition in write_dispositions and requested_work not in {"write_current_page", "place_generated_image"}:
         return BuildBoundaryResolution(disposition="unresolved")
     return resolution
 
