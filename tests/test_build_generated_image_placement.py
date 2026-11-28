@@ -77,11 +77,18 @@ def test_generated_image_completion_requires_its_acknowledged_boundary(postimage
     completion = ledger.BuildGeneratedImageCompletionV1(
         context_receipt_sha256=digest, disposition="ready", placement=placement,
     )
-    opening = ledger.BuildRequestedWorkResolutionV1.model_construct(
-        event_id=uuid4(), controller_attempt_id=producer, requested_work="place_generated_image",
-        paragraph_placement=SimpleNamespace(target=placement.boundary),
+    opening = ledger.BuildRequestedWorkResolutionV1(
+        kind="build_requested_work_resolved_v1", sequence=0, event_id=uuid4(),
+        controller_attempt_id=producer, requested_work="place_generated_image",
+        controller_envelope_sha256=digest, controller_response_sha256=digest,
+        machine_request_id="placement-request", operation="propose_build_insertion",
+        broker_operation_id="placement-operation", capability_sha256=digest, arguments_sha256=digest,
+        intent_family="create", menu_sha256=digest, resolver_sha256=digest,
+        response_capabilities_sha256=digest,
+        paragraph_placement=ledger.BuildBoundaryResolution(disposition="unique", target=placement.boundary),
         resolution={"source_scope": "anchored", "barrier": None},
     )
+    assert ledger.BuildRequestedWorkResolutionV1.model_validate_json(opening.model_dump_json()) == opening
     binding = ledger.BuildGeneratedImageCompletionBindingV1(
         kind="build_generated_image_completion_binding_v1", event_id=uuid4(), sequence=1,
         provider_attempt_id=producer, completion_sha256=ledger.canonical_sha256(completion),
