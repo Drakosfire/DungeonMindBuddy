@@ -574,7 +574,17 @@ def effective_native_query(context, execution):
         raise ValueError("Build can settle its pending Graph query only once")
     settlement = settlements[0] if settlements else None
     conversation_work = prior_conversation_work(execution.events, allow_discussion=True)
-    if settlement is None and conversation_work is not None:
+    image_work = next((event for event in execution.events
+        if type(event) is t.BuildRequestedWorkResolutionV1
+        and event.requested_work == "place_generated_image"), None)
+    if settlement is None and image_work is not None:
+        tail = execution.events[image_work.sequence + 1:]
+        binding_type = t.BuildGeneratedImageCompletionBindingV1
+        if tail and (len(tail) != 1 or type(tail[0]) is not binding_type
+                or tail[0].opening_event_id != image_work.event_id):
+            raise ValueError("A local image review cannot acquire additional work or evidence")
+        events = execution.events[:image_work.sequence]
+    elif settlement is None and conversation_work is not None:
         from .native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
 
         if any(isinstance(event, (*t.NATIVE_BODY_EVENTS, NativeRetrievalAuthorizedV1,
@@ -709,6 +719,7 @@ SurfaceNativeEvent = Annotated[
     | NativePlanGraphQueryClosedV1 | NativePlanGraphQueryFailedV1 | NativePlanGraphQuerySettledV1 | t.PlanRequestedWorkAuthorizedV2
     | NativeWriterAuthorizedV1 | NativeBuildWriterAuthorizedV2 | t.ProviderOutcomeEventV1 | t.CompletionBindingEventV1
     | t.BuildGraphReferenceCompletionBindingV1
+    | t.BuildGeneratedImageCompletionBindingV1
     | t.BuildImageMoveCompletionBindingV1
     | t.PlanJevRetrievalSelectionV1 | NativeRetrievalSelectedV1 | NativeRetrievalSelectedV2 | NativeReadBatchConcludedV1 | t.PlanRequestedWorkSelectedV2 | NativePlanRequestedWorkSelectedV3 | NativePlanOpeningSelectedV1 | NativePlanOpeningSelectedV2 | NativePlanOpeningSelectedV3
     | t.NativeBodySearchAuthorizedV1 | t.NativeInitialSourceSearchAuthorizedV1 | t.NativePlanRequestSearchAuthorizedV1 | t.NativeBodySearchObservedV1
@@ -757,7 +768,8 @@ BuildPendingPrefixEventV1 = Annotated[
     | t.NativeBodyReadAuthorizedV1 | t.NativeBodyReadObservedV1
     | t.NativePlanStatementReadAuthorizedV1 | t.NativePlanStatementReadObservedV1
     | t.NativePlanAssertionReadAuthorizedV1 | t.NativePlanAssertionReadObservedV1
-    | t.BuildWriterEvidenceSelectionV2 | NativeBuildWriterAuthorizedV2 | t.CompletionBindingEventV1,
+    | t.BuildWriterEvidenceSelectionV2 | NativeBuildWriterAuthorizedV2 | t.CompletionBindingEventV1
+    | t.BuildGeneratedImageCompletionBindingV1,
     Field(discriminator="kind"),
 ]
 
@@ -791,7 +803,16 @@ class BuildPendingExecutionV1(Strict):
         app_catalog = page_controller = page_outcome = page_selection = None
         page_reads = set()
         writer = None
+        image_work = None
         for event in self.events:
+            if image_work is not None and (
+                    type(event) is not t.BuildGeneratedImageCompletionBindingV1
+                    or event.opening_event_id != image_work.event_id
+                    or event.sequence != image_work.sequence + 1
+                    or event.provider_attempt_id != image_work.controller_attempt_id):
+                raise ValueError("Local image review closes further acquisition and dispatch")
+            if type(event) is t.BuildGeneratedImageCompletionBindingV1 and image_work is None:
+                raise ValueError("Local image review requires its acknowledged image decision")
             if type(event) in (BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,
                     t.RelatedPagesSelection, t.RelatedPageRead) and any(
                     type(prior) is BuildAppCoverageAuthorizedV1 for prior in self.events[:event.sequence]):
@@ -837,6 +858,8 @@ class BuildPendingExecutionV1(Strict):
                 validate_coverage_decision(self, event)
             elif type(event) is t.BuildRequestedWorkResolutionV1:
                 work_selected = True
+                if event.requested_work == "place_generated_image":
+                    image_work = event
             elif type(event) is t.CompletionBindingEventV1:
                 from .build_source_free import validate_pending_completion_binding
                 validate_pending_completion_binding(self, event)
@@ -972,7 +995,8 @@ class SurfaceNativeExecutionV1(Strict):
                     raise ValueError('Shared native writer response requires its exact selected output acknowledgement')
             if isinstance(event, _BUILD_WORK_EVENTS) and not isinstance(self.policy.action, NativeBuildActionV1):
                 raise ValueError("Build work event cannot acquire another action family")
-            if type(event) in (t.BuildGraphReferenceCompletionBindingV1, t.BuildImageMoveCompletionBindingV1
+            if type(event) in (t.BuildGraphReferenceCompletionBindingV1, t.BuildImageMoveCompletionBindingV1,
+                               t.BuildGeneratedImageCompletionBindingV1
                               ) and not isinstance(action, NativeBuildActionV1):
                 raise ValueError("Build placement completion requires its native Build action")
             if isinstance(event, t.BuildPriorBodyEvidenceAdmittedV1):
