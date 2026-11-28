@@ -91,6 +91,17 @@ def writer_request(capability, question, history, related_authored_pages=None, a
     }
 
 
+def _image_reservation(capability, instruction, origin):
+    """Project the browser capability to the durable image reservation."""
+    fields = set(BuildProposalReservation.model_fields) - {"instruction", "origin", "idempotency_key"}
+    return BuildProposalReservation(
+        **capability.model_dump(include=fields),
+        idempotency_key=uuid5(capability.idempotency_key, "image"),
+        instruction=instruction,
+        origin=origin,
+    )
+
+
 def prepare_image(harness, adapter, driver, *, native_rules=None, native_proof=None):
     from .build_jev_harness import ProposalWriterProjection
 
@@ -216,14 +227,7 @@ def prepare_image(harness, adapter, driver, *, native_rules=None, native_proof=N
         broker_operation_id=selection.broker_operation_id,
         arguments_sha256=selection.arguments_sha256,
     )
-    reservation = BuildProposalReservation(
-        **cap.model_dump(
-            exclude={"instruction", "origin", "draft_markdown", "idempotency_key"}
-        ),
-        idempotency_key=uuid5(cap.idempotency_key, "image"),
-        instruction=adapter.request.message,
-        origin=origin,
-    )
+    reservation = _image_reservation(cap, adapter.request.message, origin)
     proof = BuildImageWriterProof(
         authorization=BuildProviderAuthorization(
             provider_attempt_id=UUID(prepared.attempt_id),

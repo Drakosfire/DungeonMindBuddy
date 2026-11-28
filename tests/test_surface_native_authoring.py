@@ -302,3 +302,23 @@ def test_captured_editor_and_working_draft_cannot_describe_different_edits(reque
         if isinstance(e,t.BuildRequestedWorkResolutionV1) else e for e in record.events]
     with pytest.raises(ValueError,match='editor|working draft'):
         execution(context.context_receipt_sha256,record.policy.model_copy(update={'action':action}),events)
+
+
+def test_image_reservation_keeps_bound_editor_basis_without_host_editor_payload():
+    from tests.evals.test_benchmark_build_browser_fixture import fixture
+
+    request, _ = fixture()
+    capability = BuildWriteCapability.model_validate_json(json.dumps(request["build_write_capability"]))
+    capability = capability.model_copy(update={"boundary_editor_json": '{"type":"doc"}'})
+    origin = BuildProposalOrigin(client_turn_id=uuid4(), durable_turn_id=uuid4(), turn_attempt=1,
+        broker_operation_id=str(uuid4()), arguments_sha256="a"*64)
+
+    reservation = image_owner._image_reservation(capability, "Prepare the established illustration.", origin)
+
+    assert reservation.basis == capability.basis
+    assert reservation.conversation_id == capability.conversation_id
+    assert reservation.expected_pointer_revision == capability.expected_pointer_revision
+    assert reservation.idempotency_key == uuid5(capability.idempotency_key, "image")
+    assert reservation.origin == origin
+    assert "boundary_editor_json" not in reservation.model_dump()
+    assert "draft_markdown" not in reservation.model_dump()
