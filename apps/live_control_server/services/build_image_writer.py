@@ -270,6 +270,15 @@ def prepare_image(harness, adapter, driver, *, native_rules=None, native_proof=N
         output=NativeRulesOutputProofV1.from_capture(reply_native,prepared_request_json=prepared.body.decode(),
             rules_execution_id=native_rules.native.record.execution.scope.execution_id,
             producing_provider_attempt_id=completion.provider_attempt_id)
-        adapter.turn=adapter.service.complete_native_base_turn(result,output_proof=output,
-            expected_rules_revision=native_rules.native.record.revision,work_proof=native_proof)
+        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+        if type(turn.graph_context_receipt) is BuildPendingContextReceiptV1:
+            adapter.turn = adapter.service.complete_pending_native_base_turn(
+                result, output_proof=output, expected_rules_revision=native_rules.native.record.revision,
+                work_proof=native_proof, authorize_current_access=adapter.pending_build_access,
+            )
+        else:
+            adapter.turn = adapter.service.complete_native_base_turn(
+                result, output_proof=output, expected_rules_revision=native_rules.native.record.revision,
+                work_proof=native_proof,
+            )
     return adapter.turn
