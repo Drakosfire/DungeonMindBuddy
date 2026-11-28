@@ -1,6 +1,7 @@
 """Durable, owner-bound Harness image preparations; no provider calls."""
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from uuid import UUID
 from psycopg import sql
@@ -118,6 +119,7 @@ class BuildImageService:
         conversation_id: UUID,
         before_sequence: int,
         basis: BuildProposalBasis,
+        conn=None,
     ) -> tuple[UUID, str] | None:
         """Resolve the last completed direction before this turn, with no older fallback."""
         latest_direction = sql.SQL("""
@@ -137,7 +139,7 @@ class BuildImageService:
         """)
         return self._resolve_generated_asset(
             latest_direction, (basis.world_id, conversation_id, before_sequence, owner),
-            owner=owner, asset_owner=asset_owner, conversation_id=conversation_id, basis=basis,
+            owner=owner, asset_owner=asset_owner, conversation_id=conversation_id, basis=basis, conn=conn,
         )
 
     def resolve_generated_asset(
@@ -164,6 +166,7 @@ class BuildImageService:
         asset_owner: str,
         conversation_id: UUID,
         basis: BuildProposalBasis,
+        conn=None,
     ) -> tuple[UUID, str] | None:
         if basis.visibility != "internal":
             return None
@@ -174,8 +177,9 @@ class BuildImageService:
             "content_sha256": basis.content_sha256,
             "visibility": "internal",
         })
-        with unit_of_work(_ready_dsn()) as conn:
-            rows = conn.execute(
+        scope = unit_of_work(_ready_dsn()) if conn is None else nullcontext(conn)
+        with scope as connection:
+            rows = connection.execute(
                 sql.SQL("WITH direction AS (") + select_direction + sql.SQL(""")
                 SELECT a.asset_id, p.payload->>'alt'
                 FROM direction

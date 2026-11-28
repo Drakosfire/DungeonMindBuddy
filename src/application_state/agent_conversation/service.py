@@ -4915,6 +4915,99 @@ class AgentConversationService:
                 raise ApplicationStateConflictError("The Build turn claim expired before Graph reference review")
             return updated
 
+    def complete_build_generated_image_turn(
+        self, *, world_id, conversation_id, turn_id, expected_revision, owner, asset_owner, admit,
+    ):
+        """Finalize an inert placement using the admitted Build choice and current App state."""
+        from application_state.build_proposal.images import BuildImageService
+        from application_state.build_proposal.types import BuildGeneratedImagePlacement
+        from application_state.content import pages, repository
+        from . import types as t
+        from .native_execution import BuildPendingExecutionV1, NativeBuildActionV1, SurfaceNativeExecutionV1
+        from .retry import require_leaf
+        from .rules_authority_store import close_unused_locked
+
+        world_id = _world_id(world_id)
+        with self._transaction(_ready_dsn()) as conn:
+            pointer = _lock_pointer(conn, world_id)
+            turn = _ordinary_mutation_turn(repo.lock_turn(conn, world_id, turn_id), conversation_id)
+            if turn is None or turn.conversation_id != conversation_id:
+                raise ApplicationStateNotFoundError("Generated image placement turn is unavailable")
+            admit(conn, turn)
+            execution = turn.graph_context_execution
+            if (not isinstance(execution, (SurfaceNativeExecutionV1, BuildPendingExecutionV1))
+                    or not isinstance(execution.policy.action, NativeBuildActionV1)):
+                raise ApplicationStateValidationError("Placement requires a native Build turn")
+            if (turn.status == "completed" and turn.revision == expected_revision + 1
+                    and type(turn.completion) is t.BuildGeneratedImageCompletionV1):
+                return turn
+            require_leaf(conn, turn)
+            if turn.status != "running" or turn.revision != expected_revision:
+                raise ApplicationStateConflictError("The Build claim changed before image placement")
+            opening = execution.events[-1] if execution.events else None
+            if (type(opening) is not t.BuildRequestedWorkResolutionV1
+                    or opening.requested_work != "place_generated_image"
+                    or opening.resolution.get("source_scope") != "anchored"):
+                raise ApplicationStateValidationError("Placement requires its acknowledged Build choice")
+
+            capability = execution.policy.action.write_capability
+            target = opening.paragraph_placement.target if opening.paragraph_placement is not None else None
+            placement = None
+            disposition = "missing_target"
+            if capability is not None and target is not None and opening.resolution.get("barrier") is None:
+                if (capability.conversation_id != conversation_id or pointer.active_conversation_id != conversation_id
+                        or pointer.revision != capability.expected_pointer_revision):
+                    raise ApplicationStateConflictError("The captured Build conversation changed")
+                basis = capability.basis
+                if (basis.world_id != world_id or basis.visibility != "internal"
+                        or basis.draft_sha256 != basis.content_sha256):
+                    raise ApplicationStateConflictError("Open the saved internal page before asking for placement")
+                state = pages._state(conn, basis.document_id, world_id, lock=True)
+                saved = pages._committed_snapshot(conn, state)
+                copy = repository.get_working_copy(conn, state.page.work_object_id)
+                if (state.page.status != "active" or state.metadata.visibility_state != "internal"
+                        or state.page.object_revision != basis.registry_revision or saved.revision is None
+                        or saved.revision.content_sha256 != basis.content_sha256
+                        or (copy is not None and copy.content_sha256 != basis.content_sha256)):
+                    raise ApplicationStateConflictError("The captured Page changed before image placement")
+                disposition = "missing_asset"
+                try:
+                    asset = BuildImageService().resolve_conversation_image(
+                        owner, asset_owner=asset_owner, conversation_id=conversation_id,
+                        before_sequence=turn.sequence, basis=basis, conn=conn,
+                    )
+                except ApplicationStateConflictError:
+                    disposition = "ambiguous_asset"
+                else:
+                    if asset is not None:
+                        asset_id, alt = asset
+                        placement = BuildGeneratedImagePlacement(basis=basis, boundary=target, asset_id=asset_id, alt=alt)
+                        disposition = "ready"
+            completion = t.BuildGeneratedImageCompletionV1(
+                context_receipt_sha256=execution.context_receipt_sha256,
+                disposition=disposition, placement=placement,
+            )
+            producer = opening.controller_attempt_id
+            binding = t.BuildGeneratedImageCompletionBindingV1(
+                kind="build_generated_image_completion_binding_v1", event_id=uuid4(),
+                sequence=len(execution.events), provider_attempt_id=producer,
+                completion_sha256=t.canonical_sha256(completion), claim_graph_event_ids={},
+                opening_event_id=opening.event_id,
+            )
+            payload = execution.model_dump(mode="json", by_alias=True)
+            payload["events"].append(binding.model_dump(mode="json", by_alias=True))
+            execution = type(execution).model_validate_json(json.dumps(payload))
+            validate_execution_completion(completion, turn.graph_context_receipt, execution, producer, {})
+            close_unused_locked(conn, turn)
+            updated = repo.complete_claimed_turn(
+                conn, world_id=world_id, turn_id=turn_id, expected_revision=expected_revision,
+                expected_attempt=turn.attempt, assistant_text=completion.answer_segments[0].text,
+                completion=completion, graph_context_execution=execution,
+            )
+            if updated is None:
+                raise ApplicationStateConflictError("The Build claim expired before image placement")
+            return updated
+
     def complete_build_image_move_turn(self, *, world_id, conversation_id, turn_id, expected_revision,
                                        request_json, response_json, admit):
         """Reconstruct the nomination against the locked saved Page and stage an inert Review."""

@@ -249,12 +249,40 @@ class BuildJevHarness:
             if driver._selection_intent is not None:
                 asyncio.run(self._decide(adapter, driver))
             if getattr(driver.selection, "requested_work", None) == "place_generated_image":
+                from application_state.errors import ApplicationStateError
+                from . import hosted_auth
                 from .agent_turn_service import AgentTurnServiceError
+                from .hosted_native_graph_access import hosted_world_media_owner
 
-                raise AgentTurnServiceError(
-                    "Image placement review is unavailable.",
-                    code="build_generated_image_review_unavailable", status_code=409,
-                )
+                principal = adapter.native_principal
+                access = adapter.build_intent_access
+                owner = adapter.build_image_owner
+                if principal is None or principal.role != "gm" or not owner or not callable(access):
+                    raise AgentTurnServiceError(
+                        "Image placement requires current World edit access.",
+                        code="build_generated_image_forbidden", status_code=403,
+                    )
+                turn = adapter.fence.turn
+                hosted = hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT
+                asset_owner = hosted_world_media_owner(turn.world_id) if hosted else owner
+
+                def admit(conn, locked_turn):
+                    if access(conn, locked_turn, None) is not True:
+                        raise AgentTurnServiceError(
+                            "Current World access no longer permits image placement.",
+                            code="build_generated_image_forbidden", status_code=403,
+                        )
+
+                try:
+                    adapter.turn = adapter.service.complete_build_generated_image_turn(
+                        world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
+                        expected_revision=turn.revision, owner=owner, asset_owner=asset_owner, admit=admit,
+                    )
+                    return adapter.turn
+                except ApplicationStateError as exc:
+                    raise AgentTurnServiceError(
+                        str(exc), code="build_generated_image_conflict", status_code=exc.status_code,
+                    ) from exc
             if hasattr(driver, "image_move_opening_proof"):
                 from application_state.errors import ApplicationStateConflictError
                 from .agent_turn_service import AgentTurnServiceError
