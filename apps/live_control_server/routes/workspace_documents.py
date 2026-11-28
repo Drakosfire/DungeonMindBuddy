@@ -22,6 +22,7 @@ from apps.live_control_server.integrations.dungeonmind.native_world_source_admis
 )
 from apps.live_control_server.services.hosted_native_graph_access import (
     require_hosted_build_page_inventory,
+    require_hosted_build_page_world,
     require_hosted_build_native_source,
     require_hosted_plan_world_context,
 )
@@ -528,7 +529,7 @@ def get_world_owned_runbook_exact_revision(
     return committed.model_dump(mode="json")
 
 
-def _require_campaign_workspace_document(document_id: str) -> None:
+def _require_campaign_workspace_document(document_id: str) -> WorkspaceDocumentRecordAny:
     try:
         record = get_workspace_document(repo_root(), document_id)
     except WorkspaceDocumentRegistryError as exc:
@@ -538,6 +539,7 @@ def _require_campaign_workspace_document(document_id: str) -> None:
             status_code=404,
             detail="World-owned Runbooks require the World-scoped V2 route",
         )
+    return record
 
 
 @router.get(
@@ -618,9 +620,16 @@ def get_workspace_document_exact_committed_revision(
 def patch_workspace_document_metadata(
     document_id: str,
     body: UpdateWorkspaceDocumentMetadataRequest,
+    request: Request,
 ) -> dict[str, Any]:
-    _require_campaign_workspace_document(document_id)
+    from apps.live_control_server.services import hosted_auth
+
+    record = _require_campaign_workspace_document(document_id)
     fields_set = body.model_fields_set
+    if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
+        if record.kind != "worldbuilding_source" or fields_set != {"title", "expected_revision"}:
+            raise HTTPException(status_code=403, detail="Hosted Build metadata changes are limited to renaming a page")
+        require_hosted_build_page_world(request, record.world_id)
     try:
         record = update_workspace_document_metadata(
             repo_root(),
