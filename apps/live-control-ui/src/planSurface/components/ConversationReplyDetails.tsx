@@ -12,6 +12,19 @@ export function TraceDiagnostics({ children }: { children: ReactNode }) {
   return <div hidden={tab !== null && tab !== 'diagnostics'}>{children}</div>;
 }
 
+/** Fold the presentation without resetting the trace reader or its contents. */
+export function TraceFold({ children }: { children: ReactNode }) {
+  const id = useId();
+  const [collapsed, setCollapsed] = useState(false);
+  return <>
+    <button type="button" className="buddy-context-trace__fold"
+      aria-expanded={!collapsed} aria-controls={id} onClick={() => setCollapsed(value => !value)}>
+      {collapsed ? 'Expand trace' : 'Collapse trace'}
+    </button>
+    <div id={id} hidden={collapsed}>{children}</div>
+  </>;
+}
+
 /** One disclosure for a reply. Saved text and independently owned actions never wait for it. */
 export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, showSources = false, reviewLabel, children }: {
   id: string; open: boolean; onOpenChange: (open: boolean) => void; loaded: boolean;
@@ -52,6 +65,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
       if (next && !loaded && !busy && !error) inspect();
     }}>
     <summary>Trace</summary>
+    <TraceFold>
     <div role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
       {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
         id={`${tabId}-${key}`} aria-controls={`${tabId}-panel`} aria-selected={tab === key}
@@ -74,5 +88,6 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     {open && error && <div>
       <p role="alert">{error}</p><button type="button" onClick={inspect}>Retry details</button>
     </div>}
+    </TraceFold>
   </details></>;
 }

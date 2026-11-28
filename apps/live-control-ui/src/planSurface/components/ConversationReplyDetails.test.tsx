@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {act,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {expect,it,vi} from 'vitest';
+import userEvent from '@testing-library/user-event';
 import {ConversationReplyDetails, TraceEvidence, TraceDiagnostics} from './ConversationReplyDetails';
 
 it('keeps one disclosure open through delayed hydration and does not repeat a read',async()=>{
@@ -114,4 +115,32 @@ it('shows saved turn information only in Diagnostics',()=>{
  expect(screen.getByText('Turn 6 · completed')).not.toBeVisible();
  fireEvent.click(screen.getByRole('tab',{name:'Diagnostics'}));
  expect(screen.getByText('Turn 6 · completed')).toBeVisible();
+});
+
+it('folds the trace with the keyboard while retaining the active tab and mounted details', async () => {
+  const user = userEvent.setup();
+  const load = vi.fn();
+  render(<ConversationReplyDetails id="reply" open onOpenChange={() => {}} loaded load={load}>
+    <details><summary>Captured prompt section</summary><p>Exact captured text</p></details>
+  </ConversationReplyDetails>);
+  await user.click(screen.getByRole('tab', {name: 'Prompt'}));
+  const section = screen.getByText('Captured prompt section').closest('details')!;
+  section.open = true;
+
+  const fold = screen.getByRole('button', {name: 'Collapse trace'});
+  fold.focus();
+  await user.keyboard('{Enter}');
+  expect(fold).toHaveAccessibleName('Expand trace');
+  expect(fold).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  expect(screen.getByText('Exact captured text')).not.toBeVisible();
+
+  await user.keyboard(' ');
+  expect(fold).toHaveFocus();
+  expect(fold).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('tab', {name: 'Prompt'})).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByText('Captured prompt section').closest('details')).toBe(section);
+  expect(section).toHaveAttribute('open');
+  expect(screen.getByText('Exact captured text')).toBeVisible();
+  expect(load).not.toHaveBeenCalled();
 });

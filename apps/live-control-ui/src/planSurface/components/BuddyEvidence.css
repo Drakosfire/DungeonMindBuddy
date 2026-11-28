@@ -47,3 +47,5 @@
 .buddy-prompt__changes pre { white-space: pre-wrap; overflow-wrap: anywhere; max-inline-size: 100%; }
 
 .buddy-prompt__readable pre { max-height: none; overflow: visible; }
+
+.buddy-context-trace__fold { margin-block: 0.4rem 0.65rem; }
