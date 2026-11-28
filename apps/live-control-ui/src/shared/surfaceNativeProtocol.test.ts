@@ -464,3 +464,57 @@ it('accepts a pending Plan no-Graph proposal without invented citation membershi
     native_clause_citations:[],native_assertion_citations:[],native_body_citations:[]};
   expect(isSurfaceNativeContext({...c,receipt:{...c.receipt,native_query:pending},completion:answer},work,()=>true)).toBe(true);
 });
+
+it.each(['bound', 'foreign-receipt', 'unexpected-citations'])(
+  'checks pending image direction completion: %s', mode => {
+    const context = {
+      ...structuredClone(pendingBuild),
+      completion: {
+        schema: 'dmb_build_image_preparation_completion_v1',
+        context_receipt_sha256: mode === 'foreign-receipt'
+          ? '0'.repeat(64) : pendingBuild.receipt.context_receipt_sha256,
+        answer_basis: 'prepared_image_direction',
+        answer_context_status: 'image_preparation_ready',
+        answer_segments: [{
+          kind: 'connective',
+          text: 'Your image prompt is ready in Image Studio. Review it before generating. Nothing has been generated, inserted or saved.',
+        }],
+        citation_map: null,
+        action_id: '11111111-1111-4111-8111-111111111111',
+        provider_attempt_id: '22222222-2222-4222-8222-222222222222',
+        reservation_sha256: 'a'.repeat(64),
+        preparation_result_sha256: 'b'.repeat(64),
+        envelope_sha256: 'c'.repeat(64),
+      },
+      ...(mode === 'unexpected-citations' ? {deferred_build_citations: {}} : {}),
+    };
+    expect(isBuildPendingContext(context, buildWork, () => true)).toBe(mode === 'bound');
+  },
+);
+
+it.each(['bound', 'foreign-page', 'dirty-draft', 'extra-citations', 'different-receipt', 'different-pointer'])(
+  'checks pending generated image placement: %s', mode => {
+    const c = structuredClone(pendingBuild);
+    c.receipt.conversation_observation.pointer_revision = 1;
+    const saved = c.receipt.work_context.source_basis;
+    const placement = {
+      basis: {...saved, draft_sha256: saved.content_sha256, editor_sha256: 'a'.repeat(64),
+        caret: 1, draft_generation: 0, selection_generation: 0},
+      boundary: {schema: 'dmb_build_prose_boundary_target_v1', catalog_sha256: 'b'.repeat(64),
+        alias: 'passage1:insert_after', operation: 'insert_after', from: 20, to: 20, before_text_sha256: 'c'.repeat(64)},
+      asset_id: '11111111-1111-4111-8111-111111111111', alt: 'A copper roof',
+      anchor_text: 'The roof is copper.', ...c.receipt.conversation_observation,
+    };
+    if (mode === 'different-pointer') placement.pointer_revision++;
+    if (mode === 'foreign-page') placement.basis.document_id = 'other-page';
+    if (mode === 'dirty-draft') placement.basis.draft_sha256 = '0'.repeat(64);
+    const completion = {
+      schema: 'dmb_build_generated_image_completion_v1',
+      context_receipt_sha256: mode === 'different-receipt' ? '0'.repeat(64) : c.receipt.context_receipt_sha256,
+      disposition: 'ready',
+      placement,
+    };
+    const input = {...c, completion, ...(mode === 'extra-citations' ? {deferred_build_citations: {}} : {})};
+    expect(isBuildPendingContext(input, buildWork, () => true)).toBe(mode === 'bound');
+  },
+);

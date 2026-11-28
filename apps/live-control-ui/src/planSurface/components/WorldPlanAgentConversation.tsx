@@ -10,8 +10,9 @@ import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {isBuildSourceBasis} from '../../shared/sourcePassageProtocol';
 import { readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
 import { ConversationReplyDetails, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
-import {isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply} from '../../shared/surfaceNativeProtocol';
+import {isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
 import { BuildGraphReferenceReview } from '../../buildSurface/BuildGraphReferenceReview';
+import { BuildGeneratedImageReview } from '../../buildSurface/BuildGeneratedImageReview';
 import { BuildImageMoveReview } from '../../buildSurface/BuildImageMoveReview';
 import { isBuildImageMoveCapture } from '../../api/buildImageMoveReviewApi';
 import {isNativePlanQuery} from '../../shared/nativeStatementAnswerProtocol';
@@ -1866,7 +1867,9 @@ function isHistoryTurn(
         ? value.assistant_text === graphReferenceReply(completion) && (completion.action_id === null || completion.action_id === value.turn_id)
         : completion.schema === 'dmb_build_image_move_completion_v1'
           ? value.assistant_text === imageMoveReply(completion) && (completion.action_id === null || completion.action_id === value.turn_id)
-          : value.assistant_text === completion.answer_segments.map(segment => segment.text).join("\n"))
+          : completion.schema === 'dmb_build_generated_image_completion_v1'
+            ? value.assistant_text === generatedImageReply(completion)
+            : value.assistant_text === completion.answer_segments.map(segment => segment.text).join("\n"))
       : completion === null;
   }
   if (!hasPlanContext) return true;
@@ -4607,7 +4610,8 @@ export function WorldPlanAgentConversation({
           ||!buildReceiptMatchesGraph(context.receipt,response.graph)
           ||!mixed&&(response.answer.text!==(context.completion.schema === 'dmb_build_graph_reference_completion_v1'
             ? graphReferenceReply(context.completion) : context.completion.schema === 'dmb_build_image_move_completion_v1'
-              ? imageMoveReply(context.completion) : context.completion.answer_segments.map(s=>s.text).join('\n'))
+              ? imageMoveReply(context.completion) : context.completion.schema === 'dmb_build_generated_image_completion_v1'
+                ? generatedImageReply(context.completion) : context.completion.answer_segments.map(s=>s.text).join('\n'))
             ||response.answer.graph_grounded!==(context.completion.answer_context_status==='graph_grounded'||context.completion.answer_context_status==='graph_grounded_partial')
             ||response.answer.status!=='ok'||response.answer.code!==null||response.answer.message!==null)) {
           throw new Error('The reply did not match the saved Build source and World Graph. Check World history before continuing.');
@@ -5852,7 +5856,8 @@ export function WorldPlanAgentConversation({
     const { completion, execution } = context;
     const terminalFailureConfirmed = isHistoryTurnFailureConfirmed(turn.turn_id);
     const terminalFailureRecorded = isWorldHistoryTurnFailed(turn.turn_id);
-    if (completion?.schema === 'dmb_build_graph_reference_completion_v1' || completion?.schema === 'dmb_build_image_move_completion_v1') return null;
+    if (completion?.schema === 'dmb_build_graph_reference_completion_v1' || completion?.schema === 'dmb_build_image_move_completion_v1'
+      || completion?.schema === 'dmb_build_generated_image_completion_v1') return null;
     const claims = completion?.answer_segments.filter((segment) => segment.kind === "graph_claim") ?? [];
     if (completion?.schema === 'dmb_surface_native_completion_v1' && turn.lifecycle_status === 'completed') return null;
     const citations = completion && "citation_map" in completion ? completion.citation_map?.entries ?? [] : [];
@@ -6790,7 +6795,24 @@ export function WorldPlanAgentConversation({
           action={turn.turn_id} bridge={buildMode.composeBridge} conversation={history.conversation_id}
           documentId={buildMode.savedSource.documentId} savedRevision={buildMode.savedSource.revision}
           placementSha256={imageMoveDigest}/> : null;
-    const pageSuggestion = graphReview || imageReview ? { element: graphReview || imageReview }
+    const generated = completion?.schema === 'dmb_build_generated_image_completion_v1' ? completion.placement : null;
+    const generatedReview = generated && visible && isBuild && !historicalAttempt
+      && verifiedWorldId && turn.provenance.world_id === verifiedWorldId
+      && history?.conversation_id === generated.conversation_id
+      && history.active_conversation_id === generated.conversation_id && history.pointer_revision === generated.pointer_revision
+      && buildMode?.savedSource?.worldId === verifiedWorldId
+      && buildMode.savedSource.documentId === generated.basis.document_id
+      && buildMode.savedSource.revision === generated.basis.registry_revision && buildMode.composeBridge
+      ? <BuildGeneratedImageReview key={`${history.conversation_id}:${turn.turn_id}`}
+          bridge={buildMode.composeBridge} placement={generated} turnId={turn.turn_id} isCurrent={() => {
+            const pointer = historySnapshotRef.current;
+            return pointer?.world_id === generated.basis.world_id
+              && pointer.conversation_id === generated.conversation_id
+              && pointer.active_conversation_id === generated.conversation_id
+              && pointer.pointer_revision === generated.pointer_revision;
+          }}/> : null;
+    const review = graphReview || imageReview || generatedReview;
+    const pageSuggestion = review ? {element: review}
       : buildCompose.items.find(item => item.originTurnId === turn.turn_id);
     const savedStatblockLinks=savedMessage?.saved_statblocks?.map(reference=><div key={reference.draft_id+':'+reference.revision_id}>
       <a href={savedStatblockHref({worldId:reference.world_id,draftId:reference.draft_id,revisionId:reference.revision_id})}>Open {reference.name} statblock</a>
@@ -6861,7 +6883,9 @@ export function WorldPlanAgentConversation({
     const replyText = turn.assistant_text ?? '';
     const completed=graphContextForTurn(turn)?.completion;
     const sourcedCompletion = completed?.schema === 'dmb_build_graph_reference_completion_v1'
-      || completed?.schema === 'dmb_build_image_move_completion_v1' ? null : completed;
+      || completed?.schema === 'dmb_build_image_move_completion_v1'
+      || completed?.schema === 'dmb_build_generated_image_completion_v1'
+      ? null : completed;
     const collaboration=completed&&'collaboration' in completed?completed.collaboration:undefined;
     const loreTitle = collaboration?.kind === 'lore_page' ? collaboration.destination.title : null;
     const loreDraftSuperseded = loreTitle !== null && history?.turns.some((later) => {

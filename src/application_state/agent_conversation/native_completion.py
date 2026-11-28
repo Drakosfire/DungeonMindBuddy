@@ -620,6 +620,9 @@ def validate_retained_completion(completion, receipt, execution, producer, bindi
         from .build_source_free import _pending_components, _join_pending_source
         receipt, execution = _pending_components(receipt, execution)
         _join_pending_source(receipt, execution)
+        if type(completion) is t.BuildGeneratedImageCompletionV1:
+            _join_build_generated_image_completion(completion, receipt, execution, producer, bindings)
+            return
         final = [event for event in execution.events if type(event) is t.CompletionBindingEventV1]
         if (len(final) != 1 or final[0].provider_attempt_id != producer
                 or final[0].claim_graph_event_ids != bindings
@@ -679,6 +682,37 @@ def _join_build_image_move_completion(completion, receipt, execution, producer, 
         raise ValueError("Image move result requires its acknowledged opening choice")
 
 
+def _join_build_generated_image_completion(completion, receipt, execution, producer, claims):
+    from .native_execution import NativeBuildActionV1
+
+    action = execution.policy.action
+    events = execution.events
+    binding = events[-1] if events else None
+    opening = events[-2] if len(events) > 1 else None
+    if (not isinstance(action, NativeBuildActionV1)
+            or type(binding) is not t.BuildGeneratedImageCompletionBindingV1
+            or type(opening) is not t.BuildRequestedWorkResolutionV1
+            or claims != {} or binding.claim_graph_event_ids != {}
+            or binding.provider_attempt_id != producer or opening.controller_attempt_id != producer
+            or binding.opening_event_id != opening.event_id
+            or binding.completion_sha256 != t.canonical_sha256(completion)
+            or completion.context_receipt_sha256 != receipt.context_receipt_sha256
+            or opening.requested_work != "place_generated_image"
+            or opening.resolution.get("source_scope") != "anchored"):
+        raise ValueError("Generated image placement differs from its acknowledged Build choice")
+    nomination = opening.paragraph_placement
+    target = nomination.target if nomination is not None else None
+    if completion.placement is not None:
+        if (opening.resolution.get("barrier") is not None or action.write_capability is None
+                or completion.placement.basis != action.write_capability.basis
+                or completion.placement.conversation_id != action.write_capability.conversation_id
+                or completion.placement.pointer_revision != action.write_capability.expected_pointer_revision
+                or completion.placement.boundary != target):
+            raise ValueError("Generated image placement changed the captured page or paragraph")
+    elif target is None and completion.disposition != "missing_target":
+        raise ValueError("Generated image placement requires a resolved paragraph")
+
+
 def _join_retained_completion(completion, receipt, execution, producer, bindings):
     """Check the completion against an already validated context and execution."""
     from .native_execution import NATIVE_WRITER_TYPES, _validate_owned_context_binding
@@ -695,6 +729,12 @@ def _join_retained_completion(completion, receipt, execution, producer, bindings
         return
     if any(type(event) is t.BuildImageMoveCompletionBindingV1 for event in execution.events):
         raise ValueError("An image move binding requires its exact typed completion")
+
+    if type(completion) is t.BuildGeneratedImageCompletionV1:
+        _join_build_generated_image_completion(completion, receipt, execution, producer, bindings)
+        return
+    if any(type(event) is t.BuildGeneratedImageCompletionBindingV1 for event in execution.events):
+        raise ValueError("A generated image placement binding requires its exact typed completion")
 
     if isinstance(completion,(t.BuildAuthoringCompletionV1,t.BuildImagePreparationCompletionV1)):
         from .build_authoring import validate_native_authoring_binding

@@ -534,7 +534,7 @@ class BuildJevDriver:
 
     def _init_native(self):
         """Build selects its own work; shared native retrieval owns acquisition."""
-        from application_state.agent_conversation.build_intentional_response import POLICY, WORK, decision_instructions
+        from application_state.agent_conversation.build_intentional_response import POLICY, _GENERATED_IMAGE_WORK, decision_instructions
         a = self._adapter
         self._interaction = freeze_interaction(a)
         state = dict(user_question=a.request.message, interaction=self._interaction,
@@ -550,7 +550,7 @@ class BuildJevDriver:
             from application_state.agent_conversation.build_intentional_response import semantic_routing_state
             state = semantic_routing_state(a.request.message, self._interaction, a.request.build_authored_references,
                 write_capability=a.request.build_write_capability)
-        questions = (DecisionQuestion(name='requested_work',kind='choice',question=decision_instructions(),options=tuple(WORK)),)
+        questions = (DecisionQuestion(name='requested_work',kind='choice',question=decision_instructions(),options=tuple(_GENERATED_IMAGE_WORK)),)
         capture = a.request.build_image_move_capture
         if capture is not None:
             from application_state.build_proposal.image_move_decision import BuildImageMoveDecision, OPENING_STATE_KEY
@@ -584,7 +584,7 @@ class BuildJevDriver:
         if self._boundary_catalog is not None:
             _, placement_questions = build_boundary_opening(
                 a.request.message, self._interaction["current_page"]["title"], self._boundary_catalog,
-                caret=a.request.build_write_capability.basis.caret,
+                caret=a.request.build_write_capability.basis.caret, generated_image=True,
             )
             questions += tuple(DecisionQuestion(name=q.name, kind="choice", question=q.question, options=q.options)
                                for q in placement_questions)
@@ -1370,7 +1370,7 @@ class BuildJevDriver:
                     self.image_move_opening_proof = {
                         "request_json": prepared.body.decode(), "response_json": raw,
                     }
-                if image_terminal or graph_reference == "place_existing_reference":
+                if image_terminal or graph_reference == "place_existing_reference" or label == "place_generated_image":
                     self._selection_intent = None
                     self._pending = None
                     return self.step

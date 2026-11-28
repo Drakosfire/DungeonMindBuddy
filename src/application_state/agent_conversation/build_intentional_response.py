@@ -326,10 +326,11 @@ def opening_work(policy, request, response, image_choice):
     # general work/source ties. Keep the same checks for all malformed votes.
     terminal = image_choice in {"move_existing", "unresolved"}
     label = selected(response, menu=menu, tie_fallback="discuss" if terminal else None)
-    return label, source_need(
-        request, response, tie_fallback="anchored" if terminal else None,
+    scope = source_need(
+        request, response, tie_fallback="anchored" if terminal or label == PLACE_GENERATED_IMAGE else None,
         clarify_uncertain_tie=not terminal and label == "discuss",
     )
+    return label, "anchored" if label == PLACE_GENERATED_IMAGE else scope
 
 
 def _selected_choice(answer, options, *, tie_fallback=None, clarify_uncertain_tie=False):
@@ -371,7 +372,7 @@ def resolve(label, capabilities, *, work_options=None):
     elif work.operation not in capabilities.operations:
         barrier = (
             "current_page_target_absent"
-            if label == "write_current_page"
+            if label in PARAGRAPH_TARGET_WORK
             else "image_capability_absent"
         )
     elif work.review:
@@ -698,14 +699,31 @@ When the author asks to draft an illustration, image, or map description as an e
 prompt for review, choose prepare_image even when the author says not to generate yet.
 Image preparation drafts the direction only. Generate is a separate explicit approval.
 Keep requests to brainstorm or describe an image as prose in chat under discussion."""
-MENU_DIGEST = digest(question(guidance=GUIDANCE))
+IMAGE_DIRECTION_GUIDANCE = GUIDANCE
+PLACE_GENERATED_IMAGE = "place_generated_image"
+PARAGRAPH_TARGET_WORK = frozenset({"write_current_page", PLACE_GENERATED_IMAGE})
+_GENERATED_IMAGE_WORK = MappingProxyType({
+    **WORK,
+    PLACE_GENERATED_IMAGE: Work(
+        "create", "Place an image just generated in this conversation on the active page.",
+        "propose_build_insertion",
+    ),
+})
+GUIDANCE += """
+Choose place_generated_image when the author explicitly asks to insert or place a
+just-generated image from this conversation on this page. A request for a new image
+remains prepare_image. A request to move an image already on the page remains page editing.
+"""
+MENU_DIGEST = digest(question(guidance=GUIDANCE, work_options=_GENERATED_IMAGE_WORK))
 FUTURE_MIXED_ACTION_MENU_DIGEST = digest(question(guidance=FUTURE_MIXED_ACTION_GUIDANCE))
-RESOLVER_DIGEST = _resolver_digest(WORK)
+RESOLVER_DIGEST = _resolver_digest(_GENERATED_IMAGE_WORK)
 _MENU_CONTRACTS = MappingProxyType({
-    MENU_DIGEST: (GUIDANCE, WORK, RESOLVER_DIGEST, frozenset({"lore_outcomes"})),
-    FUTURE_MIXED_ACTION_MENU_DIGEST: (FUTURE_MIXED_ACTION_GUIDANCE, WORK, RESOLVER_DIGEST, frozenset({"lore_outcomes"})),
+    MENU_DIGEST: (GUIDANCE, _GENERATED_IMAGE_WORK, RESOLVER_DIGEST, frozenset({"lore_outcomes"})),
+    digest(question(guidance=IMAGE_DIRECTION_GUIDANCE, work_options=WORK)):
+        (IMAGE_DIRECTION_GUIDANCE, WORK, _resolver_digest(WORK), frozenset({"lore_outcomes"})),
+    FUTURE_MIXED_ACTION_MENU_DIGEST: (FUTURE_MIXED_ACTION_GUIDANCE, WORK, _resolver_digest(WORK), frozenset({"lore_outcomes"})),
     digest(question(guidance=PRE_MIXED_ACTION_GUIDANCE, work_options=WORK)):
-        (PRE_MIXED_ACTION_GUIDANCE, WORK, RESOLVER_DIGEST, frozenset({"lore_outcomes"})),
+        (PRE_MIXED_ACTION_GUIDANCE, WORK, _resolver_digest(WORK), frozenset({"lore_outcomes"})),
     digest(question(guidance=_PRE_CREATIVE_CHAT_GUIDANCE, work_options=WORK)):
         (_PRE_CREATIVE_CHAT_GUIDANCE, WORK, _resolver_digest(WORK), frozenset({"lore_outcomes"})),
     digest(question(guidance=_PRE_LORE_OUTCOME_GUIDANCE, work_options=_PRE_LORE_OUTCOME_WORK)):
@@ -838,7 +856,7 @@ def validate_resolution_metadata(event, policy):
         raise ValueError("Build paragraph placement differs from its frozen capability")
     if placement is not None and placement.target is not None:
         alias, _, _ = placement.target.alias.partition(":")
-        if (event.requested_work != "write_current_page"
+        if (event.requested_work not in PARAGRAPH_TARGET_WORK
                 or placement.target != catalog.target(alias, placement.target.operation)):
             raise ValueError("Retained Build paragraph target is outside the exact editor capture")
 
@@ -1087,7 +1105,7 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
             or decision.get("state", {}).get("requested_work_policy") != POLICY
             or decision.get("state", {}).get("user_question") != user_text)
         or event.requested_work != label
-        or event.intent_family != _menu_work(menu)[label].family
+        or event.intent_family != resolution["intent_family"]
         or event.menu_sha256 != menu
         or event.resolver_sha256 != resolver
         or event.capability_sha256 != capability
@@ -1667,7 +1685,8 @@ def paragraph_placement_for(policy, request, response, question, requested_work)
         raise ValueError("Build opening must describe the captured paragraph target")
     return resolve_build_boundary_opening(catalog, request, response, question=question,
                                           title=interaction["current_page_title"], requested_work=requested_work,
-                                          caret=capability.basis.caret, expected_model=policy.provider_roles.controller.model)
+                                          caret=capability.basis.caret, expected_model=policy.provider_roles.controller.model,
+                                          generated_image=PLACE_GENERATED_IMAGE in _menu_work(_captured_semantics(policy)[2]))
 
 
 def semantic_request_id(state, *, world_id, client_thread_id, idempotency_key):

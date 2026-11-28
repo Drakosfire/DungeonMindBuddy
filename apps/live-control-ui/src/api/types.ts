@@ -1267,7 +1267,7 @@ export interface BuildPendingContextReceiptV1 {
 }
 export interface AgentBuildPendingContextResponseV1 {
   schema:'dmb_agent_build_pending_context_response_v1';receipt:BuildPendingContextReceiptV1;
-  completion:SurfaceNativeCompletionV1|WorldBuildAuthoringCompletionV1|WorldBuildImagePreparationCompletionV1|null;execution:WorldPlanGraphExecutionProjectionV1|null;delivery_replay:boolean;
+  completion:SurfaceNativeCompletionV1|WorldBuildAuthoringCompletionV1|WorldBuildImagePreparationCompletionV1|WorldBuildGeneratedImageCompletionV1|null;execution:WorldPlanGraphExecutionProjectionV1|null;delivery_replay:boolean;
   deferred_build_citations?:DeferredBuildCitationMembership;
 }
 export interface ConversationLorePageDraft {
@@ -1299,7 +1299,7 @@ export interface SurfaceNativeCompletionV1 {
 }
 export interface AgentSurfaceNativeContextResponseV1 {
   schema:'dmb_agent_surface_native_context_response_v1';receipt:SurfaceNativeContextReceiptV1;
-  completion:SurfaceNativeCompletionV1|WorldBuildAuthoringCompletionV1|WorldBuildImagePreparationCompletionV1|WorldBuildGraphReferenceCompletionV1|WorldBuildImageMoveCompletionV1|null;execution:WorldPlanGraphExecutionProjectionV1|null;delivery_replay:boolean;
+  completion:SurfaceNativeCompletionV1|WorldBuildAuthoringCompletionV1|WorldBuildImagePreparationCompletionV1|WorldBuildGraphReferenceCompletionV1|WorldBuildImageMoveCompletionV1|WorldBuildGeneratedImageCompletionV1|null;execution:WorldPlanGraphExecutionProjectionV1|null;delivery_replay:boolean;
   deferred_build_citations?:DeferredBuildCitationMembership;
   deferred_plan_citations?:DeferredBuildCitationMembership;
 }
@@ -1527,6 +1527,15 @@ export interface WorldBuildImageMoveCompletionV1 {
     | "unresolved" | "occupied" | "unavailable" | "changes_reading_order";
   action_id: string | null;
   placement_sha256: string | null;
+  answer_segments?: never;
+  answer_context_status?: never;
+}
+
+export interface WorldBuildGeneratedImageCompletionV1 {
+  schema: "dmb_build_generated_image_completion_v1";
+  context_receipt_sha256: string;
+  disposition: "ready" | "missing_asset" | "ambiguous_asset" | "missing_target";
+  placement: import("../buildSurface/buildComposeBridge").BuildGeneratedImagePlacement | null;
   answer_segments?: never;
   answer_context_status?: never;
 }
