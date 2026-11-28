@@ -576,8 +576,7 @@ def effective_native_query(context, execution):
     conversation_work = prior_conversation_work(execution.events, allow_discussion=True)
     image_work = next((event for event in execution.events
         if type(event) is t.BuildRequestedWorkResolutionV1
-        and (event.typed_image_move in {"move_existing", "unresolved"}
-             or event.requested_work == "place_generated_image")), None)
+        and event.requested_work == "place_generated_image"), None)
     if settlement is None and image_work is not None:
         tail = execution.events[image_work.sequence + 1:]
         binding_type = t.BuildGeneratedImageCompletionBindingV1
