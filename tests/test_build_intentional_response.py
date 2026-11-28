@@ -519,9 +519,9 @@ def test_build_followup_offers_paragraph_placement_for_prose_and_generated_image
     catalog = object()
     monkeypatch.setattr(prose_catalog, "catalog_for_build_capability", lambda cap: catalog if cap is capability else None)
 
-    def opening(question, title, captured, *, caret):
+    def opening(question, title, captured, *, caret, generated_image):
         assert (question, title, captured, caret) == ("Add a line.", "Edge", catalog, 4)
-        return {}, (SimpleNamespace(name="paragraph_work", question="Place text?", options=("place", "skip")),)
+        return {}, (SimpleNamespace(name="paragraph_work", question="Place image?" if generated_image else "Place text?", options=("place", "skip")),)
 
     monkeypatch.setattr(prose_decision, "build_boundary_opening", opening)
     state = {"user_question": "Add a line.", "interaction": {"current_page_title": "Edge"}}
@@ -531,7 +531,8 @@ def test_build_followup_offers_paragraph_placement_for_prose_and_generated_image
     assert set(discussion["questions"]) == {"source_need"}
     assert edit["questions"]["paragraph_work"]["criteria"] == {"place": None, "skip": None}
     image = c.build_source_followup_wire(state, "place_generated_image", related_pages=(object(),), **kwargs)
-    assert image["questions"] == edit["questions"]
+    assert image["questions"]["paragraph_work"]["instructions"] == "Place image?"
+    assert image["questions"]["paragraph_work"]["criteria"] == edit["questions"]["paragraph_work"]["criteria"]
     assert "related_page_labels" not in image["state"]["interaction"]
 
 

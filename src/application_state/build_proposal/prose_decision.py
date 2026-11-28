@@ -47,7 +47,7 @@ def _groups(catalog: BuildProseBoundaryCatalog):
 
 def prepare_build_boundary_decision(
     question: str, title: str, dialogue: tuple[RetrievalDialogue, ...],
-    catalog: BuildProseBoundaryCatalog, *, version: Literal[1, 2] = 2, offer_caret: bool = False,
+    catalog: BuildProseBoundaryCatalog, *, version: Literal[1, 2] = 2, offer_caret: bool = False, generated_image: bool = False,
 ) -> DecisionRequest:
     texts, scopes = _groups(catalog)
     work_options = get_args(BuildBoundaryWork)
@@ -107,6 +107,13 @@ def prepare_build_boundary_decision(
                 "directions or when the author does not request new material."
             ),
         ),)
+    if generated_image:
+        work_question = (
+            "The author asks to place a generated image. A request to insert that image directly "
+            "before or after a paragraph on this page is place_paragraph. Otherwise classify the "
+            "requested action as discussion, an explicit page-end or whole-page operation, "
+            "or unsupported_or_unclear. Judge the action separately from which paragraph matches."
+        )
     continuation = ""
     if "Continue my original Build request using my answers below." in question.splitlines():
         continuation = (
@@ -172,11 +179,13 @@ def decode_build_boundary_decision(request: DecisionRequest, result) -> BuildBou
 
 def build_boundary_opening(
     question: str, title: str, catalog: BuildProseBoundaryCatalog, *,
-    version: Literal[1, 2] = 2, caret: int | None = None,
+    version: Literal[1, 2] = 2, caret: int | None = None, generated_image: bool = False,
 ):
     """Project the catalog into the ordinary Build opening decision."""
     offer_caret = caret is not None and catalog.target_at_caret(caret) is not None
-    request = prepare_build_boundary_decision(question, title, (), catalog, version=version, offer_caret=offer_caret)
+    request = prepare_build_boundary_decision(
+        question, title, (), catalog, version=version, offer_caret=offer_caret, generated_image=generated_image,
+    )
     placement_state = {
         key: request.state[key]
         for key in ("existing_passages", "existing_heading_paths", "placement_policy")
@@ -193,7 +202,10 @@ def resolve_build_boundary_opening(catalog, request, response, *, question, titl
     if OPENING_QUESTION_PREFIX + "insertion_location" not in request["questions"]:
         # Retained openings without the caret question keep their original interpretation.
         caret = None
-    state, questions = build_boundary_opening(question, title, catalog, version=version, caret=caret)
+    generated_image = requested_work == "place_generated_image"
+    state, questions = build_boundary_opening(
+        question, title, catalog, version=version, caret=caret, generated_image=generated_image,
+    )
     offered = {
         choice.name: {
             "type": "choice", "instructions": choice.question, "criteria": dict.fromkeys(choice.options),
@@ -214,7 +226,9 @@ def resolve_build_boundary_opening(catalog, request, response, *, question, titl
     })
     caret_target = catalog.target_at_caret(caret) if caret is not None else None
     boundary_request = prepare_build_boundary_decision(
-        question, title, (), catalog, version=version, offer_caret=caret_target is not None)
+        question, title, (), catalog, version=version, offer_caret=caret_target is not None,
+        generated_image=generated_image,
+    )
     resolution = resolve_build_boundary(
         catalog, decode_build_boundary_decision(boundary_request, boundary_response), caret_target=caret_target)
 

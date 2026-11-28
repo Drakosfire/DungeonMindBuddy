@@ -277,6 +277,7 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
         placement_state, placement = build_boundary_opening(
             state["user_question"], state["interaction"]["current_page_title"], catalog,
             caret=write_capability.basis.caret,
+            generated_image=requested_work == PLACE_GENERATED_IMAGE,
         )
         followup_state["interaction"][OPENING_STATE_KEY] = placement_state
         questions.update({
