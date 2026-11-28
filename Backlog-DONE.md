@@ -16,6 +16,24 @@ For current work, consult [the product backlog](Backlog.md), the
 and the owning issues and PRs. Repository operating policy lives in
 [AGENTS.md](AGENTS.md).
 
+## [DONE] Distinct Build document title — 2026-11-28
+
+Build displays the saved document title and Rename control in a compact interface
+header above the editable canvas. Owned hosted World pages use the existing
+revision-checked save path for title changes. The authored page keeps its own
+typography and headings.
+
+On hosted Buddy at `47f5fb751eef` (App schema `20261128_0218`), the header and
+Rename control fit at 1440 px and 390 px. The disposable Pilot document had its
+own first heading, “The Amber Observatory.” Keyboard activation opened Rename,
+the title update returned HTTP 200 and showed Saved, and a reload kept the new
+title while preserving the authored heading and body.
+
+[Backlog capture #5006](https://github.com/Drakosfire/DungeonMindBuddy/pull/5006)
+· [Title UI #5054](https://github.com/Drakosfire/DungeonMindBuddy/pull/5054)
+· [Hosted rename #5065](https://github.com/Drakosfire/DungeonMindBuddy/pull/5065)
+· [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46197118793)
+
 ## [DONE] Permanently delete a statblock from Build — 2026-11-28
 
 The World-scoped Build toolbar permanently deletes the selected statblock's
