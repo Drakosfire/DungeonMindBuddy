@@ -452,8 +452,20 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                 headers={"Cache-Control": "no-store"},
             )(scope, receive, send)
         if image_flow and path == "/__benchmark/image-placement-retained" and method == "GET":
-            return await JSONResponse({"retained": (directory / "image-placement-wire-response.json").is_file()},
-                                      headers={"Cache-Control": "no-store"})(scope, receive, send)
+            retained = (directory / "image-placement-wire-response.json").is_file()
+            result = {"retained": retained, "turn_id": None}
+            if retained and placement_request is not None:
+                from application_state.agent_conversation.repository import get_turn_by_world_key
+                from application_state.unit_of_work import unit_of_work
+
+                key = uuid5(NAMESPACE_URL, f"dmb-agent-turn:{world}:{placement_request['turn_id']}")
+                with unit_of_work() as conn:
+                    entry = get_turn_by_world_key(conn, world, key)
+                if entry is not None:
+                    turn = entry[0]
+                    if str(turn.conversation_id) == fresh["active_conversation_id"] and turn.status == "completed":
+                        result["turn_id"] = str(turn.turn_id)
+            return await JSONResponse(result, headers={"Cache-Control": "no-store"})(scope, receive, send)
         if live and path == "/__benchmark/browser-response-retained" and method == "GET":
             wire_path = directory / (wire_name + ".json")
             result = {"retained": wire_path.is_file()}
