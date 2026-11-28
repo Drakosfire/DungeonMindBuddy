@@ -57,3 +57,43 @@ def test_postimage_refuses_substitution_or_other_edits(postimage, mutation):
             editor += " "
     with pytest.raises(ApplicationStateConflictError):
         placement.require_postimage(editor, draft, json.dumps(after), markdown)
+
+
+def test_generated_image_completion_requires_its_acknowledged_boundary(postimage):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from application_state.agent_conversation import types as ledger
+    from application_state.agent_conversation.native_completion import _join_build_generated_image_completion
+    from application_state.agent_conversation.native_execution import NativeBuildActionV1
+
+    placement, _, _, _, _ = postimage
+    producer = uuid4()
+    digest = "a" * 64
+    completion = ledger.BuildGeneratedImageCompletionV1(
+        context_receipt_sha256=digest, disposition="ready", placement=placement,
+    )
+    opening = ledger.BuildRequestedWorkResolutionV1.model_construct(
+        event_id=uuid4(), controller_attempt_id=producer, requested_work="place_generated_image",
+        paragraph_placement=SimpleNamespace(target=placement.boundary),
+        resolution={"source_scope": "anchored", "barrier": None},
+    )
+    binding = ledger.BuildGeneratedImageCompletionBindingV1(
+        kind="build_generated_image_completion_binding_v1", event_id=uuid4(), sequence=1,
+        provider_attempt_id=producer, completion_sha256=ledger.canonical_sha256(completion),
+        claim_graph_event_ids={}, opening_event_id=opening.event_id,
+    )
+    execution = SimpleNamespace(
+        policy=SimpleNamespace(action=NativeBuildActionV1.model_construct(
+            write_capability=SimpleNamespace(basis=placement.basis),
+        )),
+        events=[opening, binding],
+    )
+    receipt = SimpleNamespace(context_receipt_sha256=digest)
+    _join_build_generated_image_completion(completion, receipt, execution, producer, {})
+
+    with pytest.raises(ValueError, match="acknowledged Build choice"):
+        _join_build_generated_image_completion(completion, receipt, execution, uuid4(), {})
+    execution.events[0] = opening.model_copy(update={"paragraph_placement": None})
+    with pytest.raises(ValueError, match="captured page or paragraph"):
+        _join_build_generated_image_completion(completion, receipt, execution, producer, {})

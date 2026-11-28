@@ -37,6 +37,7 @@ from application_state.agent_conversation.types import (
     BuildAuthoringCompletionV1,
     BuildGraphReferenceCompletionV1,
     BuildImageMoveCompletionV1,
+    BuildGeneratedImageCompletionV1,
     BuildImagePreparationCompletionV1,
     BuildSourcePassageCitationV1,
     SurfaceSourcePassageCitationV1,
@@ -854,7 +855,7 @@ class AgentSurfaceNativeContextResponseV1(BaseModel):
     schema_: Literal['dmb_agent_surface_native_context_response_v1'] = Field(
         default='dmb_agent_surface_native_context_response_v1',alias='schema')
     receipt: SurfaceNativeContextReceiptV1
-    completion: SurfaceNativeCompletionV1 | NativePlanGraphClarificationCompletionV1 | BuildAuthoringCompletionV1 | BuildImagePreparationCompletionV1 | BuildGraphReferenceCompletionV1 | BuildImageMoveCompletionV1 | None
+    completion: SurfaceNativeCompletionV1 | NativePlanGraphClarificationCompletionV1 | BuildAuthoringCompletionV1 | BuildImagePreparationCompletionV1 | BuildGraphReferenceCompletionV1 | BuildImageMoveCompletionV1 | BuildGeneratedImageCompletionV1 | None
     execution: AgentPlanWorldGraphExecutionProjectionV1 | None
     delivery_replay: bool
     deferred_build_citations: DeferredBuildCitationMembership | None = Field(
@@ -868,7 +869,7 @@ class AgentBuildPendingContextResponseV1(BaseModel):
     schema_: Literal['dmb_agent_build_pending_context_response_v1'] = Field(
         default='dmb_agent_build_pending_context_response_v1', alias='schema')
     receipt: BuildPendingContextReceiptV1
-    completion: SurfaceNativeCompletionV1 | BuildAuthoringCompletionV1 | BuildImagePreparationCompletionV1 | BuildImageMoveCompletionV1 | None
+    completion: SurfaceNativeCompletionV1 | BuildAuthoringCompletionV1 | BuildImagePreparationCompletionV1 | BuildImageMoveCompletionV1 | BuildGeneratedImageCompletionV1 | None
     execution: AgentPlanWorldGraphExecutionProjectionV1 | None
     delivery_replay: bool
 

@@ -242,15 +242,17 @@ def _join_pending_turn_fields(receipt, execution, provenance, intent_fingerprint
         raise ValueError("Pending stored request fingerprint differs from admission")
     if completion is None:
         if assistant_text is not None or any(type(event) in (t.CompletionBindingEventV1,
-                t.BuildImageMoveCompletionBindingV1) for event in execution.events):
+                t.BuildImageMoveCompletionBindingV1, t.BuildGeneratedImageCompletionBindingV1) for event in execution.events):
             raise ValueError("Pending prefix has no registered terminal output owner")
     else:
         from .native_completion import SurfaceNativeCompletionV1, validate_retained_completion
         if type(completion) is SurfaceNativeCompletionV1:
             validate_retained_completion(completion, receipt, execution, completion.producing_provider_attempt_id, {})
-        elif type(completion) is t.BuildImageMoveCompletionV1:
+        elif type(completion) in (t.BuildImageMoveCompletionV1, t.BuildGeneratedImageCompletionV1):
             binding = execution.events[-1] if execution.events else None
-            if type(binding) is not t.BuildImageMoveCompletionBindingV1:
+            binding_type = (t.BuildImageMoveCompletionBindingV1
+                if type(completion) is t.BuildImageMoveCompletionV1 else t.BuildGeneratedImageCompletionBindingV1)
+            if type(binding) is not binding_type:
                 raise ValueError("Pending image review requires its typed completion binding")
             validate_retained_completion(completion, receipt, execution, binding.provider_attempt_id, {})
             if assistant_text != "\n".join(segment.text for segment in completion.answer_segments):
