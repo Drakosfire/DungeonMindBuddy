@@ -256,13 +256,22 @@ def _join_pending_turn_fields(receipt, execution, provenance, intent_fingerprint
     if t.submitted_turn_intent_fingerprint_v2(execution.policy.action.intent) != intent_fingerprint:
         raise ValueError("Pending stored request fingerprint differs from admission")
     if completion is None:
-        if assistant_text is not None or any(type(event) is t.CompletionBindingEventV1 for event in execution.events):
+        if assistant_text is not None or any(type(event) in (t.CompletionBindingEventV1,
+                t.BuildGeneratedImageCompletionBindingV1) for event in execution.events):
             raise ValueError("Pending prefix has no registered terminal output owner")
     else:
         from .native_completion import SurfaceNativeCompletionV1, validate_retained_completion
         if type(completion) is SurfaceNativeCompletionV1:
             validate_retained_completion(completion, receipt, execution, completion.producing_provider_attempt_id, {})
-        elif type(completion) is t.BuildAuthoringCompletionV1:
+        elif type(completion) is t.BuildGeneratedImageCompletionV1:
+            binding = execution.events[-1] if execution.events else None
+            if type(binding) is not t.BuildGeneratedImageCompletionBindingV1:
+                raise ValueError("Pending image review requires its typed completion binding")
+            validate_retained_completion(completion, receipt, execution, binding.provider_attempt_id, {})
+            if assistant_text != "\n".join(segment.text for segment in completion.answer_segments):
+                raise ValueError("Pending image review differs from its completion text")
+            return
+        elif type(completion) in (t.BuildAuthoringCompletionV1, t.BuildImagePreparationCompletionV1):
             from .build_authoring import validate_native_authoring_binding
             validate_native_authoring_binding(completion, receipt, execution, completion.provider_attempt_id, {})
         else:
@@ -646,10 +655,15 @@ def pending_source_free_terminal(execution):
         return None
     work = work[0]
     if work.requested_work not in {
-            'clarify_request', 'clarify_creation', 'review_blank_lore_page', 'write_current_page',
+            'clarify_request', 'clarify_creation', 'review_blank_lore_page', 'write_current_page', 'prepare_image',
             *UNAVAILABLE}:
         return None
     validate_resolution_metadata(work, execution.policy)
+    if (work.requested_work == 'prepare_image'
+            and (work.resolution.get('source_scope') != 'anchored'
+                 or work.resolution.get('barrier') is not None
+                 or work.operation != 'prepare_build_image')):
+        return None
     if (work.requested_work in UNAVAILABLE
             and (work.resolution.get('barrier') != 'requested_executor_not_offered'
                  or work.resolution.get('source_scope') not in ('anchored', 'uncertain'))):

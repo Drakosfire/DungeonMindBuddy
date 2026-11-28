@@ -2,6 +2,7 @@ import {readSavedConversationVariantTarget,savedConversationVariantHref,type Sav
 import {workPlanFence,workPlanBelongsTo,parseWorkPlanFence,workPlanIdentity,type WorkPlanReference} from '../surface/workPlans/workPlanReference';
 import { pickMediaInsertion,pickDocumentInsertion } from '../documentEditing/pickMediaInsertion';
 import type { Editor, JSONContent } from '@tiptap/core';
+import { mediaMarkdown } from '../media/mediaReferences';
 import {closeHistory} from '@tiptap/pm/history';
 import {Fragment} from '@tiptap/pm/model';
 import type { WorldBuildDraftSnapshotV1 } from '../api/types';
@@ -46,6 +47,21 @@ export interface PreparedBuildGraphReference {
   afterDraft: string;
   postimage: Omit<BuildGraphReferenceApply,'apply_id'>;
 }
+export interface BuildGeneratedImagePlacement {
+  basis: BuildProposalBasis;
+  boundary: BuildProseBoundaryTarget;
+  conversation_id: string;
+  pointer_revision: number;
+  anchor_text: string;
+  asset_id: string;
+  alt: string;
+}
+export interface PreparedBuildGeneratedImage {
+  captured: CapturedBuildInsertion;
+  afterEditorJson: string;
+  afterDraft: string;
+  postimage: Omit<BuildGraphReferenceApply,'apply_id'>;
+}
 export interface PreparedBuildImageMove {
   editorJson: string;
   afterEditorJson: string;
@@ -72,6 +88,8 @@ export interface BuildComposeBridge {
   canReviewGraphReference?: (worldId: string, documentId: string) => boolean;
   prepareGraphReference?: (placement: BuildGraphReferencePlacement) => Promise<PreparedBuildGraphReference>;
   applyGraphReference?: (prepared: PreparedBuildGraphReference) => void;
+  prepareGeneratedImage?: (placement: BuildGeneratedImagePlacement) => Promise<PreparedBuildGeneratedImage>;
+  applyGeneratedImage?: (prepared: PreparedBuildGeneratedImage) => void;
   pickWorkPlanInsertion?: (options:{signal:AbortSignal;operationId:string})=>Promise<CapturedBuildInsertion>;
   observeWorkPlan?: (reference:WorkPlanReference,onPresence:(present:boolean)=>void)=>()=>void;
   prepareWorkPlan?: (captured:CapturedBuildInsertion,reference:WorkPlanReference)=>Promise<PreparedWorkPlanPlacement>;
@@ -132,6 +150,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
   }
   const boundProse = new WeakSet<CapturedBuildInsertion>();
   const preparedGraphs = new WeakSet<PreparedBuildGraphReference>();
+  const preparedImages = new WeakMap<PreparedBuildGeneratedImage, JSONContent[]>();
   function proseState() {
     const now = getCurrent();
     return now ? {editor: now.editor, canEdit: now.canEdit, draftGeneration: now.draftGeneration,
@@ -454,6 +473,44 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       const result = rootBoundaryTransaction(captured,[graphParagraph(placement)],'page-graph-ref');
       if (JSON.stringify(result.after) !== prepared.afterEditorJson || result.body !== prepared.afterDraft)
         throw new Error('The prepared Graph reference changed. Review the current page.');
+      captured.editor.view.dispatch(closeHistory(result.transaction));
+      applied.add(captured);
+      changed(captured.editor);
+    },
+    async prepareGeneratedImage({basis, boundary, asset_id, alt, anchor_text}) {
+      if (basis.visibility !== 'internal' || basis.selection || basis.content_sha256 !== basis.draft_sha256)
+        throw new Error('Image placement requires the original saved internal page.');
+      if (await sha256(anchor_text) !== boundary.before_text_sha256)
+        throw new Error('The reviewed paragraph differs from the placement target.');
+      const content = admitMarkdownInsertion(mediaMarkdown(asset_id, alt)).content;
+      const captured = await bridge.restore(basis, undefined, undefined, boundary);
+      const result = rootBoundaryTransaction(captured, content, 'page-generated-image');
+      const afterEditorJson = JSON.stringify(result.after);
+      const [editor_sha256, draft_sha256, content_sha256] = await Promise.all([
+        sha256(afterEditorJson), sha256(result.body),
+        sha256(result.projection?.markdown ?? preserveLeadingYamlFrontmatter(result.savedMarkdown, result.body)),
+      ]);
+      assertSame(captured, true);
+      const prepared = Object.freeze({
+        captured, afterEditorJson, afterDraft: result.body,
+        postimage: Object.freeze({
+          editor_sha256, draft_sha256, content_sha256,
+          presentation_sha256: presentationFingerprint(result.projection?.presentation),
+        }),
+      });
+      preparedImages.set(prepared, content);
+      return prepared;
+    },
+    applyGeneratedImage(prepared) {
+      const {captured} = prepared;
+      assertSame(captured, true);
+      const content = preparedImages.get(prepared);
+      if (!content || applied.has(captured))
+        throw new Error('This image placement is no longer available. Review the current page.');
+      preparedImages.delete(prepared);
+      const result = rootBoundaryTransaction(captured, content, 'page-generated-image');
+      if (JSON.stringify(result.after) !== prepared.afterEditorJson || result.body !== prepared.afterDraft)
+        throw new Error('The prepared image placement changed. Review the current page.');
       captured.editor.view.dispatch(closeHistory(result.transaction));
       applied.add(captured);
       changed(captured.editor);

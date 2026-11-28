@@ -445,11 +445,17 @@ class BuildJevDriver:
                     question="Which offered operation serves this user turn in its conversation context?",
                     options=options),))
         if (adapter.budget.get('buildJevActions') or {}).get('intentional_response_policy') is not None:
-            from application_state.agent_conversation.build_intentional_response import POLICY, WORK, decision_instructions
+            from application_state.agent_conversation.build_intentional_response import (
+                POLICY, IMAGE_DIRECTION_MENU_DIGEST, _menu_work, decision_instructions,
+            )
+
+            action_budget = adapter.budget['buildJevActions']
+            menu = action_budget.get('requested_work_menu_sha256', IMAGE_DIRECTION_MENU_DIGEST)
+            instructions = decision_instructions(menu)
             selection_state = {'user_question': adapter.request.message, 'interaction': self._interaction,
-                               'rules': decision_instructions(), 'requested_work_policy': POLICY}
+                               'rules': instructions, 'requested_work_policy': POLICY}
             self._selection_intent = DecisionIntent(request_id='select:' + digest(selection_state), phase='select', state=selection_state,
-                questions=(DecisionQuestion(name='requested_work', kind='choice', question=decision_instructions(), options=tuple(WORK)),))
+                questions=(DecisionQuestion(name='requested_work', kind='choice', question=instructions, options=tuple(_menu_work(menu))),))
         if self._selection_intent is not None and "related_page_catalog" in self._interaction:
             from application_state.agent_conversation.build_related_pages import PagePointer,question_name,question_text
             extra=tuple(DecisionQuestion(name=question_name(i),kind="choice",question=question_text(PagePointer.model_validate(page)),options=("read","skip"))
@@ -534,7 +540,7 @@ class BuildJevDriver:
 
     def _init_native(self):
         """Build selects its own work; shared native retrieval owns acquisition."""
-        from application_state.agent_conversation.build_intentional_response import POLICY, WORK, decision_instructions
+        from application_state.agent_conversation.build_intentional_response import POLICY, _GENERATED_IMAGE_WORK, decision_instructions
         a = self._adapter
         self._interaction = freeze_interaction(a)
         state = dict(user_question=a.request.message, interaction=self._interaction,
@@ -550,7 +556,7 @@ class BuildJevDriver:
             from application_state.agent_conversation.build_intentional_response import semantic_routing_state
             state = semantic_routing_state(a.request.message, self._interaction, a.request.build_authored_references,
                 write_capability=a.request.build_write_capability)
-        questions = (DecisionQuestion(name='requested_work',kind='choice',question=decision_instructions(),options=tuple(WORK)),)
+        questions = (DecisionQuestion(name='requested_work',kind='choice',question=decision_instructions(),options=tuple(_GENERATED_IMAGE_WORK)),)
         capture = a.request.build_image_move_capture
         if capture is not None:
             from application_state.build_proposal.image_move_decision import BuildImageMoveDecision, OPENING_STATE_KEY
@@ -584,7 +590,7 @@ class BuildJevDriver:
         if self._boundary_catalog is not None:
             _, placement_questions = build_boundary_opening(
                 a.request.message, self._interaction["current_page"]["title"], self._boundary_catalog,
-                caret=a.request.build_write_capability.basis.caret,
+                caret=a.request.build_write_capability.basis.caret, generated_image=True,
             )
             questions += tuple(DecisionQuestion(name=q.name, kind="choice", question=q.question, options=q.options)
                                for q in placement_questions)
@@ -1311,7 +1317,7 @@ class BuildJevDriver:
                 return self.step
             if (a.budget.get('buildJevActions') or {}).get('intentional_response_policy') is not None:
                 from application_state.agent_conversation.build_intentional_response import (
-                    MENU_DIGEST, RESOLVER_DIGEST, UnresolvedDiscussionSource,
+                    _captured_semantics, UnresolvedDiscussionSource,
                     opening_image_choice, opening_work, operation_id, resolution_for,
                 )
                 from generationengine.types import DecisionResult
@@ -1349,12 +1355,13 @@ class BuildJevDriver:
                 _require_guest_build_discussion(a, label=label, graph_reference=graph_reference, image_move=image_move)
                 resolution = resolution_for(execution.policy, label, source_scope=source_scope)
                 placement = paragraph_placement_for(execution.policy, request, actual_response, a.request.message, label)
+                _, _, menu, resolver = _captured_semantics(execution.policy)
                 selected = resolution['operation']
                 authorization = next(e for e in execution.events if isinstance(e, ledger.ProviderAttemptAuthorizedEventV3) and e.provider_attempt_id == a.last_provider_attempt_id)
                 event = ledger.BuildRequestedWorkResolutionV1(kind='build_requested_work_resolved_v1', event_id=uuid4(), sequence=len(execution.events),
                     controller_attempt_id=authorization.provider_attempt_id, controller_envelope_sha256=authorization.envelope_sha256,
                     controller_response_sha256=hashlib.sha256(raw.encode()).hexdigest(), machine_request_id=plan.request_id,
-                    requested_work=label, intent_family=resolution['intent_family'], menu_sha256=MENU_DIGEST, resolver_sha256=RESOLVER_DIGEST,
+                    requested_work=label, intent_family=resolution['intent_family'], menu_sha256=menu, resolver_sha256=resolver,
                     response_capabilities_sha256=(digest(asdict(execution.policy.action.capabilities)) if self._native else execution.policy.response_capabilities_sha256), resolution=resolution,
                     paragraph_placement=placement,
                     typed_graph_reference=graph_reference,
@@ -1370,7 +1377,7 @@ class BuildJevDriver:
                     self.image_move_opening_proof = {
                         "request_json": prepared.body.decode(), "response_json": raw,
                     }
-                if image_terminal or graph_reference == "place_existing_reference":
+                if image_terminal or graph_reference == "place_existing_reference" or label == "place_generated_image":
                     self._selection_intent = None
                     self._pending = None
                     return self.step
