@@ -93,3 +93,28 @@ it('shows an unfamiliar captured envelope instead of an empty input view', () =>
   render(<PreparedRequestInspector payloadJson={JSON.stringify({prompt:'Exact input', options:{temperature:0}})} />)
   expect(screen.getByLabelText('Captured request')).toHaveTextContent('Exact input')
 })
+
+it('selects readable prompt sections and groups settings from the same capture', () => {
+  const requestText = 'First paragraph\n\nSecond paragraph'
+  const payloadJson = JSON.stringify({
+    instructions: 'Ground the answer',
+    conversation_history: 'Prior dialogue',
+    world_context: 'Saved world facts',
+    current_request: requestText,
+    model: 'luna', reasoning: { effort: 'low' }, stream: true,
+  })
+  render(<PreparedRequestInspector payloadJson={payloadJson} />)
+  const nav = within(screen.getByRole('navigation', { name: 'Prompt sections' }))
+  const request = screen.getByLabelText('Captured request')
+  const current = nav.getByRole('button', { name: 'Current request' })
+  fireEvent.click(current)
+  expect(current).toHaveAttribute('aria-pressed', 'true')
+  expect(request.querySelector('pre')?.textContent).toBe(requestText)
+  expect(request).not.toHaveTextContent('Prior dialogue')
+  fireEvent.click(nav.getByRole('button', { name: 'World context' }))
+  expect(request).toHaveTextContent('Saved world facts')
+  fireEvent.click(nav.getByRole('button', { name: 'Model settings' }))
+  expect(request).toHaveTextContent('"model": "luna"')
+  expect(request).toHaveTextContent('"reasoning"')
+  expect(request).toHaveTextContent('"stream": true')
+})

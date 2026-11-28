@@ -41,6 +41,7 @@ function format(value: unknown, raw: boolean): string {
 /** Presentation of an actual captured request; callers own identity and authorization. */
 export function PreparedRequestInspector({ payloadJson, previousPayloadJson }: { payloadJson: string; previousPayloadJson?: string }) {
   const [selected, setSelected] = useState<string | null>(null)
+  const [activeSection, setActiveSection] = useState<string | null>(null)
   const [raw, setRaw] = useState(false)
   const body = JSON.parse(payloadJson) as Record<string, unknown>
   const parts = components(body)
@@ -57,8 +58,29 @@ export function PreparedRequestInspector({ payloadJson, previousPayloadJson }: {
   const systemMessages = messages.filter(item => item.value !== null && typeof item.value === 'object'
     && !Array.isArray(item.value) && 'role' in item.value && item.value.role === 'system')
   const otherMessages = messages.filter(item => !systemMessages.includes(item))
-  const system = parts.find(item => item.pointer === '/instructions')
-  const jevInput = parts.filter(item => item.pointer === '/state' || item.pointer === '/questions')
+  const labels = new Map([
+    ['/conversation_history', 'Conversation history'], ['/world_context', 'World context'],
+    ['/current_request', 'Current request'], ['/state', 'State'], ['/questions', 'Questions'],
+    ['/input', 'Input'], ['/messages', 'Messages'],
+  ])
+  const sections = [
+    ...parts.filter(item => item.pointer === '/instructions'),
+    ...systemMessages.map(item => ({ ...item, label: 'System instructions · ' + item.label })),
+    ...parts.filter(item => ['/conversation_history', '/world_context', '/current_request'].includes(item.pointer)),
+    ...otherMessages,
+    ...parts.filter(item => item.pointer === '/state' || item.pointer === '/questions'),
+  ].map(item => ({ ...item, label: labels.get(item.pointer) ?? item.label }))
+  if (sections.length === 0) sections.push({ pointer: '', label: 'Captured input', value: body })
+  const settingKeys = new Set([
+    'model', 'reasoning', 'reasoning_effort', 'service_tier', 'stream', 'temperature',
+    'top_p', 'max_output_tokens', 'max_completion_tokens', 'max_tokens', 'text',
+    'response_format', 'tool_choice', 'parallel_tool_calls', 'store',
+  ])
+  const settings = Object.fromEntries(Object.entries(body).filter(([key]) => settingKeys.has(key)))
+  const navigation = Object.keys(settings).length
+    ? [...sections, { pointer: '/model-settings', label: 'Model settings', value: settings }]
+    : sections
+  const visibleSection = navigation.find(item => item.pointer === activeSection)
   const inputText = (value: unknown) => {
     if (value && typeof value === 'object' && !Array.isArray(value) && 'content' in value) {
       const message = value as Record<string, unknown>
@@ -69,13 +91,18 @@ export function PreparedRequestInspector({ payloadJson, previousPayloadJson }: {
     return format(value, false)
   }
   return <div className="buddy-prompt">
-    <section aria-label="Captured request" className="buddy-prompt__readable">
-      {system && <section><h5>System instructions</h5><pre tabIndex={0}>{inputText(system.value)}</pre></section>}
-      {systemMessages.map(item => <section key={item.pointer}><h5>{item.label}</h5><pre tabIndex={0}>{inputText(item.value)}</pre></section>)}
-      {otherMessages.map(item => <section key={item.pointer}><h5>{item.label}</h5><pre tabIndex={0}>{inputText(item.value)}</pre></section>)}
-      {jevInput.map(item => <section key={item.pointer}><h5>{item.pointer === '/state' ? 'State' : 'Questions'}</h5><pre tabIndex={0}>{inputText(item.value)}</pre></section>)}
-      {!system && messages.length === 0 && jevInput.length === 0 && <section><h5>Captured input</h5><pre tabIndex={0}>{format(body, false)}</pre></section>}
-    </section>
+    <div className="buddy-prompt__layout">
+      <nav aria-label="Prompt sections">
+        <button type="button" aria-pressed={!visibleSection} onClick={() => setActiveSection(null)}>Full prompt</button>
+        {navigation.map(item => <button key={item.pointer} type="button"
+          aria-pressed={visibleSection === item} onClick={() => setActiveSection(item.pointer)}>{item.label}</button>)}
+      </nav>
+      <section aria-label="Captured request" className="buddy-prompt__readable">
+        {(visibleSection ? [visibleSection] : sections).map(item => <section key={item.pointer}>
+          <h5>{item.label}</h5><pre tabIndex={0}>{inputText(item.value)}</pre>
+        </section>)}
+      </section>
+    </div>
     <details className="buddy-prompt__disclosure">
       <summary>Request details and exact JSON</summary>
       <p>Captured request configuration and tool definitions.</p>
