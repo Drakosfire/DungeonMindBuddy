@@ -1195,7 +1195,7 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
             or decision.get("state", {}).get("requested_work_policy") != POLICY
             or decision.get("state", {}).get("user_question") != user_text)
         or event.requested_work != label
-        or event.intent_family != WORK[label].family
+        or event.intent_family != resolution["intent_family"]
         or event.menu_sha256 != menu
         or event.resolver_sha256 != resolver
         or event.capability_sha256 != capability
