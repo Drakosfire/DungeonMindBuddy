@@ -10,6 +10,7 @@ from application_state.agent_conversation.service import _lock_pointer, _ready_d
 from application_state.build_proposal.service import _require_origin_claim
 from application_state.build_proposal.types import (
     BuildImagePreparation,
+    BuildProposalBasis,
     BuildProposalReservation,
 )
 from application_state.errors import (
@@ -107,6 +108,52 @@ class BuildImageService:
                 (world, conversation_id, owner),
             ).fetchall()
         return [BuildImagePreparation.model_validate(row[0]) for row in rows]
+
+    def resolve_generated_asset(
+        self,
+        action_id: UUID,
+        owner: str,
+        *,
+        asset_owner: str,
+        conversation_id: UUID,
+        basis: BuildProposalBasis,
+    ) -> tuple[UUID, str] | None:
+        """Resolve one retained generation and its authored alt text within the live scope."""
+        if basis.visibility != "internal":
+            return None
+        page = Jsonb({
+            "world_id": basis.world_id,
+            "document_id": basis.document_id,
+            "registry_revision": basis.registry_revision,
+            "content_sha256": basis.content_sha256,
+            "visibility": "internal",
+        })
+        with unit_of_work(_ready_dsn()) as conn:
+            rows = conn.execute(
+                """
+                SELECT a.asset_id, p.payload->>'alt'
+                FROM agent.build_proposal p
+                JOIN agent.world_state w
+                  ON w.world_id = p.world_id
+                 AND w.active_conversation_id = p.conversation_id
+                 AND to_jsonb(w.pointer_revision) = p.payload #> '{reservation,expected_pointer_revision}'
+                JOIN media.asset a
+                  ON a.provenance #>> '{preparation,action_id}' = p.action_id::text
+                 AND a.provenance->>'kind' = 'generation'
+                JOIN media.storage s USING (asset_id)
+                WHERE p.action_id = %s AND p.world_id = %s AND p.conversation_id = %s
+                  AND p.payload->>'schema_version' = 'dmb_build_image_preparation_v2'
+                  AND p.payload->>'owner_id' = %s
+                  AND (p.payload #> '{reservation,basis}') @> %s
+                  AND a.owner_id = %s AND s.state IN ('staged', 'ready')
+                  AND (p.payload->>'asset_id' IS NULL OR p.payload->>'asset_id' = a.asset_id::text)
+                LIMIT 2
+                """,
+                (action_id, basis.world_id, conversation_id, owner, page, asset_owner),
+            ).fetchall()
+        if len(rows) > 1:
+            raise ApplicationStateConflictError("Choose which generated image to place.")
+        return rows[0] if rows else None
 
     def associate(
         self, action_id: UUID, asset_id: UUID, owner: str, expected_revision: int,
