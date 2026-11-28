@@ -510,7 +510,7 @@ def test_opening_intent_requires_the_acknowledged_response(monkeypatch):
             c.validate_native_action_events(SimpleNamespace(policy=policy, events=events))
 
 
-def test_build_followup_offers_paragraph_placement_only_for_page_edit(monkeypatch):
+def test_build_followup_offers_paragraph_placement_for_prose_and_generated_image(monkeypatch):
     from types import SimpleNamespace
 
     from application_state.build_proposal import prose_catalog, prose_decision
@@ -519,9 +519,9 @@ def test_build_followup_offers_paragraph_placement_only_for_page_edit(monkeypatc
     catalog = object()
     monkeypatch.setattr(prose_catalog, "catalog_for_build_capability", lambda cap: catalog if cap is capability else None)
 
-    def opening(question, title, captured, *, caret):
+    def opening(question, title, captured, *, caret, generated_image):
         assert (question, title, captured, caret) == ("Add a line.", "Edge", catalog, 4)
-        return {}, (SimpleNamespace(name="paragraph_work", question="Place text?", options=("place", "skip")),)
+        return {}, (SimpleNamespace(name="paragraph_work", question="Place image?" if generated_image else "Place text?", options=("place", "skip")),)
 
     monkeypatch.setattr(prose_decision, "build_boundary_opening", opening)
     state = {"user_question": "Add a line.", "interaction": {"current_page_title": "Edge"}}
@@ -530,6 +530,10 @@ def test_build_followup_offers_paragraph_placement_only_for_page_edit(monkeypatc
     edit = c.build_source_followup_wire(state, "write_current_page", **kwargs)
     assert set(discussion["questions"]) == {"source_need"}
     assert edit["questions"]["paragraph_work"]["criteria"] == {"place": None, "skip": None}
+    image = c.build_source_followup_wire(state, "place_generated_image", related_pages=(object(),), **kwargs)
+    assert image["questions"]["paragraph_work"]["instructions"] == "Place image?"
+    assert image["questions"]["paragraph_work"]["criteria"] == edit["questions"]["paragraph_work"]["criteria"]
+    assert "related_page_labels" not in image["state"]["interaction"]
 
 
 def test_build_image_followup_projects_only_the_captured_offer():
@@ -558,10 +562,17 @@ def test_scoped_opening_distinguishes_image_direction_from_generation_and_retain
     from application_state.agent_conversation import build_intentional_response as contract
 
     prior_menu = "96ac5b43037a5f8d723aaa5cf200c4c2f99415e9d76c446c1da9a3e3cda6a05d"
-    assert contract.known_semantics(prior_menu, contract.SCOPED_BUILD_RESOLVER_DIGEST)
+    retained_resolver = contract._resolver_digest(contract._RETAINED_SCOPED_BUILD_WORK)
+    assert contract.known_semantics(prior_menu, retained_resolver)
+    direction_menu = contract.digest(contract.question(
+        guidance=contract._IMAGE_DIRECTION_SCOPED_BUILD_GUIDANCE,
+        work_options=contract._RETAINED_SCOPED_BUILD_WORK,
+    ))
+    assert contract.known_semantics(direction_menu, retained_resolver)
     prior = contract.opening_work_question(prior_menu)
     current = contract.opening_work_question(contract.SCOPED_BUILD_MENU_DIGEST)
-    assert current["criteria"] == prior["criteria"]
+    assert current["criteria"].keys() - prior["criteria"].keys() == {"place_generated_image"}
+    assert contract.opening_work_question(direction_menu)["criteria"] == prior["criteria"]
     assert "choose prepare_image even when the author says not to generate yet" in current["instructions"]
     assert "Generate is a separate explicit approval" in current["instructions"]
     assert "Generate is a separate explicit approval" not in prior["instructions"]

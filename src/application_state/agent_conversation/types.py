@@ -8,7 +8,7 @@ from application_state.agent_conversation.identifier_limits import (
 )
 
 from graph_memory.ingestion.selection_context import AgentKnowledgeSelection
-from application_state.build_proposal.types import BuildBoundaryResolution, BuildImageMoveDisposition
+from application_state.build_proposal.types import BuildBoundaryResolution, BuildGeneratedImagePlacement, BuildImageMoveDisposition
 
 import hashlib
 from hashlib import sha256
@@ -2325,6 +2325,35 @@ class BuildImageMoveCompletionV1(StrictModel):
         return [PlanWorldGraphConnectiveSegmentV1(kind="connective", text=text)]
 
 
+class BuildGeneratedImageCompletionV1(StrictModel):
+    schema_: Literal["dmb_build_generated_image_completion_v1"] = Field(
+        default="dmb_build_generated_image_completion_v1", alias="schema",
+    )
+    context_receipt_sha256: Digest
+    disposition: Literal["ready", "missing_asset", "ambiguous_asset", "missing_target"]
+    placement: BuildGeneratedImagePlacement | None = None
+
+    @model_validator(mode="after")
+    def exact_placement(self):
+        if (self.disposition == "ready") != (self.placement is not None):
+            raise ValueError("Only a resolved generated image can carry a placement")
+        return self
+
+    @property
+    def answer_context_status(self):
+        return "proposal_ready" if self.placement is not None else "clarification_required"
+
+    @property
+    def answer_segments(self):
+        text = {
+            "ready": "The generated image is ready to place. Review the location, apply it, and save the page.",
+            "missing_asset": "I couldn't find a retained image from our latest direction for this page. Generate it in Image Studio first.",
+            "ambiguous_asset": "More than one image matches. Select the version you want to place.",
+            "missing_target": "Which existing paragraph should I place the generated image before or after?",
+        }[self.disposition]
+        return [PlanWorldGraphConnectiveSegmentV1(kind="connective", text=text)]
+
+
 BUILD_IMAGE_READY_TEXT = "Your image prompt is ready in Image Studio. Review it before generating. Nothing has been generated, inserted or saved."
 
 
@@ -2674,7 +2703,7 @@ class LoreSaveReviewReference(StrictModel):
         return f"Review and confirm the existing draft for {self.title} to create the page."
 
 
-GraphTurnCompletion = Union[LoreSaveReviewReference | BuildGraphReferenceCompletionV1 | BuildImageMoveCompletionV1 | SurfaceEvidenceCompletionV7 | SurfaceEvidenceCompletionV6 | SurfaceEvidenceCompletionV5 | NativeStatementCompletionV1 | BuildIntentionalResponseCompletionV3 | BuildRelationshipReviewCompletionV3 | BuildIntentionalResponseCompletionV2 | BuildRelationshipReviewCompletionV2 | BuildIntentionalResponseCompletionV1 | BuildRelationshipReviewCompletionV1 | BuildConnectedPageReviewCompletionV1 | BuildCollaborationCompletionV1 | BuildRelatedPageCompletionV1 | BuildDraftContextCompletionV1 | BuildNamedGraphCompletionV3 | SurfaceEvidenceCompletionV4 | SurfaceEvidenceCompletionV3 | SurfaceEvidenceCompletionV2 | SurfaceEvidenceCompletionV1 | SurfaceSourceCompletionV1 | PlayWorldGraphCompletionV1 | PlanWorldGraphCompletion | BuildGraphCompletionV1 | BuildGraphCompletionV2 | BuildAuthoringCompletionV1 | BuildImagePreparationCompletionV1, "SurfaceNativeCompletionV1", "NativePlanGraphClarificationCompletionV1"]
+GraphTurnCompletion = Union[LoreSaveReviewReference | BuildGraphReferenceCompletionV1 | BuildImageMoveCompletionV1 | BuildGeneratedImageCompletionV1 | SurfaceEvidenceCompletionV7 | SurfaceEvidenceCompletionV6 | SurfaceEvidenceCompletionV5 | NativeStatementCompletionV1 | BuildIntentionalResponseCompletionV3 | BuildRelationshipReviewCompletionV3 | BuildIntentionalResponseCompletionV2 | BuildRelationshipReviewCompletionV2 | BuildIntentionalResponseCompletionV1 | BuildRelationshipReviewCompletionV1 | BuildConnectedPageReviewCompletionV1 | BuildCollaborationCompletionV1 | BuildRelatedPageCompletionV1 | BuildDraftContextCompletionV1 | BuildNamedGraphCompletionV3 | SurfaceEvidenceCompletionV4 | SurfaceEvidenceCompletionV3 | SurfaceEvidenceCompletionV2 | SurfaceEvidenceCompletionV1 | SurfaceSourceCompletionV1 | PlayWorldGraphCompletionV1 | PlanWorldGraphCompletion | BuildGraphCompletionV1 | BuildGraphCompletionV2 | BuildAuthoringCompletionV1 | BuildImagePreparationCompletionV1, "SurfaceNativeCompletionV1", "NativePlanGraphClarificationCompletionV1"]
 
 
 class GraphCompletionRejectionCode(str, Enum):
@@ -3961,6 +3990,11 @@ class BuildImageMoveCompletionBindingV1(CompletionBindingEventV1):
     opening_event_id: UUID
 
 
+class BuildGeneratedImageCompletionBindingV1(CompletionBindingEventV1):
+    kind: Literal["build_generated_image_completion_binding_v1"]
+    opening_event_id: UUID
+
+
 class SourceReadAuthorizationEventV2(GraphExecutionEventBaseV1):
     kind: Literal["source_read_authorized_v2"]
     read_call_id: UUID
@@ -4893,7 +4927,7 @@ class BuildOpeningIntentSelectedV1(GraphExecutionEventBaseV1):
 class BuildRequestedWorkResolutionV1(BuildJevActionSelectionV1):
     kind: Literal['build_requested_work_resolved_v1']
     controller_response_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
-    requested_work: Literal['discuss', 'draft_in_conversation', 'clarify_request', 'plan', 'write_current_page', 'prepare_image', 'review_connected_page', 'review_relationship', 'review_variant_approval', 'review_lore_page', 'review_lore_page_from_conversation', 'change_mechanics', 'build_encounter', 'place_map_coordinates', 'save_page', 'publish_relationships', 'other_creation', 'clarify_creation']
+    requested_work: Literal['discuss', 'draft_in_conversation', 'clarify_request', 'plan', 'write_current_page', 'place_generated_image', 'prepare_image', 'review_connected_page', 'review_relationship', 'review_variant_approval', 'review_lore_page', 'review_lore_page_from_conversation', 'change_mechanics', 'build_encounter', 'place_map_coordinates', 'save_page', 'publish_relationships', 'other_creation', 'clarify_creation']
     intent_family: Literal['discuss', 'create']
     menu_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
     resolver_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
@@ -5075,7 +5109,7 @@ def validate_controller_writer_execution(execution, *, reviewed_action=None) -> 
                 raise ValueError("acquisition cannot continue after writer authorization")
             if latest_attempt is not None and latest_outcome not in {"response_received", "known_not_sent"}:
                 raise ValueError("acquisition requires a resolved controller attempt")
-        elif type(event) in (BuildGraphReferenceCompletionBindingV1, BuildImageMoveCompletionBindingV1):
+        elif type(event) in (BuildGraphReferenceCompletionBindingV1, BuildImageMoveCompletionBindingV1, BuildGeneratedImageCompletionBindingV1):
             if (writer_attempt is not None or latest_attempt != event.provider_attempt_id
                     or latest_outcome != "response_received" or event.claim_graph_event_ids):
                 raise ValueError("Build placement completion must bind its acknowledged controller without a writer")

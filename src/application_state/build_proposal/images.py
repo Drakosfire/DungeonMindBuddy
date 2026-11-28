@@ -1,8 +1,10 @@
 """Durable, owner-bound Harness image preparations; no provider calls."""
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from uuid import UUID
+from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from application_state import media
@@ -10,6 +12,7 @@ from application_state.agent_conversation.service import _lock_pointer, _ready_d
 from application_state.build_proposal.service import _require_origin_claim
 from application_state.build_proposal.types import (
     BuildImagePreparation,
+    BuildProposalBasis,
     BuildProposalReservation,
 )
 from application_state.errors import (
@@ -107,6 +110,101 @@ class BuildImageService:
                 (world, conversation_id, owner),
             ).fetchall()
         return [BuildImagePreparation.model_validate(row[0]) for row in rows]
+
+    def resolve_conversation_image(
+        self,
+        owner: str,
+        *,
+        asset_owner: str,
+        conversation_id: UUID,
+        before_sequence: int,
+        basis: BuildProposalBasis,
+        conn=None,
+    ) -> tuple[UUID, str] | None:
+        """Resolve the last completed direction before this turn, with no older fallback."""
+        latest_direction = sql.SQL("""
+            SELECT p.action_id
+            FROM agent.turn t
+            JOIN agent.build_proposal p
+              ON p.world_id = t.world_id AND p.conversation_id = t.conversation_id
+             AND p.action_id::text = t.completion->>'action_id'
+             AND p.payload #>> '{reservation,origin,durable_turn_id}' = t.turn_id::text
+            WHERE t.world_id = %s AND t.conversation_id = %s AND t.sequence < %s
+              AND t.status = 'completed' AND t.surface_id = 'build'
+              AND t.completion->>'schema' = 'dmb_build_image_preparation_completion_v1'
+              AND p.payload->>'schema_version' = 'dmb_build_image_preparation_v2'
+              AND p.payload->>'owner_id' = %s
+            ORDER BY t.sequence DESC
+            LIMIT 1
+        """)
+        return self._resolve_generated_asset(
+            latest_direction, (basis.world_id, conversation_id, before_sequence, owner),
+            owner=owner, asset_owner=asset_owner, conversation_id=conversation_id, basis=basis, conn=conn,
+        )
+
+    def resolve_generated_asset(
+        self,
+        action_id: UUID,
+        owner: str,
+        *,
+        asset_owner: str,
+        conversation_id: UUID,
+        basis: BuildProposalBasis,
+    ) -> tuple[UUID, str] | None:
+        """Resolve one retained generation and its authored alt text within the live scope."""
+        return self._resolve_generated_asset(
+            sql.SQL("SELECT %s::uuid AS action_id"), (action_id,),
+            owner=owner, asset_owner=asset_owner, conversation_id=conversation_id, basis=basis,
+        )
+
+    def _resolve_generated_asset(
+        self,
+        select_direction: sql.SQL,
+        select_params: tuple,
+        *,
+        owner: str,
+        asset_owner: str,
+        conversation_id: UUID,
+        basis: BuildProposalBasis,
+        conn=None,
+    ) -> tuple[UUID, str] | None:
+        if basis.visibility != "internal":
+            return None
+        page = Jsonb({
+            "world_id": basis.world_id,
+            "document_id": basis.document_id,
+            "registry_revision": basis.registry_revision,
+            "content_sha256": basis.content_sha256,
+            "visibility": "internal",
+        })
+        scope = unit_of_work(_ready_dsn()) if conn is None else nullcontext(conn)
+        with scope as connection:
+            rows = connection.execute(
+                sql.SQL("WITH direction AS (") + select_direction + sql.SQL(""")
+                SELECT a.asset_id, p.payload->>'alt'
+                FROM direction
+                JOIN agent.build_proposal p USING (action_id)
+                JOIN agent.world_state w
+                  ON w.world_id = p.world_id
+                 AND w.active_conversation_id = p.conversation_id
+                 AND to_jsonb(w.pointer_revision) = p.payload #> '{reservation,expected_pointer_revision}'
+                JOIN media.asset a
+                  ON a.provenance #>> '{preparation,action_id}' = p.action_id::text
+                 AND a.provenance->>'kind' = 'generation'
+                JOIN media.storage s USING (asset_id)
+                WHERE p.world_id = %s AND p.conversation_id = %s
+                  AND p.payload->>'schema_version' = 'dmb_build_image_preparation_v2'
+                  AND p.payload->>'owner_id' = %s
+                  AND (p.payload #> '{reservation,basis}') @> %s
+                  AND a.owner_id = %s AND s.state IN ('staged', 'ready')
+                  AND (p.payload->>'asset_id' IS NULL OR p.payload->>'asset_id' = a.asset_id::text)
+                LIMIT 2
+                """),
+                (*select_params, basis.world_id, conversation_id, owner, page, asset_owner),
+            ).fetchall()
+        if len(rows) > 1:
+            raise ApplicationStateConflictError("Choose which generated image to place.")
+        return rows[0] if rows else None
 
     def associate(
         self, action_id: UUID, asset_id: UUID, owner: str, expected_revision: int,

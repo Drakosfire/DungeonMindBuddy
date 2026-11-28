@@ -273,10 +273,11 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
     followup_state = deepcopy(state) | {"selected_work": requested_work}
     questions = {"source_need": source_need_question()}
     catalog = catalog_for_build_capability(write_capability)
-    if requested_work == "write_current_page" and catalog is not None:
+    if requested_work in PARAGRAPH_TARGET_WORK and catalog is not None:
         placement_state, placement = build_boundary_opening(
             state["user_question"], state["interaction"]["current_page_title"], catalog,
             caret=write_capability.basis.caret,
+            generated_image=requested_work == PLACE_GENERATED_IMAGE,
         )
         followup_state["interaction"][OPENING_STATE_KEY] = placement_state
         questions.update({
@@ -284,7 +285,7 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
                           "criteria": dict.fromkeys(choice.options)}
             for choice in placement
         })
-        if graph_reference and write_capability.basis.visibility == "internal":
+        if requested_work == "write_current_page" and graph_reference and write_capability.basis.visibility == "internal":
             from application_state.build_proposal.graph_reference_decision import GRAPH_REFERENCE_OPENING
 
             choice = GRAPH_REFERENCE_OPENING
@@ -298,7 +299,7 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
             raise ValueError("Build image follow-up differs from the opening utterance")
         followup_state["interaction"][IMAGE_STATE_KEY] = image_move.semantic_state()
         questions.update(image_move.wire_questions())
-    if related_pages is not None:
+    if related_pages is not None and requested_work != PLACE_GENERATED_IMAGE:
         from .build_related_pages import question_name, question_text
 
         followup_state["interaction"]["related_page_labels"] = [page.title for page in related_pages]
@@ -347,6 +348,8 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
         raise ValueError("Build source-scope request differs from the verified intent context")
     result = DecisionResult.model_validate(response)
     validated_choice_answers(result, set(expected["questions"]))
+    if requested_work == PLACE_GENERATED_IMAGE:
+        return "anchored"
     if image_move is not None and requested_work == "write_current_page":
         from application_state.build_proposal.image_move_decision import admitted_image_move_choice
 
@@ -430,7 +433,7 @@ def resolve(label, capabilities, *, work_options=None):
     elif work.operation not in capabilities.operations:
         barrier = (
             "current_page_target_absent"
-            if label == "write_current_page"
+            if label in PARAGRAPH_TARGET_WORK
             else "image_capability_absent"
         )
     elif work.review:
@@ -695,7 +698,7 @@ MENU_DIGEST = digest(question(guidance=GUIDANCE))
 RESOLVER_DIGEST = _resolver_digest(WORK)
 # Fresh native Build uses its conversational choices. The previous menu remains
 # available for historical proof reconstruction and reviewed auxiliary actions.
-_SCOPED_BUILD_WORK = MappingProxyType({
+_RETAINED_SCOPED_BUILD_WORK = MappingProxyType({
     name: work for name, work in WORK.items()
     if name not in UNAVAILABLE or name == "other_creation"
 })
@@ -712,18 +715,34 @@ approval review. Image preparation requires an image or prompt requested now;
 describing something for a later image is writing. If the requested action
 belongs in another workflow, use other_creation. These choices grant no
 execution authority."""
-_SCOPED_BUILD_GUIDANCE = _RETAINED_SCOPED_BUILD_GUIDANCE + """
+_IMAGE_DIRECTION_SCOPED_BUILD_GUIDANCE = _RETAINED_SCOPED_BUILD_GUIDANCE + """
 When the author asks to draft an illustration, image, or map description as an editable
 prompt for review, choose prepare_image even when the author says not to generate yet.
 Image preparation drafts the direction only. Generate is a separate explicit approval.
 Keep requests to brainstorm or describe an image as prose in chat under discussion."""
+PLACE_GENERATED_IMAGE = "place_generated_image"
+PARAGRAPH_TARGET_WORK = frozenset({"write_current_page", PLACE_GENERATED_IMAGE})
+_SCOPED_BUILD_WORK = MappingProxyType({
+    **_RETAINED_SCOPED_BUILD_WORK,
+    PLACE_GENERATED_IMAGE: Work(
+        "create", "Place an image just generated in this conversation on the active page.",
+        "propose_build_insertion",
+    ),
+})
+_SCOPED_BUILD_GUIDANCE = _IMAGE_DIRECTION_SCOPED_BUILD_GUIDANCE + """
+Choose place_generated_image when the author explicitly asks to insert or place a
+just-generated image from this conversation on this page. A request for a new image
+remains prepare_image. A request to move an image already on the page remains page editing.
+"""
 SCOPED_BUILD_MENU_DIGEST = digest(question(guidance=_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_RESOLVER_DIGEST = _resolver_digest(_SCOPED_BUILD_WORK)
 _MENU_CONTRACTS = MappingProxyType({
     MENU_DIGEST: (GUIDANCE, WORK, RESOLVER_DIGEST),
     SCOPED_BUILD_MENU_DIGEST: (_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
-    digest(question(guidance=_RETAINED_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK)):
-        (_RETAINED_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
+    digest(question(guidance=_IMAGE_DIRECTION_SCOPED_BUILD_GUIDANCE, work_options=_RETAINED_SCOPED_BUILD_WORK)):
+        (_IMAGE_DIRECTION_SCOPED_BUILD_GUIDANCE, _RETAINED_SCOPED_BUILD_WORK, _resolver_digest(_RETAINED_SCOPED_BUILD_WORK)),
+    digest(question(guidance=_RETAINED_SCOPED_BUILD_GUIDANCE, work_options=_RETAINED_SCOPED_BUILD_WORK)):
+        (_RETAINED_SCOPED_BUILD_GUIDANCE, _RETAINED_SCOPED_BUILD_WORK, _resolver_digest(_RETAINED_SCOPED_BUILD_WORK)),
     digest(question(guidance=_PRE_CONVERSATION_LORE_GUIDANCE, work_options=_PRE_CONVERSATION_LORE_WORK)):
         (_PRE_CONVERSATION_LORE_GUIDANCE, _PRE_CONVERSATION_LORE_WORK, _resolver_digest(_PRE_CONVERSATION_LORE_WORK)),
     digest(question(guidance=_PRE_LORE_PAGE_GUIDANCE, work_options=_PRE_LORE_PAGE_WORK)):
@@ -828,12 +847,12 @@ def validate_resolution_metadata(event, policy):
         raise ValueError("Retained image move choice requires its exact Build capture")
     placement = event.paragraph_placement
     if ((placement is not None and catalog is None)
-            or (placement is None and catalog is not None and event.requested_work == "write_current_page"
+            or (placement is None and catalog is not None and event.requested_work in PARAGRAPH_TARGET_WORK
                 and event.typed_graph_reference != "place_existing_reference")):
         raise ValueError("Build paragraph placement differs from its frozen capability")
     if placement is not None and placement.target is not None:
         alias, _, _ = placement.target.alias.partition(":")
-        if (event.requested_work != "write_current_page"
+        if (event.requested_work not in PARAGRAPH_TARGET_WORK
                 or placement.target != catalog.target(alias, placement.target.operation)):
             raise ValueError("Retained Build paragraph target is outside the exact editor capture")
 
@@ -1126,7 +1145,7 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
     placement = None
     if split is None and (graph_reference != "place_existing_reference" or event.paragraph_placement is not None):
         placement = paragraph_placement_for(policy, request, response, user_text, label)
-    elif followup and label == "write_current_page" and graph_reference != "place_existing_reference":
+    elif followup and label in PARAGRAPH_TARGET_WORK and graph_reference != "place_existing_reference":
         placement = paragraph_placement_for(
             policy, produced_request, DecisionResult.model_validate(produced_response), user_text, label,
         )
@@ -1177,7 +1196,7 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
             or decision.get("state", {}).get("requested_work_policy") != POLICY
             or decision.get("state", {}).get("user_question") != user_text)
         or event.requested_work != label
-        or event.intent_family != WORK[label].family
+        or event.intent_family != resolution["intent_family"]
         or event.menu_sha256 != menu
         or event.resolver_sha256 != resolver
         or event.capability_sha256 != capability

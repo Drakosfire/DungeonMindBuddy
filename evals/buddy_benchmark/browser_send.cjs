@@ -622,16 +622,27 @@ async function run() {
         placementResponse.catch(() => {});
         await page.getByRole("button", {name: /^(Send message|Propose edit)$/}).click();
         assert.ok((await placementResponse).ok(), "Buddy placement request was refused");
-        await pollBrowserRead(() => page.evaluate(async () => {
-          const response = await fetch("/__benchmark/image-placement-retained", {cache: "no-store"});
-          return response.ok && (await response.json()).retained;
-        }), 75000, 250, "retained Buddy placement response");
+        let placementCheckpoint;
+        await pollBrowserRead(async () => {
+          placementCheckpoint = await page.evaluate(async () => {
+            const response = await fetch("/__benchmark/image-placement-retained", {cache: "no-store"});
+            return response.ok ? response.json() : null;
+          });
+          return placementCheckpoint?.retained;
+        }, 75000, 250, "retained Buddy placement response");
+        assert.ok(placementCheckpoint?.turn_id, "Placement did not complete on the pinned conversation");
 
-        const apply = page.getByRole("button", {name: "Apply image placement", exact: true});
-        await pollBrowserRead(async () =>
-          await apply.isVisible() || JSON.stringify(await imageFlowDocument()) !== JSON.stringify(originalImagePage),
-        12000, 150, "Buddy placement review or inserted image");
-        if (await apply.isVisible()) await apply.click();
+        const review = page.getByRole("region", {name: "Generated image placement", exact: true});
+        const apply = review.getByRole("button", {name: "Apply image placement", exact: true});
+        await apply.waitFor({timeout: 12000});
+        assert.deepEqual(await imageFlowDocument(), originalImagePage, "The placement review changed the page before Apply");
+        const validationPath = `/api/live/agent/worlds/${encodeURIComponent(world)}/build-generated-images/${encodeURIComponent(placementCheckpoint.turn_id)}/validate-application`;
+        const validation = page.waitForResponse(response => requestMatches(response.request(), validationPath), {timeout: 15000});
+        validation.catch(() => {});
+        await apply.click();
+        const validated = await validation;
+        assert.ok(validated.ok(), "Image placement validation returned HTTP " + validated.status());
+        await review.getByRole("status").waitFor({timeout: 15000});
         const placed = await imageFlowDocument();
         result.placement_index = verifyConversationImagePlacement(originalImagePage, placed, imageFixture,
           result.generation.asset_id);
