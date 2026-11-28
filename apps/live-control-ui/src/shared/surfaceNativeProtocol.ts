@@ -1,3 +1,5 @@
+import {isBuildProseBoundaryTarget} from '../api/buildDocumentProposalApi';
+import {MEDIA_ASSET_ID} from '../media/mediaReferences';
 import type {BuildPendingContextReceiptV1,SurfaceNativeContextReceiptV1,SurfaceNativeCompletionV1,SurfaceNativeWorkContextV1,PlanSourceContextReceiptV1,NativePlanRequestAdmissionV1} from '../api/types';
 import {exact,canonical,isCollaboration,isDraftReferenceClaim,isRelatedPageClaim,isSavedSourceClaim} from './sourcePassageProtocol';
 import {isNativeGraphQuery,isNativeBuildQueryPending,isNativePlanGraphQueryPending,isNativeClauseCitation} from './nativeStatementAnswerProtocol';
@@ -255,6 +257,48 @@ export function isBuildImageMoveCompletion(value: unknown, receiptHash: string):
       : value.action_id === null && value.placement_sha256 === null);
 }
 
+type GeneratedImageCompletion = import('../api/types').WorldBuildGeneratedImageCompletionV1;
+const generatedImageReplies: Record<GeneratedImageCompletion['disposition'], string> = {
+  ready: "The generated image is ready to place. Review the location, apply it, and save the page.",
+  missing_asset: "I couldn't find a retained image from our latest direction for this page. Generate it in Image Studio first.",
+  ambiguous_asset: "More than one image matches. Select the version you want to place.",
+  missing_target: "Which existing paragraph should I place the generated image before or after?",
+};
+
+export function generatedImageReply(completion: GeneratedImageCompletion): string {
+  return generatedImageReplies[completion.disposition];
+}
+
+export function isGeneratedImageCompletion(value: unknown, receipt: Pick<SurfaceNativeContextReceiptV1,'work_context'|'context_receipt_sha256'>
+  & Partial<Pick<BuildPendingContextReceiptV1,'conversation_observation'>>): value is GeneratedImageCompletion {
+  if (receipt.work_context.surface_id !== 'build'
+      || !exact(value, ['schema','context_receipt_sha256','disposition','placement'])
+      || value.schema !== 'dmb_build_generated_image_completion_v1'
+      || value.context_receipt_sha256 !== receipt.context_receipt_sha256
+      || typeof value.disposition !== 'string'
+      || !Object.hasOwn(generatedImageReplies, value.disposition)) return false;
+  if (value.disposition !== 'ready') return value.placement === null;
+  const placement = value.placement;
+  if (!exact(placement, ['basis','boundary','asset_id','alt','conversation_id','pointer_revision','anchor_text'])
+      || !isBuildProseBoundaryTarget(placement.boundary)
+      || !uuid(placement.conversation_id) || !integer(placement.pointer_revision, 1)
+      || !text(placement.anchor_text) || placement.anchor_text.length > 1_000_000
+      || (receipt.conversation_observation !== undefined
+        && (receipt.conversation_observation.conversation_id !== placement.conversation_id
+          || receipt.conversation_observation.pointer_revision !== placement.pointer_revision))
+      || typeof placement.asset_id !== 'string' || !MEDIA_ASSET_ID.test(placement.asset_id)
+      || !text(placement.alt) || placement.alt.length > 500 || /[\r\n]/.test(placement.alt)) return false;
+  const basis = placement.basis;
+  const saved = receipt.work_context.source_basis;
+  return exact(basis, ['world_id','document_id','registry_revision','content_sha256','visibility',
+    'draft_sha256','editor_sha256','caret','draft_generation','selection_generation'])
+    && basis.world_id === saved.world_id && basis.document_id === saved.document_id
+    && basis.registry_revision === saved.registry_revision && basis.content_sha256 === saved.content_sha256
+    && basis.visibility === 'internal' && saved.visibility === 'internal'
+    && basis.draft_sha256 === basis.content_sha256 && hash(basis.editor_sha256)
+    && integer(basis.caret) && integer(basis.draft_generation) && integer(basis.selection_generation);
+}
+
 /** The shared response envelope is independent of the surface-owned work shape. */
 export function isSurfaceNativeContext(
   v:unknown, validateWork:(work:unknown)=>work is SurfaceNativeWorkContextV1,
@@ -273,7 +317,8 @@ export function isSurfaceNativeContext(
     ||(v.completion===null?membership:!(isSurfaceNativeCompletion(v.completion,v.receipt,planMembership?v.deferred_plan_citations:v.deferred_build_citations)
       ||!membership&&v.receipt.work_context.surface_id==='build'&&(isBuildAuthoringCompletion(v.completion,v.receipt.context_receipt_sha256)||isBuildImageCompletion(v.completion,v.receipt.context_receipt_sha256)
         ||isBuildGraphReferenceCompletion(v.completion,v.receipt.context_receipt_sha256)
-        ||isBuildImageMoveCompletion(v.completion,v.receipt.context_receipt_sha256)))))return false;
+        ||isBuildImageMoveCompletion(v.completion,v.receipt.context_receipt_sha256)
+        ||isGeneratedImageCompletion(v.completion,v.receipt)))))return false;
   const execution=v.execution as import('../api/types').WorldPlanGraphExecutionProjectionV1|null;
   return v.completion===null?history&&(execution===null||execution.claimability!=='completed')
     :execution!==null&&execution.claimability==='completed'&&execution.authorization_state==='response_received';
@@ -306,6 +351,8 @@ export function isBuildPendingContext(v:unknown,validateWork:(work:unknown)=>wor
   const execution=v.execution as import('../api/types').WorldPlanGraphExecutionProjectionV1|null;
   return v.completion===null?!membership&&history&&(execution===null||execution.claimability!=='completed')
     :(isSurfaceNativeCompletion(v.completion,v.receipt,v.deferred_build_citations)
-      ||!membership&&isBuildAuthoringCompletion(v.completion,v.receipt.context_receipt_sha256))&&execution!==null
+      ||!membership&&(isBuildAuthoringCompletion(v.completion,v.receipt.context_receipt_sha256)
+        ||isBuildImageCompletion(v.completion,v.receipt.context_receipt_sha256)
+        ||isGeneratedImageCompletion(v.completion,v.receipt)))&&execution!==null
       &&execution.claimability==='completed'&&execution.authorization_state==='response_received';
 }

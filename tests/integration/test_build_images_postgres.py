@@ -27,10 +27,10 @@ from tests.test_build_image_tool import image_tool
 from tests.test_build_insertion_tool import request_case as _request_case
 
 
-def saved_image(owner):
+def saved_image(owner, provenance=None):
     content = io.BytesIO()
     Image.new("RGB", (3, 2), "green").save(content, format="PNG")
-    row = media.stage_image(content.getvalue(), owner, {"prompt": "Synthetic"})
+    row = media.stage_image(content.getvalue(), owner, provenance or {"prompt": "Synthetic"})
     return row
 
 
@@ -255,3 +255,38 @@ def test_prepared_image_refuses_upload_in_progress(request_case, monkeypatch):
     with pytest.raises(ApplicationStateConflictError, match="unavailable for placement"):
         store.associate(action, image["asset_id"], "local_operator", before.revision)
     assert store.get(action, "local_operator") == before
+
+
+def test_generated_image_resolution_is_exact_and_refuses_ambiguous_variants(request_case, monkeypatch):
+    request, _, _ = request_case
+    tool, message, _, _ = image_tool(request, monkeypatch)
+    action = UUID(json.loads(tool.dispatch(message)["resultJson"])["action_id"])
+    store = BuildImageService()
+    owner = "local_operator"
+    record = store.get(action, owner)
+    scope = {
+        "asset_owner": owner,
+        "conversation_id": record.reservation.conversation_id,
+        "basis": record.reservation.basis,
+    }
+    generated = {
+        "kind": "generation",
+        "preparation": record.model_dump(mode="json", exclude={"owner_id"}),
+    }
+
+    ready(saved_image("foreign", generated))
+    ready(saved_image(owner))
+    assert store.resolve_generated_asset(action, owner, **scope) is None
+
+    first = ready(saved_image(owner, generated))
+    assert store.resolve_generated_asset(action, owner, **scope) == (first["asset_id"], record.alt)
+    assert store.resolve_generated_asset(action, "foreign", **scope) is None
+    other_page = scope["basis"].model_copy(update={"document_id": "other-page"})
+    assert store.resolve_generated_asset(action, owner, **(scope | {"basis": other_page})) is None
+
+    second = saved_image(owner, generated)
+    with pytest.raises(ApplicationStateConflictError, match="Choose which generated image"):
+        store.resolve_generated_asset(action, owner, **scope)
+
+    store.associate(action, second["asset_id"], owner, record.revision)
+    assert store.resolve_generated_asset(action, owner, **scope) == (second["asset_id"], record.alt)
