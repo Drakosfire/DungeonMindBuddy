@@ -633,6 +633,22 @@ async def resolve_hosted_build_page_create(request: Request) -> str:
     return world_id
 
 
+async def resolve_hosted_build_page_rename(request: Request) -> str:
+    subject = _hosted_subject(request)
+    body = await request.json()
+    if (
+        request.query_params or not isinstance(body, dict)
+        or set(body) != {"title", "expected_revision"}
+        or not isinstance(body["title"], str) or not body["title"].strip()
+        or type(body["expected_revision"]) is not int or body["expected_revision"] < 1
+    ):
+        raise _denied()
+    document_id = getattr(request.state, "hosted_route_document_id", None)
+    world_id = await _owned_build_page(subject, document_id)
+    request.state.hosted_build_page_world = world_id
+    return world_id
+
+
 async def resolve_hosted_build_page(request: Request) -> str:
     from apps.live_control_server.services.tiptap_markdown_write import (
         TiptapMarkdownWriteCommitRequest, TiptapMarkdownWritePrepareRequest,
