@@ -4915,6 +4915,58 @@ class AgentConversationService:
                 raise ApplicationStateConflictError("The Build turn claim expired before Graph reference review")
             return updated
 
+    def validate_build_generated_image_application(
+        self, *, world_id, turn_id, after_editor_json, after_draft, owner, asset_owner, admit,
+    ) -> None:
+        """Verify the proposed draft edit on the exact currently authorized Page."""
+        from application_state.build_proposal.images import BuildImageService
+        from .types import BuildGeneratedImageCompletionV1
+
+        world_id = _world_id(world_id)
+        with self._transaction(_ready_dsn()) as conn:
+            pointer = _lock_pointer(conn, world_id)
+            turn = repo.lock_turn(conn, world_id, turn_id)
+            completion = turn.completion if turn is not None else None
+            if (turn is None or turn.status != "completed"
+                    or type(completion) is not BuildGeneratedImageCompletionV1
+                    or completion.placement is None):
+                raise ApplicationStateNotFoundError("Generated image placement is unavailable")
+            placement = completion.placement
+            work = turn.provenance.primary_work
+            if (turn.conversation_id != placement.conversation_id
+                    or turn.provenance.surface_id != "build" or placement.basis.world_id != world_id
+                    or work.kind != "build" or work.object_id != placement.basis.document_id):
+                raise ApplicationStateNotFoundError("Generated image placement does not match its Build turn")
+            if (pointer.active_conversation_id != placement.conversation_id
+                    or pointer.revision != placement.pointer_revision):
+                raise ApplicationStateConflictError("The image placement conversation changed")
+            admit()
+            self._require_generated_image_saved_page(conn, placement.basis)
+            asset = BuildImageService().resolve_conversation_image(
+                owner, asset_owner=asset_owner, conversation_id=placement.conversation_id,
+                before_sequence=turn.sequence, basis=placement.basis, conn=conn,
+            )
+            if asset != (placement.asset_id, placement.alt):
+                raise ApplicationStateConflictError("The generated image is no longer selected or available")
+            capability = turn.graph_context_execution.policy.action.write_capability
+            placement.require_postimage(
+                capability.boundary_editor_json, capability.draft_markdown, after_editor_json, after_draft,
+            )
+            admit()
+
+    @staticmethod
+    def _require_generated_image_saved_page(conn, basis):
+        from application_state.content import pages, repository
+
+        state = pages._state(conn, basis.document_id, basis.world_id, lock=True)
+        saved = pages._committed_snapshot(conn, state)
+        copy = repository.get_working_copy(conn, state.page.work_object_id)
+        if (state.page.status != "active" or state.metadata.visibility_state != "internal"
+                or state.page.object_revision != basis.registry_revision or saved.revision is None
+                or saved.revision.content_sha256 != basis.content_sha256
+                or (copy is not None and copy.content_sha256 != basis.content_sha256)):
+            raise ApplicationStateConflictError("The captured Page changed before image placement")
+
     def complete_build_generated_image_turn(
         self, *, world_id, conversation_id, turn_id, expected_revision, owner, asset_owner, admit,
     ):
@@ -4922,7 +4974,6 @@ class AgentConversationService:
         from application_state.build_proposal.images import BuildImageService
         from application_state.build_proposal.prose_catalog import catalog_for_build_capability
         from application_state.build_proposal.types import BuildGeneratedImagePlacement
-        from application_state.content import pages, repository
         from . import types as t
         from .native_execution import BuildPendingExecutionV1, NativeBuildActionV1, SurfaceNativeExecutionV1
         from .retry import require_leaf
@@ -4963,14 +5014,7 @@ class AgentConversationService:
                 if (basis.world_id != world_id or basis.visibility != "internal"
                         or basis.draft_sha256 != basis.content_sha256):
                     raise ApplicationStateConflictError("Open the saved internal page before asking for placement")
-                state = pages._state(conn, basis.document_id, world_id, lock=True)
-                saved = pages._committed_snapshot(conn, state)
-                copy = repository.get_working_copy(conn, state.page.work_object_id)
-                if (state.page.status != "active" or state.metadata.visibility_state != "internal"
-                        or state.page.object_revision != basis.registry_revision or saved.revision is None
-                        or saved.revision.content_sha256 != basis.content_sha256
-                        or (copy is not None and copy.content_sha256 != basis.content_sha256)):
-                    raise ApplicationStateConflictError("The captured Page changed before image placement")
+                self._require_generated_image_saved_page(conn, basis)
                 disposition = "missing_asset"
                 try:
                     asset = BuildImageService().resolve_conversation_image(

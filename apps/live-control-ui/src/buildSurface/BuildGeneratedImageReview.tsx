@@ -1,10 +1,12 @@
 import {useEffect, useRef, useState} from 'react';
 import type {BuildComposeBridge, BuildGeneratedImagePlacement} from './buildComposeBridge';
+import {authenticatedApiFetch} from '../api/liveApi';
 import {useSavedMediaImage} from '../media/useSavedMediaImage';
 
-export function BuildGeneratedImageReview({bridge, placement, isCurrent}: {
+export function BuildGeneratedImageReview({bridge, placement, turnId, isCurrent}: {
   bridge: BuildComposeBridge;
   placement: BuildGeneratedImagePlacement;
+  turnId: string;
   isCurrent: () => boolean;
 }) {
   const {url, onError} = useSavedMediaImage(placement.asset_id);
@@ -26,7 +28,21 @@ export function BuildGeneratedImageReview({bridge, placement, isCurrent}: {
     setPhase('applying');
     try {
       const prepared = await bridge.prepareGeneratedImage(placement);
-      if (!active.current || !isCurrent() || current.current.bridge !== bridge || current.current.placement !== placement) {
+      const canApply = () => active.current && isCurrent()
+        && current.current.bridge === bridge && current.current.placement === placement;
+      if (!canApply()) {
+        if (active.current) setPhase('review');
+        return;
+      }
+      const world = encodeURIComponent(placement.basis.world_id);
+      const {response} = await authenticatedApiFetch(
+        `/api/live/agent/worlds/${world}/build-generated-images/${encodeURIComponent(turnId)}/validate-application`,
+        {method: 'POST', body: JSON.stringify({
+          after_editor_json: prepared.afterEditorJson, after_draft: prepared.afterDraft,
+        })},
+      );
+      if (!response.ok) throw new Error('Buddy could not verify this image placement on the current page.');
+      if (!canApply()) {
         if (active.current) setPhase('review');
         return;
       }

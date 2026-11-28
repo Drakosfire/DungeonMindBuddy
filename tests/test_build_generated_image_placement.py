@@ -112,3 +112,57 @@ def test_review_text_cannot_differ_from_its_offered_paragraph(postimage):
         BuildGeneratedImagePlacement.model_validate(
             placement.model_dump() | {"anchor_text": "A different paragraph."},
         )
+
+
+@pytest.mark.parametrize("mode", ["verified", "stale_pointer", "substituted_asset"])
+def test_apply_owner_checks_current_scope_before_accepting_postimage(postimage, monkeypatch, mode):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from application_state.agent_conversation import service as conversation
+    from application_state.agent_conversation.types import BuildGeneratedImageCompletionV1
+    from application_state.build_proposal.images import BuildImageService
+
+    placement, editor, draft, after, markdown = postimage
+    capability = SimpleNamespace(boundary_editor_json=editor, draft_markdown=draft)
+    turn = SimpleNamespace(
+        status="completed", conversation_id=placement.conversation_id, sequence=4,
+        completion=BuildGeneratedImageCompletionV1(
+            context_receipt_sha256="a" * 64, disposition="ready", placement=placement,
+        ),
+        provenance=SimpleNamespace(surface_id="build", primary_work=SimpleNamespace(
+            kind="build", object_id=placement.basis.document_id,
+        )),
+        graph_context_execution=SimpleNamespace(policy=SimpleNamespace(action=SimpleNamespace(
+            write_capability=capability,
+        ))),
+    )
+    conn = object()
+    service = conversation.AgentConversationService()
+    monkeypatch.setattr(service, "_transaction", lambda _: nullcontext(conn))
+    monkeypatch.setattr(conversation, "_ready_dsn", lambda: None)
+    monkeypatch.setattr(conversation.repo, "lock_turn", lambda *_: turn)
+    monkeypatch.setattr(conversation, "_lock_pointer", lambda *_: SimpleNamespace(
+        active_conversation_id=placement.conversation_id,
+        revision=placement.pointer_revision + (mode == "stale_pointer"),
+    ))
+    monkeypatch.setattr(service, "_require_generated_image_saved_page", lambda *_: None)
+    asset = "a substituted ID" if mode == "substituted_asset" else placement.asset_id
+    resolver = Mock(return_value=(asset, placement.alt))
+    monkeypatch.setattr(BuildImageService, "resolve_conversation_image", resolver)
+    admit = Mock()
+    def validate():
+        service.validate_build_generated_image_application(
+            world_id=placement.basis.world_id, turn_id=placement.asset_id,
+            after_editor_json=json.dumps(after), after_draft=markdown,
+            owner="owner", asset_owner="world-media", admit=admit,
+        )
+    if mode == "verified":
+        validate()
+        assert admit.call_count == 2
+        assert resolver.call_args.kwargs["conn"] is conn
+    else:
+        with pytest.raises(ApplicationStateConflictError):
+            validate()
+        assert admit.call_count == (0 if mode == "stale_pointer" else 1)

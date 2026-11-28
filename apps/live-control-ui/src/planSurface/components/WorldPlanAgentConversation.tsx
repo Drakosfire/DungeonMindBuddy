@@ -6775,7 +6775,7 @@ export function WorldPlanAgentConversation({
       && buildMode.savedSource.documentId === generated.basis.document_id
       && buildMode.savedSource.revision === generated.basis.registry_revision && buildMode.composeBridge
       ? <BuildGeneratedImageReview key={`${history.conversation_id}:${turn.turn_id}`}
-          bridge={buildMode.composeBridge} placement={generated} isCurrent={() => {
+          bridge={buildMode.composeBridge} placement={generated} turnId={turn.turn_id} isCurrent={() => {
             const pointer = historySnapshotRef.current;
             return pointer?.world_id === generated.basis.world_id
               && pointer.conversation_id === generated.conversation_id
