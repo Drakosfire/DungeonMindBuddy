@@ -136,3 +136,28 @@ it('finds the readable sections inside a captured Build writer packet', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Current request' }))
   expect(request.querySelector('pre')?.textContent).toBe('What happened in Edge?')
 })
+
+it('groups retained Luna message frames and keeps the captured envelope intact', () => {
+  const payloadJson = JSON.stringify({
+    instructions: 'Answer the current request',
+    input: [
+      { role: 'user', content: JSON.stringify({ build_work: { artifact_under_edit: 'Saved context' } }) },
+      { role: 'user', content: JSON.stringify({ conversation_turn: 'turn0', conversation: 'Earlier question' }) },
+      { role: 'assistant', content: JSON.stringify({ conversation_turn: 'turn0', conversation: 'Earlier answer' }) },
+      { role: 'user', content: JSON.stringify({ request_now: 'New question' }) },
+    ],
+  })
+  render(<PreparedRequestInspector payloadJson={payloadJson} />)
+  const nav = within(screen.getByRole('navigation', { name: 'Prompt sections' }))
+  const request = screen.getByLabelText('Captured request')
+  expect(nav.queryByRole('button', { name: /Message \d/ })).toBeNull()
+  fireEvent.click(nav.getByRole('button', { name: 'Conversation history' }))
+  expect(request.querySelector('pre')?.textContent).toBe('You\nEarlier question\n\nBuddy\nEarlier answer')
+  fireEvent.click(nav.getByRole('button', { name: 'World context' }))
+  expect(request).toHaveTextContent('Saved context')
+  fireEvent.click(nav.getByRole('button', { name: 'Current request' }))
+  expect(request.querySelector('pre')?.textContent).toBe('New question')
+  fireEvent.click(screen.getByText('Request details and exact JSON'))
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Exact JSON bytes' }))
+  expect(screen.getByLabelText('Request details').querySelector('pre')?.textContent).toBe(payloadJson)
+})
