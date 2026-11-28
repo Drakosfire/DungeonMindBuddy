@@ -95,6 +95,47 @@ it('prepares one typed Graph reference at its exact boundary and refuses changed
  } finally { editor.destroy(); }
 });
 
+it('prepares one exact generated image at its exact boundary and refuses changed editor bytes',async()=>{
+ const source='## Arrival\n\nThe gate is locked.\n\n## Rumours\n\nThe gate is locked.\n';
+ const editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],
+  content:markdownToTiptapDoc(source).doc});
+ try {
+  const state:BuildComposeEditorState={editor,worldId:'fixture-world',documentId:'fixture-page',revision:1,
+   contentSha256:await testDigest(source),visibility:'internal',draftGeneration:0,selectionGeneration:0,
+   canEdit:true,pagePresentation:null,savedMarkdown:source};
+  const changed=vi.fn();
+  const bridge=createBuildComposeBridge(()=>state,changed);
+  const captured=await bridge.capture();
+  const scope=()=>({editor,scopeKey:'fixture-target',draftGeneration:0,canEdit:true});
+  const catalog=captureProseTargetCatalog(scope);
+  const choice=catalog.choices.find(candidate=>candidate.section==='Rumours'&&candidate.operation==='insert_after')!;
+  const target=resolveProseTarget(catalog,choice.selector,scope);
+  const boundary:BuildProseBoundaryTarget={schema:'dmb_build_prose_boundary_target_v1',alias:choice.selector,
+   catalog_sha256:await testDigest(JSON.stringify(catalog.choices)),operation:'insert_after',
+   from:target.from,to:target.to,before_text_sha256:await testDigest(choice.passage)};
+  const placement={basis:captured.basis,boundary,asset_id:id,alt:'Roof at dusk'};
+  await expect(bridge.prepareGeneratedImage!({
+   ...placement,basis:{...placement.basis,document_id:'foreign-page'},
+  })).rejects.toThrow();
+  const prepared=await bridge.prepareGeneratedImage!(placement);
+  expect(JSON.stringify(editor.getJSON())).toBe(captured.editorJson);
+  expect(changed).not.toHaveBeenCalled();
+  expect(prepared.afterDraft).toBe(source+'\n'+mediaMarkdown(id,placement.alt)+'\n');
+  bridge.applyGeneratedImage!(prepared);
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(editor.getJSON().content?.at(-1)?.content).toEqual([{type:'mediaImage',attrs:{
+   assetId:id,alt:placement.alt,width:null,collapsed:null,
+  }}]);
+  expect(editor.commands.undo()).toBe(true);
+  expect(JSON.stringify(editor.getJSON())).toBe(captured.editorJson);
+  expect(()=>bridge.applyGeneratedImage!(prepared)).toThrow('no longer available');
+  const other=await bridge.prepareGeneratedImage!(placement);
+  editor.commands.insertContentAt(1,'Changed ');
+  expect(()=>bridge.applyGeneratedImage!(other)).toThrow();
+  expect(editor.getJSON().content?.at(-1)?.content?.[0]?.type).toBe('text');
+ } finally { editor.destroy(); }
+});
+
 it.each(['plain','identity-only','composed','protected','clean-arrival'] as const)('places an exact Build prose boundary on a %s page without moving its authority',async mode=>{
  const protectedBlocks = mode === 'protected' ? [
   '> [!READ-ALOUD] First sight\n> Three blue lanterns light the crossing.',
