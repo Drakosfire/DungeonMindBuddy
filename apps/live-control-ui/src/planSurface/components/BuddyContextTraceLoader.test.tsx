@@ -32,6 +32,20 @@ describe('opt-in turn trace read', () => {
     view.rerender(<BuddyContextTraceLoader {...props} enabled load={load} />)
     expect(load).toHaveBeenCalledTimes(1)
   })
+  it('does not refetch a saved attempt when folded and reopened', async () => {
+    const finished = {...trace(), closed_at:'2026-10-13T00:00:01Z', terminal_status:'failed' as const, capture_status:'complete' as const}
+    const load = vi.fn().mockResolvedValue(response([finished]))
+    render(<BuddyContextTraceLoader {...props} enabled load={load} />)
+    const details = (await screen.findByText('Execution timeline')).closest('details')!
+    details.open = false
+    fireEvent.click(screen.getByRole('button', {name: 'Collapse trace'}))
+    expect(screen.getByText('Reply error report')).not.toBeVisible()
+    fireEvent.click(screen.getByRole('button', {name: 'Expand trace'}))
+    expect(screen.getByText('Reply error report')).toBeVisible()
+    expect(screen.getByText('Execution timeline').closest('details')).toBe(details)
+    expect(details).not.toHaveAttribute('open')
+    expect(load).toHaveBeenCalledTimes(1)
+  })
   it('does not fabricate trace evidence for a historical turn', async () => {
     render(<BuddyContextTraceLoader {...props} enabled load={vi.fn().mockResolvedValue(response())} />)
     await screen.findByText('No execution trace was captured for this turn.')
