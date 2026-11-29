@@ -363,6 +363,7 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
 
     read_stages = []
+    pre_save_citations = []
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
 
@@ -413,6 +414,7 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
         opened = client.get(f"/api/live/agent/worlds/{world}/conversation/turns/{turn_id}/native-body-excerpts/0")
         assert opened.status_code == 200, opened.text
         assert citation.quote in opened.json()["content"]
+        pre_save_citations.append(opened.content)
         proof = opened.json()["citation"]
         assert sha256(opened.json()["content"].encode()).hexdigest() == citation.excerpt_sha256
         assert (proof["read_event_id"], proof["section_id"], proof["excerpt_sha256"]) == (
@@ -495,7 +497,7 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
     citation_url = f"/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-body-excerpts/0"
     reopened = client.get(citation_url)
     assert reopened.status_code == 200, reopened.text
-    assert "Before heading to sleep Stafl asks" in reopened.json()["content"]
+    assert pre_save_citations == [reopened.content]
 
 
 @pytest.mark.parametrize("disposition", ["ready", "wrong_kind", "different_page", "remapped_inventory", "foreign_catalog"])
