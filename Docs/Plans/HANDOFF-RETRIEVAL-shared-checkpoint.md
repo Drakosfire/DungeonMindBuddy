@@ -1,0 +1,21 @@
+# Shared retrieval checkpoint
+
+This is the serial contract after #5091. The user authorized one retrieval system across Build, Plan, and Play. The placement gate merged as `6a650b40b6bde01588bd3351ff7a229397ecb016`. The exact utterances and retained editor projection are in the [Stafl fixture](../Experiments/FIXTURE-Stafl-retrieval-continuation.md).
+
+## Delivery order
+
+1. Make the existing App checkpoint lifecycle follow checkpoint ownership. Keep one set of append-only rows, one ordered reconstruction, and one retirement mechanism. Verify normal renewal, stale claims, interruption, takeover, rollback, and reset before activating any additional surface. A turn with no checkpoint keeps its established storage behavior.
+2. Wire the ordinary source-required Build and Play paths to that owner alongside Plan. Keep the existing surface-specific intent, principal, page and scene authorization. In particular, the pending Build World → conversation → turn lock order and live page-access checks before and after materialization remain in force. Remove superseded retrieval writes when all callers use the shared owner.
+3. Make the common retrieval result distinguish terminal completion from a final selected read batch. A batch finishes once its reads settle. Complete the isolated Stafl and cross-surface checks after integration.
+
+## Checkpoint contract
+
+- The durable claim key includes the World, conversation, turn, revision, and attempt. Advance the ordered checkpoint and turn revision atomically. Check expiry at the same boundaries as today.
+- A source grant commits before materialization. The corresponding observation commits separately. After a crash, reconstruct the exact prefix and suffix. An unresolved grant remains visible. An acknowledged observation appears once. A stale attempt, revoked access, or rolled-back transaction cannot publish an observation.
+- Keep all full-history semantic checks and authority binding in the first storage slice. Moving incremental validation into a later slice allows the effect of storage to be measured separately.
+- Audit object reads, retry/takeover, expired Graph and Rules interruption, claim failure, claim renewal, conversation reset and erasure, and the writer handoff. In the current repository, renewal, canonical settlement and expired Graph interruption have explicit Plan surface checks. Canonical settlement must prove the exact ordered execution before retiring its suffix. The database must refuse competing writes to the inline execution while the checkpoint is live.
+- Reuse the existing checkpoint protocol only after proving exact packet bytes and source spans from equivalent frozen inputs. Run the two exact Stafl utterances with the historical editor projection and one explicit-anchor companion. Also qualify ordinary source-required Plan and Play with surface authorization denials. Report measured source materialization, validation, persistence, reads, calls, and latency. Keep primary data unchanged.
+
+## Lane boundary
+
+The first runtime slice owns App checkpoint lifecycle and its focused owner tests. It depends on this contract and must be settled before Build or Play activates checkpoint storage. The Plan hot-path drafts or proposals #4551 and #4540 overlap the repository or session and must be checked before leasing those paths. Application-state connection pooling in #4550 is independent and outside this delivery. This document grants no concurrent write lease. Before each slice, pin its exact branch/base, affected paths, verification cases and owned disposable evaluator database. Use one clone per workstream, close workers before dropping it, and retain the teardown proof.
