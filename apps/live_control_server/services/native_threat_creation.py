@@ -6,6 +6,7 @@ publication ledger, alternative Graph store or new mechanics authority is added.
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import (
     get_prospective_publication, open_admitted_native_text,
     publish_native_text_source_evidence,
@@ -90,13 +91,19 @@ def status(root, draft_id, world_id, principal, *, authorize_write=None):
     return result
 
 
-def intent(review):
-    metadata = wk.AssertionMetadata(
+def intent(review, *, audience_schema):
+    if audience_schema:
+        model = wk.AudienceAssertionMetadata
+        state = {"lifecycle": "active"}
+    else:
+        model = wk.AssertionMetadata
+        state = {"standing": "provisional"}
+    metadata = model(
         scope=(), visibility=wk.Visibility("labels_any", (GM_LABEL,)),
-        epistemic_basis="asserted", claim_mode="dungeonbuddy.claim:plan", standing="provisional",
+        epistemic_basis="asserted", claim_mode="dungeonbuddy.claim:plan",
         temporal_scope=wk.TemporalScope(kind="unknown"), evidence_ref_ids=(
             review.source_evidence_id, *review.pdf_evidence_ids, *review.stored_region_evidence_ids,
-        ))
+        ), **state)
     return wk.WorldChangeIntent(review.binding["native_world_id"], PRODUCER, (
         wk.CreateObject("creature", (
             wk.CreateFact("creature.name", "dnd5e:name", wk.LiteralFactValue(review.label), metadata),
@@ -207,10 +214,13 @@ def prepare(root, draft_id, request, principal, *, authorize_write=None):
             mechanics_locator=request.mechanics_locator,
             prepared_digest="0" * 64, principal=principal.subject, expires_at=now + timedelta(hours=1))
         source_matches(access, review)
+        reviewed_intent = intent(
+            review, audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
+        )
         prepared = transport.runtime(repo, domain, profile, now=now,
-            operation_id=publication_id(draft_id)).prepare_change(intent(review))
+            operation_id=publication_id(draft_id)).prepare_change(reviewed_intent)
         transport.verify_prepared_parent(prepared, context)
-        require(prepared.prepared_operations == intent(review).operations, "Prepared creature intent changed")
+        require(prepared.prepared_operations == reviewed_intent.operations, "Prepared creature intent changed")
         require(native.binding(request.world_id) == bound, "The World binding changed during review")
         encoded = transport.encode_prepared(prepared)
         review = review.model_copy(update={"prepared_digest": transport.digest(encoded)})
@@ -233,9 +243,10 @@ def confirm(root, draft_id, request, principal, *, authorize_write=None):
     require(bound == review.binding, "The reviewed World binding changed")
     repo = native.repository()
     prepared = transport.decode_prepared(request.prepared)
+    reviewed_intent = intent(review, audience_schema=request.prepared["schema"] == transport.AUDIENCE_CODEC)
     require(prepared.space_id == bound["native_world_id"] and prepared.producer == PRODUCER
             and prepared.prepared_change_id == prepared.dungeonmind_publication_id == publication_id(draft_id)
-            and prepared.prepared_operations == intent(review).operations,
+            and prepared.prepared_operations == reviewed_intent.operations,
             "The prepared creature differs from the reviewed intent")
     prior = existing(repo, bound, draft_id)
     if prior is None:
