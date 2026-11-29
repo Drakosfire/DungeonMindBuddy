@@ -132,13 +132,49 @@ def test_player_projection_excludes_assertions_backed_only_by_gm_source(monkeypa
                for item in owner_support.listing.admitted_assertion_ids)
 
 
-def test_owner_selection_retains_real_ingested_unknown_temporal_scope(monkeypatch):
+@pytest.mark.parametrize("scenario", ["legacy", "migrated_established", "migrated_private"])
+def test_owner_selection_checks_exact_claim_release_permission(monkeypatch, scenario):
     from tests import test_governed_native_source_publication_adoption as fixture
     from apps.live_control_server.services import guest_release_assertions as selections
 
     case = fixture.setup()
     _, receipt = fixture.exercise(case, "new_intervals", primary=False)
     revision = receipt.publication_receipt.published_revision_id
+    if scenario == "migrated_private":
+        from dungeonmind.contracts.vnext.knowledge import PublishKnowledgeRevisionCommand
+
+        current = case.repo.get_revision(case.space, revision)
+        payload = current.graph_payload
+        for claim in payload["assertions"]:
+            if claim["predicate"] == "dnd5e:name":
+                claim["metadata"]["standing"] = "provisional"
+        revised = case.repo.publish_revision(PublishKnowledgeRevisionCommand(
+            space_id=case.space,
+            parent_revision_id=revision,
+            expected_parent_revision_id=revision,
+            operation_ids=["op:private-claim-fixture"],
+            graph_schema=current.revision.graph_schema,
+            graph_payload=payload,
+            domain_contract_ref=current.revision.domain_contract_ref,
+            semantic_profile_ref=current.revision.semantic_profile_ref,
+            created_at=fixture.NOW,
+        ))
+        revision = revised.revision.revision_id
+    if scenario != "legacy":
+        from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+        from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+        result = publish_audience_graph_migration(
+            case.repo,
+            space_id=case.space,
+            expected_parent_revision_id=revision,
+            domain_contract=case.domain,
+            publication_id="publication:guest-audience-migration",
+            created_at=fixture.NOW,
+            gm_label=GM_LABEL,
+            player_label=PLAYER_LABEL,
+        )
+        revision = result.published_revision_id
     monkeypatch.setattr(reader, "resolve_managed_world_binding", lambda _: SimpleNamespace(native_world_id=case.space, binding_version=1))
     monkeypatch.setattr(reader.native_registry_source, "read_repository", lambda: case.repo)
     _, context, support, access = reader.read_owner_graph(managed_world_id="managed", revision_id=revision)
@@ -148,10 +184,15 @@ def test_owner_selection_retains_real_ingested_unknown_temporal_scope(monkeypatc
     monkeypatch.setattr(selections, "verify_source_citation", lambda **k: k["excerpt"]["id"])
     def citation(assertion):
         return assertion.metadata.evidence_ref_ids[0], {"id": "selected-excerpt"}, ()
-    public, _ = selections.select_node(context=context, admitted_ids=set(support.listing.admitted_assertion_ids),
+    options = dict(context=context, admitted_ids=set(support.listing.admitted_assertion_ids),
         entity_id=name.subject_entity_id, name_assertion_id=name.assertion_id, kind_assertion_id=kind.assertion_id,
         name_evidence=citation(name), kind_evidence=citation(kind), access=access,
         native_world_id=case.space, revision_id=revision)
+    if scenario == "migrated_private":
+        with pytest.raises(selections.GuestReleaseAssertionError, match="unsupported"):
+            selections.select_node(**options)
+        return
+    public, _ = selections.select_node(**options)
     assert public["name_temporal"] == "unknown" and public["kind_temporal"] == "unknown"
 
 
@@ -191,3 +232,35 @@ def test_owner_selection_checks_real_private_source_proof_and_withdrawal(monkeyp
     _, _, _, fresh = reader.read_owner_graph(managed_world_id="managed", revision_id=revision)
     with pytest.raises(GuestReleaseEvidenceError):
         select(fresh)
+
+
+def test_audience_migration_read_check_preserves_admitted_support():
+    from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+    from scripts.check_audience_graph_migration import compare
+    from tests import test_governed_native_source_publication_adoption as fixture
+    from worldkeeper.application import contracts as wk
+
+    case = fixture.setup()
+    evidence_ref = case.root.bindings[0].evidence_ref_id
+
+    def fact(name, standing):
+        metadata = wk.AssertionMetadata(
+            scope=(), visibility=wk.Visibility("labels_any", (GM_LABEL,)),
+            epistemic_basis="asserted", claim_mode="dungeonbuddy.claim:fact",
+            standing=standing, temporal_scope=wk.TemporalScope("unknown"),
+            evidence_ref_ids=(evidence_ref,),
+        )
+        return wk.CreateFact(name, "dnd5e:name", wk.LiteralFactValue(name), metadata)
+
+    runtime = transport.runtime(case.repo, case.domain, case.profile, now=fixture.NOW, operation_id="audit-fixture")
+    intent = wk.WorldChangeIntent(case.space, "test:audit", (
+        wk.CreateObject("place", (fact("Witness", "established"), fact("Report", "provisional"))),
+    ))
+    published = runtime.commit_prepared_change(runtime.prepare_change(intent), "test-owner")
+    counts = compare(case.repo, case.space, published.child_revision_id)
+    assert counts["graph_counts"]["assertions"] == 2
+    assert counts["admitted"]["gm"] == {"assertions": 2, "aliases": 0, "evidence": 1}
+    assert counts["admitted"]["player"] == {"assertions": 0, "aliases": 0, "evidence": 0}
+    assert counts["explicit_release_eligible"] == 1
+    assert case.repo.get_head(case.space).head_revision_id == published.child_revision_id

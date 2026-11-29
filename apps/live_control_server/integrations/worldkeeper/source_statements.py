@@ -14,15 +14,21 @@ def publication_id(clause):
     return "dmb-statement:v1:" + digest(clause)
 
 
-def intent(space_id, payload, evidence_ref_id):
-    metadata = wk.AssertionMetadata(
+def intent(space_id, payload, evidence_ref_id, *, audience_schema):
+    if audience_schema:
+        model = wk.AudienceAssertionMetadata
+        state = {"lifecycle": "active"}
+    else:
+        model = wk.AssertionMetadata
+        state = {"standing": "established"}
+    metadata = model(
         scope=(wk.ScopeBinding(CAMPAIGN_SCOPE_AXIS, payload["clause"]["campaign"]),),
         visibility=wk.Visibility("labels_any", (GM_LABEL,)),
         epistemic_basis="asserted",
         claim_mode="dungeonbuddy.claim:fact",
-        standing="established",
         evidence_ref_ids=(evidence_ref_id,),
         temporal_scope=wk.TemporalScope(kind="unknown"),
+        **state,
     )
     operations = [
         wk.CreateObject(

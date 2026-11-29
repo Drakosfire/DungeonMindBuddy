@@ -64,7 +64,6 @@ def resolve_native_review_context(*, scope: dict, nodes: list[dict], source_admi
         role="gm",
         campaign_id=scope["campaign_id"],
         session_id=scope["session_id"],
-        standing_selector=("established", "provisional"),
         revision_id=revision_id,
     )
     context = build_dungeonbuddy_read_context(

@@ -581,7 +581,8 @@ def _publish_compilation(case, bound):
 
 
 @pytest.mark.parametrize("custom,node_type", [(False, "character"), (True, "character"), (False, "item")])
-def test_native_compiler_public_kernel_publication_readback_and_exact_citation(custom, node_type):
+@pytest.mark.parametrize("migrated", [False, True])
+def test_native_compiler_public_kernel_publication_readback_and_exact_citation(custom, node_type, migrated):
     from dungeonmind.application.vnext.entity_reads import EntityReadService
     from dungeonmind.application.vnext.native_source_access import (
         open_native_text_source_access_context, open_admitted_native_text,
@@ -591,6 +592,18 @@ def test_native_compiler_public_kernel_publication_readback_and_exact_citation(c
     )
 
     case = _native_compilation_case(custom=custom, node_type=node_type)
+    if migrated:
+        from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+
+        migration = publish_audience_graph_migration(
+            case.repo, space_id=case.space, expected_parent_revision_id=case.parent.revision_id,
+            domain_contract=case.domain, publication_id="compiler-migration", created_at=case.now,
+            gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+        )
+        case.parent = open_native_text_source_access_context(
+            repository=case.repo, space_id=case.space, revision_id=migration.published_revision_id,
+            domain_contract=case.domain, audience_labels=[GM_LABEL, PLAYER_LABEL],
+        ).parsed
     intent, bound = _compile_and_bind(case)
     before_parent = case.parent.semantic_digest
     result = _publish_compilation(case, bound)
@@ -625,7 +638,8 @@ def test_native_compiler_public_kernel_publication_readback_and_exact_citation(c
     names = {a.subject_entity_id: a.value.value for a in all_assertions if a.predicate == "dnd5e:name"}
     assert names[edge.subject_entity_id] == "Alice" and names[edge.value.entity_id] == "Bob"
     assert all(not a.metadata.scope and a.metadata.epistemic_basis == "inferred"
-               and a.metadata.standing == "established" and a.metadata.temporal_scope.kind == "unknown"
+               and a.metadata.temporal_scope.kind == "unknown"
+               and (a.metadata.lifecycle == "active" if migrated else a.metadata.standing == "established")
                for a in all_assertions)
     for entity in listing.listing.entities:
         complete = service.get_complete_entity(read, entity.entity_id)
@@ -1095,3 +1109,49 @@ def test_native_compiler_never_uses_contradiction_as_positive_reviewed_support()
     with pytest.raises(FirstWorldCompilationError, match="native_evidence_mismatch"):
         _compile_and_bind(case)
     assert case.repo.get_head(case.space) == head
+
+
+@pytest.mark.parametrize("entry", ["first-publication", "source-admission", "retained-legacy"])
+def test_world_genesis_uses_audience_schema_and_preserves_retained_roots(entry, monkeypatch):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+    from dungeonmind.application.vnext.initialization import initialize_empty_knowledge_space
+    from dungeonmind.application.vnext.materialization import NATIVE_VNEXT_GRAPH_SCHEMA
+    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
+
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from apps.live_control_server.services import native_first_world_publication as service
+
+    repo = InMemoryNativeSourceEvidenceRepository()
+    space = "test-native-genesis"
+    created = datetime(2026, 11, 1, tzinfo=UTC)
+    operation = source._stable_id("dmb-world-genesis", space)
+    plan = SimpleNamespace(
+        source_stage=SimpleNamespace(
+            genesis_initialization_id=operation, genesis_created_at=created.isoformat(),
+            head_revision_id=None, source_authority_epoch=0,
+        ),
+        native_target=SimpleNamespace(native_world_id=space),
+    )
+    if entry == "retained-legacy":
+        domain, profile = source._genesis_descriptors()
+        receipt = initialize_empty_knowledge_space(
+            repository=repo, space_id=space, initialization_id=operation,
+            created_at=created, domain_contract=domain, semantic_profile=profile,
+        )
+        assert service._stage_genesis(repo, plan, recovery_only=True) == receipt.published_revision_id
+        expected = NATIVE_VNEXT_GRAPH_SCHEMA
+    else:
+        expected = NATIVE_AUDIENCE_GRAPH_SCHEMA
+        if entry == "source-admission":
+            monkeypatch.setattr(source, "get_world_container", lambda _: SimpleNamespace(created_at=created.isoformat()))
+            source._ensure_native_source_space(repo, "test-world", space)
+        else:
+            monkeypatch.setattr(service, "_stage_fresh", lambda *_: None)
+            service._stage_genesis(repo, plan, recovery_only=False)
+    head = repo.get_head(space)
+    assert repo.get_revision(space, head.head_revision_id).revision.graph_schema == expected
+    assert service._stage_genesis(repo, plan, recovery_only=True) == head.head_revision_id
+    assert len(repo.head_events(space)) == 1

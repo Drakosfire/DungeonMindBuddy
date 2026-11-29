@@ -70,6 +70,9 @@ def prepare_selective_query(managed_world_id, principal, resolve_query, *,
         opened = stack.enter_context(open_selective_source_query(
             repository,
             request=build_dungeonbuddy_projection_request(projection),
+            request_for_schema=lambda schema: build_dungeonbuddy_projection_request(
+                projection, graph_schema=schema,
+            ),
             resolve_descriptors=resolve_descriptors,
             domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
             source_audience_labels=audience_labels,

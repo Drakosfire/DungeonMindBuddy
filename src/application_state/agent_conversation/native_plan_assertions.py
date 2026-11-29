@@ -6,7 +6,7 @@ from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
-from dungeonmind.contracts.vnext.domain import Assertion
+from dungeonmind.contracts.vnext.domain import Assertion, AssertionV2
 from dungeonmind.contracts.vnext.source import EvidenceRefV3
 from dungeonmind.contracts.vnext.pdf_region import NativePdfRegionV1
 from pydantic import Field, model_validator
@@ -18,7 +18,7 @@ from .native_plan_statements import NativePlanQueryV1, NativePlanStatementMatchV
 POLICY = 'dmb_surface_evidence_answer_v8'
 INSTRUCTIONS = """Native assertions are reviewed Graph records, not independent proof of every event.
 Use {"kind":"native_assertion_claim","text":"supported prose","assertion_handles":["exact exposed handle"]}.
-Preserve claim_mode, epistemic_basis, standing, temporal_scope, scope and all domain
+Preserve claim_mode, epistemic_basis, temporal_scope, scope and all domain
 qualifications. Reported beliefs and uncertain accounts must stay attributed and
 qualified. Entity labels are navigation only. Source coordinates are citations,
 not source text you inspected; do not invent quotations or source chronology.
@@ -260,7 +260,7 @@ class NativeAssertionPdfRegionV1(Strict):
 
 class NativePlanAssertionReadV1(Strict):
     # Reuse Core's complete wire contracts, including every qualification.
-    assertion: Assertion
+    assertion: Assertion | AssertionV2
     evidence: tuple[EvidenceRefV3, ...]
     spans: tuple[NativeAssertionSpanV1 | NativeAssertionPdfRegionV1, ...] = Field(min_length=1)
 

@@ -2663,14 +2663,14 @@ class SurfaceEvidenceCompletionV6(SurfaceEvidenceCompletionV5):
     native_clause_citations: list[NativeStatementClauseCitationV1]
 
 
-from dungeonmind.contracts.vnext.domain import AssertionMetadata as NativeAssertionMetadata
+from dungeonmind.contracts.vnext.domain import AssertionMetadata, AssertionMetadataV2
 
 
 class NativeAssertionClaimV1(StrictModel):
     kind: Literal['native_assertion_claim'] = 'native_assertion_claim'
     text: str = Field(min_length=1)
     assertion_ids: list[str] = Field(min_length=1)
-    qualifications: list[NativeAssertionMetadata] = Field(min_length=1)
+    qualifications: list[AssertionMetadata | AssertionMetadataV2] = Field(min_length=1)
 
     @model_validator(mode='after')
     def distinct_support(self):

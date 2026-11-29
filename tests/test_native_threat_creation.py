@@ -620,3 +620,53 @@ def test_postgres_world_draft_admits_older_native_pin_without_core_mutation(
     assert response.json()["graph_context_snapshot"]["graph_revision_id"] == pin
     assert reads == [(space, pin), (space, pin)]
     assert _database_rows_fingerprint(creation_core_dsn, core=True) == before
+
+
+@pytest.mark.parametrize("migrated", [False, True])
+def test_creature_intent_preserves_review_and_replays_on_pinned_schema(migrated):
+    from types import SimpleNamespace
+
+    from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+    from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
+    from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+    from apps.live_control_server.integrations.dungeonmind.native_registry_source import assertion_contract
+    from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
+    from apps.live_control_server.services.native_threat_creation import intent
+    from tests import test_governed_native_source_publication_adoption as fixture
+
+    case = fixture.setup()
+    if migrated:
+        publish_audience_graph_migration(
+            case.repo, space_id=case.space,
+            expected_parent_revision_id=case.repo.get_head(case.space).head_revision_id,
+            domain_contract=case.domain, publication_id="creature-migration",
+            created_at=fixture.NOW, gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+        )
+    evidence_id = case.root.bindings[0].evidence_ref_id
+    review = SimpleNamespace(
+        binding={"native_world_id": case.space}, label="Test creature",
+        source_evidence_id=evidence_id, pdf_evidence_ids=(), stored_region_evidence_ids=(),
+    )
+    runtime = transport.runtime(
+        case.repo, case.domain, case.profile, now=fixture.NOW, operation_id="creature-schema",
+    )
+    reviewed = intent(review, audience_schema=migrated)
+    encoded = transport.encode_prepared(runtime.prepare_change(reviewed))
+    assert encoded["schema"] == (transport.AUDIENCE_CODEC if migrated else transport.CODEC)
+    prepared = transport.decode_prepared(encoded)
+    assert prepared.prepared_operations == reviewed.operations
+    result = runtime.commit_prepared_change(prepared, "creature-owner")
+    assert runtime.commit_prepared_change(prepared, "creature-owner") == result
+    stored = case.repo.get_revision(case.space, result.child_revision_id)
+    assertions = NativeParsedRevisionCache().parse(stored).assertions_by_id
+    assert len(assertions) == 2
+    for value in assertions.values():
+        metadata = assertion_contract(value).metadata.model_dump(mode="json")
+        assert metadata["claim_mode"] == "dungeonbuddy.claim:plan"
+        assert metadata["evidence_ref_ids"] == [evidence_id]
+        assert metadata["visibility"]["labels"] == [GM_LABEL]
+        if migrated:
+            assert metadata["lifecycle"] == "active" and "standing" not in metadata
+        else:
+            assert metadata["standing"] == "provisional" and "lifecycle" not in metadata

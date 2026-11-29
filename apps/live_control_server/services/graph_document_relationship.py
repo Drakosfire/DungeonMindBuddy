@@ -135,28 +135,34 @@ def relationship_request(root: Path, request: DocumentRelationshipRequest, princ
         documentSource=selector, proposals=proposals)
 
 
-def native_relationship_operation(request, source, target, *, predicate, evidence_ref_id):
+def native_relationship_operation(request, source, target, *, predicate, evidence_ref_id, audience_schema):
     """Build the WorldKeeper operation for the reviewed relationship."""
     from worldkeeper.application import contracts as wk
     from apps.live_control_server.integrations.dungeonmind.native_registry_source import GM_LABEL
 
+    if audience_schema:
+        model = wk.AudienceAssertionMetadata
+        state = {"lifecycle": "active"}
+    else:
+        model = wk.AssertionMetadata
+        state = {"standing": "established"}
     return wk.CreateRelationship(
         client_op_id="relationship",
         source=source,
         predicate=predicate,
         target=target,
-        metadata=wk.AssertionMetadata(
+        metadata=model(
             scope=(),
             visibility=wk.Visibility("labels_any", (GM_LABEL,)),
             epistemic_basis="asserted",
             claim_mode="dungeonbuddy.claim:fact",
-            standing="established",
             evidence_ref_ids=(evidence_ref_id,),
             temporal_scope=wk.TemporalScope(kind="unknown"),
             domain_metadata=(wk.DomainMetadata.from_json(
                 "dungeonbuddy.domain_metadata:world_context_v1",
                 {"relationship_label": request.label, "relationship_context": request.context},
             ),),
+            **state,
         ),
     )
 
@@ -167,6 +173,7 @@ def native_relationship_intent(
     space_id: str,
     predicate: str,
     evidence_ref_id: str,
+    audience_schema: bool = False,
 ):
     """Translate the reviewed endpoints into one native change."""
     from dataclasses import replace
@@ -178,6 +185,7 @@ def native_relationship_intent(
         refs.append(wk.DurableObjectRef(endpoint.node_id) if endpoint.node_id else wk.ResultOf(key))
     relationship = native_relationship_operation(
         request, *refs, predicate=predicate, evidence_ref_id=evidence_ref_id,
+        audience_schema=audience_schema,
     )
     identity_metadata = replace(relationship.metadata, domain_metadata=())
     for key, endpoint in (("source", request.source), ("target", request.target)):
@@ -235,6 +243,7 @@ def prepare_native_relationship(
     predicate: str,
     evidence_ref_id: str,
     prepared_at,
+    audience_schema: bool,
     preview_evidence=None,
 ):
     """Prepare the reviewed change against the graph head after evidence admission."""
@@ -246,6 +255,7 @@ def prepare_native_relationship(
     domain, profile = native_registry_source.descriptors(repository, space_id, parent_id)
     desired = native_relationship_intent(
         request, space_id=space_id, predicate=predicate, evidence_ref_id=evidence_ref_id,
+        audience_schema=audience_schema,
     )
     from dataclasses import replace
     from worldkeeper.application.authority import PreparationEvidenceWitness
@@ -312,9 +322,26 @@ def seal_native_relationship_review(request, prepared, *, binding, principal, ex
     }
 
 
+def _governed_extension(encoded, plan):
+    from dungeonmind.contracts.vnext.native_source import (
+        GovernedNativeSourceEvidenceExtensionV1, GovernedNativeSourceEvidenceExtensionV2,
+    )
+    from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
+
+    model = GovernedNativeSourceEvidenceExtensionV1
+    extension_payload = dict(encoded["extension"])
+    if encoded["change"]["schema"] == transport.AUDIENCE_CODEC:
+        model = GovernedNativeSourceEvidenceExtensionV2
+        extension_payload.pop("schema_version", None)
+    return model.model_validate({
+        **extension_payload,
+        "contribution": plan.prospective_contribution,
+        "dispositions": list(plan.dispositions),
+    })
+
+
 def confirm_native_relationship(root, request, encoded, token, principal, *, authorize_world=None):
     from dungeonmind.application.vnext import publish_native_source_evidence_extension
-    from dungeonmind.contracts.vnext.native_source import GovernedNativeSourceEvidenceExtensionV1
     from worldkeeper.integrations.dungeonmind.vnext_prepare import compile_prepared_change_to_dungeonmind
 
     from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
@@ -346,11 +373,7 @@ def confirm_native_relationship(root, request, encoded, token, principal, *, aut
         context, access = native.access_context(repository, space)
         transport.verify_prepared_parent(prepared, context)
     plan = compile_prepared_change_to_dungeonmind(prepared)
-    extension = GovernedNativeSourceEvidenceExtensionV1.model_validate({
-        **encoded["extension"],
-        "contribution": plan.prospective_contribution,
-        "dispositions": list(plan.dispositions),
-    })
+    extension = _governed_extension(encoded, plan)
     if authorize_world is not None:
         if native.binding(request.world_id) != bound:
             raise GraphObjectAuthoringError(
@@ -422,7 +445,9 @@ def prepare_reviewed_native_relationship(
         raise GraphObjectAuthoringError(
             str(exc), code=exc.code, status_code=exc.status_code,
         ) from exc
-    context, _ = native.access_context(repo, space)
+    from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+
+    context, access = native.access_context(repo, space)
     now = datetime.now(UTC)
     extension = native_relationship_evidence_request(
         root, request, admission=admission, context=context,
@@ -436,6 +461,7 @@ def prepare_reviewed_native_relationship(
     prepared = prepare_native_relationship(
         request, repository=repo, context=context, operation_id=operation_id,
         predicate=predicate, evidence_ref_id=evidence.evidence_ref_id, prepared_at=now, preview_evidence=evidence,
+        audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
     )
     if native.binding(request.world_id) != bound:
         raise GraphObjectAuthoringError(
