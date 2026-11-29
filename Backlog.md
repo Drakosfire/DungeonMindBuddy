@@ -417,7 +417,9 @@ a prototype is not a new durable authority.
 
 **Fresh guests:** Healthy serving release `82295d453bbd03290ee50c5ae344968de7f0c8ff` moved new sessions to the V2 template and retained the exact V1 starter bundle. A fresh signed-out test World reopened on V2 with all seven starter documents. The live bundle checks verified that both revisions carry the same seven documents. Existing guest-session Graphs were left unchanged by operator instruction. [Template deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46320648566) · [Host helpers #5164](https://github.com/Drakosfire/DungeonMindBuddy/pull/5164)
 
-**Remaining:** Verify a returning V1 guest with the exact prior bundle and reconfirm the Pilot publication and deferred retrieval boundary after the managed cutover. Legacy standing remains active for unexpired V1 guest sessions. Re-inventory after expiry before retiring the active compatibility path. Preserve historical revision reads and keep existing guest Graphs intact.
+**Retirement prerequisite met:** The operator identified the 106 unexpired V1 sessions as disposable Onboarding fixtures and approved expiring them. The production transaction changed expiry timestamps only and the readback reported `V1_SESSIONS_EXPIRED=106 ACTIVE_V1=0`. Before expiry, all 65 seeded V1 sessions had receipts for the exact deployed prior bundle. The other 41 had yet to seed documents. Both bundles passed digest verification.
+
+**Remaining:** Retire the hosted V1 guest path and prior bundle configuration. Reconfirm zero active V1 pins before deployment, verify fresh hosted V2 guest access, and preserve historical revision reads, guest Graphs, and saved documents.
 
 ## [IDEA] Show what Buddy is doing while it works — captured 2026-11-20
 

@@ -499,12 +499,13 @@ def test_main_registers_index_graph_without_hosted_world_exemption(
 
 
 def test_hosted_guest_world_bootstrap_is_session_bound_and_resettable(
-    application_state_dsn, monkeypatch: pytest.MonkeyPatch, tmp_path,
+    application_state_dsn, monkeypatch: pytest.MonkeyPatch, tmp_path, publish_hosted_guest_template,
 ) -> None:
     repository = InMemoryNativeSourceEvidenceRepository()
     source = NativeGraphDemoService(repository, tmp_path / "source", storage_label="memory")
     try:
         source_graph = source.graph()
+        source_graph["revision_id"] = publish_hosted_guest_template(repository, source_graph["world_id"])
     finally:
         source.close()
     monkeypatch.setattr(index_graph_service, "repository", lambda: repository)
