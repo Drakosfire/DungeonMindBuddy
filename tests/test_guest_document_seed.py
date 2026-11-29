@@ -68,3 +68,38 @@ def test_rejects_changed_bundle_without_writes(tmp_path, monkeypatch):
     with pytest.raises(ApplicationStateUnavailableError):
         seed.seed_guest_documents(conn, session_id='00000000-0000-0000-0000-000000000001', world_id='guest-one')
     assert conn.insertions == []
+
+
+@pytest.mark.parametrize('snapshot_revision,expected_markdown', [('r1', 'prior'), ('r2', 'original')])
+def test_seed_uses_only_bundle_bound_to_session_snapshot(
+    tmp_path, monkeypatch, snapshot_revision, expected_markdown,
+):
+    current = bundle(tmp_path, monkeypatch, revision='r2')
+    prior = tmp_path / 'prior.json'
+    payload = json.loads(current.read_bytes())
+    payload['graph_revision'] = 'r1'
+    payload['documents'][0]['markdown'] = 'prior'
+    prior.write_text(json.dumps(payload))
+    prior_digest = hashlib.sha256(prior.read_bytes()).hexdigest()
+    monkeypatch.setenv('DMB_GUEST_PRIOR_DOCUMENT_BUNDLE', str(prior))
+    monkeypatch.setenv('DMB_GUEST_PRIOR_DOCUMENT_BUNDLE_SHA256', prior_digest)
+    conn = Connection((json.dumps({'space_id': 'space', 'revision_id': snapshot_revision}),))
+    committed = []
+    monkeypatch.setattr(seed.pages, '_insert_page', lambda *args: None)
+    monkeypatch.setattr(seed.content, '_commit_in_connection', lambda *args, **kwargs: committed.append(args))
+    seed.seed_guest_documents(conn, session_id='00000000-0000-0000-0000-000000000001', world_id='guest-one')
+    assert committed[0][2] == expected_markdown
+    receipt = json.loads(conn.insertions[0][2])
+    assert receipt['bundle_sha256'] == hashlib.sha256(
+        (prior if snapshot_revision == 'r1' else current).read_bytes(),
+    ).hexdigest()
+
+
+def test_rejects_corrupt_prior_bundle_without_writes(tmp_path, monkeypatch):
+    current = bundle(tmp_path, monkeypatch, revision='r2')
+    monkeypatch.setenv('DMB_GUEST_PRIOR_DOCUMENT_BUNDLE', str(current))
+    monkeypatch.setenv('DMB_GUEST_PRIOR_DOCUMENT_BUNDLE_SHA256', '0' * 64)
+    conn = Connection((json.dumps({'space_id': 'space', 'revision_id': 'r1'}),))
+    with pytest.raises(ApplicationStateUnavailableError):
+        seed.seed_guest_documents(conn, session_id='00000000-0000-0000-0000-000000000001', world_id='guest-one')
+    assert conn.insertions == []
