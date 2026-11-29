@@ -330,7 +330,16 @@ def opening_work(policy, request, response, image_choice):
         request, response, tie_fallback="anchored" if terminal or label == PLACE_GENERATED_IMAGE else None,
         clarify_uncertain_tie=not terminal and label == "discuss",
     )
-    return label, "anchored" if label == PLACE_GENERATED_IMAGE else scope
+    return resolve_question_retry_work(policy, label), "anchored" if label == PLACE_GENERATED_IMAGE else scope
+
+
+def resolve_question_retry_work(policy, label):
+    # Only the new, stored retry mode changes the disposition of an accepted vote.
+    intent = getattr(getattr(policy, "action", None), "intent", None)
+    retry = getattr(intent, "retry_of", None)
+    if getattr(retry, "answer_in_conversation", None) and label == "write_current_page":
+        return "discuss"
+    return label
 
 
 def _selected_choice(answer, options, *, tie_fallback=None, clarify_uncertain_tie=False):
