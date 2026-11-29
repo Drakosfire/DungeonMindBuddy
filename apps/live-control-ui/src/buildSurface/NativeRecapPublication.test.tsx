@@ -31,7 +31,7 @@ beforeEach(async()=>{
 });
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 async function admitAndExtend(expectExtensionFailure=false){fireEvent.click(await screen.findByRole('button',{name:'Admit or recover exact Recap source'}));await screen.findByRole('button',{name:'Extend exact support evidence'});fireEvent.change(screen.getByLabelText('Frozen witness paragraph'),{target:{value:'0'}});fireEvent.change(screen.getByLabelText('Exact witness text'),{target:{value:'Ari'}});fireEvent.click(screen.getByRole('button',{name:'Extend exact support evidence'}));await waitFor(()=>expect(api.extendEvidence).toHaveBeenCalledOnce());if(!expectExtensionFailure)await screen.findByLabelText('Action for node:ari');}
-async function choose(existing=false,indexed=false){fireEvent.change(screen.getByLabelText('Action for node:ari'),{target:{value:existing?'use_existing':'create'}});if(existing)fireEvent.change(screen.getByLabelText('Entity ID for node:ari'),{target:{value:'ent:ari'}});fireEvent.click(screen.getByLabelText(indexed?'Fact node:ari session_actions:0':'Fact node:ari label'));fireEvent.change(screen.getByLabelText('Support for node:ari'),{target:{value:'support'}});fireEvent.change(screen.getByLabelText('Epistemic basis for node:ari'),{target:{value:'inferred'}});fireEvent.change(screen.getByLabelText('Claim mode for node:ari'),{target:{value:'dungeonbuddy.claim:belief'}});fireEvent.change(screen.getByLabelText('Standing for node:ari'),{target:{value:'provisional'}});fireEvent.change(screen.getByLabelText('Temporal scope for node:ari'),{target:{value:'unknown'}});fireEvent.click(screen.getByRole('button',{name:'Prepare selected Recap facts'}));await screen.findByRole('button',{name:'Confirm native Recap publication'});}
+async function choose(existing=false,indexed=false){fireEvent.change(screen.getByLabelText('Action for node:ari'),{target:{value:existing?'use_existing':'create'}});if(existing)fireEvent.change(screen.getByLabelText('Entity ID for node:ari'),{target:{value:'ent:ari'}});fireEvent.click(screen.getByLabelText(indexed?'Fact node:ari session_actions:0':'Fact node:ari label'));fireEvent.change(screen.getByLabelText('Support for node:ari'),{target:{value:'support'}});fireEvent.change(screen.getByLabelText('Epistemic basis for node:ari'),{target:{value:'inferred'}});fireEvent.change(screen.getByLabelText('Claim mode for node:ari'),{target:{value:'dungeonbuddy.claim:belief'}});fireEvent.change(screen.getByLabelText('Temporal scope for node:ari'),{target:{value:'unknown'}});fireEvent.click(screen.getByRole('button',{name:'Prepare selected Recap facts'}));await screen.findByRole('button',{name:'Confirm native Recap publication'});}
 it('completes an ordinary unadmitted one-line source with explicit proper witness and facts, never writes on load',async()=>{mount();await screen.findByRole('button',{name:'Admit or recover exact Recap source'});expect(sourceApi.admitRecapSource).not.toHaveBeenCalled();expect(api.extendEvidence).not.toHaveBeenCalled();expect(api.prepareRecap).not.toHaveBeenCalled();await admitAndExtend();await choose();expect(api.confirmRecap).not.toHaveBeenCalled();const selections=vi.mocked(api.prepareRecap).mock.calls[0][2];expect(selections[0]).toMatchObject({kind:'node',record_id:'ari',action:'create',facts:[{field:'label',metadata:{epistemic_basis:'inferred',claim_mode:'dungeonbuddy.claim:belief',temporal_scope:{kind:'unknown'}}}]});expect(selections.slice(1).every(s=>s.action==='defer')).toBe(true);fireEvent.click(screen.getByRole('button',{name:'Confirm native Recap publication'}));await screen.findByText('Native Recap publication confirmed.');expect(api.confirmRecap).toHaveBeenCalledExactlyOnceWith(snapshot,packet);});
 it('recovers admission loss before a run ID using the exact retained target without fresh reads',async()=>{vi.mocked(sourceApi.admitRecapSource).mockRejectedValueOnce(new Error('response lost before ID'));const ui=mount();fireEvent.click(await screen.findByRole('button',{name:'Admit or recover exact Recap source'}));await screen.findByText('response lost before ID');const raw=localStorage.getItem(recoveryKey('world','run'));ui.unmount();vi.mocked(api.loadRecapSnapshot).mockClear().mockRejectedValue(new Error('today unavailable'));vi.mocked(api.readContext).mockClear();mount();expect(api.loadRecapSnapshot).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Retry exact saved admission'}));await waitFor(()=>expect(sourceApi.admitRecapSource).toHaveBeenCalledTimes(2));expect(vi.mocked(sourceApi.admitRecapSource).mock.calls[1]).toEqual(vi.mocked(sourceApi.admitRecapSource).mock.calls[0]);expect(raw).toContain(snapshot.sourceRevisionId);});
 it.each(['extension','confirmation'] as const)('recovers unknown %s before unavailable context or changed candidate',async stage=>{const ui=mount();if(stage==='extension')vi.mocked(api.extendEvidence).mockRejectedValueOnce(new Error('extension response lost'));await admitAndExtend(stage==='extension');if(stage==='confirmation'){await choose();vi.mocked(api.confirmRecap).mockRejectedValueOnce(new Error('confirmation response lost'));fireEvent.click(screen.getByRole('button',{name:'Confirm native Recap publication'}));}await screen.findByText(stage+' response lost');const raw=localStorage.getItem(recoveryKey('world','run'))!;ui.unmount();vi.mocked(api.loadRecapSnapshot).mockClear().mockRejectedValue(new Error('new candidate unavailable'));vi.mocked(api.readContext).mockClear().mockRejectedValue(new Error('head advanced'));mount();expect(api.loadRecapSnapshot).not.toHaveBeenCalled();expect(api.readContext).not.toHaveBeenCalled();if(stage==='extension')vi.mocked(api.extendEvidence).mockRejectedValueOnce(new Error('still unknown'));fireEvent.click(screen.getByRole('button',{name:'Retry exact saved '+stage}));await waitFor(()=>expect(stage==='extension'?api.extendEvidence:api.confirmRecap).toHaveBeenCalledTimes(2));const calls=stage==='extension'?vi.mocked(api.extendEvidence).mock.calls:vi.mocked(api.confirmRecap).mock.calls;expect(calls[1]).toEqual(calls[0]);if(stage==='extension')expect(localStorage.getItem(recoveryKey('world','run'))).toBe(raw);});
@@ -142,4 +142,36 @@ it.each([
   await screen.findByText('still unknown');
   const calls=stage==='extension'?vi.mocked(api.extendEvidence).mock.calls:vi.mocked(api.confirmRecap).mock.calls;
   expect(calls[1]).toEqual(calls[0]);expect(localStorage.getItem(recoveryKey('world','run'))).toBe(raw);
+});
+
+it.each([
+  ['dungeonbuddy.claim:fact', 'gm', 'provisional'],
+  ['dungeonbuddy.claim:belief', 'gm', 'provisional'],
+  ['dungeonbuddy.claim:plan', 'gm', 'provisional'],
+  ['dungeonbuddy.claim:fact', 'player', 'established'],
+])('prepares %s for %s with no standing control', async (claim, audience, standing) => {
+  admitted = true;
+  supported = true;
+  mount();
+  const action = await screen.findByLabelText('Action for node:ari');
+  expect(screen.getAllByRole('option', { name: 'Leave in review' }).length).toBeGreaterThan(0);
+  expect(screen.getAllByRole('option', { name: 'Add to World' }).length).toBeGreaterThan(0);
+  fireEvent.change(action, { target: { value: 'create' } });
+  expect(screen.queryByLabelText('Standing for node:ari')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText('Fact node:ari label'));
+  fireEvent.change(screen.getByLabelText('Support for node:ari'), { target: { value: 'support' } });
+  fireEvent.change(screen.getByLabelText('Epistemic basis for node:ari'), { target: { value: 'asserted' } });
+  fireEvent.change(screen.getByLabelText('Claim mode for node:ari'), { target: { value: claim } });
+  fireEvent.change(screen.getByLabelText('Temporal scope for node:ari'), { target: { value: 'unknown' } });
+  fireEvent.change(screen.getByLabelText('Audience for node:ari'), { target: { value: audience } });
+  fireEvent.click(screen.getByRole('button', { name: 'Prepare selected Recap facts' }));
+  await screen.findByRole('button', { name: 'Confirm native Recap publication' });
+  const selections = vi.mocked(api.prepareRecap).mock.calls[0][2];
+  expect(selections[0]).toMatchObject({
+    facts: [{ metadata: {
+      claim_mode: claim, standing, evidence_ref_ids: ['support'],
+      visibility: { labels: [`dungeonbuddy.visibility:${audience}`] },
+    } }],
+  });
+  expect(selections.slice(1).every(selection => selection.action === 'defer')).toBe(true);
 });
