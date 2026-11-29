@@ -495,7 +495,7 @@ requires-dist = [
     { name = "sentence-transformers", marker = "extra == 'embedding'", specifier = ">=3.0" },
     { name = "tiktoken", specifier = "==0.14.0" },
     { name = "uvicorn", specifier = ">=0.30.0" },
-    { name = "worldkeeper", git = "https://github.com/Drakosfire/WorldKeeper.git?rev=a58bfe986f817e74c66f95611b465134bf9bb359" },
+    { name = "worldkeeper", git = "https://github.com/Drakosfire/WorldKeeper.git?rev=1eeb28342f4bc81ced92bc108bcf3f5b4aadeb2a" },
 ]
 provides-extras = ["embedding"]
 
@@ -2525,7 +2525,7 @@ wheels = [
 [[package]]
 name = "worldkeeper"
 version = "0.1.0"
-source = { git = "https://github.com/Drakosfire/WorldKeeper.git?rev=a58bfe986f817e74c66f95611b465134bf9bb359#a58bfe986f817e74c66f95611b465134bf9bb359" }
+source = { git = "https://github.com/Drakosfire/WorldKeeper.git?rev=1eeb28342f4bc81ced92bc108bcf3f5b4aadeb2a#1eeb28342f4bc81ced92bc108bcf3f5b4aadeb2a" }
 dependencies = [
     { name = "dungeonmind" },
 ]

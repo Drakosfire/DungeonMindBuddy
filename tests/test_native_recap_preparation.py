@@ -2125,3 +2125,58 @@ def test_worldbuilding_capability_discovery_bounded_over_observation_rows(lane, 
     assert (x.repo.get_head(SPACE_ID), x.repo.head_events(SPACE_ID),
             x.repo.open_native_source_view(SPACE_ID).epoch) == before
     assert packet["prepared"]
+
+
+@pytest.mark.parametrize("migrated", [False, True])
+def test_recap_codec_commits_and_replays_the_exact_revision_policy(migrated):
+    from types import SimpleNamespace
+
+    from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+    from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
+    from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+    from worldkeeper.application import contracts as wk
+
+    from apps.live_control_server.integrations.dungeonmind.native_registry_source import assertion_contract
+    from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as codec
+    from apps.live_control_server.services.native_recap_preparation import _metadata
+    from tests import test_governed_native_source_publication_adoption as fixture
+
+    case = fixture.setup()
+    if migrated:
+        publish_audience_graph_migration(
+            case.repo, space_id=case.space,
+            expected_parent_revision_id=case.repo.get_head(case.space).head_revision_id,
+            domain_contract=case.domain, publication_id="recap-codec-migration",
+            created_at=fixture.NOW, gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+        )
+    review = SimpleNamespace(
+        visibility=wk.Visibility("labels_any", (GM_LABEL,)),
+        epistemic_basis="asserted",
+        claim_mode="dungeonbuddy.claim:fact",
+        standing="provisional",
+        temporal_scope=SimpleNamespace(native=lambda: wk.TemporalScope("timeless")),
+        domain_metadata=(),
+    )
+    metadata = _metadata(
+        review, None, [case.root.bindings[0].evidence_ref_id], audience_schema=migrated,
+    )
+    fact = wk.CreateFact("name", "dnd5e:name", wk.LiteralFactValue("Witness"), metadata)
+    intent = wk.WorldChangeIntent(case.space, "recap", (wk.CreateObject("object", (fact,)),))
+    runtime = codec.runtime(case.repo, case.domain, case.profile,
+                            now=fixture.NOW, operation_id="recap-codec-publication")
+    prepared = runtime.prepare_change(intent)
+    packet = codec.encode_prepared(prepared)
+    assert packet["schema"] == (codec.AUDIENCE_CODEC if migrated else codec.CODEC)
+    decoded = codec.decode_prepared(packet)
+    assert codec.canonical(codec.encode_prepared(decoded)) == codec.canonical(packet)
+    assert decoded == prepared
+    first = runtime.commit_prepared_change(decoded, "recap-owner")
+    assert runtime.commit_prepared_change(decoded, "recap-owner") == first
+    stored = case.repo.get_revision(case.space, first.child_revision_id)
+    parsed = NativeParsedRevisionCache().parse(stored)
+    fact = assertion_contract(next(iter(parsed.assertions_by_id.values())))
+    metadata = fact.model_dump(mode="json")["metadata"]
+    if migrated:
+        assert metadata["lifecycle"] == "active" and "standing" not in metadata
+    else:
+        assert metadata["standing"] == "provisional" and "lifecycle" not in metadata
