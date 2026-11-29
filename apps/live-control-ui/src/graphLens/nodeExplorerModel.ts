@@ -14,10 +14,11 @@ export interface NodeExplorerModel {
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const local = (predicate: string) => predicate.split(':').at(-1)!;
 const knownNamespace = (predicate: string) => /^(dnd5e|dungeonbuddy|dungeonbuddy\.custom):/.test(predicate);
-export function assertionStatus(a: { metadata: Pick<NativeAssertion['metadata'], 'claim_mode' | 'epistemic_basis' | 'standing'> }): string {
-  const { claim_mode, epistemic_basis, standing } = a.metadata;
+export function assertionStatus(a: { metadata: Pick<NativeAssertion['metadata'], 'claim_mode' | 'epistemic_basis' | 'standing' | 'lifecycle'> }): string {
+  const { claim_mode, epistemic_basis, standing, lifecycle } = a.metadata;
   const status = `${claim_mode.replace(/^dungeonbuddy\.claim:/, '')} · ${epistemic_basis}`;
-  return standing === 'disputed' || standing === 'retracted' ? `${status} · ${standing}` : status;
+  const qualification = lifecycle === 'retracted' ? lifecycle : standing;
+  return qualification === 'disputed' || qualification === 'retracted' ? `${status} · ${qualification}` : status;
 }
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;

@@ -112,7 +112,9 @@ function isNativeAssertion(value: unknown): boolean {
     && metadata.scope.every((item) => isRecord(item) && typeof item.axis === "string" && typeof item.value === "string")
     && typeof metadata.epistemic_basis === "string"
     && typeof metadata.claim_mode === "string"
-    && typeof metadata.standing === "string"
+    && (metadata.lifecycle === "active" || metadata.lifecycle === "retracted"
+      ? metadata.standing == null
+      : metadata.lifecycle == null && typeof metadata.standing === "string")
     && Array.isArray(metadata.evidence_ref_ids)
     && metadata.evidence_ref_ids.every((id) => typeof id === "string")
     && Array.isArray(metadata.domain_metadata);

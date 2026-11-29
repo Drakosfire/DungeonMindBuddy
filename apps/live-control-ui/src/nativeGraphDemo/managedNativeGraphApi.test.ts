@@ -163,6 +163,39 @@ describe("managed native graph API", () => {
     });
   });
 
+  it.each([
+    [{ standing: "established", lifecycle: null }, true],
+    [{ standing: null, lifecycle: "active" }, true],
+    [{ lifecycle: "retracted" }, true],
+    [{ lifecycle: "unknown" }, false],
+    [{ standing: null }, false],
+    [{ standing: "established", lifecycle: "active" }, false],
+  ])("validates pinned assertion metadata %j", async (state, valid) => {
+    const assertion = {
+      assertion_id: "assertion:lina-name",
+      subject_entity_id: "entity:lina",
+      predicate: "dnd5e:name",
+      value: { kind: "literal", value: "Lina" },
+      metadata: {
+        scope: [], visibility: null, epistemic_basis: "asserted", claim_mode: "fact",
+        evidence_ref_ids: [], domain_metadata: [], temporal_scope: null, ...state,
+      },
+    };
+    const fetcher = vi.fn(async (path: RequestInfo | URL, init?: RequestInit) => {
+      if (String(path).endsWith("/graph")) return response(graphEnvelope("revision-1"));
+      const detail = entityDetail(JSON.parse(String(init?.body)).scope);
+      return response({ ...detail, entity: { ...detail.entity, assertions: [assertion] } });
+    });
+    const client = createManagedNativeGraphApi("managed-a", { fetcher });
+    const graph = await client.api.readGraph();
+    const inspected = client.api.inspectNode?.(graph, "entity:lina");
+    if (valid) {
+      await expect(inspected).resolves.toMatchObject({ entity: { assertions: [assertion] } });
+    } else {
+      await expect(inspected).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    }
+  });
+
   it("accepts an unavailable-at-revision entity only with the exact snapshot pin", async () => {
     const fetcher = vi.fn(async (path: RequestInfo | URL, init?: RequestInit) => {
       if (String(path).endsWith("/graph")) return response(graphEnvelope("revision-1"));
