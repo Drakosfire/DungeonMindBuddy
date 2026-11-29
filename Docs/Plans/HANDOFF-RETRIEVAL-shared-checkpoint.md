@@ -137,3 +137,12 @@ locked access callback, and Plan/Play retain the measured append fence.
 Verify ordinary Build, Plan and Play Graph acquisition plus the focused
 pending Graph recovery, revoked access and expiry cases. This slice does
 not change persisted shapes.
+
+### Shared final-batch dispatch
+
+The serial successor to #5110 is `codex/shared-retrieval-completion`, based
+on `4e36c4dedab9`. It owns the host final-batch dispatch and the two existing
+retrieval driver call sites. Both use the same closure predicate and durably
+commit before declaring retrieval finished. Keep the existing Build access
+callback and Plan/Play claim path. Verify exact Stafl writer bytes, ordinary
+Play Graph retrieval and the Plan closure failure controls.
