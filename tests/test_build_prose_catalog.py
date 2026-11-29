@@ -161,6 +161,34 @@ def test_changed_protected_blocks_cannot_shift_a_valid_later_target(mixed_page, 
         freeze_mixed_page(basis, blocks, draft)
 
 
+@pytest.mark.parametrize("ordered", [False, True])
+def test_prose_boundary_preserves_list_and_rejects_modified_capture(captured_page, ordered):
+    basis, _, _ = captured_page
+
+    def paragraph(text):
+        return {"type": "paragraph", "content": [{"type": "text", "text": text}]}
+
+    nested = {"type": "bulletList", "content": [
+        {"type": "listItem", "content": [paragraph("Nested note.")]}
+    ]}
+    listing = {"type": "orderedList" if ordered else "bulletList", "content": [
+        {"type": "listItem", "content": [paragraph("Watch the gate."), nested]}
+    ]}
+    if ordered:
+        listing["attrs"] = {"start": 3}
+    marker = "3." if ordered else "-"
+    draft = f"{marker} Watch the gate.\n{' ' * (len(marker) + 1)}- Nested note.\n\nThe gate is locked.\n"
+    basis = basis.model_copy(update={"draft_sha256": digest(draft)})
+    blocks = [listing, paragraph("The gate is locked.")]
+    catalog = freeze_mixed_page(basis, blocks, draft)
+    assert [(part.passage, part.before, part.after) for part in catalog.passages] == [
+        ("The gate is locked.", 39, 60),
+    ]
+    nested["content"][0]["content"][0]["content"][0]["text"] = "Different note."
+    with pytest.raises(ValueError, match="differs from its exact Markdown"):
+        freeze_mixed_page(basis, blocks, draft)
+
+
 def test_duplicate_passage_needs_explicit_unique_scope(captured_page):
     catalog = freeze_build_prose_catalog(*captured_page)
     assert [(p.before, p.after) for p in catalog.passages] == [(6, 23), (29, 46)]

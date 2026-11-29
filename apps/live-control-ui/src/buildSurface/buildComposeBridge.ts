@@ -705,7 +705,13 @@ function supportsRootProse(doc: JSONContent): boolean {
         ['bold', 'italic', 'strike', 'code', 'underline', 'link'].includes(mark.type ?? '')));
   const protectedParagraph = (node: JSONContent) => node.type === 'paragraph'
     && (!node.content?.length || prose(node));
+  const isList = (node: JSONContent) => node.type === 'bulletList' || node.type === 'orderedList';
+  const protectedList = (node: JSONContent): boolean => !!node.content?.length
+    && node.content.every(item => item.type === 'listItem'
+      && item.content?.[0]?.type === 'paragraph'
+      && item.content.every(block => isList(block) ? protectedList(block) : protectedParagraph(block)));
   return doc.type === 'doc' && !!doc.content?.length && doc.content.every(node => {
+    if (isList(node)) return protectedList(node);
     if (node.type === 'callout') {
       return !!node.content?.length && node.content.every(protectedParagraph);
     }

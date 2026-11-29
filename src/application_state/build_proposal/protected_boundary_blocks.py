@@ -75,6 +75,40 @@ def require_boundary_table(node: dict, markdown: str) -> None:
             require_matching_prose_inline(paragraph, tokens)
 
 
+def _require_matching_list(node: dict, token: SyntaxTreeNode) -> None:
+    ordered = token.type == "ordered_list"
+    if not ordered and token.type != "bullet_list":
+        raise ValueError("Build list requires its exact Markdown list")
+    expected = {"start": token.attrs.get("start", 1)} if ordered else {}
+    items = _children(node, "orderedList" if ordered else "bulletList", expected)
+    if ordered and type(node["attrs"]["start"]) is not int:
+        raise ValueError("Build ordered list requires its exact start number")
+    for item, source_item in zip(items, token.children, strict=True):
+        if source_item.type != "list_item":
+            raise ValueError("Build list requires its exact list items")
+        blocks = _children(item, "listItem")
+        if not blocks or blocks[0].get("type") != "paragraph":
+            raise ValueError("Build list item requires a leading paragraph")
+        source_blocks = source_item.children
+        if not source_blocks or source_blocks[0].type != "paragraph":
+            if _children(blocks[0], "paragraph"):
+                raise ValueError("Build list item has an extra paragraph")
+            blocks = blocks[1:]
+        for block, source in zip(blocks, source_blocks, strict=True):
+            if source.type == "paragraph":
+                _children(block, "paragraph")
+                require_matching_prose_inline(block, source.children[0].token.children or [])
+            else:
+                _require_matching_list(block, source)
+
+
+def require_boundary_list(node: dict, markdown: str) -> None:
+    root = SyntaxTreeNode(_MARKDOWN.parse(markdown))
+    if len(root.children) != 1:
+        raise ValueError("Build list requires a single exact Markdown block")
+    _require_matching_list(node, root.children[0])
+
+
 def require_boundary_image(node: dict, markdown: str) -> None:
     tokens = _MARKDOWN.parse(markdown)
     if [token.type for token in tokens] != ["paragraph_open", "inline", "paragraph_close"]:

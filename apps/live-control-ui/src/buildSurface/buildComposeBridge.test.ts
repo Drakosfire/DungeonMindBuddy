@@ -96,7 +96,7 @@ it('prepares one typed Graph reference at its exact boundary and refuses changed
 });
 
 it.each([false, true])('prepares an exact generated image with transient editor IDs=%s',async(transientIds)=>{
- const source='## Arrival\n\nThe gate is locked.\n\n## Rumours\n\nThe gate is locked.\n';
+ const source='- Watch the gate.\n- Leave the bell alone.\n\n## Arrival\n\nThe gate is locked.\n\n## Rumours\n\nThe gate is locked.\n';
  const document=markdownToTiptapDoc(source).doc;
  if (transientIds) document.content?.forEach((block,index)=>{
   block.attrs={...block.attrs,pageBlockId:`pasted-${index}`};
@@ -110,6 +110,7 @@ it.each([false, true])('prepares an exact generated image with transient editor 
   const changed=vi.fn();
   const bridge=createBuildComposeBridge(()=>state,changed);
   const captured=await bridge.capture();
+  expect(captured.contextualProse).toBe(true);
   const scope=()=>({editor,scopeKey:'fixture-target',draftGeneration:0,canEdit:true});
   const catalog=captureProseTargetCatalog(scope);
   const choice=catalog.choices.find(candidate=>candidate.section==='Rumours'&&candidate.operation==='insert_after')!;
