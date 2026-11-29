@@ -428,3 +428,12 @@ a prototype is not a new durable authority.
 **Action:** Generate and audition a small set of music beds, looping ambience, and short effects on the workstation. Record quality, generation time, curation effort, licensing, and provenance. Sketch a searchable catalog with stable asset references, compare cloud object storage with the operator's media server for direct browser playback, and demonstrate how Plan could reference one approved cue for manual playback in Play.
 
 **Surfaces when:** Selecting an audio generation experiment or designing a reusable audio catalog.
+
+
+## [IDEA] MPNet as a Graph starting hint — captured 2026-11-28
+
+**Context** — Ordinary Jev covered 119/119 Gold items. MPNet shortlist replacement peaked at 101/119 at depth 50. It cut median writer-visible tokens by 41%, nearly doubled Jev input tokens, and raised p95 from 12.50 s to 15.50 s. Graph reads recovered useful evidence at every depth. [Benchmark results and retained trace inventory](Docs/Reports/mpnet-jev-2026-11-28/README.md)
+
+**Action** — Trace the 18 depth-50 misses to determine whether evidence was never offered, offered and skipped, or read and dropped. If the misses cluster before the first useful Graph read, test a few deduplicated, cited MPNet starting hints alongside ordinary Jev source selection. Require all 119 Gold items and exact citation reopening, with fewer Jev calls or input tokens, better paired latency, and no p95 regression. Keep ordinary Jev as the default.
+
+**Surfaces when** — Revisiting semantic retrieval, Graph discovery, or Jev navigation latency.
