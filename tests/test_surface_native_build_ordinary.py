@@ -377,6 +377,7 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
         monkeypatch.setattr(owner, name, record_read(name, getattr(owner, name)))
 
     proposal_service = BuildProposalService()
+    timeline = "## Session 3\n\nStafl offered to identify the party’s items at the inn."
 
     def send(client, world, body, decisions):
         body["build_authored_references"] = None
@@ -404,6 +405,7 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
         record = proposal_service.get(world, UUID(capability["idempotency_key"]))
         assert record.state == "proposed" and not record.inserted_in_draft
         assert record.proposal.target == destination
+        assert record.proposal.replacement_markdown == timeline
         if destination == "prose_target":
             assert record.reservation.prose_target.alias == "passage2:insert_after"
         assert all(message == continuation["message"] for _, message in read_stages)
@@ -412,7 +414,7 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
     replay = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
         contextual="ambiguous", requested_work="write_current_page", capture_pending=True,
         message=STAFL_REQUEST, dispatch=send, native_body="direct_support", native_source_text=STAFL_RECAP,
-        finish_after_reads=True, stafl_target=destination)
+        finish_after_reads=True, stafl_target=destination, proposal_markdown=timeline)
     assert any(name == "prepare_pending_native_source" for name, _ in read_stages)
     assert replay.turn.status == "completed"
 
@@ -1207,7 +1209,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if mode:
                 target = stafl_target or (contextual if contextual in {"page_end", "page_body"} else "prose_target" if contextual else "captured")
                 candidate=dict(destination='current_page',target=target,replacement_markdown=proposal_markdown or 'A proposed copper lamp.',
-                    summary='Proposed detail.',assumptions=['The lamp is invented.'])
+                    summary='Proposed detail.',assumptions=[] if stafl_target else ['The lamp is invented.'])
                 properties = body["text"]["format"]["schema"]["properties"]
                 if "citations" in properties:
                     candidate["citations"] = []
@@ -1291,6 +1293,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 assert acquired
                 exposed = frame['native_body_evidence']['excerpts']
                 assert bool(exposed) == (bool(authored_source) or native_body != 'irrelevant')
+                if stafl_target:
+                    assert "Before heading to sleep Stafl asks" in json.dumps(exposed)
                 if exposed and not mode:
                     candidate['answer_segments'].append(dict(kind='native_body_claim',
                         text='The source describes a source-local episode.',
