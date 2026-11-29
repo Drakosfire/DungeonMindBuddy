@@ -200,3 +200,21 @@ through the existing read owner. A proven closure commits once and goes to
 the writer without a new source offer or Jev dispatch. No persisted shape
 changes. The regression isolates the driver ordering from the APP closure,
 which remains covered by the ordinary checkpoint cases.
+
+### Hosted serving cutovers
+
+The serving parent for this overlay is `854be61f9c68`. The first release
+ports the shared checkpoint and citation readers and retains the existing
+Build and Play producers. The previous serving image cannot decode new Build
+selection and batch-conclusion records or proposals with bound citations.
+Draining alone leaves completed records on disk, so it cannot establish
+rollback compatibility.
+
+Independently verify and deploy the reader release through the ordinary image
+publisher and deploy workflow. Confirm the healthy live image and use it as
+the rollback pin for the producer release. The producer release restores the
+qualified Stafl implementation at `8be7514f6759` against the reader release.
+Verify the two Stafl turns, interrupted settled-batch recovery and exact
+reopening using isolated App state. Validate reader access to completed
+producer records and recovery ownership of interrupted work before activation.
+No migration or edits to primary data are part of these overlays.
