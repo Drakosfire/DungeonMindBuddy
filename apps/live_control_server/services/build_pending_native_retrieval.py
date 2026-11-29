@@ -12,16 +12,18 @@ from uuid import UUID, uuid4
 
 from application_state.agent_conversation import types as ledger
 from application_state.agent_conversation.native_retrieval import (
-    NativeBuildDecisionContextV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
+    NativeBuildDecisionContextV1, NativeReadBatchConcludedV1, NativeRetrievalAuthorizedV1,
+    NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
     owner, scope_digest, source_pins, controller_accounting,
 )
 from application_state.agent_conversation.jev_retrieval_contract import (
-    NativeBuildRetrievalDecisionInputV3, prepare_decision, decode_selection,
+    NativeBuildBatchDecisionInputV2, prepare_decision, decode_selection,
 )
 from .build_pending_app_pages import PendingAppPageDriver, _commit
 from .build_jev_driver import canonical, sdk_answers
 from .build_jev_transitions import DecisionIntent, DecisionQuestion
 from .build_jev_dispatch import prepared_driver_view
+from .native_object_navigation import authorize_graph_read, object_candidates, object_read_state, observe_graph_read
 
 
 class PendingNativeRetrievalDriver(PendingAppPageDriver):
@@ -32,7 +34,7 @@ class PendingNativeRetrievalDriver(PendingAppPageDriver):
         self.receipt, self.before = owner(adapter.fence.turn)
         if getattr(adapter, 'prepare_deferred_build_query', None) is not None:
             raise ValueError('Pending retrieval cannot race deferred source preparation')
-        self.parent = NativeBuildRetrievalDecisionInputV3(
+        self.parent = NativeBuildBatchDecisionInputV2(
             request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256=scope_digest(adapter.fence.turn),
             question=self.before.policy.action.intent.message, dialogue=tuple(dialogue),
             candidates=tuple(candidates), examined_candidates=tuple(examined_candidates),
@@ -89,14 +91,15 @@ class PendingNativeRetrievalDriver(PendingAppPageDriver):
         adapter.context_capture.observe({'kind': 'context_snapshot', 'stage': 'after', 'materials': [{
             'item_id': f'unvalidated-native-retrieval-result:{self.prepared.attempt_id}',
             'state': 'model_context', 'role': 'assistant', 'text': response}]})
-        event = NativeRetrievalSelectedV1(event_id=uuid4(), sequence=len(adapter._broker_execution().events),
+        event = NativeRetrievalSelectedV2(event_id=uuid4(), sequence=len(adapter._broker_execution().events),
             context_receipt_sha256=self.receipt.context_receipt_sha256,
             execution_policy_sha256=self.before.execution_policy_sha256,
             decision_request_id=self.parent.request_id, controller_attempt_id=UUID(self.prepared.attempt_id),
             controller_envelope_sha256=self.prepared.body_sha256,
             controller_response_sha256=hashlib.sha256(response.encode()).hexdigest(),
             parent_request_sha256=self.parent.digest, operation=selected.operation,
-            selected_handles=list(selected.selected_handles), actual_input_tokens=actual_response.observation.input_tokens,
+            selected_handles=list(selected.selected_handles), post_read_plan=selected.post_read_plan,
+            actual_input_tokens=actual_response.observation.input_tokens,
             actual_output_tokens=actual_response.observation.output_tokens)
         proof = self.proof | {'response_json': response}
         _commit(adapter, 'record_pending_native_selection', selection=event,
@@ -104,69 +107,21 @@ class PendingNativeRetrievalDriver(PendingAppPageDriver):
         self.selection, self.proof = event, proof
 
 
-def _record_state(execution):
-    from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1
-    from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1
-    result = {}
-    for family, grant_type, observed_type, field in (
-            ('statement', NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1, 'statement_ids'),
-            ('assertion', NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1, 'assertion_ids')):
-        grants = [e for e in execution.events if type(e) is grant_type]
-        observed = {e.authorization_event_id: e for e in execution.events if type(e) is observed_type}
-        attempted = {identity for e in grants for identity in getattr(e, field)}
-        opened = {r.support.statement_id if family == 'statement' else r.assertion.assertion_id
-                  for e in observed.values() for r in e.reads}
-        result[family] = grants, observed, attempted, opened
-    return result
-
-
-def _object_candidates(query, execution):
-    from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
-    from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
-    if type(query) is not NativeGraphQueryV4:
-        return (), ()
-    state = _record_state(execution)
-    offers, examined = [], []
-    for unit in object_record_catalog(query).units:
-        ids = {'statement': set(unit.statement_ids), 'assertion': set(unit.assertion_ids)}
-        if not any(ids.values()):
-            continue
-        if any(values - state[family][2] for family, values in ids.items()):
-            offers.append(RetrievalCandidate(handle=unit.handle, label=unit.label,
-                kind='Native Graph object; open its complete admitted statement and assertion support'))
-        else:
-            opened = {(family, identity) for family, values in ids.items() for identity in values & state[family][3]}
-            complete = all(values <= state[family][3] for family, values in ids.items())
-            status = 'opened' if complete else 'partial' if opened else 'unavailable'
-            examined.append(RetrievalCandidate(handle=unit.handle, label=unit.label,
-                kind=f'Previously selected native object: {status}; not an answer-sufficiency verdict'))
-    return tuple(offers), tuple(examined)
-
-
 def _read_selected_objects(adapter, query, selection):
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_ids
-    from .native_graph_reads import read_selected
     if type(query) is not NativeGraphQueryV4:
         return
     for family in ('statement', 'assertion'):
         execution = adapter._broker_execution()
-        grants, observed, attempted, _ = _record_state(execution)[family]
+        grants, observed, attempted, _ = object_read_state(execution)[family]
         pending = [g for g in grants if g.event_id not in observed]
         if any(g.provider_attempt_id != selection.controller_attempt_id for g in pending):
             raise ValueError('Pending native read belongs to another controller')
         ids = object_record_ids(query, selection.selected_handles, assertion=family == 'assertion', attempted=attempted)
         if ids:
-            event_id = uuid4()
-            _commit(adapter, 'authorize_pending_native_read', event_id=event_id, record_kind=family,
-                record_ids=tuple(ids), authorize_current_access=adapter.pending_build_access)
-            pending.append(next(e for e in adapter._broker_execution().events if e.event_id == event_id))
+            pending.append(authorize_graph_read(adapter, family, ids))
         for grant in pending:
-            context = adapter.native_query_context
-            if context is None or context.query != query:
-                raise ValueError('Pending native reads require the original public query context')
-            _commit(adapter, 'observe_pending_native_read', event_id=uuid4(), authorization_event_id=grant.event_id,
-                read=lambda actual, context=context: read_selected(context, actual, context.principal),
-                authorize_current_access=adapter.pending_build_access)
+            observe_graph_read(adapter, query, family, grant)
 
 
 def _followup_statblock(adapter, authority):
@@ -259,6 +214,7 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
     from application_state.agent_conversation.native_corpus import native_corpus_search_handle
     from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE, rules_candidate
+    from .native_retrieval_runtime import conclude_final_batch, run_retrieval_loop
     from .native_source_navigation import navigator
     receipt, execution = owner(adapter.fence.turn)
     authority, query = prepared_pending_source(receipt, execution)
@@ -267,26 +223,35 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
     from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
 
-    sources = navigator(adapter)
-    statblocks = _statblock_catalog(adapter, authority)
-    producing = None
-    while True:
+    sources = None
+    statblocks = None
+
+    def advance(producing):
+        nonlocal sources, statblocks
         _, execution = owner(adapter.fence.turn)
+        if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
+            return None
         acquired_statblocks = {
             e.handle for e in execution.events if type(e) is BuildSavedStatblockReadV1
         }
         auths = [e for e in execution.events if type(e) is NativeRetrievalAuthorizedV1]
         selected = None
         if auths:
-            choices = [e for e in execution.events if type(e) is NativeRetrievalSelectedV1
+            choices = [e for e in execution.events if type(e) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
                        and e.controller_attempt_id == auths[-1].provider_attempt_id]
             if len(choices) != 1:
                 raise ValueError('Pending native dispatch is unresolved and cannot be resent')
             selected = current_selection(adapter.fence.turn)
             if selected.operation == 'finish_retrieval':
-                return {}  # Build's writer reconstructs its actual stored work.
+                return None
             if selected.operation != 'select_candidates':
                 raise ValueError('Pending native discovery was already prepared once')
+            if producing is None and conclude_final_batch(adapter, selected.event_id):
+                return None
+        if sources is None:
+            sources = navigator(adapter)
+            statblocks = _statblock_catalog(adapter, authority)
+        if selected is not None:
             object_handles = ({u.handle for u in object_record_catalog(query).units}
                               if type(query) is NativeGraphQueryV4 else set())
             grant, search, auths_read, reads = sources._events()
@@ -318,7 +283,17 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
                     read=lambda *args: _read_statblock(adapter, *args),
                     authorize_current_access=adapter.pending_build_access)
                 acquired_statblocks.add(handle)
-        offers, examined = _object_candidates(query, adapter._broker_execution())
+            if conclude_final_batch(adapter, selected.event_id):
+                return None
+        offers, examined = (), ()
+        if type(query) is NativeGraphQueryV4:
+            state = object_read_state(adapter._broker_execution())
+            catalog = object_record_catalog(query)
+            attempts = dict(statement_attempts=state['statement'][2], assertion_attempts=state['assertion'][2])
+            opened = {(family == 'assertion', identity) for family, (_, _, _, records) in state.items()
+                      for identity in records}
+            offers = object_candidates(catalog, **attempts)
+            examined = object_candidates(catalog, examined=True, opened=opened, **attempts)
         candidates = [*offers, *sources.offered()]
         reviewed = [*examined, *sources.examined()]
         for handle, (label, _, _) in statblocks.items():
@@ -330,6 +305,10 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
                 ))
         if rules is not None:
             (reviewed if rules.selected else candidates).append(rules_candidate())
-        producing = PendingNativeRetrievalDriver(adapter, candidates, dialogue=dialogue,
+        return PendingNativeRetrievalDriver(adapter, candidates, dialogue=dialogue,
             examined_candidates=reviewed, allowed_operations=('select_candidates', 'finish_retrieval'))
+    async def dispatch(producing):
         await harness._decide(adapter, producing)
+
+    await run_retrieval_loop(advance, dispatch)
+    return {}  # Build's writer reconstructs its actual stored work.

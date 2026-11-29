@@ -213,6 +213,15 @@ def _join_pending_source(receipt, execution):
         return None
     settlement, = settlements
     validate_pending_source_settlement(receipt, settlement)
+    from .native_batch_completion import selected_read_closure
+    from .native_retrieval import NativeReadBatchConcludedV1
+
+    for event in execution.events:
+        if type(event) is NativeReadBatchConcludedV1:
+            reads = selected_read_closure(receipt, execution, event.selection_event_id,
+                before_sequence=event.sequence)
+            if event.exhausted_continuation is not None or reads != event.read_event_ids:
+                raise ValueError('Pending read-batch conclusion differs from its selected successful reads')
     return settlement.source_authority, settlement.native_query
 
 
@@ -647,7 +656,7 @@ def pending_source_free_terminal(execution):
     from . import types as t
     from .native_execution import (BuildPendingExecutionV1, NativeBuildSourceSettledV1,
         BuildAppPageCatalogObservedV1, native_read_event_ids)
-    from .build_intentional_response import UNAVAILABLE, validate_resolution_metadata
+    from .build_intentional_response import UNAVAILABLE, placement_question, validate_resolution_metadata
     if type(execution) is not BuildPendingExecutionV1:
         return None
     work = [row for row in execution.events if type(row) is t.BuildRequestedWorkResolutionV1]
@@ -669,6 +678,7 @@ def pending_source_free_terminal(execution):
                  or work.resolution.get('source_scope') not in ('anchored', 'uncertain'))):
         return None
     if (work.requested_work == 'write_current_page'
+            and placement_question(execution, work) is None
             and (work.resolution.get('source_scope') != 'anchored'
                  or work.resolution.get('barrier') not in (None, 'current_page_target_absent'))):
         return None
@@ -690,13 +700,14 @@ def pending_source_free_terminal(execution):
 def pending_native_terminal(execution):
     """Classify a stored native finish; never grant IO or writer dispatch."""
     from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
-    from .native_retrieval import NativeRetrievalSelectedV1
+    from .native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
     if type(execution) is not BuildPendingExecutionV1:
         return None
     if not any(type(e) is NativeBuildSourceSettledV1 for e in execution.events):
         return None
-    choices = [e for e in execution.events if type(e) is NativeRetrievalSelectedV1]
-    if not choices or choices[-1].operation != 'finish_retrieval':
+    choices = [e for e in execution.events if type(e) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, NativeReadBatchConcludedV1)]
+    if not choices or (type(choices[-1]) is not NativeReadBatchConcludedV1
+            and choices[-1].operation != 'finish_retrieval'):
         return None
     return dict(status='ready', reason='native_retrieval_finished')
 

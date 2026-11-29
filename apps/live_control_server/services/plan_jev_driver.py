@@ -242,12 +242,25 @@ class PlanJevDriver:
                 or tuple(admitted.selected_handles) != tuple(selected.selected_handles)):
             raise ValueError("Plan acquisition decision is no longer current")
         self.current = None
+        from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
+
+        if (type(admitted) is NativePlayIntentSelectedV1 and not admitted.defers_source_reads
+                and self.adapter.request.authored_references):
+            from .native_authored_references import acquire
+
+            acquire(self.adapter)
         if selected.operation == "finish_retrieval":
             self.finished = True
             return
         from application_state.errors import ApplicationStateValidationError
         operations = set()
         if selected.operation == "discover_more":
+            from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
+
+            if type(dispatch.parent) is NativePlayIntentDecisionInputV1:
+                # The opening authorizes entering the existing retrieval loop;
+                # it does not choose an individual Graph query or source read.
+                return
             if self.discovered: raise ValueError("Plan discovery cannot repeat the same query")
             self.discovered = True
             from .plan_jev_acquisition import query_identity
@@ -346,15 +359,9 @@ class PlanJevDriver:
                 elif handle == rules_candidate().handle:
                     if self.rules is None or self.rules.selected: raise ValueError("Plan Rules offer was already used")
                     self.rules.lookup_selected(dispatch.parent.model_dump_json(by_alias=True))
-            from application_state.agent_conversation.native_batch_completion import selected_read_closure
-            turn = self.adapter.fence.turn
-            if selected_read_closure(turn.graph_context_receipt, turn.graph_context_execution,
-                    admitted.event_id) is not None:
-                from uuid import uuid4
-                self.adapter.turn, fresh = self.adapter.fence.commit('conclude_native_read_batch',
-                    event_id=uuid4(), selection_event_id=admitted.event_id)
-                if not fresh:
-                    raise ValueError('Read-batch conclusion requires its actual committed successor')
+            from .native_retrieval_runtime import conclude_final_batch
+
+            if conclude_final_batch(self.adapter, admitted.event_id):
                 self.finished = True
             return
         self._read_new_sources(operations)
@@ -575,63 +582,36 @@ class PlanJevDriver:
         ))
 
     def _read_native(self, record_kind, identities):
-        from uuid import uuid4
-        from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadAuthorizedV1
-        from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadAuthorizedV1
-        from .agent_turn_service import _require_fresh_execution_append
-        from .native_graph_reads import read_selected
+        from .native_object_navigation import authorize_graph_read, observe_graph_read
+
         if record_kind == "assertion":
-            attempts, grant_type = self.native_assertion_attempts, NativePlanAssertionReadAuthorizedV1
+            attempts = self.native_assertion_attempts
         elif record_kind == "statement":
-            attempts, grant_type = self.native_statement_attempts, NativePlanStatementReadAuthorizedV1
+            attempts = self.native_statement_attempts
         else:
             raise ValueError("Unknown native selected-read record kind")
         if attempts & set(identities):
             raise ValueError(f"Native {record_kind} cannot be reacquired")
-        a, grant_id = self.adapter, uuid4()
-        # APP validates the acknowledged selection before either Core port opens support.
-        a.turn = _require_fresh_execution_append(a.fence.append("authorize_native_read", "event_id", grant_id,
-            record_kind=record_kind, record_ids=tuple(identities)))
+        adapter = self.adapter
+        grant = authorize_graph_read(adapter, record_kind, identities)
         attempts.update(identities)
-        grant = next(e for e in a.fence.turn.graph_context_execution.events
-            if isinstance(e, grant_type) and e.event_id == grant_id)
-        from .native_retrieval_activity import observe_native_retrieval
-        activity_target = f'native-{record_kind}-read:{grant_id}'
-        observe_native_retrieval(a, record_kind + '_read', activity_target)
-        context = a.native_query_context
-        reads, unavailable = read_selected(context, grant, context.principal)
-        a.turn = _require_fresh_execution_append(a.fence.append("observe_native_read", "event_id", uuid4(),
-            authorization_event_id=grant_id, reads=reads, unavailable_ids=unavailable))
-        observe_native_retrieval(a, record_kind + '_read', activity_target, completed=True, unavailable=bool(unavailable))
-        if unavailable:
+        if observe_graph_read(adapter, adapter.native_query, record_kind, grant):
             self.gaps.append(f"native_{record_kind}_support_unavailable")
 
-    def _native_object_candidates(self, *, examined=False, opened=()):
+    def _native_object_candidates(self, *, examined=False, opened=(), catalog=None):
         from application_state.agent_conversation.native_plan_assertions import object_record_catalog
-        query = self.adapter.native_query
-        result = []
-        for unit in object_record_catalog(query).units:
-            statement_ids, assertion_ids = unit.statement_ids, unit.assertion_ids
-            if not statement_ids and not assertion_ids:
-                continue  # Query gap codes retain unavailable/empty discovery status.
-            remaining = (set(statement_ids) - self.native_statement_attempts
-                or set(assertion_ids) - self.native_assertion_attempts)
-            if bool(remaining) == examined:
-                continue
-            keys = {(False, i) for i in statement_ids} | {(True, i) for i in assertion_ids}
-            status = 'opened' if keys <= set(opened) else 'partial' if keys & set(opened) else 'unavailable'
-            result.append(RetrievalCandidate(handle=unit.handle, label=unit.label,
-                kind=(f'Previously selected native object: {status}; not an answer-sufficiency verdict' if examined else
-                    'Native Graph object; open its complete admitted statement and assertion support')))
-        return tuple(result)
+        if catalog is None:
+            catalog = object_record_catalog(self.adapter.native_query)
+        from .native_object_navigation import object_candidates
+
+        return object_candidates(catalog, statement_attempts=self.native_statement_attempts,
+            assertion_attempts=self.native_assertion_attempts, examined=examined, opened=opened)
 
     def _native_object_examined(self):
         """Navigation only after both record families settle under the frozen owner."""
-        from application_state.agent_conversation.native_plan_assertions import (
-            NativeGraphQueryV4, NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1)
-        from application_state.agent_conversation.native_plan_statements import (
-            NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1)
+        from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
         from application_state.agent_conversation.native_reads import validate_execution_binding
+        from .native_object_navigation import object_read_state
         a = self.adapter
         if a.fence is None or not isinstance(getattr(a, 'native_query', None), NativeGraphQueryV4):
             return ()
@@ -641,21 +621,14 @@ class PlanJevDriver:
         if effective_native_query(receipt, execution).sha256 != a.native_query.sha256:
             raise ValueError('Native controller query differs from its frozen receipt')
         opened = set()
-        for grant_type, observed_type, field, attempts in (
-            (NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1,
-                'assertion_ids', self.native_assertion_attempts),
-            (NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1,
-                'statement_ids', self.native_statement_attempts),
-        ):
-            grants = [e for e in execution.events if isinstance(e, grant_type)]
-            observed = [e for e in execution.events if isinstance(e, observed_type)]
-            if ({e.event_id for e in grants} != {e.authorization_event_id for e in observed}
-                    or not attempts <= {i for e in grants for i in getattr(e, field)}):
+        state = object_read_state(execution)
+        for family, attempts in (('assertion', self.native_assertion_attempts),
+                                 ('statement', self.native_statement_attempts)):
+            grants, observed, attempted, records = state[family]
+            if ({event.event_id for event in grants} != set(observed) or not attempts <= attempted):
                 raise ValueError('Native acquisition must settle before another controller decision')
-            attempts.update(i for e in grants for i in getattr(e, field))
-            assertion = field == 'assertion_ids'
-            opened.update((assertion, r.assertion.assertion_id if assertion else r.support.statement_id)
-                for e in observed for r in e.reads)
+            attempts.update(attempted)
+            opened.update((family == 'assertion', identity) for identity in records)
         return self._native_object_candidates(examined=True, opened=opened)
 
     def _native_assertion_examined(self):
@@ -721,6 +694,12 @@ class PlanJevDriver:
 
     def decision_arguments(self):
         """One actual catalog producer for opening and subsequent decisions."""
+        if (self.adapter.request.surface.surface_id == "play"
+                and self.adapter.fence is None
+                and self.adapter.native_source_authority is not None):
+            return dict(candidates=(), dialogue=self.dialogue, examined_candidates=(),
+                        allowed_operations=("discover_more", "finish_retrieval"),
+                        play_intent_opening=True)
         if self._variant_approval():
             return dict(candidates=(), dialogue=self.dialogue, examined_candidates=(),
                         allowed_operations=("select_candidates", "finish_retrieval"))
@@ -780,19 +759,29 @@ class PlanJevDriver:
             return await self.current.select_context(prepared)
         client = decision_client(authorize=authorize, record=record, transport=transport, api_key=api_key,
             select_context=select_context, on_dispatch=getattr(trace, "mark_first_jev_dispatch", None))
-        try:
-            while not self.finished:
-                with trace.measure_host_work("retrieval_candidate_preparation") if trace is not None else nullcontext():
-                    with measure("native_first_jev_candidate_preparation"):
-                        dispatch = PlanJevDispatch(self.adapter, **self.decision_arguments())
-                self.current = dispatch
-                try:
-                    with trace.measure_host_work("retrieval_decision") if trace is not None else nullcontext():
-                        await dispatch.run(client=client)
-                finally:
-                    if dispatch.call is not None: self.calls.append(dispatch.call)
+        from .native_retrieval_runtime import run_retrieval_loop
+
+        def advance(previous):
+            if previous is not None:
                 with trace.measure_host_work("retrieval_selection_apply") if trace is not None else nullcontext():
-                    self.apply(dispatch)
+                    self.apply(previous)
+            if self.finished:
+                return None
+            with trace.measure_host_work("retrieval_candidate_preparation") if trace is not None else nullcontext():
+                with measure("native_first_jev_candidate_preparation"):
+                    self.current = PlanJevDispatch(self.adapter, **self.decision_arguments())
+            return self.current
+
+        async def dispatch(current):
+            try:
+                with trace.measure_host_work("retrieval_decision") if trace is not None else nullcontext():
+                    await current.run(client=client)
+            finally:
+                if current.call is not None:
+                    self.calls.append(current.call)
+
+        try:
+            await run_retrieval_loop(advance, dispatch)
             return self.proof()
         finally:
             await client.aclose()
