@@ -40,7 +40,7 @@ class ReviewedMetadata(Closed):
     visibility: Visibility
     epistemic_basis: Text
     claim_mode: Text
-    standing: Text
+    standing: Text | None = None
     temporal_scope: ReviewedTemporal
     domain_metadata: list[ReviewedDomainMetadata] = Field(default_factory=list)
 

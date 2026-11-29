@@ -101,7 +101,13 @@ def _metadata(review, campaign, evidence, *, description_selection=None,
         policy = {"lifecycle": "active"}
     else:
         model = wk.AssertionMetadata
-        policy = {"standing": review.standing}
+        standing = review.standing
+        if standing is None:
+            from graph_memory.vnext.domain_runtime import PLAYER_LABEL
+
+            player_only = review.visibility.kind == "labels_any" and review.visibility.labels == (PLAYER_LABEL,)
+            standing = "established" if player_only else "provisional"
+        policy = {"standing": standing}
     return model(
         scope=(wk.ScopeBinding(CAMPAIGN_SCOPE_AXIS, campaign),) if campaign is not None else (),
         visibility=review.visibility,
