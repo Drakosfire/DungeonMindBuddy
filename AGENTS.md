@@ -91,8 +91,7 @@ parent/order for stacked work or the concurrent lanes checked for parallel work:
 - **parallel-independent**: no unmerged behavioral dependency and safe, explicit
   write/runtime ownership; name the concurrent lanes checked.
 
-Opening the assigned PR is already part of authorized work. A newly discovered
-capability does not authorize another PR. Fix an in-scope defect in the current
+A newly discovered capability does not authorize another PR. Fix an in-scope defect in the current
 PR; otherwise the named owner decides whether to amend the slice, split it or change
 its topology. Preserve useful work and evidence when superseding a lane.
 
@@ -114,14 +113,21 @@ before pruning it. Separate checkouts do not isolate ports or databases.
 
 ## Review and verification
 
-Inspect the exact cumulative base→head diff and verify affected contracts.
-For non-code-only PRs, the author checks the diff, consistency and affected
-links, then may merge without commissioning a separate reviewer. This applies
-to documentation, benchmark records and agent policy text. Executable changes,
-including scripts, schemas, migrations and runtime or workflow configuration,
-require independent exact-head review and owning-boundary verification.
-State inherited failures, missing evidence and the limits of author-reported
-checks honestly. Preserve required human acceptance and branch protections.
+Review the cumulative base→head diff. For changes limited to documentation,
+benchmark records, or agent policy, the author may self-review. Check consistency
+and affected links. Executable changes, including scripts, schemas, migrations,
+and runtime or workflow configuration, require independent review of the exact
+head and verification at the boundary that owns the behavior. Preserve required
+human acceptance and branch protections.
+
+For benchmark comparisons, fix the baseline workflow, cases, scoring, and
+resource limits. Vary the factor under test. Use the integrated workflow for
+end-to-end claims and label isolated measurements as diagnostics.
+
+When an authorized benchmark requires blind review, use a fresh reviewer with
+only the frozen questions, permitted sources, and citation instructions. Record
+their rulings and citations before revealing the answer key or scoring retrieval.
+The assignment authorizes this step. Honor user holds and named reviewers.
 
 One complete formal judgment against one distinct head SHA is one review cycle.
 Fix commits, comments and CI reruns alone are not new cycles. Request another
@@ -138,32 +144,21 @@ body is its transport summary.
 
 ## Local verification standard and hosted pause
 
-Alan requested local-first verification and pausing long automatic GitHub PR runs.
-The operational standard after this policy lands is local exact-source evidence,
-not waiting for the long Hosted validation/World ownership workflows. Those two
-workflows remain manually dispatchable with all commands/tests intact. Short
-focused regression/security checks remain automatic. No branch protection is changed.
+Use focused local verification. The long Hosted validation and World ownership
+workflows remain manually dispatchable. Short regression and security checks
+remain automatic. Required GitHub checks and branch protections still apply.
 
-For every change, choose only the minimal checks needed to verify the changed
-invariant at its owning boundary, including the relevant failure cases. Inspect
-the exact cumulative diff and record the commands, revision, environment,
-coverage and limitations. A documentation-only change normally needs only diff,
-consistency and affected-link checks; do not run product tests without an
-identified reason. For code, use focused test cases and other checks only where
-they establish an affected behavior. Use the owning locked environment and an
-isolated exact-SHA checkout when exact-source evidence is needed.
+Before running or delegating a check, identify the changed behavior, its failure
+cases, and the smallest checks that establish both at the owning boundary. Use
+the owning locked environment and an isolated exact-SHA checkout when required.
+Run product tests for documentation changes only to resolve a specific behavior
+question. Record revision, commands, environment, coverage, failures, and limits.
 
-Verification scope is governed by this section. Handoffs, templates, skills,
-agent prompts, reviewer requests, prior receipts and CI inventories may identify
-what needs proof. They cannot widen the local verification permitted here.
-Before starting a test or delegating one, identify the changed behavior, the
-relevant failure cases, and the exact cases or manual checks that prove them.
-Inspect what a wrapper or unfiltered command selects before using it. If it
-selects a prohibited suite or cannot target the cases, use a narrower entry
-point or record the coverage gap. Review existing evidence before repeating
-work. Repeat a check only to resolve a material gap in source, coverage,
-isolation or credibility. If a prohibited run starts, stop it promptly and
-record it as incomplete.
+Handoffs, skills, and reviewer requests can identify what needs proof. Local
+suite limits apply to every invocation. Inspect wrapper selection first. Use
+a narrower entry point or record the gap if a wrapper selects prohibited tests.
+Stop any prohibited run and record it as incomplete. Repeat checks only to
+resolve a material gap in source, coverage, isolation, or credibility.
 
 Do not run an entire named backend contract, a full frontend hosted or discovered
 suite, or a blanket full-project test run for local agent verification. Membership
@@ -178,8 +173,9 @@ frontend tools. For browser, build, or database checks needing substantial scrat
 verify the Projects filesystem before allocating a task directory. Use
 `mktemp -d "$HOME/Projects/.codex/buddy-check.XXXXXX"` and keep that task's scratch
 and caches there. Remove disposable outputs when finished and retain evidence
-referenced by the handoff. Never reuse evidence from a different SHA or represent
-an incomplete, stale or failed check as passing.
+referenced by the handoff. An exact-head check establishes only the revision tested.
+For evidence carried into a serving revision, follow [Delivery and deployment](#delivery-and-deployment).
+Record incomplete, stale, and failed checks accurately.
 
 Database checks use one explicitly owned disposable App clone per workstream,
 reused across serial cases and retries. Prepare/reset fixture state between cases;
@@ -187,19 +183,11 @@ close workers and connections before final exact-clone teardown after acceptance
 or abandonment. Use the existing read-only Core snapshot where required. Never
 use operator/live data or providers, allocate per-case App clones, or run full
 contents scans merely to inventory an exclusively owned benchmark database.
-Retain SHA, commands, versions, isolation/cleanup and all exit/failure evidence.
-Auth/principal/CAS/rollback/history and graph draft-loss protections remain required
-when affected. Applicable independent review and the scoped merge gates apply alongside
-test evidence. The local tool is not a self-hosted runner or
-a replacement GitHub status check; no fabricated hosted-green claim is permitted.
-Report full qualification as missing or failed until the required proof exists.
-Apply that status only to the delivery gate that requires it. Existing unmerged CI drafts do not
-silently reactivate long PR runs: reconcile triggers/authority with this policy.
-
-Rollback: restore only the two removed pull_request trigger blocks from the parent
-revision after an explicit reviewed rollback decision; the manual commands/tests
-are unchanged. Review workflow changes and local guard evidence together. Never
-change protections/security rules or deployment as part of this policy.
+Record database isolation, cleanup, and exit status with the verification evidence.
+Treat missing release qualification as a blocker for the gate that requires it.
+Report hosted check status separately from local results. Changes to the paused
+workflows follow the [CI rollback procedure](Docs/Plans/HANDOFF-CI-local-verification-standard.md)
+and require an explicit reviewed rollback decision. Preserve branch protections.
 
 ## Delivery and deployment
 
@@ -289,17 +277,13 @@ and update its coverage in the same PR. Use its fixture and scoring rules for
 the selected cases and apply the local verification scope above. Apply the state-settlement rule
 above when new evidence arrives after merge.
 
-## Reporting during automatic goal continuation
+## Reporting
 
-Resume from the latest verified state. Keep the goal text, previous replies,
-and answers to one-shot questions as working context. Share new evidence,
-completed changes, changed blockers, decisions that need user input, and final
-completion. An automatic continuation alone does not call for a status recap.
-
-When nothing material has changed, continue authorized work or poll the
-confirmed running task. Surface the same blocker again only when user action
-becomes necessary or the goal status changes. Keep required escalation and
-completion checks in force.
+Use the fewest output tokens that convey the result accurately and completely.
+Include evidence, caveats, and blockers that affect the user's decision. Answer
+one-shot questions once. On continuation, resume from the latest verified state
+and report material changes, required user action, or completion. Otherwise
+continue the authorized work or poll the running task.
 
 ## Efficient investigation
 
