@@ -377,7 +377,8 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
         monkeypatch.setattr(owner, name, record_read(name, getattr(owner, name)))
 
     proposal_service = BuildProposalService()
-    timeline = "## Session 3\n\nStafl offered to identify the party’s items at the inn."
+    detail = "In Session 3, Stafl offered to identify the party’s items at the inn."
+    timeline = f"## Session 3\n\n{detail}" if destination == "page_body" else detail
 
     def send(client, world, body, decisions):
         body["build_authored_references"] = None
