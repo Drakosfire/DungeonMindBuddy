@@ -4543,7 +4543,8 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
             with pytest.raises(ApplicationStateError):
                 if failure == 'generic':
                     from application_state.agent_conversation import service as service_module
-                    monkeypatch.setattr(service_module, '_execution_append_transaction', lambda measure: state.uow())
+                    monkeypatch.setattr(service_module, '_execution_append_transaction',
+                        lambda measure, **options: state.uow())
                     if record_kind == 'direct':
                         state.service.observe_native_direct_source(state.turn.world_id, state.turn.conversation_id,
                             state.turn.turn_id, expected_revision=state.turn.revision, expected_attempt=1,

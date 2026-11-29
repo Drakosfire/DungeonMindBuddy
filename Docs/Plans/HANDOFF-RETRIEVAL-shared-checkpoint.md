@@ -125,3 +125,15 @@ the ordinary Build explicit-finish and final-batch paths with frozen decisions.
 Require byte-identical outgoing writer requests, exact source reopening, and
 one fewer Jev call in the continuation. Report timing from the same run and
 label the local provider-free evidence.
+
+### Shared selected Graph reads
+
+The serial successor to #5109 is `codex/shared-selected-graph-reads`, based
+on `169b2c2df245`. It owns the Graph tools dispatch in the pending Build and
+Plan/Play drivers and their common Graph navigation module. Both drivers
+commit a grant before materializing the exact selected records, then commit
+the observation using the same host implementation. Build retains the
+locked access callback, and Plan/Play retain the measured append fence.
+Verify ordinary Build, Plan and Play Graph acquisition plus the focused
+pending Graph recovery, revoked access and expiry cases. This slice does
+not change persisted shapes.
