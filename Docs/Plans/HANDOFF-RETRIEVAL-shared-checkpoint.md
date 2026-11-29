@@ -146,3 +146,14 @@ retrieval driver call sites. Both use the same closure predicate and durably
 commit before declaring retrieval finished. Keep the existing Build access
 callback and Plan/Play claim path. Verify exact Stafl writer bytes, ordinary
 Play Graph retrieval and the Plan closure failure controls.
+
+### Shared outer retrieval loop
+
+The serial successor to #5113 is `codex/shared-retrieval-loop`, based on
+`71eb1fb4c569`. It owns the two retrieval run loops and the renamed shared
+runtime module. The runtime advances from a recovered or just-acknowledged
+selection, supplies one next dispatch, and terminates when advancement yields
+no dispatch. The surface callbacks retain their existing ballot preparation,
+access, recovery checks and provider lifecycle. Verify exact frozen Stafl
+requests, ordinary Play Graph and clarification, and mixed Plan Graph and
+source reads in the shared isolated evaluator.

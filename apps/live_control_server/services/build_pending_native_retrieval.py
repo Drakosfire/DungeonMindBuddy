@@ -135,18 +135,18 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
     from application_state.agent_conversation.native_corpus import native_corpus_search_handle
     from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE, rules_candidate
-    from .native_retrieval_completion import conclude_final_batch
+    from .native_retrieval_runtime import conclude_final_batch, run_retrieval_loop
     from .native_source_navigation import navigator
     receipt, execution = owner(adapter.fence.turn)
     _, query = prepared_pending_source(receipt, execution)
     if getattr(adapter, 'native_query', None) != query:
         raise ValueError('Pending retrieval cannot substitute its prepared query')
     sources = navigator(adapter)
-    producing = None
-    while True:
+
+    def advance(producing):
         _, execution = owner(adapter.fence.turn)
         if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
-            return {}
+            return None
         auths = [e for e in execution.events if type(e) is NativeRetrievalAuthorizedV1]
         selected = None
         if auths:
@@ -156,7 +156,7 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
                 raise ValueError('Pending native dispatch is unresolved and cannot be resent')
             selected = current_selection(adapter.fence.turn)
             if selected.operation == 'finish_retrieval':
-                return {}  # Build's writer reconstructs its actual stored work.
+                return None
             if selected.operation != 'select_candidates':
                 raise ValueError('Pending native discovery was already prepared once')
             object_handles = ({u.handle for u in object_record_catalog(query).units}
@@ -179,7 +179,7 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
                     raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')
                 rules.lookup_selected(producing.proof['parent_request_json'])
             if conclude_final_batch(adapter, selected.event_id):
-                return {}
+                return None
         offers, examined = (), ()
         if type(query) is NativeGraphQueryV4:
             state = object_read_state(adapter._broker_execution())
@@ -193,6 +193,10 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
         reviewed = [*examined, *sources.examined()]
         if rules is not None:
             (reviewed if rules.selected else candidates).append(rules_candidate())
-        producing = PendingNativeRetrievalDriver(adapter, candidates, dialogue=dialogue,
+        return PendingNativeRetrievalDriver(adapter, candidates, dialogue=dialogue,
             examined_candidates=reviewed, allowed_operations=('select_candidates', 'finish_retrieval'))
+    async def dispatch(producing):
         await harness._decide(adapter, producing)
+
+    await run_retrieval_loop(advance, dispatch)
+    return {}  # Build's writer reconstructs its actual stored work.

@@ -1,4 +1,4 @@
-"""Settle successful final reads before another retrieval decision."""
+"""Advance retrieval only after the preceding result has been applied."""
 
 from uuid import uuid4
 
@@ -28,3 +28,10 @@ def conclude_final_batch(adapter, selection_event_id):
 
     adapter.turn = _require_fresh_execution_append(result)
     return True
+
+async def run_retrieval_loop(advance, dispatch):
+    """Advance from stored or just-dispatched work, then issue one next ballot."""
+    current = advance(None)
+    while current is not None:
+        await dispatch(current)
+        current = advance(current)
