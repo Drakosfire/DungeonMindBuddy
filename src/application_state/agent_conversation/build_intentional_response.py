@@ -393,12 +393,16 @@ def opening_work(policy, request, response, image_choice):
         request, response, tie_fallback="anchored" if terminal or source_independent else None,
         clarify_uncertain_tie=not terminal and label == "discuss",
     )
+    return resolve_question_retry_work(policy, label), scope
+
+
+def resolve_question_retry_work(policy, label):
     # Only the new, stored retry mode changes the disposition of an accepted vote.
     intent = getattr(getattr(policy, "action", None), "intent", None)
     retry = getattr(intent, "retry_of", None)
     if getattr(retry, "answer_in_conversation", None) and label == "write_current_page":
-        label = "discuss"
-    return label, scope
+        return "discuss"
+    return label
 
 
 def _selected_choice(answer, options, *, tie_fallback=None, clarify_uncertain_tie=False):
@@ -1147,6 +1151,8 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
         raise ValueError("Build Graph reference opening differs from its actual native selection")
     if split is None:
         label, source_scope = opening_work(policy, request, raw_response, event.typed_image_move)
+    else:
+        label = resolve_question_retry_work(policy, label)
     resolution = resolution_for(policy, label, source_scope=source_scope)
     placement = None
     if split is None and (graph_reference != "place_existing_reference" or event.paragraph_placement is not None):

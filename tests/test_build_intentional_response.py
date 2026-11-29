@@ -601,7 +601,10 @@ def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(mo
     def opening(**mode):
         retry = RetryTurnReference(turn_id=uuid4(), revision=1, **mode)
         policy = SimpleNamespace(action=SimpleNamespace(intent=SimpleNamespace(retry_of=retry)))
-        return c.opening_work(policy, request, ballot, None)
+        split_label = c.resolve_question_retry_work(policy, "write_current_page")
+        combined = c.opening_work(policy, request, ballot, None)
+        assert (split_label, "source_lookup") == combined
+        return combined
 
     assert opening(question_only=True) == ("write_current_page", "source_lookup")
     assert opening(question_only=True, answer_in_conversation=True) == ("discuss", "source_lookup")
