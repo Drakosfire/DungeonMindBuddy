@@ -551,3 +551,7 @@ class ImageDirectionV2(ImageDirection):
     """Explicit purpose for new writers; legacy prompt/alt proof remains valid."""
 
     purpose: Literal["illustration", "map"]
+
+
+# Proposal types are also imported by the conversation service during initialization.
+from application_state.agent_conversation.build_related_pages import PageReference  # noqa: E402
