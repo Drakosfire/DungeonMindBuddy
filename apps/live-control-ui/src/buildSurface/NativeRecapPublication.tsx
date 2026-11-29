@@ -98,15 +98,16 @@ export function NativeRecapPublication(props:Props){
   return <>{error&&<p role="alert">{error}</p>}<FreshRecap key={generation} {...props} busy={busy} onOperation={act}/></>;
 }
 
-type Draft={action:Selection['action'];entity:string;fields:string[];evidence:string;epistemic:string;claim:string;standing:string;temporal:string;audience:string};
-const empty=():Draft=>({action:'defer',entity:'',fields:[],evidence:'',epistemic:'',claim:'',standing:'',temporal:'',audience:'gm'});
+type Draft={action:Selection['action'];entity:string;fields:string[];evidence:string;epistemic:string;claim:string;temporal:string;audience:string};
+const empty=():Draft=>({action:'defer',entity:'',fields:[],evidence:'',epistemic:'',claim:'',temporal:'',audience:'gm'});
 const keyFor=(r:ReviewRecord)=>r.kind+':'+r.record_id;
 const fieldKey=(f:ReviewField)=>f.field+(f.index===undefined?'':':'+f.index);
 function metadata(d:Draft,sessionId:string):Metadata|null{
-  if(!d.evidence||!d.epistemic||!d.claim||!d.standing||!d.temporal)return null;
+  if(!d.evidence||!d.epistemic||!d.claim||!d.temporal)return null;
   const temporal_scope:Metadata['temporal_scope']=d.temporal==='session'?{kind:'domain_ref',schema_term:'dungeonbuddy.time:fictional_anchor_v1',payload:{start:{session:Number(sessionId.slice(8))}}}:{kind:d.temporal};
+  // The current Core wire contract still requires standing. Player-visible review is explicit.
   return {evidence_ref_ids:[d.evidence],visibility:{kind:'labels_any',labels:[`dungeonbuddy.visibility:${d.audience}`]},
-    epistemic_basis:d.epistemic,claim_mode:d.claim,standing:d.standing,temporal_scope};
+    epistemic_basis:d.epistemic,claim_mode:d.claim,standing:d.audience==='player'?'established':'provisional',temporal_scope};
 }
 function FreshRecap({review,run,worldId,busy,onOperation,onBusy}:Props&{busy:boolean;onOperation:(s:Snapshot,op:Operation)=>Promise<void>}){
   const [loaded,setLoaded]=useState<{snapshot:Snapshot;projection:ExactRunCandidateProjection}|null>(null),[context,setContext]=useState<Context|null>(null);
@@ -189,15 +190,15 @@ function FreshRecap({review,run,worldId,busy,onOperation,onBusy}:Props&{busy:boo
         <label>Exact witness text<input value={quote} onChange={e=>setQuote(e.target.value)}/></label>
         <button disabled={!quote||paragraph===''} onClick={()=>void extend()}>Extend exact support evidence</button>
       </fieldset>
-      <p>Records not selected below stay held. Aliases, hints and narrative order are not automatically published. Choosing an order relationship or event placement is a separate explicit decision.</p>
+      <p>Records left in review stay out of the World graph. Aliases, hints and narrative order are not automatically published. Choosing an order relationship or event placement is a separate explicit decision.</p>
       {context.records.map(r=>{
         const d=drafts[keyFor(r)]??empty();const editable=d.action==='create'||d.action==='use_existing';
         return <fieldset key={keyFor(r)} disabled={working||busy} aria-label={`Recap ${r.kind} ${r.record_id}`}>
           <legend>{String(r.candidate.label??r.candidate.title??r.relationship_type??r.record_id)} ({r.kind})</legend>
           {r.held_reason&&<p>Held: {r.held_reason}</p>}
           <label>{`Action for ${keyFor(r)}`}<select value={d.action} onChange={e=>update(r,{action:e.target.value as Draft['action']})}>
-            <option value="defer">Hold</option><option value="reject">Reject</option>
-            {!r.held_reason&&<option value="create">{r.kind==='placement'?'Place event explicitly':'Create selected facts'}</option>}
+            <option value="defer">Leave in review</option><option value="reject">Reject</option>
+            {!r.held_reason&&<option value="create">{r.kind==='placement'?'Place event explicitly':'Add to World'}</option>}
             {(r.kind==='node'||r.kind==='beat')&&<option value="use_existing">Use exact existing identity</option>}</select></label>
           {d.action==='use_existing'&&<label>{`Entity ID for ${keyFor(r)}`}<input value={d.entity} onChange={e=>update(r,{entity:e.target.value})}/></label>}
           {editable&&<>
@@ -207,8 +208,7 @@ function FreshRecap({review,run,worldId,busy,onOperation,onBusy}:Props&{busy:boo
               {context.source_support.map(s=><option key={s.evidence_ref_id} value={s.evidence_ref_id}>{s.text}</option>)}</select></label>
             <p>These explicit metadata choices apply to the selected facts in this record.</p>
             <label>{`Epistemic basis for ${keyFor(r)}`}<select value={d.epistemic} onChange={e=>update(r,{epistemic:e.target.value})}><option value="">Choose basis</option><option value="asserted">Asserted</option><option value="inferred">Inferred</option></select></label>
-            <label>{`Claim mode for ${keyFor(r)}`}<select value={d.claim} onChange={e=>update(r,{claim:e.target.value})}><option value="">Choose claim</option><option value="dungeonbuddy.claim:fact">Fact</option><option value="dungeonbuddy.claim:belief">Belief</option><option value="dungeonbuddy.claim:observed_event">Observed event</option></select></label>
-            <label>{`Standing for ${keyFor(r)}`}<select value={d.standing} onChange={e=>update(r,{standing:e.target.value})}><option value="">Choose standing</option><option value="provisional">Provisional</option><option value="established">Established</option></select></label>
+            <label>{`Claim mode for ${keyFor(r)}`}<select value={d.claim} onChange={e=>update(r,{claim:e.target.value})}><option value="">Choose claim</option><option value="dungeonbuddy.claim:fact">Fact</option><option value="dungeonbuddy.claim:belief">Belief</option><option value="dungeonbuddy.claim:plan">Plan</option><option value="dungeonbuddy.claim:observed_event">Observed event</option></select></label>
             <label>{`Temporal scope for ${keyFor(r)}`}<select value={d.temporal} onChange={e=>update(r,{temporal:e.target.value})}><option value="">Choose time</option><option value="unknown">Unknown</option><option value="session">Explicit source-session anchor</option><option value="timeless">Explicit timeless claim</option></select></label>
             <label>{`Audience for ${keyFor(r)}`}<select value={d.audience} onChange={e=>update(r,{audience:e.target.value})}><option value="gm">GM only</option><option value="player">Player-visible</option></select></label>
           </>}
