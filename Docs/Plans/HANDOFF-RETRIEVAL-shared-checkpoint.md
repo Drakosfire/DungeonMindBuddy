@@ -19,3 +19,22 @@ This is the serial contract after #5091. The user authorized one retrieval syste
 ## Lane boundary
 
 The first runtime slice owns App checkpoint lifecycle and its focused owner tests. It depends on this contract and must be settled before Build or Play activates checkpoint storage. The Plan hot-path drafts or proposals #4551 and #4540 overlap the repository or session and must be checked before leasing those paths. Application-state connection pooling in #4550 is independent and outside this delivery. This document grants no concurrent write lease. Before each slice, pin its exact branch/base, affected paths, verification cases and owned disposable evaluator database. Use one clone per workstream, close workers before dropping it, and retain the teardown proof.
+
+### Build final batch
+
+The serial successor to #5099 is `codex/build-final-retrieval-batch`, based on
+`03ce7f20fe25`. Its write set is the pending Build retrieval driver, the App
+native retrieval contract, batch closure, pending execution codec, source-free
+binding and service, the two existing Build verification files, and this handoff.
+The new pending Build decision version records the post-read plan. A successful
+batch closes through the same proof and event as Plan, under Build's live claim
+and page access fence. Existing decision versions keep their exact wire semantics.
+Run the focused tests in an owned disposable App clone using retained synthetic
+provider and source fixtures. Verify interruption after grant and observation,
+exact writer handoff and source reopening, and no controller call after a settled
+final batch. The complete Stafl and Play qualification follows this slice.
+
+Before enabling producers on a mixed deployment, every concurrent and rollback
+reader must accept the new Build selection and conclusion events. Otherwise
+drain the affected work and retain a compatible reader for completed turns.
+An unresolved Rules grant blocks both explicit finish and final-batch closure.
