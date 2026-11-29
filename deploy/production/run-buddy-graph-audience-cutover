@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Run with sudo and the reviewed runner files in a private staging directory.
+# Usage: run-buddy-graph-audience-cutover BUNDLE IMAGE_ID BUNDLE_MANIFEST_SHA256 PUBLICATION_ID
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+fail() { echo "Buddy Graph cutover: $*" >&2; exit 1; }
+[[ $EUID == 0 && $# == 4 ]] || fail "root and four pinned arguments required"
+bundle=$1
+image=$2
+manifest_digest=$3
+publication=$4
+[[ $image =~ ^sha256:[0-9a-f]{64}$ && $manifest_digest =~ ^[0-9a-f]{64}$ &&
+   $publication =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$ ]] || fail "invalid cutover identity"
+
+exec 9>/run/lock/buddy-production-deploy.lock
+flock -n 9 || fail "another Buddy deploy is active"
+app=buddy-buddy-1
+pg=dmb-worldgraph-pg16
+network=dmb-worldgraph-private-loopback
+work=$(mktemp -d)
+phase=live
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  rm -rf -- "$work"
+  if [[ $phase != live ]]; then
+    printf 'Buddy Graph cutover stopped in phase %s. Keep the write fence closed and inspect %s.\n' "$phase" "$publication" >&2
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+
+for name in check_audience_graph_migration.py run_audience_graph_batch.py targets.json SHA256SUMS; do
+  install -m 0600 -- "$bundle/$name" "$work/$name"
+done
+printf '%s  %s\n' "$manifest_digest" "$work/SHA256SUMS" | sha256sum --check --status
+(cd "$work" && sha256sum --check --strict --status SHA256SUMS)
+[[ $(docker inspect --format '{{.Image}} {{.State.Health.Status}}' "$app") == "$image healthy" ]] ||
+  fail "serving Buddy image or health changed"
+
+docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$app" |
+  awk '/^DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL=/{print; count++} END{exit count!=1}' >"$work/graph.env"
+
+guest_fingerprint() {
+  docker exec -i "$app" python - <<'PY'
+from hashlib import sha256
+import json
+import psycopg
+from application_state.guest_release import _dsn, public_manifest
+
+with psycopg.connect(_dsn(), options="-c default_transaction_read_only=on") as conn:
+    rows = conn.execute(
+        "SELECT public_id, release_id, version FROM workspace.guest_release_pointer "
+        "WHERE release_id IS NOT NULL ORDER BY public_id"
+    ).fetchall()
+digest = sha256()
+for public_id, expected_release, version in rows:
+    release, manifest = public_manifest(public_id)
+    if release != expected_release:
+        raise SystemExit("Guest pointer changed during manifest verification")
+    digest.update(json.dumps([str(public_id), str(release), version, manifest],
+                             sort_keys=True, separators=(",", ":")).encode())
+print(len(rows), digest.hexdigest())
+PY
+}
+
+run_batch() {
+  docker run --rm --pull never --network "$network" --user 0 --cap-drop ALL     --env-file "$work/graph.env"     --mount "type=bind,source=$work/check_audience_graph_migration.py,target=/tmp/check_audience_graph_migration.py,readonly"     --mount "type=bind,source=$work/run_audience_graph_batch.py,target=/tmp/run_audience_graph_batch.py,readonly"     --mount "type=bind,source=$work/targets.json,target=/tmp/targets.json,readonly"     --entrypoint python "$image" /tmp/run_audience_graph_batch.py "$1" /tmp/targets.json --publication-id "$publication"
+}
+
+require_no_graph_sessions() {
+  local sessions
+  sessions=$(docker exec "$pg" sh -ec 'exec psql -XAt -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d postgres -c "$1"' sh     "SELECT count(*) FROM pg_stat_activity WHERE datname = 'dmb_graph'") || return 1
+  if [[ $sessions != 0 ]]; then
+    echo "Graph still has $sessions database sessions" >&2
+    return 1
+  fi
+}
+
+start_healthy() {
+  docker start "$app" >/dev/null || return 1
+  for _ in {1..45}; do
+    [[ $(docker inspect --format '{{.Image}} {{.State.Health.Status}}' "$app") == "$image healthy" ]] && return 0
+    sleep 2
+  done
+  return 1
+}
+
+before_share=$(guest_fingerprint)
+run_batch check
+backup=$(mktemp -d "/srv/dungeonmindbuddy/backups/graph-audience-$publication.XXXXXXXX")
+install -m 0600 -- "$work/targets.json" "$backup/targets.json"
+printf '%s\n' "$before_share" >"$backup/guest-before.sha256"
+docker stop --time 30 "$app" >/dev/null
+phase=fenced
+if ! require_no_graph_sessions; then
+  start_healthy && phase=live
+  fail "Graph write fence could not be established"
+fi
+if ! (
+  docker exec "$pg" sh -ec 'exec pg_dump -Fc -U "${POSTGRES_USER:-postgres}" -d dmb_graph' >"$backup/worldgraph.dump" &&
+  docker exec -i "$pg" pg_restore --list <"$backup/worldgraph.dump" >"$backup/worldgraph.toc" &&
+  (cd "$backup" && sha256sum worldgraph.dump targets.json > SHA256SUMS && sha256sum -c SHA256SUMS)
+); then
+  start_healthy && phase=live
+  fail "Graph backup failed"
+fi
+echo "GRAPH_AUDIENCE_BACKUP $backup"
+
+phase=publishing
+if run_batch apply && start_healthy && [[ $(guest_fingerprint) == "$before_share" ]]; then
+  phase=live
+  echo "GRAPH_AUDIENCE_CUTOVER_OK $publication"
+  exit 0
+fi
+
+docker stop --time 30 "$app" >/dev/null
+phase=recovering
+require_no_graph_sessions || fail "Graph write fence unavailable for recovery"
+run_batch rollback
+start_healthy || fail "Buddy failed to become healthy after rollback"
+phase=live
+[[ $(guest_fingerprint) == "$before_share" ]] || fail "guest fingerprint differs after rollback"
+fail "cutover rolled back"
