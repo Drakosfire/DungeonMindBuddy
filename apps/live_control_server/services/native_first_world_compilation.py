@@ -6,10 +6,13 @@ import json
 import re
 from datetime import datetime
 
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext.model import ParsedKnowledgeRevision
 from dungeonmind.contracts.vnext.contribution import ContributionDisposition
 from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_BYTES, NativeUtf8SpanProofV1
-from dungeonmind.contracts.vnext.prospective_aliases import ProspectiveAliasContributionV1
+from dungeonmind.contracts.vnext.prospective_aliases import (
+    ProspectiveAliasContributionV1, ProspectiveAliasContributionV2,
+)
 from dungeonmind.contracts.vnext.source import SourceRevisionV2
 
 from apps.live_control_server.models.native_first_world_compilation import (
@@ -301,6 +304,8 @@ def bind_first_world_native_intent(intent, *, parent, native_space_id, bindings,
                        "source_revision": source_revision.model_dump(mode="json")}
     _require(set(resolved) == set(expected) and len(source_pairs) == 1, "binding_inventory_mismatch")
     source_artifact, _source_revision = next(iter(source_pairs))
+    audience_schema = parent.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
+    status = {"lifecycle": "active"} if audience_schema else {"standing": "established"}
     items, aliases = [], []
     def entity_ref(subject):
         return {"kind": "result_of", "client_op_id": _id("entity-op", intent.sha256, subject)}
@@ -309,7 +314,7 @@ def bind_first_world_native_intent(intent, *, parent, native_space_id, bindings,
     def metadata(row):
         return {"scope": [], "visibility": {"kind": "labels_all", "labels": [row["visibility_label"]]},
                 "epistemic_basis": "inferred", "claim_mode": "dungeonbuddy.claim:fact",
-                "standing": "established", "evidence_ref_ids": refs(row), "temporal_scope": {"kind": "unknown"},
+                **status, "evidence_ref_ids": refs(row), "temporal_scope": {"kind": "unknown"},
                 "domain_metadata": [{"schema": _CONTEXT, "payload": {"compiler_policy": POLICY,
                    "reviewed_effect_sha256": audit["effect_sha256"], "reviewed_assertion_id": row["assertion_id"]}}]}
     def assertion(row, role, predicate, value):
@@ -328,7 +333,9 @@ def bind_first_world_native_intent(intent, *, parent, native_space_id, bindings,
             aid = _id("alias", intent.sha256, node["subject"], ordinal, alias)
             aliases.append({"kind": "create_alias", "item_id": _id("alias-item", aid), "alias_id": aid,
                             "entity": entity_ref(node["subject"]), "alias_text": alias,
-                            "evidence_ref_ids": refs(node), "standing": "established"})
+                            "evidence_ref_ids": refs(node),
+                            **({"visibility": {"kind": "labels_all", "labels": [node["visibility_label"]]}}
+                               if audience_schema else {"standing": "established"})})
     for edge in audit["edges"]:
         assertion(edge, "relationship", edge["predicate"], {"kind": "entity_ref", "entity": entity_ref(edge["target"])})
     # Diagnostics are a real, validated DomainMetadataEntry in the frozen public
@@ -338,7 +345,8 @@ def bind_first_world_native_intent(intent, *, parent, native_space_id, bindings,
                   "source_span_index_sha256": audit["source_span_index_sha256"],
                   "source_body_sha256": audit["source_body_sha256"], "bindings": proofs,
                   "parent_revision_id": parent.revision_id, "parent_semantic_digest": parent.semantic_digest}
-    request = ProspectiveAliasContributionV1.model_validate({"contribution": {
+    request_model = ProspectiveAliasContributionV2 if audience_schema else ProspectiveAliasContributionV1
+    request = request_model.model_validate({"contribution": {
         "contribution_id": _id("contribution", intent.sha256), "space_id": native_space_id,
         "producer": POLICY, "produced_at": produced_at, "source_refs": [source_artifact],
         "status": "finalized", "items": items, "diagnostics": [{"schema": _CONTEXT, "payload": commitment}]},

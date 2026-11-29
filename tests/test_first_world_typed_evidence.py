@@ -581,7 +581,8 @@ def _publish_compilation(case, bound):
 
 
 @pytest.mark.parametrize("custom,node_type", [(False, "character"), (True, "character"), (False, "item")])
-def test_native_compiler_public_kernel_publication_readback_and_exact_citation(custom, node_type):
+@pytest.mark.parametrize("migrated", [False, True])
+def test_native_compiler_public_kernel_publication_readback_and_exact_citation(custom, node_type, migrated):
     from dungeonmind.application.vnext.entity_reads import EntityReadService
     from dungeonmind.application.vnext.native_source_access import (
         open_native_text_source_access_context, open_admitted_native_text,
@@ -591,6 +592,18 @@ def test_native_compiler_public_kernel_publication_readback_and_exact_citation(c
     )
 
     case = _native_compilation_case(custom=custom, node_type=node_type)
+    if migrated:
+        from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+
+        migration = publish_audience_graph_migration(
+            case.repo, space_id=case.space, expected_parent_revision_id=case.parent.revision_id,
+            domain_contract=case.domain, publication_id="compiler-migration", created_at=case.now,
+            gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+        )
+        case.parent = open_native_text_source_access_context(
+            repository=case.repo, space_id=case.space, revision_id=migration.published_revision_id,
+            domain_contract=case.domain, audience_labels=[GM_LABEL, PLAYER_LABEL],
+        ).parsed
     intent, bound = _compile_and_bind(case)
     before_parent = case.parent.semantic_digest
     result = _publish_compilation(case, bound)
@@ -625,7 +638,8 @@ def test_native_compiler_public_kernel_publication_readback_and_exact_citation(c
     names = {a.subject_entity_id: a.value.value for a in all_assertions if a.predicate == "dnd5e:name"}
     assert names[edge.subject_entity_id] == "Alice" and names[edge.value.entity_id] == "Bob"
     assert all(not a.metadata.scope and a.metadata.epistemic_basis == "inferred"
-               and a.metadata.standing == "established" and a.metadata.temporal_scope.kind == "unknown"
+               and a.metadata.temporal_scope.kind == "unknown"
+               and (a.metadata.lifecycle == "active" if migrated else a.metadata.standing == "established")
                for a in all_assertions)
     for entity in listing.listing.entities:
         complete = service.get_complete_entity(read, entity.entity_id)
