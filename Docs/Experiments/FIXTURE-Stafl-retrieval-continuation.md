@@ -102,8 +102,8 @@ SHA-256 matched, independently reopened before and after each arm’s Save.
 | Arm | Opening Jev calls | Opening to clarification | Continuation Jev calls | Continuation to writer request |
 |---|---:|---:|---:|---:|
 | Retained production trace | 11 | 846.357 s | 8 | 582.261 s |
-| Local explicit finish | 2 | 1.687 s | 7 | 3.212 s |
-| Local final batch | 2 | 1.484 s | 6 | 2.912 s |
+| Local explicit finish | 2 | 1.724 s | 7 | 3.091 s |
+| Local final batch | 2 | 1.475 s | 6 | 2.880 s |
 
 The local opening made zero new source reads. Each continuation delivered one
 exact recap section to the writer. These are single isolated samples measured

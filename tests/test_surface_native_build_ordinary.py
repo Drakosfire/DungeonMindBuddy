@@ -397,6 +397,7 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
         body["build_authored_references"] = None
         started = perf_counter()
         initial = client.post("/api/live/agent/turn", json=body)
+        measurements["opening_s"] = perf_counter() - started
         assert initial.status_code == 200, initial.text
         question, = initial.json()["knowledge_context"]["completion"]["collaboration"]["questions"]
         assert question["text"] == STAFL_QUESTION
@@ -404,7 +405,6 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
         conversation_id = UUID(body["build_write_capability"]["conversation_id"])
         assert not proposal_service.list(world, conversation_id)
         measurements["opening_jev"] = len(decisions.calls)
-        measurements["opening_s"] = perf_counter() - started
 
         answer = "Fill the page" if destination == "page_body" else "Insert after the paragraph in The place."
         continuation = deepcopy(body)
@@ -454,6 +454,14 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
         before_provider=capture_writer_ready)
     assert any(name == "prepare_pending_native_source" for name, _ in read_stages)
     assert replay.turn.status == "completed"
+    events = replay.turn.graph_context_execution.events
+    selected = next(event for event in reversed(events) if event.kind == "native_retrieval_selected_v2")
+    conclusions = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
+    if finish_after_reads:
+        conclusion, = conclusions
+        assert selected.operation == "select_candidates" and conclusion.selection_event_id == selected.event_id
+    else:
+        assert not conclusions and selected.operation == "finish_retrieval"
 
     from apps.live_control_server.services.workspace_document_registry import get_committed_page_snapshot
 
