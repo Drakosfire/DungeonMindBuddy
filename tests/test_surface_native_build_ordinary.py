@@ -2978,7 +2978,18 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 assert conn.execute(
                     "SELECT count(*) FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn.turn_id,),
                 ).fetchone() == (1,)
-            committed.append(turn.graph_context_execution.events)
+            retry_service = AgentConversationService()
+            replay_fields = dict(kwargs)
+            if interrupt_after == "observation":
+                replay_fields["read"] = lambda *_: pytest.fail("Recovered observation reopened the source")
+            with pytest.raises(ApplicationStateConflictError):
+                original(retry_service, *args, producer=producer, **replay_fields)
+            replay_fields["expected_revision"] = recovered.revision
+            replayed, appended = original(retry_service, *args, producer=producer, **replay_fields)
+            assert not appended
+            assert replayed.revision == recovered.revision
+            assert replayed.graph_context_execution == recovered.graph_context_execution
+            committed.append(replayed.graph_context_execution.events)
             raise ApplicationStateConflictError("Injected worker stop after durable source commit")
 
         monkeypatch.setattr(AgentConversationService, "_pending_native_read_operation", interrupt)

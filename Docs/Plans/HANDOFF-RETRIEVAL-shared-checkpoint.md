@@ -178,3 +178,14 @@ evidence record. Use the existing host span observer during both ordinary
 HTTP submissions, with a single owned disposable App clone and pinned recap
 inventory. Report inclusive intervals separately from end-to-end elapsed
 time. This slice changes verification only.
+
+### Durable retry after a source append
+
+The serial successor to #5117 is `codex/verify-retrieval-checkpoint-retry`,
+based on `bab54daab69c`. It owns the two interruption arms of the existing
+ordinary Build test. After committing a source grant or observation, load
+the suffix on a new database connection and retry the same append with a
+fresh service instance. A stale revision must fail. The current revision
+must return the same ordered execution without a second event or source
+read. The test then interrupts the worker and verifies checkpoint retirement.
+Both isolated cases passed. No runtime change.
