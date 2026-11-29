@@ -5066,6 +5066,8 @@ export function WorldPlanAgentConversation({
   async function retrySavedMessage(row: WorldAgentConversationHistoryTurn, requirePassage = false) {
     const snapshot = messagePageRef.current ? messagePresentation(messagePageRef.current) : null;
     const generation = historyGenerationRef.current, fence = askPresentationFenceKey;
+    const draftGeneration = composerEditGenerationRef.current;
+    const canRestoreDraft = composerMessage === "";
     if ((!isBuild && isReadOnly) || !snapshot || !snapshot.turns.some(item => sameSavedMessage(item, row)))
       throw new Error('This saved question is no longer selected. Nothing was sent.');
     const full = await readExactMessageTurn(snapshot, row);
@@ -5075,11 +5077,22 @@ export function WorldPlanAgentConversation({
       || !current || !sameHistoryPointer(current, snapshot))
       throw new Error('The page or conversation changed while checking this question. Nothing was sent.');
     if (isBuild) {
-      if (!full.retry_context?.eligible)
-        throw new Error(retryUnavailableMessage(full.retry_context));
       if (full.assistant_text || !['failed','interrupted'].includes(full.lifecycle_status)
         || full.provenance.surface_id !== 'build')
         throw new Error('This saved attempt cannot be retried safely. Inspect its result or continue from its reviewed plan. Nothing was sent.');
+      if (!requirePassage && full.retry_context?.reason === 'unverified') {
+        const originalPage = full.provenance.primary_work.object_id;
+        if (current.active_conversation_id !== snapshot.conversation_id
+          || originalPage !== buildMode?.savedSource?.documentId
+          || originalPage !== latestRef.current.buildDocumentId)
+          throw new Error('Open the original Build page to restore this request as a draft. Nothing was sent.');
+        if (!canRestoreDraft || composerEditGenerationRef.current !== draftGeneration)
+          throw new Error('Your current draft was kept. Clear it before restoring this request. Nothing was sent.');
+        restoreSubmittedDraft(full.user_text, draftGeneration);
+        return;
+      }
+      if (!full.retry_context?.eligible)
+        throw new Error(retryUnavailableMessage(full.retry_context));
       if (requirePassage && full.retry_context.author_interaction !== 'select_passage')
         throw new Error('The saved request changed. Refresh the conversation before continuing.');
       const originalReferences = full.authored_references ?? (full.retry_context.schema === 'dmb_turn_retry_context_row_v2' ? full.retry_context.authored_references : null);
@@ -7060,6 +7073,11 @@ export function WorldPlanAgentConversation({
               ? passagePrompt(async()=>{setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);})
               : <><span>Retry this saved request.</span><ConversationRecovery question={turn.user_text} blocked={composerBusy}
                 onRetry={async()=>{setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);}}/></>
+            : !historicalAttempt && isBuild && turn.provenance.surface_id === 'build'
+              && turn.retry_context?.reason === 'unverified' && !turn.assistant_text
+              && history.active_conversation_id === history.conversation_id
+            ? <ConversationRecovery question={turn.user_text} blocked={composerBusy} label="Restore as draft"
+                onRetry={() => retrySavedMessage(turn)}/>
             : !historicalAttempt && !isBuild && turn.provenance.surface_id === (isReadOnly ? "play" : "plan")
             && turn.provenance.primary_work.object_id === (isReadOnly ? playMode?.admittedRun?.runId : documentId)
             ? graphContextForTurn(turn)?.receipt.assembled_input.assembler_version==='reviewed_author_admission_v1'
