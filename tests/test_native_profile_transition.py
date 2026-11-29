@@ -951,3 +951,41 @@ def test_invalid_token_is_typed_before_core_io(
     else:
         assert any(error["loc"][-1] == "token" for error in response.json()["detail"])
     assert state(c) == before
+
+
+def test_migrated_profile_transition_reviews_and_replays_exact_payload(monkeypatch):
+    from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+
+    from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+    repo = InMemoryNativeSourceEvidenceRepository()
+    space = "test-profile-world"
+    seed(repo, dungeonbuddy_dnd5e_semantic_profile(), space)
+    original = repo.get_head(space).head_revision_id
+    migrated = publish_audience_graph_migration(
+        repo, space_id=space, expected_parent_revision_id=original,
+        domain_contract=dungeonbuddy_world_domain_contract(), publication_id="profile-audience-migration",
+        created_at=datetime(2026, 11, 20, tzinfo=UTC), gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+    )
+    parent = repo.get_revision(space, migrated.published_revision_id)
+    monkeypatch.setenv("DMB_GRAPH_REVIEW_PREPARE_BINDING_KEY", TOKEN)
+    monkeypatch.setattr(service, "_binding", lambda *_: None)
+    monkeypatch.setattr(service.native, "repository", lambda: repo)
+    principal = SimpleNamespace(subject="test-owner")
+    prepared = service.prepare(service.ProfileTransitionPrepare.model_validate({
+        "schema": "dmb_native_profile_transition_prepare_v1",
+        "managedWorldId": "test-managed-world", "expectedNativeWorldId": space,
+        "expectedBindingVersion": 1, "expectedParentRevisionId": migrated.published_revision_id,
+        "publicationId": "profile-transition",
+    }), principal)
+    packet = service.ProfileTransitionConfirm.model_validate({
+        "schema": "dmb_native_profile_transition_confirm_v1", **prepared,
+    })
+    committed = service.confirm(packet, principal)
+    assert committed["recovered"] is False
+    child = repo.get_revision(space, committed["receipt"]["published_revision_id"])
+    assert child.revision.graph_schema == parent.revision.graph_schema
+    assert child.graph_payload == parent.graph_payload
+    replay = service.confirm(packet, principal)
+    assert replay == {**committed, "recovered": True}
+    assert repo.get_head(space).head_revision_id == child.revision.revision_id
