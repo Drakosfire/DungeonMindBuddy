@@ -499,6 +499,13 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 *protected, block("heading", "East", level=2), block("paragraph", text),
             ]}, ensure_ascii=False)
             text = f"## West\n\n{text}\n\n{protected_markdown}## East\n\n{text}\n"
+            if stafl_target:
+                editor_json = json.dumps({"type": "doc", "content": [
+                    node for level, heading, paragraph in STAFL_EDITOR
+                    for node in (block("heading", heading, level=level), block("paragraph", paragraph))
+                ]}, ensure_ascii=False)
+                text = "\n".join(f"{'#' * level} {heading}\n\n{paragraph}\n"
+                    for level, heading, paragraph in STAFL_EDITOR)
         snapshot = BuildDraftSnapshotV1(world_id=world,document_id=page.document_id,
             registry_revision=source.loaded_revision,content_sha256=source.content_sha256,visibility='internal',
             draft_markdown=text,draft_sha256=sha256(text.encode()).hexdigest(),
@@ -736,12 +743,21 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                         "Continue my original Build request using my answers below."
                     ) else contextual
                 )
+                if stafl_target and name.startswith(("paragraph_text", "paragraph_scope")) and set(choices) == {"include", "exclude"}:
+                    included = stafl_target == "prose_target" and placement_scope == "unique" and name in {
+                        "paragraph_text1", "paragraph_scope1",
+                    }
+                    chosen = "include" if included else "exclude"
+                    answers[name] = dict(type="choice", choice=chosen, confidence=1,
+                        probabilities={key: float(key == chosen) for key in choices})
+                    continue
                 chosen = ((current_work or ('review_connected_page' if connected_review else 'prepare_image' if proposal=='image' else 'write_current_page' if proposal else 'discuss')) if name=='requested_work' else (source_need(writer.adapter.request.message) if callable(source_need) else source_need) if name=='source_need'
                     else ('select_candidates' if selected and 'select_candidates' in choices else 'finish_retrieval') if name=='operation'
                     else ('include' if int(name.split('_')[-1]) in selected else 'exclude') if name.startswith('candidate_')
                     else 'finish_if_selected_reads_succeed' if name == 'post_read_plan' and finish_after_reads else 'review_after_reads' if name == 'post_read_plan'
                     else "read" if read_optional_page and name.startswith("related_page_")
-                    else {"paragraph_work": f"explicit_{contextual}" if contextual in {"page_end", "page_body"} else "place_paragraph",
+                    else {"paragraph_work": "explicit_page_body" if stafl_target == "page_body" and placement_scope == "unique"
+                            else f"explicit_{contextual}" if contextual in {"page_end", "page_body"} else "place_paragraph",
                           "paragraph_destination": "different_page" if contextual == "different" else "current_page",
                           "paragraph_insertion_location": "unstated",
                           "paragraph_relation": "unresolved" if contextual == "caret" else "after",
@@ -942,7 +958,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             elif saved:
                 assert (read_ids or using_prior_citations) and 'A proposed conversation.' in str(work)
             if mode:
-                target = contextual if contextual in {"page_end", "page_body"} else "prose_target" if contextual else "captured"
+                target = stafl_target or (contextual if contextual in {"page_end", "page_body"} else "prose_target" if contextual else "captured")
                 candidate=dict(destination='current_page',target=target,replacement_markdown=proposal_markdown or 'A proposed copper lamp.',
                     summary='Proposed detail.',assumptions=[] if stafl_target else ['The lamp is invented.'])
                 properties = body["text"]["format"]["schema"]["properties"]
@@ -986,6 +1002,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     "ambiguous": "That passage appears more than once. Which section should I use?",
                     "missing": "I couldn't find that passage in the requested section. Which existing passage should I use?",
                 }[contextual]
+                if stafl_target:
+                    question = STAFL_QUESTION
                 candidate.update(answer_segments=[], collaboration={
                     "kind": "questions", "questions": [{"text": question}],
                 })
@@ -1025,7 +1043,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                         handle = offered[0]
                         candidate["statblock_variant"]["passage_review"][handle] = "retain"
                         new_rule["authored_passages"] = [handle]
-            if (native_body or authored_source) and not using_prior_citations:
+            if (native_body or authored_source) and not using_prior_citations and not placement_question:
                 from application_state.agent_conversation import native_corpus as corpus
                 acquired = corpus.acquired_body_reads(self.adapter._broker_execution())
                 assert acquired
@@ -1301,7 +1319,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
 
             before_caret = json.loads(editor_json)["content"][:2]
             caret = sum(prose_editor_node_size(node) for node in before_caret) - 1
-        if contextual in {"page_body", "page_end"}:
+        if contextual in {"page_body", "page_end"} or stafl_target:
             from application_state.agent_conversation.plan_slot_layout import prose_editor_node_size
 
             end = sum(prose_editor_node_size(node) for node in json.loads(editor_json)["content"])
@@ -1564,8 +1582,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         save_page(tmp_path, page.document_id, source.markdown + "\nA newer saved paragraph.\n")
     elif contextual == "foreign":
         body["build_write_capability"]["basis"]["world_id"] = "foreign-world"
-    response = (dispatch(client, world, body) if dispatch else client.post('/api/live/agent/turn', json=body))
-    if source_answer_output:
+    response = (dispatch(client, world, body, decisions) if dispatch and capture_pending
+                else dispatch(client, world, body) if dispatch
+                else client.post('/api/live/agent/turn', json=body))
+    if capture_pending or source_answer_output:
+        assert not classic_calls
         turn = AgentConversationService().inspect_turn(world_id=world, turn_id=writer.adapter.turn.turn_id)
         assert lane.repo.get_head(world).head_revision_id == current_revision
         assert get_workspace_document_snapshot(tmp_path, page.document_id) == source

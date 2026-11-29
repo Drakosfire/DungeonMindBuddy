@@ -598,7 +598,7 @@ class PlanJevDriver:
         if observe_graph_read(adapter, adapter.native_query, record_kind, grant):
             self.gaps.append(f"native_{record_kind}_support_unavailable")
 
-    def _native_object_candidates(self, *, examined=False, opened=()):
+    def _native_object_candidates(self, *, examined=False, opened=(), catalog=None):
         from application_state.agent_conversation.native_plan_assertions import object_record_catalog
         if catalog is None:
             catalog = object_record_catalog(self.adapter.native_query)
@@ -629,7 +629,7 @@ class PlanJevDriver:
                 raise ValueError('Native acquisition must settle before another controller decision')
             attempts.update(attempted)
             opened.update((family == 'assertion', identity) for identity in records)
-        return self._native_object_candidates(examined=True, opened=opened, catalog=catalog)
+        return self._native_object_candidates(examined=True, opened=opened)
 
     def _native_assertion_examined(self):
         from application_state.agent_conversation.native_plan_assertions import (

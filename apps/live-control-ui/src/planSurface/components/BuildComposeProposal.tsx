@@ -1,3 +1,5 @@
+import { SourceCitationEvidence } from './SourceCitationEvidence';
+import { relatedPageChoice } from './sourceCitationReads';
 import {constructionPlacementId,type BuildObjectConstructionProgress} from '../../api/buildConstructionStream';
 import {BuildConstructionPreview} from '../../buildSurface/BuildConstructionPreview';
 import { proposalReview, type BuildProposalReview } from '../../api/buildProposalReviewApi';
@@ -259,6 +261,7 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
         ? <section className="build-compose-proposal" aria-label="Page suggestion">
             <p className="world-plan-agent-conversation__context">Generated suggestion</p>
             <WorldPlanAgentAnswer answer={record.proposal.replacement_markdown}/>
+      <BuildProposalCitations record={record} />
             {enabled&&bridge&&record.reservation.basis.editor_sha256&&record.reservation.basis.document_id===pageDocumentId&&!record.inserted_in_draft&&reviewStatus[record.action_id]!=='Suggestion discarded'?<button type="button" onClick={()=>{setOpened(previous=>({action:record.action_id,documentId:record.reservation.basis.document_id,generation:(previous?.generation??0)+1}));onReviewOnPage?.();}}>
               {reviewStatus[record.action_id]??'Review suggestion on page'}
             </button>:<><p>{record.inserted_in_draft?'Inserted into the draft.':reviewStatus[record.action_id]==='Suggestion discarded'?'Suggestion discarded.':'Open its original page to review this suggestion.'}</p>{!record.reservation.origin&&<EarlierBuildProposal record={record} label={reviewStatus[record.action_id]}/>}</>}
@@ -364,6 +367,7 @@ export function BuildComposeProposal({ record }: { record: BuildProposalRecord }
     {record.proposal ? <div className="world-plan-agent-conversation__message--assistant">
       <p>Authored suggestion for your page</p>
       <WorldPlanAgentAnswer answer={record.proposal.replacement_markdown} />
+      <BuildProposalCitations record={record} />
       {buildProposalMarkdown(record.proposal.replacement_markdown).alignmentAdjusted ? <p>Column alignment will use the page’s default when inserted.</p> : null}
       {record.proposal.assumptions.length ? <details><summary>Creative assumptions</summary><ul>{record.proposal.assumptions.map((text, i) => <li key={i}>{text}</li>)}</ul></details> : null}
       {record.inserted_in_draft ? <p role="status">Inserted into the draft. Save the page when you’re ready.</p>
