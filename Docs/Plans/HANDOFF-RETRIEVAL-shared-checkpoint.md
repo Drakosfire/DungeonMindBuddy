@@ -64,3 +64,15 @@ boundaries. It does not measure live model quality or latency. Count historical
 source operations and distinct attempts from the two retained trace exports.
 A separate verified proposal citation owner is required if native recap
 evidence cannot currently be selected and reopened from an authoring proposal.
+
+### Build recap citations
+
+The serial successor to #5102 is `codex/build-proposal-recap-citations`, based
+on `0b1e367ce3e3`. It owns the Build proposal citation contract, its view,
+the existing native-body reopen boundary, and focused component and Stafl
+verification. The proposal can cite exact offered sections. Its immutable result
+binds the read ID, section ID and excerpt digest. Reopening starts from the
+completed authoring turn and uses the existing Core access and extent checks.
+Check the saved-page citation control, the Stafl preview and exact reopened
+bytes, and player denial. Concurrent and rollback readers must support the
+optional recap citation field before it is written.
