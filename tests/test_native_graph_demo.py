@@ -138,6 +138,50 @@ class NativeGraphDemoServiceTests(unittest.TestCase):
         finally:
             reopened.close()
 
+    def test_fresh_guest_copies_audience_template_and_reopens_its_edit(self) -> None:
+        from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+        from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+        source = self.service.graph()
+        migrated = publish_audience_graph_migration(
+            self.repository, space_id=source["world_id"],
+            expected_parent_revision_id=source["revision_id"],
+            domain_contract=self.service._domain, publication_id="template-audience",
+            created_at=datetime.now(UTC), gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+        )
+        snapshot = (source["world_id"], migrated.published_revision_id, datetime.now(UTC))
+        state = self.state_dir / "fresh-visitor-audience"
+        visitor = NativeGraphDemoService(
+            self.repository, state, storage_label="test-memory",
+            allocation_id="visitor:fresh-audience", source_snapshot=snapshot,
+        )
+        try:
+            graph = visitor.graph()
+            self.assertNotEqual(graph["world_id"], source["world_id"])
+            baseline = self.repository.get_revision(graph["world_id"], graph["revision_id"])
+            self.assertEqual(baseline.revision.graph_schema, "dm_vnext_graph_v2")
+            self.assertEqual({n["name"] for n in graph["nodes"]}, {n["name"] for n in source["nodes"]})
+            mara = self._id(graph, "Mara")
+            self.assertTrue(visitor.node_sources(mara)["sources"])
+            request = self._create_request(graph, name="Fresh audience visitor")
+            self.assertEqual(visitor.prepare(request)["status"], "prepared")
+            committed = visitor.confirm(request["operation_id"])
+            self.assertEqual(committed["status"], "committed")
+            self.assertTrue(visitor.node_sources(committed["created_node_id"])["sources"])
+        finally:
+            visitor.close()
+
+        reopened = NativeGraphDemoService(
+            self.repository, state, storage_label="test-memory",
+            allocation_id="visitor:fresh-audience", source_snapshot=snapshot,
+        )
+        try:
+            self.assertEqual(reopened.graph(), committed["graph"])
+            self.assertEqual(reopened.confirm(request["operation_id"]), committed)
+        finally:
+            reopened.close()
+        self.assertEqual(self.service.graph()["revision_id"], migrated.published_revision_id)
+
     def test_snapshot_uses_source_world_manual_profile(self) -> None:
         from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile
 
