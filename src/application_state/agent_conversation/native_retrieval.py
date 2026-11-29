@@ -92,6 +92,12 @@ def prospective_selection_types():
     return (NativeRetrievalSelectedV2, *NATIVE_PLAN_OPENING_SELECTION_TYPES)
 
 
+def play_read_batch_enabled(execution, *, before_sequence=None):
+    return execution.policy.action.surface_id == 'play' and any(
+        type(event) is NativePlayIntentSelectedV1 and event.requested_work == 'read_source'
+        for event in execution.events[:before_sequence])
+
+
 class NativeReadBatchConcludedV1(t.StrictModel):
     """APP fulfillment of a real prospective plan, not a provider response."""
     kind: Literal['native_read_batch_concluded_v1'] = 'native_read_batch_concluded_v1'
@@ -233,6 +239,11 @@ def verify_input(turn, auth, proof):
     parent = parse_native_retrieval_input(strict_json(proof["parent_request_json"]),
         surface_id=execution.policy.action.surface_id)
     from .jev_retrieval_contract import NativePlanBatchDecisionInputV3, NativePlayIntentDecisionInputV1
+    from .jev_retrieval_contract import NativePlayBatchDecisionInputV1
+
+    if type(parent) is NativePlayBatchDecisionInputV1 and not play_read_batch_enabled(
+            execution, before_sequence=auth.sequence):
+        raise ValueError("Play final-read planning requires its admitted source intent")
     play_opening = type(parent) is NativePlayIntentDecisionInputV1
     if bool(auth.play_intent_opening) != play_opening:
         raise ValueError("Play intent authorization differs from its exact producer")
@@ -350,8 +361,12 @@ def verify_selection(turn, event, proof, trace):
     parent = verify_input(
         turn, auth, {key: proof[key] for key in ("parent_request_json", "request_json")}
     )
-    from .jev_retrieval_contract import NativeBuildBatchDecisionInputV1, NativePlanBatchDecisionInputV3
-    if (type(event) is NativeRetrievalSelectedV2) != (type(parent) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1)):
+    from .jev_retrieval_contract import (
+        NativeBuildBatchDecisionInputV1, NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1,
+    )
+    batch_input = type(parent) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1,
+                                  NativePlayBatchDecisionInputV1)
+    if (type(event) is NativeRetrievalSelectedV2) != batch_input:
         raise ValueError('Prospective selection requires its exact versioned producer')
     raw = proof["response_json"]
     digest = sha256(raw.encode()).hexdigest()
@@ -771,7 +786,8 @@ def validate_decision_phases(execution):
         elif isinstance(event, t.PlanJevRetrievalSelectionV1):
             if type(event) is NativeRetrievalSelectedV2:
                 from .native_corpus import initial_source_discovery_enabled
-                if not pending_source and not initial_source_discovery_enabled(execution):
+                if not (pending_source or initial_source_discovery_enabled(execution)
+                        or play_read_batch_enabled(execution, before_sequence=event.sequence)):
                     raise ValueError("Prospective read plans require an eligible native source controller")
             if native_build and not (type(event) is NativeRetrievalSelectedV1
                     or pending_source and type(event) is NativeRetrievalSelectedV2):

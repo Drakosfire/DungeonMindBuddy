@@ -38,3 +38,17 @@ Before enabling producers on a mixed deployment, every concurrent and rollback
 reader must accept the new Build selection and conclusion events. Otherwise
 drain the affected work and retain a compatible reader for completed turns.
 An unresolved Rules grant blocks both explicit finish and final-batch closure.
+
+### Play final batch
+
+The serial successor to #5100 is `codex/play-final-retrieval-batch`, based on
+`76bec68d92d9`. It owns Play's versioned retrieval ballot, the shared closure
+admission and locked Rules check, the ordinary Play test and this handoff.
+The persisted Play intent must authorize source reads before a prospective
+ballot can be issued or accepted. The existing driver and App closure settle
+successful reads. Unsupported or incomplete selections stay in review.
+Verify ordinary source and Graph selections, a Rules selection that still
+requires review, source-free turns and rejected proof. Reopen the exact Play
+citation as GM and verify denial as player. Run the focused checks on one
+disposable App clone. Concurrent and rollback readers need the new Play
+decision codec and must accept Play’s stored V2 selection events.
