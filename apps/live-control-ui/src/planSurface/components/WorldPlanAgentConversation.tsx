@@ -5069,19 +5069,21 @@ export function WorldPlanAgentConversation({
       || !current || !sameHistoryPointer(current, snapshot))
       throw new Error('The page or conversation changed while checking this question. Nothing was sent.');
     if (isBuild) {
+      const savedRetry = full.retry_context;
       if (full.assistant_text || !['failed','interrupted'].includes(full.lifecycle_status)
-        || full.provenance.surface_id !== 'build' || !full.retry_context?.eligible)
+        || full.provenance.surface_id !== 'build'
+        || !savedRetry || (!savedRetry.eligible && (originalRequest || savedRetry.reason !== 'send_again')))
         throw new Error('This saved attempt cannot be retried safely. Inspect its result or continue from its reviewed plan. Nothing was sent.');
       if (!originalRequest) {
         if (current.active_conversation_id !== snapshot.conversation_id)
           throw new Error('The conversation changed while checking this question. Nothing was sent.');
         setRetryPresentationOrigin({scopeKey,turnId:full.turn_id});
-        await submitPlay(undefined, false, full.user_text, undefined, undefined, full.retry_context);
+        await submitPlay(undefined, false, full.user_text, undefined, undefined, savedRetry);
         return;
       }
-      if (originalRequest === "selection" && full.retry_context.author_interaction !== 'select_passage')
+      if (originalRequest === "selection" && savedRetry.author_interaction !== 'select_passage')
         throw new Error('The saved request changed. Refresh the conversation before continuing.');
-      const originalReferences = full.authored_references ?? (full.retry_context.schema === 'dmb_turn_retry_context_row_v2' ? full.retry_context.authored_references : null);
+      const originalReferences = full.authored_references ?? (savedRetry.schema === 'dmb_turn_retry_context_row_v2' ? savedRetry.authored_references : null);
       if (row.authored_references && canonicalJson(row.authored_references) !== canonicalJson(originalReferences))
         throw new Error('The saved question references could not be verified. Refresh the conversation. Nothing was sent.');
       setRetryPresentationOrigin({scopeKey,turnId:full.turn_id});
@@ -7038,14 +7040,14 @@ export function WorldPlanAgentConversation({
         ) : failed || interrupted ? (
           <div className="world-plan-agent-conversation__turn-status">
           {!historicalAttempt && isBuild && turn.provenance.surface_id==='build'
-            && turn.retry_context?.eligible
+            && (turn.retry_context?.eligible || turn.retry_context?.reason === 'send_again')
             ? <>
                 <ConversationRecovery question={turn.user_text} blocked={composerBusy} onRetry={() => retrySavedMessage(turn)}/>
-                <details><summary>Original request options</summary>{selectPassage
+                {turn.retry_context?.eligible && <details><summary>Original request options</summary>{selectPassage
                   ? passagePrompt(async () => {setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);})
                   : <ConversationRecovery question={turn.user_text} blocked={composerBusy}
                       label="Resume original request"
-                      onRetry={async () => {setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);}}/>}</details>
+                      onRetry={async () => {setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);}}/>}</details>}
               </>
             : !historicalAttempt && !isBuild && turn.provenance.surface_id === (isReadOnly ? "play" : "plan")
             && turn.provenance.primary_work.object_id === (isReadOnly ? playMode?.admittedRun?.runId : documentId)

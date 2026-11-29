@@ -214,3 +214,61 @@ def test_question_retry_admits_only_a_settled_leaf(monkeypatch, disposition, out
     else:
         with pytest.raises(retry.RetryUnavailableError, match=disposition if not outgoing else "retried"):
             retry.validate_predecessor(None, submission)
+
+
+@pytest.mark.parametrize("outcome,expected", [
+    ("response_received", "send_again"),
+    ("outcome_unknown", "unknown_outcome"),
+])
+def test_question_retry_classifies_pending_placement_refusal(monkeypatch, outcome, expected):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from application_state.agent_conversation import build_draft_context, types
+    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_execution import (
+        BuildPendingExecutionPolicyV1, BuildPendingExecutionV1, NativeBuildActionV1,
+    )
+
+    provider_id = uuid4()
+    controller = types.ProviderAttemptAuthorizedEventV5.model_construct(
+        kind="provider_attempt_authorized_v5", provider_attempt_id=provider_id, context_phase="select",
+        provider="provider", model="controller", api_mode="responses",
+    )
+    capture = types.BuildDraftContextCapturedV1.model_construct(kind="build_draft_context_captured_v1", record=object())
+    provider_outcome = types.ProviderOutcomeEventV1.model_construct(
+        kind="provider_outcome", provider_attempt_id=provider_id, outcome=outcome,
+    )
+    refusal = types.BuildRequestedWorkResolutionV1.model_construct(
+        kind="build_requested_work_resolved_v1", controller_attempt_id=provider_id, requested_work="write_current_page",
+        operation="answer_from_sources", resolution={"barrier": "current_page_target_absent"},
+    )
+    native = NativeBuildActionV1.model_construct(
+        write_capability=None, intent=SimpleNamespace(build_reference_image_id=None),
+    )
+    policy = BuildPendingExecutionPolicyV1.model_construct(
+        action=native,
+        provider_roles=SimpleNamespace(controller=SimpleNamespace(
+            identity=lambda: ("provider", "controller", "responses"),
+        )),
+    )
+    digest = "a" * 64
+    execution = BuildPendingExecutionV1.model_construct(
+        context_receipt_sha256=digest, policy=policy,
+        events=[capture, controller, provider_outcome, refusal],
+    )
+    parent = retry.Turn.model_construct(
+        status="interrupted", completion=None, world_id="test-world",
+        conversation_id=uuid4(), turn_id=uuid4(),
+        graph_context_receipt=BuildPendingContextReceiptV1.model_construct(context_receipt_sha256=digest),
+        graph_context_execution=execution,
+    )
+    validate = Mock()
+    monkeypatch.setattr(build_draft_context, "validate_record", validate)
+    monkeypatch.setattr(retry, "_references", lambda execution: None)
+    conn = Mock()
+    conn.execute.return_value.fetchone.return_value = None
+    conn.execute.return_value.fetchall.return_value = []
+
+    assert retry._settled(conn, parent, lock=True) == expected
+    validate.assert_called_once_with(capture.record, parent)

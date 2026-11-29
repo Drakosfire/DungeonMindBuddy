@@ -1646,12 +1646,18 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(bridge.captureContext).not.toHaveBeenCalled();expect(readDiscussionRetryInput).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])('retries a Build question without a writing destination (previous selection: %s)', async selected => {
+  it.each(['ordinary', 'previous selection', 'send again'])('retries a Build question without a writing destination (%s)', async scenario => {
     const prior = turn('plan', 1, '');
     const [terminal] = history([{...prior, lifecycle_status: 'interrupted',
       provenance: {...prior.provenance, surface_id: 'build',
         primary_work: {...prior.provenance.primary_work, kind: 'build', object_id: 'source-other'}}}]).turns;
-    if (selected && terminal.retry_context) terminal.retry_context.author_interaction = 'select_passage';
+    if (terminal.retry_context) {
+      if (scenario === 'previous selection') terminal.retry_context.author_interaction = 'select_passage';
+      if (scenario === 'send again') {
+        terminal.retry_context.eligible = false;
+        terminal.retry_context.reason = 'send_again';
+      }
+    }
     setupExactBuildRetry(terminal, 'authoring');
     const bridge = retryBridge();
     vi.mocked(bridge.capture).mockRejectedValue(new Error('No writing destination'));
