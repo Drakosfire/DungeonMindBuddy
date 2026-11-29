@@ -70,6 +70,11 @@ describe('readable node explorer model',()=>{
   a.metadata.temporal_scope={schema:'other:time',payload:{episode:'session-25'}};
   expect(sourceContexts(a)).toEqual(['other:campaign: longmont-c2']);
  });
+ it.each(['disputed', 'retracted'])('retains %s qualifications in record labels', standing => {
+  const a = assertion('qualified');
+  a.metadata.standing = standing;
+  expect(assertionStatus(a)).toBe(`fact · asserted · ${standing}`);
+ });
  it('does not invent temporal context from unrecognized structures',()=>{
   const a=assertion('a');a.metadata.scope=[];a.metadata.temporal_scope={episode:'session-99'};
   expect(sourceContexts(a)).toEqual(['Source episode unspecified']);
