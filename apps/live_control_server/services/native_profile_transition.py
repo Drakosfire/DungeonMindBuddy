@@ -20,6 +20,7 @@ from dungeonmind.application.vnext.admission import (
 )
 from dungeonmind.application.vnext.builder import build_parsed_knowledge_revision
 from dungeonmind.application.vnext.materialization import (
+    NATIVE_AUDIENCE_GRAPH_SCHEMA,
     NATIVE_VNEXT_GRAPH_SCHEMA,
     decode_native_graph_payload,
 )
@@ -126,7 +127,7 @@ def _parent(repo, request):
         or revision.revision_id != request.expected_parent_revision_id
         or revision.domain_contract_ref != request.domain_contract_ref
         or revision.semantic_profile_ref != request.from_profile_ref
-        or revision.graph_schema != NATIVE_VNEXT_GRAPH_SCHEMA
+        or revision.graph_schema not in {NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA}
     ):
         raise PersistenceIntegrityError(
             "profile transition original parent authority mismatch"
@@ -221,7 +222,7 @@ def prepare(body, principal):
     _parent(repo, request)
     parsed = build_parsed_knowledge_revision(
         stored.revision,
-        decoded_content=decode_native_graph_payload(stored.graph_payload),
+        decoded_content=decode_native_graph_payload(stored.graph_payload, graph_schema=stored.revision.graph_schema),
     )
     _require(
         all(
