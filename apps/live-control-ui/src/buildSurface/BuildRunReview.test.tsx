@@ -74,7 +74,7 @@ it('reads one exact run, shows frozen revision, and reuses owner decisions witho
   await waitFor(()=>expect(prepare).toHaveBeenCalledExactlyOnceWith({...coordinates,selections:[{
     kind:'node',record_id:'keeper',action:'create',facts:[{field:'label',metadata:{evidence_ref_ids:['support:keeper'],
       visibility:{kind:'labels_any',labels:['dungeonbuddy.visibility:gm']},epistemic_basis:'asserted',
-      claim_mode:'dungeonbuddy.claim:fact',standing:'provisional',temporal_scope:{kind:'timeless'}}}],
+      claim_mode:'dungeonbuddy.claim:fact',temporal_scope:{kind:'timeless'}}}],
   }]}));
   expect(confirm).not.toHaveBeenCalled();
   expect(publication.prepareWorldbuilding).not.toHaveBeenCalled();expect(publication.confirmWorldbuilding).not.toHaveBeenCalled();
