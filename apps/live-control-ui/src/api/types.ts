@@ -855,7 +855,7 @@ export type ReviewedStepReference = {conversation_id:string;source_turn_id:strin
 export interface WorldBuildAgentTurnRequestV1 {
   build_authored_references?: AuthoredReferenceInput;
   build_image_move_capture?: import("./buildImageMoveReviewApi").BuildImageMoveCapture;
-  retry_of?: {turn_id:string;revision:number;retained_snapshot_sha256?:string;question_only?:true};
+  retry_of?: {turn_id:string;revision:number;retained_snapshot_sha256?:string;question_only?:true;answer_in_conversation?:true};
   reviewed_step?: ReviewedStepReference;
   build_draft_context?: {snapshot:WorldBuildDraftSnapshotV1;conversation_id:string;expected_pointer_revision:number};
   build_write_capability?: Omit<import("./buildDocumentProposalApi").BuildProposalRequest, "instruction" | "origin"> & {

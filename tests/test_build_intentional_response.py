@@ -576,3 +576,40 @@ def test_scoped_opening_distinguishes_image_direction_from_generation_and_retain
     assert "choose prepare_image even when the author says not to generate yet" in current["instructions"]
     assert "Generate is a separate explicit approval" in current["instructions"]
     assert "Generate is a separate explicit approval" not in prior["instructions"]
+
+
+def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(monkeypatch):
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation.types import RetryTurnReference
+    from uuid import uuid4
+
+    monkeypatch.setattr(c, "_captured_semantics", lambda _: (None, None, c.SCOPED_BUILD_MENU_DIGEST, None))
+    choices = c.opening_work_question(c.SCOPED_BUILD_MENU_DIGEST)["criteria"]
+    request = {"questions": {"source_need": c.source_need_question()}}
+    ballot = {"answers": {
+        "requested_work": {
+            "selected": "write_current_page",
+            "probabilities": {label: float(label == "write_current_page") for label in choices},
+        },
+        "source_need": {
+            "selected": "source_lookup",
+            "probabilities": {"anchored": .24, "source_lookup": .61, "uncertain": .15},
+        },
+    }}
+
+    def opening(**mode):
+        retry = RetryTurnReference(turn_id=uuid4(), revision=1, **mode)
+        policy = SimpleNamespace(action=SimpleNamespace(intent=SimpleNamespace(retry_of=retry)))
+        split_label = c.resolve_question_retry_work(policy, "write_current_page")
+        combined = c.opening_work(policy, request, ballot, None)
+        assert (split_label, "source_lookup") == combined
+        return combined
+
+    assert opening(question_only=True) == ("write_current_page", "source_lookup")
+    assert opening(question_only=True, answer_in_conversation=True) == ("discuss", "source_lookup")
+    assert "answer_in_conversation" not in RetryTurnReference(
+        turn_id=uuid4(), revision=1, question_only=True,
+    ).model_dump()
+    with pytest.raises(ValueError, match="requires a question-only retry"):
+        RetryTurnReference(turn_id=uuid4(), revision=1, answer_in_conversation=True)

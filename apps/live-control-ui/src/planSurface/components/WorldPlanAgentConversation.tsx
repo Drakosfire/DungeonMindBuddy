@@ -399,11 +399,13 @@ function readPendingPlayTurn(worldId: string, serialized: string|null = window.l
       || !isBuildImageMoveCapture(value.request.build_image_move_capture, worldId, value.request.primary_work.object_id,
         value.request.primary_work.expected_revision, value.request.primary_work.expected_content_sha256)))
     || ("retry_of" in value.request && (value.request.surface.surface_id!=='build'
-      || !hasExactKeys(value.request.retry_of,['turn_id','revision',...(isRecord(value.request.retry_of)&&'retained_snapshot_sha256' in value.request.retry_of?['retained_snapshot_sha256']:[]),...(isRecord(value.request.retry_of)&&'question_only' in value.request.retry_of?['question_only']:[])])
+      || !hasExactKeys(value.request.retry_of,['turn_id','revision',...(isRecord(value.request.retry_of)&&'retained_snapshot_sha256' in value.request.retry_of?['retained_snapshot_sha256']:[]),...(isRecord(value.request.retry_of)&&'question_only' in value.request.retry_of?['question_only']:[]),...(isRecord(value.request.retry_of)&&'answer_in_conversation' in value.request.retry_of?['answer_in_conversation']:[])])
       || ('retained_snapshot_sha256' in value.request.retry_of && (typeof value.request.retry_of.retained_snapshot_sha256!=='string'||!/^[a-f0-9]{64}$/.test(value.request.retry_of.retained_snapshot_sha256)||'build_write_capability' in value.request))
       || ('question_only' in value.request.retry_of && (value.request.retry_of.question_only !== true
         || 'retained_snapshot_sha256' in value.request.retry_of || 'build_write_capability' in value.request
         || 'build_image_move_capture' in value.request || 'build_authored_references' in value.request))
+      || ('answer_in_conversation' in value.request.retry_of && (value.request.retry_of.answer_in_conversation !== true
+        || !('question_only' in value.request.retry_of) || value.request.retry_of.question_only !== true))
       || !commandUuid(value.request.retry_of.turn_id)||!isPositiveRevision(value.request.retry_of.revision)
       || !isRecord(value.request.build_draft_context)||'reviewed_step' in value.request
       || !isRecord(value.request.graph_request)||value.request.graph_request.mode!=='world'))
@@ -4872,7 +4874,7 @@ export function WorldPlanAgentConversation({
       const request: WorldBuildAgentTurnRequestV1 = {
         ...(referenceInput?{build_authored_references:referenceInput}:{}),
         ...(explicitRequest?.reviewedStep?{reviewed_step:explicitRequest.reviewedStep}:{}),
-        ...(retryQuestion ? {retry_of:{turn_id:retryQuestion.turn_id,revision:retryQuestion.revision,question_only:true}} : {}),
+        ...(retryQuestion ? {retry_of:{turn_id:retryQuestion.turn_id,revision:retryQuestion.revision,question_only:true,answer_in_conversation:true}} : {}),
         ...(freshBuildRetry?{retry_of:{turn_id:freshBuildRetry.context.turn_id,revision:freshBuildRetry.context.revision}}:{}),
         schema: "dmb_agent_turn_request_v1", client_thread_id: explicitRequest?.clientThreadId ?? crypto.randomUUID(), turn_id: explicitRequest?.turnId ?? crypto.randomUUID(),
         surface: { surface_id: "build", instance_id: source.surfaceInstanceId },
