@@ -740,7 +740,6 @@ def test_hosted_launch_denies_deferred_product_apis(monkeypatch):
         "/api/live/native-graph-explorer/prepare",
         "/api/live/native-graph-explorer/confirm",
         "/api/live/native-graph-explorer/operations/read",
-        "/api/live/recap-ingest",
         "/api/live/query",
     ):
         response = client.post(path, json={}, headers={"Origin": "https://buddy.dungeonmind.net"})
@@ -748,6 +747,53 @@ def test_hosted_launch_denies_deferred_product_apis(monkeypatch):
         assert response.json()["detail"]["code"] == HOSTED_WORLD_ROUTE_POLICY_ERROR
     assert client.get("/api/live/play-runs").status_code == 403
     assert app.openapi_url is None
+
+
+def test_hosted_recap_ingest_only_mounts_exact_saved_source_forms(monkeypatch):
+    from types import SimpleNamespace
+
+    from apps.live_control_server import config
+    from apps.live_control_server.main import create_app
+    from apps.live_control_server.routes import recap_ingest
+    from apps.live_control_server.services import world_container_registry
+
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "production")
+    monkeypatch.setenv("DMB_AUTH_MODE", "hosted_dms")
+    monkeypatch.setenv("AUTH_TRUSTED_FRONTEND_ORIGINS", "https://buddy.dungeonmind.net")
+    monkeypatch.setenv("DMB_HOSTED_WORLD_ACCESS_JSON", '{"owned":["synthetic-owner"]}')
+    monkeypatch.setattr(config, "managed_world_data_root", lambda _root: None)
+    monkeypatch.setattr(
+        world_container_registry, "get_world_container",
+        lambda world_id: SimpleNamespace(world_id=world_id),
+    )
+    calls = []
+
+    def dispatch(body, _request):
+        calls.append(body.managed_world_id)
+        raise HTTPException(status_code=418, detail="Reached exact source handler")
+
+    monkeypatch.setattr(recap_ingest, "_native_source_request", dispatch)
+    app = create_app()
+    app.state.dms_principal_resolver = _resolver(DmsPrincipal(subject="synthetic-owner"))
+    client = _AsyncASGITestClient(app)
+    path = "/api/live/recap-ingest"
+    headers = {"Origin": "https://buddy.dungeonmind.net"}
+    packet = {
+        "managed_world_id": "owned", "campaign_id": "pilot", "session": 1,
+        "operation": "build_graph_preview_bundle", "include_graph_extraction": False,
+        "native_recap_source": {
+            "source_artifact_id": "source",
+            "source_revision_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "content_sha256": "a" * 64,
+        },
+    }
+    for body in ({}, {**packet, "raw_text": "synthetic"}, {**packet, "managed_world_id": "foreign"}):
+        assert client.post(path, json=body, headers=headers).status_code == 403
+    assert client.post(path + "?unexpected=1", json=packet, headers=headers).status_code == 403
+    assert calls == []
+    response = client.post(path, json=packet, headers=headers)
+    assert response.status_code == 418, response.text
+    assert calls == ["owned"]
 
 
 def test_hosted_generated_image_placement_reaches_validation_only_for_world_owner(monkeypatch):

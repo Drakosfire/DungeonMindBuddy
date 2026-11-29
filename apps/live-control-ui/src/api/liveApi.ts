@@ -507,8 +507,33 @@ const HOSTED_WORLD_LOOKUP_PATH = "/api/live/world-containers/lookup";
 
 const HOSTED_PDF_UPLOAD_PATH = /^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/build-pdf-sources\?admission_id=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
+function isHostedRecapAdmission(body: Record<string, unknown> | null): boolean {
+  if (!body || typeof body.managed_world_id !== "string" || !body.managed_world_id.trim()
+      || typeof body.campaign_id !== "string" || !body.campaign_id.trim()
+      || typeof body.session !== "number" || !Number.isSafeInteger(body.session) || body.session < 1) return false;
+  const scope = ["managed_world_id", "campaign_id", "session", "operation"];
+  const exact = (record: Record<string, unknown>, keys: string[]) =>
+    Object.keys(record).length === keys.length && keys.every(key => Object.hasOwn(record, key));
+  if (body.operation === "inspect_status") {
+    return exact(body, [...scope, "native_recap_run_id"]) && typeof body.native_recap_run_id === "string";
+  }
+  if (body.operation !== "build_graph_preview_bundle" || body.include_graph_extraction !== false) return false;
+  const source = body.native_recap_source;
+  const resume = body.native_recap_resume;
+  return (isRecord(source) && exact(body, [...scope, "include_graph_extraction", "native_recap_source"])
+      && exact(source, ["source_artifact_id", "source_revision_id", "content_sha256"])
+      && Object.values(source).every(value => typeof value === "string"))
+    || (isRecord(resume) && exact(body, [...scope, "include_graph_extraction", "native_recap_resume"])
+      && exact(resume, ["run_id", "expected_run_revision", "command_sha256"])
+      && typeof resume.run_id === "string" && typeof resume.expected_run_revision === "number"
+      && (resume.command_sha256 === null || typeof resume.command_sha256 === "string"));
+}
+
 function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   const method = (init?.method ?? "GET").toUpperCase();
+  if (path === "/api/live/recap-ingest") {
+    return method === "POST" && isHostedRecapAdmission(requestBodyRecord(init?.body));
+  }
   if (path.startsWith("/api/live/graph-authoring/native-manual") || path.startsWith("/api/live/graph-authoring/native-profile-transition")) {
     return method === "POST" && isNativeManualTransport(path, requestBodyRecord(init?.body));
   }
