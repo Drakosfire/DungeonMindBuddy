@@ -154,10 +154,11 @@ digest again matched before and after Save.
 |---|---:|---:|
 | Native source materialization | 0 ms | 11.3 ms (2 intervals) |
 | Native source append | 0 ms | 454.9 ms (4 intervals) |
-| Execution append | 717.2 ms (10 intervals) | 1,252.0 ms (18 intervals) |
+| Execution append | 717.2 ms (10 intervals) | 1,252.1 ms (18 intervals) |
 | Trace append | 111.7 ms (12 intervals) | 363.3 ms (34 intervals) |
 
-These are inclusive cumulative intervals. The source append includes
+The table covers each full HTTP submission, including work after writer
+transport. These are inclusive cumulative intervals. The source append includes
 validation, persistence and, where the owner runs it under the lock,
 source materialization. The trace has no separate validation or PostgreSQL
 span for the pending Build source append, and the measured host intervals
