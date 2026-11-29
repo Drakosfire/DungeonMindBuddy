@@ -1043,6 +1043,13 @@ class RetryTurnReference(StrictModel):
     revision: int = Field(strict=True, ge=1)
     retained_snapshot_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     question_only: Literal[True] | None = None
+    answer_in_conversation: Literal[True] | None = None
+
+    @model_validator(mode="after")
+    def require_question_retry(self):
+        if self.answer_in_conversation and not self.question_only:
+            raise ValueError("A conversation answer requires a question-only retry")
+        return self
 
     @model_serializer(mode="wrap")
     def retain_ordinary_reference(self, serialize):
@@ -1051,6 +1058,8 @@ class RetryTurnReference(StrictModel):
             value.pop("retained_snapshot_sha256", None)
         if self.question_only is None:
             value.pop("question_only", None)
+        if self.answer_in_conversation is None:
+            value.pop("answer_in_conversation", None)
         return value
 
 

@@ -389,10 +389,16 @@ def opening_work(policy, request, response, image_choice):
     terminal = image_choice in {"move_existing", "unresolved"}
     label = selected(response, menu=menu, tie_fallback="discuss" if terminal else None)
     source_independent = label in {"clarify_request", "clarify_creation"}
-    return label, source_need(
+    scope = source_need(
         request, response, tie_fallback="anchored" if terminal or source_independent else None,
         clarify_uncertain_tie=not terminal and label == "discuss",
     )
+    # Only the new, stored retry mode changes the disposition of an accepted vote.
+    intent = getattr(getattr(policy, "action", None), "intent", None)
+    retry = getattr(intent, "retry_of", None)
+    if getattr(retry, "answer_in_conversation", None) and label == "write_current_page":
+        label = "discuss"
+    return label, scope
 
 
 def _selected_choice(answer, options, *, tie_fallback=None, clarify_uncertain_tie=False):
