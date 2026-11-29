@@ -4431,3 +4431,61 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     replay = case.client.get(replay_path, params={"assertion_id": citation.assertion_id})
     assert replay.status_code == 200, replay.text
     assert span.model_dump(mode="json") in replay.json()["excerpts"]
+
+
+def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_path, monkeypatch):
+    from application_state.agent_conversation.native_batch_completion import selected_read_closure
+    from apps.live_control_server.services import (
+        build_pending_native_retrieval as build, native_retrieval_runtime, native_source_navigation,
+    )
+    from apps.live_control_server.services.agent_turn_service import _ClaimFence
+
+    class RestartWorker(Exception):
+        pass
+
+    run = build.run_pending_native_retrieval
+    conclude = native_retrieval_runtime.conclude_final_batch
+    recovered = []
+
+    def stop_after_observation(adapter, selection_id):
+        turn = adapter.fence.turn
+        if not recovered and selected_read_closure(
+                turn.graph_context_receipt, turn.graph_context_execution, selection_id):
+            raise RestartWorker
+        return conclude(adapter, selection_id)
+
+    async def run_and_resume(adapter, harness, **arguments):
+        try:
+            return await run(adapter, harness, **arguments)
+        except RestartWorker:
+            current, error = adapter.fence.stop()
+            assert error is None
+            service = AgentConversationService()
+            durable = service.inspect_turn(world_id=current.world_id, turn_id=current.turn_id)
+            assert durable.graph_context_execution == current.graph_context_execution
+            last_sequence = len(durable.graph_context_execution.events) - 1
+            assert durable.graph_context_execution.events[-1].kind.endswith("_observed_v1")
+            adapter.fence = _ClaimFence(service, durable, trace=adapter.trace,
+                pending_build_access=adapter.pending_build_access)
+            adapter.context_capture.fence = adapter.fence
+            recovered.append((durable.turn_id, last_sequence))
+
+            def forbidden(*args, **kwargs):
+                pytest.fail("A settled recovery reopened sources or called Jev")
+
+            with monkeypatch.context() as resumed:
+                resumed.setattr(native_source_navigation, "navigator", forbidden)
+                resumed.setattr(harness, "_decide", forbidden)
+                result = await run(adapter, harness, **arguments)
+            events = adapter.fence.turn.graph_context_execution.events
+            assert events[:-1] == durable.graph_context_execution.events
+            assert events[-1].kind == "native_read_batch_concluded_v1"
+            assert events[-1].sequence == last_sequence + 1
+            return result
+
+    monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", stop_after_observation)
+    monkeypatch.setattr(build, "run_pending_native_retrieval", run_and_resume)
+    result = _stafl_placement_replay(lane, tmp_path, monkeypatch, "page_body", finish_after_reads=True)
+    assert len(recovered) == 1
+    assert len(result.requests) == 2
+    assert "Before heading to sleep Stafl asks" in result.source_content
