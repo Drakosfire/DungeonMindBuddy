@@ -1829,6 +1829,15 @@ class AgentConversationService:
         return repo.lock_turn(conn, world_id, turn_id)
 
     def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution):
+        from .native_execution import BuildPendingExecutionV1
+
+        if type(execution) is BuildPendingExecutionV1 and conn.execute(
+            "SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn_id,),
+        ).fetchone() is not None:
+            previous = self._lock_execution_append_turn(conn, world_id, turn_id)
+            if previous is None or previous.revision != expected_revision:
+                return None
+            return repo.append_build_retrieval_checkpoint(conn, previous, execution)
         return repo.update_graph_execution(conn, world_id=world_id, turn_id=turn_id,
             expected_revision=expected_revision, execution=execution)
 
@@ -3634,8 +3643,8 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired before append')
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=execution)
+            repo._activate_plan_checkpoint(conn, turn)
+            updated = repo.append_build_retrieval_checkpoint(conn, turn, execution)
             if updated is None:
                 raise ApplicationStateConflictError('Pending native IO lost its claim fence')
             return updated, True

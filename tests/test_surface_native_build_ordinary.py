@@ -2349,6 +2349,122 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
         assert opened.json()['content']
 
 
+@pytest.mark.parametrize("interrupt_after", [None, "grant", "observation"])
+def test_pending_build_checkpoints_native_sources_and_settles_before_writer(lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after):
+    import psycopg
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.native_corpus import acquired_body_reads
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services import plan_source_turn
+
+    monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+    monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+    appended = []
+    append = repository._append_plan_session_events
+
+    def record(conn, **kwargs):
+        image = append(conn, **kwargs)
+        if image is not None:
+            assert dict(image[0])["graph_context_execution"] == dict(kwargs["before"][0])["graph_context_execution"]
+            appended.extend(event.kind for event in kwargs["execution"].events[kwargs["prior_count"]:])
+        return image
+
+    monkeypatch.setattr(repository, "_append_plan_session_events", record)
+
+    inline_writer_events = []
+    settle_writer = repository._persist_plan_writer_frontier
+
+    def compare_writer_settlement(conn, turn, execution, image):
+        # Exercise the old full-write storage path with the same validated
+        # writer event and exact prepared request identity in a rollback scope.
+        with conn.transaction(force_rollback=True):
+            row = {"world_id": turn.world_id, "turn_id": turn.turn_id,
+                   "revision": turn.revision, "attempt": turn.attempt}
+            repository._settle_plan_checkpoint(
+                conn, row, prior_revision=turn.revision, prior_attempt=turn.attempt,
+            )
+            inline = repository.update_graph_execution(
+                conn, world_id=turn.world_id, turn_id=turn.turn_id,
+                expected_revision=turn.revision, execution=execution,
+            )
+        settled = settle_writer(conn, turn, execution, image)
+        assert inline.graph_context_execution == settled.graph_context_execution
+        inline_writer_events.append(inline.graph_context_execution.events[-1])
+        return settled
+
+    monkeypatch.setattr(repository, "_persist_plan_writer_frontier", compare_writer_settlement)
+
+    committed = []
+    if interrupt_after is not None:
+        from application_state.errors import ApplicationStateConflictError
+
+        original = AgentConversationService._pending_native_read_operation
+        producers = {
+            "grant": {"authorize_body_reads_locked", "authorize_direct_sources_locked"},
+            "observation": {"observe_body_reads_locked", "observe_direct_source_locked"},
+        }[interrupt_after]
+
+        def interrupt(service, *args, producer, **kwargs):
+            turn, fresh = original(service, *args, producer=producer, **kwargs)
+            if producer.__name__ not in producers:
+                return turn, fresh
+            assert fresh and not committed
+            with psycopg.connect(application_state_dsn) as conn:
+                recovered = repository.get_turn(conn, turn.world_id, turn.turn_id)
+                assert recovered.graph_context_execution == turn.graph_context_execution
+                assert conn.execute(
+                    "SELECT count(*) FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn.turn_id,),
+                ).fetchone() == (1,)
+            committed.append(turn.graph_context_execution.events)
+            raise ApplicationStateConflictError("Injected worker stop after durable source commit")
+
+        monkeypatch.setattr(AgentConversationService, "_pending_native_read_operation", interrupt)
+
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
+        native_body="direct_support", dispatch=send, capture_pending=True)
+    if interrupt_after is not None:
+        assert case.response.status_code >= 400, case.response.text
+        events, = committed
+        assert tuple(case.turn.graph_context_execution.events[:len(events)]) == tuple(events)
+        assert len({event.event_id for event in events}) == len(events)
+        assert not case.writer.calls
+        halted = case.turn
+        if halted.status == "running":
+            halted = AgentConversationService().fail_turn(t.TurnFailure(
+                world_id=halted.world_id, conversation_id=halted.conversation_id,
+                turn_id=halted.turn_id, expected_revision=halted.revision,
+                failure_code="synthetic_checkpoint_interrupt",
+            ), interrupted=True)
+        assert halted.status in {"failed", "interrupted"}
+        assert tuple(halted.graph_context_execution.events[:len(events)]) == tuple(events)
+        with psycopg.connect(application_state_dsn) as conn:
+            assert conn.execute(
+                "SELECT count(*) FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (halted.turn_id,),
+            ).fetchone() == (0,)
+        return
+    assert case.response.status_code == 200, case.response.text
+    assert acquired_body_reads(case.turn.graph_context_execution)
+    writer_event, = inline_writer_events
+    sent, = case.writer.calls
+    assert sha256(sent.content).hexdigest() == writer_event.envelope_sha256
+    assert any("read_authorized" in kind or "source_authorized" in kind for kind in appended)
+    assert any("read_observed" in kind or "source_observed" in kind for kind in appended)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (case.turn.turn_id,),
+        ).fetchone() == (0,)
+    assert case.turn.completion.native_body_citations
+    for index, citation in enumerate(case.turn.completion.native_body_citations):
+        opened = case.client.get(
+            f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}")
+        assert opened.status_code == 200, opened.text
+        assert sha256(opened.json()["content"].encode()).hexdigest() == citation.excerpt_sha256
+
+
 def test_ordinary_native_body_selector_rejects_substituted_input_before_dispatch(lane,tmp_path,monkeypatch):
     _fresh_case(lane,tmp_path,monkeypatch,'selection_text',False,False,False,native_body='direct_support')
 

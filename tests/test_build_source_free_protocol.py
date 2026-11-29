@@ -290,6 +290,11 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
             'revision': expected_revision + 1, 'graph_context_execution': execution}))
         return state.turn
     monkeypatch.setattr(service, '_persist_execution_append', persist)
+    from application_state.agent_conversation import repository
+    monkeypatch.setattr(repository, '_activate_plan_checkpoint', lambda _conn, current: len(current.graph_context_execution.events))
+    monkeypatch.setattr(repository, 'append_build_retrieval_checkpoint',
+        lambda _conn, current, execution: persist(_conn, world_id=current.world_id,
+            turn_id=current.turn_id, expected_revision=current.revision, execution=execution))
     state.service, state.authorize = service, authorize
     event_id = uuid4()
     def run(*, revision=2, event=event_id, attempt=1):
