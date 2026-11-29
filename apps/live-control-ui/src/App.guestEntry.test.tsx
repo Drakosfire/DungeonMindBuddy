@@ -605,6 +605,23 @@ describe("canonical local guest entry", () => {
     expect(fetchMock.mock.calls.map(([path]) => String(path))).toEqual(["/api/auth/session"]);
   });
 
+  it("opens signed-in Home as a workspace with a World-scoped Build entry", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/session") return Response.json({status: "authenticated", subject: "hosted-owner"});
+      if (path === "/api/live/world-containers/lookup?managed_world_id=world-a") {
+        return Response.json(managedWorldRecord("world-a", "Owned World"));
+      }
+      return response(404, {});
+    }));
+    window.history.replaceState({}, "", "/?world=world-a");
+    render(<App />);
+    expect(await screen.findByRole("heading", {name: "Owned World"})).toBeInTheDocument();
+    expect(screen.getByRole("link", {name: "Open Build workspace"})).toHaveAttribute("href", "/build?world=world-a");
+    expect(screen.queryByRole("heading", {name: "Your world, ready for the table."})).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", {name: /lamplit watermill/i})).not.toBeInTheDocument();
+  });
+
   it("never treats an unavailable authentication check as signed out or as a playground", async () => {
     const fetchMock = vi.fn(async () => response(503, { status: "unavailable" }));
     vi.stubGlobal("fetch", fetchMock);

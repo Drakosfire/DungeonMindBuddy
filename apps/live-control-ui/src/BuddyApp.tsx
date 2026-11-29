@@ -4,9 +4,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createBuddyIndexGraphApi, type GuestSource } from "./nativeGraphDemo/buddyIndexGraphApi";
 import { AppChrome } from "./chrome/AppChrome";
 import {
-  appRouteFromLocationSnapshot,
+  appRouteFromLocationSnapshot, interceptPrimaryNavigationClick,
 } from "./chrome/appNavigation";
-import { BuddyHome } from "./home/BuddyHome";
 import { deferredComponent } from "./ui/deferredComponent";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "./auth/HostedAuthGate";
 
@@ -39,6 +38,32 @@ const BuildSurfacePage = deferredComponent(() => import("./buildSurface/BuildSur
 const StatblockPage = deferredComponent(() => import("./statblocks/StatblockPage").then(module => ({ default: module.StatblockPage })), "Statblock");
 const CombatSurfacePage = deferredComponent(() => import("./combat/CombatSurfacePage").then(module => ({ default: module.CombatSurfacePage })), "Combat");
 const MemoryIngestPage = deferredComponent(() => import("./ingestSurface/MemoryIngestPage").then(module => ({ default: module.MemoryIngestPage })), "Ingest");
+const BuddyHome = deferredComponent(() => import("./home/BuddyHome").then(module => ({ default: module.BuddyHome })), "Buddy Home");
+
+function SignedInHome() {
+  const world = useSelectedWorld();
+  const retryWorld = useRetrySelectedWorld();
+  return (
+    <AppChrome activeRoute="index" workspaceLayout="bounded">
+      <main className="app-status">
+        {world.kind === "loading" ? <p role="status">Opening workspace…</p>
+          : world.kind === "error" ? <>
+            <h1>World selection unavailable</h1>
+            <p role="alert">{world.message}</p>
+            <button type="button" onClick={retryWorld}>Retry selection</button>
+            <WorldSelector creationPath="/" />
+          </> : world.kind === "managed" ? <>
+            <h1>{world.name}</h1>
+            <a href={worldScopedSurfaceHref("/build", world.worldId)} onClick={interceptPrimaryNavigationClick}>Open Build workspace</a>
+          </> : <>
+            <h1>Choose a World</h1>
+            <WorldSelector creationPath="/" />
+          </>}
+      </main>
+    </AppChrome>
+  );
+}
+
 function BuddyLandingPage() {
   const auth = useHostedAuthStatus();
   return (
@@ -141,7 +166,8 @@ export function BuddyApp({ locationSnapshot }: { locationSnapshot: string }) {
   const guestBuild = auth.status === "signed_out" && import.meta.env.VITE_HOSTED_GUEST_BUILD === "1" &&
     (route === "build" || route === "plan" && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" ||
       route === "play" && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && import.meta.env.VITE_HOSTED_GUEST_PLAY === "1");
-  if (route === "index") return <IsolatedEntry><BuddyLandingPage /></IsolatedEntry>;
+  if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
+    ? <SignedInHome /> : <BuddyLandingPage />}</IsolatedEntry>;
   if (selectedWorld.kind === "loading") {
     const loading = <main className="app-status" role="status">Verifying World selection…</main>;
     return guestBuild ? <IsolatedEntry><AppChrome activeRoute={route} localOnlyNavigation>{loading}</AppChrome></IsolatedEntry> : loading;
