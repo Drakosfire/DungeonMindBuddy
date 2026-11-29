@@ -342,15 +342,22 @@ def verify_native_rules_packet_input(execution, receipt, graph_execution, prepar
         if operation == "propose_build_insertion" and placement is not None and placement.target is not None:
             schema = BuildProseBoundaryOutput
         output_schema = schema.model_json_schema()
+        name = 'build_image_direction' if operation == 'prepare_build_image' else 'build_document_proposal'
         if operation == 'propose_build_insertion':
-            from application_state.build_proposal.citations import offer_citations
+            from application_state.build_proposal.citations import RECAP_PROPOSAL_FORMAT, offer_citations, recap_excerpt_rows
             from .build_proposal_input import proposal_packet_text
             from .source_writer_output import strict_json
 
-            retained_properties = body.get('text', {}).get('format', {}).get('schema', {}).get('properties', {})
-            offer_citations(output_schema, strict_json(proposal_packet_text(body)),
+            retained_format = body.get('text', {}).get('format', {})
+            retained_properties = retained_format.get('schema', {}).get('properties', {})
+            packet = strict_json(proposal_packet_text(body))
+            include_recaps = bool(recap_excerpt_rows(packet)) and (
+                not allow_retained_format or retained_format.get('name') == RECAP_PROPOSAL_FORMAT)
+            if include_recaps:
+                name = RECAP_PROPOSAL_FORMAT
+            offer_citations(output_schema, packet, include_recaps=include_recaps,
                 enabled=not allow_retained_format or 'citations' in retained_properties)
-        output_format=dict(type='json_schema',name='build_image_direction' if operation=='prepare_build_image' else 'build_document_proposal',
+        output_format=dict(type='json_schema',name=name,
             schema=output_schema,strict=True)
     else:
         # Historical grammar is read-only: fresh admission never opts into it.

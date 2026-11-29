@@ -73,6 +73,8 @@ the existing native-body reopen boundary, and focused component and Stafl
 verification. The proposal can cite exact offered sections. Its immutable result
 binds the read ID, section ID and excerpt digest. Reopening starts from the
 completed authoring turn and uses the existing Core access and extent checks.
+The recap grammar is versioned so retained proposal requests keep their original
+page-only citation schema. Whole recaps and carried prior claims are not offered.
 Check the saved-page citation control, the Stafl preview and exact reopened
 bytes, and player denial. Concurrent and rollback readers must support the
 optional recap citation field before it is written.

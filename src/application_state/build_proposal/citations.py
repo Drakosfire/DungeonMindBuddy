@@ -15,14 +15,17 @@ class ProposalCitationSelection(StrictModel):
     supports: str = Field(min_length=1, max_length=12000)
 
 
+RECAP_PROPOSAL_FORMAT = "build_document_proposal_recaps_v1"
+
+
 def recap_excerpt_rows(packet):
     return [row for row in packet.get("native_evidence", {}).get("native_body_evidence", {}).get("excerpts", ())
-            if row["extent_kind"] == "section"]
+            if row["extent_kind"] == "section" and "prior_claim" not in row]
 
 
-def offer_citations(schema, packet, *, enabled=True):
+def offer_citations(schema, packet, *, enabled=True, include_recaps=True):
     pages = packet.get("surface_work", {}).get("build_work", {}).get("related_pages", ())
-    excerpts = recap_excerpt_rows(packet)
+    excerpts = recap_excerpt_rows(packet) if include_recaps else []
     schema["properties"].pop("citations", None)
     schema["properties"].pop("recap_citations", None)
 
