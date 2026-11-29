@@ -385,7 +385,7 @@ class PlanJevDriver:
                 elif handle == rules_candidate().handle:
                     if self.rules is None or self.rules.selected: raise ValueError("Plan Rules offer was already used")
                     self.rules.lookup_selected(dispatch.parent.model_dump_json(by_alias=True))
-            from .native_retrieval_completion import conclude_final_batch
+            from .native_retrieval_runtime import conclude_final_batch
 
             if conclude_final_batch(self.adapter, admitted.event_id):
                 self.finished = True
@@ -819,19 +819,29 @@ class PlanJevDriver:
             return await self.current.select_context(prepared)
         client = decision_client(authorize=authorize, record=record, transport=transport, api_key=api_key,
             select_context=select_context, on_dispatch=getattr(trace, "mark_first_jev_dispatch", None))
-        try:
-            while not self.finished:
-                with trace.measure_host_work("retrieval_candidate_preparation") if trace is not None else nullcontext():
-                    with measure("native_first_jev_candidate_preparation"):
-                        dispatch = PlanJevDispatch(self.adapter, **self.decision_arguments())
-                self.current = dispatch
-                try:
-                    with trace.measure_host_work("retrieval_decision") if trace is not None else nullcontext():
-                        await dispatch.run(client=client)
-                finally:
-                    if dispatch.call is not None: self.calls.append(dispatch.call)
+        from .native_retrieval_runtime import run_retrieval_loop
+
+        def advance(previous):
+            if previous is not None:
                 with trace.measure_host_work("retrieval_selection_apply") if trace is not None else nullcontext():
-                    self.apply(dispatch)
+                    self.apply(previous)
+            if self.finished:
+                return None
+            with trace.measure_host_work("retrieval_candidate_preparation") if trace is not None else nullcontext():
+                with measure("native_first_jev_candidate_preparation"):
+                    self.current = PlanJevDispatch(self.adapter, **self.decision_arguments())
+            return self.current
+
+        async def dispatch(current):
+            try:
+                with trace.measure_host_work("retrieval_decision") if trace is not None else nullcontext():
+                    await current.run(client=client)
+            finally:
+                if current.call is not None:
+                    self.calls.append(current.call)
+
+        try:
+            await run_retrieval_loop(advance, dispatch)
             return self.proof()
         finally:
             await client.aclose()
