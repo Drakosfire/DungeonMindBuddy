@@ -382,7 +382,7 @@ async def _compose(request: BuildDocumentProposalRequest, *, transport=None, wri
         result = None
         async for event in client.stream_text(TextRequest(provider="openai", model=model,
             user_prompt=packet, system_prompt=expected["instructions"], temperature=None, max_output_tokens=expected.get("max_output_tokens"),
-            reasoning_effort="low", json_schema=schema, schema_name="build_document_proposal",
+            reasoning_effort="low", json_schema=schema, schema_name=expected["text"]["format"]["name"],
             deadline_ms=BUILD_PROPOSAL_DEADLINE_MS,
             max_conformance_retries=0, max_transport_retries=0)):
             if isinstance(event, TextFailed):
@@ -497,4 +497,6 @@ def _writer_request(request, snapshot, model, *, frozen_history=None, related_au
             "and features to correct discrepancies. Preserve author decisions and encounter details "
             "the image cannot establish. Do not invent measurements or claim the image shows unseen details."
         )
+    from application_state.build_proposal.citations import offer_citations
+    offer_citations(schema, body, enabled=False, include_recaps=False)
     return expected

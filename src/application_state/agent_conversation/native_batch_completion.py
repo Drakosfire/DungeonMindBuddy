@@ -36,7 +36,13 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
         NativePlanAssertionReadObservedV1, object_record_catalog,
     )
     from .native_plan_statements import NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1
-    if not initial_source_discovery_enabled(execution):
+    from .native_execution import BuildPendingExecutionV1
+
+    pending_build = type(execution) is BuildPendingExecutionV1
+    from .native_retrieval import play_read_batch_enabled
+
+    if not (pending_build or initial_source_discovery_enabled(execution)
+            or play_read_batch_enabled(execution, before_sequence=before_sequence)):
         return None
     events = execution.events if before_sequence is None else execution.events[:before_sequence]
     selections = [e for e in events if isinstance(e, t.PlanJevRetrievalSelectionV1)]
@@ -58,7 +64,14 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
     object_handles = tuple(h for h in handles if h.startswith('native-object:'))
     if object_handles:
         from .native_execution import effective_native_query
-        query = effective_native_query(receipt, execution.model_copy(update={"events": events}))
+        prefix = execution.model_copy(update={"events": events})
+        if pending_build:
+            from .native_execution import NativeBuildSourceSettledV1
+
+            settlement = next((e for e in before if type(e) is NativeBuildSourceSettledV1), None)
+            query = settlement.native_query if settlement is not None else None
+        else:
+            query = effective_native_query(receipt, prefix)
         if not isinstance(query, NativeGraphQueryV4):
             return None
         catalog = object_record_catalog(query)

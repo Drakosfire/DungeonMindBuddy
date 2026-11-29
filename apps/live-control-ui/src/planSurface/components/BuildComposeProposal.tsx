@@ -1,3 +1,5 @@
+import { SourceCitationEvidence } from './SourceCitationEvidence';
+import { relatedPageChoice } from './sourceCitationReads';
 import {constructionPlacementId,type BuildObjectConstructionProgress} from '../../api/buildConstructionStream';
 import {BuildConstructionPreview} from '../../buildSurface/BuildConstructionPreview';
 import { proposalReview, type BuildProposalReview } from '../../api/buildProposalReviewApi';
@@ -6,7 +8,7 @@ import { PreparedBuildImage, listPreparedImages, type PreparedImage } from "../.
 import { useEffect, useRef, useState } from 'react';
 import { composeBuildProposal, getBuildProposal, getBuildProposalPrompt, listBuildProposals,
   type BuildProposalRecord } from '../../api/buildDocumentProposalApi';
-import { getWorldAgentConversationHistory, postWorldAgentNewConversation, getWorldAgentNewConversationStatus } from '../../api/liveApi';
+import { getAgentNativeBodyExcerpt, getWorldAgentConversationHistory, postWorldAgentNewConversation, getWorldAgentNewConversationStatus } from '../../api/liveApi';
 import type { WorldAgentConversationHistoryResponse } from '../../api/types';
 import type { BuildComposeBridge, CapturedBuildInsertion } from '../../buildSurface/buildComposeBridge';
 import { admitMarkdownInsertion } from '../../documentEditing/markdownInsertion';
@@ -259,6 +261,7 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
         ? <section className="build-compose-proposal" aria-label="Page suggestion">
             <p className="world-plan-agent-conversation__context">Generated suggestion</p>
             <WorldPlanAgentAnswer answer={record.proposal.replacement_markdown}/>
+      <BuildProposalCitations record={record} />
             {enabled&&bridge&&record.reservation.basis.editor_sha256&&record.reservation.basis.document_id===pageDocumentId&&!record.inserted_in_draft&&reviewStatus[record.action_id]!=='Suggestion discarded'?<button type="button" onClick={()=>{setOpened(previous=>({action:record.action_id,documentId:record.reservation.basis.document_id,generation:(previous?.generation??0)+1}));onReviewOnPage?.();}}>
               {reviewStatus[record.action_id]??'Review suggestion on page'}
             </button>:<><p>{record.inserted_in_draft?'Inserted into the draft.':reviewStatus[record.action_id]==='Suggestion discarded'?'Suggestion discarded.':'Open its original page to review this suggestion.'}</p>{!record.reservation.origin&&<EarlierBuildProposal record={record} label={reviewStatus[record.action_id]}/>}</>}
@@ -315,6 +318,47 @@ function BuildPrompt({ record }: { record: BuildProposalRecord }) {
     : error ? <p role="alert">The captured request is unavailable.</p>
     : payload ? <PreparedRequestInspector payloadJson={payload} /> : <p role="status">Loading captured request…</p>;
 }
+export function BuildProposalCitations({record}: {record: BuildProposalRecord}) {
+  const origin = record.reservation.origin;
+  const citations = record.proposal?.citations ?? [];
+  const recaps = record.proposal?.recap_citations ?? [];
+  if (!origin || (!citations.length && !recaps.length)) return null;
+  const world = record.reservation.basis.world_id;
+  const savedStatements = citations.map((citation, index) => {
+    const source = relatedPageChoice({kind: 'related_page_claim', read_id: citation.read_id,
+      page: citation.page, text: citation.supports}, world, origin.durable_turn_id, index);
+    return {text: citation.supports, choices: [{...source, load: async () => {
+      const markdown = await source.load();
+      if (typeof markdown !== 'string' || !markdown.includes(citation.quote)) {
+        throw new Error('Proposal citation differs from the retained passage');
+      }
+      return citation.quote;
+    }}]};
+  });
+  const recapStatements = recaps.map((citation, index) => ({
+    text: citation.supports,
+    choices: [{
+      key: `recap:${index}`,
+      number: citations.length + index + 1,
+      segmentIndex: citations.length + index,
+      title: 'Recap excerpt',
+      label: 'Read recap excerpt',
+      kind: 'section' as const,
+      load: async () => {
+        const result = await getAgentNativeBodyExcerpt(world, origin.durable_turn_id, index);
+        if (result.world_id !== world || result.turn_id !== origin.durable_turn_id
+            || result.citation_index !== index || result.citation.read_event_id !== citation.read_event_id
+            || result.citation.section_id !== citation.section_id || result.citation.excerpt_sha256 !== citation.excerpt_sha256
+            || !result.content.includes(citation.quote)) {
+          throw new Error('Proposal citation differs from the retained passage');
+        }
+        return result.content;
+      },
+    }],
+  }));
+  return <SourceCitationEvidence identity={record.action_id} statements={[...savedStatements, ...recapStatements]} />;
+}
+
 export function BuildComposeProposal({ record }: { record: BuildProposalRecord }) {
   return <article className="build-compose-proposal" aria-label="Page proposal">
     <div className="build-compose-proposal__request">{record.reservation.origin
@@ -323,6 +367,7 @@ export function BuildComposeProposal({ record }: { record: BuildProposalRecord }
     {record.proposal ? <div className="world-plan-agent-conversation__message--assistant">
       <p>Authored suggestion for your page</p>
       <WorldPlanAgentAnswer answer={record.proposal.replacement_markdown} />
+      <BuildProposalCitations record={record} />
       {buildProposalMarkdown(record.proposal.replacement_markdown).alignmentAdjusted ? <p>Column alignment will use the page’s default when inserted.</p> : null}
       {record.proposal.assumptions.length ? <details><summary>Creative assumptions</summary><ul>{record.proposal.assumptions.map((text, i) => <li key={i}>{text}</li>)}</ul></details> : null}
       {record.inserted_in_draft ? <p role="status">Inserted into the draft. Save the page when you’re ready.</p>

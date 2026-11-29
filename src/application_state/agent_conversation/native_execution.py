@@ -30,7 +30,7 @@ from .plan_placement import PlanPlacementCatalog
 
 from .native_retrieval import (
     NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1, NativePlanGraphNeedAuthorizedV1, NativeReadBatchConcludedV1,
-    NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
+    NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
 )
 from .native_plan_opening import (
     NativePlanAuthorScopeObservedV1, NativePlanOpeningScopeBindingV1, bind_opening_author_scope,
@@ -551,6 +551,13 @@ class NativeBuildSourceSettledV1(Strict):
 
 def effective_native_query(context, execution):
     """Return the query admitted by this prefix, or the typed pending commitment."""
+    from .native_context import BuildPendingContextReceiptV1
+
+    if type(context) is BuildPendingContextReceiptV1:
+        from .build_pending_native import prepared_pending_source
+
+        _, query = prepared_pending_source(context, execution)
+        return query
     query = context.native_query
     from .native_plan_graph_need import validate_pending_graph
     plan_effective = validate_pending_graph(context, execution)
@@ -721,7 +728,7 @@ SurfaceNativeEvent = Annotated[
     | t.BuildGraphReferenceCompletionBindingV1
     | t.BuildGeneratedImageCompletionBindingV1
     | t.BuildImageMoveCompletionBindingV1
-    | t.PlanJevRetrievalSelectionV1 | NativeRetrievalSelectedV1 | NativeRetrievalSelectedV2 | NativeReadBatchConcludedV1 | t.PlanRequestedWorkSelectedV2 | NativePlanRequestedWorkSelectedV3 | NativePlanOpeningSelectedV1 | NativePlanOpeningSelectedV2 | NativePlanOpeningSelectedV3
+    | t.PlanJevRetrievalSelectionV1 | NativeRetrievalSelectedV1 | NativeRetrievalSelectedV2 | NativePlayIntentSelectedV1 | NativeReadBatchConcludedV1 | t.PlanRequestedWorkSelectedV2 | NativePlanRequestedWorkSelectedV3 | NativePlanOpeningSelectedV1 | NativePlanOpeningSelectedV2 | NativePlanOpeningSelectedV3
     | t.NativeBodySearchAuthorizedV1 | t.NativeInitialSourceSearchAuthorizedV1 | t.NativePlanRequestSearchAuthorizedV1 | t.NativeBodySearchObservedV1
     | t.NativeBodyReadAuthorizedV1 | t.NativeBodyReadObservedV1 | t.NativeAuthoredSourceReadV1
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
@@ -762,7 +769,7 @@ BuildPendingPrefixEventV1 = Annotated[
     t.ProviderAttemptAuthorizedEventV5 | BuildAppPageSelectionAuthorizedV1 | BuildAppCoverageAuthorizedV1 | BuildAppCoverageDecidedV1 | t.ProviderOutcomeEventV1
     | t.RelatedPagesSelection | t.RelatedPageRead | t.BuildDraftContextCapturedV1 | t.BuildRequestedWorkResolutionV1
     | NativeBuildSourceSettledV1 | BuildAppPageCatalogObservedV1 | t.BuildPriorBodyEvidenceAdmittedV3
-    | NativeRetrievalAuthorizedV1 | NativeRetrievalSelectedV1 | BuildSavedStatblockReadV1
+    | NativeRetrievalAuthorizedV1 | NativeRetrievalSelectedV1 | BuildSavedStatblockReadV1 | NativeRetrievalSelectedV2 | NativeReadBatchConcludedV1
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
     | t.NativeBodySearchAuthorizedV1 | t.NativeBodySearchObservedV1
     | t.NativeBodyReadAuthorizedV1 | t.NativeBodyReadObservedV1
@@ -927,7 +934,7 @@ class BuildPendingExecutionV1(Strict):
                         raise ValueError("Pending statblock passage differs from its settled Graph pin")
                     if any(not item.evidence_ref_id.startswith("ev:") for item in event.pdf_support.support):
                         raise ValueError("Pending statblock acquisition requires stored passage evidence")
-            elif type(event) in (NativeRetrievalSelectedV1,
+            elif type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
                     t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
                     t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
                     t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,

@@ -290,6 +290,11 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
             'revision': expected_revision + 1, 'graph_context_execution': execution}))
         return state.turn
     monkeypatch.setattr(service, '_persist_execution_append', persist)
+    from application_state.agent_conversation import repository
+    monkeypatch.setattr(repository, '_activate_plan_checkpoint', lambda _conn, current: len(current.graph_context_execution.events))
+    monkeypatch.setattr(repository, 'append_retrieval_checkpoint',
+        lambda _conn, current, execution: persist(_conn, world_id=current.world_id,
+            turn_id=current.turn_id, expected_revision=current.revision, execution=execution))
     state.service, state.authorize = service, authorize
     event_id = uuid4()
     def run(*, revision=2, event=event_id, attempt=1):
@@ -4567,7 +4572,10 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
             calls.append(body)
             answers = {}
             for name, question in body['questions'].items():
-                chosen = ('include' if operation == 'select_candidates' else 'exclude') if name.startswith('candidate_') else 'finish_retrieval'
+                if name.startswith('candidate_'):
+                    chosen = 'include' if operation == 'select_candidates' else 'exclude'
+                else:
+                    chosen = 'review_after_reads' if name == 'post_read_plan' else 'finish_retrieval'
                 if failure == 'unknown_choice': chosen = 'not_offered'
                 answers[name] = {'type': 'choice', 'choice': chosen, 'confidence': 1,
                     'probabilities': {key: float(key == chosen) for key in question['criteria']}}
@@ -4740,7 +4748,8 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
             with pytest.raises(ApplicationStateError):
                 if failure == 'generic':
                     from application_state.agent_conversation import service as service_module
-                    monkeypatch.setattr(service_module, '_execution_append_transaction', lambda measure: state.uow())
+                    monkeypatch.setattr(service_module, '_execution_append_transaction',
+                        lambda measure, **options: state.uow())
                     if record_kind == 'direct':
                         state.service.observe_native_direct_source(state.turn.world_id, state.turn.conversation_id,
                             state.turn.turn_id, expected_revision=state.turn.revision, expected_attempt=1,
@@ -5410,13 +5419,18 @@ def test_pending_native_finish_requires_real_owned_rules_ledger_closure(monkeypa
         ledger = RulesExecutionV1.model_validate(ledger.model_copy(update={'events': tuple(events),
             'budget_use': ledger.budget_use.model_copy(update={'calls': 1, 'distinct_questions': 1})}).model_dump(mode='python', by_alias=True))
         state.rules_payload = ledger.model_dump(mode='json', by_alias=True)
+        expected_error = 'no proven prospective completion' if settled else 'unresolved Rules read'
+        with pytest.raises(ApplicationStateError, match=expected_error):
+            call('conclude_pending_native_read_batch', event_id=uuid4(), selection_event_id=selected.event_id)
         class Transport(httpx2.AsyncBaseTransport):
             async def handle_async_request(self, request):
                 body = json.loads(request.content)
                 return httpx2.Response(200, request=request, json={'model': body['model'], 'usage': {'input_tokens': 11, 'output_tokens': 2}, 'answers': {
                     key: {'type': 'choice', 'choice': 'finish_retrieval', 'confidence': 1,
                         'probabilities': {name: float(name == 'finish_retrieval') for name in q['criteria']}}
-                    for key, q in body['questions'].items()}})
+                    for key, q in body['questions'].items() if key != 'post_read_plan'} | {
+                    'post_read_plan': {'type': 'choice', 'choice': 'review_after_reads', 'confidence': 1,
+                        'probabilities': {'review_after_reads': 1, 'finish_if_selected_reads_succeed': 0}}}})
         with pending_app_runtime_case(monkeypatch, seed=state) as (_, adapter):
             harness = BuildJevHarness(decision_transport=Transport(), accounting=adapter._build_jev_accounting)
             harness.adapter, harness.calls, harness.timings, harness._inflight = adapter, [], [], {}
@@ -6185,3 +6199,52 @@ def test_pending_catalog_omits_changed_current_page_and_keeps_other_source(monke
         catalogs = [row for row in state.turn.graph_context_execution.events if type(row).__name__ == 'BuildAppPageCatalogObservedV1']
         assert len(catalogs) == 1 and catalogs[0].pages == (other,)
         assert reads == [other.document_id]
+
+
+    prefix = [initial, *outcomes(initial, 1), intent]
+    generic = controller("build", policy, sequence=4)
+    followup = BuildSourceScopeAuthorizedV1.model_validate(
+        generic.model_dump() | {"kind": "build_source_scope_authorized_v1", "context_phase": "source_scope",
+                                "opening_intent_event_id": intent.event_id}
+    )
+    assert pending_execution(receipt, policy, [*prefix, followup]).events[-1] == followup
+    with pytest.raises(ValueError, match="precede work selection"):
+        pending_execution(receipt, policy, [*prefix, generic])
+    clarification = intent.model_copy(update={"requested_work": "clarify_request"})
+    with pytest.raises(ValueError, match="unresolved opening intent"):
+        pending_execution(receipt, policy, [*prefix[:-1], clarification, followup])
+
+def test_recovered_final_build_batch_closes_before_reopening_source_offers(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation import build_pending_native, native_retrieval
+    from apps.live_control_server.services import (
+        build_pending_native_retrieval as runtime, native_retrieval_runtime, native_source_navigation,
+    )
+
+    query, receipt, turn = object(), object(), object()
+    attempt, selection_id = uuid4(), uuid4()
+    auth = native_retrieval.NativeRetrievalAuthorizedV1.model_construct(provider_attempt_id=attempt)
+    selection = native_retrieval.NativeRetrievalSelectedV2.model_construct(
+        event_id=selection_id, controller_attempt_id=attempt, operation="select_candidates")
+    execution = SimpleNamespace(events=[auth, selection])
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn), native_query=query)
+    opened = []
+    monkeypatch.setattr(runtime, "owner", lambda actual: (receipt, execution))
+    monkeypatch.setattr(build_pending_native, "prepared_pending_source", lambda *_: (None, query))
+    monkeypatch.setattr(native_retrieval, "current_selection", lambda _: selection)
+
+    def closed(actual_adapter, actual_selection):
+        assert (actual_adapter, actual_selection) == (adapter, selection_id)
+        opened.append(actual_selection)
+        return True
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("A settled batch reopened sources or dispatched a ballot")
+
+    monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", closed)
+    monkeypatch.setattr(native_source_navigation, "navigator", forbidden)
+    harness = SimpleNamespace(_decide=forbidden)
+    assert asyncio.run(runtime.run_pending_native_retrieval(adapter, harness)) == {}
+    assert opened == [selection_id]

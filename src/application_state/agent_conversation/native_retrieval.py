@@ -31,6 +31,7 @@ class NativeRetrievalAuthorizedV1(t.PlanJevProviderAuthorizedV1):
 
     kind: Literal["native_retrieval_authorized_v1"] = "native_retrieval_authorized_v1"
     build_context: NativeBuildDecisionContextV1 | None = None
+    play_intent_opening: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class NativePlanOpeningAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
@@ -65,7 +66,18 @@ class NativeRetrievalSelectedV2(NativeRetrievalSelectedV1):
         default=None, exclude_if=lambda value: value is None)
 
 
-NATIVE_RETRIEVAL_SELECTION_TYPES = (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
+class NativePlayIntentSelectedV1(NativeRetrievalSelectedV1):
+    kind: Literal["native_play_intent_selected_v1"] = "native_play_intent_selected_v1"
+    requested_work: str
+
+    @property
+    def defers_source_reads(self) -> bool:
+        return self.requested_work in {"clarify_request", "different_destination", "play_edit"}
+
+
+NATIVE_RETRIEVAL_SELECTION_TYPES = (
+    NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, NativePlayIntentSelectedV1,
+)
 
 
 def native_selection_types():
@@ -77,6 +89,12 @@ def native_selection_types():
 def prospective_selection_types():
     from .native_execution import NATIVE_PLAN_OPENING_SELECTION_TYPES
     return (NativeRetrievalSelectedV2, *NATIVE_PLAN_OPENING_SELECTION_TYPES)
+
+
+def play_read_batch_enabled(execution, *, before_sequence=None):
+    return execution.policy.action.surface_id == 'play' and any(
+        type(event) is NativePlayIntentSelectedV1 and event.requested_work == 'read_source'
+        for event in execution.events[:before_sequence])
 
 
 class NativeReadBatchConcludedV1(t.StrictModel):
@@ -212,7 +230,18 @@ def verify_input(turn, auth, proof):
         )
     parent = parse_native_retrieval_input(strict_json(proof["parent_request_json"]),
         surface_id=execution.policy.action.surface_id)
-    from .jev_retrieval_contract import NativePlanBatchDecisionInputV3
+    from .jev_retrieval_contract import NativePlanBatchDecisionInputV3, NativePlayIntentDecisionInputV1
+    from .jev_retrieval_contract import NativePlayBatchDecisionInputV1
+
+    if type(parent) is NativePlayBatchDecisionInputV1 and not play_read_batch_enabled(
+            execution, before_sequence=auth.sequence):
+        raise ValueError("Play final-read planning requires its admitted source intent")
+    play_opening = type(parent) is NativePlayIntentDecisionInputV1
+    if bool(auth.play_intent_opening) != play_opening:
+        raise ValueError("Play intent authorization differs from its exact producer")
+    if play_opening and any(isinstance(event, t.ProviderAttemptAuthorizedEventV1)
+                            for event in execution.events[:auth.sequence]):
+        raise ValueError("Play intent ballot requires the first conversational request")
     if type(parent) is NativePlanBatchDecisionInputV3:
         from .native_corpus import initial_source_discovery_enabled
         if not initial_source_discovery_enabled(execution):
@@ -324,8 +353,12 @@ def verify_selection(turn, event, proof, trace):
     parent = verify_input(
         turn, auth, {key: proof[key] for key in ("parent_request_json", "request_json")}
     )
-    from .jev_retrieval_contract import NativePlanBatchDecisionInputV3
-    if (type(event) is NativeRetrievalSelectedV2) != (type(parent) is NativePlanBatchDecisionInputV3):
+    from .jev_retrieval_contract import (
+        NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1,
+    )
+    batch_input = type(parent) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2,
+                                  NativePlayBatchDecisionInputV1)
+    if (type(event) is NativeRetrievalSelectedV2) != batch_input:
         raise ValueError('Prospective selection requires its exact versioned producer')
     raw = proof["response_json"]
     digest = sha256(raw.encode()).hexdigest()
@@ -365,6 +398,13 @@ def verify_selection(turn, event, proof, trace):
             "Native selection differs from its exact protected SDK response"
         )
     result = DecisionResult.model_validate(strict_json(raw))
+    from .jev_retrieval_contract import NativePlayIntentDecisionInputV1
+    from .native_play_opening import decode_play_opening
+
+    if (type(event) is NativePlayIntentSelectedV1) != (type(parent) is NativePlayIntentDecisionInputV1):
+        raise ValueError("Play intent requires its exact versioned producer")
+    if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(result):
+        raise ValueError("Recorded Play intent differs from the actual controller choice")
     selected = decode_selection(parent, result, expected_model=auth.model)
     if (type(event) is NativeRetrievalSelectedV2
             and event.exhausted_continuation_offer != exhausts_continuation_offer(parent, selected)):
@@ -421,9 +461,13 @@ def _current_selection_from_execution(execution):
         or choices[-1].decision_request_id != providers[-1].decision_request_id
     ):
         raise ValueError("Native acquisition decision is no longer current")
+    from .native_execution import BuildPendingExecutionV1
+
+    build_selection_types = ((NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
+        if type(execution) is BuildPendingExecutionV1 else (NativeRetrievalSelectedV1,))
     if execution.policy.action.surface_id == "build" and (
         type(providers[-1]) is not NativeRetrievalAuthorizedV1
-        or type(choices[-1]) is not NativeRetrievalSelectedV1
+        or type(choices[-1]) not in build_selection_types
     ):
         raise ValueError(
             "Build acquisition cannot borrow a Plan controller or selection"
@@ -492,7 +536,8 @@ def validate_decision_phases(execution):
     initial_search = None
     events = execution.events
     from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
-    if type(execution) is BuildPendingExecutionV1:
+    pending_source = type(execution) is BuildPendingExecutionV1
+    if pending_source:
         settlements = [e for e in events if type(e) is NativeBuildSourceSettledV1]
         if len(settlements) != 1:
             raise ValueError('Pending retrieval requires one admitted source settlement')
@@ -588,7 +633,11 @@ def validate_decision_phases(execution):
                     raise ValueError(
                         "Build retrieval requires its actual semantic or reviewed work selection"
                     )
-                if ((pending_author_nodes or pending_author_sources)
+                play_opening = (type(event) is NativeRetrievalAuthorizedV1
+                                and event.play_intent_opening is True)
+                if play_opening and (native_action is None or native_action.surface_id != "play" or auth is not None):
+                    raise ValueError("Play intent authorization requires the first Play decision")
+                if ((pending_author_nodes or pending_author_sources) and not play_opening
                         and not isinstance(event, t.PlanRequestedWorkAuthorizedV1)):
                     raise ValueError('Native retrieval requires settled author-requested reads')
                 semantic_auth = isinstance(event, t.PlanRequestedWorkAuthorizedV1)
@@ -628,7 +677,9 @@ def validate_decision_phases(execution):
                     and type(intent) in (NativePlanOpeningSelectedV2, NativePlanOpeningSelectedV3) and intent.requested_work == 'clarify')
                 if (
                     not isinstance(event, writer_type)
-                    or pending_author_nodes or pending_author_sources
+                    or (pending_author_nodes or pending_author_sources) and not (
+                        type(selected) is NativePlayIntentSelectedV1 and selected.defers_source_reads
+                    )
                     or pending_sources
                     or retrieval_started
                     and not retrieval_finished
@@ -727,9 +778,11 @@ def validate_decision_phases(execution):
         elif isinstance(event, t.PlanJevRetrievalSelectionV1):
             if type(event) is NativeRetrievalSelectedV2:
                 from .native_corpus import initial_source_discovery_enabled
-                if not initial_source_discovery_enabled(execution):
-                    raise ValueError("Prospective read plans require current readonly Plan work")
-            if native_build and type(event) is not NativeRetrievalSelectedV1:
+                if not (pending_source or initial_source_discovery_enabled(execution)
+                        or play_read_batch_enabled(execution, before_sequence=event.sequence)):
+                    raise ValueError("Prospective read plans require an eligible native source controller")
+            if native_build and not (type(event) is NativeRetrievalSelectedV1
+                    or pending_source and type(event) is NativeRetrievalSelectedV2):
                 raise ValueError("Build cannot borrow a Plan retrieval selection")
             if (
                 auth is None
@@ -757,11 +810,17 @@ def validate_decision_phases(execution):
             if event.operation == "finish_retrieval":
                 retrieval_finished = True
         elif isinstance(event, t.NativeAuthoredSourceReadV1):
-            if references is None or writer is not None or retrieval_finished:
+            if references is None or writer is not None or (
+                retrieval_finished and not (type(selected) is NativePlayIntentSelectedV1
+                    and not selected.defers_source_reads)
+            ):
                 raise ValueError('Human source acquisition cannot resume after retrieval or writing')
             pending_author_sources.discard(event.reference_index)
         elif isinstance(event, (BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2)):
-            if references is None or writer is not None or retrieval_finished:
+            if references is None or writer is not None or (
+                retrieval_finished and not (type(selected) is NativePlayIntentSelectedV1
+                    and not selected.defers_source_reads)
+            ):
                 raise ValueError('Human acquisition cannot resume after native retrieval or writing')
             if isinstance(event, BuildAuthoredReferenceAuthorizedV2):
                 pending_sources.add((BuildAuthoredReferenceAuthorizedV2, event.event_id))

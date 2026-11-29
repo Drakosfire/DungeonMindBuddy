@@ -1829,6 +1829,17 @@ class AgentConversationService:
         return repo.lock_turn(conn, world_id, turn_id)
 
     def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution):
+        from .native_execution import BuildPendingExecutionV1, NativePlayActionV1, SurfaceNativeExecutionV1
+
+        checkpoint_surface = (type(execution) is BuildPendingExecutionV1
+            or (type(execution) is SurfaceNativeExecutionV1 and type(execution.policy.action) is NativePlayActionV1))
+        if checkpoint_surface and conn.execute(
+            "SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn_id,),
+        ).fetchone() is not None:
+            previous = self._lock_execution_append_turn(conn, world_id, turn_id)
+            if previous is None or previous.revision != expected_revision:
+                return None
+            return repo.append_retrieval_checkpoint(conn, previous, execution)
         return repo.update_graph_execution(conn, world_id=world_id, turn_id=turn_id,
             expected_revision=expected_revision, execution=execution)
 
@@ -2061,9 +2072,8 @@ class AgentConversationService:
             from .native_corpus import NATIVE_BODY_EVENTS
             from .types import BuildPriorBodyEvidenceAdmittedV1
             from .native_retrieval import NativeReadBatchConcludedV1
-            if (native_source_materializer is None and type(event) is NativeReadBatchConcludedV1
-                    and event.exhausted_continuation):
-                raise ApplicationStateValidationError("Exhausted continuation requires its fenced completion owner")
+            if native_source_materializer is None and type(event) is NativeReadBatchConcludedV1:
+                raise ApplicationStateValidationError("Read-batch conclusion requires its fenced completion owner")
             if native_source_materializer is None and isinstance(event, (*NATIVE_BODY_EVENTS, BuildPriorBodyEvidenceAdmittedV1)):
                 raise ApplicationStateValidationError("Native body event requires its immutable source transaction owner")
             from .types import NativeSourceCatalogObservedV1, NativeSourceSectionAuthorizedV1, NativeSourceSectionObservedV1, NativeSourceProviderInclusionV1, CorpusSourceSearchAuthorizedV1, CorpusSourceSearchObservedV1
@@ -2364,7 +2374,7 @@ class AgentConversationService:
                 materialized = event if isinstance(event, (tuple, list)) else (event,)
                 if any(type(item) in reader_only_events for item in materialized):
                     raise ApplicationStateValidationError('Plan Graph-need producer is not active')
-                if type(event) is NativeReadBatchConcludedV1 and event.exhausted_continuation:
+                if type(event) is NativeReadBatchConcludedV1:
                     from .rules_authority_store import load_turn_rules_locked
                     from .rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
                     rules = load_turn_rules_locked(conn, turn)
@@ -3575,6 +3585,19 @@ class AgentConversationService:
                 return turn, False
             return self._append_pending_checked(conn, turn, decision, expected_revision)
 
+    @staticmethod
+    def _require_pending_native_rules_closed(conn, turn):
+        from .rules_authority_events import RulesQueryObservedV1, RulesToolAuthorizedV1
+        from .rules_authority_store import load_turn_rules_locked
+
+        rules = load_turn_rules_locked(conn, turn)
+        if rules is None:
+            return
+        calls = {e.call_id for e in rules.execution.events if isinstance(e, RulesToolAuthorizedV1)}
+        observed = {e.call_id for e in rules.execution.events if isinstance(e, RulesQueryObservedV1)}
+        if calls != observed:
+            raise ValueError('Pending retrieval cannot finish with an unresolved Rules read')
+
     def _pending_native_read_operation(self, world_id, conversation_id, turn_id, *,
                                        expected_revision, expected_attempt, producer,
                                        authorize_current_access, **arguments):
@@ -3586,13 +3609,14 @@ class AgentConversationService:
         from .native_reads import (_NativeReadOperation, authorize_read,
             observe_selected_read_locked, authorize_direct_sources_locked, observe_direct_source_locked,
             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked)
+        from .native_batch_completion import conclude_selected_batch
         from .native_execution import BuildPendingExecutionV1
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
                              authorize_direct_sources_locked, observe_direct_source_locked,
-                             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked))
+                             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked, conclude_selected_batch))
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(authorize_current_access)):
@@ -3610,6 +3634,11 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Current App access does not authorize pending native IO')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired before materialization')
+            if producer is conclude_selected_batch:
+                try:
+                    self._require_pending_native_rules_closed(conn, turn)
+                except ValueError as exc:
+                    raise ApplicationStateValidationError(str(exc)) from exc
             produced = operation(conn, turn)
             events = produced if type(produced) is tuple else (produced,)
             if not events:
@@ -3726,6 +3755,14 @@ class AgentConversationService:
             producer=observe_body_reads_locked, reads=reads, read=read,
             authorize_current_access=authorize_current_access)
 
+    def conclude_pending_native_read_batch(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, event_id, selection_event_id, authorize_current_access):
+        from .native_batch_completion import conclude_selected_batch
+        return self._pending_native_read_operation(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            producer=conclude_selected_batch, authorize_current_access=authorize_current_access,
+            event_id=event_id, selection_event_id=selection_event_id)
+
     def authorize_pending_native_retrieval(self, world_id, conversation_id, turn_id, *,
                                            expected_revision, expected_attempt, authorization,
                                            prepared_input_proof, authorize_current_access):
@@ -3771,16 +3808,16 @@ class AgentConversationService:
                                         expected_revision, expected_attempt, selection,
                                         producer_proof, authorize_current_access):
         """Join native choices to their protected actual SDK request/response."""
-        from .native_retrieval import NativeRetrievalSelectedV1, verify_selection
+        from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, verify_selection
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
-        if (type(selection) is not NativeRetrievalSelectedV1
+        if (type(selection) not in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending native selection requires its exact producer and access owner')
         try:
-            selection = NativeRetrievalSelectedV1.model_validate_json(selection.model_dump_json(by_alias=True))
+            selection = type(selection).model_validate_json(selection.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
         with self._transaction(_ready_dsn()) as conn:
@@ -3794,14 +3831,7 @@ class AgentConversationService:
                     (turn.turn_id, turn.attempt)).fetchone()
                 verify_selection(turn, selection, producer_proof, row[0] if row else None)
                 if selection.operation == 'finish_retrieval':
-                    from .rules_authority_store import load_turn_rules_locked
-                    from .rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
-                    rules = load_turn_rules_locked(conn, turn)
-                    if rules is not None:
-                        calls = {e.call_id for e in rules.execution.events if isinstance(e, RulesToolAuthorizedV1)}
-                        observed = {e.call_id for e in rules.execution.events if isinstance(e, RulesQueryObservedV1)}
-                        if calls != observed:
-                            raise ValueError('Pending retrieval cannot finish with an unresolved Rules read')
+                    self._require_pending_native_rules_closed(conn, turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, pages) is not True:

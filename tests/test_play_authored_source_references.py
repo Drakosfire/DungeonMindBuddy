@@ -940,7 +940,7 @@ def test_exact_selected_play_source_admits_no_aggregate_token_ceiling(source_cas
     assert updated.graph_context_execution.policy.max_provider_attempts > 0
 
 
-@pytest.mark.parametrize("mode",["work","selected","automatic","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","forged_work","authored_gap","proposal_gap","gap_only","retired_gap_field","unknown_limit_code","retired_reply_policy","forged_reply_policy","raw_reply_policy"])
+@pytest.mark.parametrize("mode",["work","selected","automatic","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","forged_work","forged_choice","clarify","handoff","scene_edit","authored_gap","proposal_gap","gap_only","retired_gap_field","unknown_limit_code","retired_reply_policy","forged_reply_policy","raw_reply_policy"])
 def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
     application_state_dsn,monkeypatch,tmp_path,source_case,mode,request,
 ):
@@ -964,7 +964,12 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         from tests.test_native_plan_statements import query
         query_context,query_result=query(graph_lane,scope_mode='world')
     core=ref=None
-    if mode in {'selected','automatic','source_failure'}:
+    deferred_work = {
+        "clarify": ("clarify_request", "Ask focused questions needed to resolve the current request"),
+        "handoff": ("different_destination", "Explain the requested destination"),
+        "scene_edit": ("play_edit", "Direct the user to the scene edit control"),
+    }
+    if mode in {'selected','automatic','source_failure'} or mode in deferred_work:
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native_owner
         from tests.test_native_corpus_source_access import GM
         old,ref,_sections=selected(source_case)
@@ -974,7 +979,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         ref=ref.model_copy(update={'managed_world_id':world})
     from application_state.agent_conversation.authored_graph_references import AuthoredGraphReferenceV1, AuthoredSourceReferenceV1
     references=()
-    if mode in {'selected','source_failure'}:
+    if mode in {'selected','source_failure'} or mode in deferred_work:
         references=(ref,)
     if mode in {'object','mixed'}:
         authority=query_result.authority
@@ -1009,6 +1014,12 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     if mode in {'graph','object','mixed'}:intent=intent.model_copy(update={'message':query_result.question})
     if mode=='rules':
         intent=intent.model_copy(update={'message':'Can I end my move in an occupied space?'})
+    if mode in deferred_work:
+        intent = intent.model_copy(update={"message": {
+            "clarify": "Can you do that now?",
+            "handoff": "Revise the Corrupted Edge page in Build.",
+            "scene_edit": "Revise the current scene to begin after sunset.",
+        }[mode]})
     request=AgentTurnRequest.model_validate_json(json.dumps(dict(
         schema='dmb_agent_turn_request_v1',graph_selection=None,
         client_thread_id='shared-play-native',turn_id=str(uuid4()),message=intent.message,
@@ -1032,12 +1043,22 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             if mode=='unknown':
                 self.calls.append(request)
                 raise httpx2.ReadTimeout('Synthetic ambiguous Play controller outcome',request=request)
-            if mode not in {'automatic','rules','graph'}:return await super().handle_async_request(request)
-            self.calls.append(request);body=json.loads(request.content)
+            body=json.loads(request.content)
+            opening=body["state"].get("surface")=="play"
+            if not opening and mode not in {'automatic','rules','graph'}:
+                return await super().handle_async_request(request)
+            self.calls.append(request)
             answers={}
             for name,question in body['questions'].items():
-                include=name.startswith('candidate_') and body['state']['candidates'][int(name.split('_')[1])]['kind']==('public_rules_lookup' if mode=='rules' else 'Native Graph object; open its complete admitted statement and assertion support' if mode=='graph' else 'Explicit admitted full-source read; metadata choice, not evidence') and len(self.calls)==1
-                choice='finish_retrieval' if name=='operation' else 'include' if include else 'exclude'
+                include=name.startswith('candidate_') and body['state']['candidates'][int(name.split('_')[1])]['kind']==('public_rules_lookup' if mode=='rules' else 'Native Graph object; open its complete admitted statement and assertion support' if mode=='graph' else 'Explicit admitted full-source read; metadata choice, not evidence') and len(self.calls)==2
+                if opening:
+                    choice = (deferred_work[mode][0] if mode in deferred_work else
+                              'read_source' if mode in {'automatic','rules','graph'} else 'discuss')
+                else:
+                    if name == 'post_read_plan':
+                        choice = 'finish_if_selected_reads_succeed'
+                    else:
+                        choice = 'finish_retrieval' if name == 'operation' else 'include' if include else 'exclude'
                 answers[name]={'type':'choice','choice':choice,'confidence':1,
                     'probabilities':{key:float(key==choice) for key in question['criteria']}}
             assert body['model'] in {'jev-1.14.0', 'typesafe-ai/jev-1.14.0'}
@@ -1119,6 +1140,17 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             proof['source_frame']=play_source_frame(tuple(frames)).model_dump(mode='json',by_alias=True)
             return proof
         monkeypatch.setattr(plan_source_turn,'play_work_proof',forged)
+    if mode == "forged_choice":
+        from application_state.agent_conversation import native_retrieval
+
+        original = native_retrieval.verify_selection
+
+        def verify_forged_choice(turn, event, proof, trace):
+            if type(event) is native_retrieval.NativePlayIntentSelectedV1:
+                event = event.model_copy(update={"requested_work": "different_destination"})
+            return original(turn, event, proof, trace)
+
+        monkeypatch.setattr(native_retrieval, "verify_selection", verify_forged_choice)
     if mode == 'raw_reply_policy':
         from application_state.agent_conversation import native_evidence_view
         monkeypatch.setattr(native_evidence_view, 'semantic_frame', lambda host, **_options: host)
@@ -1130,21 +1162,37 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                 return original_format(*args, **(options | {'generic_reply_limits': False}))
             return original_format(*args, **options) | {'name': 'foreign_reply_schema'}
         monkeypatch.setattr(plan_writer_output_schema, 'native_output_format', alternate_format)
-    if mode in {'unknown','writer_failure','source_failure','forged_work','retired_gap_field','unknown_limit_code',
+    if mode in {'unknown','writer_failure','source_failure','forged_work','forged_choice','retired_gap_field','unknown_limit_code',
             'retired_reply_policy','forged_reply_policy','raw_reply_policy'}:
         from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
         with pytest.raises(AgentTurnServiceError):execute_agent_turn(request,**kwargs)
         kept=service.list_turns(world,wire.adapter.fence.turn.conversation_id)[-1]
         assert kept.status in {'interrupted','failed'} and kept.completion is None
-        assert len(decisions.calls)==(0 if mode in {'source_failure','forged_work'} else 1)
+        assert len(decisions.calls)==(0 if mode == 'forged_work' else 1)
         assert len(wire.calls)==(1 if mode in {'writer_failure','retired_gap_field','unknown_limit_code'} else 0)
         if mode=='unknown':assert any(getattr(e,'outcome',None)=='outcome_unknown' for e in kept.graph_context_execution.events)
+        if mode == "forged_choice":
+            assert not any(e.kind == "native_play_intent_selected_v1"
+                           for e in kept.graph_context_execution.events)
         trace=service.list_context_trace_attempts(world_id=world,turn_id=kept.turn_id)[-1]
         assert trace.capture_status!='recording'
         before=(len(decisions.calls),len(wire.calls))
         with pytest.raises(AgentTurnServiceError):execute_agent_turn(request,**kwargs)
         assert before==(len(decisions.calls),len(wire.calls))
         return
+    from application_state.agent_conversation import repository
+
+    appended = []
+    append = repository._append_plan_session_events
+
+    def record_append(conn, **fields):
+        image = append(conn, **fields)
+        if image is not None:
+            assert dict(image[0])["graph_context_execution"] == dict(fields["before"][0])["graph_context_execution"]
+            appended.extend(event.kind for event in fields["execution"].events[fields["prior_count"]:])
+        return image
+
+    monkeypatch.setattr(repository, "_append_plan_session_events", record_append)
     response=execute_agent_turn(request,**kwargs)
     assert response.answer.status=='ok'
     if mode not in {'gap_only','proposal_gap'}:
@@ -1152,8 +1200,17 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     delivered=response.rules_context.base_context if mode=='rules' else response.play_context
     assert type(delivered.receipt) is SurfaceNativeContextReceiptV1
     assert delivered.delivery_replay is False
-    assert len(decisions.calls)==(2 if mode in {'automatic','rules','graph'} else 1) and len(wire.calls)==1
-    assert not any('requested_work' in json.loads(call.content)['questions'] for call in decisions.calls)
+    expected_decisions = 3 if mode == 'rules' else 2 if mode in {'automatic', 'graph'} else 1
+    assert len(decisions.calls) == expected_decisions
+    assert len(wire.calls) == 1
+    openings=[json.loads(call.content) for call in decisions.calls
+              if 'requested_work' in json.loads(call.content)['questions']]
+    assert len(openings) == 1
+    if openings:
+        assert set(openings[0]['questions'])=={'requested_work'}
+        from application_state.agent_conversation.surface_action_catalog import opening_action_menu
+        assert openings[0]["questions"]["requested_work"]["criteria"] == opening_action_menu("play")
+        assert 'candidates' not in openings[0]['state']
     for call in [*decisions.calls,*wire.calls]:
         assert 'max_output_tokens' not in json.loads(call.content)
         raw=call.content.decode()
@@ -1163,9 +1220,20 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     replay=execute_agent_turn(request,**kwargs)
     assert (replay.rules_context.base_context if mode=='rules' else replay.play_context).delivery_replay is True
     assert replay.answer.text==response.answer.text
-    assert len(decisions.calls)==(2 if mode in {'automatic','rules','graph'} else 1) and len(wire.calls)==1
+    assert len(decisions.calls) == expected_decisions and len(wire.calls) == 1
     stored=AgentConversationService().list_turns(world,wire.adapter.turn.conversation_id)[-1]
     if mode=='rules':stored=stored.base_projection.turn
+    if openings:
+        from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
+
+        recorded = [event.requested_work for event in stored.graph_context_execution.events
+                    if type(event) is NativePlayIntentSelectedV1]
+        assert recorded == [deferred_work[mode][0] if mode in deferred_work else
+                            "read_source" if mode in {"automatic", "rules", "graph"} else "discuss"]
+    if mode in deferred_work:
+        assert deferred_work[mode][1] in wire.calls[0].content.decode()
+        assert not any(isinstance(event, t.NativeAuthoredSourceReadV1)
+                       for event in stored.graph_context_execution.events)
     assert stored.play_context_receipt==sub.play_context_receipt
     if mode in {'gap_only','proposal_gap','authored_gap'}:
         limits = [row for row in stored.completion.answer_segments if row.kind == 'limitation']
@@ -1198,18 +1266,47 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         next_reply=execute_agent_turn(followup,**kwargs)
         assert next_reply.answer.status=='ok'
         state=json.loads(decisions.calls[-1].content)['state']
-        assert state['dialogue_reference']==[dict(role='user',content=request.message),
+        assert state['prior_dialogue']==[dict(role='user',content=request.message),
             dict(role='assistant',content=response.answer.text)]
-        assert 'dialogue_reference' not in state['surface_work']
+        assert 'surface_work' not in state
     if mode in {'selected','automatic','mixed'}:assert stored.completion.native_body_citations
+    if mode == "automatic":
+        conclusion, = [event for event in stored.graph_context_execution.events
+                       if event.kind == "native_read_batch_concluded_v1"]
+        assert appended.index("native_direct_source_observed_v1") < appended.index(conclusion.kind)
+        assert "native_direct_source_authorized_v1" in appended
+        assert "native_direct_source_observed_v1" in appended
+        import psycopg
+        with psycopg.connect(application_state_dsn) as conn:
+            assert conn.execute(
+                "SELECT count(*) FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (stored.turn_id,),
+            ).fetchone() == (0,)
+        from hashlib import sha256
+        from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
+        from apps.live_control_server.services.agent_source_passages import SourcePassageOpenError
+
+        arguments = dict(world_id=world, turn_id=stored.turn_id, citation_index=0,
+            repository=source_case.repo, resolve_identity=lambda _: source_case.bound)
+        opened = open_native_body_excerpt(principal=GM, **arguments)
+        assert opened.citation == stored.completion.native_body_citations[0]
+        assert sha256(opened.content.encode()).hexdigest() == opened.citation.excerpt_sha256
+        with pytest.raises(SourcePassageOpenError) as denied:
+            open_native_body_excerpt(principal=SimpleNamespace(role="player"), **arguments)
+        assert denied.value.status_code == 403
+    if mode in {"work", "clarify"}:
+        assert not appended
+    if mode in {"selected", "mixed"}:
+        events = stored.graph_context_execution.events
+        choice = next(event.sequence for event in events if event.kind == "native_play_intent_selected_v1")
+        assert choice < next(event.sequence for event in events if isinstance(event, t.NativeAuthoredSourceReadV1))
     if mode=='memory':assert stored.completion.answer_segments[-1].kind=='session_summary'
     if mode in {'graph','object','mixed'}:assert stored.completion.native_assertion_citations
     if mode in {'object','mixed'}:
         assert stored.graph_context_execution.policy.action.intent.authored_references.references==references
         events=stored.graph_context_execution.events
         assert len([event for event in events if event.kind=='build_authored_reference_read_v3'])==1
-        assert next(event.sequence for event in events if event.kind=='build_authored_reference_read_v3') < next(
-            event.sequence for event in events if isinstance(event,t.ProviderAttemptAuthorizedEventV1))
+        assert next(event.sequence for event in events if event.kind == "native_play_intent_selected_v1") < next(
+            event.sequence for event in events if event.kind == "build_authored_reference_read_v3")
     if mode=='selected':
         import os
         from pathlib import Path
