@@ -308,6 +308,16 @@ Use one shared vocabulary of semantic color, typography, spacing, focus and inte
 
 ---
 
+## [IDEA] Write onto the page by default, with a proposal toggle — onboarding dogfood, 2026-11-28
+
+**Onboarding:** Put a visible **Write / Propose** toggle by Buddy’s page-writing controls. Default to **Write** on an editable page, so an explicit writing request updates the page without an Accept step. **Propose** uses the existing inline review and leaves the authored page unchanged unless the user accepts. Ordinary questions still return chat answers.
+
+**Expected behavior:** Show which mode is active before Send and bind it to that request; changing the toggle cannot turn an in-flight proposal into a write. Write uses the page editor’s normal edit, undo, and save behavior. Apply only to the intended page and passage at the expected revision. If the target is ambiguous or has changed, ask or let the user select; do not guess a placement or overwrite newer edits. The toggle grants no new permissions and does not publish to Graph or modify the shared Sizzek baseline. Read-only pages stay read-only.
+
+**First proof:** In a fresh onboarding session with an editable example page, ask Buddy to insert one line after a named paragraph without selecting text. In default Write mode, verify the edit appears in the right place without proposal acceptance, and Undo restores the original. In Propose mode, verify that dismissing leaves the original untouched and that accepting applies the edit exactly once. Verify that a stale target does not get overwritten. Start with Build; verify Plan separately against its own editing rules before claiming parity.
+
+---
+
 ## [IDEA] Pause and bound Graph research — onboarding dogfood, 2026-11-28
 
 **Onboarding:** Do this as part of onboarding. The operator reported an approximately 800-second (13-minute) Graph crawl during dogfood. The trace and cause are not yet verified. Long unattended research makes the demo less fun and takes the next decision away from the player.
