@@ -81,16 +81,16 @@ _TURN_COLS = (
     + ", answer_composition_kind, "
     + _rules_summary_select("agent.turn")
 )
-# Running Plan execution must use a fresh statement after the root lock.
+# A running execution may gain a checkpoint while a reader waits on its root lock.
 _TURN_LOCK_COLS = _TURN_COLS.replace(
     "graph_context_execution, play_context_receipt",
-    "CASE WHEN surface_id = 'plan' AND status = 'running' THEN NULL "
+    "CASE WHEN status = 'running' THEN NULL "
     "ELSE graph_context_execution END AS graph_context_execution, play_context_receipt",
 )
 # The inline base and ordered suffix must share the SELECT snapshot.
 _TURN_READ_COLS = _TURN_COLS.replace(
     "graph_context_execution, play_context_receipt",
-    "CASE WHEN surface_id = 'plan' AND status = 'running' THEN "
+    "CASE WHEN status = 'running' THEN "
     "agent.reconstruct_plan_execution(turn_id, revision, attempt, graph_context_execution) "
     "ELSE graph_context_execution END AS graph_context_execution, play_context_receipt",
 )
@@ -101,7 +101,7 @@ _TURN_COLS_T = (
 )
 _TURN_READ_COLS_T = _TURN_COLS_T.replace(
     "t.graph_context_execution, t.play_context_receipt",
-    "CASE WHEN t.surface_id = 'plan' AND t.status = 'running' THEN "
+    "CASE WHEN t.status = 'running' THEN "
     "agent.reconstruct_plan_execution(t.turn_id, t.revision, t.attempt, t.graph_context_execution) "
     "ELSE t.graph_context_execution END AS graph_context_execution, t.play_context_receipt",
 )
@@ -270,8 +270,6 @@ def _retire_plan_checkpoint(conn, turn_id, revision, attempt):
 
 def _settle_plan_checkpoint(conn, row, *, prior_revision, prior_attempt):
     """Restore the canonical inline execution under the caller's root lock."""
-    if row["surface_id"] != "plan":
-        return
     # Rows with no checkpoint need no reconstruction or rewrite.
     if conn.execute(
         "SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
@@ -1103,7 +1101,7 @@ def lock_turn(conn: psycopg.Connection, world_id: str, turn_id: UUID) -> TurnRea
             (world_id, turn_id),
         )
         row = cur.fetchone()
-        if row is not None and row["surface_id"] == "plan" and row["status"] == "running":
+        if row is not None and row["status"] == "running":
             # A lock waiter can receive an updated root while still holding its
             # original statement snapshot. Read the suffix after taking the lock.
             cur.execute(
@@ -1775,7 +1773,7 @@ def renew_turn_claim(
             (lease_seconds, world_id, turn_id, expected_revision),
         )
         row = cur.fetchone()
-    if row is not None and row["surface_id"] == "plan":
+    if row is not None:
         checkpoint = conn.execute(
             "SELECT revision, attempt FROM agent.plan_execution_checkpoint WHERE turn_id=%s FOR UPDATE",
             (turn_id,),
@@ -2043,8 +2041,7 @@ def interrupt_expired_graph_execution(
         )
         row = cur.fetchone()
     if row is not None:
-        if row["surface_id"] == "plan":
-            _retire_plan_checkpoint(conn, turn_id, expected_revision, expected_attempt)
+        _retire_plan_checkpoint(conn, turn_id, expected_revision, expected_attempt)
         close_context_trace_locked(
             conn, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
             status="interrupted", closed_at=row["completed_at"],

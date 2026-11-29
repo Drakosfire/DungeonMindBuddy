@@ -321,3 +321,64 @@ def test_reader_fence_preserves_predecessor_play_receipt(application_state_dsn):
     assert _current_and_head(application_state_dsn) == (HEAD, HEAD)
     after = service.reconcile_turn(sub.world_id, sub.idempotency_key, intent)
     assert after == before
+
+
+def test_play_checkpoint_reads_renewal_and_interruption_preserve_suffix(application_state_dsn):
+    from application_state.agent_conversation import repository as repo
+
+    service, submission, _ = make_submission()
+    accepted = service.accept_turn(submission)
+    turn = service.claim_turn(accepted.world_id, accepted.conversation_id, accepted.turn_id,
+                              expected_revision=accepted.revision).turn
+    auth = native_provider().model_copy(update={
+        "envelope_sha256": submission.graph_context_receipt.assembled_input.assembled_input_sha256,
+    })
+    turn, fresh = service.authorize_provider_attempt_v2(
+        turn.world_id, turn.conversation_id, turn.turn_id, expected_revision=turn.revision,
+        expected_attempt=turn.attempt, provider_attempt_event=auth,
+    )
+    assert fresh
+    execution = turn.graph_context_execution
+    assert len(execution.events) == 1
+
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute(
+            "UPDATE agent.turn SET graph_context_execution = "
+            "jsonb_set(graph_context_execution, '{events}', '[]'::jsonb) WHERE turn_id=%s",
+            (turn.turn_id,),
+        )
+        base = repo.lock_turn(conn, turn.world_id, turn.turn_id)
+        assert not base.graph_context_execution.events
+        assert repo._activate_plan_checkpoint(conn, base) == 0
+        image = repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id)
+        assert repo._append_plan_session_events(
+            conn, world_id=turn.world_id, turn_id=turn.turn_id, before=image,
+            execution=execution, prior_count=0,
+        ) is not None
+
+    with psycopg.connect(application_state_dsn) as conn:
+        recovered = repo.get_turn(conn, turn.world_id, turn.turn_id)
+        locked = repo.lock_turn(conn, turn.world_id, turn.turn_id)
+        assert recovered.graph_context_execution == locked.graph_context_execution == execution
+        assert repo.renew_turn_claim(
+            conn, world_id=turn.world_id, turn_id=turn.turn_id,
+            expected_revision=turn.revision, lease_seconds=60,
+        ) is None
+        renewed = repo.renew_turn_claim(
+            conn, world_id=turn.world_id, turn_id=turn.turn_id,
+            expected_revision=recovered.revision, lease_seconds=60,
+        )
+        assert renewed.graph_context_execution == execution
+
+    with psycopg.connect(application_state_dsn) as conn:
+        interrupted = repo.fail_claimed_turn(
+            conn, world_id=turn.world_id, turn_id=turn.turn_id, expected_revision=renewed.revision,
+            expected_attempt=renewed.attempt, status="interrupted", failure_code="test_interrupted",
+        )
+        assert interrupted.graph_context_execution == execution
+        assert conn.execute(
+            "SELECT count(*) FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn.turn_id,),
+        ).fetchone() == (0,)
+        assert conn.execute(
+            "SELECT count(*) FROM agent.plan_execution_event WHERE turn_id=%s", (turn.turn_id,),
+        ).fetchone() == (0,)
