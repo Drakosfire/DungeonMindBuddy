@@ -89,3 +89,13 @@ requires the bound target and leaves the committed page unchanged, Save
 produces one revision, confirmation is idempotent, and citations remain
 exact after reopening. Use synthetic provider transports and one disposable
 App clone. This slice changes verification only.
+
+### Shared Graph object navigation
+
+The serial successor to #5104 is `codex/shared-native-object-selection`, based
+on `8f57d98a5fa1`. It owns Graph offer and examined-state assembly in the
+pending Build driver and shared Plan/Play driver. One host projector reads
+durable grants and observations and one formats object choices. Keep each
+driver's validation and access boundary. Verify the existing fanout ballot,
+ordinary Build and Play citations, and the Plan mixed Graph/source batch in
+one disposable App clone.
