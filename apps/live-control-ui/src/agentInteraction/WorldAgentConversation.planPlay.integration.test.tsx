@@ -1680,6 +1680,53 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(bridge.captureContext).not.toHaveBeenCalled();expect(readDiscussionRetryInput).not.toHaveBeenCalled();
   });
 
+  it.each(['restore', 'existing draft', 'different page', 'unknown outcome'] as const)(
+    'handles an unverified Build retry without sending: %s', async scenario => {
+      const prior = turn('plan', 1, '');
+      const message = 'This page is going to be a timeline of the player character Stafl, retrieve the first several session and summarize Stafl’s impact';
+      const terminal = {...prior, user_text:message, lifecycle_status:'interrupted' as const,
+        provenance:{...prior.provenance, surface_id:'build' as const,
+          primary_work:{...prior.provenance.primary_work, kind:'build' as const,
+            object_id:scenario === 'different page' ? 'source-other' : 'source-one'}}};
+      const saved = history([terminal]);
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...saved,
+        schema:'dmb_agent_conversation_history_v3',
+        turns:saved.turns.map(row=>({...row,
+          idempotency_key:'11111111-1111-4111-8111-000000000001',
+          retry_context:{...row.retry_context!, eligible:false as const,
+            reason:scenario === 'unknown outcome' ? 'unknown_outcome' as const : 'unverified' as const}}))});
+      vi.mocked(postWorldBuildAgentTurn).mockImplementation(()=>new Promise(()=>{}));
+      const bridge = retryBridge();
+      render(<Harness initial='build' buildBridge={bridge}/>);
+      fireEvent.click(await screen.findByRole('button',{name:'Open'}));
+      const retry = await screen.findByRole('button',{name:'Retry question'});
+      const input = screen.getByLabelText('Message DungeonBuddy');
+      if (scenario === 'existing draft') fireEvent.change(input,{target:{value:'Keep my draft'}});
+      fireEvent.click(retry);
+      if (scenario === 'restore') {
+        await waitFor(()=>expect(input).toHaveValue(message));
+      } else {
+        const expected = {'existing draft':'Your current draft was kept',
+          'different page':'Open the original Build page',
+          'unknown outcome':'Buddy cannot confirm the earlier request’s outcome'}[scenario];
+        expect(await screen.findByText(text=>text.startsWith(expected))).toBeInTheDocument();
+        expect(input).toHaveValue(scenario === 'existing draft' ? 'Keep my draft' : '');
+      }
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+      expect(readDiscussionRetryInput).not.toHaveBeenCalled();
+      if (scenario === 'restore') {
+        vi.mocked(bridge.capture).mockResolvedValue({...insertionCapture(), contextualProse:true});
+        fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+        await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+        const request = vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
+        expect(request.message).toBe(message);
+        expect(request.build_write_capability).toBeDefined();
+        expect(request.retry_of).toBeUndefined();
+        expect(request.primary_work.object_id).toBe('source-one');
+        expect(bridge.captureContext).toHaveBeenCalled();
+      }
+    });
+
   it('retries with retained foreign-page context without capturing the current editor or clearing typing',async()=>{
     const prior=turn('plan',1,'');
     const terminal={...prior,lifecycle_status:'interrupted' as const,provenance:{...prior.provenance,surface_id:'build' as const,primary_work:{...prior.provenance.primary_work,object_id:'source-other'}}};
