@@ -145,11 +145,11 @@ it.each([
 });
 
 it.each([
-  ['dungeonbuddy.claim:fact', 'gm', 'provisional'],
-  ['dungeonbuddy.claim:belief', 'gm', 'provisional'],
-  ['dungeonbuddy.claim:plan', 'gm', 'provisional'],
-  ['dungeonbuddy.claim:fact', 'player', 'established'],
-])('prepares %s for %s with no standing control', async (claim, audience, standing) => {
+  ['dungeonbuddy.claim:fact', 'gm'],
+  ['dungeonbuddy.claim:belief', 'gm'],
+  ['dungeonbuddy.claim:plan', 'gm'],
+  ['dungeonbuddy.claim:fact', 'player'],
+])('prepares %s for %s with no standing control', async (claim, audience) => {
   admitted = true;
   supported = true;
   mount();
@@ -167,9 +167,10 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: 'Prepare selected Recap facts' }));
   await screen.findByRole('button', { name: 'Confirm native Recap publication' });
   const selections = vi.mocked(api.prepareRecap).mock.calls[0][2];
+  expect(selections[0].facts?.[0].metadata).not.toHaveProperty('standing');
   expect(selections[0]).toMatchObject({
     facts: [{ metadata: {
-      claim_mode: claim, standing, evidence_ref_ids: ['support'],
+      claim_mode: claim, evidence_ref_ids: ['support'],
       visibility: { labels: [`dungeonbuddy.visibility:${audience}`] },
     } }],
   });

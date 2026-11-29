@@ -27,7 +27,7 @@ export interface ReviewRecord {kind:'node'|'beat'|'edge'|'placement';record_id:s
   selectable_facts?:ReviewField[];candidate:Packet;from_record_id?:string;to_record_id?:string;
   relationship_type?:string;held_reason?:string|null;required_claim_mode?:string}
 export interface Metadata {evidence_ref_ids:string[];visibility:{kind:string;labels:string[]};
-  epistemic_basis:string;claim_mode:string;standing:string;temporal_scope:Packet}
+  epistemic_basis:string;claim_mode:string;temporal_scope:Packet}
 export interface Selection {kind:ReviewRecord['kind'];record_id:string;action:'create'|'use_existing'|'defer'|'reject';
   entity_id?:string;facts?:Array<{field:string;index?:number;metadata:Metadata}>;metadata?:Metadata}
 export interface Coordinates {managed_world_id:string;campaign_id:string;run_id:string;expected_run_revision:number;
