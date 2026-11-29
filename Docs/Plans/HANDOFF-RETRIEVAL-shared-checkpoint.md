@@ -200,3 +200,15 @@ through the existing read owner. A proven closure commits once and goes to
 the writer without a new source offer or Jev dispatch. No persisted shape
 changes. The regression isolates the driver ordering from the APP closure,
 which remains covered by the ordinary checkpoint cases.
+
+### Resume a settled Stafl continuation
+
+The serial successor to #5121 is `codex/prove-stafl-settled-worker-resume`,
+based on `5a6239e43936`. It owns the existing ordinary Stafl fixture and this
+record. Stop after the selected source observation commits. Reload the
+ordered turn through the real App owner, replace the fence and rebind the trace collector,
+and resume the existing retrieval runtime. Require one additional conclusion
+event and then the writer, exact citation and confirmed Save checks. Forbid
+another navigator or Jev ballot during retrieval resume. This is an
+in-process worker simulation with the active attempt and the existing
+surface adapter. It does not simulate process loss or expired-claim takeover.
