@@ -59,7 +59,7 @@ def _admitted(parsed, source_reader, role):
     )
 
 
-def compare(repository, space, expected_revision):
+def prepare(repository, space, expected_revision):
     head = repository.get_head(space)
     if head is None or head.head_revision_id != expected_revision:
         raise ValueError("Expected Graph revision is no longer the head")
@@ -102,12 +102,19 @@ def compare(repository, space, expected_revision):
         raise ValueError("Graph head changed during comparison")
     if repository.open_native_source_view(space).epoch != before.source_view.epoch:
         raise ValueError("Source authority changed during comparison")
-    return {
+    report = {
         "revision": expected_revision,
         "graph_counts": {name: len(rows) for name, rows in original.items()},
         "explicit_release_eligible": len(eligible_before),
         "admitted": counts,
     }
+
+    return report, command, before.source_view.epoch
+
+
+def compare(repository, space, expected_revision):
+    report, _, _ = prepare(repository, space, expected_revision)
+    return report
 
 
 def main() -> None:
