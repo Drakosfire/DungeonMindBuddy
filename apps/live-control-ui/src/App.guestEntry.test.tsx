@@ -997,7 +997,7 @@ describe("canonical local guest entry", () => {
       await user.click(point);
       expect(await screen.findByText("custom:description: Keeps the observatory charts.")).toBeInTheDocument();
       expect(screen.getByRole("heading", { name: "Aster" })).toBeInTheDocument();
-      expect(screen.getByText(/Record status: belief · reported · provisional/)).toBeInTheDocument();
+      expect(screen.getByText(/Record status: belief · reported/)).toBeInTheDocument();
       expect(screen.getByText("Linked statblocks are unavailable for this connection.")).toBeInTheDocument();
       await user.click(screen.getByText("Other recorded information (1)"));
       await user.click(screen.getByText("Evidence and qualifications"));
