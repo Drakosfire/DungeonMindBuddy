@@ -104,3 +104,56 @@ def test_reviewed_qualification_separation_preserves_every_other_value(bad):
         assert result == expected
         assert proof["original_frame_sha256"] != proof["presented_frame_sha256"]
     assert frame == original
+
+
+@pytest.mark.parametrize("schema_fields", [
+    {"standing": "provisional"},
+    {"lifecycle": "active"},
+    {"lifecycle": "active", "explicit_release_allowed": False},
+])
+def test_semantic_evidence_reads_both_graph_qualification_schemas(schema_fields):
+    from application_state.agent_conversation.native_evidence_view import (
+        expected_semantic_frame,
+        semantic_frame,
+    )
+
+    host = {
+        "schema": "dmb_surface_native_writer_evidence_v2",
+        "input_status": "ready",
+        "user_question": "What was reported?",
+        "native_body_evidence": {"source_authority_status": "ready", "excerpts": []},
+        "native_statements": {"status": "complete", "statements": []},
+        "native_assertions": {
+            "status": "complete",
+            "assertions": [{"assertion": {
+                "subject_entity_id": "host-entity-id",
+                "predicate": "dnd5e:name",
+                "value": {"kind": "literal", "value": "Witness"},
+                "metadata": {
+                    "scope": [],
+                    "visibility": {"kind": "labels_any", "labels": ["gm"]},
+                    "claim_mode": "dungeonbuddy.claim:belief",
+                    "epistemic_basis": "reported",
+                    "evidence_ref_ids": ["host-evidence-id"],
+                    "temporal_scope": {"kind": "timeless"},
+                    "domain_metadata": [],
+                    **schema_fields,
+                },
+            }}],
+        },
+    }
+    original = deepcopy(host)
+    frame = semantic_frame(host)
+    qualification = frame["native_assertions"]["qualifications"]["qualification0"]
+    expected = {
+        "scope": [],
+        "claim_mode": "dungeonbuddy.claim:belief",
+        "epistemic_basis": "reported",
+        "temporal_scope": {"kind": "timeless"},
+        "domain_metadata": [],
+    }
+    if "standing" in schema_fields:
+        expected["standing"] = "provisional"
+    assert qualification == expected
+    assert expected_semantic_frame(host, frame) == frame
+    assert host == original
