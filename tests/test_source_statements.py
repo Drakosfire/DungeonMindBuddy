@@ -514,7 +514,7 @@ def test_actual_cross_scope_dependency_is_partial(lane, hidden_component):
     )
     payload = service._payload(lane.selection, lane.repo, lane.world.world_id, access)
     change = mapping.intent(
-        lane.world.world_id, payload, lane.selection.evidence_ref_id
+        lane.world.world_id, payload, lane.selection.evidence_ref_id, audience_schema=False
     )
     operations = list(change.operations)
     c2 = replace(lane.meta, scope=(wk.ScopeBinding(CAMPAIGN_SCOPE_AXIS, "c2"),))
@@ -858,3 +858,76 @@ def test_current_prepared_transport_keeps_closed_types(lane, fault):
         value['value']['fields']['prepared_operations']['items'][0] = 'not-an-operation'
     with pytest.raises(ValueError):
         transport.decode_prepared(value)
+
+
+@pytest.mark.parametrize("migrated", [False, True])
+def test_report_publication_reopens_with_attribution_on_both_schemas(migrated, monkeypatch):
+    from dungeonmind.application.vnext import publish_native_text_source_evidence
+    from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+
+    from graph_memory.vnext.domain_runtime import PLAYER_LABEL
+    from tests import test_governed_native_source_publication_adoption as fixture
+
+    case = fixture.setup()
+    text = "Witness reports the bridge is closed."
+    sha = hashlib.sha256(text.encode()).hexdigest()
+    root = publish_native_text_source_evidence(
+        repository=case.repo, domain_contract=case.domain, semantic_profile=case.profile,
+        request=NativeTextSourceAdmissionV1(
+            space_id=case.space, admission_id="report:test",
+            expected_parent_revision_id=case.repo.get_head(case.space).head_revision_id,
+            created_at=fixture.NOW, body_text=text, expected_body_sha256=sha,
+            source_classification="dungeonbuddy.source:worldbuilding", authority="primary",
+            visibility={"kind": "labels_any", "labels": [GM_LABEL]},
+            origin={"namespace": "test.document", "object_id": "report", "revision_id": "1"},
+            spans=[{"client_ref": "whole", "evidence_role": "support", "start_byte": 0,
+                    "end_byte": len(text), "expected_slice_sha256": sha}],
+        ),
+    )
+    evidence = root.bindings[0].evidence_ref_id
+    metadata = wk.AssertionMetadata(
+        scope=(wk.ScopeBinding(CAMPAIGN_SCOPE_AXIS, "c1"),),
+        visibility=wk.Visibility("labels_any", (GM_LABEL,)), epistemic_basis="asserted",
+        claim_mode="dungeonbuddy.claim:fact", standing="established",
+        evidence_ref_ids=(evidence,), temporal_scope=wk.TemporalScope(kind="unknown"),
+    )
+    runtime = transport.runtime(case.repo, case.domain, case.profile, now=fixture.NOW, operation_id="reporter")
+    change = wk.WorldChangeIntent(case.space, "test:reporter", (
+        wk.CreateObject("reporter", (wk.CreateFact(
+            "name", "dnd5e:name", wk.LiteralFactValue("Witness"), metadata,
+        ),)),
+    ))
+    result = runtime.commit_prepared_change(runtime.prepare_change(change), GM.subject)
+    reporter = result.object_results[0].durable_object_id
+    if migrated:
+        publish_audience_graph_migration(
+            case.repo, space_id=case.space, expected_parent_revision_id=result.child_revision_id,
+            domain_contract=case.domain, publication_id="report-migration",
+            created_at=fixture.NOW, gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+        )
+    monkeypatch.setenv("DMB_GRAPH_REVIEW_PREPARE_BINDING_KEY", "statement-tests")
+    monkeypatch.setattr(service.native, "repository", lambda: case.repo)
+    monkeypatch.setattr(service.native, "binding", lambda _: {
+        "native_world_id": case.space, "managed_world_id": "test-world", "binding_version": 1,
+    })
+    selection = StatementSelection(
+        managed_world_id="test-world", campaign_id="c1",
+        expected_parent_revision_id=case.repo.get_head(case.space).head_revision_id,
+        source_admission_id=root.admission_id, evidence_ref_id=evidence, source_sha256=sha,
+        start_byte=0, end_byte=len(text), clause_sha256=sha, meaning="The bridge is closed",
+        mode="reported", reporter=reporter, referents=[reporter], uncertainty=["uncertain"],
+        qualifications={"source_local": "report only"}, episode="episode-1", source_order=[],
+    )
+    staged = packet(SimpleNamespace(selection=selection))
+    assert staged.prepared["schema"] == (transport.AUDIENCE_CODEC if migrated else transport.CODEC)
+    committed = service.confirm(staged, GM)
+    reopened = service._bundle(
+        case.repo, case.space, case.repo.get_head(case.space).head_revision_id, "c1",
+        committed["result"]["bundle"]["statement_id"],
+    )
+    assert reopened["payload"]["quote"] == text
+    assert reopened["payload"]["reporter"] == reporter
+    assert reopened["payload"]["uncertainty"] == ["uncertain"]
+    assert reopened["payload"]["embedded_content_factive"] is False
+    assert service.confirm(staged, GM)["result"] == committed["result"]
