@@ -5084,13 +5084,18 @@ def test_pending_native_finish_requires_real_owned_rules_ledger_closure(monkeypa
         ledger = RulesExecutionV1.model_validate(ledger.model_copy(update={'events': tuple(events),
             'budget_use': ledger.budget_use.model_copy(update={'calls': 1, 'distinct_questions': 1})}).model_dump(mode='python', by_alias=True))
         state.rules_payload = ledger.model_dump(mode='json', by_alias=True)
+        expected_error = 'no proven prospective completion' if settled else 'unresolved Rules read'
+        with pytest.raises(ApplicationStateError, match=expected_error):
+            call('conclude_pending_native_read_batch', event_id=uuid4(), selection_event_id=selected.event_id)
         class Transport(httpx2.AsyncBaseTransport):
             async def handle_async_request(self, request):
                 body = json.loads(request.content)
                 return httpx2.Response(200, request=request, json={'model': body['model'], 'usage': {'input_tokens': 11, 'output_tokens': 2}, 'answers': {
                     key: {'type': 'choice', 'choice': 'finish_retrieval', 'confidence': 1,
                         'probabilities': {name: float(name == 'finish_retrieval') for name in q['criteria']}}
-                    for key, q in body['questions'].items()}})
+                    for key, q in body['questions'].items() if key != 'post_read_plan'} | {
+                    'post_read_plan': {'type': 'choice', 'choice': 'review_after_reads', 'confidence': 1,
+                        'probabilities': {'review_after_reads': 1, 'finish_if_selected_reads_succeed': 0}}}})
         with pending_app_runtime_case(monkeypatch, seed=state) as (_, adapter):
             harness = BuildJevHarness(decision_transport=Transport(), accounting=adapter._build_jev_accounting)
             harness.adapter, harness.calls, harness.timings, harness._inflight = adapter, [], [], {}

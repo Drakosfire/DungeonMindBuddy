@@ -2585,8 +2585,11 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
         assert opened.json()['content']
 
 
-@pytest.mark.parametrize("interrupt_after", [None, "grant", "observation"])
-def test_pending_build_checkpoints_native_sources_and_settles_before_writer(lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after):
+@pytest.mark.parametrize("interrupt_after,finish_after_reads", [
+    (None, False), (None, True), ("grant", True), ("observation", True),
+])
+def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
+        lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
     import psycopg
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_corpus import acquired_body_reads
@@ -2661,7 +2664,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(lane
         return client.post("/api/live/agent/turn", json=body)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
-        native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=True)
+        native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads)
     if interrupt_after is not None:
         assert case.response.status_code >= 400, case.response.text
         events, = committed
@@ -2685,11 +2688,15 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(lane
     assert case.response.status_code == 200, case.response.text
     assert acquired_body_reads(case.turn.graph_context_execution)
     events = case.turn.graph_context_execution.events
-    conclusion, = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
-    selections = [event for event in events if event.kind == "native_retrieval_selected_v2"]
-    assert selections[-1].event_id == conclusion.selection_event_id
-    assert selections[-1].operation == "select_candidates"
-    assert all(event.sequence < conclusion.sequence for event in selections)
+    conclusions = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
+    last_selection = next(event for event in reversed(events) if event.kind == "native_retrieval_selected_v2")
+    if finish_after_reads:
+        conclusion, = conclusions
+        assert last_selection.event_id == conclusion.selection_event_id
+        assert last_selection.operation == "select_candidates"
+    else:
+        assert not conclusions
+        assert last_selection.operation == "finish_retrieval"
     writer_event, = inline_writer_events
     sent, = case.writer.calls
     assert sha256(sent.content).hexdigest() == writer_event.envelope_sha256

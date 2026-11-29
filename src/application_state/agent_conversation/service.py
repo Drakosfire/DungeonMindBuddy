@@ -3906,6 +3906,19 @@ class AgentConversationService:
                 return turn, False
             return self._append_pending_checked(conn, turn, decision, expected_revision)
 
+    @staticmethod
+    def _require_pending_native_rules_closed(conn, turn):
+        from .rules_authority_events import RulesQueryObservedV1, RulesToolAuthorizedV1
+        from .rules_authority_store import load_turn_rules_locked
+
+        rules = load_turn_rules_locked(conn, turn)
+        if rules is None:
+            return
+        calls = {e.call_id for e in rules.execution.events if isinstance(e, RulesToolAuthorizedV1)}
+        observed = {e.call_id for e in rules.execution.events if isinstance(e, RulesQueryObservedV1)}
+        if calls != observed:
+            raise ValueError('Pending retrieval cannot finish with an unresolved Rules read')
+
     def _pending_native_read_operation(self, world_id, conversation_id, turn_id, *,
                                        expected_revision, expected_attempt, producer,
                                        authorize_current_access, **arguments):
@@ -3943,6 +3956,11 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Current App access does not authorize pending native IO')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired before materialization')
+            if producer is conclude_selected_batch:
+                try:
+                    self._require_pending_native_rules_closed(conn, turn)
+                except ValueError as exc:
+                    raise ApplicationStateValidationError(str(exc)) from exc
             produced = operation(conn, turn)
             events = produced if type(produced) is tuple else (produced,)
             if not events:
@@ -4124,14 +4142,7 @@ class AgentConversationService:
                     (turn.turn_id, turn.attempt)).fetchone()
                 verify_selection(turn, selection, producer_proof, row[0] if row else None)
                 if selection.operation == 'finish_retrieval':
-                    from .rules_authority_store import load_turn_rules_locked
-                    from .rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
-                    rules = load_turn_rules_locked(conn, turn)
-                    if rules is not None:
-                        calls = {e.call_id for e in rules.execution.events if isinstance(e, RulesToolAuthorizedV1)}
-                        observed = {e.call_id for e in rules.execution.events if isinstance(e, RulesQueryObservedV1)}
-                        if calls != observed:
-                            raise ValueError('Pending retrieval cannot finish with an unresolved Rules read')
+                    self._require_pending_native_rules_closed(conn, turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, pages) is not True:

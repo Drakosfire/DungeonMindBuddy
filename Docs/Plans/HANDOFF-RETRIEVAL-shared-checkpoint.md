@@ -33,3 +33,8 @@ Run the focused tests in an owned disposable App clone using retained synthetic
 provider and source fixtures. Verify interruption after grant and observation,
 exact writer handoff and source reopening, and no controller call after a settled
 final batch. The complete Stafl and Play qualification follows this slice.
+
+Before enabling producers on a mixed deployment, every concurrent and rollback
+reader must accept the new Build selection and conclusion events. Otherwise
+drain the affected work and retain a compatible reader for completed turns.
+An unresolved Rules grant blocks both explicit finish and final-batch closure.
