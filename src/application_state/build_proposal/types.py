@@ -235,10 +235,29 @@ class BuildWriteCapability(BuildProposalReservation):
         return self
 
 
+class BuildProposalCitation(StrictModel):
+    read_id: UUID
+    page: PageReference
+    quote: str = Field(min_length=1, max_length=4000)
+    supports: str = Field(min_length=1, max_length=12000)
+
+
+class BuildRecapProposalCitation(StrictModel):
+    excerpt_handle: str
+    read_event_id: UUID
+    section_id: Digest = Field(pattern=r"^[a-f0-9]{64}$")
+    excerpt_sha256: Digest = Field(pattern=r"^[a-f0-9]{64}$")
+    quote: str = Field(min_length=1, max_length=4000)
+    supports: str = Field(min_length=1, max_length=12000)
+
+
 class BuildGeneratedProposal(StrictModel):
     replacement_markdown: str = Field(min_length=1, max_length=12_000)
     summary: str = Field(min_length=1, max_length=1000)
     assumptions: list[str] = Field(max_length=20)
+    citations: tuple[BuildProposalCitation, ...] = Field(default=(), max_length=16, exclude_if=lambda value: not value)
+    recap_citations: tuple[BuildRecapProposalCitation, ...] = Field(
+        default=(), max_length=16, exclude_if=lambda value: not value)
     target: Literal["captured", "page_body", "page_end"] | None = None
 
     @model_serializer(mode="wrap")

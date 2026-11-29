@@ -87,7 +87,7 @@ def open_native_source_section(*, world_id: str, turn_id: UUID, citation_index: 
 
 
 def open_native_body_excerpt(*, world_id, turn_id, citation_index, principal, service=None,
-                             repository=None, resolve_identity=None):
+                             repository=None, resolve_identity=None, proposal_service=None):
     """Reopen the original body extent through fresh Core access, never trace text."""
     if principal is None or principal.role != 'gm':
         raise SourcePassageOpenError('native_body_access_denied', 403)
@@ -101,11 +101,12 @@ def open_native_body_excerpt(*, world_id, turn_id, citation_index, principal, se
     from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
     from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
     from application_state.agent_conversation.native_execution import BuildPendingExecutionV1
+    authoring = type(turn.completion) is t.BuildAuthoringCompletionV1
     pending = (type(turn.graph_context_receipt) is BuildPendingContextReceiptV1
         and type(turn.graph_context_execution) is BuildPendingExecutionV1
-        and type(turn.completion) is SurfaceNativeCompletionV1)
+        and (type(turn.completion) is SurfaceNativeCompletionV1 or authoring))
     shared = (type(turn.graph_context_receipt) is t.SurfaceNativeContextReceiptV1
-        and type(turn.completion) is SurfaceNativeCompletionV1)
+        and (type(turn.completion) is SurfaceNativeCompletionV1 or authoring))
     legacy = (isinstance(turn.graph_context_receipt, t.PlanSourceContextReceiptV1)
         and isinstance(turn.completion, t.SurfaceEvidenceCompletionV5))
     play = (isinstance(turn.graph_context_receipt, t.PlayWorldGraphContextReceiptV1)
@@ -122,9 +123,18 @@ def open_native_body_excerpt(*, world_id, turn_id, citation_index, principal, se
             pending_source = effective_pending_source(turn.graph_context_receipt, turn.graph_context_execution)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise SourcePassageOpenError('native_body_access_unavailable', 409) from exc
-    if citation_index >= len(turn.completion.native_body_citations):
+    if authoring:
+        from application_state.build_proposal.citations import reopen_proposal_recap
+
+        try:
+            citation = reopen_proposal_recap(turn, citation_index, proposal_service=proposal_service)
+        except (ValueError, TypeError, AttributeError, KeyError) as exc:
+            raise SourcePassageOpenError('native_body_access_unavailable', 409) from exc
+    else:
+        citations = turn.completion.native_body_citations
+        citation = citations[citation_index] if citation_index < len(citations) else None
+    if citation is None:
         raise SourcePassageOpenError('native_body_not_found', 404)
-    citation = turn.completion.native_body_citations[citation_index]
     if citation.prior_reference is not None:
         from application_state.agent_conversation.native_corpus import prior_body_writer_supports, resolve_prior_body_citation
         reference = citation.prior_reference

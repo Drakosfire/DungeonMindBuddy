@@ -382,7 +382,7 @@ async def _compose(request: BuildDocumentProposalRequest, *, transport=None, wri
         result = None
         async for event in client.stream_text(TextRequest(provider="openai", model=model,
             user_prompt=packet, system_prompt=expected["instructions"], temperature=None, max_output_tokens=expected.get("max_output_tokens"),
-            reasoning_effort="low", json_schema=schema, schema_name="build_document_proposal",
+            reasoning_effort="low", json_schema=schema, schema_name=expected["text"]["format"]["name"],
             deadline_ms=BUILD_PROPOSAL_DEADLINE_MS,
             max_conformance_retries=0, max_transport_retries=0)):
             if isinstance(event, TextFailed):
@@ -496,5 +496,16 @@ def _writer_request(request, snapshot, model, *, frozen_history=None, related_au
             "\nRevise the captured passage against the attached page image. Use visible layout "
             "and features to correct discrepancies. Preserve author decisions and encounter details "
             "the image cannot establish. Do not invent measurements or claim the image shows unseen details."
+        )
+    from application_state.build_proposal.citations import RECAP_PROPOSAL_FORMAT, offer_citations, recap_excerpt_rows
+    if offer_citations(schema, body):
+        include_recaps = bool(recap_excerpt_rows(body))
+        if include_recaps:
+            expected["text"]["format"]["name"] = RECAP_PROPOSAL_FORMAT
+        sources = "offered sources" if include_recaps else "saved pages"
+        expected["instructions"] += (
+            f"\nCite {sources} used in the replacement. For each citation return its offered source handle, "
+            "an exact quote from that source, and the exact replacement text it supports. "
+            "Return an empty citations list when no offered source supports the replacement."
         )
     return expected

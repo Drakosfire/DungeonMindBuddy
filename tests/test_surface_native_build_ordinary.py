@@ -72,7 +72,131 @@ def test_build_native_paragraph_proposal_replays_exact_boundary(lane, tmp_path, 
     )
 
 
-@pytest.mark.parametrize("disposition", ["ready", "wrong_kind", "different_page", "remapped_inventory"])
+def test_ordinary_build_asks_for_placement_before_source_lookup(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from application_state.build_proposal.service import BuildProposalService
+    from apps.live_control_server.services import build_pending_app_pages, build_pending_source
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unresolved placement attempted source acquisition")
+
+    monkeypatch.setattr(build_pending_app_pages, "acquire_pending_app_pages", forbidden)
+    monkeypatch.setattr(build_pending_source, "prepare_pending_native_source", forbidden)
+    monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, True,
+        message="After the orchid paragraph, add a recap-backed timeline.",
+        contextual="ambiguous",
+        requested_work="write_current_page",
+        source_need="source_lookup", dispatch=send, capture_pending=True,
+    )
+    assert case.response.status_code == 200, case.response.text
+    assert case.turn.completion.collaboration.kind == "questions"
+    assert len(case.turn.completion.collaboration.questions) == 1
+    assert not BuildProposalService().list(case.world, case.turn.conversation_id)
+
+
+STAFL_REQUEST = "This page is going to be a timeline of the player character Stafl, retrieve the first several session and summarize Stafl's impact"
+STAFL_QUESTION = ("Where should the Stafl timeline go on this page—which existing paragraph should I use "
+                  "as an anchor, and should I insert it before or after that paragraph?")
+STAFL_EDITOR = (
+    (2, "Start with a spark", "A place, a person, a strange rumor. What makes this corner of your world worth exploring?"),
+    (3, "The place", "What do we see, hear, and feel when we arrive?"),
+    (3, "The people", "Who belongs here? What do they want, and who stands in their way?"),
+    (3, "The unexpected", "A secret, a tension, or a choice that could change everything."),
+)
+STAFL_RECAP = ("# Intro\n\nA separate recap section.\n\n# Longmont Session 3\n\nThe party heads back to the Inn. Before heading to sleep Stafl asks "
+    "if anyone else has an item that they would like him to Identify. Caelynn, Kasemine, Baergrom "
+    "and Bonogo all have items.\n")
+
+
+@pytest.mark.parametrize("destination", ["page_body", "prose_target"])
+def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, monkeypatch, destination):
+    from copy import deepcopy
+    from application_state.build_proposal.service import BuildProposalService
+    from apps.live_control_server.services import build_pending_app_pages, build_pending_source, plan_source_turn
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+
+    read_stages = []
+    monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+    monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+
+    def record_read(name, operation):
+        def measured(adapter, *args, **kwargs):
+            read_stages.append((name, adapter.request.message))
+            return operation(adapter, *args, **kwargs)
+        return measured
+
+    for owner, name in ((build_pending_app_pages, "acquire_pending_app_pages"),
+                        (build_pending_source, "prepare_pending_native_source")):
+        monkeypatch.setattr(owner, name, record_read(name, getattr(owner, name)))
+
+    proposal_service = BuildProposalService()
+    detail = "In Session 3, Stafl offered to identify the party’s items at the inn."
+    timeline = f"## Session 3\n\n{detail}" if destination == "page_body" else detail
+
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        initial = client.post("/api/live/agent/turn", json=body)
+        assert initial.status_code == 200, initial.text
+        question, = initial.json()["knowledge_context"]["completion"]["collaboration"]["questions"]
+        assert question["text"] == STAFL_QUESTION
+        assert not read_stages
+        conversation_id = UUID(body["build_write_capability"]["conversation_id"])
+        assert not proposal_service.list(world, conversation_id)
+
+        answer = "Fill the page" if destination == "page_body" else "Insert after the paragraph in The place."
+        continuation = deepcopy(body)
+        continuation.update(turn_id=str(uuid4()), message=(
+            "Continue my original Build request using my answers below.\n\n"
+            f"Original request:\n{STAFL_REQUEST}\n\n"
+            f"My answers to your clarifying questions:\n\nQuestion: {STAFL_QUESTION}\nMy answer: {answer}"
+        ))
+        revision = AgentConversationService().get_world_pointer(world).revision
+        continuation["build_draft_context"]["expected_pointer_revision"] = revision
+        capability = continuation["build_write_capability"]
+        capability.update(idempotency_key=str(uuid4()), expected_pointer_revision=revision)
+        resumed = client.post("/api/live/agent/turn", json=continuation)
+        assert resumed.status_code == 200, resumed.text
+        record = proposal_service.get(world, UUID(capability["idempotency_key"]))
+        assert record.state == "proposed" and not record.inserted_in_draft
+        assert record.proposal.target == destination
+        assert record.proposal.replacement_markdown == timeline
+        citation, = record.proposal.recap_citations
+        assert citation.supports == detail
+        turn_id = record.reservation.origin.durable_turn_id
+        opened = client.get(f"/api/live/agent/worlds/{world}/conversation/turns/{turn_id}/native-body-excerpts/0")
+        assert opened.status_code == 200, opened.text
+        assert citation.quote in opened.json()["content"]
+        proof = opened.json()["citation"]
+        assert sha256(opened.json()["content"].encode()).hexdigest() == citation.excerpt_sha256
+        assert (proof["read_event_id"], proof["section_id"], proof["excerpt_sha256"]) == (
+            str(citation.read_event_id), citation.section_id, citation.excerpt_sha256)
+        from apps.live_control_server.services import hosted_native_graph_access
+        with monkeypatch.context() as denied:
+            denied.setattr(hosted_native_graph_access, "conversation_graph_principal",
+                lambda *args, **kwargs: SimpleNamespace(role="player"))
+            refused = client.get(f"/api/live/agent/worlds/{world}/conversation/turns/{turn_id}/native-body-excerpts/0")
+            assert refused.status_code == 403
+        if destination == "prose_target":
+            assert record.reservation.prose_target.alias == "passage2:insert_after"
+        assert all(message == continuation["message"] for _, message in read_stages)
+        return resumed
+
+    replay = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
+        contextual="ambiguous", requested_work="write_current_page", capture_pending=True,
+        message=STAFL_REQUEST, dispatch=send, native_body="direct_support", native_source_text=STAFL_RECAP,
+        finish_after_reads=True, stafl_target=destination, proposal_markdown=timeline)
+    assert any(name == "prepare_pending_native_source" for name, _ in read_stages)
+    assert replay.turn.status == "completed"
+
+
+@pytest.mark.parametrize("disposition", ["ready", "wrong_kind", "different_page", "remapped_inventory", "foreign_catalog"])
 def test_ordinary_build_graph_reference_replays_without_writer(lane, tmp_path, monkeypatch, disposition):
     request = ("Insert a reference to the selected object on the separate Lanterns page."
                if disposition == "different_page"
@@ -197,7 +321,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None):
     if failure == 'retry_controller_bad_request':
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         observe = native_corpus_source.observe_build_source_pointer
@@ -540,6 +664,13 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 or (saved_statblock and c['kind'].startswith('Saved statblock'))
                 or ((failure=='used_rules' or failure=='mixed_questions' and writer.review is not None) and c['kind']=='public_rules_lookup')
                 or (native_body and c['kind'] in ({'Explicit admitted full-source read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Explicit admitted full-source read; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
+            if stafl_target and candidates:
+                sections = {i for i, c in enumerate(candidates)
+                    if c["kind"] in {"Exact source section", "Select passage from inspected source"}
+                    and "Longmont Session 3" in c["label"]}
+                navigation = {i for i, c in enumerate(candidates)
+                    if c["kind"] == "Source lexical navigation; not evidence or semantic completeness"}
+                selected = sections or navigation or selected
             if failure == "deferred_graph_citation":
                 selected = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
             if direct_source == 'covered-batch' and candidates:
@@ -813,7 +944,20 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if mode:
                 target = contextual if contextual in {"page_end", "page_body"} else "prose_target" if contextual else "captured"
                 candidate=dict(destination='current_page',target=target,replacement_markdown=proposal_markdown or 'A proposed copper lamp.',
-                    summary='Proposed detail.',assumptions=['The lamp is invented.'])
+                    summary='Proposed detail.',assumptions=[] if stafl_target else ['The lamp is invented.'])
+                properties = body["text"]["format"]["schema"]["properties"]
+                if "citations" in properties:
+                    candidate["citations"] = []
+                    if stafl_target:
+                        handle, = properties["citations"]["items"]["properties"]["source"]["enum"]
+                        candidate["citations"].append({"source": handle,
+                            "quote": "Before heading to sleep Stafl asks",
+                            "supports": proposal_markdown.split("\n\n")[-1]})
+                    if cite_optional_page:
+                        handle, = properties["citations"]["items"]["properties"]["source"]["enum"]
+                        candidate["citations"].append({"source": handle,
+                            "quote": "The linen inventory lists six towels.",
+                            "supports": proposal_markdown if contextual else "| towels | 6 |"})
                 if failure == 'target_unavailable' and len(self.calls) == 1:
                     candidate.update(target='unavailable', replacement_markdown='', summary='Untrusted provider summary.')
                 if mode=='image':
