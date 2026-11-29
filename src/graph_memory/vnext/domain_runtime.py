@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+from dungeonmind.application.vnext.materialization import NATIVE_VNEXT_GRAPH_SCHEMA
 from dungeonmind.application.vnext import (
     KnowledgeProvenanceSnapshot,
     KnowledgeReadContext,
@@ -21,6 +23,7 @@ from dungeonmind.contracts.vnext import (
     FocusRef,
     KnowledgeStanding,
     ProjectionRequest,
+    ProjectionRequestV2,
     ScopeBinding,
     ScopeSelector,
     SemanticProfileDescriptorV2,
@@ -97,7 +100,9 @@ def _standing_for(projection_input: DungeonBuddyVNextProjectionInput) -> list[st
 
 def build_dungeonbuddy_projection_request(
     projection_input: DungeonBuddyVNextProjectionInput,
-) -> ProjectionRequest:
+    *,
+    graph_schema: str = NATIVE_VNEXT_GRAPH_SCHEMA,
+) -> ProjectionRequest | ProjectionRequestV2:
     """Map exact Buddy semantics into one generic DungeonMind request."""
     world_id = _require_nonblank(projection_input.world_id, "world_id")
     if projection_input.role not in {"gm", "player"}:
@@ -138,15 +143,19 @@ def build_dungeonbuddy_projection_request(
         if projection_input.role == "player"
         else [GM_LABEL, PLAYER_LABEL]
     )
-    return ProjectionRequest(
+    fields = dict(
         space_id=world_id,
         revision_id=projection_input.revision_id,
         scope_selector=scope,
         audience_labels=audience_labels,
-        standing_selector=_standing_for(projection_input),
         focus=focus,
         domain_context=[],
     )
+    if graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA:
+        if projection_input.standing_selector is not None:
+            raise ValueError("legacy standing_selector cannot be applied to a v2 Graph")
+        return ProjectionRequestV2(**fields)
+    return ProjectionRequest(**fields, standing_selector=_standing_for(projection_input))
 
 
 def dungeonbuddy_world_domain_contract() -> DomainContractDescriptor:
@@ -472,7 +481,9 @@ def build_dungeonbuddy_read_context(
         raise ValueError("DungeonBuddy policy identity does not match DomainContract")
     return KnowledgeReadContext(
         parsed=parsed_revision,
-        request=build_dungeonbuddy_projection_request(projection_input),
+        request=build_dungeonbuddy_projection_request(
+            projection_input, graph_schema=parsed_revision.graph_schema
+        ),
         domain_contract=domain_contract,
         semantic_profile=profile,
         domain_policy=policy,
