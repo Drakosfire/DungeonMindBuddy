@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+from dungeonmind.contracts.vnext import AssertionV2, IdentityAliasV2, ProjectionRequestV2
 from dungeonmind.application.vnext import (
     InMemoryKnowledgeSourceReader,
     build_parsed_knowledge_revision,
@@ -196,19 +198,35 @@ def test_mapper_preserves_exact_identifier_bytes_and_revision() -> None:
     assert request.standing_selector == ["established"]
 
 
-def _runtime_witness(preservation: dict):
+def _runtime_witness(preservation: dict, *, migrated=False):
     assertions = copy.deepcopy(preservation["assertions"])
     other_campaign = copy.deepcopy(assertions[2])
     other_campaign["assertion_id"] = "as:brennan-name-other-campaign"
     other_campaign["metadata"]["scope"][0]["value"] = "campaign-other"
     assertions.append(other_campaign)
 
+    aliases = copy.deepcopy(preservation["aliases"])
+    if migrated:
+        for item in assertions:
+            metadata = item["metadata"]
+            standing = metadata.pop("standing")
+            item["schema_version"] = "dm_assertion_v2"
+            metadata["lifecycle"] = "retracted" if standing == "retracted" else "active"
+        for item in aliases:
+            item["schema_version"] = "dm_identity_alias_v2"
+            item.pop("standing")
+            item["lifecycle"] = "active"
+            item["visibility"] = {"kind": "public"}
+    assertion_model = AssertionV2 if migrated else Assertion
+    alias_model = IdentityAliasV2 if migrated else IdentityAlias
     revision = KnowledgeRevision(
         space_id=preservation["space_id"],
         revision_id="rev:v6-1-witness",
         created_at=datetime(2026, 9, 24, tzinfo=UTC),
         operation_ids=["op:v6-1-witness"],
-        graph_schema="dungeonbuddy.test:v6_1",
+        graph_schema=(
+            NATIVE_AUDIENCE_GRAPH_SCHEMA if migrated else "dungeonbuddy.test:v6_1"
+        ),
         graph_payload_sha256="1" * 64,
         domain_contract_ref=DomainContractRef.model_validate(
             preservation["domain_contract_ref"]
@@ -220,10 +238,8 @@ def _runtime_witness(preservation: dict):
     parsed = build_parsed_knowledge_revision(
         revision,
         entities=[Entity.model_validate(item) for item in preservation["entities"]],
-        assertions=[Assertion.model_validate(item) for item in assertions],
-        aliases=[
-            IdentityAlias.model_validate(item) for item in preservation["aliases"]
-        ],
+        assertions=[assertion_model.model_validate(item) for item in assertions],
+        aliases=[alias_model.model_validate(item) for item in aliases],
         evidence=[
             EvidenceRefV3.model_validate(item) for item in preservation["evidence"]
         ],
@@ -631,3 +647,27 @@ def test_profile_capability_rejects_unverified_references(change):
     with pytest.raises(DungeonBuddyDescriptorError):
         dungeonbuddy_publication_capabilities(domain_ref=domain_ref.model_copy(update={"descriptor_sha256": "0" * 64}),
             profile_ref=profile_ref)
+
+
+@pytest.mark.parametrize("role", ["gm", "player"])
+def test_migrated_world_context_uses_explicit_audience_and_lifecycle(preservation, role):
+    parsed, reader = _runtime_witness(preservation, migrated=True)
+    context = build_dungeonbuddy_read_context(
+        parsed_revision=parsed,
+        projection_input=DungeonBuddyVNextProjectionInput(
+            world_id=parsed.space_id,
+            scope_mode="campaign",
+            campaign_id="campaign-longmont",
+            role=role,
+        ),
+        source_reader=reader,
+    )
+    assert isinstance(context.request, ProjectionRequestV2)
+    assert "standing_selector" not in context.request.model_dump()
+    result = context.admit_candidates([
+        "as:brennan-name", "as:brennan-secret-plan", "as:brennan-retracted-rumor",
+    ])
+    expected = {"as:brennan-name"}
+    if role == "gm":
+        expected.add("as:brennan-secret-plan")
+    assert set(result.admitted_assertion_ids) == expected
