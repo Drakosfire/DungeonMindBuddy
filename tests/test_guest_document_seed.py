@@ -132,3 +132,23 @@ def test_rejects_corrupt_prior_bundle_without_writes(tmp_path, monkeypatch):
     with pytest.raises(ApplicationStateUnavailableError):
         seed.seed_guest_documents(conn, session_id='00000000-0000-0000-0000-000000000001', world_id='guest-one')
     assert conn.insertions == []
+
+
+def test_returning_seeded_guest_keeps_receipt_after_template_switch(tmp_path, monkeypatch):
+    prior_path = bundle(tmp_path, monkeypatch, revision='r1')
+    conn = Connection((json.dumps({'space_id': 'space', 'revision_id': 'r1'}),))
+    created, committed = [], []
+    monkeypatch.setattr(seed.pages, '_insert_page', lambda *args: created.append(args))
+    monkeypatch.setattr(seed.content, '_commit_in_connection', lambda *args, **kwargs: committed.append(args))
+    session = dict(session_id='00000000-0000-0000-0000-000000000001', world_id='guest-one')
+    seed.seed_guest_documents(conn, **session)
+    original_receipt = conn.marker
+
+    prior_path.rename(tmp_path / 'retained.json')
+    bundle(tmp_path, monkeypatch, revision='r2')
+    monkeypatch.delenv('DMB_GUEST_PRIOR_DOCUMENT_BUNDLE', raising=False)
+    monkeypatch.delenv('DMB_GUEST_PRIOR_DOCUMENT_BUNDLE_SHA256', raising=False)
+    seed.seed_guest_documents(conn, **session)
+
+    assert conn.marker == original_receipt
+    assert len(conn.insertions) == len(created) == len(committed) == 1
