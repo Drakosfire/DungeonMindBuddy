@@ -95,10 +95,14 @@ it('prepares one typed Graph reference at its exact boundary and refuses changed
  } finally { editor.destroy(); }
 });
 
-it('prepares one exact generated image at its exact boundary and refuses changed editor bytes',async()=>{
+it.each([false, true])('prepares an exact generated image with transient editor IDs=%s',async(transientIds)=>{
  const source='## Arrival\n\nThe gate is locked.\n\n## Rumours\n\nThe gate is locked.\n';
+ const document=markdownToTiptapDoc(source).doc;
+ if (transientIds) document.content?.forEach((block,index)=>{
+  block.attrs={...block.attrs,pageBlockId:`pasted-${index}`};
+ });
  const editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],
-  content:markdownToTiptapDoc(source).doc});
+  content:document});
  try {
   const state:BuildComposeEditorState={editor,worldId:'fixture-world',documentId:'fixture-page',revision:1,
    contentSha256:await testDigest(source),visibility:'internal',draftGeneration:0,selectionGeneration:0,
@@ -122,6 +126,12 @@ it('prepares one exact generated image at its exact boundary and refuses changed
   expect(JSON.stringify(editor.getJSON())).toBe(captured.editorJson);
   expect(changed).not.toHaveBeenCalled();
   expect(prepared.afterDraft).toBe(source+'\n'+mediaMarkdown(id,placement.alt)+'\n');
+  const before=JSON.parse(captured.editorJson).content;
+  const after=JSON.parse(prepared.afterEditorJson).content;
+  expect(after.slice(0,-1)).toEqual(before);
+  expect(after.at(-1).attrs.pageBlockId).toBe(transientIds
+   ? `page-generated-image-${boundary.catalog_sha256.slice(0,32)}-${boundary.from}`
+   : null);
   bridge.applyGeneratedImage!(prepared);
   expect(changed).toHaveBeenCalledTimes(1);
   expect(editor.getJSON().content?.at(-1)?.content).toEqual([{type:'mediaImage',attrs:{
