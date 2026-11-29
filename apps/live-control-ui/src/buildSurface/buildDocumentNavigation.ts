@@ -20,3 +20,23 @@ export function buildDocumentSelectionSearch(
   const query = params.toString();
   return query ? `?${query}` : "";
 }
+
+function lastArticleKey(worldId: string | null): string {
+  return `dmb.build.lastArticle:${JSON.stringify(worldId)}`;
+}
+
+export function readLastBuildArticle(worldId: string | null): string | null {
+  try {
+    return window.localStorage.getItem(lastArticleKey(worldId))?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberBuildArticle(worldId: string | null, documentId: string): void {
+  try {
+    window.localStorage.setItem(lastArticleKey(worldId), documentId);
+  } catch {
+    // Opening an article does not depend on browser storage.
+  }
+}

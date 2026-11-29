@@ -32,7 +32,7 @@ import {
   createWorkspaceDocumentCreationController,
   WorkspaceDocumentCreationError,
 } from "../workspaceDocument/workspaceDocumentCreation";
-import { buildDocumentSelectionSearch } from "./buildDocumentNavigation";
+import { buildDocumentSelectionSearch, readLastBuildArticle, rememberBuildArticle } from "./buildDocumentNavigation";
 import {
   readBuildLastCampaignId,
   resolveBareBuildCampaignId,
@@ -307,6 +307,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   const tourNavigation=useTourNavigationRegistry();
   const selectedWorld = useSelectedWorld();
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
+  const canResume = selectedWorld.kind === "managed" || selectedWorld.kind === "legacy";
   const [locationSearch, setLocationSearch] = useState(
     () => (typeof window !== "undefined" ? window.location.search : ""),
   );
@@ -391,7 +392,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     async (
       search: string,
       urlCommit: DocumentUrlCommit,
-      purpose: "default" | "create_activate" = "default",
+      purpose: "default" | "create_activate" | "resume" = "default",
       isCurrent:()=>boolean = ()=>true,
       expectedSnapshot?:{worldId:string;revision:number;digest:string},
     ): Promise<boolean> => {
@@ -427,7 +428,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       }
 
       try {
-        const useEditorSnapshot = !expected && purpose === "default";
+        const useEditorSnapshot = !expected && purpose !== "create_activate";
         const snapshot = await (useEditorSnapshot
           ? getWorkspaceDocumentSnapshot(requestedId)
           : getCommittedPageSnapshot(requestedId));
@@ -447,6 +448,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         setSwitching(false);
         setSwitchError(null);
         writeBuildLastCampaignId(record.campaign_id);
+        if (!guestBuildActive()) rememberBuildArticle(selectedWorldId, record.document_id);
 
         if (purpose !== "create_activate") {
           createControllerRef.current.reconcileActivatedDocument(record.document_id);
@@ -510,7 +512,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         } else {
           setActiveRecord(null);
           setInitialEditorSnapshot(null);
-          setLoadStatus("error");
+          setLoadStatus(purpose === "resume" ? "empty" : "error");
         }
         return false;
       }
@@ -527,11 +529,16 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     setDocumentCursor(null);
     setListStatus("loading");
 
-    const sync = () => {
+    const sync = (resume = false) => {
       const sequence = ++historyOpen;
       const search = window.location.search;
+      const params = new URLSearchParams(search);
+      const remembered = resume && !params.has("documentId") && canResume
+        && !guestBuildActive() ? readLastBuildArticle(selectedWorldId) : null;
+      if (remembered) params.set("documentId", remembered);
       createControllerRef.current.supersedePendingCreateIntent();
-      const open = loadBuildDocument(search, { mode: "history" });
+      const open = loadBuildDocument(remembered ? `?${params}` : search, { mode: "history" },
+        remembered ? "resume" : "default");
       if (listsStarted) return;
 
       const refreshLists = () => {
@@ -540,18 +547,19 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         void refreshDocuments();
         void refreshManagedWorlds();
       };
-      if (readDocumentIdFromSearch(search)) void open.then(refreshLists);
+      if (remembered || readDocumentIdFromSearch(search)) void open.then(refreshLists);
       else refreshLists();
     };
-    sync();
-    window.addEventListener("popstate", sync);
+    const syncHistory = () => sync();
+    sync(true);
+    window.addEventListener("popstate", syncHistory);
     return () => {
       historyOpen += 1;
-      window.removeEventListener("popstate", sync);
+      window.removeEventListener("popstate", syncHistory);
       documentLoadGenerationRef.current += 1;
       selectorListGenerationRef.current += 1;
     };
-  }, [loadBuildDocument, refreshDocuments, refreshManagedWorlds]);
+  }, [canResume, loadBuildDocument, refreshDocuments, refreshManagedWorlds, selectedWorldId]);
 
   const selectDocument = useCallback(
     async (documentId: string, isCurrent:()=>boolean = ()=>true, expected?:{worldId:string;revision:number;digest:string}) => {
