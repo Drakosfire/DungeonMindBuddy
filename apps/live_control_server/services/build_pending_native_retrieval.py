@@ -223,10 +223,11 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
     from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
 
-    sources = navigator(adapter)
-    statblocks = _statblock_catalog(adapter, authority)
+    sources = None
+    statblocks = None
 
     def advance(producing):
+        nonlocal sources, statblocks
         _, execution = owner(adapter.fence.turn)
         if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
             return None
@@ -245,6 +246,12 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
                 return None
             if selected.operation != 'select_candidates':
                 raise ValueError('Pending native discovery was already prepared once')
+            if producing is None and conclude_final_batch(adapter, selected.event_id):
+                return None
+        if sources is None:
+            sources = navigator(adapter)
+            statblocks = _statblock_catalog(adapter, authority)
+        if selected is not None:
             object_handles = ({u.handle for u in object_record_catalog(query).units}
                               if type(query) is NativeGraphQueryV4 else set())
             grant, search, auths_read, reads = sources._events()

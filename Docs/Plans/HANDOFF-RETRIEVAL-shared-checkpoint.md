@@ -157,3 +157,46 @@ no dispatch. The surface callbacks retain their existing ballot preparation,
 access, recovery checks and provider lifecycle. Verify exact frozen Stafl
 requests, ordinary Play Graph and clarification, and mixed Plan Graph and
 source reads in the shared isolated evaluator.
+
+### Stafl recap corpus scale
+
+The serial successor to #5115 is `codex/stafl-corpus-scale-replay`, based on
+`4d54406d8300`. It owns the existing Stafl test and evidence record. In the
+ordinary Build fixture, admit the original top-level tracked Longmont recap
+Markdown once per unique body. Keep normalized and archived versions outside
+the admission set. The complete Session 3 source replaces the small excerpt
+fixture for this run. Use the existing provider-free transports and one
+disposable App clone. Check the real selected citation, save, and readback.
+Report actual local read and call counts and timing, separate from the
+retained hosted reference.
+
+### Stafl host-stage evidence
+
+The serial successor to #5116 is `codex/stafl-host-stage-evidence`, based on
+`91f1bbfc3c15`. It owns the existing Stafl replay fixture and continuity
+evidence record. Use the existing host span observer during both ordinary
+HTTP submissions, with a single owned disposable App clone and pinned recap
+inventory. Report inclusive intervals separately from end-to-end elapsed
+time. This slice changes verification only.
+
+### Durable retry after a source append
+
+The serial successor to #5117 is `codex/verify-retrieval-checkpoint-retry`,
+based on `bab54daab69c`. It owns the two interruption arms of the existing
+ordinary Build test. After committing a source grant or observation, load
+the suffix on a new database connection and retry the same append with a
+fresh service instance. A stale revision must fail. The current revision
+must return the same ordered execution without a second event or source
+read. The test then interrupts the worker and verifies checkpoint retirement.
+Both isolated cases passed. No runtime change.
+
+### Finish a recovered settled batch
+
+The serial successor to #5120 is `codex/recover-settled-retrieval-batch`,
+based on `53dd39e0c109`. It owns the pending Build driver and its focused
+recovery ordering test. On restart, attempt the existing fenced final-batch
+proof before rebuilding source offers. Failed or incomplete proof continues
+through the existing read owner. A proven closure commits once and goes to
+the writer without a new source offer or Jev dispatch. No persisted shape
+changes. The regression isolates the driver ordering from the APP closure,
+which remains covered by the ordinary checkpoint cases.

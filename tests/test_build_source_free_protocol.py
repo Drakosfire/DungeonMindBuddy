@@ -6199,3 +6199,52 @@ def test_pending_catalog_omits_changed_current_page_and_keeps_other_source(monke
         catalogs = [row for row in state.turn.graph_context_execution.events if type(row).__name__ == 'BuildAppPageCatalogObservedV1']
         assert len(catalogs) == 1 and catalogs[0].pages == (other,)
         assert reads == [other.document_id]
+
+
+    prefix = [initial, *outcomes(initial, 1), intent]
+    generic = controller("build", policy, sequence=4)
+    followup = BuildSourceScopeAuthorizedV1.model_validate(
+        generic.model_dump() | {"kind": "build_source_scope_authorized_v1", "context_phase": "source_scope",
+                                "opening_intent_event_id": intent.event_id}
+    )
+    assert pending_execution(receipt, policy, [*prefix, followup]).events[-1] == followup
+    with pytest.raises(ValueError, match="precede work selection"):
+        pending_execution(receipt, policy, [*prefix, generic])
+    clarification = intent.model_copy(update={"requested_work": "clarify_request"})
+    with pytest.raises(ValueError, match="unresolved opening intent"):
+        pending_execution(receipt, policy, [*prefix[:-1], clarification, followup])
+
+def test_recovered_final_build_batch_closes_before_reopening_source_offers(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation import build_pending_native, native_retrieval
+    from apps.live_control_server.services import (
+        build_pending_native_retrieval as runtime, native_retrieval_runtime, native_source_navigation,
+    )
+
+    query, receipt, turn = object(), object(), object()
+    attempt, selection_id = uuid4(), uuid4()
+    auth = native_retrieval.NativeRetrievalAuthorizedV1.model_construct(provider_attempt_id=attempt)
+    selection = native_retrieval.NativeRetrievalSelectedV2.model_construct(
+        event_id=selection_id, controller_attempt_id=attempt, operation="select_candidates")
+    execution = SimpleNamespace(events=[auth, selection])
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn), native_query=query)
+    opened = []
+    monkeypatch.setattr(runtime, "owner", lambda actual: (receipt, execution))
+    monkeypatch.setattr(build_pending_native, "prepared_pending_source", lambda *_: (None, query))
+    monkeypatch.setattr(native_retrieval, "current_selection", lambda _: selection)
+
+    def closed(actual_adapter, actual_selection):
+        assert (actual_adapter, actual_selection) == (adapter, selection_id)
+        opened.append(actual_selection)
+        return True
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("A settled batch reopened sources or dispatched a ballot")
+
+    monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", closed)
+    monkeypatch.setattr(native_source_navigation, "navigator", forbidden)
+    harness = SimpleNamespace(_decide=forbidden)
+    assert asyncio.run(runtime.run_pending_native_retrieval(adapter, harness)) == {}
+    assert opened == [selection_id]
