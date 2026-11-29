@@ -4245,3 +4245,22 @@ def test_deferred_build_display_keeps_admission_and_exact_native_citations(lane,
             (cite.assertion_id, cite.assertion_sha256) for cite in case.turn.completion.native_assertion_citations
         }])
         assert membership["assertions"]
+
+
+def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.services import plan_source_turn
+
+    monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+
+    def send(client, world, body, decisions):
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation", False, False, False,
+        message="Describe A and B.", dispatch=send, capture_pending=True, finish_after_reads=True)
+    assert case.response.status_code == 200, case.response.text
+    assert case.turn.graph_context_receipt.schema_ == "dmb_build_pending_context_receipt_v1"
+    events = case.turn.graph_context_execution.events
+    conclusion, = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
+    assert conclusion.read_event_ids
+    citations = case.turn.completion.native_assertion_citations
+    assert citations and {citation.read_event_id for citation in citations} <= set(conclusion.read_event_ids)

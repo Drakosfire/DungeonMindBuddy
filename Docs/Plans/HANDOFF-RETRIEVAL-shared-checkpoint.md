@@ -97,5 +97,9 @@ on `8f57d98a5fa1`. It owns Graph offer and examined-state assembly in the
 pending Build driver and shared Plan/Play driver. One host projector reads
 durable grants and observations and one formats object choices. Keep each
 driver's validation and access boundary. Verify the existing fanout ballot,
-ordinary Build and Play citations, and the Plan mixed Graph/source batch in
-one disposable App clone.
+ordinary Build and Play citation creation, and the Plan mixed Graph/source batch
+in one disposable App clone. The Build reopen probe reached the existing
+assertion route and got a 409. That route reads the shared receipt query, which
+a pending Build receipt does not carry. Fix this separately at the query
+resolution owner and verify reopening. The older deferred Build fixture's
+response envelope mismatch reproduces on the parent.
