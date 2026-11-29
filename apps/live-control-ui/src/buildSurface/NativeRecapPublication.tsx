@@ -105,9 +105,8 @@ const fieldKey=(f:ReviewField)=>f.field+(f.index===undefined?'':':'+f.index);
 function metadata(d:Draft,sessionId:string):Metadata|null{
   if(!d.evidence||!d.epistemic||!d.claim||!d.temporal)return null;
   const temporal_scope:Metadata['temporal_scope']=d.temporal==='session'?{kind:'domain_ref',schema_term:'dungeonbuddy.time:fictional_anchor_v1',payload:{start:{session:Number(sessionId.slice(8))}}}:{kind:d.temporal};
-  // The current Core wire contract still requires standing. Player-visible review is explicit.
   return {evidence_ref_ids:[d.evidence],visibility:{kind:'labels_any',labels:[`dungeonbuddy.visibility:${d.audience}`]},
-    epistemic_basis:d.epistemic,claim_mode:d.claim,standing:d.audience==='player'?'established':'provisional',temporal_scope};
+    epistemic_basis:d.epistemic,claim_mode:d.claim,temporal_scope};
 }
 function FreshRecap({review,run,worldId,busy,onOperation,onBusy}:Props&{busy:boolean;onOperation:(s:Snapshot,op:Operation)=>Promise<void>}){
   const [loaded,setLoaded]=useState<{snapshot:Snapshot;projection:ExactRunCandidateProjection}|null>(null),[context,setContext]=useState<Context|null>(null);
