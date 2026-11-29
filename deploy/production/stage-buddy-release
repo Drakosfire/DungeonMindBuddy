@@ -70,15 +70,17 @@ for dir in "$config_dir" "$config_dir/releases"; do
   trusted "$dir"
 done
 
+guest_prior_document_sha=
 # The selected baseline is operator-owned policy, not a request parameter.
 # Freeze it in the immutable release record so later edits cannot retarget it.
 if [[ "$mode" != default ]]; then
   guest_policy="$config_dir/guest-graph.conf"
   [[ -f "$guest_policy" ]] || fail "missing guest Graph baseline policy"
   trusted "$guest_policy"
-  unset guest_graph_space guest_graph_revision
+  unset guest_graph_space guest_graph_revision guest_prior_document_sha
   # shellcheck source=/dev/null
   source "$guest_policy"
+  guest_prior_document_sha=${guest_prior_document_sha:-}
   [[ "${guest_graph_space:-}" =~ ^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$ ]] || fail "invalid guest Graph space"
   [[ "${guest_graph_revision:-}" =~ ^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$ ]] || fail "invalid guest Graph revision"
 fi
@@ -117,6 +119,15 @@ if Path(os.environ['GUEST_BUNDLE']).stat().st_size > 16 * 1024 * 1024:
     raise ValueError('bound bundle exceeds size limit')
 PY
   guest_document_sha=$(sha256sum "$bundle_tmp" | cut -d' ' -f1)
+  if [[ -n "$guest_prior_document_sha" ]]; then
+    [[ "$guest_prior_document_sha" =~ ^[0-9a-f]{64}$ && "$guest_prior_document_sha" != "$guest_document_sha" ]] ||
+      fail "invalid prior guest document digest"
+    prior_bundle="$bundles/$guest_prior_document_sha.json"
+    [[ -f "$prior_bundle" ]] || fail "missing prior guest document bundle"
+    trusted "$prior_bundle"
+    [[ "$(sha256sum "$prior_bundle" | cut -d' ' -f1)" == "$guest_prior_document_sha" ]] ||
+      fail "prior guest document bundle digest mismatch"
+  fi
   bundle="$bundles/$guest_document_sha.json"
   chmod 644 "$bundle_tmp"
   if [[ -e "$bundle" || -L "$bundle" ]]; then
@@ -142,6 +153,9 @@ if [[ "$mode" != default ]]; then
   if [[ ( "$mode" == guest-play-buddy-documents-serving || "$mode" == guest-build-proposals-documents-serving ) ]]; then printf 'guest_play_buddy_enabled=1\n' >> "$tmp"; fi
   if [[ "$mode" == guest-build-proposals-documents-serving ]]; then printf 'guest_build_proposals_enabled=1\n' >> "$tmp"; fi
   if [[ "$mode" == guest-build-documents-serving || ( "$mode" == guest-plan-documents-serving || ( "$mode" == guest-play-media-documents-serving || ( "$mode" == guest-buddy-documents-serving || ( "$mode" == guest-play-buddy-documents-serving || "$mode" == guest-build-proposals-documents-serving ) ) ) ) ]]; then printf 'guest_document_sha=%s\n' "$guest_document_sha" >> "$tmp"; fi
+fi
+if [[ -n "$guest_prior_document_sha" && -n "${guest_document_sha:-}" ]]; then
+  printf 'guest_prior_document_sha=%s\n' "$guest_prior_document_sha" >> "$tmp"
 fi
 if [[ -e "$record" || -L "$record" ]]; then
   [[ -f "$record" ]] || fail "release policy is not a regular file"

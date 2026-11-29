@@ -167,6 +167,11 @@ case "$1 $2" in
           printf '%s\n' 'DMB_GUEST_DOCUMENT_BUNDLE=/run/buddy-guest-documents.json' "DMB_GUEST_DOCUMENT_BUNDLE_SHA256=$TEST_DOCUMENT_SHA"
         fi
       fi
+        if [[ -n "${TEST_PRIOR_DOCUMENT_SHA:-}" ]]; then
+          printf '%s\n' 'DMB_GUEST_PRIOR_DOCUMENT_BUNDLE=/run/buddy-guest-prior-documents.json' "DMB_GUEST_PRIOR_DOCUMENT_BUNDLE_SHA256=$TEST_PRIOR_DOCUMENT_SHA"
+        fi
+    elif [[ "${3:-}" == *'/run/buddy-guest-prior-documents.json'* ]]; then
+      printf '%s false\n' "$TEST_ROOT/guest-document-bundles/$TEST_PRIOR_DOCUMENT_SHA.json"
     elif [[ "${3:-}" == *'/run/buddy-guest-documents.json'* ]]; then
       printf '%s false\n' "$TEST_ROOT/guest-document-bundles/$TEST_DOCUMENT_SHA.json"
     else
@@ -343,6 +348,21 @@ reset "$rollback_id"
 TEST_GUEST_BUILD_ENABLED=1 run
 grep -F "DMB_GUEST_DOCUMENT_BUNDLE_SHA256: \"$TEST_DOCUMENT_SHA\"" "$scratch/payload-$candidate_id"
 grep -F '/run/buddy-guest-documents.json:ro' "$scratch/payload-$candidate_id"
+printf '%s' '{"version":1,"graph_space":"space:test","graph_revision":"rev:prior","documents":[{"title":"Prior","markdown":"Old clue."}]}' > "$scratch/prior-bundle"
+TEST_PRIOR_DOCUMENT_SHA=$(sha256sum "$scratch/prior-bundle" | cut -d' ' -f1)
+export TEST_PRIOR_DOCUMENT_SHA
+cp "$scratch/prior-bundle" "$scratch/guest-document-bundles/$TEST_PRIOR_DOCUMENT_SHA.json"
+printf 'guest_prior_document_sha=%s\n' "$TEST_PRIOR_DOCUMENT_SHA" >> "$scratch/releases/$candidate.conf"
+reset "$rollback_id"
+TEST_GUEST_BUILD_ENABLED=1 run
+grep -F "DMB_GUEST_PRIOR_DOCUMENT_BUNDLE_SHA256: \"$TEST_PRIOR_DOCUMENT_SHA\"" "$scratch/payload-$candidate_id"
+grep -F '/run/buddy-guest-prior-documents.json:ro' "$scratch/payload-$candidate_id"
+printf ' ' >> "$scratch/guest-document-bundles/$TEST_PRIOR_DOCUMENT_SHA.json"
+reset "$rollback_id"
+if TEST_GUEST_BUILD_ENABLED=1 run; then echo 'Changed prior guest bundle accepted' >&2; exit 1; fi
+grep -F 'prior guest document bundle digest mismatch' "$scratch/stderr"
+sed -i '/^guest_prior_document_sha=/d' "$scratch/releases/$candidate.conf"
+unset TEST_PRIOR_DOCUMENT_SHA
 printf 'guest_plan_enabled=1\n' >> "$scratch/releases/$candidate.conf"
 reset "$rollback_id"
 TEST_GUEST_BUILD_ENABLED=1 TEST_GUEST_PLAN_ENABLED=1 run
