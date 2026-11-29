@@ -127,7 +127,6 @@ class BuildGeneratedImagePlacement(StrictModel):
             self.basis.visibility != "internal"
             or self.basis.selection is not None
             or self.basis.editor_sha256 is None
-            or self.basis.draft_sha256 != self.basis.content_sha256
             or not self.alt.strip()
             or any(character in self.alt for character in "\r\n")
         ):

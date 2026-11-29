@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { JSONContent } from "@tiptap/core";
 import { semanticMarkdownSerializationDiagnostics } from "../markdown/semanticMarkdownSafety";
 import { markdownToTiptapDoc } from "../markdown/markdownToTiptap";
-import { admittedPresentationBlocks, flattenPresentation, hasPresentation, hydratePresentation, presentationEligibility, presentationFingerprint, presentationSha256, projectPresentation, type PagePresentation } from "./presentation";
+import { admittedPresentationBlocks, flattenPresentation, hasPresentation, hydratePresentation, presentationEligibility, presentationFingerprint, presentationSha256, preserveRootImageInsertion, projectPresentation, type PagePresentation } from "./presentation";
 
 const text = 'Café 🌲\n\n![Art](dmb-media:11111111-1111-4111-8111-111111111111)\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n> [!GM-NOTE]\n> A note.\n';
 function row(markdown=text): JSONContent {
@@ -11,6 +11,18 @@ function row(markdown=text): JSONContent {
   return {type:'doc',content:[{type:'pageRow',attrs:{id:'row-a',min_height:0,line_mode:'guide'},content:[{type:'pageSlot',attrs:{id:'left',width:6},content:doc.content?.slice(0,1)},{type:'pageSlot',attrs:{id:'right',width:6},content:doc.content?.slice(1)}]}]};
 }
 function payload(markdown=text):PagePresentation {return projectPresentation(row(markdown),markdown,markdownToTiptapDoc(markdown).doc).presentation!;}
+it('keeps the exact saved bytes around a managed image insertion', () => {
+  const original = 'Café roof.\r\n\r\n- Keep this\\.\r\n- Leave this list alone\\!';
+  const image = '![Roof](dmb-media:11111111-1111-4111-8111-111111111111)';
+  const editor = markdownToTiptapDoc(`Café roof.\n\n${image}\n\n- Keep this.\n- Leave this list alone!`).doc;
+  expect(preserveRootImageInsertion(original, editor)).toBe(
+    `Café roof.\r\n\r\n${image}\r\n\r\n- Keep this\\.\r\n- Leave this list alone\\!`,
+  );
+  expect(preserveRootImageInsertion(original, markdownToTiptapDoc(
+    `Changed roof.\n\n${image}\n\n- Keep this.\n- Leave this list alone!`,
+  ).doc)).toBeNull();
+});
+
 describe('Page presentation exact-source mapper',()=>{
   it('retains enrolled plain identities and reserves them before allocating an inserted block',()=>{
     const source='First paragraph.\n\nSecond paragraph.\n';

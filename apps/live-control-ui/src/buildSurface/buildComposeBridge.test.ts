@@ -95,9 +95,12 @@ it('prepares one typed Graph reference at its exact boundary and refuses changed
  } finally { editor.destroy(); }
 });
 
-it.each([false, true])('prepares an exact generated image with transient editor IDs=%s',async(transientIds)=>{
+it.each([
+ [false, false], [true, false], [false, true],
+])('prepares an exact generated image with transient IDs=%s and original escapes=%s',async(transientIds,originalEscapes)=>{
  const source='- Watch the gate.\n- Leave the bell alone.\n\n## Arrival\n\nThe gate is locked.\n\n## Rumours\n\nThe gate is locked.\n';
- const document=markdownToTiptapDoc(source).doc;
+ const saved=originalEscapes ? source.replace('Watch the gate.', 'Watch the gate\\.').trimEnd() : source;
+ const document=markdownToTiptapDoc(saved).doc;
  if (transientIds) document.content?.forEach((block,index)=>{
   block.attrs={...block.attrs,pageBlockId:`pasted-${index}`};
  });
@@ -105,8 +108,8 @@ it.each([false, true])('prepares an exact generated image with transient editor 
   content:document});
  try {
   const state:BuildComposeEditorState={editor,worldId:'fixture-world',documentId:'fixture-page',revision:1,
-   contentSha256:await testDigest(source),visibility:'internal',draftGeneration:0,selectionGeneration:0,
-   canEdit:true,pagePresentation:null,savedMarkdown:source};
+   contentSha256:await testDigest(saved),visibility:'internal',draftGeneration:0,selectionGeneration:0,
+   canEdit:true,pagePresentation:null,savedMarkdown:saved};
   const changed=vi.fn();
   const bridge=createBuildComposeBridge(()=>state,changed);
   const captured=await bridge.capture();
@@ -127,6 +130,8 @@ it.each([false, true])('prepares an exact generated image with transient editor 
   expect(JSON.stringify(editor.getJSON())).toBe(captured.editorJson);
   expect(changed).not.toHaveBeenCalled();
   expect(prepared.afterDraft).toBe(source+'\n'+mediaMarkdown(id,placement.alt)+'\n');
+  if (originalEscapes)
+   expect(prepared.postimage.content_sha256).toBe(await testDigest(saved+'\n\n'+mediaMarkdown(id,placement.alt)+'\n'));
   const before=JSON.parse(captured.editorJson).content;
   const after=JSON.parse(prepared.afterEditorJson).content;
   expect(after.slice(0,-1)).toEqual(before);
