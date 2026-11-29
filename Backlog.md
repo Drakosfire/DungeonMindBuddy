@@ -403,6 +403,14 @@ a prototype is not a new durable authority.
 **Verification:** Open a new World before and after its first Graph publication. Check that user-facing surfaces show an inviting empty state or actionable feedback and that operators can still inspect the underlying state and provenance.
 **Surfaces when:** World onboarding, first Graph publication, or empty states across Buddy are being changed.
 
+## [IN PROGRESS] Retire Graph standing across hosted Worlds
+
+**Shipped:** The recap review uses Add to World and leaves unselected records in review. Buddy Cloud Pilot reopened the published fact, attributed belief, and plan. The deferred item stayed out of Graph and References. The audience-schema reader and writer rollout is live in serving revision `3c86834bd23e1c911169839a09170422ee6282c1`. [Serving PR #5142](https://github.com/Drakosfire/DungeonMindBuddy/pull/5142) · [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46240272425)
+
+**Elderwyld:** Production moved from `rev:5293c1b237a0064bd16fffd080bfa6b1` to `rev:d139e89ad2a44cb3d2f651cb7b3f67b8` on Graph V2. The isolated PostgreSQL restore passed migration and exact payload rollback. On hosted Buddy, Elderwyld opened and Thrin's details loaded. The pinned server projections each returned 3,011 nodes and 5,456 edges. Edge, Thrin, and Lysandra each kept the same five ranked, evidence-backed hits. Elderwyld and Pilot had no active guest release pointer at cutover.
+
+**Remaining:** The November 29 hosted inventory found 82 active V1 bindings, including Buddy Cloud Pilot, and one active V2 binding. Determine the migration scope for active legacy Worlds, preserving explicit sharing and rollback. Keep historical revision readers available. Verify any remaining extraction and review surfaces before closing the standing work.
+
 ## [IDEA] Show what Buddy is doing while it works — captured 2026-11-20
 
 **Context:** Buddy’s Thinking text can stay on “Getting Things Ready” while several different operations are underway.
