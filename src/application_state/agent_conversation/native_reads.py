@@ -151,13 +151,9 @@ def authorize_read(turn, *, event_id, record_kind, record_ids):
     receipt, execution = _owner(turn)
     from .native_execution import effective_native_query
     from .native_context import BuildPendingContextReceiptV1
-    if type(receipt) is BuildPendingContextReceiptV1:
-        from .build_pending_native import prepared_pending_source
-        _, query = prepared_pending_source(receipt, execution)
-    else:
-        query = (effective_native_query(receipt, execution)
-                 if isinstance(receipt, t.SurfaceNativeContextReceiptV1)
-                 else getattr(receipt, "native_query", None))
+    query = (effective_native_query(receipt, execution)
+             if isinstance(receipt, (t.SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1))
+             else getattr(receipt, "native_query", None))
     if (not isinstance(receipt, (t.PlanNativeContextReceiptV1,t.SurfaceNativeContextReceiptV1,BuildPendingContextReceiptV1))
             or not isinstance(query, NativePlanQueryV1)
             or record_kind == "assertion" and not isinstance(query, NativePlanQueryV2)):

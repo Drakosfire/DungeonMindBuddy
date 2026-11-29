@@ -34,6 +34,17 @@ class NativeDiscoveryReplay(BaseModel):
 
 
 def _replay_query(receipt, execution, *, stop=None):
+    from .native_context import BuildPendingContextReceiptV1
+    if isinstance(receipt, dict) and receipt.get("schema") == BuildPendingContextReceiptV1.model_fields["schema_"].default:
+        from .build_source_free import effective_pending_source
+        from .native_execution import BuildPendingExecutionV1
+
+        context = BuildPendingContextReceiptV1.model_validate_json(json.dumps(receipt))
+        ledger = BuildPendingExecutionV1.model_validate_json(json.dumps(
+            execution | {"events": execution["events"][:stop]},
+        ))
+        source = effective_pending_source(context, ledger)
+        return None if source is None else source[1].model_dump(mode="json", by_alias=True)
     query = receipt.get("native_query") if isinstance(receipt, dict) else None
     if not isinstance(query, dict) or query.get("schema") != "dmb_native_build_query_pending_v1":
         return query
@@ -74,8 +85,8 @@ def native_discovery_replay(receipt, execution=None, *, stop=None):
 def load_native_replay_read(*, world_id, turn_id, trace_id, sequence, assertion_id):
     """Read the exact saved authorization and assertion in one database snapshot."""
     from .context_trace_store import _load_trace
-    from .native_context import SurfaceNativeContextReceiptV1
-    from .native_execution import SurfaceNativeExecutionV1, _join_context_binding
+    from .native_context import BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1
+    from .native_execution import BuildPendingExecutionV1, SurfaceNativeExecutionV1, _join_context_binding
     from .native_plan_assertions import (
         NativePlanQueryV2,
         NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadV1, NativePlanAssertionReadV2,
@@ -116,11 +127,13 @@ def load_native_replay_read(*, world_id, turn_id, trace_id, sequence, assertion_
                    and trace.execution_start_sequence <= event["sequence"] < sequence]
     saved_data, = [read for read in observed["reads"] if read["assertion"]["assertion_id"] == assertion_id]
     codecs = {codec.model_fields["schema_"].default: codec
-              for codec in (SurfaceNativeContextReceiptV1, PlanNativeContextReceiptV1)}
+              for codec in (BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1, PlanNativeContextReceiptV1)}
     captured = codecs[receipt["schema"]].model_validate_json(json.dumps(receipt))
     if isinstance(captured, SurfaceNativeContextReceiptV1):
         ledger = SurfaceNativeExecutionV1.model_validate_json(json.dumps(execution))
         _join_context_binding(captured, ledger)
+    elif isinstance(captured, BuildPendingContextReceiptV1):
+        ledger = BuildPendingExecutionV1.model_validate_json(json.dumps(execution))
     else:
         ledger = PlanNativeExecutionV1.model_validate_json(json.dumps(execution))
         validate_execution_binding(captured, ledger)

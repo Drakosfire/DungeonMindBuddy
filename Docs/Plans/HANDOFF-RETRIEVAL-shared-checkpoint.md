@@ -103,3 +103,15 @@ assertion route and got a 409. That route reads the shared receipt query, which
 a pending Build receipt does not carry. Fix this separately at the query
 resolution owner and verify reopening. The older deferred Build fixture's
 response envelope mismatch reproduces on the parent.
+
+### Reopen pending Build Graph evidence
+
+The serial successor to #5105 is `codex/pending-build-graph-citation-reopen`,
+based on `c2fca724a93f`. It owns exact settled query resolution for Graph
+read admission, citation opening and assertion trace replay. Scope covers
+the effective query and trace projection owners, the existing assertion
+replay adapter, and the focused pending Build HTTP fixture. Reuse the
+validated pending source settlement, preserving historical query readers,
+attempt fences and current Core access. Verify byte-exact source reopening,
+player refusal and replay of the exact retained assertion on a disposable App
+clone.
