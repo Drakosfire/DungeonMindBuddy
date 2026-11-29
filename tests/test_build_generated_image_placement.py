@@ -16,8 +16,13 @@ def postimage():
         {"type": "paragraph", "content": [{"type": "text", "text": "The roof is copper."}]},
         {"type": "paragraph", "content": [{"type": "text", "text": "Keep this paragraph."}]},
     ]
-    editor = json.dumps({"type": "doc", "content": paragraphs})
-    draft = "The roof is copper.\n\nKeep this paragraph.\n"
+    protected_list = {"type": "bulletList", "content": [
+        {"type": "listItem", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "Keep the bell quiet."}]}
+        ]}
+    ]}
+    editor = json.dumps({"type": "doc", "content": [*paragraphs, protected_list]})
+    draft = "The roof is copper.\n\nKeep this paragraph.\n\n- Keep the bell quiet.\n"
     digest = sha256(draft.encode()).hexdigest()
     basis = BuildProposalBasis(
         world_id="test", document_id="test-page", registry_revision=1,
@@ -35,8 +40,8 @@ def postimage():
     inserted = {"type": "paragraph", "content": [{"type": "mediaImage", "attrs": {
         "assetId": str(asset), "alt": placement.alt, "width": None, "collapsed": None,
     }}]}
-    after = {"type": "doc", "content": [paragraphs[0], inserted, paragraphs[1]]}
-    markdown = f"The roof is copper.\n\n![Roof \\[at\\] dusk](dmb-media:{asset})\n\nKeep this paragraph.\n"
+    after = {"type": "doc", "content": [paragraphs[0], inserted, paragraphs[1], protected_list]}
+    markdown = f"The roof is copper.\n\n![Roof \\[at\\] dusk](dmb-media:{asset})\n\nKeep this paragraph.\n\n- Keep the bell quiet.\n"
     return placement, editor, draft, after, markdown
 
 

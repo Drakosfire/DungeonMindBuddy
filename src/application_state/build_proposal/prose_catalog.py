@@ -17,6 +17,7 @@ from application_state.content.markdown_source_blocks import source_block_spans
 from .protected_boundary_blocks import (
     require_boundary_callout,
     require_boundary_image,
+    require_boundary_list,
     require_boundary_table,
 )
 from .types import BuildProposalBasis, BuildProseBoundaryTarget, BuildWriteCapability, StrictModel
@@ -103,6 +104,8 @@ def freeze_build_prose_catalog(
         inline = block.get("content", [])
         if kind == "callout":
             require_boundary_callout(block, markdown)
+        elif kind in {"bulletList", "orderedList"}:
+            require_boundary_list(block, markdown)
         elif kind == "table":
             require_boundary_table(block, markdown)
         elif kind == "paragraph" and isinstance(inline, list) and len(inline) == 1 and (
