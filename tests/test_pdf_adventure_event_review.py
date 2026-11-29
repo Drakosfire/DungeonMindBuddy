@@ -239,3 +239,50 @@ def test_missing_signing_authority_is_reported_unavailable(monkeypatch):
         pdf_adventure_events._invoke(sign, "fixture-world", None, None)
     assert caught.value.status_code == 503
     assert caught.value.detail["code"] == "authority_unavailable"
+
+
+@pytest.mark.parametrize("migrated", [False, True])
+def test_pdf_event_intent_commits_and_replays_on_pinned_graph_schema(migrated):
+    from types import SimpleNamespace
+
+    from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+    from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
+    from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+    from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
+    from apps.live_control_server.services.pdf_adventure_event_review import _intent
+    from tests import test_governed_native_source_publication_adoption as fixture
+
+    case = fixture.setup()
+    if migrated:
+        publish_audience_graph_migration(
+            case.repo, space_id=case.space,
+            expected_parent_revision_id=case.repo.get_head(case.space).head_revision_id,
+            domain_contract=case.domain, publication_id="pdf-event-migration",
+            created_at=fixture.NOW, gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+        )
+    evidence_id = case.root.bindings[0].evidence_ref_id
+    draft = SimpleNamespace(name="Alarm", description="The bell calls the villagers.")
+    runtime = transport.runtime(
+        case.repo, case.domain, case.profile, now=fixture.NOW, operation_id="pdf-event-schema",
+    )
+    intent = _intent(case.space, draft, evidence_id, audience_schema=migrated)
+    encoded = transport.encode_prepared(runtime.prepare_change(intent))
+    assert encoded["schema"] == (transport.AUDIENCE_CODEC if migrated else transport.CODEC)
+    prepared = transport.decode_prepared(encoded)
+    assert prepared.prepared_operations == intent.operations
+    published = runtime.commit_prepared_change(prepared, "event-owner")
+    assert runtime.commit_prepared_change(prepared, "event-owner") == published
+    stored = case.repo.get_revision(case.space, published.child_revision_id)
+    parsed = NativeParsedRevisionCache().parse(stored)
+    assertions = [native.assertion_contract(value) for value in parsed.assertions_by_id.values()]
+    assert len(assertions) == 3
+    for assertion in assertions:
+        metadata = assertion.metadata.model_dump(mode="json")
+        assert metadata["claim_mode"] == "dungeonbuddy.claim:plan"
+        assert metadata["evidence_ref_ids"] == [evidence_id]
+        assert metadata["visibility"]["labels"] == [GM_LABEL]
+        if migrated:
+            assert metadata["lifecycle"] == "active" and "standing" not in metadata
+        else:
+            assert metadata["standing"] == "provisional" and "lifecycle" not in metadata

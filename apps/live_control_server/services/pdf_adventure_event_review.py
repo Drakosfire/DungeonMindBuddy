@@ -5,6 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from dungeonmind.application.vnext import get_prospective_publication
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext.native_pdf_access import bind_native_pdf_evidence
 from dungeonmind.contracts.vnext.pdf_region import NativePdfRegionV1
 from pydantic import BaseModel, ConfigDict, Field
@@ -61,15 +62,21 @@ def _publication_id(draft):
     return f"{PRODUCER}:{draft.operation_id}"
 
 
-def _intent(space_id, draft, evidence_id):
-    meta = wk.AssertionMetadata(
+def _intent(space_id, draft, evidence_id, *, audience_schema):
+    if audience_schema:
+        model = wk.AudienceAssertionMetadata
+        state = {"lifecycle": "active"}
+    else:
+        model = wk.AssertionMetadata
+        state = {"standing": "provisional"}
+    meta = model(
         scope=(),
         visibility=wk.Visibility("labels_any", (GM_LABEL,)),
         epistemic_basis="asserted",
         claim_mode="dungeonbuddy.claim:plan",
-        standing="provisional",
         temporal_scope=wk.TemporalScope(kind="unknown"),
         evidence_ref_ids=(evidence_id,),
+        **state,
     )
     return wk.WorldChangeIntent(space_id, PRODUCER, (
         wk.CreateObject("event", (
@@ -102,7 +109,10 @@ def prepare(world_id, draft, principal, *, authorize_write):
     domain, profile = native.descriptors(repo, space, context["revision_id"])
     prepared = transport.runtime(
         repo, domain, profile, now=now, operation_id=publication_id,
-    ).prepare_change(_intent(space, draft, evidence_ids[0]))
+    ).prepare_change(_intent(
+        space, draft, evidence_ids[0],
+        audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
+    ))
     transport.verify_prepared_parent(prepared, context)
     encoded = transport.encode_prepared(prepared)
     envelope = {
@@ -140,7 +150,10 @@ def confirm(world_id, request, principal, *, authorize_write):
         or prepared.producer != PRODUCER
         or prepared.prepared_change_id != publication_id
         or prepared.dungeonmind_publication_id != publication_id
-        or prepared.prepared_operations != _intent(space, draft, evidence_id).operations
+        or prepared.prepared_operations != _intent(
+            space, draft, evidence_id,
+            audience_schema=request.prepared["schema"] == transport.AUDIENCE_CODEC,
+        ).operations
     ):
         raise ApplicationStateConflictError("The prepared change differs from the reviewed Event.")
     prior = get_prospective_publication(space, publication_id, repository=repo)
