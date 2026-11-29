@@ -77,6 +77,67 @@ class NativeGraphDemoServiceTests(unittest.TestCase):
         finally:
             reopened.close()
 
+    def test_migrated_guest_can_edit_and_replay_legacy_and_audience_operations(self) -> None:
+        source = self.service.graph()
+        snapshot = (source["world_id"], source["revision_id"], datetime.now(UTC))
+        visitor = NativeGraphDemoService(
+            self.repository, self.state_dir / "visitor-audience", storage_label="test-memory",
+            allocation_id="visitor:audience", source_snapshot=snapshot,
+        )
+        try:
+            graph = visitor.graph()
+            legacy_request = self._create_request(graph, name="Legacy visitor")
+            visitor.prepare(legacy_request)
+            legacy = visitor.confirm(legacy_request["operation_id"])
+            from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+            from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+            migrated = publish_audience_graph_migration(
+                self.repository, space_id=graph["world_id"],
+                expected_parent_revision_id=legacy["graph"]["revision_id"],
+                domain_contract=visitor._domain, publication_id="guest-audience-migration",
+                created_at=datetime.now(UTC), gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+            )
+            self.assertEqual(visitor.graph()["revision_id"], migrated.published_revision_id)
+            self.assertEqual(
+                visitor.confirm(legacy_request["operation_id"])["created_node_id"],
+                legacy["created_node_id"],
+            )
+
+            request = self._create_request(visitor.graph(), name="Audience visitor")
+            self.assertEqual(visitor.prepare(request)["status"], "prepared")
+            created = visitor.confirm(request["operation_id"])
+            node = created["created_node_id"]
+            linked = visitor.prepare({
+                "operation_id": self._operation_id(),
+                "expected_revision_id": created["graph"]["revision_id"],
+                "kind": "connect", "source_id": node,
+                "target_id": self._id(created["graph"], "Mara"), "predicate": "knows",
+            })
+            self.assertEqual(linked["status"], "prepared")
+            final = visitor.confirm(linked["operation_id"])["graph"]
+            self.assertEqual(visitor.confirm(linked["operation_id"])["graph"], final)
+            stored = self.repository.get_revision(graph["world_id"], final["revision_id"])
+            authored = [a for a in stored.graph_payload["assertions"] if a["subject_entity_id"] == node]
+            self.assertEqual(len(authored), 3)
+            self.assertTrue(all(a["metadata"]["lifecycle"] == "active" for a in authored))
+            self.assertTrue(all("standing" not in a["metadata"] for a in authored))
+            self.assertTrue(any("Audience visitor" in x["text"] for x in visitor.node_sources(node)["sources"]))
+        finally:
+            visitor.close()
+
+        # The deployment keeps the V1 template pin until Core can copy V2.
+        # Reopening this existing guest must recover its destination, not allocate again.
+        reopened = NativeGraphDemoService(
+            self.repository, self.state_dir / "visitor-audience", storage_label="test-memory",
+            allocation_id="visitor:audience", source_snapshot=snapshot,
+        )
+        try:
+            self.assertEqual(reopened.graph(), final)
+            self.assertEqual(reopened.confirm(linked["operation_id"])["graph"], final)
+        finally:
+            reopened.close()
+
     def test_snapshot_uses_source_world_manual_profile(self) -> None:
         from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile
 
