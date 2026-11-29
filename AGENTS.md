@@ -203,6 +203,15 @@ change protections/security rules or deployment as part of this policy.
 
 ## Delivery and deployment
 
+**Production delivery is the completion condition.** When the assignment is
+to fix or deliver behavior in production Buddy, finish when the reviewed fix
+is live and the requested workflow passes in the production app. Verify the
+ordinary user action while signed in when the workflow requires a session.
+Merge, image publication, staging, and readiness are milestones. Keep the
+assignment open until the live behavior passes. If a gate prevents deployment
+or verification, report what remains and the specific blocker. Honor any
+explicitly narrower assignment, such as review, merge only, or staging only.
+
 **Name the gate.** State whether a blocker affects implementation, merge,
 staging, activation, or product acceptance. Record the affected behavior or
 risk, the missing evidence or operator action, and its owner. Continue
@@ -225,12 +234,17 @@ relevant code, configuration, schema, and runtime assumptions still match.
 Check the differences that can affect behavior and record both source and
 serving revisions. Verify the actual live release separately.
 
-**Carry authorization through delivery.** Once an authorized deployment names
-its target and scope, proceed through the approved path when the applicable
-gates are met. Request a new decision for a material change in target, scope,
-data impact, or recovery plan. If the workflow requires an operator-controlled
-step, prepare the exact candidate and evidence before handing it off. Report
-which stages actually happened: merged, staged, live, and accepted.
+**Carry authorization through delivery.** An instruction to fix production
+Buddy and verify it in the live app authorizes routine cutover for that bounded
+change. Record the reviewed candidate revision, immutable image pins, and
+compatible rollback pins, then proceed through the approved deployment path
+as soon as its gates pass. Building a new candidate within the same authorized
+scope does not require asking the operator to approve its SHA separately.
+Honor explicit holds and candidate-specific restrictions. Seek a new decision
+when the target, scope, data impact, or recovery plan changes materially.
+When the workflow requires an operator-controlled step, prepare the exact
+candidate and evidence and identify the action the operator must take.
+Report the milestones reached and the result of production verification.
 
 ## State settlement and documentation
 
