@@ -43,8 +43,32 @@ printf '%s  %s\n' "$manifest_digest" "$work/SHA256SUMS" | sha256sum --check --st
 docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$app" |
   awk '/^DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL=/{print; count++} END{exit count!=1}' >"$work/graph.env"
 
+docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$app" |
+  awk '/^DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL=/{print; count++} END{exit count!=1}' >"$work/app.env"
+pg_id=$(docker inspect --type container --format '{{.Id}}' "$pg")
+pg_address=$(docker inspect --type container --format '{{(index .NetworkSettings.Networks "dmb-worldgraph-private-loopback").IPAddress}}' "$pg_id")
+[[ $pg_id =~ ^[0-9a-f]{64}$ && $pg_address =~ ^[0-9]+([.][0-9]+){3}$ ]] ||
+  fail "expected PostgreSQL container on Buddy's private network"
+
+verify_database() {
+  local env_file=$1 variable=$2 database=$3
+  docker run --rm -i --pull never --network "$network" --cap-drop ALL \
+    --env-file "$env_file" --entrypoint python "$image" - "$variable" "$database" "$pg_address" <<'PY'
+import os
+import sys
+import psycopg
+
+variable, database, expected_address = sys.argv[1:]
+with psycopg.connect(os.environ[variable], options="-c default_transaction_read_only=on") as conn:
+    actual = conn.execute("SELECT current_database(), host(inet_server_addr()), inet_server_port()").fetchone()
+    if actual != (database, expected_address, 5432):
+        raise SystemExit("Buddy database does not match the fenced PostgreSQL target")
+PY
+}
+
 guest_fingerprint() {
-  docker exec -i "$app" python - <<'PY'
+  docker run --rm -i --pull never --network "$network" --cap-drop ALL \
+    --env-file "$work/app.env" --entrypoint python "$image" - <<'PY'
 from hashlib import sha256
 import json
 import psycopg
@@ -72,7 +96,7 @@ run_batch() {
 
 require_no_graph_sessions() {
   local sessions
-  sessions=$(docker exec "$pg" sh -ec 'exec psql -XAt -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d postgres -c "$1"' sh     "SELECT count(*) FROM pg_stat_activity WHERE datname = 'dmb_graph'") || return 1
+  sessions=$(docker exec "$pg_id" sh -ec 'exec psql -XAt -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d postgres -c "$1"' sh     "SELECT count(*) FROM pg_stat_activity WHERE datname = 'dmb_graph'") || return 1
   if [[ $sessions != 0 ]]; then
     echo "Graph still has $sessions database sessions" >&2
     return 1
@@ -88,20 +112,25 @@ start_healthy() {
   return 1
 }
 
-before_share=$(guest_fingerprint)
+verify_database "$work/graph.env" DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL dmb_graph
+verify_database "$work/app.env" DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL dmb_app
 run_batch check
 backup=$(mktemp -d "/srv/dungeonmindbuddy/backups/graph-audience-$publication.XXXXXXXX")
 install -m 0600 -- "$work/targets.json" "$backup/targets.json"
-printf '%s\n' "$before_share" >"$backup/guest-before.sha256"
 docker stop --time 30 "$app" >/dev/null
 phase=fenced
 if ! require_no_graph_sessions; then
   start_healthy && phase=live
   fail "Graph write fence could not be established"
 fi
+if ! before_share=$(guest_fingerprint); then
+  start_healthy && phase=live
+  fail "guest manifest baseline failed"
+fi
+printf '%s\n' "$before_share" >"$backup/guest-before.sha256"
 if ! (
-  docker exec "$pg" sh -ec 'exec pg_dump -Fc -U "${POSTGRES_USER:-postgres}" -d dmb_graph' >"$backup/worldgraph.dump" &&
-  docker exec -i "$pg" pg_restore --list <"$backup/worldgraph.dump" >"$backup/worldgraph.toc" &&
+  docker exec "$pg_id" sh -ec 'exec pg_dump -Fc -U "${POSTGRES_USER:-postgres}" -d dmb_graph' >"$backup/worldgraph.dump" &&
+  docker exec -i "$pg_id" pg_restore --list <"$backup/worldgraph.dump" >"$backup/worldgraph.toc" &&
   (cd "$backup" && sha256sum worldgraph.dump targets.json > SHA256SUMS && sha256sum -c SHA256SUMS)
 ); then
   start_healthy && phase=live
@@ -110,7 +139,8 @@ fi
 echo "GRAPH_AUDIENCE_BACKUP $backup"
 
 phase=publishing
-if run_batch apply && start_healthy && [[ $(guest_fingerprint) == "$before_share" ]]; then
+if verify_database "$work/graph.env" DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL dmb_graph &&
+   run_batch apply && [[ $(guest_fingerprint) == "$before_share" ]] && start_healthy; then
   phase=live
   echo "GRAPH_AUDIENCE_CUTOVER_OK $publication"
   exit 0
@@ -119,8 +149,10 @@ fi
 docker stop --time 30 "$app" >/dev/null
 phase=recovering
 require_no_graph_sessions || fail "Graph write fence unavailable for recovery"
+verify_database "$work/graph.env" DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL dmb_graph ||
+  fail "Graph database identity changed during recovery"
 run_batch rollback
+[[ $(guest_fingerprint) == "$before_share" ]] || fail "guest fingerprint differs after rollback"
 start_healthy || fail "Buddy failed to become healthy after rollback"
 phase=live
-[[ $(guest_fingerprint) == "$before_share" ]] || fail "guest fingerprint differs after rollback"
 fail "cutover rolled back"
