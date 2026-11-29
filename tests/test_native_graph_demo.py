@@ -126,6 +126,18 @@ class NativeGraphDemoServiceTests(unittest.TestCase):
         finally:
             visitor.close()
 
+        # The deployment keeps the V1 template pin until Core can copy V2.
+        # Reopening this existing guest must recover its destination, not allocate again.
+        reopened = NativeGraphDemoService(
+            self.repository, self.state_dir / "visitor-audience", storage_label="test-memory",
+            allocation_id="visitor:audience", source_snapshot=snapshot,
+        )
+        try:
+            self.assertEqual(reopened.graph(), final)
+            self.assertEqual(reopened.confirm(linked["operation_id"])["graph"], final)
+        finally:
+            reopened.close()
+
     def test_snapshot_uses_source_world_manual_profile(self) -> None:
         from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_manual_profile
 
