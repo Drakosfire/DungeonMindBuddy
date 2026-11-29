@@ -511,7 +511,7 @@ it.each([undefined, "stale-world", "world-a"].flatMap(selector => [false,true].m
           evidence_ref_ids: ["support:a"],
           visibility: { kind: "labels_any", labels: ["dungeonbuddy.visibility:gm"] },
           epistemic_basis: "asserted", claim_mode: "dungeonbuddy.claim:fact",
-          standing: "provisional", temporal_scope: { kind: "timeless" },
+          temporal_scope: { kind: "timeless" },
         },
       })) }],
     });
