@@ -43,7 +43,10 @@ from apps.live_control_server.routes.pdf_adventure_events import router as pdf_a
 from apps.live_control_server.routes.native_graph_inspection import router as native_graph_inspection_router
 from apps.live_control_server.routes.native_source_inspection import router as native_source_inspection_router
 from apps.live_control_server.routes.play_prepared_tables import router as play_prepared_tables_router
-from apps.live_control_server.routes.recap_ingest import router as recap_ingest_router
+from apps.live_control_server.routes.recap_ingest import (
+    resolve_native_recap_hosted_world,
+    router as recap_ingest_router,
+)
 from apps.live_control_server.routes.world_graph_bootstrap import (
     router as world_graph_bootstrap_router,
 )
@@ -270,6 +273,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", "/api/live/extract-promote/native-worldbuilding-context"): resolve_hosted_worldbuilding_review_context,
     ("POST", "/api/live/extract-promote/native-recap-context"): resolve_hosted_recap_review_context,
     ("POST", "/api/live/threats/query-hydration"): resolve_hosted_threat_hydration,
+    ("POST", "/api/live/recap-ingest"): resolve_native_recap_hosted_world,
     ("POST", "/api/live/recap-name-review"): resolve_hosted_recap_name_review,
     ("GET", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}/review"): resolve_hosted_conversation_world,
     ("POST", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}/review"): resolve_hosted_conversation_world,

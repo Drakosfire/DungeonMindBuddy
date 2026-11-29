@@ -95,3 +95,28 @@ it("pins response comparison to dispatched coordinates even if a caller mutates 
   finish(Response.json(envelope(original)));
   expect((await result).managed_world_id).toBe(original.managedWorldId);
 });
+
+it("allows exact same-origin hosted recap admission, inspection and resume", async () => {
+  const c = await client(), t = c.recapSourceTarget(source())!, s = status(t);
+  vi.stubGlobal("window", { location: { href: "https://buddy.example/build" }, dispatchEvent: vi.fn() });
+  try {
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(envelope(t, s)));
+    await c.admitRecapSource(t);
+    await c.inspectRecapSource(t, s);
+    await c.resumeRecapSource(t, s);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    for (const [path, init] of fetch.mock.calls) {
+      expect(path).toBe("/api/live/recap-ingest");
+      expect(init?.credentials).toBe("same-origin");
+      expect(new Headers(init?.headers).has("Authorization")).toBe(false);
+    }
+    await expect(auth!.authenticatedApiFetch("/api/live/recap-ingest", {
+      method: "POST",
+      body: JSON.stringify({ managed_world_id: "managed-a", campaign_id: "campaign-a", session: 8,
+        operation: "generate_recap_memory", raw_text: "Synthetic test text" }),
+    })).rejects.toMatchObject({ status: 0 });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
