@@ -17,6 +17,7 @@ from apps.live_control_server.services.world_container_registry import (
     WorldContainerRegistryError,
     get_world_container,
 )
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import (
     initialize_empty_knowledge_space,
     open_admitted_native_text,
@@ -454,6 +455,7 @@ def _ensure_native_source_space(repository, world_id, native_world_id, *, author
                 repository=repository, space_id=native_world_id,
                 initialization_id=initialization_id, created_at=created_at,
                 domain_contract=domain, semantic_profile=profile,
+                graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
             )
         except Exception as exc:
             raise _authority_failure(exc, default_code="native_genesis_failed") from exc

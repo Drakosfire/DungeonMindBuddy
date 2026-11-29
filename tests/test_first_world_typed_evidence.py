@@ -1109,3 +1109,49 @@ def test_native_compiler_never_uses_contradiction_as_positive_reviewed_support()
     with pytest.raises(FirstWorldCompilationError, match="native_evidence_mismatch"):
         _compile_and_bind(case)
     assert case.repo.get_head(case.space) == head
+
+
+@pytest.mark.parametrize("entry", ["first-publication", "source-admission", "retained-legacy"])
+def test_world_genesis_uses_audience_schema_and_preserves_retained_roots(entry, monkeypatch):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+    from dungeonmind.application.vnext.initialization import initialize_empty_knowledge_space
+    from dungeonmind.application.vnext.materialization import NATIVE_VNEXT_GRAPH_SCHEMA
+    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
+
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from apps.live_control_server.services import native_first_world_publication as service
+
+    repo = InMemoryNativeSourceEvidenceRepository()
+    space = "test-native-genesis"
+    created = datetime(2026, 11, 1, tzinfo=UTC)
+    operation = source._stable_id("dmb-world-genesis", space)
+    plan = SimpleNamespace(
+        source_stage=SimpleNamespace(
+            genesis_initialization_id=operation, genesis_created_at=created.isoformat(),
+            head_revision_id=None, source_authority_epoch=0,
+        ),
+        native_target=SimpleNamespace(native_world_id=space),
+    )
+    if entry == "retained-legacy":
+        domain, profile = source._genesis_descriptors()
+        receipt = initialize_empty_knowledge_space(
+            repository=repo, space_id=space, initialization_id=operation,
+            created_at=created, domain_contract=domain, semantic_profile=profile,
+        )
+        assert service._stage_genesis(repo, plan, recovery_only=True) == receipt.published_revision_id
+        expected = NATIVE_VNEXT_GRAPH_SCHEMA
+    else:
+        expected = NATIVE_AUDIENCE_GRAPH_SCHEMA
+        if entry == "source-admission":
+            monkeypatch.setattr(source, "get_world_container", lambda _: SimpleNamespace(created_at=created.isoformat()))
+            source._ensure_native_source_space(repo, "test-world", space)
+        else:
+            monkeypatch.setattr(service, "_stage_fresh", lambda *_: None)
+            service._stage_genesis(repo, plan, recovery_only=False)
+    head = repo.get_head(space)
+    assert repo.get_revision(space, head.head_revision_id).revision.graph_schema == expected
+    assert service._stage_genesis(repo, plan, recovery_only=True) == head.head_revision_id
+    assert len(repo.head_events(space)) == 1
