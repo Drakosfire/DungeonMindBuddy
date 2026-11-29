@@ -1646,12 +1646,18 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(bridge.captureContext).not.toHaveBeenCalled();expect(readDiscussionRetryInput).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])('retries a Build question without a writing destination (previous selection: %s)', async selected => {
+  it.each(['ordinary', 'previous selection', 'send again'])('retries a Build question without a writing destination (%s)', async scenario => {
     const prior = turn('plan', 1, '');
     const [terminal] = history([{...prior, lifecycle_status: 'interrupted',
       provenance: {...prior.provenance, surface_id: 'build',
         primary_work: {...prior.provenance.primary_work, kind: 'build', object_id: 'source-other'}}}]).turns;
-    if (selected && terminal.retry_context) terminal.retry_context.author_interaction = 'select_passage';
+    if (terminal.retry_context) {
+      if (scenario === 'previous selection') terminal.retry_context.author_interaction = 'select_passage';
+      if (scenario === 'send again') {
+        terminal.retry_context.eligible = false;
+        terminal.retry_context.reason = 'send_again';
+      }
+    }
     setupExactBuildRetry(terminal, 'authoring');
     const bridge = retryBridge();
     vi.mocked(bridge.capture).mockRejectedValue(new Error('No writing destination'));
@@ -1669,13 +1675,18 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(request.message).toBe(prior.user_text);
     expect(request.turn_id).not.toBe(prior.turn_id);
     expect(request.primary_work.object_id).toBe('source-one');
-    expect(request.retry_of).toBeUndefined();
+    expect(request.retry_of).toEqual({turn_id:terminal.turn_id,revision:terminal.retry_context?.revision,question_only:true});
     expect(request.build_write_capability).toBeUndefined();
     expect(request.build_authored_references).toBeUndefined();
     expect(bridge.capture).not.toHaveBeenCalled();
     expect(readDiscussionRetryInput).not.toHaveBeenCalled();
     expect(input).toHaveValue('Keep this draft');
   });
+
+  async function openOriginalRequestOptions() {
+    const options = await screen.findByText('Original request options', {selector: 'summary'});
+    if (!options.closest('details')?.open) fireEvent.click(options);
+  }
 
   it('retries with retained foreign-page context without capturing the current editor or clearing typing',async()=>{
     const prior=turn('plan',1,'');
@@ -1688,6 +1699,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const bridge=retryBridge();
     render(<Harness initial='build' buildBridge={bridge}/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open'}));
+    await openOriginalRequestOptions();
     const retry=await screen.findByRole('button',{name:'Resume original request'});
     await waitFor(()=>expect(retry).toBeEnabled());
     const input=screen.getByLabelText('Message DungeonBuddy');
@@ -1748,7 +1760,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(()=>expect(post).toHaveBeenCalledTimes(1));
     const request=vi.mocked(post).mock.calls[0][0];
     expect(request.message).toBe(prior.user_text);expect(request.turn_id).not.toBe(prior.turn_id);
-    if(surface==='build')expect((request as {retry_of?:unknown}).retry_of).toBeUndefined();
+    if(surface==='build')expect((request as WorldBuildAgentTurnRequestV1).retry_of).toEqual({turn_id:'22222222-2222-4222-8222-000000000001',revision:4,question_only:true});
     expect(input).toHaveValue(otherDraft?"Keep my unsent draft":"");
     const visibleQuestions = [...document.querySelectorAll('.world-plan-agent-conversation__message--user p')].filter(node => node.textContent === prior.user_text);
     expect(visibleQuestions).toHaveLength(1);
@@ -1858,6 +1870,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     view.unmount();
     render(<Harness initial="build" buildBridge={bridge} />);
     fireEvent.click(await screen.findByRole('button', {name: 'Open', exact: true}));
+    await openOriginalRequestOptions();
     const resume = await screen.findByRole('button', {name: 'Continue with selection'});
     expect(screen.getByText('Select the passage on this page that you want Buddy to revise.')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Message DungeonBuddy'), {target: {value: 'A newer composer draft'}});
@@ -1888,6 +1901,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     setupExactBuildRetry(terminal, 'retained');
     let reject!:(reason:Error)=>void;vi.mocked(postWorldBuildAgentTurn).mockImplementation(()=>new Promise((_resolve,failed)=>{reject=failed;}));
     render(<Harness initial='build' buildBridge={retryBridge()}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await openOriginalRequestOptions();
     fireEvent.click(await screen.findByRole('button',{name:'Resume original request'}));await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByLabelText('Message DungeonBuddy'),{target:{value:'Newer retry thought'}});
     await act(async()=>reject(new LiveApiError('This attempt already has a successor',409,{code:'build_retry_unavailable'})));
@@ -1903,6 +1917,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     setupExactBuildRetry(terminal, 'retained');
     vi.mocked(postWorldBuildAgentTurn).mockImplementation(()=>new Promise(()=>{}));
     const view=render(<Harness initial='build' buildBridge={retryBridge()}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await openOriginalRequestOptions();
     fireEvent.click(await screen.findByRole('button',{name:'Resume original request'}));await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByLabelText('Message DungeonBuddy'),{target:{value:'Newer retained retry note'}});
     const request=vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0],key=`dmb:world-play-pending-turn:v1:${encodeURIComponent(WORLD)}`,bytes=window.localStorage.getItem(key);
@@ -1940,6 +1955,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     setupExactBuildRetry(terminal, 'authoring');
     const bridge:BuildComposeBridge={captureContext:vi.fn(async()=>draftSnapshot()),capture:vi.fn(async()=>{throw new Error('Choose a page caret for this retry');}),insert:vi.fn()};
     render(<Harness initial="build" buildBridge={bridge}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await openOriginalRequestOptions();
     const retry=await screen.findByRole('button',{name:'Resume original request'});await waitFor(()=>expect(retry).toBeEnabled());
     const input=screen.getByLabelText('Message DungeonBuddy');if(otherDraft)fireEvent.change(input,{target:{value:'My other thought'}});
     fireEvent.click(retry);expect(await screen.findByText('Choose a page caret for this retry')).toHaveAttribute('role','alert');
@@ -1953,6 +1969,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     let finish!:(value:ReturnType<typeof insertionCapture>)=>void;
     const bridge:BuildComposeBridge={captureContext:vi.fn(async()=>draftSnapshot()),capture:vi.fn(()=>new Promise(resolve=>{finish=resolve;})),insert:vi.fn()};
     render(<Harness initial="build" buildBridge={bridge}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await openOriginalRequestOptions();
     const retry=await screen.findByRole('button',{name:'Resume original request'});await waitFor(()=>expect(retry).toBeEnabled());fireEvent.click(retry);
     await waitFor(()=>expect(bridge.capture).toHaveBeenCalledTimes(1));
     const input=screen.getByLabelText('Message DungeonBuddy');fireEvent.change(input,{target:{value:prior.user_text}});
@@ -1967,6 +1984,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     let finish!:(value:ReturnType<typeof insertionCapture>)=>void;
     const bridge:BuildComposeBridge={captureContext:vi.fn(async()=>draftSnapshot()),capture:vi.fn(()=>new Promise(resolve=>{finish=resolve;})),insert:vi.fn()};
     const view=render(<Harness initial="build" buildBridge={bridge}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await openOriginalRequestOptions();
     const retry=await screen.findByRole('button',{name:'Resume original request'});await waitFor(()=>expect(retry).toBeEnabled());
     fireEvent.change(screen.getByLabelText('Message DungeonBuddy'),{target:{value:'Keep my next thought'}});
     fireEvent.click(retry);await waitFor(()=>expect(bridge.capture).toHaveBeenCalledTimes(1));
@@ -1977,6 +1995,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     vi.mocked(bridge.captureContext).mockResolvedValue({...draftSnapshot(),registry_revision:3});
     vi.mocked(bridge.capture).mockResolvedValue({...insertionCapture(),basis:{...insertionCapture().basis,registry_revision:3}});
     vi.mocked(postWorldBuildAgentTurn).mockImplementation(()=>new Promise(()=>{}));
+    await openOriginalRequestOptions();
     fireEvent.click(await screen.findByRole('button',{name:'Resume original request'}));
     await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0].primary_work.expected_revision).toBe(3);
@@ -1990,6 +2009,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     let finish!:(value:ReturnType<typeof insertionCapture>)=>void;
     const bridge:BuildComposeBridge={captureContext:vi.fn(async()=>draftSnapshot()),capture:vi.fn(()=>new Promise(resolve=>{finish=resolve;})),insert:vi.fn()};
     const view=render(<Harness initial="build" buildBridge={bridge}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await openOriginalRequestOptions();
     const retry=await screen.findByRole('button',{name:'Resume original request'});await waitFor(()=>expect(retry).toBeEnabled());fireEvent.click(retry);
     await waitFor(()=>expect(bridge.capture).toHaveBeenCalledTimes(1));
     if(change==='page')view.rerender(<Harness initial="build" buildBridge={bridge} buildSourceId="foreign-page"/>);
@@ -3648,6 +3668,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(vi.mocked(getWorldAgentConversationHistory).mock.calls.filter(([,options])=>options?.limit===1)).toHaveLength(0);
     expect(readDiscussionRetryInput).not.toHaveBeenCalled();
     if(hydrated){fireEvent.click(screen.getByText('Trace',{selector:'summary'}));await screen.findByText('Retry this saved request.');}
+    await openOriginalRequestOptions();
     const retry=await screen.findByRole('button',{name:'Resume original request'});fireEvent.click(retry);fireEvent.click(retry);
     await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({retry_of:{turn_id:id,revision:4},build_authored_references:frozen,message:base.user_text});
@@ -3673,6 +3694,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     const input=await screen.findByLabelText('Message DungeonBuddy');fireEvent.change(input,{target:{value:'Keep my newer note'}});
     if(hydrated){fireEvent.click(screen.getByText('Trace',{selector:'summary'}));await screen.findByText('Retry this saved request.');}
+    await openOriginalRequestOptions();
     const retry=await screen.findByRole('button',{name:'Resume original request'});fireEvent.click(retry);fireEvent.click(retry);
     await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     const request=vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
@@ -3691,6 +3713,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history([terminal]),schema:'dmb_agent_conversation_history_v3'});
     vi.mocked(readDiscussionRetryInput).mockRejectedValue(new LiveApiError('Authoring needs its target',409,{code:'build_authoring_retry_required'}));
     const bridge=retryBridge();render(<Harness initial="build" buildBridge={bridge}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await openOriginalRequestOptions();
     fireEvent.click(await screen.findByRole('button',{name:'Resume original request'}));
     expect(await screen.findByText('Open the page this request was made from, then retry. Its authoring target needs fresh page context. Nothing was sent.')).toHaveAttribute('role','alert');
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();expect(bridge.captureContext).not.toHaveBeenCalled();
@@ -3708,6 +3731,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     if(change.startsWith('read-'))vi.mocked(readDiscussionRetryInput).mockImplementation(()=>new Promise((_,reject)=>{rejectRead=reject;}));
     else {vi.mocked(readDiscussionRetryInput).mockRejectedValue(error);vi.mocked(bridge.capture).mockImplementation(()=>new Promise(resolve=>{finishCapture=resolve;}));}
     const view=render(<Harness initial="build" buildBridge={bridge}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await openOriginalRequestOptions();
     fireEvent.click(await screen.findByRole('button',{name:'Resume original request'}));
     await waitFor(()=>expect(change.startsWith('read-')?readDiscussionRetryInput:bridge.capture).toHaveBeenCalledTimes(1));
     if(change.endsWith('page'))view.rerender(<Harness initial="build" buildBridge={bridge} buildSourceRevision={3}/>);
@@ -3735,6 +3759,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(input,{target:{value:'Keep this newer note'}});
     if(failure==='details-failure')vi.mocked(getWorldAgentConversationHistory).mockRejectedValue(new Error('Exact attempt unavailable'));
     const label = failure === 'details-failure' || failure === 'ineligible' ? 'Retry question' : 'Resume original request';
+    if(label==='Resume original request') await openOriginalRequestOptions();
     fireEvent.click(await screen.findByRole('button',{name:label}));
     if(failure==='late-world'||failure==='late-surface'){
       await waitFor(()=>expect(readDiscussionRetryInput).toHaveBeenCalledTimes(1));

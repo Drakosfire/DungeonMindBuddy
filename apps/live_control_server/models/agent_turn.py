@@ -316,6 +316,12 @@ class AgentTurnRequest(BaseModel):
                 raise ValueError("Native statement selection requires its explicit graphless Plan question capability")
         if self.retry_of is not None and (self.surface.surface_id != "build" or self.graph_request.mode != "world" or self.build_draft_context is None or self.reviewed_step is not None):
             raise ValueError("Retry requires fresh ordinary World Build context")
+        if self.retry_of is not None and self.retry_of.question_only and any(value is not None for value in (
+            self.retry_of.retained_snapshot_sha256, self.build_write_capability,
+            self.build_image_move_capture, self.build_authored_references,
+            self.graph_selection, self.selected_knowledge,
+        )):
+            raise ValueError("A question retry cannot carry a writing destination or selected sources")
         if self.reviewed_step is not None and (self.surface.surface_id != "build" or self.graph_request.mode != "world" or self.build_draft_context is None):
             raise ValueError("A reviewed step requires its captured Build page and World")
         if self.plan_requested_operation is not None:

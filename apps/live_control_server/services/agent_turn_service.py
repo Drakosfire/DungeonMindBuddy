@@ -7269,7 +7269,7 @@ def _pending_build_startup_eligible(request, *, principal, durable_turn, authori
     if not _governed_build_turn(request):
         return False
     eligible = (callable(authorize_world) and principal is not None and principal.role == 'gm'
-        and (pending_retained or durable_turn is None and request.retry_of is None
+        and (pending_retained or durable_turn is None and (request.retry_of is None or request.retry_of.question_only)
             and request.reviewed_step is None and request.build_authored_references is None
             and request.selected_knowledge is None and request.graph_selection is None
             and request.graph_request.focus.kind == 'none'
@@ -7983,7 +7983,7 @@ def execute_agent_turn(
                 and has_explicit_build_graph_reference(request.build_authored_references)
                 and catalog_for_build_capability(request.build_write_capability) is not None
             )
-            can_defer = (_governed_build_turn(request) and request.retry_of is None
+            can_defer = (_governed_build_turn(request) and (request.retry_of is None or request.retry_of.question_only)
                 and isinstance(submitted_intent, BuildGraphIntentV1) and submitted_intent.reviewed_step is None
                 and (request.build_authored_references is None or deferred_explicit_reference)
                 and native_corpus_context is not None)

@@ -53,6 +53,7 @@ class RetryContext(StrictModel):
         "retried",
         "inactive",
         "unverified",
+        "send_again",
     ]
 
 
@@ -92,10 +93,47 @@ def _references(execution):
 def _settled(conn, turn, *, lock=False):
     if turn.status not in {"failed", "interrupted"} or turn.completion is not None:
         return "not_terminal"
-    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_context import SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1
+    from .native_execution import BuildPendingExecutionV1
     shared=(type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1
         and _native_action(turn.graph_context_execution) is not None)
-    if (not isinstance(turn.graph_context_receipt,BuildGraphContextReceiptV1) and not shared
+    execution = turn.graph_context_execution
+    native = _native_action(execution)
+    pending = (type(turn.graph_context_receipt) is BuildPendingContextReceiptV1
+        and type(execution) is BuildPendingExecutionV1
+        and execution.context_receipt_sha256 == turn.graph_context_receipt.context_receipt_sha256
+        and native is not None)
+    send_again = False
+    if pending:
+        # Only the initial decision, before any selected work or side effect, is
+        # covered here. Later pending executions must remain independently proven.
+        from .types import BuildDraftContextCapturedV1, BuildRequestedWorkResolutionV1, ProviderAttemptAuthorizedEventV5
+        from .build_draft_context import context_record, validate_record
+        allowed = (BuildDraftContextCapturedV1, ProviderAttemptAuthorizedEventV5, ProviderOutcomeEventV1)
+        authorizations = [event for event in execution.events if type(event) is ProviderAttemptAuthorizedEventV5]
+        initial_controller = bool(authorizations) and all(
+            event.context_phase == 'select'
+            and (event.provider, event.model, event.api_mode) == execution.policy.provider_roles.controller.identity()
+            for event in authorizations)
+        pending = initial_controller and all(type(event) in allowed for event in execution.events)
+        decision = execution.events[-1] if execution.events else None
+        if (initial_controller and len(authorizations) == 1
+                and type(decision) is BuildRequestedWorkResolutionV1
+                and all(type(event) in allowed for event in execution.events[:-1])
+                and decision.controller_attempt_id == authorizations[0].provider_attempt_id
+                and decision.requested_work == "write_current_page"
+                and decision.operation == "answer_from_sources"
+                and decision.resolution.get("barrier") == "current_page_target_absent"
+                and native.write_capability is None
+                and native.intent.build_reference_image_id is None
+                and _references(execution) is None):
+            send_again = True
+        if pending or send_again:
+            try:
+                validate_record(context_record(execution).record, turn)
+            except (ValueError, AttributeError):
+                pending = send_again = False
+    if (not isinstance(turn.graph_context_receipt,BuildGraphContextReceiptV1) and not shared and not pending and not send_again
             or turn.graph_context_execution is None):
         return 'unverified'
     if conn.execute(
@@ -115,6 +153,8 @@ def _settled(conn, turn, *, lock=False):
         if isinstance(e, ProviderAttemptAuthorizedEventV1)
     ):
         return "unknown_outcome"
+    if send_again and outcomes.get(decision.controller_attempt_id) != "response_received":
+        return "unverified"
     from .rules_authority_events import (
         RulesExecutionV1,
         RulesProviderAuthorizedV1,
@@ -151,6 +191,8 @@ def _settled(conn, turn, *, lock=False):
         + (" FOR UPDATE" if lock else ""),
         (turn.world_id, turn.conversation_id, str(turn.turn_id)),
     ).fetchall()
+    if send_again and records:
+        return "existing_result"
     from application_state.build_proposal.types import BuildProposalRecord
 
     operations = [
@@ -191,7 +233,7 @@ def _settled(conn, turn, *, lock=False):
             or record.inserted_in_draft
         ):
             return "existing_result"
-    return "ready"
+    return "send_again" if send_again else "ready"
 
 
 def author_interaction(surface_id, work_kind, status, failure_code):
@@ -423,10 +465,26 @@ def validate_predecessor(conn, submission, capability=None):
         or new.surface_id != "build"
         or old.primary_work.kind != "build"
         or new.primary_work.kind != "build"
-        or old.primary_work.object_id != new.primary_work.object_id
+        or (not reference.question_only and old.primary_work.object_id != new.primary_work.object_id)
         or parent.user_text != submission.user_text
     ):
         raise RetryUnavailableError("Retry requires the same question and Build page")
+    if reference.question_only:
+        if (
+            reference.retained_snapshot_sha256 is not None
+            or capability is not None
+            or intent.build_write_capability_sha256 is not None
+            or intent.build_reference_image_id is not None
+            or intent.build_image_move_capture_sha256 is not None
+            or getattr(intent, "authored_references", None) is not None
+            or intent.reviewed_step is not None
+        ):
+            raise RetryUnavailableError("A question retry cannot carry authoring authority")
+        incoming, outgoing = _edges(conn, parent)
+        reason = "retried" if outgoing else _settled(conn, parent, lock=True)
+        if reason not in {"ready", "send_again"}:
+            raise RetryUnavailableError(f"Retry unavailable: {reason}. Refresh history before retrying.")
+        return parent, incoming
     validate_reference_retry(parent, intent)
     native = _native_action(parent.graph_context_execution)
     original_image = native.intent.build_reference_image_id if native is not None else None
