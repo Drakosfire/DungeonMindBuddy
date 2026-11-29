@@ -26,7 +26,8 @@ def open_index_graph_service(
     service: NativeGraphDemoService | None = None
     try:
         snapshot = None
-        if hosted_guest_graph_enabled():
+        hosted = hosted_guest_graph_enabled()
+        if hosted:
             source_space = os.environ.get("DMB_GUEST_GRAPH_SOURCE_SPACE", "").strip()
             source_revision = os.environ.get("DMB_GUEST_GRAPH_SOURCE_REVISION", "").strip()
             if not source_space or not source_revision:
@@ -38,6 +39,7 @@ def open_index_graph_service(
             store=store,
             allocation_id=session.allocation_id,
             source_snapshot=snapshot,
+            require_audience_snapshot=hosted,
         )
         yield service
     finally:

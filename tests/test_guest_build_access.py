@@ -252,11 +252,12 @@ def test_guest_media_routes_are_default_off(monkeypatch):
 
 
 @pytest.fixture
-def guests(application_state_dsn, monkeypatch, tmp_path):
+def guests(application_state_dsn, monkeypatch, tmp_path, publish_hosted_guest_template):
     repo = InMemoryNativeSourceEvidenceRepository()
     seed = NativeGraphDemoService(repo, tmp_path / "seed", storage_label="memory")
     try:
         source = seed.graph()
+        source["revision_id"] = publish_hosted_guest_template(repo, source["world_id"])
     finally:
         seed.close()
     monkeypatch.setattr(graph_service, "repository", lambda: repo)
@@ -616,7 +617,7 @@ def test_guest_reset_revokes_prepared_native_source_body(guests, tmp_path, monke
 
 
 @pytest.mark.parametrize(('reset_during_writer', 'reset_during_build', 'reset_during_play', 'retained_reset', 'reset_during_proposal'), [(False, False, False, None, False), (True, False, False, None, False), (False, True, False, None, False), (False, False, True, None, False), (False, False, False, 'admission', False), (False, False, False, 'writer', False), (False, False, False, 'quota-admission', False), (False, False, False, 'quota-writer', False), (False, False, False, None, True)])
-def test_native_source_world_bootstraps_real_guest_copy(application_state_dsn, tmp_path, monkeypatch, reset_during_writer, reset_during_build, reset_during_play, retained_reset, reset_during_proposal):
+def test_native_source_world_bootstraps_real_guest_copy(application_state_dsn, tmp_path, monkeypatch, reset_during_writer, reset_during_build, reset_during_play, retained_reset, reset_during_proposal, publish_hosted_guest_template):
     import json
     import re
     import httpx2
@@ -652,7 +653,7 @@ def test_native_source_world_bootstraps_real_guest_copy(application_state_dsn, t
     monkeypatch.delenv('DMB_HOSTED_GUEST_PLAY_ENABLED', raising=False)
     monkeypatch.setenv('DMB_HOSTED_GUEST_TURN_ENABLED', '1')
     monkeypatch.setenv('DMB_GUEST_GRAPH_SOURCE_SPACE', lane.world.world_id)
-    monkeypatch.setenv('DMB_GUEST_GRAPH_SOURCE_REVISION', lane.repo.get_head(lane.world.world_id).head_revision_id)
+    monkeypatch.setenv('DMB_GUEST_GRAPH_SOURCE_REVISION', publish_hosted_guest_template(lane.repo, lane.world.world_id))
     monkeypatch.setenv('AUTH_TRUSTED_FRONTEND_ORIGINS', 'https://buddy.example')
     app = FastAPI()
     app.include_router(index_graph.router)
