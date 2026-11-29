@@ -3744,7 +3744,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(await screen.findByLabelText('Message DungeonBuddy'),{target:{value:'My newer note'}});
     expect(vi.mocked(getWorldAgentConversationHistory).mock.calls.filter(([,options])=>options?.limit===1)).toHaveLength(0);
     expect(readDiscussionRetryInput).not.toHaveBeenCalled();
-    if(hydrated){fireEvent.click(screen.getByText('Trace',{selector:'summary'}));await screen.findByText('Retry this saved request.');}
+    if(hydrated){
+      const lightweight = await screen.findByRole('button',{name:'Resume original request'});
+      fireEvent.click(screen.getByText('Trace',{selector:'summary'}));
+      await waitFor(() => expect(lightweight).not.toBeInTheDocument());
+    }
     const retry=await screen.findByRole('button',{name:'Resume original request'});fireEvent.click(retry);fireEvent.click(retry);
     await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({retry_of:{turn_id:id,revision:4},build_authored_references:frozen,message:base.user_text});
@@ -3769,7 +3773,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const bridge=retryBridge();render(<Harness initial="build" buildBridge={bridge}/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     const input=await screen.findByLabelText('Message DungeonBuddy');fireEvent.change(input,{target:{value:'Keep my newer note'}});
-    if(hydrated){fireEvent.click(screen.getByText('Trace',{selector:'summary'}));await screen.findByText('Retry this saved request.');}
+    if(hydrated){
+      const lightweight = await screen.findByRole('button',{name:'Resume original request'});
+      fireEvent.click(screen.getByText('Trace',{selector:'summary'}));
+      await waitFor(() => expect(lightweight).not.toBeInTheDocument());
+    }
     const retry=await screen.findByRole('button',{name:'Resume original request'});fireEvent.click(retry);fireEvent.click(retry);
     await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     const request=vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
