@@ -78,3 +78,28 @@ page-only citation schema. Whole recaps and carried prior claims are not offered
 Check the saved-page citation control, the Stafl preview and exact reopened
 bytes, and player denial. Concurrent and rollback readers must support the
 optional recap citation field before it is written.
+
+### Stafl confirmed save
+
+The serial successor to #5103 is `codex/stafl-confirmed-save`, based on
+`d08d37e0079d`. Scope covers the ordinary Stafl fixture, action catalog and
+pinned evidence documents. The test uses the existing Build review HTTP
+boundary, workspace page commit and citation reopen. Check that prepare
+requires the bound target and leaves the committed page unchanged, Save
+produces one revision, confirmation is idempotent, and citations remain
+exact after reopening. Use synthetic provider transports and one disposable
+App clone. This slice changes verification only.
+
+### Shared Graph object navigation
+
+The serial successor to #5104 is `codex/shared-native-object-selection`, based
+on `8f57d98a5fa1`. It owns Graph offer and examined-state assembly in the
+pending Build driver and shared Plan/Play driver. One host projector reads
+durable grants and observations and one formats object choices. Keep each
+driver's validation and access boundary. Verify the existing fanout ballot,
+ordinary Build and Play citation creation, and the Plan mixed Graph/source batch
+in one disposable App clone. The Build reopen probe reached the existing
+assertion route and got a 409. That route reads the shared receipt query, which
+a pending Build receipt does not carry. Fix this separately at the query
+resolution owner and verify reopening. The older deferred Build fixture's
+response envelope mismatch reproduces on the parent.

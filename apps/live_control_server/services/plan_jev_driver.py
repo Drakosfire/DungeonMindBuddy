@@ -621,30 +621,18 @@ class PlanJevDriver:
 
     def _native_object_candidates(self, *, examined=False, opened=()):
         from application_state.agent_conversation.native_plan_assertions import object_record_catalog
-        query = self.adapter.native_query
-        result = []
-        for unit in object_record_catalog(query).units:
-            statement_ids, assertion_ids = unit.statement_ids, unit.assertion_ids
-            if not statement_ids and not assertion_ids:
-                continue  # Query gap codes retain unavailable/empty discovery status.
-            remaining = (set(statement_ids) - self.native_statement_attempts
-                or set(assertion_ids) - self.native_assertion_attempts)
-            if bool(remaining) == examined:
-                continue
-            keys = {(False, i) for i in statement_ids} | {(True, i) for i in assertion_ids}
-            status = 'opened' if keys <= set(opened) else 'partial' if keys & set(opened) else 'unavailable'
-            result.append(RetrievalCandidate(handle=unit.handle, label=unit.label,
-                kind=(f'Previously selected native object: {status}; not an answer-sufficiency verdict' if examined else
-                    'Native Graph object; open its complete admitted statement and assertion support')))
-        return tuple(result)
+        if catalog is None:
+            catalog = object_record_catalog(self.adapter.native_query)
+        from .native_object_navigation import object_candidates
+
+        return object_candidates(catalog, statement_attempts=self.native_statement_attempts,
+            assertion_attempts=self.native_assertion_attempts, examined=examined, opened=opened)
 
     def _native_object_examined(self):
         """Navigation only after both record families settle under the frozen owner."""
-        from application_state.agent_conversation.native_plan_assertions import (
-            NativeGraphQueryV4, NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1)
-        from application_state.agent_conversation.native_plan_statements import (
-            NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1)
+        from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
         from application_state.agent_conversation.native_reads import validate_execution_binding
+        from .native_object_navigation import object_read_state
         a = self.adapter
         if a.fence is None or not isinstance(getattr(a, 'native_query', None), NativeGraphQueryV4):
             return ()
@@ -654,22 +642,15 @@ class PlanJevDriver:
         if effective_native_query(receipt, execution).sha256 != a.native_query.sha256:
             raise ValueError('Native controller query differs from its frozen receipt')
         opened = set()
-        for grant_type, observed_type, field, attempts in (
-            (NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1,
-                'assertion_ids', self.native_assertion_attempts),
-            (NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1,
-                'statement_ids', self.native_statement_attempts),
-        ):
-            grants = [e for e in execution.events if isinstance(e, grant_type)]
-            observed = [e for e in execution.events if isinstance(e, observed_type)]
-            if ({e.event_id for e in grants} != {e.authorization_event_id for e in observed}
-                    or not attempts <= {i for e in grants for i in getattr(e, field)}):
+        state = object_read_state(execution)
+        for family, attempts in (('assertion', self.native_assertion_attempts),
+                                 ('statement', self.native_statement_attempts)):
+            grants, observed, attempted, records = state[family]
+            if ({event.event_id for event in grants} != set(observed) or not attempts <= attempted):
                 raise ValueError('Native acquisition must settle before another controller decision')
-            attempts.update(i for e in grants for i in getattr(e, field))
-            assertion = field == 'assertion_ids'
-            opened.update((assertion, r.assertion.assertion_id if assertion else r.support.statement_id)
-                for e in observed for r in e.reads)
-        return self._native_object_candidates(examined=True, opened=opened)
+            attempts.update(attempted)
+            opened.update((family == 'assertion', identity) for identity in records)
+        return self._native_object_candidates(examined=True, opened=opened, catalog=catalog)
 
     def _native_assertion_examined(self):
         from application_state.agent_conversation.native_plan_assertions import (
