@@ -747,6 +747,37 @@ def test_hosted_launch_denies_deferred_product_apis(monkeypatch):
     assert app.openapi_url is None
 
 
+def test_hosted_generated_image_placement_reaches_validation_only_for_world_owner(monkeypatch):
+    from types import SimpleNamespace
+
+    from apps.live_control_server.main import create_app
+    from apps.live_control_server.services import hosted_native_graph_access
+
+    def owned_world(subject, world):
+        if (subject, world) != ("synthetic-managed-user", "world-alpha"):
+            raise HTTPException(status_code=403, detail="World access denied")
+        return SimpleNamespace(world_id=world)
+
+    monkeypatch.setattr(hosted_native_graph_access, "_owned_world", owned_world)
+    app = create_app()
+    app.state.dms_principal_resolver = _resolver(DmsPrincipal(subject="synthetic-managed-user"))
+    client = _AsyncASGITestClient(app)
+    suffix = "/build-generated-images/00000000-0000-4000-8000-000000000001/validate-application"
+
+    def post(world, origin=FRONTEND_ORIGIN):
+        return client.post(f"/api/live/agent/worlds/{world}{suffix}", json={}, headers={"Origin": origin})
+
+    allowed = post("world-alpha")
+    assert allowed.status_code == 422, allowed.text
+    assert {tuple(error["loc"]) for error in allowed.json()["detail"]} == {
+        ("body", "after_editor_json"), ("body", "after_draft"),
+    }
+    assert post("world-other").status_code == 403
+    assert post("world-alpha", origin="https://attacker.example").status_code == 403
+    app.state.dms_principal_resolver = _resolver(None)
+    assert post("world-alpha").status_code == 401
+
+
 def test_hosted_cache_headers_follow_asset_fingerprints(tmp_path, monkeypatch):
     from apps.live_control_server import main
 
