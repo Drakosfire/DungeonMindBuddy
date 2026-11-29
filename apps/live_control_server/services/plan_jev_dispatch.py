@@ -98,7 +98,7 @@ class PlanJevDispatch:
         authority = getattr(adapter, "native_source_authority", None)
         if adapter.request.surface.surface_id=='play' and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import (
-                NativePlayIntentDecisionInputV1, NativePlayRetrievalDecisionInputV1,
+                NativePlayBatchDecisionInputV1, NativePlayIntentDecisionInputV1, NativePlayRetrievalDecisionInputV1,
             )
             from application_state.agent_conversation.native_play_work import project_work
             from application_state.agent_conversation.native_context import PlayWorkContextV1
@@ -118,7 +118,13 @@ class PlanJevDispatch:
             pins=dict(source_authority_status='available' if available else 'unavailable',
                 source_revision=authority.revision_id if available else None,
                 graph_revision=query.authority.revision_id if isinstance(query,NativePlanQueryV1) else None)
-            codec = NativePlayIntentDecisionInputV1 if play_intent_opening else NativePlayRetrievalDecisionInputV1
+            from application_state.agent_conversation.native_retrieval import play_read_batch_enabled
+
+            codec = NativePlayRetrievalDecisionInputV1
+            if play_intent_opening:
+                codec = NativePlayIntentDecisionInputV1
+            elif receipt is not None and play_read_batch_enabled(adapter.fence.turn.graph_context_execution):
+                codec = NativePlayBatchDecisionInputV1
             self.parent=codec(**fields,**pins,play_work=project_work(
                 work,provenance,_turn_idempotency_key(adapter.world_id,adapter.request.turn_id),proof))
         elif type(receipt) is t.SurfaceNativeContextReceiptV1:
@@ -423,7 +429,8 @@ class PlanJevDispatch:
             )
             from application_state.agent_conversation.jev_retrieval_contract import NativePlanBatchDecisionInputV3
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
-            planned = type(self.parent) is NativePlanBatchDecisionInputV3
+            from application_state.agent_conversation.jev_retrieval_contract import NativePlayBatchDecisionInputV1
+            planned = type(self.parent) in (NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1)
             if planned:
                 selected_fields['post_read_plan'] = selected.post_read_plan
             if opening:

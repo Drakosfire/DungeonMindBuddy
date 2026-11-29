@@ -1055,7 +1055,10 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                     choice = (deferred_work[mode][0] if mode in deferred_work else
                               'read_source' if mode in {'automatic','rules','graph'} else 'discuss')
                 else:
-                    choice='finish_retrieval' if name=='operation' else 'include' if include else 'exclude'
+                    if name == 'post_read_plan':
+                        choice = 'finish_if_selected_reads_succeed'
+                    else:
+                        choice = 'finish_retrieval' if name == 'operation' else 'include' if include else 'exclude'
                 answers[name]={'type':'choice','choice':choice,'confidence':1,
                     'probabilities':{key:float(key==choice) for key in question['criteria']}}
             assert body['model'] in {'jev-1.14.0', 'typesafe-ai/jev-1.14.0'}
@@ -1197,7 +1200,9 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     delivered=response.rules_context.base_context if mode=='rules' else response.play_context
     assert type(delivered.receipt) is SurfaceNativeContextReceiptV1
     assert delivered.delivery_replay is False
-    assert len(decisions.calls)==(3 if mode in {'automatic','rules','graph'} else 1) and len(wire.calls)==1
+    expected_decisions = 3 if mode == 'rules' else 2 if mode in {'automatic', 'graph'} else 1
+    assert len(decisions.calls) == expected_decisions
+    assert len(wire.calls) == 1
     openings=[json.loads(call.content) for call in decisions.calls
               if 'requested_work' in json.loads(call.content)['questions']]
     assert len(openings) == 1
@@ -1215,7 +1220,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     replay=execute_agent_turn(request,**kwargs)
     assert (replay.rules_context.base_context if mode=='rules' else replay.play_context).delivery_replay is True
     assert replay.answer.text==response.answer.text
-    assert len(decisions.calls)==(3 if mode in {'automatic','rules','graph'} else 1) and len(wire.calls)==1
+    assert len(decisions.calls) == expected_decisions and len(wire.calls) == 1
     stored=AgentConversationService().list_turns(world,wire.adapter.turn.conversation_id)[-1]
     if mode=='rules':stored=stored.base_projection.turn
     if openings:
@@ -1266,6 +1271,9 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert 'surface_work' not in state
     if mode in {'selected','automatic','mixed'}:assert stored.completion.native_body_citations
     if mode == "automatic":
+        conclusion, = [event for event in stored.graph_context_execution.events
+                       if event.kind == "native_read_batch_concluded_v1"]
+        assert appended.index("native_direct_source_observed_v1") < appended.index(conclusion.kind)
         assert "native_direct_source_authorized_v1" in appended
         assert "native_direct_source_observed_v1" in appended
         import psycopg

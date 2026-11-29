@@ -39,7 +39,10 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
     from .native_execution import BuildPendingExecutionV1
 
     pending_build = type(execution) is BuildPendingExecutionV1
-    if not pending_build and not initial_source_discovery_enabled(execution):
+    from .native_retrieval import play_read_batch_enabled
+
+    if not (pending_build or initial_source_discovery_enabled(execution)
+            or play_read_batch_enabled(execution, before_sequence=before_sequence)):
         return None
     events = execution.events if before_sequence is None else execution.events[:before_sequence]
     selections = [e for e in events if isinstance(e, t.PlanJevRetrievalSelectionV1)]
