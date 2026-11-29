@@ -170,3 +170,47 @@ def test_unresolved_selection_requires_fresh_authoring_not_inferred_discussion()
     unresolved=SimpleNamespace(graph_context_execution=SimpleNamespace(events=[]))
     with pytest.raises(retry.AuthoringRetryRequiredError,match='authoring target'):
         retry.retained_discussion_capture(unresolved)
+
+
+@pytest.mark.parametrize("disposition,outgoing,accepted", [
+    ("ready", None, True),
+    ("send_again", None, True),
+    ("unknown_outcome", None, False),
+    ("ready", ("successor",), False),
+])
+def test_question_retry_admits_only_a_settled_leaf(monkeypatch, disposition, outgoing, accepted):
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation.types import BuildGraphIntentV1, RetryTurnReference
+
+    world, conversation_id, turn_id = "test-world", uuid4(), uuid4()
+    old_provenance = SimpleNamespace(
+        surface_id="build", primary_work=SimpleNamespace(kind="build", object_id="old-page")
+    )
+    new_provenance = SimpleNamespace(
+        surface_id="build", primary_work=SimpleNamespace(kind="build", object_id="current-page")
+    )
+    message = "What did we discuss?"
+    parent = retry.Turn.model_construct(
+        turn_id=turn_id, world_id=world, conversation_id=conversation_id,
+        revision=2, provenance=old_provenance, user_text=message,
+    )
+    intent = BuildGraphIntentV1.model_construct(
+        retry_of=RetryTurnReference(turn_id=turn_id, revision=2, question_only=True),
+    )
+    submission = SimpleNamespace(
+        world_id=world, conversation_id=conversation_id, user_text=message,
+        provenance=new_provenance, submitted_intent_v2=intent,
+    )
+
+    monkeypatch.setattr(retry.repo, "lock_turn", lambda conn, world_id, turn_id: parent)
+    monkeypatch.setattr(retry, "_edges", lambda conn, parent: (None, outgoing))
+    monkeypatch.setattr(retry, "_settled", lambda conn, parent, lock: disposition)
+
+    if accepted:
+        assert retry.validate_predecessor(None, submission) == (parent, None)
+        with pytest.raises(retry.RetryUnavailableError, match="authoring authority"):
+            retry.validate_predecessor(None, submission, capability=object())
+    else:
+        with pytest.raises(retry.RetryUnavailableError, match=disposition if not outgoing else "retried"):
+            retry.validate_predecessor(None, submission)

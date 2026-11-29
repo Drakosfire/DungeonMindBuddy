@@ -1042,12 +1042,15 @@ class RetryTurnReference(StrictModel):
     turn_id: UUID
     revision: int = Field(strict=True, ge=1)
     retained_snapshot_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    question_only: Literal[True] | None = None
 
     @model_serializer(mode="wrap")
     def retain_ordinary_reference(self, serialize):
         value = serialize(self)
         if self.retained_snapshot_sha256 is None:
             value.pop("retained_snapshot_sha256", None)
+        if self.question_only is None:
+            value.pop("question_only", None)
         return value
 
 

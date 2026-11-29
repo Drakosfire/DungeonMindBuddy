@@ -423,10 +423,26 @@ def validate_predecessor(conn, submission, capability=None):
         or new.surface_id != "build"
         or old.primary_work.kind != "build"
         or new.primary_work.kind != "build"
-        or old.primary_work.object_id != new.primary_work.object_id
+        or (not reference.question_only and old.primary_work.object_id != new.primary_work.object_id)
         or parent.user_text != submission.user_text
     ):
         raise RetryUnavailableError("Retry requires the same question and Build page")
+    if reference.question_only:
+        if (
+            reference.retained_snapshot_sha256 is not None
+            or capability is not None
+            or intent.build_write_capability_sha256 is not None
+            or intent.build_reference_image_id is not None
+            or intent.build_image_move_capture_sha256 is not None
+            or getattr(intent, "authored_references", None) is not None
+            or intent.reviewed_step is not None
+        ):
+            raise RetryUnavailableError("A question retry cannot carry authoring authority")
+        incoming, outgoing = _edges(conn, parent)
+        reason = "retried" if outgoing else _settled(conn, parent, lock=True)
+        if reason not in {"ready", "send_again"}:
+            raise RetryUnavailableError(f"Retry unavailable: {reason}. Refresh history before retrying.")
+        return parent, incoming
     validate_reference_retry(parent, intent)
     native = _native_action(parent.graph_context_execution)
     original_image = native.intent.build_reference_image_id if native is not None else None

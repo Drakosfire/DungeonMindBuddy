@@ -399,8 +399,11 @@ function readPendingPlayTurn(worldId: string, serialized: string|null = window.l
       || !isBuildImageMoveCapture(value.request.build_image_move_capture, worldId, value.request.primary_work.object_id,
         value.request.primary_work.expected_revision, value.request.primary_work.expected_content_sha256)))
     || ("retry_of" in value.request && (value.request.surface.surface_id!=='build'
-      || !hasExactKeys(value.request.retry_of,['turn_id','revision',...(isRecord(value.request.retry_of)&&'retained_snapshot_sha256' in value.request.retry_of?['retained_snapshot_sha256']:[])])
+      || !hasExactKeys(value.request.retry_of,['turn_id','revision',...(isRecord(value.request.retry_of)&&'retained_snapshot_sha256' in value.request.retry_of?['retained_snapshot_sha256']:[]),...(isRecord(value.request.retry_of)&&'question_only' in value.request.retry_of?['question_only']:[])])
       || ('retained_snapshot_sha256' in value.request.retry_of && (typeof value.request.retry_of.retained_snapshot_sha256!=='string'||!/^[a-f0-9]{64}$/.test(value.request.retry_of.retained_snapshot_sha256)||'build_write_capability' in value.request))
+      || ('question_only' in value.request.retry_of && (value.request.retry_of.question_only !== true
+        || 'retained_snapshot_sha256' in value.request.retry_of || 'build_write_capability' in value.request
+        || 'build_image_move_capture' in value.request || 'build_authored_references' in value.request))
       || !commandUuid(value.request.retry_of.turn_id)||!isPositiveRevision(value.request.retry_of.revision)
       || !isRecord(value.request.build_draft_context)||'reviewed_step' in value.request
       || !isRecord(value.request.graph_request)||value.request.graph_request.mode!=='world'))
@@ -4683,7 +4686,8 @@ export function WorldPlanAgentConversation({
       const staleBuildSource = request.primary_work.kind === 'build'
         && !(request as WorldBuildAgentTurnRequestV1).reviewed_step
         && reason instanceof LiveApiError && reason.code === 'build_source_unavailable';
-      let preserveRejectedComposer=request.primary_work.kind==='build'&&!!(request as WorldBuildAgentTurnRequestV1).retry_of?.retained_snapshot_sha256;
+      const retry = request.primary_work.kind === 'build' ? (request as WorldBuildAgentTurnRequestV1).retry_of : undefined;
+      let preserveRejectedComposer=!!(retry?.retained_snapshot_sha256 || retry?.question_only);
       if (rejectedBeforeDispatch) {
         if(request.surface.surface_id==='play'&&(request as WorldPlayAgentTurnRequestV1).authored_references){
           const refs=(request as WorldPlayAgentTurnRequestV1).authored_references!;
@@ -4821,7 +4825,7 @@ export function WorldPlanAgentConversation({
   }
 
   async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault">, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
-    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references']}, retryQuestion = false) {
+    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references']}, retryQuestion?: TurnRetryContext) {
     event?.preventDefault();
     const sendStartedAt = event && isBuild ? performance.now() : undefined;
     const tourDispatch=guidance?.captureScope()??null;
@@ -4852,6 +4856,8 @@ export function WorldPlanAgentConversation({
       if (!visible || !source || source.worldId !== verifiedWorldId || !historySnapshotRef.current
         || historyLoading || historyError || !message || sending
         || requestRef.current || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError) return;
+      if (retryQuestion && (!useWorldGraphForAsk || !buildMode?.composeBridge))
+        throw new Error('Open an editable Build page with World context to retry this question.');
       if(freshBuildRetry&&(!useWorldGraphForAsk||!questionOverride||!freshBuildRetry.context.eligible
         ||freshBuildRetry.context.world_id!==source.worldId||freshBuildRetry.context.conversation_id!==historySnapshotRef.current.conversation_id
         ||historySnapshotRef.current.active_conversation_id!==freshBuildRetry.context.conversation_id))
@@ -4866,6 +4872,7 @@ export function WorldPlanAgentConversation({
       const request: WorldBuildAgentTurnRequestV1 = {
         ...(referenceInput?{build_authored_references:referenceInput}:{}),
         ...(explicitRequest?.reviewedStep?{reviewed_step:explicitRequest.reviewedStep}:{}),
+        ...(retryQuestion ? {retry_of:{turn_id:retryQuestion.turn_id,revision:retryQuestion.revision,question_only:true}} : {}),
         ...(freshBuildRetry?{retry_of:{turn_id:freshBuildRetry.context.turn_id,revision:freshBuildRetry.context.revision}}:{}),
         schema: "dmb_agent_turn_request_v1", client_thread_id: explicitRequest?.clientThreadId ?? crypto.randomUUID(), turn_id: explicitRequest?.turnId ?? crypto.randomUUID(),
         surface: { surface_id: "build", instance_id: source.surfaceInstanceId },
@@ -4887,7 +4894,7 @@ export function WorldPlanAgentConversation({
         requestRef.current = { token, scopeKey, fenceKey: fence };
         setSending(true);
         try {
-          const prepared=await buildCompose.prepareHarnessTurn(request.turn_id,retryQuestion||guestBuildDiscussion||discussionOnly||explicitRequest?.reviewedKind==='discuss',
+          const prepared=await buildCompose.prepareHarnessTurn(request.turn_id,!!retryQuestion||guestBuildDiscussion||discussionOnly||explicitRequest?.reviewedKind==='discuss',
             freshBuildRetry?.context.author_interaction==='select_passage',!!freshBuildRetry?.context.reference_image_id,
             freshBuildRetry?.context.reference_image_id, !retryQuestion && !explicitRequest && !freshBuildRetry,
             !retryQuestion && !guestBuild && !explicitRequest && !freshBuildRetry && !discussionOnly && !source.dirty);
@@ -5069,7 +5076,7 @@ export function WorldPlanAgentConversation({
         if (current.active_conversation_id !== snapshot.conversation_id)
           throw new Error('The conversation changed while checking this question. Nothing was sent.');
         setRetryPresentationOrigin({scopeKey,turnId:full.turn_id});
-        await submitPlay(undefined, false, full.user_text, undefined, undefined, true);
+        await submitPlay(undefined, false, full.user_text, undefined, undefined, full.retry_context);
         return;
       }
       if (originalRequest === "selection" && full.retry_context.author_interaction !== 'select_passage')
@@ -6843,9 +6850,9 @@ export function WorldPlanAgentConversation({
             && history?.active_conversation_id === history?.conversation_id
             && <>
               <ConversationRecovery question={turn.user_text} blocked={composerBusy} onRetry={() => retrySavedMessage(turn)}/>
-              {isBuild && (selectPassage ? passagePrompt(() => retrySavedMessage(turn, "selection"))
+              {isBuild && <details><summary>Original request options</summary>{selectPassage ? passagePrompt(() => retrySavedMessage(turn, "selection"))
                 : <ConversationRecovery question={turn.user_text} blocked={composerBusy}
-                    label="Resume original request" onRetry={() => retrySavedMessage(turn, "resume")}/>)}
+                    label="Resume original request" onRetry={() => retrySavedMessage(turn, "resume")}/>}</details>}
             </>}
         </div>}
         <div className="world-plan-agent-conversation__turn-debug">{renderReplyDetails(turn, false, previousAttempts.length ? <details>
@@ -7034,11 +7041,11 @@ export function WorldPlanAgentConversation({
             && turn.retry_context?.eligible
             ? <>
                 <ConversationRecovery question={turn.user_text} blocked={composerBusy} onRetry={() => retrySavedMessage(turn)}/>
-                {selectPassage
+                <details><summary>Original request options</summary>{selectPassage
                   ? passagePrompt(async () => {setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);})
                   : <ConversationRecovery question={turn.user_text} blocked={composerBusy}
                       label="Resume original request"
-                      onRetry={async () => {setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);}}/>}
+                      onRetry={async () => {setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);}}/>}</details>
               </>
             : !historicalAttempt && !isBuild && turn.provenance.surface_id === (isReadOnly ? "play" : "plan")
             && turn.provenance.primary_work.object_id === (isReadOnly ? playMode?.admittedRun?.runId : documentId)
