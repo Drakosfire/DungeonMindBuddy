@@ -12,9 +12,11 @@ from apps.live_control_server.config import repo_root
 from apps.live_control_server.models.build_recap_launch import BuildRecapLaunchRequest
 from apps.live_control_server.models.exact_run_candidate_projection import ExactRunCandidateProjection
 from apps.live_control_server.models.build_worldbuilding_launch import BuildWorldbuildingLaunchRequest
+from apps.live_control_server.routes.saved_recap_reads import router as saved_recap_router
 from apps.live_control_server.services.native_recap_source_admission import public_run
 
 router = APIRouter(tags=["build-extraction"])
+router.include_router(saved_recap_router)
 
 
 @router.post("/build-recap-launches")
