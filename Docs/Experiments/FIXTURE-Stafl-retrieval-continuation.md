@@ -114,3 +114,29 @@ Materialization, validation and storage were not timed separately.
 - Opening writer SHA-256 `8af1db4eed23233346f208b88aca519430d88c7da436ffbffd0d8a7a1e081423`
 - Continuation writer SHA-256 `79b9ae84e02b2ad47f0bf9552029fcb0ac521bb897dd8ad722e5c59177869123`
 - Reopened excerpt SHA-256 `e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d`
+
+## Original recap corpus replay
+
+On `4d54406d8300`, the ordinary Build replay used 46 unique top-level Longmont
+recap Markdown bodies from the tracked tree (18 Campaign 1 and 28 Campaign 2).
+Their original bytes total 290,110. The inventory hash is
+`178532f1c15ae4d656a33f61ebce20799ebc243324ba10dde0a822b21c5ca444`,
+computed over the JSON array of file SHA-256 values in sorted path order.
+The fixture excludes normalized and archived versions. Its standard synthetic
+sources also remain available. The Session 3 target is the entire original
+Campaign 2 recap, with the selected section reopened against its exact source
+revision. The citation response matched before and after confirmed Save.
+
+| Ordinary local turn | Jev calls | Source searches | Whole-document reads | Section reads | Elapsed |
+|---|---:|---:|---:|---:|---:|
+| Opening to returned clarification | 2 | 0 | 0 | 0 | 1.620 s |
+| Continuation to writer transport | 6 | 1 | 0 | 1 | 3.826 s |
+
+The source excerpt SHA-256 was
+`2869b0d88f1251e5d2e6b06131a117cf98a9628b9148d84d7b6c0520457f2a7e`.
+One provider-free run used a disposable App database and the in-memory Core
+test repository. Jev offered and selected a fixed known section, and the
+writer staged a fixed excerpt-supported preview. It measures host work at
+recap corpus scale under deterministic choices. Current production retrieval
+quality, service latency, and separate materialization, validation and storage
+timings remain unmeasured.

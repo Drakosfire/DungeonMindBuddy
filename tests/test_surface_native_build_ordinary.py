@@ -360,7 +360,8 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
     _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, finish_after_reads=True)
 
 
-def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_after_reads):
+def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_after_reads,
+                            target_recap=STAFL_RECAP, corpus_sources=()):
     from copy import deepcopy
     from time import perf_counter
     from application_state.build_proposal.service import BuildProposalService
@@ -449,7 +450,8 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
 
     replay = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
         contextual="ambiguous", requested_work="write_current_page", capture_pending=True,
-        message=STAFL_REQUEST, dispatch=send, native_body="direct_support", native_source_text=STAFL_RECAP,
+        message=STAFL_REQUEST, dispatch=send, native_body="direct_support", native_source_text=target_recap,
+        native_corpus_sources=corpus_sources,
         finish_after_reads=finish_after_reads, stafl_target=destination, proposal_markdown=timeline,
         before_provider=capture_writer_ready)
     assert any(name == "prepare_pending_native_source" for name, _ in read_stages)
@@ -526,12 +528,43 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
     assert pre_save_citations == [reopened.content]
 
     citations = reopened.json()
+    from application_state.agent_conversation.native_corpus import acquired_body_reads
+
+    body_reads = acquired_body_reads(replay.turn.graph_context_execution)
+    full_documents = sum(read.excerpt.selector_policy == "native_full_document_v1" for read in body_reads)
+    measurements.update(section_reads=len(body_reads) - full_documents, full_document_reads=full_documents,
+                        source_searches=sum(event.kind == "native_body_search_observed_v1" for event in events))
     return SimpleNamespace(
         requests=tuple(bytes(request.content) for request in replay.writer.calls),
         source_content=citations["content"],
         excerpt_sha256=citations["citation"]["excerpt_sha256"],
         measurements=measurements,
     )
+
+
+def test_stafl_on_original_longmont_recap_corpus(lane, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    root = Path(__file__).parents[1] / "corpus/eldyrwild-markdown/Longmont Campaign"
+    target = root / "Campaign 2/Session Recaps/Session 3 - Recap.md"
+    bodies = {}
+    for path in sorted(root.glob("Campaign */Session Recaps/Session *.md")):
+        raw = path.read_bytes()
+        bodies.setdefault(sha256(raw).hexdigest(), (path.relative_to(root).as_posix(), raw.decode()))
+    target_body = target.read_bytes()
+    target_digest = sha256(target_body).hexdigest()
+    assert target_digest in bodies and len(bodies) > 30
+    extras = tuple((digest, text) for digest, (_, text) in bodies.items() if digest != target_digest)
+    replay = _stafl_placement_replay(lane, tmp_path, monkeypatch, "page_body", finish_after_reads=True,
+        target_recap=target_body.decode(), corpus_sources=extras)
+    assert "Before heading to sleep Stafl asks" in replay.source_content
+    print(json.dumps({
+        "original_recap_count": len(bodies),
+        "original_recap_bytes": sum(len(text.encode()) for _, text in bodies.values()),
+        "original_recap_inventory_sha256": sha256(json.dumps(list(bodies), separators=(",", ":")).encode()).hexdigest(),
+        "excerpt_sha256": replay.excerpt_sha256,
+        **replay.measurements,
+    }, sort_keys=True))
 
 
 def test_stafl_final_batch_preserves_exact_writer_requests_and_citation(application_state_dsn, tmp_path, monkeypatch):
@@ -721,7 +754,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=()):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import native_graph_reads as native, managed_world_graph_projection as managed
     from apps.live_control_server.services import build_jev_runtime as factory
@@ -957,6 +990,16 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 space_id=world,admission_id='human-selected-source',expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
                 created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification='dungeonbuddy.source:session_recap',authority='primary',
                 visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=[dict(client_ref='opening',evidence_role='context',start_byte=0,end_byte=len(raw),expected_slice_sha256=sha256(raw).hexdigest())]))
+        for source_digest, markdown in native_corpus_sources:
+            raw = markdown.encode()
+            publish_native_text_source_evidence(repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
+                semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(), request=NativeTextSourceAdmissionV1(
+                    space_id=world, admission_id=source_digest, expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
+                    created_at=NOW, body_text=markdown, expected_body_sha256=source_digest,
+                    source_classification='dungeonbuddy.source:session_recap', authority='primary',
+                    visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']}, spans=[
+                        dict(client_ref='recap', evidence_role='context', start_byte=0, end_byte=len(raw),
+                             expected_slice_sha256=source_digest)]))
         if authored_source:
             context=prepare_native_source_context(managed_world_id=world,principal=GM,repository=lane.repo,
                 resolve_identity=lambda _:SimpleNamespace(managed_world_id=world,native_world_id=world,binding_version=1,provisioning_id=None))
@@ -1080,10 +1123,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if stafl_target and candidates:
                 sections = {i for i, c in enumerate(candidates)
                     if c["kind"] in {"Exact source section", "Select passage from inspected source"}
-                    and "Longmont Session 3" in c["label"]}
+                    and ("Longmont Session 3" in c["label"] or "Session 3 Recap" in c["label"])}
                 navigation = {i for i, c in enumerate(candidates)
                     if c["kind"] == "Source lexical navigation; not evidence or semantic completeness"}
-                excerpt_already_open = any("Longmont Session 3" in row["label"]
+                excerpt_already_open = any("Longmont Session 3" in row["label"] or "Session 3 Recap" in row["label"]
                     for row in body["state"].get("examined_subjects", []))
                 selected = set() if excerpt_already_open else sections or navigation or selected
             if failure == "deferred_graph_citation":
