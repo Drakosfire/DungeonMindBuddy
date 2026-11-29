@@ -639,35 +639,20 @@ class PlanJevDriver:
         ))
 
     def _read_native(self, record_kind, identities):
-        from uuid import uuid4
-        from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadAuthorizedV1
-        from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadAuthorizedV1
-        from .agent_turn_service import _require_fresh_execution_append
-        from .native_graph_reads import read_selected
+        from .native_object_navigation import authorize_graph_read, observe_graph_read
+
         if record_kind == "assertion":
-            attempts, grant_type = self.native_assertion_attempts, NativePlanAssertionReadAuthorizedV1
+            attempts = self.native_assertion_attempts
         elif record_kind == "statement":
-            attempts, grant_type = self.native_statement_attempts, NativePlanStatementReadAuthorizedV1
+            attempts = self.native_statement_attempts
         else:
             raise ValueError("Unknown native selected-read record kind")
         if attempts & set(identities):
             raise ValueError(f"Native {record_kind} cannot be reacquired")
-        a, grant_id = self.adapter, uuid4()
-        # APP validates the acknowledged selection before either Core port opens support.
-        a.turn = _require_fresh_execution_append(a.fence.append("authorize_native_read", "event_id", grant_id,
-            record_kind=record_kind, record_ids=tuple(identities)))
+        adapter = self.adapter
+        grant = authorize_graph_read(adapter, record_kind, identities)
         attempts.update(identities)
-        grant = next(e for e in a.fence.turn.graph_context_execution.events
-            if isinstance(e, grant_type) and e.event_id == grant_id)
-        from .native_retrieval_activity import observe_native_retrieval
-        activity_target = f'native-{record_kind}-read:{grant_id}'
-        observe_native_retrieval(a, record_kind + '_read', activity_target)
-        context = a.native_query_context
-        reads, unavailable = read_selected(context, grant, context.principal)
-        a.turn = _require_fresh_execution_append(a.fence.append("observe_native_read", "event_id", uuid4(),
-            authorization_event_id=grant_id, reads=reads, unavailable_ids=unavailable))
-        observe_native_retrieval(a, record_kind + '_read', activity_target, completed=True, unavailable=bool(unavailable))
-        if unavailable:
+        if observe_graph_read(adapter, adapter.native_query, record_kind, grant):
             self.gaps.append(f"native_{record_kind}_support_unavailable")
 
     def _native_object_candidates(self, *, examined=False, opened=(), catalog=None):
