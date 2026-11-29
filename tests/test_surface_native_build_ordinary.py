@@ -357,13 +357,24 @@ STAFL_RECAP = ("# Intro\n\nA separate recap section.\n\n# Longmont Session 3\n\n
 
 @pytest.mark.parametrize("destination", ["page_body", "prose_target"])
 def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, monkeypatch, destination):
+    _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, finish_after_reads=True)
+
+
+def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_after_reads):
     from copy import deepcopy
+    from time import perf_counter
     from application_state.build_proposal.service import BuildProposalService
     from apps.live_control_server.services import build_pending_app_pages, build_pending_source, plan_source_turn
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
 
     read_stages = []
     pre_save_citations = []
+    measurements = {}
+    started = 0.0
+
+    def capture_writer_ready(adapter, provider):
+        if provider == "openai":
+            measurements["writer_ready_s"] = perf_counter() - started
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
 
@@ -382,14 +393,18 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
     timeline = f"## Session 3\n\n{detail}" if destination == "page_body" else detail
 
     def send(client, world, body, decisions):
+        nonlocal started
         body["build_authored_references"] = None
+        started = perf_counter()
         initial = client.post("/api/live/agent/turn", json=body)
+        measurements["opening_s"] = perf_counter() - started
         assert initial.status_code == 200, initial.text
         question, = initial.json()["knowledge_context"]["completion"]["collaboration"]["questions"]
         assert question["text"] == STAFL_QUESTION
         assert not read_stages
         conversation_id = UUID(body["build_write_capability"]["conversation_id"])
         assert not proposal_service.list(world, conversation_id)
+        measurements["opening_jev"] = len(decisions.calls)
 
         answer = "Fill the page" if destination == "page_body" else "Insert after the paragraph in The place."
         continuation = deepcopy(body)
@@ -402,7 +417,9 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
         continuation["build_draft_context"]["expected_pointer_revision"] = revision
         capability = continuation["build_write_capability"]
         capability.update(idempotency_key=str(uuid4()), expected_pointer_revision=revision)
+        started = perf_counter()
         resumed = client.post("/api/live/agent/turn", json=continuation)
+        measurements["continuation_jev"] = len(decisions.calls) - measurements["opening_jev"]
         assert resumed.status_code == 200, resumed.text
         record = proposal_service.get(world, UUID(capability["idempotency_key"]))
         assert record.state == "proposed" and not record.inserted_in_draft
@@ -433,9 +450,18 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
     replay = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
         contextual="ambiguous", requested_work="write_current_page", capture_pending=True,
         message=STAFL_REQUEST, dispatch=send, native_body="direct_support", native_source_text=STAFL_RECAP,
-        finish_after_reads=True, stafl_target=destination, proposal_markdown=timeline)
+        finish_after_reads=finish_after_reads, stafl_target=destination, proposal_markdown=timeline,
+        before_provider=capture_writer_ready)
     assert any(name == "prepare_pending_native_source" for name, _ in read_stages)
     assert replay.turn.status == "completed"
+    events = replay.turn.graph_context_execution.events
+    selected = next(event for event in reversed(events) if event.kind == "native_retrieval_selected_v2")
+    conclusions = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
+    if finish_after_reads:
+        conclusion, = conclusions
+        assert selected.operation == "select_candidates" and conclusion.selection_event_id == selected.event_id
+    else:
+        assert not conclusions and selected.operation == "finish_retrieval"
 
     from apps.live_control_server.services.workspace_document_registry import get_committed_page_snapshot
 
@@ -498,6 +524,48 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
     reopened = client.get(citation_url)
     assert reopened.status_code == 200, reopened.text
     assert pre_save_citations == [reopened.content]
+
+    citations = reopened.json()
+    return SimpleNamespace(
+        requests=tuple(bytes(request.content) for request in replay.writer.calls),
+        source_content=citations["content"],
+        excerpt_sha256=citations["citation"]["excerpt_sha256"],
+        measurements=measurements,
+    )
+
+
+def test_stafl_final_batch_preserves_exact_writer_requests_and_citation(application_state_dsn, tmp_path, monkeypatch):
+    from tests.test_source_statements import make_lane
+
+    arms = []
+    for finish_after_reads in (False, True):
+        directory = tmp_path / ("final-batch" if finish_after_reads else "explicit-finish")
+        directory.mkdir()
+        with monkeypatch.context() as isolated:
+            lane = make_lane(directory, isolated, narrow=True)
+            arms.append(_stafl_placement_replay(lane, directory, isolated, "page_body",
+                finish_after_reads=finish_after_reads))
+    control, candidate = arms
+    assert len(control.requests) == len(candidate.requests) == 2
+    for left, right in zip(control.requests, candidate.requests, strict=True):
+        if left == right:
+            continue
+        before, after = json.loads(left), json.loads(right)
+        compared = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+        if compared == {"input"} and isinstance(before["input"], str):
+            before, after = json.loads(before["input"]), json.loads(after["input"])
+            compared = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+        raise AssertionError({key: (before.get(key), after.get(key)) for key in compared})
+    assert control.source_content == candidate.source_content
+    assert control.excerpt_sha256 == candidate.excerpt_sha256
+    assert candidate.measurements["opening_jev"] == control.measurements["opening_jev"]
+    assert candidate.measurements["continuation_jev"] + 1 == control.measurements["continuation_jev"]
+    print(json.dumps({
+        "explicit_finish": control.measurements,
+        "final_batch": candidate.measurements,
+        "writer_request_sha256": [sha256(value).hexdigest() for value in candidate.requests],
+        "excerpt_sha256": candidate.excerpt_sha256,
+    }, sort_keys=True))
 
 
 @pytest.mark.parametrize("disposition", ["ready", "wrong_kind", "different_page", "remapped_inventory", "foreign_catalog"])
@@ -1015,7 +1083,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     and "Longmont Session 3" in c["label"]}
                 navigation = {i for i, c in enumerate(candidates)
                     if c["kind"] == "Source lexical navigation; not evidence or semantic completeness"}
-                selected = sections or navigation or selected
+                excerpt_already_open = any("Longmont Session 3" in row["label"]
+                    for row in body["state"].get("examined_subjects", []))
+                selected = set() if excerpt_already_open else sections or navigation or selected
             if failure == "deferred_graph_citation":
                 selected = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
             if direct_source == 'covered-batch' and candidates:
