@@ -210,11 +210,11 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
     the navigator refuses to repeat it. Stored completed acquisitions are reused.
     """
     from application_state.agent_conversation.build_pending_native import prepared_pending_source
-    from application_state.agent_conversation.native_batch_completion import selected_read_closure
     from application_state.agent_conversation.native_retrieval import current_selection
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
     from application_state.agent_conversation.native_corpus import native_corpus_search_handle
     from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE, rules_candidate
+    from .native_retrieval_completion import conclude_final_batch
     from .native_source_navigation import navigator
     receipt, execution = owner(adapter.fence.turn)
     authority, query = prepared_pending_source(receipt, execution)
@@ -276,11 +276,7 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
                     read=lambda *args: _read_statblock(adapter, *args),
                     authorize_current_access=adapter.pending_build_access)
                 acquired_statblocks.add(handle)
-            receipt, execution = owner(adapter.fence.turn)
-            if selected_read_closure(receipt, execution, selected.event_id):
-                _commit(adapter, 'conclude_pending_native_read_batch', event_id=uuid4(),
-                    selection_event_id=selected.event_id,
-                    authorize_current_access=adapter.pending_build_access)
+            if conclude_final_batch(adapter, selected.event_id):
                 return {}
         offers, examined = (), ()
         if type(query) is NativeGraphQueryV4:
