@@ -6,7 +6,7 @@ export type InspectionPin=InspectionScope&{native_world_id:string;binding_versio
 export type NativeAssertion={assertion_id:string;subject_entity_id:string;predicate:string;
  value:{kind:'literal';value:unknown}|{kind:'term_ref';term:string}|{kind:'entity_ref';entity_id:string};
  metadata:{scope:{axis:string;value:string}[];visibility:unknown;epistemic_basis:string;claim_mode:string;
- standing:string;evidence_ref_ids:string[];temporal_scope:unknown;domain_metadata:unknown[]}};
+ standing?:string|null;lifecycle?:'active'|'retracted'|null;evidence_ref_ids:string[];temporal_scope:unknown;domain_metadata:unknown[]}};
 export type NativeGraphCatalog={schema:'dmb_native_graph_catalog_v1';scope:InspectionPin;
  catalogue:{identity:{space_id:string;revision_id:string};entities:{entity_id:string}[];
  admitted_assertion_ids:string[];completeness:{status:'complete'|'partial';reason:string|null};
