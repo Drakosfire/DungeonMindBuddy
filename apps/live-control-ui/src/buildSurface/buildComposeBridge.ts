@@ -194,7 +194,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       kind:'ref',refType:'graph-node',refId:reference.node_id,label:reference.label,
     })}]};
   }
-  function rootBoundaryTransaction(captured: CapturedBuildInsertion, content: JSONContent[], idPrefix: string) {
+  function rootBoundaryTransaction(captured: CapturedBuildInsertion, content: JSONContent[], idPrefix: string, preserveImageBlockIdentity = false) {
     const proof = captured.proseTarget;
     const editor = captured.editor;
     if (!proof || !boundProse.has(captured) || !editor.isEditable || editor.state.doc.resolve(proof.from).depth !== 0)
@@ -204,9 +204,13 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
     const presentation = current?.pagePresentation;
     const retainPlain = presentation?.items.every(item => item.kind === 'block') === true;
     const retainsIds = hasPresentation(original) || retainPlain;
+    // A pasted block can have a live editor ID even on a plain Markdown page.
+    // The image validator requires a bound ID in that editor without changing the save format.
+    const assignIds = retainsIds || (preserveImageBlockIdentity
+      && original.content?.some(block => Boolean(block.attrs?.pageBlockId)));
     const baseId = `${idPrefix}-${proof.catalog_sha256.slice(0,32)}-${proof.from}`;
     const inserted = content.map((node, index) => {
-      if (!retainsIds) return editor.schema.nodeFromJSON(node);
+      if (!assignIds) return editor.schema.nodeFromJSON(node);
       if (!node.type || !editor.schema.nodes[node.type]?.spec.attrs?.pageBlockId)
         throw new Error('This page editor cannot retain block identities.');
       const pageBlockId = index === 0 ? baseId : `${baseId}-${index}`;
@@ -484,7 +488,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
         throw new Error('The reviewed paragraph differs from the placement target.');
       const content = admitMarkdownInsertion(mediaMarkdown(asset_id, alt)).content;
       const captured = await bridge.restore(basis, undefined, undefined, boundary);
-      const result = rootBoundaryTransaction(captured, content, 'page-generated-image');
+      const result = rootBoundaryTransaction(captured, content, 'page-generated-image', true);
       const afterEditorJson = JSON.stringify(result.after);
       const [editor_sha256, draft_sha256, content_sha256] = await Promise.all([
         sha256(afterEditorJson), sha256(result.body),
@@ -508,7 +512,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       if (!content || applied.has(captured))
         throw new Error('This image placement is no longer available. Review the current page.');
       preparedImages.delete(prepared);
-      const result = rootBoundaryTransaction(captured, content, 'page-generated-image');
+      const result = rootBoundaryTransaction(captured, content, 'page-generated-image', true);
       if (JSON.stringify(result.after) !== prepared.afterEditorJson || result.body !== prepared.afterDraft)
         throw new Error('The prepared image placement changed. Review the current page.');
       captured.editor.view.dispatch(closeHistory(result.transaction));
