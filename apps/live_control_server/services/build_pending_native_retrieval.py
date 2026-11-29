@@ -141,9 +141,10 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
     _, query = prepared_pending_source(receipt, execution)
     if getattr(adapter, 'native_query', None) != query:
         raise ValueError('Pending retrieval cannot substitute its prepared query')
-    sources = navigator(adapter)
+    sources = None
 
     def advance(producing):
+        nonlocal sources
         _, execution = owner(adapter.fence.turn)
         if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
             return None
@@ -159,6 +160,11 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
                 return None
             if selected.operation != 'select_candidates':
                 raise ValueError('Pending native discovery was already prepared once')
+            if producing is None and conclude_final_batch(adapter, selected.event_id):
+                return None
+        if sources is None:
+            sources = navigator(adapter)
+        if selected is not None:
             object_handles = ({u.handle for u in object_record_catalog(query).units}
                               if type(query) is NativeGraphQueryV4 else set())
             grant, search, auths_read, reads = sources._events()

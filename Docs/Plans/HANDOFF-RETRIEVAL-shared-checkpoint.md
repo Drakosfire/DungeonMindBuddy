@@ -189,3 +189,14 @@ fresh service instance. A stale revision must fail. The current revision
 must return the same ordered execution without a second event or source
 read. The test then interrupts the worker and verifies checkpoint retirement.
 Both isolated cases passed. No runtime change.
+
+### Finish a recovered settled batch
+
+The serial successor to #5120 is `codex/recover-settled-retrieval-batch`,
+based on `53dd39e0c109`. It owns the pending Build driver and its focused
+recovery ordering test. On restart, attempt the existing fenced final-batch
+proof before rebuilding source offers. Failed or incomplete proof continues
+through the existing read owner. A proven closure commits once and goes to
+the writer without a new source offer or Jev dispatch. No persisted shape
+changes. The regression isolates the driver ordering from the APP closure,
+which remains covered by the ordinary checkpoint cases.
