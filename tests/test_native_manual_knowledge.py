@@ -315,12 +315,30 @@ def snapshot(c):
     )
 
 
-def test_manual_real_APP_context_prepare_commit_primary_alias(manual_case):
+@pytest.mark.parametrize("migrated", [False, True])
+def test_manual_real_APP_context_prepare_commit_primary_alias(manual_case, migrated):
     c = manual_case
+    if migrated:
+        from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+        from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+        head = c.repo.get_head(c.space)
+        publish_audience_graph_migration(
+            c.repo, space_id=c.space, expected_parent_revision_id=head.head_revision_id,
+            domain_contract=c.domain, publication_id="manual-test-migration",
+            created_at=datetime.now(UTC), gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+        )
     before = snapshot(c)
     request, plan = prepare_packet(c)
     assert snapshot(c) == before
     assert plan["publication"]["evidence"]["mode"] == "new_intervals"
+    if migrated:
+        assert plan["publication"]["schema_version"] == "dm_governed_native_source_publication_v2"
+        for row in plan["publication"]["contribution"]["items"]:
+            if row["kind"] == "create_assertion":
+                assert row["metadata"]["lifecycle"] == "active"
+                assert "standing" not in row["metadata"]
+        assert "standing" not in plan["publication"]["aliases"][0]
     assert plan["review"]["source"]["appSourceRevisionId"] == str(
         c.source.source_revision_id
     )
@@ -1675,3 +1693,66 @@ def test_committed_recovery_ignores_bad_artifact_configuration(
     assert response.json()["receipt"] == committed.json()["receipt"]
     assert not attempted_configuration
     assert (snapshot(c), rows_snapshot(c.dsn)) == before
+
+
+@pytest.mark.parametrize("migrated", [False, True])
+def test_manual_intent_carries_revision_policy(migrated):
+    from types import SimpleNamespace
+
+    from apps.live_control_server.services.native_manual_knowledge import ManualObject, _operations
+
+    operation = ManualObject(kind="object", object_kind="npc", name="Witness", aliases=[])
+    operations, aliases = _operations(
+        SimpleNamespace(operation=operation),
+        [SimpleNamespace(evidence_ref_id="ev:test")],
+        None,
+        audience_schema=migrated,
+    )
+    assert aliases == ["Witness"]
+    metadata = operations[0].facts[0].metadata
+    assert metadata.evidence_ref_ids == ("ev:test",)
+    if migrated:
+        assert metadata.lifecycle == "active"
+        assert not hasattr(metadata, "standing")
+    else:
+        assert metadata.standing == "established"
+
+
+def test_manual_v2_composes_publishes_and_recovers_exact_source():
+    from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+    from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+    from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+    from apps.live_control_server.services.native_manual_knowledge import ManualObject, _compose
+    from tests import test_governed_native_source_publication_adoption as fixture
+
+    case = fixture.setup()
+    publish_audience_graph_migration(
+        case.repo,
+        space_id=case.space,
+        expected_parent_revision_id=case.repo.get_head(case.space).head_revision_id,
+        domain_contract=case.domain,
+        publication_id="manual-compose-migration",
+        created_at=fixture.NOW,
+        gm_label=GM_LABEL,
+        player_label=PLAYER_LABEL,
+    )
+    basis = fixture.basis(case, "new_intervals", "manual-compose-publication")
+    body = SimpleNamespace(
+        operation=ManualObject(kind="object", object_kind="npc", name="Witness", aliases=[]),
+        operation_id=basis.publication_id,
+        source=SimpleNamespace(native_world_id=case.space),
+        created_at=basis.created_at,
+        model_dump=lambda **_: {"fixture": "manual-compose"},
+    )
+    request, prepared = _compose(
+        case.repo, body, basis, case.domain, case.profile,
+        SimpleNamespace(subject="manual-owner"), graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
+    )
+    assert '"standing"' not in prepared
+    receipt = fixture.publish(case, request)
+    assert fixture.recover(case, request) == receipt
+    child = case.repo.get_revision(case.space, receipt.publication_receipt.published_revision_id)
+    assert child.revision.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
+    assert all("standing" not in row["metadata"] for row in child.graph_payload["assertions"])
+    assert child.graph_payload["aliases"][0]["alias_text"] == "Witness"

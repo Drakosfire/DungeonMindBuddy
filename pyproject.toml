@@ -32,9 +32,9 @@ dependencies = [
     # Retains reviewed-source sessions and atomic identity/source admission.
     # The postgres extra carries the in-process PostgreSQL adapter
     # dependencies used by the DungeonMind-backed World Graph authority.
-    "dungeonmind[postgres] @ git+https://github.com/Drakosfire/DungeonMind.git@25bf9991a8197945532d358e0bc305638ec85b50",
+    "dungeonmind[postgres] @ git+https://github.com/Drakosfire/DungeonMind.git@33f6ebf9b4a3b9867c35af1780d7436f100cc706",
     # Accepted WK17 native import isolation; retains exact-intent commit/source composition.
-    "worldkeeper @ git+https://github.com/Drakosfire/WorldKeeper.git@348c0dbf5156e7e7d5d951de90b9086501fc834f",
+    "worldkeeper @ git+https://github.com/Drakosfire/WorldKeeper.git@1eeb28342f4bc81ced92bc108bcf3f5b4aadeb2a",
     # Exact source pin: GenerationEngine #38 adds safe HTTP status/request-ID logs
     # for OpenAI-compatible provider failures; public errors remain generic.
     "generationengine[openai,openrouter,typesafe,fal,vercel] @ git+https://github.com/Drakosfire/GenerationEngine.git@bd4abcdcb0271d2932ddcd9f6faec2e7533f468e",
@@ -95,7 +95,7 @@ hermes-agent = { path = "out/hermes-agent", editable = false }
 # WorldKeeper's pinned metadata names an older DungeonMind Git commit. Normalize
 # only that dependency name so this repository's exact direct source below is
 # selected consistently at the Buddy-owned DungeonMind pin above.
-dungeonmind = { git = "https://github.com/Drakosfire/DungeonMind.git", rev = "25bf9991a8197945532d358e0bc305638ec85b50" }
+dungeonmind = { git = "https://github.com/Drakosfire/DungeonMind.git", rev = "33f6ebf9b4a3b9867c35af1780d7436f100cc706" }
 
 # The pinned WorldKeeper release has one dependency, DungeonMind. Its package
 # metadata override drops the conflicting URL; tool.uv.sources above retains

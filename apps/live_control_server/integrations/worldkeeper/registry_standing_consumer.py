@@ -8,13 +8,14 @@ import hashlib
 import json
 import math
 import types
-from typing import get_args, get_origin, get_type_hints, Union
+from typing import get_args, get_origin, get_type_hints, Literal, Union
 
 from worldkeeper.application import contracts as wk
 from worldkeeper.integrations.dungeonmind import DungeonMindWorldKeeperRuntime
 
 # Immutable wire tag is retained by signed source-statement packets; it grants no authority.
 CODEC = "dmb_wk_prepared_standing_v1"
+AUDIENCE_CODEC = "dmb_wk_prepared_audience_v2"
 # Explicit types, never request-directed imports. Intent builders define allowed semantics.
 _TYPES = {
     c.__name__: c
@@ -32,6 +33,7 @@ _TYPES = {
         wk.LiteralFactValue,
         wk.TermRefFactValue,
         wk.AssertionMetadata,
+        wk.AudienceAssertionMetadata,
         wk.ScopeBinding,
         wk.Visibility,
         wk.TemporalScope,
@@ -81,6 +83,8 @@ def _matches(value, annotation):
     origin, args = get_origin(annotation), get_args(annotation)
     if origin in (types.UnionType, Union):
         return any(_matches(value, arg) for arg in args)
+    if origin is Literal:
+        return any(type(value) is type(arg) and value == arg for arg in args)
     if origin is tuple:
         if type(value) is not tuple:
             return False
@@ -130,11 +134,19 @@ def _decode(value):
 def encode_prepared(value):
     if type(value) is not wk.PreparedWorldChange:
         raise ValueError("prepared type required")
-    return {"schema": CODEC, "value": _encode(value)}
+    audience = any(
+        isinstance(getattr(operation, "metadata", None), wk.AudienceAssertionMetadata)
+        or any(
+            isinstance(fact.metadata, wk.AudienceAssertionMetadata)
+            for fact in getattr(operation, "facts", ())
+        )
+        for operation in value.prepared_operations
+    )
+    return {"schema": AUDIENCE_CODEC if audience else CODEC, "value": _encode(value)}
 
 
 def decode_prepared(packet):
-    if set(packet) != {"schema", "value"} or packet["schema"] != CODEC:
+    if set(packet) != {"schema", "value"} or packet["schema"] not in (CODEC, AUDIENCE_CODEC):
         raise ValueError("unknown prepared codec")
     result = _decode(packet["value"])
     if type(result) is not wk.PreparedWorldChange or canonical(

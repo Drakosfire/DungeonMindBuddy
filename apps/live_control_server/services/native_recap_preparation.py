@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from uuid import uuid4
 
 import worldkeeper.application as wk
+from worldkeeper import AudienceAssertionMetadata
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import open_admitted_native_text
 from fastapi.encoders import jsonable_encoder
 
@@ -68,7 +70,8 @@ def _require(condition, code):
 OBSERVATION_PUBLICATION = "reviewed_observation_publication_id"
 
 
-def _metadata(review, campaign, evidence, *, description_selection=None, observation_publication=None):
+def _metadata(review, campaign, evidence, *, description_selection=None,
+              observation_publication=None, audience_schema=False):
     owned_context = {}
     if description_selection is not None:
         owned_context[DESCRIPTION_SELECTION] = description_selection
@@ -93,12 +96,18 @@ def _metadata(review, campaign, evidence, *, description_selection=None, observa
         domain_metadata.append(wk.DomainMetadata.from_json(
             WORLD_CONTEXT, owned_context,
         ))
-    return wk.AssertionMetadata(
+    if audience_schema:
+        model = AudienceAssertionMetadata
+        policy = {"lifecycle": "active"}
+    else:
+        model = wk.AssertionMetadata
+        policy = {"standing": review.standing}
+    return model(
         scope=(wk.ScopeBinding(CAMPAIGN_SCOPE_AXIS, campaign),) if campaign is not None else (),
         visibility=review.visibility,
         epistemic_basis=review.epistemic_basis,
         claim_mode=review.claim_mode,
-        standing=review.standing,
+        **policy,
         evidence_ref_ids=tuple(evidence),
         temporal_scope=review.temporal_scope.native(),
         domain_metadata=tuple(domain_metadata),
@@ -287,6 +296,11 @@ def _validate_placement(review, session_id):
 
 def _intent(preview, selections, space, campaign, admitted, data, access, *,
             candidate_sha256, operation_id, producer=PRODUCER):
+    audience_schema = access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
+
+    def metadata(review, campaign, evidence, **fields):
+        return _metadata(review, campaign, evidence, audience_schema=audience_schema, **fields)
+
     capabilities = dungeonbuddy_publication_capabilities(
         domain_ref=access.parsed.domain_contract_ref, profile_ref=access.parsed.semantic_profile_ref,
     )
@@ -324,7 +338,7 @@ def _intent(preview, selections, space, campaign, admitted, data, access, *,
         fact = wk.CreateFact(
             f"observation:{index}", DUNGEONBUDDY_OBSERVATION_PREDICATE,
             wk.LiteralFactValue.from_json(observation.description),
-            _metadata(selection.metadata, campaign,
+            metadata(selection.metadata, campaign,
                       _support_refs(selection.metadata, witness.evidence, access, admitted),
                       observation_publication=operation_id),
         )
@@ -383,7 +397,7 @@ def _intent(preview, selections, space, campaign, admitted, data, access, *,
                         encoded = wk.LiteralFactValue.from_json(value)
                     facts.append(wk.CreateFact(
                         f"record:{index}.field:{field_index}", predicate, encoded,
-                        _metadata(fact.metadata, campaign,
+                        metadata(fact.metadata, campaign,
                                   _support_refs(fact.metadata, witness.evidence, access, admitted),
                                   description_selection=provenance),
                     ))
@@ -432,7 +446,7 @@ def _intent(preview, selections, space, campaign, admitted, data, access, *,
                 precedences.append((endpoints[edge.from_node_id], endpoints[edge.to_node_id]))
             operations.append(wk.CreateRelationship(
                 f"edge:{index}", endpoints[edge.from_node_id], predicate,
-                endpoints[edge.to_node_id], _metadata(selection.metadata, campaign,
+                endpoints[edge.to_node_id], metadata(selection.metadata, campaign,
                     _support_refs(selection.metadata, edge_witnesses[edge.edge_id], access, admitted)),
             ))
     timeline = None
@@ -472,7 +486,7 @@ def _intent(preview, selections, space, campaign, admitted, data, access, *,
                                           endpoint.durable_object_id, timeline)
         operations.append(wk.CreateRelationship(
             f"placement:{index}", endpoint, TIMELINE_PREDICATE, wk.DurableObjectRef(timeline),
-            _metadata(selection.metadata, campaign,
+            metadata(selection.metadata, campaign,
                       _support_refs(selection.metadata, node_witnesses[identifier], access, admitted)),
         ))
     for kind, collection in (("ignored", preview.ignored_items), ("deferred", preview.deferred_items),

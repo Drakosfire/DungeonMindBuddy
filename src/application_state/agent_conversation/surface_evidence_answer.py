@@ -489,7 +489,12 @@ def native_fact_segment(row, *, policy, receipt, auth, support, index, pending_i
         from .native_plan_assertions import citation as assertion_citation
         selected = [assertion_available[h] for h in handles]
         metadata = {canonical_sha256(r.assertion.metadata): r.assertion.metadata for _, r in selected}
-        labels = sorted({m.claim_mode.rsplit(':', 1)[-1] + ' / ' + m.epistemic_basis + ' / ' + m.standing for m in metadata.values()})
+        labels = sorted({
+            ' / '.join((m.claim_mode.rsplit(':', 1)[-1], m.epistemic_basis, m.standing))
+            if isinstance(m, t.AssertionMetadata)
+            else ' / '.join((m.claim_mode.rsplit(':', 1)[-1], m.epistemic_basis))
+            for m in metadata.values()
+        })
         text = 'Graph records (' + '; '.join(labels) + '): ' + row['text']
         segment = t.NativeAssertionClaimV1(text=text,
             assertion_ids=sorted({r.assertion.assertion_id for _, r in selected}),

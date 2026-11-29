@@ -127,16 +127,21 @@ def semantic_frame(host, *, project_managed_images=False):
         assertion = row["assertion"]
         value = deepcopy(assertion["value"])
         metadata = assertion["metadata"]
-        if set(metadata) != {
+        common_fields = {
             "scope",
             "visibility",
             "epistemic_basis",
             "claim_mode",
-            "standing",
             "evidence_ref_ids",
             "temporal_scope",
             "domain_metadata",
-        }:
+        }
+        legacy = set(metadata) == common_fields | {"standing"}
+        audience = set(metadata) in (
+            common_fields | {"lifecycle"},
+            common_fields | {"lifecycle", "explicit_release_allowed"},
+        )
+        if not (legacy or audience):
             raise ValueError(
                 "Unclassified assertion qualification in semantic projection"
             )
@@ -156,10 +161,10 @@ def semantic_frame(host, *, project_managed_images=False):
                                 "scope",
                                 "epistemic_basis",
                                 "claim_mode",
-                                "standing",
-                                "temporal_scope",
                             )
                         },
+                        **({"standing": metadata["standing"]} if legacy else {}),
+                        "temporal_scope": deepcopy(metadata["temporal_scope"]),
                         "domain_metadata": _domain_meaning(metadata["domain_metadata"]),
                     },
                 ),
