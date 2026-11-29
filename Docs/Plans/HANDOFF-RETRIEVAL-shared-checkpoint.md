@@ -169,3 +169,12 @@ fixture for this run. Use the existing provider-free transports and one
 disposable App clone. Check the real selected citation, save, and readback.
 Report actual local read and call counts and timing, separate from the
 retained hosted reference.
+
+### Stafl host-stage evidence
+
+The serial successor to #5116 is `codex/stafl-host-stage-evidence`, based on
+`91f1bbfc3c15`. It owns the existing Stafl replay fixture and continuity
+evidence record. Use the existing host span observer during both ordinary
+HTTP submissions, with a single owned disposable App clone and pinned recap
+inventory. Report inclusive intervals separately from end-to-end elapsed
+time. This slice changes verification only.

@@ -361,7 +361,7 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
 
 
 def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_after_reads,
-                            target_recap=STAFL_RECAP, corpus_sources=()):
+                            target_recap=STAFL_RECAP, corpus_sources=(), detailed_trace=False):
     from copy import deepcopy
     from time import perf_counter
     from application_state.build_proposal.service import BuildProposalService
@@ -372,6 +372,26 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
     pre_save_citations = []
     measurements = {}
     started = 0.0
+
+    def submit(client, body, stage):
+        if not detailed_trace:
+            return client.post("/api/live/agent/turn", json=body)
+        from apps.live_control_server.services.agent_turn_trace import host_work_observer
+
+        spans = {}
+
+        def record_interval(_trace_id, name, start, end, failed):
+            span = spans.setdefault(name, {"count": 0, "elapsed_ms": 0.0, "errors": 0})
+            span["count"] += 1
+            span["elapsed_ms"] += (end - start) * 1000
+            span["errors"] += int(failed)
+
+        token = host_work_observer.set(record_interval)
+        try:
+            return client.post("/api/live/agent/turn", json=body)
+        finally:
+            host_work_observer.reset(token)
+            measurements[stage + "_host_spans"] = spans
 
     def capture_writer_ready(adapter, provider):
         if provider == "openai":
@@ -397,7 +417,7 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
         nonlocal started
         body["build_authored_references"] = None
         started = perf_counter()
-        initial = client.post("/api/live/agent/turn", json=body)
+        initial = submit(client, body, "opening")
         measurements["opening_s"] = perf_counter() - started
         assert initial.status_code == 200, initial.text
         question, = initial.json()["knowledge_context"]["completion"]["collaboration"]["questions"]
@@ -419,7 +439,7 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
         capability = continuation["build_write_capability"]
         capability.update(idempotency_key=str(uuid4()), expected_pointer_revision=revision)
         started = perf_counter()
-        resumed = client.post("/api/live/agent/turn", json=continuation)
+        resumed = submit(client, continuation, "continuation")
         measurements["continuation_jev"] = len(decisions.calls) - measurements["opening_jev"]
         assert resumed.status_code == 200, resumed.text
         record = proposal_service.get(world, UUID(capability["idempotency_key"]))
@@ -556,7 +576,7 @@ def test_stafl_on_original_longmont_recap_corpus(lane, tmp_path, monkeypatch):
     assert target_digest in bodies and len(bodies) > 30
     extras = tuple((digest, text) for digest, (_, text) in bodies.items() if digest != target_digest)
     replay = _stafl_placement_replay(lane, tmp_path, monkeypatch, "page_body", finish_after_reads=True,
-        target_recap=target_body.decode(), corpus_sources=extras)
+        target_recap=target_body.decode(), corpus_sources=extras, detailed_trace=True)
     assert "Before heading to sleep Stafl asks" in replay.source_content
     print(json.dumps({
         "original_recap_count": len(bodies),
