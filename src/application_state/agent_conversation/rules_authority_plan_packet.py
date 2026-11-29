@@ -352,11 +352,11 @@ def verify_native_rules_packet_input(execution, receipt, graph_execution, prepar
             retained_properties = retained_format.get('schema', {}).get('properties', {})
             packet = strict_json(proposal_packet_text(body))
             include_recaps = bool(recap_excerpt_rows(packet)) and (
-                not allow_retained_format or retained_format.get('name') == RECAP_PROPOSAL_FORMAT)
+                allow_retained_format and retained_format.get('name') == RECAP_PROPOSAL_FORMAT)
             if include_recaps:
                 name = RECAP_PROPOSAL_FORMAT
             offer_citations(output_schema, packet, include_recaps=include_recaps,
-                enabled=not allow_retained_format or 'citations' in retained_properties)
+                enabled=allow_retained_format and 'citations' in retained_properties)
         output_format=dict(type='json_schema',name=name,
             schema=output_schema,strict=True)
     else:
