@@ -159,6 +159,8 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
                 return None
             if selected.operation != 'select_candidates':
                 raise ValueError('Pending native discovery was already prepared once')
+            if producing is None and conclude_final_batch(adapter, selected.event_id):
+                return None
             object_handles = ({u.handle for u in object_record_catalog(query).units}
                               if type(query) is NativeGraphQueryV4 else set())
             grant, search, auths_read, reads = sources._events()
