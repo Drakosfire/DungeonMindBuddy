@@ -520,3 +520,43 @@ def test_future_mixed_action_menu_roundtrips_frozen_action_and_barrier():
     action['requested_work_menu_sha256'] = 'f' * 64
     with pytest.raises(ValueError, match='Unknown frozen Build semantic menu'):
         NativeBuildActionV1.model_validate_json(json.dumps(action))
+
+
+def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(monkeypatch):
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation.types import RetryTurnReference
+    from uuid import uuid4
+
+    monkeypatch.setattr(c, "_captured_semantics", lambda _: (None, None, c.IMAGE_DIRECTION_MENU_DIGEST, None))
+    choices = c._menu_work(c.IMAGE_DIRECTION_MENU_DIGEST)
+    request = {"questions": {"source_need": {
+        "type": "choice", "instructions": c.FUTURE_CURRENT_PAGE_SOURCE_NEED_GUIDANCE,
+        "criteria": dict.fromkeys(c.FUTURE_CURRENT_PAGE_SOURCE_NEED_OPTIONS),
+    }}}
+    ballot = {"answers": {
+        "requested_work": {
+            "selected": "write_current_page",
+            "probabilities": {label: float(label == "write_current_page") for label in choices},
+        },
+        "source_need": {
+            "selected": "source_lookup",
+            "probabilities": {"anchored": .23, "current_saved_page": .31, "source_lookup": .36, "uncertain": .10},
+        },
+    }}
+
+    def opening(**mode):
+        retry = RetryTurnReference(turn_id=uuid4(), revision=1, **mode)
+        policy = SimpleNamespace(action=SimpleNamespace(intent=SimpleNamespace(retry_of=retry)))
+        split_label = c.resolve_question_retry_work(policy, "write_current_page")
+        combined = c.opening_work(policy, request, ballot, None)
+        assert (split_label, "source_lookup") == combined
+        return combined
+
+    assert opening(question_only=True) == ("write_current_page", "source_lookup")
+    assert opening(question_only=True, answer_in_conversation=True) == ("discuss", "source_lookup")
+    assert "answer_in_conversation" not in RetryTurnReference(
+        turn_id=uuid4(), revision=1, question_only=True,
+    ).model_dump()
+    with pytest.raises(ValueError, match="requires a question-only retry"):
+        RetryTurnReference(turn_id=uuid4(), revision=1, answer_in_conversation=True)

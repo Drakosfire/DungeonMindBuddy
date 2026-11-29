@@ -1715,7 +1715,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
         expect(sent.message).toBe(message);
         expect(sent.build_write_capability).toBeUndefined();
         expect(bridge.capture).not.toHaveBeenCalled();
-        expect(sent.retry_of).toEqual({turn_id:saved.turns[0].turn_id,revision:4,question_only:true});
+        expect(sent.retry_of).toEqual({turn_id:saved.turns[0].turn_id,revision:4,question_only:true,answer_in_conversation:true});
         expect(input).toHaveValue('Keep my draft');
         return;
       }
@@ -1772,7 +1772,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(request.message).toBe(prior.user_text);
     expect(request.turn_id).not.toBe(prior.turn_id);
     expect(request.primary_work.object_id).toBe('source-one');
-    expect(request.retry_of).toEqual({turn_id:terminal.turn_id,revision:terminal.retry_context?.revision,question_only:true});
+    expect(request.retry_of).toEqual({turn_id:terminal.turn_id,revision:terminal.retry_context?.revision,question_only:true,answer_in_conversation:true});
     expect(request.build_write_capability).toBeUndefined();
     expect(request.build_authored_references).toBeUndefined();
     expect(bridge.capture).not.toHaveBeenCalled();
@@ -1857,7 +1857,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(()=>expect(post).toHaveBeenCalledTimes(1));
     const request=vi.mocked(post).mock.calls[0][0];
     expect(request.message).toBe(prior.user_text);expect(request.turn_id).not.toBe(prior.turn_id);
-    if(surface==='build')expect((request as WorldBuildAgentTurnRequestV1).retry_of).toEqual({turn_id:'22222222-2222-4222-8222-000000000001',revision:4,question_only:true});
+    if(surface==='build')expect((request as WorldBuildAgentTurnRequestV1).retry_of).toEqual({turn_id:'22222222-2222-4222-8222-000000000001',revision:4,question_only:true,answer_in_conversation:true});
     expect(input).toHaveValue(otherDraft?"Keep my unsent draft":"");
     const visibleQuestions = [...document.querySelectorAll('.world-plan-agent-conversation__message--user p')].filter(node => node.textContent === prior.user_text);
     expect(visibleQuestions).toHaveLength(1);
