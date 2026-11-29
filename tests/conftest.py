@@ -67,3 +67,22 @@ def _isolate_live_server_session_dir(
     (isolated / "event_log.jsonl").write_text("", encoding="utf-8")
     (isolated / "job_queue.jsonl").write_text("", encoding="utf-8")
     monkeypatch.setenv(SESSION_DIR_ENV, str(isolated))
+
+
+@pytest.fixture
+def publish_hosted_guest_template():
+    """Prepare a Graph V2 template for hosted guest integration tests."""
+    from datetime import UTC, datetime
+
+    from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+    from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, dungeonbuddy_world_domain_contract
+
+    def publish(repository, space_id):
+        head = repository.get_head(space_id)
+        return publish_audience_graph_migration(
+            repository, space_id=space_id, expected_parent_revision_id=head.head_revision_id,
+            domain_contract=dungeonbuddy_world_domain_contract(), publication_id="hosted-guest-template",
+            created_at=datetime.now(UTC), gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+        ).published_revision_id
+
+    return publish
