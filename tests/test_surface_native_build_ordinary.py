@@ -197,7 +197,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False):
     if failure == 'retry_controller_bad_request':
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         observe = native_corpus_source.observe_build_source_pointer
@@ -608,6 +608,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 chosen = ((current_work or ('review_connected_page' if connected_review else 'prepare_image' if proposal=='image' else 'write_current_page' if proposal else 'discuss')) if name=='requested_work' else (source_need(writer.adapter.request.message) if callable(source_need) else source_need) if name=='source_need'
                     else ('select_candidates' if selected and 'select_candidates' in choices else 'finish_retrieval') if name=='operation'
                     else ('include' if int(name.split('_')[-1]) in selected else 'exclude') if name.startswith('candidate_')
+                    else 'finish_if_selected_reads_succeed' if name == 'post_read_plan' and finish_after_reads else 'review_after_reads' if name == 'post_read_plan'
                     else "read" if read_optional_page and name.startswith("related_page_")
                     else {"paragraph_work": f"explicit_{contextual}" if contextual in {"page_end", "page_body"} else "place_paragraph",
                           "paragraph_destination": "different_page" if contextual == "different" else "current_page",
@@ -2349,8 +2350,11 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
         assert opened.json()['content']
 
 
-@pytest.mark.parametrize("interrupt_after", [None, "grant", "observation"])
-def test_pending_build_checkpoints_native_sources_and_settles_before_writer(lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after):
+@pytest.mark.parametrize("interrupt_after,finish_after_reads", [
+    (None, False), (None, True), ("grant", True), ("observation", True),
+])
+def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
+        lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
     import psycopg
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_corpus import acquired_body_reads
@@ -2425,7 +2429,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(lane
         return client.post("/api/live/agent/turn", json=body)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
-        native_body="direct_support", dispatch=send, capture_pending=True)
+        native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads)
     if interrupt_after is not None:
         assert case.response.status_code >= 400, case.response.text
         events, = committed
@@ -2448,6 +2452,16 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(lane
         return
     assert case.response.status_code == 200, case.response.text
     assert acquired_body_reads(case.turn.graph_context_execution)
+    events = case.turn.graph_context_execution.events
+    conclusions = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
+    last_selection = next(event for event in reversed(events) if event.kind == "native_retrieval_selected_v2")
+    if finish_after_reads:
+        conclusion, = conclusions
+        assert last_selection.event_id == conclusion.selection_event_id
+        assert last_selection.operation == "select_candidates"
+    else:
+        assert not conclusions
+        assert last_selection.operation == "finish_retrieval"
     writer_event, = inline_writer_events
     sent, = case.writer.calls
     assert sha256(sent.content).hexdigest() == writer_event.envelope_sha256

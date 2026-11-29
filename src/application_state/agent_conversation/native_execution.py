@@ -762,7 +762,7 @@ BuildPendingPrefixEventV1 = Annotated[
     t.ProviderAttemptAuthorizedEventV5 | BuildAppPageSelectionAuthorizedV1 | BuildAppCoverageAuthorizedV1 | BuildAppCoverageDecidedV1 | t.ProviderOutcomeEventV1
     | t.RelatedPagesSelection | t.RelatedPageRead | t.BuildDraftContextCapturedV1 | t.BuildRequestedWorkResolutionV1
     | NativeBuildSourceSettledV1 | BuildAppPageCatalogObservedV1 | t.BuildPriorBodyEvidenceAdmittedV3
-    | NativeRetrievalAuthorizedV1 | NativeRetrievalSelectedV1 | BuildSavedStatblockReadV1
+    | NativeRetrievalAuthorizedV1 | NativeRetrievalSelectedV1 | BuildSavedStatblockReadV1 | NativeRetrievalSelectedV2 | NativeReadBatchConcludedV1
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
     | t.NativeBodySearchAuthorizedV1 | t.NativeBodySearchObservedV1
     | t.NativeBodyReadAuthorizedV1 | t.NativeBodyReadObservedV1
@@ -927,7 +927,7 @@ class BuildPendingExecutionV1(Strict):
                         raise ValueError("Pending statblock passage differs from its settled Graph pin")
                     if any(not item.evidence_ref_id.startswith("ev:") for item in event.pdf_support.support):
                         raise ValueError("Pending statblock acquisition requires stored passage evidence")
-            elif type(event) in (NativeRetrievalSelectedV1,
+            elif type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
                     t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
                     t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
                     t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,

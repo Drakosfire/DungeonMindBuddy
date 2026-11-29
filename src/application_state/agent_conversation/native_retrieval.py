@@ -324,8 +324,8 @@ def verify_selection(turn, event, proof, trace):
     parent = verify_input(
         turn, auth, {key: proof[key] for key in ("parent_request_json", "request_json")}
     )
-    from .jev_retrieval_contract import NativePlanBatchDecisionInputV3
-    if (type(event) is NativeRetrievalSelectedV2) != (type(parent) is NativePlanBatchDecisionInputV3):
+    from .jev_retrieval_contract import NativeBuildBatchDecisionInputV1, NativePlanBatchDecisionInputV3
+    if (type(event) is NativeRetrievalSelectedV2) != (type(parent) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1)):
         raise ValueError('Prospective selection requires its exact versioned producer')
     raw = proof["response_json"]
     digest = sha256(raw.encode()).hexdigest()
@@ -421,9 +421,13 @@ def _current_selection_from_execution(execution):
         or choices[-1].decision_request_id != providers[-1].decision_request_id
     ):
         raise ValueError("Native acquisition decision is no longer current")
+    from .native_execution import BuildPendingExecutionV1
+
+    build_selection_types = ((NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
+        if type(execution) is BuildPendingExecutionV1 else (NativeRetrievalSelectedV1,))
     if execution.policy.action.surface_id == "build" and (
         type(providers[-1]) is not NativeRetrievalAuthorizedV1
-        or type(choices[-1]) is not NativeRetrievalSelectedV1
+        or type(choices[-1]) not in build_selection_types
     ):
         raise ValueError(
             "Build acquisition cannot borrow a Plan controller or selection"
@@ -492,7 +496,8 @@ def validate_decision_phases(execution):
     initial_search = None
     events = execution.events
     from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
-    if type(execution) is BuildPendingExecutionV1:
+    pending_source = type(execution) is BuildPendingExecutionV1
+    if pending_source:
         settlements = [e for e in events if type(e) is NativeBuildSourceSettledV1]
         if len(settlements) != 1:
             raise ValueError('Pending retrieval requires one admitted source settlement')
@@ -727,9 +732,10 @@ def validate_decision_phases(execution):
         elif isinstance(event, t.PlanJevRetrievalSelectionV1):
             if type(event) is NativeRetrievalSelectedV2:
                 from .native_corpus import initial_source_discovery_enabled
-                if not initial_source_discovery_enabled(execution):
-                    raise ValueError("Prospective read plans require current readonly Plan work")
-            if native_build and type(event) is not NativeRetrievalSelectedV1:
+                if not pending_source and not initial_source_discovery_enabled(execution):
+                    raise ValueError("Prospective read plans require an eligible native source controller")
+            if native_build and not (type(event) is NativeRetrievalSelectedV1
+                    or pending_source and type(event) is NativeRetrievalSelectedV2):
                 raise ValueError("Build cannot borrow a Plan retrieval selection")
             if (
                 auth is None

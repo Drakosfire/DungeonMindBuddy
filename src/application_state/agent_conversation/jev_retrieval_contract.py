@@ -135,6 +135,12 @@ class NativeBuildRetrievalDecisionInputV5(NativeBuildRetrievalDecisionInputV4):
         default="dmb_native_build_retrieval_decision_input_v5", alias="schema")
 
 
+class NativeBuildBatchDecisionInputV1(NativeBuildRetrievalDecisionInputV3):
+    """Pending Build acquisition with an explicit post-read decision."""
+    schema_: Literal["dmb_native_build_batch_decision_input_v1"] = Field(
+        default="dmb_native_build_batch_decision_input_v1", alias="schema")
+
+
 class NativePlayRetrievalDecisionInputV1(NativeRetrievalDecisionInputV2):
     """Host reconstruction accompanies its semantic projection; no new store."""
     schema_: Literal['dmb_native_play_retrieval_decision_input_v1'] = Field(
@@ -156,7 +162,7 @@ _SHARED_RELEVANCE = (
     "Discovery may return navigation rather than evidence.")
 _SHARED_RELEVANCE_TYPES = {NativeRetrievalDecisionInputV2, NativePlanBatchDecisionInputV3, NativeBuildRetrievalDecisionInputV4, NativeBuildRetrievalDecisionInputV5, NativePlayRetrievalDecisionInputV1}
 _NATIVE_TYPES = {NativeRetrievalDecisionInputV1, NativeBuildRetrievalDecisionInputV2,
-    NativeBuildRetrievalDecisionInputV3, *_SHARED_RELEVANCE_TYPES}
+    NativeBuildRetrievalDecisionInputV3, NativeBuildBatchDecisionInputV1, *_SHARED_RELEVANCE_TYPES}
 
 
 def parse_native_retrieval_input(raw, *, surface_id):
@@ -177,6 +183,8 @@ def parse_native_retrieval_input(raw, *, surface_id):
         if isinstance(raw,dict) and raw.get("schema")=="dmb_native_play_retrieval_decision_input_v1"
         else NativeBuildRetrievalDecisionInputV5
         if isinstance(raw, dict) and raw.get("schema") == "dmb_native_build_retrieval_decision_input_v5"
+        else NativeBuildBatchDecisionInputV1
+        if isinstance(raw, dict) and raw.get("schema") == "dmb_native_build_batch_decision_input_v1"
         else NativeBuildRetrievalDecisionInputV4
         if isinstance(raw, dict) and raw.get("schema") == "dmb_native_build_retrieval_decision_input_v4"
         else NativeRetrievalDecisionInputV2
@@ -226,7 +234,7 @@ class PlannedRetrievalSelection(RetrievalSelection):
 
 
 def _planned_input(request):
-    if type(request) is NativePlanBatchDecisionInputV3:
+    if type(request) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1):
         return True
     from .native_plan_opening import NATIVE_PLAN_OPENING_INPUT_TYPES
     return type(request) in NATIVE_PLAN_OPENING_INPUT_TYPES
