@@ -716,3 +716,56 @@ def test_pending_image_direction_terminal_requires_acknowledged_anchored_prepara
     assert pending_source_free_terminal(execution) == (
         {"status": "ready", "reason": "pending_source_free_prepare_image"} if expected else None
     )
+
+
+@pytest.mark.parametrize("disposition,expected", [
+    ("unresolved", True),
+    ("missing", True),
+    ("different_destination", False),
+])
+def test_pending_placement_question_precedes_source_lookup(disposition, expected):
+    from dataclasses import replace
+
+    from application_state.agent_conversation import build_intentional_response as semantics
+    from application_state.agent_conversation.build_source_free import pending_source_free_terminal
+    from application_state.build_proposal.types import BuildBoundaryResolution
+    from tests.test_surface_native_execution import build_resolution, controller, outcomes
+
+    from hashlib import sha256
+    import json
+    from uuid import uuid4
+
+    from application_state.build_proposal.types import BuildWriteCapability
+
+    receipt, policy = pending_execution_pair()
+    basis = receipt.work_context.source_basis
+    draft = "An existing paragraph."
+    editor = json.dumps({"type": "doc", "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": draft}]},
+    ]})
+    capability = BuildWriteCapability(
+        idempotency_key=uuid4(), conversation_id=receipt.conversation_observation.conversation_id,
+        expected_pointer_revision=1,
+        draft_markdown=draft, boundary_editor_json=editor,
+        basis=dict(world_id=basis.world_id, document_id=basis.document_id,
+            registry_revision=basis.registry_revision, content_sha256=basis.content_sha256,
+            visibility=basis.visibility, draft_sha256=sha256(draft.encode()).hexdigest(),
+            editor_sha256=sha256(editor.encode()).hexdigest(), caret=0,
+            draft_generation=0, selection_generation=0),
+    )
+    action = policy.action.model_copy(update={
+        "capabilities": replace(policy.action.capabilities, reviews=("questions",), operations=("answer_from_sources", "propose_build_insertion")),
+        "write_capability": capability,
+        "intent": policy.action.intent.model_copy(update={
+            "build_write_capability_sha256": semantics.digest(capability.model_dump(mode="json")),
+        }),
+    })
+    policy = policy.model_copy(update={"action": action})
+    first = controller("build", policy)
+    resolved = build_resolution(policy, first, 3, requested="write_current_page")
+    resolved = resolved.model_copy(update={
+        "resolution": semantics.resolution_for(policy, "write_current_page", source_scope="source_lookup"),
+        "paragraph_placement": BuildBoundaryResolution(disposition=disposition),
+    })
+    execution = pending_execution(receipt, policy, [first, *outcomes(first, 1), resolved])
+    assert (pending_source_free_terminal(execution) is not None) == expected

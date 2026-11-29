@@ -2,6 +2,17 @@
 
 The historical Build conversation used a working draft titled **Stafl's Chronology**. The opening request had no prior dialogue. The continuation had one prior exchange. Pin the editor revision and permitted target separately before executing an ordinary replay.
 
+## Retained editor projection
+
+Both requests offered a contextual paragraph target with a working draft available and no selection or caret. These are the exact heading paths and candidate passages from the retained opening requests. They establish the ambiguity of the opening request. A fresh isolated editor fixture can reproduce this projection without copying unrelated page history.
+
+| Heading path | Candidate passage |
+|---|---|
+| Start with a spark | A place, a person, a strange rumor. What makes this corner of your world worth exploring? |
+| Start with a spark → The place | What do we see, hear, and feel when we arrive? |
+| Start with a spark → The people | Who belongs here? What do they want, and who stands in their way? |
+| Start with a spark → The unexpected | A secret, a tension, or a choice that could change everything. |
+
 ## Opening user request
 
 > This page is going to be a timeline of the player character Stafl, retrieve the first several session and summarize Stafl's impact

@@ -547,11 +547,11 @@ def validate_pending_retained_admission(execution, event):
 
 
 def pending_source_free_terminal(execution):
-    """Exact acknowledged non-evidence work; never a substitute for a lookup."""
+    """Exact acknowledged work that can finish without acquiring evidence."""
     from . import types as t
     from .native_execution import (BuildPendingExecutionV1, NativeBuildSourceSettledV1,
         BuildAppPageCatalogObservedV1, native_read_event_ids)
-    from .build_intentional_response import validate_resolution_metadata
+    from .build_intentional_response import placement_question, validate_resolution_metadata
     if type(execution) is not BuildPendingExecutionV1:
         return None
     work = [row for row in execution.events if type(row) is t.BuildRequestedWorkResolutionV1]
@@ -566,6 +566,7 @@ def pending_source_free_terminal(execution):
                  or work.operation != 'prepare_build_image')):
         return None
     if (work.requested_work == 'write_current_page'
+            and placement_question(execution, work) is None
             and (work.resolution.get('source_scope') != 'anchored'
                  or work.resolution.get('barrier') not in (None, 'current_page_target_absent'))):
         return None
