@@ -4958,3 +4958,15 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     replay = case.client.get(replay_path, params={"assertion_id": citation.assertion_id})
     assert replay.status_code == 200, replay.text
     assert span.model_dump(mode="json") in replay.json()["excerpts"]
+
+
+def test_reader_cutover_keeps_source_backed_proposal_on_serving_wire(lane, tmp_path, monkeypatch):
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
+        message="Draft a timeline from the relevant recap.",
+        native_body="direct_support", capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    request, = case.writer.calls
+    body = json.loads(request.content)
+    assert body["text"]["format"]["name"] == "build_document_proposal"
+    assert {"citations", "recap_citations"}.isdisjoint(body["text"]["format"]["schema"]["properties"])
+    assert json.loads(body["input"])["native_evidence"]["native_body_evidence"]["excerpts"]
