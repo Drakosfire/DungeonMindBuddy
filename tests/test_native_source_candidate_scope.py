@@ -1,6 +1,6 @@
 """Scope navigation is reversible and independent of source/fact authority."""
 import pytest
-from apps.live_control_server.services.native_source_candidate_scope import preferred_source_pairs
+from apps.live_control_server.services.native_source_candidate_scope import post_cutoff_source_pairs, preferred_source_pairs
 
 
 def display(campaign='longmont-c1', session='session-8', **changes):
@@ -251,3 +251,26 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch):
     assert {row.handle for row in nav._scoped_offers(candidates, search)} == expected
     nav._expanded = lambda: True
     assert nav._scoped_offers(candidates, search) == tuple(candidates)
+
+
+@pytest.mark.parametrize("question,preferred", [
+    ("This page is going to be a timeline of the player character Stafl, retrieve the first several session and summarize Stafl's impact", {"three", "five", "stale", "unknown"}),
+    ("Summarize the first three sessions", {"three", "stale", "unknown"}),
+    ("Compare the first several sessions with later ones", None),
+    ("Summarize the first several sessions and session 29", {"three", "five", "later", "stale", "unknown"}),
+    ("Summarize the first three sessions and tell me what Stafl is doing now", None),
+    ("What happened to Stafl?", None),
+])
+def test_opening_session_scope_is_a_reversible_hint(question, preferred):
+    rows = {
+        "three": display(session="session-3"),
+        "five": display(session="session-5"),
+        "six": display(session="session-6"),
+        "later": display(campaign="longmont-c2", session="session-29"),
+        "stale": display(session="session-29"),
+        "unknown": display(session=None),
+    }
+    rows["stale"]["origin_matches_current_metadata"] = False
+    assert preferred_source_pairs(question, rows) == preferred
+    assert post_cutoff_source_pairs(question, rows) == set()
+    assert post_cutoff_source_pairs("As of session 5, what did we know?", rows) == {"six", "later"}
