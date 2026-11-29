@@ -139,8 +139,18 @@ class NativeGraphDemoServiceTests(unittest.TestCase):
             reopened.close()
 
     def test_hosted_guest_rejects_legacy_template_and_legacy_copy(self) -> None:
+        from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+        from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
         source = self.service.graph()
         snapshot = (source["world_id"], source["revision_id"], datetime.now(UTC))
+        migrated = publish_audience_graph_migration(
+            self.repository, space_id=source["world_id"],
+            expected_parent_revision_id=source["revision_id"],
+            domain_contract=self.service._domain, publication_id="retire-legacy-template",
+            created_at=datetime.now(UTC), gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+        )
+        current_snapshot = (source["world_id"], migrated.published_revision_id, datetime.now(UTC))
         for already_allocated in (False, True):
             with self.subTest(already_allocated=already_allocated):
                 allocation = f"visitor:legacy-{already_allocated}"
@@ -154,7 +164,8 @@ class NativeGraphDemoServiceTests(unittest.TestCase):
                     finally:
                         legacy.close()
                 hosted = NativeGraphDemoService(
-                    self.repository, state, allocation_id=allocation, source_snapshot=snapshot,
+                    self.repository, state, allocation_id=allocation,
+                    source_snapshot=current_snapshot if already_allocated else snapshot,
                     require_audience_snapshot=True,
                 )
                 try:
@@ -162,7 +173,9 @@ class NativeGraphDemoServiceTests(unittest.TestCase):
                         hosted.graph()
                 finally:
                     hosted.close()
-        self.assertEqual(self.service.graph(), source)
+        retained = self.repository.get_revision(source["world_id"], source["revision_id"])
+        self.assertEqual(retained.revision.graph_schema, "dm_vnext_graph_v1")
+        self.assertEqual(self.service.graph()["revision_id"], migrated.published_revision_id)
 
     def test_fresh_guest_copies_audience_template_and_reopens_its_edit(self) -> None:
         from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
