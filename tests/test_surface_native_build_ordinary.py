@@ -2584,6 +2584,47 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
         assert opened.json()['content']
 
 
+def test_pending_build_checkpoints_native_sources_and_settles_before_writer(lane, tmp_path, monkeypatch, application_state_dsn):
+    import psycopg
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.native_corpus import acquired_body_reads
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+
+    monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+    appended = []
+    append = repository._append_plan_session_events
+
+    def record(conn, **kwargs):
+        image = append(conn, **kwargs)
+        if image is not None:
+            assert dict(image[0])["graph_context_execution"] == dict(kwargs["before"][0])["graph_context_execution"]
+            appended.extend(event.kind for event in kwargs["execution"].events[kwargs["prior_count"]:])
+        return image
+
+    monkeypatch.setattr(repository, "_append_plan_session_events", record)
+
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
+        native_body="direct_support", dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    assert acquired_body_reads(case.turn.graph_context_execution)
+    assert any("read_authorized" in kind or "source_authorized" in kind for kind in appended)
+    assert any("read_observed" in kind or "source_observed" in kind for kind in appended)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (case.turn.turn_id,),
+        ).fetchone() == (0,)
+    assert case.turn.completion.native_body_citations
+    for index, citation in enumerate(case.turn.completion.native_body_citations):
+        opened = case.client.get(
+            f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}")
+        assert opened.status_code == 200, opened.text
+        assert sha256(opened.json()["content"].encode()).hexdigest() == citation.excerpt_sha256
+
+
 def test_ordinary_native_body_selector_rejects_substituted_input_before_dispatch(lane,tmp_path,monkeypatch):
     _fresh_case(lane,tmp_path,monkeypatch,'selection_text',False,False,False,native_body='direct_support')
 

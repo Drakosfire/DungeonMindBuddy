@@ -369,6 +369,31 @@ def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, p
     return after
 
 
+def append_build_retrieval_checkpoint(conn, previous, execution):
+    """Persist a validated Build continuation through the shared suffix store."""
+    from .native_execution import NativeBuildWriterAuthorizedV2, _join_turn_fields, _join_turn_lifecycle
+
+    prefix = previous.graph_context_execution
+    prior_count = len(prefix.events)
+    if (len(execution.events) <= prior_count
+            or tuple(execution.events[:prior_count]) != tuple(prefix.events)
+            or execution.model_copy(update={"events": prefix.events}) != prefix):
+        raise ApplicationStateIntegrityError("Build retrieval append changed its committed history")
+    image = _lock_plan_session_image(conn, previous.world_id, previous.turn_id)
+    if isinstance(execution.events[-1], NativeBuildWriterAuthorizedV2):
+        return _persist_plan_writer_frontier(conn, previous, execution, image)
+    after = _append_plan_session_events(conn, world_id=previous.world_id,
+        turn_id=previous.turn_id, before=image, execution=execution, prior_count=prior_count)
+    if after is None:
+        return None
+    root = dict(after[0])
+    updated = previous.model_copy(update={"revision": root["revision"],
+        "updated_at": root["updated_at"], "graph_context_execution": execution})
+    _join_turn_fields(updated.graph_context_receipt, execution, updated.completion, updated.assistant_text)
+    _join_turn_lifecycle(updated)
+    return updated
+
+
 def _persist_plan_writer_frontier(conn, turn, execution, session_image):
     """Settle the ordered checkpoint with its newly admitted writer event."""
     prior_count = len(turn.graph_context_execution.events)
