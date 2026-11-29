@@ -141,6 +141,12 @@ class NativeBuildBatchDecisionInputV1(NativeBuildRetrievalDecisionInputV3):
         default="dmb_native_build_batch_decision_input_v1", alias="schema")
 
 
+class NativeBuildBatchDecisionInputV2(NativeBuildBatchDecisionInputV1):
+    """Shared batch decisions with targeted Build source guidance."""
+    schema_: Literal["dmb_native_build_batch_decision_input_v2"] = Field(
+        default="dmb_native_build_batch_decision_input_v2", alias="schema")
+
+
 class NativePlayRetrievalDecisionInputV1(NativeRetrievalDecisionInputV2):
     """Host reconstruction accompanies its semantic projection; no new store."""
     schema_: Literal['dmb_native_play_retrieval_decision_input_v1'] = Field(
@@ -181,7 +187,7 @@ _SHARED_RELEVANCE = (
     "Discovery may return navigation rather than evidence.")
 _SHARED_RELEVANCE_TYPES = {NativeRetrievalDecisionInputV2, NativePlanBatchDecisionInputV3, NativeBuildRetrievalDecisionInputV4, NativeBuildRetrievalDecisionInputV5, NativePlayRetrievalDecisionInputV1}
 _NATIVE_TYPES = {NativeRetrievalDecisionInputV1, NativeBuildRetrievalDecisionInputV2,
-    NativeBuildRetrievalDecisionInputV3, NativeBuildBatchDecisionInputV1, *_SHARED_RELEVANCE_TYPES}
+    NativeBuildRetrievalDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, *_SHARED_RELEVANCE_TYPES}
 
 
 def parse_native_retrieval_input(raw, *, surface_id):
@@ -206,6 +212,8 @@ def parse_native_retrieval_input(raw, *, surface_id):
         if isinstance(raw,dict) and raw.get("schema")=="dmb_native_play_retrieval_decision_input_v1"
         else NativeBuildRetrievalDecisionInputV5
         if isinstance(raw, dict) and raw.get("schema") == "dmb_native_build_retrieval_decision_input_v5"
+        else NativeBuildBatchDecisionInputV2
+        if isinstance(raw, dict) and raw.get("schema") == "dmb_native_build_batch_decision_input_v2"
         else NativeBuildBatchDecisionInputV1
         if isinstance(raw, dict) and raw.get("schema") == "dmb_native_build_batch_decision_input_v1"
         else NativeBuildRetrievalDecisionInputV4
@@ -257,7 +265,7 @@ class PlannedRetrievalSelection(RetrievalSelection):
 
 
 def _planned_input(request):
-    if type(request) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativePlayBatchDecisionInputV1):
+    if type(request) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativePlayBatchDecisionInputV1):
         return True
     from .native_plan_opening import NATIVE_PLAN_OPENING_INPUT_TYPES
     return type(request) in NATIVE_PLAN_OPENING_INPUT_TYPES
@@ -361,7 +369,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         state["keyword_selection_guidance"] = KEYWORD_GUIDANCE
     if isinstance(request, NativeBuildRetrievalDecisionInputV2):
         state["relevance_guidance"] += " " + BUILD_AUTHORING_RELEVANCE
-    if type(request) is NativeBuildRetrievalDecisionInputV5:
+    if type(request) in (NativeBuildRetrievalDecisionInputV5, NativeBuildBatchDecisionInputV2):
         state["relevance_guidance"] += (
             " Choose the most targeted next evidence for the details the author actually requests."
             " For a request for one source or example, prefer the strongest specific candidate"

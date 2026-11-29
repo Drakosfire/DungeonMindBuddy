@@ -354,9 +354,9 @@ def verify_selection(turn, event, proof, trace):
         turn, auth, {key: proof[key] for key in ("parent_request_json", "request_json")}
     )
     from .jev_retrieval_contract import (
-        NativeBuildBatchDecisionInputV1, NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1,
+        NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1,
     )
-    batch_input = type(parent) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1,
+    batch_input = type(parent) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2,
                                   NativePlayBatchDecisionInputV1)
     if (type(event) is NativeRetrievalSelectedV2) != batch_input:
         raise ValueError('Prospective selection requires its exact versioned producer')
