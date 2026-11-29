@@ -1,3 +1,4 @@
+import { assertionStatus } from "../../graphLens/nodeExplorerModel";
 import { nodeOverviewRelationship } from "../../graphLens/nodeOverviewRelationship";
 import type { BuddyTurnContextTrace } from "../../api/buddyContextTraceTypes";
 import { RecordedReplayAssertionContent, useRecordedReplayAssertion } from "./BuddyReplayAssertion";
@@ -30,7 +31,7 @@ export function ReplayNodeFinding({ trace, step, assertionId, nodeId, nodeLabel,
   const qualifications = assertion.metadata;
   return <div>
     {qualifications && <p className="graph-node-explorer__context">
-      {[qualifications.claim_mode.replace(/^dungeonbuddy\.claim:/, ""), qualifications.epistemic_basis].join(" · ")}
+      {assertionStatus({ metadata: qualifications })}
     </p>}
     <p>{finding}</p>
     <details><summary>Open exact evidence</summary><RecordedReplayAssertionContent read={read} labelFor={id => id === nodeId ? nodeLabel : labelFor(id)} /></details>
