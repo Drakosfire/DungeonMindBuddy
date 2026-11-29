@@ -848,3 +848,29 @@ def test_hosted_cache_headers_follow_asset_fingerprints(tmp_path, monkeypatch):
     response = client.get("/assets/missing-Abc_1234.js", headers={"Accept": "text/html"})
     assert response.status_code == 404
     assert "cache-control" not in response.headers
+
+
+@pytest.mark.parametrize("outcome", ["acquired", "busy", "unavailable"])
+def test_hosted_recap_admission_lock_closes_its_dedicated_connection(monkeypatch, outcome):
+    from unittest.mock import Mock
+
+    import psycopg
+    from apps.live_control_server.services import native_recap_execution_lock as lock
+
+    connection = Mock()
+    if outcome == "unavailable":
+        connection.execute.side_effect = psycopg.OperationalError("synthetic error")
+    else:
+        connection.execute.return_value.fetchone.return_value = (outcome == "acquired",)
+    monkeypatch.setattr(lock, "connect", lambda: connection)
+    if outcome == "acquired":
+        with lock.hosted_native_recap_lock("test-admission"):
+            connection.close.assert_not_called()
+    else:
+        expected = "operation_busy" if outcome == "busy" else "execution_lock_unavailable"
+        with pytest.raises(lock.NativeRecapExecutionConflict, match=expected):
+            with lock.hosted_native_recap_lock("test-admission"):
+                pytest.fail("Execution reached without an acquired lock")
+    assert connection.autocommit is True
+    assert connection.execute.call_args.args[1] == ("native-recap-admission:test-admission",)
+    connection.close.assert_called_once()

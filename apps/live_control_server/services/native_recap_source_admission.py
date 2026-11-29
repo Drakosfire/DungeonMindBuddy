@@ -1,8 +1,7 @@
-"""Ordinary fresh recap source intent, single-host executor and read-only status."""
+"""Ordinary fresh recap source intent, executor exclusion and read-only status."""
 
 from __future__ import annotations
 import logging
-import os
 from datetime import UTC, datetime
 from copy import deepcopy
 from uuid import NAMESPACE_URL, uuid5
@@ -27,6 +26,7 @@ from apps.live_control_server.services.source_artifact_registry import (
 from apps.live_control_server.services.native_recap_execution_lock import (
     NativeRecapExecutionLock,
     NativeRecapExecutionConflict,
+    hosted_native_recap_lock,
 )
 from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import (
     NativeRecapAuthority,
@@ -48,18 +48,12 @@ def public_run(run):
     return value
 
 
-def _execution_mode():
-    mode = os.environ.get("DMB_NATIVE_RECAP_EXECUTION_SCOPE", "")
+def _admission_lock(root, admission_id):
     from apps.live_control_server.services import hosted_auth
 
-    local = (
-        hosted_auth.deployment_environment() in hosted_auth.LOCAL_ENVIRONMENTS
-        and hosted_auth.auth_mode() == hosted_auth.LOCAL_MODE
-    )
-    if mode != "single_host_shared_root" and not (not mode and local):
-        raise NativeRecapError(
-            "native_recap_execution_topology_unsupported", status_code=503
-        )
+    if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
+        return hosted_native_recap_lock(admission_id)
+    return NativeRecapExecutionLock(root / "out/native_recap_source_locks").exclusive(admission_id)
 
 
 def _load(run_id, world, campaign, session):
@@ -365,14 +359,12 @@ def resume_admission(
     root, *, resume: Resume, world, campaign, session, actor, authority_basis
 ):
     """Recover the exact saved intent; current corpus files cannot retarget it."""
-    _execution_mode()
     managed_root = config.managed_world_data_root(root).resolve()
     root = config.artifact_data_root(root)
     run, record, source = _load(resume.run_id, world, campaign, session)
     authority = NativeRecapAuthority(managed_root)
-    lock = NativeRecapExecutionLock(root / "out/native_recap_source_locks")
     try:
-        with lock.exclusive(record.admission_id):
+        with _admission_lock(root, record.admission_id):
             # Re-read under the mutex, then let the exact revision/hash gate and
             # winning CAS govern all reconciliation and dispatch.
             run, record, source = _load(resume.run_id, world, campaign, session)
@@ -431,7 +423,6 @@ def _selected_source(selection: SourceSelection, context, session):
 def admit(
     root, *, context, selection: SourceSelection, session: int, actor, authority_basis
 ):
-    _execution_mode()
     managed_root = config.managed_world_data_root(root).resolve()
     root = config.artifact_data_root(root)
     source = _selected_source(selection, context, session)
@@ -461,9 +452,8 @@ def admit(
         created_at=source.created_at,
     )
     authority = NativeRecapAuthority(managed_root)
-    lock = NativeRecapExecutionLock(root / "out/native_recap_source_locks")
     try:
-        with lock.exclusive(candidate.admission_id):
+        with _admission_lock(root, candidate.admission_id):
             existing = ingest.get_extraction_run_optional(candidate.run_id)
             if existing is None:
                 run = create_extraction_run(
