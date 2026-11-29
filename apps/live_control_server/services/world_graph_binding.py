@@ -410,7 +410,7 @@ def activate_native_source_graph(managed_world_id, *, identity, repository, publ
     """Activate the exact reservation after a reviewed native publication."""
     from dungeonmind.application.vnext import get_publication_receipt
     from dungeonmind.application.vnext.materialization import (
-        NATIVE_VNEXT_GRAPH_SCHEMA, encode_native_graph_payload,
+        NATIVE_AUDIENCE_GRAPH_SCHEMA, NATIVE_VNEXT_GRAPH_SCHEMA, encode_native_graph_payload,
     )
 
     from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
@@ -451,7 +451,7 @@ def activate_native_source_graph(managed_world_id, *, identity, repository, publ
         parent = stored.revision.parent_revision_id
         if current == genesis and parent is None:
             if (
-                stored.revision.graph_schema == NATIVE_VNEXT_GRAPH_SCHEMA
+                stored.revision.graph_schema in {NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA}
                 and stored.revision.operation_ids == [operation]
                 and stored.revision.graph_payload_sha256 == receipt.graph_payload_sha256
                 and stored.revision.domain_contract_ref.domain_id == domain.domain_id
