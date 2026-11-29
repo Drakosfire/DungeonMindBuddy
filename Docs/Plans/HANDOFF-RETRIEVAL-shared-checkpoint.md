@@ -115,3 +115,13 @@ validated pending source settlement, preserving historical query readers,
 attempt fences and current Core access. Verify byte-exact source reopening,
 player refusal and replay of the exact retained assertion on a disposable App
 clone.
+
+### Frozen Stafl completion comparison
+
+The serial successor to #5107 is `codex/stafl-frozen-writer-parity`, based on
+`452668a4d2c7`. It owns the existing Stafl test and its evidence record.
+Reuse the same isolated App clone for two equivalent source fixtures. Compare
+the ordinary Build explicit-finish and final-batch paths with frozen decisions.
+Require byte-identical outgoing writer requests, exact source reopening, and
+one fewer Jev call in the continuation. Report timing from the same run and
+label the local provider-free evidence.

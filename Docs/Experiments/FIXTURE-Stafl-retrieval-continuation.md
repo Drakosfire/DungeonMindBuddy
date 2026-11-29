@@ -88,4 +88,29 @@ workspace commit owner, verified one new page revision, and repeated
 confirmation without a second write. The anchored variant preserved the
 surrounding draft. The test drives Build and review over HTTP and substitutes
 a test editor for the browser. It uses the existing workspace commit service.
-Full-corpus live latency and frozen cross-path request parity remain open.
+Full-corpus live latency remains open.
+
+## Frozen completion comparison
+
+Compared explicit Jev finish with final-batch completion on the `452668a4d2c7`
+base. Both arms used the same placement request, whole-page answer, selected
+Session 3 text and deterministic provider responses. The explicit finish arm
+excluded further offers once the selected passage had opened. Both outbound
+writer requests matched byte for byte across arms. The source excerpt and its
+SHA-256 matched, independently reopened before and after each arm’s Save.
+
+| Arm | Opening Jev calls | Opening to clarification | Continuation Jev calls | Continuation to writer request |
+|---|---:|---:|---:|---:|
+| Retained production trace | 11 | 846.357 s | 8 | 582.261 s |
+| Local explicit finish | 2 | 1.687 s | 7 | 3.212 s |
+| Local final batch | 2 | 1.484 s | 6 | 2.912 s |
+
+The local opening made zero new source reads. Each continuation delivered one
+exact recap section to the writer. These are single isolated samples measured
+from ordinary HTTP submission to the returned clarification or mock writer
+transport entry. The corpus, providers and environment differ from production.
+Materialization, validation and storage were not timed separately.
+
+- Opening writer SHA-256 `8af1db4eed23233346f208b88aca519430d88c7da436ffbffd0d8a7a1e081423`
+- Continuation writer SHA-256 `79b9ae84e02b2ad47f0bf9552029fcb0ac521bb897dd8ad722e5c59177869123`
+- Reopened excerpt SHA-256 `e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d`
