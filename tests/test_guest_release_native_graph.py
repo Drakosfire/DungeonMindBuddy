@@ -132,13 +132,29 @@ def test_player_projection_excludes_assertions_backed_only_by_gm_source(monkeypa
                for item in owner_support.listing.admitted_assertion_ids)
 
 
-def test_owner_selection_retains_real_ingested_unknown_temporal_scope(monkeypatch):
+@pytest.mark.parametrize("migrated", [False, True])
+def test_owner_selection_retains_real_ingested_unknown_temporal_scope(monkeypatch, migrated):
     from tests import test_governed_native_source_publication_adoption as fixture
     from apps.live_control_server.services import guest_release_assertions as selections
 
     case = fixture.setup()
     _, receipt = fixture.exercise(case, "new_intervals", primary=False)
     revision = receipt.publication_receipt.published_revision_id
+    if migrated:
+        from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+        from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+        result = publish_audience_graph_migration(
+            case.repo,
+            space_id=case.space,
+            expected_parent_revision_id=revision,
+            domain_contract=case.domain,
+            publication_id="publication:guest-audience-migration",
+            created_at=fixture.NOW,
+            gm_label=GM_LABEL,
+            player_label=PLAYER_LABEL,
+        )
+        revision = result.published_revision_id
     monkeypatch.setattr(reader, "resolve_managed_world_binding", lambda _: SimpleNamespace(native_world_id=case.space, binding_version=1))
     monkeypatch.setattr(reader.native_registry_source, "read_repository", lambda: case.repo)
     _, context, support, access = reader.read_owner_graph(managed_world_id="managed", revision_id=revision)

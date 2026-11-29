@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from uuid import UUID, uuid4
 
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import ParsedEntityRefValue, ParsedLiteralValue, ParsedTermRefValue
 
 from apps.live_control_server.services.guest_release_evidence import verify_source_citation
@@ -25,7 +26,13 @@ def _assertion(context, admitted_ids: set[str], assertion_id: str, *, subject: s
         raise GuestReleaseAssertionError("Selected assertion is not admitted")
     # Preserve whether a reviewed fact was asserted or inferred. Other claims
     # must not be silently flattened into this representation.
-    if (assertion.metadata.standing != "established"
+    metadata = assertion.metadata
+    eligible = (
+        metadata.lifecycle == "active"
+        if context.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
+        else metadata.standing == "established"
+    )
+    if (not eligible
         or assertion.metadata.epistemic_basis not in {"asserted", "inferred"}
         or assertion.metadata.claim_mode != "dungeonbuddy.claim:fact"
         or assertion.metadata.temporal_scope.kind not in {"timeless", "unknown"}):
