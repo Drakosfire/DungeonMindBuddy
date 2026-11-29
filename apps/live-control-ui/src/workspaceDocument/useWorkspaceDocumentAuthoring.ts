@@ -396,9 +396,9 @@ export function useWorkspaceDocumentAuthoring(
     const preservingAuthoritativeExport = serializationUnsafe || sourceHasBlockingImport;
     const exportedMarkdown = preservingAuthoritativeExport || projectionPending
       ? (sourceHasBlockingImport && snap ? snap.markdown : current.exported_markdown)
-      : projected?.markdown
-        ?? (args.surface === "build" && args.kind === "worldbuilding_source" && snap
+      : (!projected?.presentation && args.surface === "build" && args.kind === "worldbuilding_source" && snap
           ? preserveRootImageInsertion(snap.markdown, tiptapJson) : null)
+        ?? projected?.markdown
         ?? preserveLeadingYamlFrontmatter(
         snap?.markdown ?? current.exported_markdown,
         tiptapJsonToSemanticMarkdown(tiptapJson),
@@ -756,9 +756,11 @@ export function useWorkspaceDocumentAuthoring(
       return;
     }
     const editableBody = tiptapJsonToSemanticMarkdown(flattenPresentation(tiptapJson));
-    const markdown = projected?.markdown
-      ?? (args.surface === "build" && args.kind === "worldbuilding_source"
-        ? preserveRootImageInsertion(snapshot.markdown, tiptapJson) : null)
+    // A null layout can still have a canonicalized projection. Keep the exact
+    // saved bytes for an image-only insertion before using that plain projection.
+    const exactImageMarkdown = !projected?.presentation && args.surface === "build" && args.kind === "worldbuilding_source"
+      ? preserveRootImageInsertion(snapshot.markdown, tiptapJson) : null;
+    const markdown = exactImageMarkdown ?? projected?.markdown
       ?? preserveLeadingYamlFrontmatter(snapshot.markdown, editableBody);
     const profile = snapshot.layout_writer_profile ?? ((localState.manual_save_required || projected?.presentation?.schema_version === "dmb_page_presentation_v2")
       && projected?.presentation && presentationFingerprint(projected.presentation) !== snapshot.page_presentation_sha256
