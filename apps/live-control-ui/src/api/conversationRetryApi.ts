@@ -7,7 +7,7 @@ interface TurnRetryContextBase {
  reference_image_id?: string;
  world_id:string;conversation_id:string;turn_id:string;revision:number;root_id:string;
  predecessor_id:string|null;successor_id:string|null;ordinal:number;eligible:boolean;
- reason:'ready'|'not_terminal'|'unknown_outcome'|'existing_result'|'reviewed_step'|'retried'|'inactive'|'unverified';
+ reason:'ready'|'not_terminal'|'unknown_outcome'|'existing_result'|'reviewed_step'|'retried'|'inactive'|'unverified'|'send_again';
 }
 export type TurnRetryContext=TurnRetryContextBase&({schema?:never;authored_references?:never}|{schema:'dmb_turn_retry_context_row_v2';authored_references:AuthoredReferenceInput});
 export const retryUuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v);
@@ -24,7 +24,7 @@ export function decodeRetryContext(value:unknown,world:string,conversation:strin
   ||!(value.predecessor_id===null||retryUuid(value.predecessor_id))||!(value.successor_id===null||retryUuid(value.successor_id))
   ||value.predecessor_id===turn||value.successor_id===turn
   ||(value.ordinal===0?(value.predecessor_id!==null||value.root_id!==turn):(value.predecessor_id===null||value.root_id===turn))
-  ||!['ready','not_terminal','unknown_outcome','existing_result','reviewed_step','retried','inactive','unverified'].includes(value.reason)
+  ||!['ready','not_terminal','unknown_outcome','existing_result','reviewed_step','retried','inactive','unverified','send_again'].includes(value.reason)
   ||(value.reason==='retried'&&value.successor_id===null)||(value.successor_id!==null&&!['retried','inactive'].includes(value.reason))
   ||(value.ordinal===1&&value.predecessor_id!==value.root_id)||(value.ordinal>1&&value.predecessor_id===value.root_id)
   ||typeof value.eligible!=='boolean'||value.eligible!==(value.reason==='ready')||value.eligible&&value.successor_id!==null)
