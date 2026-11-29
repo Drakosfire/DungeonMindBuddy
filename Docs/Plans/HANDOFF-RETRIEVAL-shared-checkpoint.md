@@ -51,4 +51,4 @@ Verify ordinary source and Graph selections, a Rules selection that still
 requires review, source-free turns and rejected proof. Reopen the exact Play
 citation as GM and verify denial as player. Run the focused checks on one
 disposable App clone. Concurrent and rollback readers need the new Play
-decision codec to reconstruct its versioned SDK proof.
+decision codec and must accept Play’s stored V2 selection events.

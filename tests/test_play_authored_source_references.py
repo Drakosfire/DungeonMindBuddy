@@ -1171,7 +1171,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     delivered=response.rules_context.base_context if mode=='rules' else response.play_context
     assert type(delivered.receipt) is SurfaceNativeContextReceiptV1
     assert delivered.delivery_replay is False
-    assert len(decisions.calls) == (3 if mode == 'rules' else 2 if mode in {'automatic', 'graph'} else 1)
+    expected_decisions = 3 if mode == 'rules' else 2 if mode in {'automatic', 'graph'} else 1
+    assert len(decisions.calls) == expected_decisions
     assert len(wire.calls) == 1
     openings=[json.loads(call.content) for call in decisions.calls
               if 'requested_work' in json.loads(call.content)['questions']]
@@ -1191,7 +1192,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     replay=execute_agent_turn(request,**kwargs)
     assert (replay.rules_context.base_context if mode=='rules' else replay.play_context).delivery_replay is True
     assert replay.answer.text==response.answer.text
-    assert len(decisions.calls)==(3 if mode in {'automatic','rules','graph'} else 1) and len(wire.calls)==1
+    assert len(decisions.calls) == expected_decisions and len(wire.calls) == 1
     stored=AgentConversationService().list_turns(world,wire.adapter.turn.conversation_id)[-1]
     if mode=='rules':stored=stored.base_projection.turn
     if openings:
