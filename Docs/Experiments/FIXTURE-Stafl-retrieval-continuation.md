@@ -41,6 +41,17 @@ My answer: Fill the page
 
 The retained continuation took 603.1 seconds and proposed a page-body preview of Longmont Sessions 1–5. It did not save or publish. Page-body scope is consistent with the actual follow-up. A test for insertion at a confirmed anchor needs a separately labeled variant with an explicit insertion answer.
 
+## Retained trace measurements
+
+| Turn | Jev attempts | Writer attempts | Recap document reads | Exact section reads | Source searches | Writer request composed | Reply closed |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Opening | 11 | 1 | 25 | 26 | 1 | 825.774 s | 846.357 s |
+| Follow-up | 8 | 1 | 29 | 16 | 1 | 582.261 s | 603.099 s |
+
+Attempt counts deduplicate provider attempt IDs across lifecycle and usage records.
+Read and search counts use the completed `retrieved` trace observation once
+per operation. The matching `expanded` records describe the same operations.
+
 ## Acceptance
 
 - If the pinned opening editor context requires placement clarification, ask the targeted question with zero new page, Graph, or corpus reads and no page mutation.
@@ -56,3 +67,21 @@ Conversation `acf78db9-4078-42ab-a0c7-002b3e4b024b`, World `elderwyld`. Transcri
 |---|---|---|---|
 | Opening | `12a0aabc-f691-4e3b-b54e-f414ccba80d8` | `ae9e011f-19e1-449e-959a-6e9c0b8d4887` | `042b00b9e8efe4863e71399cfcd45d5a74785c1bc77d189292c972d023cff787` |
 | Follow-up | `18e7bacb-4650-4b31-9688-acaa8968a73f` | `9e91942f-87ec-425e-b446-7a4ea8a6325a` | `7acda1863e5447ca8ca54a7f12768ddae022b1ab131bc617caa347ea513b2e12` |
+
+## Isolated replay on shared retrieval
+
+The ordinary Build HTTP fixture verified the recorded opening and follow-up on
+the #5101 base, with deterministic Jev and writer transports. It reproduced the
+four editor passages on a test page, admitted a short excerpt from the Session 3
+recap, and checked two continuations. The opening asked the pinned placement
+question with zero new source acquisition. “Fill the page” staged a page-body
+proposal. The explicit “Insert after the paragraph in The place.” companion
+staged an insertion anchored to that paragraph. Neither changed the saved page.
+The continuation acquired native body evidence and the excerpt reached the
+proposal writer. This replay covers routing and preview, with a single recap
+excerpt in place of the full historical corpus.
+
+The Build proposal citation contract currently offers only related saved pages.
+It cannot bind a retrieved native recap excerpt into a proposal citation. Exact
+recap citation reopening from the Stafl proposal and live latency comparison
+remain open. The local replay used synthetic responses and made no paid calls.
