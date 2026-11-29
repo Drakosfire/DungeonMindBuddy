@@ -379,3 +379,30 @@ it('carries empty paragraphs through Build save and a fresh snapshot',async()=>{
  expect((reopened.result.current.editorContent as JSONContent).content?.map(n=>n.content?.length??0)).toEqual([1,1,0]);
  editor.destroy();
 });
+
+it('commits exact source bytes for a generated image on a page with a null layout', async () => {
+  const markdown = 'The copper roof.\n\n- Keep this\\.\n- Leave it alone\\!';
+  const image = '![Roof](dmb-media:11111111-1111-4111-8111-111111111111)';
+  const expected = markdown.replace('\n\n- Keep', `\n\n${image}\n\n- Keep`);
+  const initial = {
+    ...snap(), markdown, content_sha256: presentationSha256(markdown),
+    page_presentation: null, page_presentation_sha256: null,
+  };
+  vi.mocked(getWorkspaceDocumentSnapshot).mockResolvedValue(initial);
+  const hook = mount();
+  await waitFor(() => expect(hook.result.current.phase).toBe('ready_clean'));
+  const edited = markdownToTiptapDoc(expected).doc;
+  const editor = {getJSON: () => edited} as Editor;
+  act(() => {
+    hook.result.current.setEditor(editor);
+    hook.result.current.handleEditorUpdate(edited, editor, {programmatic: false});
+  });
+  await waitFor(() => expect(hook.result.current.saveDisabled).toBe(false));
+  vi.mocked(prepareTiptapMarkdownWrite).mockResolvedValue({writer_ok: true, writer_confirm_token: 'token'} as never);
+  vi.mocked(commitTiptapMarkdownWrite).mockResolvedValue({writer_ok: false} as never);
+  await act(() => hook.result.current.saveMarkdown());
+  for (const write of [prepareTiptapMarkdownWrite, commitTiptapMarkdownWrite]) {
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({markdown: expected, page_presentation: null}));
+  }
+  hook.unmount();
+});
