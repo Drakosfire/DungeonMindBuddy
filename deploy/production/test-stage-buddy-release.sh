@@ -173,6 +173,16 @@ grep -Fx "guest_document_sha=$bundle_sha" "$record"
 if TEST_GUEST_BUILD='review=0;page=0;home=;graph=1;build=1;plan=1' TEST_SERVING_PARENT=wrong run guest-plan-documents-serving "$template_sha" >"$scratch/stdout" 2>"$scratch/stderr"; then echo 'Wrong Plan serving parent accepted' >&2; exit 1; fi
 grep -F 'registry image does not match' "$scratch/stderr"
 rm "$record" "$scratch/tag"
+printf '%s' '{"version":1,"graph_space":"space:test","graph_revision":"rev:prior","documents":[{"title":"Prior","markdown":"Old clue"}]}' > "$scratch/prior-bundle"
+prior_sha=$(sha256sum "$scratch/prior-bundle" | cut -d' ' -f1)
+printf 'guest_prior_document_sha=%s\n' "$prior_sha" >> "$scratch/guest-graph.conf"
+if TEST_GUEST_BUILD='review=0;page=0;home=;graph=1;build=1;plan=1' TEST_SERVING_PARENT="$rollback" run guest-plan-documents-serving "$template_sha" >"$scratch/stdout" 2>"$scratch/stderr"; then echo 'Missing prior bundle accepted' >&2; exit 1; fi
+grep -F 'missing prior guest document bundle' "$scratch/stderr"
+cp "$scratch/prior-bundle" "$scratch/guest-document-bundles/$prior_sha.json"
+TEST_GUEST_BUILD='review=0;page=0;home=;graph=1;build=1;plan=1' TEST_SERVING_PARENT="$rollback" run guest-plan-documents-serving "$template_sha"
+grep -Fx "guest_prior_document_sha=$prior_sha" "$record"
+sed -i '/^guest_prior_document_sha=/d' "$scratch/guest-graph.conf"
+rm "$record" "$scratch/tag"
 if TEST_GUEST_BUILD='review=0;page=0;home=;graph=1;build=1;plan=1' TEST_SERVING_PARENT="$rollback" run guest-play-media-documents-serving "$template_sha" >"$scratch/stdout" 2>"$scratch/stderr"; then echo 'Plan-only image accepted as Play/media' >&2; exit 1; fi
 grep -F 'registry image does not match' "$scratch/stderr"
 TEST_GUEST_BUILD='review=0;page=0;home=;graph=1;build=1;plan=1;play=1;media=1' TEST_SERVING_PARENT="$rollback" run guest-play-media-documents-serving "$template_sha"
