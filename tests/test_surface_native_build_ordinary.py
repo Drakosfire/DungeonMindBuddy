@@ -312,6 +312,35 @@ def test_build_native_paragraph_proposal_replays_exact_boundary(lane, tmp_path, 
     )
 
 
+def test_ordinary_build_asks_for_placement_before_source_lookup(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from application_state.build_proposal.service import BuildProposalService
+    from apps.live_control_server.services import build_pending_app_pages, build_pending_source
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unresolved placement attempted source acquisition")
+
+    monkeypatch.setattr(build_pending_app_pages, "acquire_pending_app_pages", forbidden)
+    monkeypatch.setattr(build_pending_source, "prepare_pending_native_source", forbidden)
+    monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, True,
+        message="After the orchid paragraph, add a recap-backed timeline.",
+        contextual="ambiguous",
+        requested_work="write_current_page",
+        source_need="source_lookup", dispatch=send, capture_pending=True,
+    )
+    assert case.response.status_code == 200, case.response.text
+    assert case.turn.completion.collaboration.kind == "questions"
+    assert len(case.turn.completion.collaboration.questions) == 1
+    assert not BuildProposalService().list(case.world, case.turn.conversation_id)
+
+
 @pytest.mark.parametrize("disposition", ["ready", "wrong_kind", "different_page", "remapped_inventory", "foreign_catalog"])
 def test_ordinary_build_graph_reference_replays_without_writer(lane, tmp_path, monkeypatch, disposition):
     request = ("Insert a reference to the selected object on the separate Lanterns page."
