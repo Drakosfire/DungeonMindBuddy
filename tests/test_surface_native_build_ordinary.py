@@ -115,7 +115,7 @@ STAFL_RECAP = ("# Intro\n\nA separate recap section.\n\n# Longmont Session 3\n\n
     "and Bonogo all have items.\n")
 
 
-def test_stafl_source_lookup_without_write_destination_returns_placement_guidance(lane, tmp_path, monkeypatch):
+def test_stafl_source_lookup_without_write_destination_returns_placement_guidance(lane, tmp_path, monkeypatch, application_state_dsn):
     from application_state.build_proposal.service import BuildProposalService
     from apps.live_control_server.services import build_pending_app_pages, build_pending_source
 
@@ -176,6 +176,21 @@ def test_stafl_source_lookup_without_write_destination_returns_placement_guidanc
                    if type(e) is t.BuildRequestedWorkResolutionV1]
     assert resolution.resolution["barrier"] == "current_page_target_absent"
     assert resolution.resolution["source_scope"] == "source_lookup"
+    from application_state.agent_conversation.retry import context
+    from application_state.unit_of_work import unit_of_work
+
+    with unit_of_work(application_state_dsn) as conn:
+        retry = context(conn, case.turn, active=True)
+        assert retry["reason"] == "send_again"
+        assert retry["eligible"] is False
+        execution = case.turn.graph_context_execution
+        uncertain = execution.model_copy(update={"events": [
+            event.model_copy(update={"outcome": "outcome_unknown"})
+            if type(event) is t.ProviderOutcomeEventV1 and event.outcome == "response_received" else event
+            for event in execution.events
+        ]})
+        assert context(conn, case.turn.model_copy(update={"graph_context_execution": uncertain}),
+                       active=True)["reason"] == "unknown_outcome"
     assert not BuildProposalService().list(case.world, case.turn.conversation_id)
 
 

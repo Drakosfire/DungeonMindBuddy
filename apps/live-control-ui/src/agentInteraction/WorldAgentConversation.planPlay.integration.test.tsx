@@ -1680,7 +1680,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(bridge.captureContext).not.toHaveBeenCalled();expect(readDiscussionRetryInput).not.toHaveBeenCalled();
   });
 
-  it.each(['restore', 'existing draft', 'different page', 'unknown outcome'] as const)(
+  it.each(['restore', 'existing draft', 'different page', 'unknown outcome', 'one click', 'cannot place', 'no capability'] as const)(
     'handles an unverified Build retry without sending: %s', async scenario => {
       const prior = turn('plan', 1, '');
       const message = 'This page is going to be a timeline of the player character Stafl, retrieve the first several session and summarize Stafl’s impact';
@@ -1694,7 +1694,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
         turns:saved.turns.map(row=>({...row,
           idempotency_key:'11111111-1111-4111-8111-000000000001',
           retry_context:{...row.retry_context!, eligible:false as const,
-            reason:scenario === 'unknown outcome' ? 'unknown_outcome' as const : 'unverified' as const}}))});
+            reason:scenario === 'unknown outcome' ? 'unknown_outcome' as const
+              : ['one click','cannot place', 'no capability'].includes(scenario) ? 'send_again' as const : 'unverified' as const}}))});
       vi.mocked(postWorldBuildAgentTurn).mockImplementation(()=>new Promise(()=>{}));
       const bridge = retryBridge();
       render(<Harness initial='build' buildBridge={bridge}/>);
@@ -1702,6 +1703,35 @@ describe("one App-level World conversation host across Plan and Play", () => {
       const retry = await screen.findByRole('button',{name:'Retry question'});
       const input = screen.getByLabelText('Message DungeonBuddy');
       if (scenario === 'existing draft') fireEvent.change(input,{target:{value:'Keep my draft'}});
+      if (scenario === 'one click') {
+        expect(screen.queryByText('Reply error report')).not.toBeInTheDocument();
+        expect(screen.getByText('Trace', {selector:'summary'})).toBeInTheDocument();
+        vi.mocked(bridge.capture).mockResolvedValue({...insertionCapture(), contextualProse:true});
+        fireEvent.change(input,{target:{value:'Keep my draft'}});
+        fireEvent.click(retry);
+        fireEvent.click(retry);
+        await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+        const sent = vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
+        expect(sent.message).toBe(message);
+        expect(sent.build_write_capability).toBeDefined();
+        expect(sent.retry_of).toBeUndefined();
+        expect(input).toHaveValue('Keep my draft');
+        return;
+      }
+      if (scenario === 'no capability') {
+        fireEvent.click(retry);
+        expect(await screen.findByText('Choose a writing destination on this page before retrying.')).toBeInTheDocument();
+        expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+        return;
+      }
+      if (scenario === 'cannot place') {
+        vi.mocked(bridge.capture).mockRejectedValue(new Error('Choose a destination.'));
+        fireEvent.click(retry);
+        expect(await screen.findByText('Choose a destination.')).toBeInTheDocument();
+        expect(input).toHaveValue('');
+        expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+        return;
+      }
       fireEvent.click(retry);
       if (scenario === 'restore') {
         await waitFor(()=>expect(input).toHaveValue(message));

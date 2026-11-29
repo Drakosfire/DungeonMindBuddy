@@ -1276,3 +1276,16 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.world-plan-agent-conversation__message--retry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-self: start;
+  margin-inline-start: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-secondary, #b8c0ce);
+}

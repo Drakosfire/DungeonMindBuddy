@@ -4824,7 +4824,7 @@ export function WorldPlanAgentConversation({
   }
 
   async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault">, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
-    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references']}) {
+    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references']}, requireCurrentDestination = false) {
     event?.preventDefault();
     const sendStartedAt = event && isBuild ? performance.now() : undefined;
     const tourDispatch=guidance?.captureScope()??null;
@@ -4903,6 +4903,8 @@ export function WorldPlanAgentConversation({
             }
             return;
           }
+          if (requireCurrentDestination && !prepared.capability)
+            throw new Error('Choose a writing destination on this page before retrying.');
           if(!prepared.draftContext||!prepared.history)throw new Error('The current working draft could not be prepared.');
           initializedConversation=!!prepared.initializedConversation;
           request.build_draft_context=prepared.draftContext;
@@ -5080,6 +5082,18 @@ export function WorldPlanAgentConversation({
       if (full.assistant_text || !['failed','interrupted'].includes(full.lifecycle_status)
         || full.provenance.surface_id !== 'build')
         throw new Error('This saved attempt cannot be retried safely. Inspect its result or continue from its reviewed plan. Nothing was sent.');
+      if (!requirePassage && full.retry_context?.reason === 'send_again') {
+        const originalPage = full.provenance.primary_work.object_id;
+        if (current.active_conversation_id !== snapshot.conversation_id
+          || originalPage !== buildMode?.savedSource?.documentId
+          || originalPage !== latestRef.current.buildDocumentId)
+          throw new Error('Open the original Build page before retrying.');
+        if (composerReferences.length || !useWorldGraphForAsk || !buildMode?.composeBridge)
+          throw new Error('Open the page editor with World context and clear selected references before retrying.');
+        setRetryPresentationOrigin({scopeKey,turnId:full.turn_id});
+        await submitPlay(undefined, false, full.user_text, undefined, undefined, true);
+        return;
+      }
       if (!requirePassage && full.retry_context?.reason === 'unverified') {
         const originalPage = full.provenance.primary_work.object_id;
         if (current.active_conversation_id !== snapshot.conversation_id
@@ -6860,11 +6874,14 @@ export function WorldPlanAgentConversation({
     const reviewedDraftReply = draftEditor && (savedMessage ? savedMessage.variant_draft_reviewed : turn.variant_draft_reviewed)
       ? <p>Open the statblock draft to review the mechanics.</p> : null;
     const hasLightweightReply = Boolean(pageSuggestion || turn.assistant_text || ['completed','failed','interrupted'].includes(turn.lifecycle_status));
+    const compactFailure = turn.provenance.surface_id === 'build' && !turn.assistant_text
+      && !pageSuggestion && !reviewedDraftReply && !draftEditor && !variantApproval
+      && ['failed','interrupted'].includes(turn.lifecycle_status);
     if (!history?.turns.some(full => sameSavedMessage(full, turn))) return <BuddyTurnInspection key={`world:${turn.turn_id}`} worldId={verifiedWorldId ?? ''} conversationId={history?.conversation_id ?? ''} turnId={turn.turn_id} lifecycle={turn.lifecycle_status}>
       <article className={`world-plan-agent-conversation__turn world-plan-agent-conversation__turn--${turn.assistant_text ? 'complete' : turn.lifecycle_status}`} data-turn-id={turn.turn_id} data-sequence={turn.sequence} tabIndex={-1}>
         <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--user"><span className="world-plan-agent-conversation__speaker">You</span><p>{turn.user_text}</p>{turnReferences&&<SurfaceGraphReferenceInput worldId={verifiedWorldId??''} label="Message references" readOnly value={turnReferences.references} onChange={()=>{}}/>}</div>
-        {hasLightweightReply && <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant">
-          <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
+        {hasLightweightReply && <div className={`world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant${compactFailure ? ' world-plan-agent-conversation__message--retry' : ''}`}>
+          {!compactFailure && <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>}
           {reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer answer={turn.assistant_text}/> : selectPassage ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.' : 'This reply did not finish.'}</p>)}
           {savedStatblockLinks}
           {draftEditor}
@@ -7068,8 +7085,10 @@ export function WorldPlanAgentConversation({
         ) : failed || interrupted ? (
           <div className="world-plan-agent-conversation__turn-status">
           {!historicalAttempt && isBuild && turn.provenance.surface_id==='build'
-            && turn.retry_context?.eligible
-            ? selectPassage
+            && (turn.retry_context?.eligible || turn.retry_context?.reason === 'send_again')
+            ? turn.retry_context?.reason === 'send_again'
+              ? <ConversationRecovery question={turn.user_text} blocked={composerBusy} label="Retry" onRetry={() => retrySavedMessage(turn)}/>
+              : selectPassage
               ? passagePrompt(async()=>{setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);})
               : <><span>Retry this saved request.</span><ConversationRecovery question={turn.user_text} blocked={composerBusy}
                 onRetry={async()=>{setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);}}/></>
@@ -7137,16 +7156,19 @@ export function WorldPlanAgentConversation({
   };
   const displayLineageRows = new Map(messagePage?.messages.map(row => [row.turn_id, row]) ?? []);
   const displayLineageTurns = new Map(messageHistory?.turns.map(row => [row.turn_id, row]) ?? []);
-  const displayedConversation = [
-    ...groupConversationAttempts(conversationDisplay.events,
+  const conversationAttempts = groupConversationAttempts(conversationDisplay.events,
       event => event.kind === "world" ? event.turn : null,
       new Set(buildCompose.items.map(item=>item.afterSequence)), event => {
         if (event.kind !== 'world' || !messagePage || !history || !messageHistory || !sameHistoryPointer(messageHistory, history)) return null;
         const row = displayLineageRows.get(event.turn.turn_id), expected = displayLineageTurns.get(event.turn.turn_id);
         if (!row?.retry_lineage || !expected || !sameSavedMessage(expected, event.turn)) return null;
         return {...row.retry_lineage, world_id: messagePage.world_id, conversation_id: messagePage.conversation_id!};
-      })
-      .map(({item:event,previous,historical}, index) => ({
+      });
+  const inlineBuildFailure = isBuild && ['failed','interrupted'].includes(activityLifecycle)
+    && conversationAttempts.some(({item, historical}) => !historical && item.kind === 'world'
+      && item.turn.turn_id === activityTurnId && item.turn.provenance.surface_id === 'build');
+  const displayedConversation = [
+    ...conversationAttempts.map(({item:event,previous,historical}, index) => ({
         order: event.kind === "world" ? event.turn.sequence : event.position.afterSequence + .25,
         ordinal: index, element: historical
           ? <details><summary>Earlier attempt of a request with a later response</summary>{renderConversationEvent(event,previous,true)}</details>
@@ -7201,6 +7223,7 @@ export function WorldPlanAgentConversation({
   const activityInComposer = activityBusy || activityLifecycle !== 'completed'
     || Boolean(presentationHosts && !presentationHosts.header);
   const replyActivity = !guestBuildActive() && activityTurnId && verifiedWorldId && activityHistory?.conversation_id
+    && !inlineBuildFailure
     && !openedTraceTurns[`${verifiedWorldId}\u001f${activityTurnId}`] ? <BuddyTurnInspection
     key={`activity:${verifiedWorldId}:${activityHistory.conversation_id}:${activityTurnId}`}
     worldId={verifiedWorldId} conversationId={activityHistory.conversation_id} turnId={activityTurnId}
