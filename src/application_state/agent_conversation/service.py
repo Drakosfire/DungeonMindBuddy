@@ -2246,9 +2246,8 @@ class AgentConversationService:
             from .native_corpus import NATIVE_BODY_EVENTS
             from .types import BuildPriorBodyEvidenceAdmittedV1
             from .native_retrieval import NativeReadBatchConcludedV1
-            if (native_source_materializer is None and type(event) is NativeReadBatchConcludedV1
-                    and event.exhausted_continuation):
-                raise ApplicationStateValidationError("Exhausted continuation requires its fenced completion owner")
+            if native_source_materializer is None and type(event) is NativeReadBatchConcludedV1:
+                raise ApplicationStateValidationError("Read-batch conclusion requires its fenced completion owner")
             if native_source_materializer is None and isinstance(event, (*NATIVE_BODY_EVENTS, BuildPriorBodyEvidenceAdmittedV1)):
                 raise ApplicationStateValidationError("Native body event requires its immutable source transaction owner")
             from .types import NativeSourceCatalogObservedV1, NativeSourceSectionAuthorizedV1, NativeSourceSectionObservedV1, NativeSourceProviderInclusionV1, CorpusSourceSearchAuthorizedV1, CorpusSourceSearchObservedV1
@@ -2546,7 +2545,7 @@ class AgentConversationService:
             source_batch = None
             if native_source_materializer is not None:
                 event = self._materialize_execution_source(native_source_materializer, conn, turn)
-                if type(event) is NativeReadBatchConcludedV1 and event.exhausted_continuation:
+                if type(event) is NativeReadBatchConcludedV1:
                     from .rules_authority_store import load_turn_rules_locked
                     from .rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
                     rules = load_turn_rules_locked(conn, turn)

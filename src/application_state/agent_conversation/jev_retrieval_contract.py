@@ -150,6 +150,12 @@ class NativePlayRetrievalDecisionInputV1(NativeRetrievalDecisionInputV2):
         return self
 
 
+class NativePlayBatchDecisionInputV1(NativePlayRetrievalDecisionInputV1):
+    """Play retrieval after an admitted source-required intent."""
+    schema_: Literal["dmb_native_play_batch_decision_input_v1"] = Field(
+        default="dmb_native_play_batch_decision_input_v1", alias="schema")
+
+
 class NativePlayIntentDecisionInputV1(NativePlayRetrievalDecisionInputV1):
     """Run-bound opening with no candidate votes."""
     schema_: Literal["dmb_native_play_intent_decision_input_v1"] = Field(
@@ -188,6 +194,8 @@ def parse_native_retrieval_input(raw, *, surface_id):
         if isinstance(raw, dict) and raw.get("schema") == "dmb_native_plan_batch_decision_input_v3"
         else NativePlayIntentDecisionInputV1
         if isinstance(raw,dict) and raw.get("schema")=="dmb_native_play_intent_decision_input_v1"
+        else NativePlayBatchDecisionInputV1
+        if isinstance(raw, dict) and raw.get("schema") == "dmb_native_play_batch_decision_input_v1"
         else NativePlayRetrievalDecisionInputV1
         if isinstance(raw,dict) and raw.get("schema")=="dmb_native_play_retrieval_decision_input_v1"
         else NativeBuildBatchDecisionInputV1
@@ -241,7 +249,7 @@ class PlannedRetrievalSelection(RetrievalSelection):
 
 
 def _planned_input(request):
-    if type(request) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1):
+    if type(request) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativePlayBatchDecisionInputV1):
         return True
     from .native_plan_opening import NATIVE_PLAN_OPENING_INPUT_TYPES
     return type(request) in NATIVE_PLAN_OPENING_INPUT_TYPES
