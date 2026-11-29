@@ -18,6 +18,28 @@ _MAX_PAGES = 32
 _MAX_REVISIONS = 256
 
 
+def _read_bundle(path: str, digest: str) -> dict:
+    if not re.fullmatch(r'[0-9a-f]{64}', digest):
+        raise ValueError('invalid bundle digest')
+    with Path(path).open('rb') as bundle_file:
+        raw = bundle_file.read(_MAX_BUNDLE_BYTES + 1)
+    if not raw or len(raw) > _MAX_BUNDLE_BYTES:
+        raise ValueError('invalid bundle size')
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError('bundle digest mismatch')
+    bundle = json.loads(raw)
+    if not isinstance(bundle, dict) or bundle.get('version') != 1:
+        raise ValueError('invalid bundle')
+    return bundle
+
+
+def _matches_snapshot(bundle: dict, snapshot: dict) -> bool:
+    return (
+        bundle.get('graph_space') == snapshot['space_id']
+        and bundle.get('graph_revision') == snapshot['revision_id']
+    )
+
+
 def seed_guest_documents(conn, *, session_id: str, world_id: str) -> None:
     """Seed once, atomically with the caller's locked guest World binding.
 
@@ -61,24 +83,21 @@ def seed_guest_documents(conn, *, session_id: str, world_id: str) -> None:
         (session_id,),
     ).fetchone()
     try:
-        expected_digest = os.environ.get('DMB_GUEST_DOCUMENT_BUNDLE_SHA256', '').strip()
-        if not re.fullmatch(r'[0-9a-f]{64}', expected_digest):
-            raise ValueError('invalid bundle digest')
-        with Path(path).open('rb') as bundle_file:
-            raw = bundle_file.read(_MAX_BUNDLE_BYTES + 1)
-        if not raw or len(raw) > _MAX_BUNDLE_BYTES:
-            raise ValueError('invalid bundle size')
-        if hashlib.sha256(raw).hexdigest() != expected_digest:
-            raise ValueError('bundle digest mismatch')
-        bundle = json.loads(raw)
         saved = json.loads(snapshot[0]) if snapshot else None
-        if (not isinstance(bundle, dict) or bundle.get('version') != 1
-                or not isinstance(saved, dict)
+        if (not isinstance(saved, dict)
                 or not isinstance(saved.get('space_id'), str) or not saved['space_id']
-                or not isinstance(saved.get('revision_id'), str) or not saved['revision_id']
-                or bundle.get('graph_space') != saved.get('space_id')
-                or bundle.get('graph_revision') != saved.get('revision_id')):
-            raise ValueError('bundle does not match guest graph')
+                or not isinstance(saved.get('revision_id'), str) or not saved['revision_id']):
+            raise ValueError('invalid guest graph snapshot')
+        expected_digest = os.environ.get('DMB_GUEST_DOCUMENT_BUNDLE_SHA256', '').strip()
+        bundle = _read_bundle(path, expected_digest)
+        if not _matches_snapshot(bundle, saved):
+            prior_path = os.environ.get('DMB_GUEST_PRIOR_DOCUMENT_BUNDLE', '').strip()
+            expected_digest = os.environ.get('DMB_GUEST_PRIOR_DOCUMENT_BUNDLE_SHA256', '').strip()
+            if not prior_path:
+                raise ValueError('bundle does not match guest graph')
+            bundle = _read_bundle(prior_path, expected_digest)
+            if not _matches_snapshot(bundle, saved):
+                raise ValueError('bundle does not match guest graph')
         documents = bundle.get('documents')
         if not isinstance(documents, list) or not 1 <= len(documents) <= _MAX_PAGES:
             raise ValueError('invalid document count')
