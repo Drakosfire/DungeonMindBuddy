@@ -2128,7 +2128,8 @@ def test_worldbuilding_capability_discovery_bounded_over_observation_rows(lane, 
 
 
 @pytest.mark.parametrize("migrated", [False, True])
-def test_recap_codec_commits_and_replays_the_exact_revision_policy(migrated):
+@pytest.mark.parametrize("audience", ["gm", "player"])
+def test_recap_codec_commits_and_replays_the_exact_revision_policy(migrated, audience):
     from types import SimpleNamespace
 
     from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
@@ -2150,10 +2151,10 @@ def test_recap_codec_commits_and_replays_the_exact_revision_policy(migrated):
             created_at=fixture.NOW, gm_label=GM_LABEL, player_label=PLAYER_LABEL,
         )
     review = SimpleNamespace(
-        visibility=wk.Visibility("labels_any", (GM_LABEL,)),
+        visibility=wk.Visibility("labels_any", (GM_LABEL if audience == "gm" else PLAYER_LABEL,)),
         epistemic_basis="asserted",
         claim_mode="dungeonbuddy.claim:fact",
-        standing="provisional",
+        standing=None,
         temporal_scope=SimpleNamespace(native=lambda: wk.TemporalScope("timeless")),
         domain_metadata=(),
     )
@@ -2179,4 +2180,5 @@ def test_recap_codec_commits_and_replays_the_exact_revision_policy(migrated):
     if migrated:
         assert metadata["lifecycle"] == "active" and "standing" not in metadata
     else:
-        assert metadata["standing"] == "provisional" and "lifecycle" not in metadata
+        assert metadata["standing"] == ("provisional" if audience == "gm" else "established")
+        assert "lifecycle" not in metadata
