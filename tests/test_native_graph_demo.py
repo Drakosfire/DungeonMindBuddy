@@ -138,6 +138,32 @@ class NativeGraphDemoServiceTests(unittest.TestCase):
         finally:
             reopened.close()
 
+    def test_hosted_guest_rejects_legacy_template_and_legacy_copy(self) -> None:
+        source = self.service.graph()
+        snapshot = (source["world_id"], source["revision_id"], datetime.now(UTC))
+        for already_allocated in (False, True):
+            with self.subTest(already_allocated=already_allocated):
+                allocation = f"visitor:legacy-{already_allocated}"
+                state = self.state_dir / allocation
+                if already_allocated:
+                    legacy = NativeGraphDemoService(
+                        self.repository, state, allocation_id=allocation, source_snapshot=snapshot,
+                    )
+                    try:
+                        self.assertTrue(legacy.graph()["nodes"])
+                    finally:
+                        legacy.close()
+                hosted = NativeGraphDemoService(
+                    self.repository, state, allocation_id=allocation, source_snapshot=snapshot,
+                    require_audience_snapshot=True,
+                )
+                try:
+                    with self.assertRaisesRegex(DemoError, "The shared World is unavailable"):
+                        hosted.graph()
+                finally:
+                    hosted.close()
+        self.assertEqual(self.service.graph(), source)
+
     def test_fresh_guest_copies_audience_template_and_reopens_its_edit(self) -> None:
         from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
         from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
@@ -153,7 +179,7 @@ class NativeGraphDemoServiceTests(unittest.TestCase):
         state = self.state_dir / "fresh-visitor-audience"
         visitor = NativeGraphDemoService(
             self.repository, state, storage_label="test-memory",
-            allocation_id="visitor:fresh-audience", source_snapshot=snapshot,
+            allocation_id="visitor:fresh-audience", source_snapshot=snapshot, require_audience_snapshot=True,
         )
         try:
             graph = visitor.graph()
@@ -173,7 +199,7 @@ class NativeGraphDemoServiceTests(unittest.TestCase):
 
         reopened = NativeGraphDemoService(
             self.repository, state, storage_label="test-memory",
-            allocation_id="visitor:fresh-audience", source_snapshot=snapshot,
+            allocation_id="visitor:fresh-audience", source_snapshot=snapshot, require_audience_snapshot=True,
         )
         try:
             self.assertEqual(reopened.graph(), committed["graph"])

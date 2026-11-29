@@ -182,6 +182,7 @@ class NativeGraphDemoService:
         store: Any | None = None,
         allocation_id: str = _DEMO_ALLOCATION_ID,
         source_snapshot: tuple[str, str, datetime] | None = None,
+        require_audience_snapshot: bool = False,
     ) -> None:
         self._repository = repository
         self._storage_label = storage_label
@@ -201,6 +202,7 @@ class NativeGraphDemoService:
         self._store = store
         self._allocation_id = allocation_id
         self._source_snapshot = source_snapshot
+        self._require_audience_snapshot = require_audience_snapshot
         self._max_nodes = 256 if source_snapshot is not None else MAX_NODES
         self._max_edges = 512 if source_snapshot is not None else MAX_EDGES
         self._domain = dungeonbuddy_world_domain_contract()
@@ -645,6 +647,9 @@ class NativeGraphDemoService:
                 allocation.space_id, allocation.publication_receipt.published_revision_id,
             )
         if descriptor_revision is None:
+            raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
+        if (self._require_audience_snapshot
+                and descriptor_revision.revision.graph_schema != NATIVE_AUDIENCE_GRAPH_SCHEMA):
             raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
         self._domain, self._profile = resolve_dungeonbuddy_descriptors(
             domain_ref=descriptor_revision.revision.domain_contract_ref,
