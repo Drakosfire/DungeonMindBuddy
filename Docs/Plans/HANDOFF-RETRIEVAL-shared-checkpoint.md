@@ -157,3 +157,15 @@ no dispatch. The surface callbacks retain their existing ballot preparation,
 access, recovery checks and provider lifecycle. Verify exact frozen Stafl
 requests, ordinary Play Graph and clarification, and mixed Plan Graph and
 source reads in the shared isolated evaluator.
+
+### Stafl recap corpus scale
+
+The serial successor to #5115 is `codex/stafl-corpus-scale-replay`, based on
+`4d54406d8300`. It owns the existing Stafl test and evidence record. In the
+ordinary Build fixture, admit the original top-level tracked Longmont recap
+Markdown once per unique body. Keep normalized and archived versions outside
+the admission set. The complete Session 3 source replaces the small excerpt
+fixture for this run. Use the existing provider-free transports and one
+disposable App clone. Check the real selected citation, save, and readback.
+Report actual local read and call counts and timing, separate from the
+retained hosted reference.
