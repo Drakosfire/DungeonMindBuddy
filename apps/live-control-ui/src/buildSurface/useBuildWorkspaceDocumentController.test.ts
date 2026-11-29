@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as liveApi from "../api/liveApi";
 import type { NativeWorldSourceAdmissionStatus, WorkspaceDocumentRecord } from "../api/types";
+import { rememberBuildArticle } from "./buildDocumentNavigation";
 import { writeBuildLastCampaignId } from "./buildBareEntryCampaign";
 import { useBuildWorkspaceDocumentController } from "./useBuildWorkspaceDocumentController";
 
@@ -177,6 +178,66 @@ describe("useBuildWorkspaceDocumentController", () => {
       await waitFor(() => expect(result.current.listStatus).toBe("ready"));
       expect(result.current.activeDocumentId).toBe(DOC_B);
     } finally { guest.mockRestore(); selected.mockRestore(); }
+  });
+
+  it("reopens the last successfully opened article on bare Build entry", async () => {
+    vi.mocked(liveApi.getCommittedPageSnapshot).mockResolvedValue(mockSnapshot(DOC_A));
+    window.history.replaceState({}, "", `/build?documentId=${DOC_A}`);
+    const first = renderHook(() => useBuildWorkspaceDocumentController());
+    await waitFor(() => expect(first.result.current.activeRecord?.document_id).toBe(DOC_A));
+    first.unmount();
+
+    window.history.replaceState({}, "", "/build");
+    const resumed = renderHook(() => useBuildWorkspaceDocumentController());
+    await waitFor(() => expect(resumed.result.current.activeRecord?.document_id).toBe(DOC_A));
+    expect(new URLSearchParams(window.location.search).get("documentId")).toBe(DOC_A);
+  });
+
+  it("does not replace an explicit article with a remembered article", async () => {
+    rememberBuildArticle(null, DOC_A);
+    vi.mocked(liveApi.getCommittedPageSnapshot).mockResolvedValue(mockSnapshot(DOC_B));
+    window.history.replaceState({}, "", `/build?documentId=${DOC_B}`);
+    const { result } = renderHook(() => useBuildWorkspaceDocumentController());
+    await waitFor(() => expect(result.current.activeRecord?.document_id).toBe(DOC_B));
+    expect(liveApi.getCommittedPageSnapshot).toHaveBeenCalledExactlyOnceWith(DOC_B);
+  });
+
+  it.each(["campaign=longmont-c2", "campaigns=", "campaigns=longmont-c1,longmont-c2"])(
+    "keeps explicit Build campaign scope %s",
+    async query => {
+      rememberBuildArticle(null, DOC_A);
+      window.history.replaceState({}, "", `/build?${query}`);
+      const { result } = renderHook(() => useBuildWorkspaceDocumentController());
+      await waitFor(() => expect(result.current.listStatus).toBe("ready"));
+      expect(result.current.loadStatus).toBe("empty");
+      expect(window.location.search).toBe(`?${query}`);
+      expect(liveApi.getCommittedPageSnapshot).not.toHaveBeenCalled();
+    },
+  );
+
+  it("falls back to the picker when the remembered article is unavailable", async () => {
+    rememberBuildArticle(null, DOC_A);
+    vi.mocked(liveApi.getCommittedPageSnapshot).mockRejectedValue(new Error("Unavailable"));
+    const { result } = renderHook(() => useBuildWorkspaceDocumentController());
+    await waitFor(() => expect(result.current.listStatus).toBe("ready"));
+    expect(result.current.loadStatus).toBe("empty");
+    expect(result.current.activeRecord).toBeNull();
+    expect(window.location.search).toBe("");
+  });
+
+  it("does not restore another World's remembered article", async () => {
+    rememberBuildArticle("other-world", DOC_A);
+    const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({
+      kind: "managed", worldId: "world", name: "World", documentId: null,
+    });
+    try {
+      const { result } = renderHook(() => useBuildWorkspaceDocumentController());
+      await waitFor(() => expect(result.current.listStatus).toBe("ready"));
+      expect(result.current.loadStatus).toBe("empty");
+      expect(liveApi.getCommittedPageSnapshot).not.toHaveBeenCalled();
+    } finally {
+      selected.mockRestore();
+    }
   });
 
   it("lists worldbuilding sources across campaigns", async () => {
