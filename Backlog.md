@@ -308,12 +308,25 @@ Use one shared vocabulary of semantic color, typography, spacing, focus and inte
 
 ---
 
+## [IDEA] Pause and bound Graph research — onboarding dogfood, 2026-11-28
+
+**Onboarding:** Do this as part of onboarding. Long unattended research is boring in a demo and takes the next decision away from the player.
+
+**Expected behavior:** Show a visible Pause action and enforce a finite cap on automatic research turns per run. Count each agent decision to continue the crawl as one turn, regardless of how many retrieval calls it batches. When paused, do not dispatch another turn; keep useful evidence already gathered. At the cap, stop and show the best supported result so far, with citations and a plain account of what is still unknown. Let the user explicitly Continue from that evidence with a new bounded allowance. Pick and verify a short onboarding default rather than treating any proposed number as settled.
+
+**First proof:** In the Sizzek onboarding demo, use a question that wants more than the allowed turns. Independently verify that a manual pause and the automatic cap both prevent the next dispatch, preserve accumulated evidence, and recover it on explicit Continue without repeating completed turns. Exercise Pause while a turn is in flight. If the run reaches a supported answer early, return it immediately.
+
+**Boundary:** This is the user-visible research control, not selection or activation of a new retrieval controller.
+
+---
+
 # Delegated workstreams — pointers only, no root status
 
 The rows below preserve discoverability for capabilities removed from root without creating a second status owner.
 
 | Capability / residual | Status owner | Root disposition / owner health |
 |---|---|---|
+| Onboarding: finish Sizzek first as the place to demo and teach Buddy | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md); [Sizzek demo plan #3960](https://github.com/Drakosfire/DungeonMindBuddy/pull/3960) | Start on Home with **Explore Sizzek**, not Create World or Import. Finish the existing Apprentice slice into a coherent, resettable no-login walkthrough: ask a cited question, inspect the linked Graph and chronology, open an approved Build document, follow the linked Plan into a short Play scene, and reset safely. Keep private signed-in authoring distinct from the released guest content. Verify the path in a fresh signed-out session with no setup; offer World creation after the walkthrough as an optional next step. DEMO-J1 remains separate acceptance for starting a blank World. |
 | Remaining C1/C2 source coverage and the authoring, preparation and Play journey | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) | The [DEMO bounded assignment](Docs/Plans/STEWARDS-HANDOFF-demo.md) describes the mandate. The [old Demo-Ready ladder](Docs/Roadmaps/ROADMAP-demo-ready-c1-c2-to-of-conks.md) and [CON-READY anchor](Docs/Plans/STEWARDS-ANCHOR-con-ready.md) are historical evidence. |
 | Build ready-state Reload / Discard-local actions | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) / Markdown Canvas ownership | Removed from root READY on 2026-09-08. It belongs with the real-material edit/save/reopen dogfood rather than an independent pre-Stage-6 dispatch. |
 | Hermes optimistic transcript + multiline composer | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) / Agent interaction | Removed from root READY on 2026-09-08. Useful UX remains, but Agent-on-Ingest/context/observability sequencing owns when it should ship. |
