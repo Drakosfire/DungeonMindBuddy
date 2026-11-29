@@ -78,3 +78,14 @@ page-only citation schema. Whole recaps and carried prior claims are not offered
 Check the saved-page citation control, the Stafl preview and exact reopened
 bytes, and player denial. Concurrent and rollback readers must support the
 optional recap citation field before it is written.
+
+### Stafl confirmed save
+
+The serial successor to #5103 is `codex/stafl-confirmed-save`, based on
+`d08d37e0079d`. Scope covers the ordinary Stafl fixture, action catalog and
+pinned evidence documents. The test uses the existing Build review HTTP
+boundary, workspace page commit and citation reopen. Check that prepare
+requires the bound target and leaves the committed page unchanged, Save
+produces one revision, confirmation is idempotent, and citations remain
+exact after reopening. Use synthetic provider transports and one disposable
+App clone. This slice changes verification only.

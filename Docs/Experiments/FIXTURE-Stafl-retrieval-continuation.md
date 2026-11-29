@@ -81,7 +81,11 @@ The continuation acquired native body evidence and the excerpt reached the
 proposal writer. This replay covers routing and preview, with a single recap
 excerpt in place of the full historical corpus.
 
-The Build proposal citation contract currently offers only related saved pages.
-It cannot bind a retrieved native recap excerpt into a proposal citation. Exact
-recap citation reopening from the Stafl proposal and live latency comparison
-remain open. The local replay used synthetic responses and made no paid calls.
+On the #5103 base, the same isolated cases reopened the bound recap section
+during review and after a confirmed save. Review and preparation left the
+committed page unchanged. The fixture applied the prepared change through the
+workspace commit owner, verified one new page revision, and repeated
+confirmation without a second write. The anchored variant preserved the
+surrounding draft. The test drives Build and review over HTTP and substitutes
+a test editor for the browser. It uses the existing workspace commit service.
+Full-corpus live latency and frozen cross-path request parity remain open.
