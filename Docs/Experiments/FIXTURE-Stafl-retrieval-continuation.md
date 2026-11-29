@@ -140,3 +140,32 @@ writer staged a fixed excerpt-supported preview. It measures host work at
 recap corpus scale under deterministic choices. Current production retrieval
 quality, service latency, and separate materialization, validation and storage
 timings remain unmeasured.
+
+### Local host stages
+
+The same pinned recap corpus and provider-free Stafl replay were run on
+`91f1bbfc3c15` with the existing host observer enabled. The opening asked for
+placement in 1.649 s. The continuation reached the writer transport in
+3.891 s. The ledger recorded the same two and six Jev calls, zero opening
+reads, and one continuation search and section read. The cited section
+digest again matched before and after Save.
+
+| Host stage | Opening total | Continuation total |
+|---|---:|---:|
+| Native source materialization | 0 ms | 11.3 ms (2 intervals) |
+| Native source append | 0 ms | 454.9 ms (4 intervals) |
+| Execution append | 717.2 ms (10 intervals) | 1,252.0 ms (18 intervals) |
+| Trace append | 111.7 ms (12 intervals) | 363.3 ms (34 intervals) |
+
+These are inclusive cumulative intervals. The source append includes
+validation, persistence and, where the owner runs it under the lock,
+source materialization. The trace has no separate validation or PostgreSQL
+span for the pending Build source append, and the measured host intervals
+can overlap. The totals should not be added or subtracted to infer exclusive
+database time. Local materialization uses the in-memory Core repository.
+
+The existing browser harness supports designated live Build workflows, but
+its live Build mode excludes detailed tracing and does not implement
+the Stafl clarification sequence. The ordinary non-browser Build sequence
+cannot attach the reviewable editor write capability needed for the
+placement gate. Current live two-turn latency remains unmeasured.
