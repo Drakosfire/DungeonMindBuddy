@@ -15,7 +15,9 @@ const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const local = (predicate: string) => predicate.split(':').at(-1)!;
 const knownNamespace = (predicate: string) => /^(dnd5e|dungeonbuddy|dungeonbuddy\.custom):/.test(predicate);
 export function assertionStatus(a: NativeAssertion): string {
-  return `${a.metadata.claim_mode.replace(/^dungeonbuddy\.claim:/, '')} · ${a.metadata.epistemic_basis} · ${a.metadata.standing}`;
+  const { claim_mode, epistemic_basis, standing } = a.metadata;
+  const status = `${claim_mode.replace(/^dungeonbuddy\.claim:/, '')} · ${epistemic_basis}`;
+  return standing === 'disputed' || standing === 'retracted' ? `${status} · ${standing}` : status;
 }
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;

@@ -20,7 +20,7 @@ describe('readable node explorer model',()=>{
   const m=buildNodeExplorer(detail([assertion('1'),assertion('2','lys','dungeonbuddy.custom:member_of'),assertion('3','cult','dungeonbuddy.custom:threatens',{kind:'entity_ref',entity_id:'lys'})]),'lys',labels);
   expect(m.relationshipRecordCount).toBe(3);expect(m.distinctNeighborCount).toBe(2);
   expect(m.groups.flatMap(g=>g.rows.map(r=>r.text))).toEqual(['Member of City guard','Works with City guard','Threatened by Cultists']);
-  expect(m.commonStatus).toBe('fact · asserted · provisional');
+  expect(m.commonStatus).toBe('fact · asserted');
  });
  it('coalesces only same-evidence inverse family assertions and retains both records',()=>{
   const child=assertion('1','lys','dungeonbuddy.custom:child_of',{kind:'entity_ref',entity_id:'father'});
@@ -73,7 +73,7 @@ describe('readable node explorer model',()=>{
  it('does not invent temporal context from unrecognized structures',()=>{
   const a=assertion('a');a.metadata.scope=[];a.metadata.temporal_scope={episode:'session-99'};
   expect(sourceContexts(a)).toEqual(['Source episode unspecified']);
-  expect(assertionStatus(a)).toBe('fact · asserted · provisional');
+  expect(assertionStatus(a)).toBe('fact · asserted');
  });
  it('keeps self references and unrelated records without direction inference',()=>{
   const m=buildNodeExplorer(detail([assertion('self','lys','other:x',{kind:'entity_ref',entity_id:'lys'}),assertion('other','guard','other:x',{kind:'entity_ref',entity_id:'father'})]),'lys',labels);
