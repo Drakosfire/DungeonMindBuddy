@@ -378,7 +378,8 @@ def test_signed_native_review_publishes_once(case, graph, monkeypatch, hosted_mo
 
 
 
-def test_installed_core_governed_extension_metadata_recovery(case):
+@pytest.mark.parametrize("migrated", [False, True])
+def test_installed_core_governed_extension_metadata_recovery(migrated):
     """Installed public Core/WK compatibility; not HTTP recovery implementation."""
     from copy import deepcopy
     from datetime import UTC, datetime
@@ -395,7 +396,7 @@ def test_installed_core_governed_extension_metadata_recovery(case):
     )
     from dungeonmind.application.vnext.materialization import decode_native_graph_payload
     from dungeonmind.contracts.vnext.native_source import (
-        GovernedNativeSourceEvidenceExtensionV1, NativeSourceEvidenceExtensionV1,
+        NativeSourceEvidenceExtensionV1,
         NativeTextSourceAdmissionV1,
     )
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
@@ -406,8 +407,12 @@ def test_installed_core_governed_extension_metadata_recovery(case):
         dungeonbuddy_world_domain_contract, dungeonbuddy_dnd5e_custom_predicate_profile,
     )
 
-    body = reader.get_committed_page_snapshot(case.root, case.record.document_id).markdown
+    from apps.live_control_server.services.graph_document_source import GraphDocumentSource
+
+    body = TEXT
     raw = body.encode("utf-8")
+    selector = GraphDocumentSource(documentId=str(uuid4()), revision=1, contentSha256=sha256(raw).hexdigest())
+    case = SimpleNamespace(selector=selector)
     domain, profile = dungeonbuddy_world_domain_contract(), dungeonbuddy_dnd5e_custom_predicate_profile()
     repo = InMemoryNativeSourceEvidenceRepository()
     space, now = "space:installed-recovery", datetime.now(UTC)
@@ -422,6 +427,15 @@ def test_installed_core_governed_extension_metadata_recovery(case):
             source_classification="dungeonbuddy.source:worldbuilding", authority="primary",
             visibility={"kind": "public"}, spans=[dict(client_ref="opening", evidence_role="context",
                 start_byte=0, end_byte=1, expected_slice_sha256=sha256(raw[:1]).hexdigest())]))
+    if migrated:
+        from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+        from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+        publish_audience_graph_migration(
+            repo, space_id=space, expected_parent_revision_id=repo.get_head(space).head_revision_id,
+            domain_contract=domain, publication_id="relationship-recovery-migration",
+            created_at=now, gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+        )
     extension = NativeSourceEvidenceExtensionV1(space_id=space,
         extension_id="extension:installed-recovery", original_admission_id=root.admission_id,
         source_artifact_id=root.source_artifact_id, source_revision_id=root.source_revision_id,
@@ -436,12 +450,14 @@ def test_installed_core_governed_extension_metadata_recovery(case):
     prepared = reader.prepare_native_relationship(DocumentRelationshipRequest.model_validate(intent(case)),
         repository=repo, context=context, operation_id=extension.extension_id,
         predicate="dungeonbuddy.custom:owns", evidence_ref_id=evidence.evidence_ref_id,
-        prepared_at=now, preview_evidence=evidence)
+        prepared_at=now, preview_evidence=evidence, audience_schema=migrated)
     compiled = compile_prepared_change_to_dungeonmind(prepared)
-    request = GovernedNativeSourceEvidenceExtensionV1.model_validate({
-        **extension.model_dump(mode="json"), "contribution": compiled.prospective_contribution,
-        "dispositions": list(compiled.dispositions),
-    })
+    from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
+
+    request = reader._governed_extension({
+        "change": transport.encode_prepared(prepared),
+        "extension": extension.model_dump(mode="json"),
+    }, compiled)
 
     class MetadataOnly:
         def __getattr__(self, name):
@@ -468,7 +484,7 @@ def test_installed_core_governed_extension_metadata_recovery(case):
     assert recover() == receipt
     assert snapshot() == before
     child = repo.get_revision(space, receipt.publication_receipt.published_revision_id)
-    content = decode_native_graph_payload(child.graph_payload)
+    content = decode_native_graph_payload(child.graph_payload, graph_schema=child.revision.graph_schema)
     actual_entities = {e.entity_id for e in content.entities}
     actual_assertions = {a.assertion_id for a in content.assertions}
     assert {b.durable_id for b in receipt.result_bindings if b.result_kind == "entity"} <= actual_entities
