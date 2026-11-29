@@ -111,6 +111,18 @@ If this checkout is on `main`, fetch and detach at `origin/main`. Before finishi
 by an active task or runtime. Coordinate ownership and verify its replacement
 before pruning it. Separate checkouts do not isolate ports or databases.
 
+## Generalizable solutions
+
+Write objectives so success means solving a class of problems across TTRPG
+corpora and Buddy workflows. Use shared logic and derive corpus-specific
+knowledge from source material. Never add hand-written rules, lookup lists,
+overrides, or branches tailored to an individual corpus, question, workflow,
+or benchmark miss to make a goal pass.
+
+Use hand-authored gold evidence and fixtures for evaluation only. Verify
+generalization on unseen cases and, where relevant to the claim, across
+corpora and workflows. State the limits of the evidence.
+
 ## Review and verification
 
 Review the cumulative base→head diff. For changes limited to documentation,
