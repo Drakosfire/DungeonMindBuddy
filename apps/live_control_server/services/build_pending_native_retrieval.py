@@ -11,11 +11,12 @@ from uuid import UUID, uuid4
 
 from application_state.agent_conversation import types as ledger
 from application_state.agent_conversation.native_retrieval import (
-    NativeBuildDecisionContextV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
+    NativeBuildDecisionContextV1, NativeReadBatchConcludedV1, NativeRetrievalAuthorizedV1,
+    NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
     owner, scope_digest, source_pins, controller_accounting,
 )
 from application_state.agent_conversation.jev_retrieval_contract import (
-    NativeBuildRetrievalDecisionInputV3, prepare_decision, decode_selection,
+    NativeBuildBatchDecisionInputV1, prepare_decision, decode_selection,
 )
 from .build_pending_app_pages import PendingAppPageDriver, _commit
 from .build_jev_driver import canonical, sdk_answers
@@ -31,7 +32,7 @@ class PendingNativeRetrievalDriver(PendingAppPageDriver):
         self.receipt, self.before = owner(adapter.fence.turn)
         if getattr(adapter, 'prepare_deferred_build_query', None) is not None:
             raise ValueError('Pending retrieval cannot race deferred source preparation')
-        self.parent = NativeBuildRetrievalDecisionInputV3(
+        self.parent = NativeBuildBatchDecisionInputV1(
             request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256=scope_digest(adapter.fence.turn),
             question=self.before.policy.action.intent.message, dialogue=tuple(dialogue),
             candidates=tuple(candidates), examined_candidates=tuple(examined_candidates),
@@ -88,14 +89,15 @@ class PendingNativeRetrievalDriver(PendingAppPageDriver):
         adapter.context_capture.observe({'kind': 'context_snapshot', 'stage': 'after', 'materials': [{
             'item_id': f'unvalidated-native-retrieval-result:{self.prepared.attempt_id}',
             'state': 'model_context', 'role': 'assistant', 'text': response}]})
-        event = NativeRetrievalSelectedV1(event_id=uuid4(), sequence=len(adapter._broker_execution().events),
+        event = NativeRetrievalSelectedV2(event_id=uuid4(), sequence=len(adapter._broker_execution().events),
             context_receipt_sha256=self.receipt.context_receipt_sha256,
             execution_policy_sha256=self.before.execution_policy_sha256,
             decision_request_id=self.parent.request_id, controller_attempt_id=UUID(self.prepared.attempt_id),
             controller_envelope_sha256=self.prepared.body_sha256,
             controller_response_sha256=hashlib.sha256(response.encode()).hexdigest(),
             parent_request_sha256=self.parent.digest, operation=selected.operation,
-            selected_handles=list(selected.selected_handles), actual_input_tokens=actual_response.observation.input_tokens,
+            selected_handles=list(selected.selected_handles), post_read_plan=selected.post_read_plan,
+            actual_input_tokens=actual_response.observation.input_tokens,
             actual_output_tokens=actual_response.observation.output_tokens)
         proof = self.proof | {'response_json': response}
         _commit(adapter, 'record_pending_native_selection', selection=event,
@@ -176,6 +178,7 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
     the navigator refuses to repeat it. Stored completed acquisitions are reused.
     """
     from application_state.agent_conversation.build_pending_native import prepared_pending_source
+    from application_state.agent_conversation.native_batch_completion import selected_read_closure
     from application_state.agent_conversation.native_retrieval import current_selection
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
     from application_state.agent_conversation.native_corpus import native_corpus_search_handle
@@ -189,10 +192,12 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
     producing = None
     while True:
         _, execution = owner(adapter.fence.turn)
+        if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
+            return {}
         auths = [e for e in execution.events if type(e) is NativeRetrievalAuthorizedV1]
         selected = None
         if auths:
-            choices = [e for e in execution.events if type(e) is NativeRetrievalSelectedV1
+            choices = [e for e in execution.events if type(e) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
                        and e.controller_attempt_id == auths[-1].provider_attempt_id]
             if len(choices) != 1:
                 raise ValueError('Pending native dispatch is unresolved and cannot be resent')
@@ -220,6 +225,12 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
                 if producing is None or producing.selection != selected:
                     raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')
                 rules.lookup_selected(producing.proof['parent_request_json'])
+            receipt, execution = owner(adapter.fence.turn)
+            if selected_read_closure(receipt, execution, selected.event_id):
+                _commit(adapter, 'conclude_pending_native_read_batch', event_id=uuid4(),
+                    selection_event_id=selected.event_id,
+                    authorize_current_access=adapter.pending_build_access)
+                return {}
         offers, examined = _object_candidates(query, adapter._broker_execution())
         candidates = [*offers, *sources.offered()]
         reviewed = [*examined, *sources.examined()]

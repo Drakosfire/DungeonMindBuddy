@@ -4367,7 +4367,10 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
             calls.append(body)
             answers = {}
             for name, question in body['questions'].items():
-                chosen = ('include' if operation == 'select_candidates' else 'exclude') if name.startswith('candidate_') else 'finish_retrieval'
+                if name.startswith('candidate_'):
+                    chosen = 'include' if operation == 'select_candidates' else 'exclude'
+                else:
+                    chosen = 'review_after_reads' if name == 'post_read_plan' else 'finish_retrieval'
                 if failure == 'unknown_choice': chosen = 'not_offered'
                 answers[name] = {'type': 'choice', 'choice': chosen, 'confidence': 1,
                     'probabilities': {key: float(key == chosen) for key in question['criteria']}}

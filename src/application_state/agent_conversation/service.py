@@ -3917,13 +3917,15 @@ class AgentConversationService:
         from .native_reads import (_NativeReadOperation, authorize_read,
             observe_selected_read_locked, authorize_direct_sources_locked, observe_direct_source_locked,
             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked)
+        from .native_batch_completion import conclude_selected_batch
         from .native_execution import BuildPendingExecutionV1
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
                              authorize_direct_sources_locked, observe_direct_source_locked,
-                             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked))
+                             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked,
+                             conclude_selected_batch))
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(authorize_current_access)):
@@ -4046,6 +4048,14 @@ class AgentConversationService:
             producer=observe_body_reads_locked, reads=reads, read=read,
             authorize_current_access=authorize_current_access)
 
+    def conclude_pending_native_read_batch(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, event_id, selection_event_id, authorize_current_access):
+        from .native_batch_completion import conclude_selected_batch
+        return self._pending_native_read_operation(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            producer=conclude_selected_batch, authorize_current_access=authorize_current_access,
+            event_id=event_id, selection_event_id=selection_event_id)
+
     def authorize_pending_native_retrieval(self, world_id, conversation_id, turn_id, *,
                                            expected_revision, expected_attempt, authorization,
                                            prepared_input_proof, authorize_current_access):
@@ -4091,16 +4101,16 @@ class AgentConversationService:
                                         expected_revision, expected_attempt, selection,
                                         producer_proof, authorize_current_access):
         """Join native choices to their protected actual SDK request/response."""
-        from .native_retrieval import NativeRetrievalSelectedV1, verify_selection
+        from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, verify_selection
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
-        if (type(selection) is not NativeRetrievalSelectedV1
+        if (type(selection) not in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending native selection requires its exact producer and access owner')
         try:
-            selection = NativeRetrievalSelectedV1.model_validate_json(selection.model_dump_json(by_alias=True))
+            selection = type(selection).model_validate_json(selection.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
         with unit_of_work(_ready_dsn()) as conn:
