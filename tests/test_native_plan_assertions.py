@@ -1731,6 +1731,60 @@ def test_selective_plan_fallback_keeps_the_already_resolved_head(lane, monkeypat
     assert context.repository is repo
 
 
+@pytest.mark.parametrize("role", ["gm", "player"])
+def test_selective_plan_constructs_request_for_verified_audience_schema(monkeypatch, role):
+    from contextlib import contextmanager, nullcontext
+    from dataclasses import dataclass
+
+    from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+    from dungeonmind.contracts.vnext import ProjectionRequestV2
+    from dungeonmind.infrastructure.postgres import selective_query
+    from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+    from apps.live_control_server.services import plan_source_turn
+
+    repo = object()
+    source, reader = object(), object()
+    requests = []
+
+    @dataclass(frozen=True)
+    class Prepared:
+        authority: str = "rev:pinned"
+        selective_query: object | None = None
+
+    @contextmanager
+    def selective(repository, *, request, request_for_schema, **options):
+        assert repository is repo
+        selected = request_for_schema(NATIVE_AUDIENCE_GRAPH_SCHEMA)
+        assert isinstance(selected, ProjectionRequestV2)
+        assert (selected.space_id, selected.revision_id) == (request.space_id, request.revision_id)
+        expected_audience = [GM_LABEL, PLAYER_LABEL] if role == "gm" else [PLAYER_LABEL]
+        assert selected.audience_labels == expected_audience
+        assert "standing_selector" not in selected.model_dump()
+        requests.append(selected)
+        yield source, reader
+
+    def prepare_source(*, open_access, repository, **options):
+        assert open_access(
+            repository=repository, space_id="space:pinned", revision_id="rev:pinned",
+            audience_labels=(), domain_contract=None,
+        ) is source
+        return Prepared()
+
+    def compose(prepared):
+        assert prepared.selective_query is reader
+        return "context", "query"
+
+    monkeypatch.setattr(selective_query, "open_selective_source_query", selective)
+    monkeypatch.setattr(plan_source_turn, "prepare_native_source_context", prepare_source)
+    _, authority, _, _ = plan_source_turn.prepare_selective_query(
+        "world:pinned", SimpleNamespace(role=role), compose,
+        phase=lambda _: nullcontext(), repository=repo,
+    )
+    assert len(requests) == 1
+    assert authority == "rev:pinned"
+
+
 def test_prepared_native_query_reuses_core_revision_and_preserves_exact_catalog(lane, monkeypatch):
     from apps.live_control_server.services import native_graph_reads as native
     from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
