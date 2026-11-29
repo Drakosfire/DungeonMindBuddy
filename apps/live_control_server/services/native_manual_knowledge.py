@@ -6,6 +6,7 @@ from hashlib import sha256
 import hmac
 import json
 
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.domain.errors import DungeonMindError
 from dungeonmind.domain.canonical import canonical_sha256
 from fastapi import HTTPException
@@ -19,6 +20,7 @@ from dungeonmind.application.vnext import (
 )
 from dungeonmind.contracts.vnext.native_source_publication import (
     GovernedNativeSourcePublicationV1,
+    GovernedNativeSourcePublicationV2,
     NativeSourcePublicationBasisV1,
 )
 from worldkeeper.application import contracts as wk
@@ -389,17 +391,23 @@ def _basis(repo, body, admitted, access):
     )
 
 
-def _operations(body, evidence, principal):
+def _operations(body, evidence, principal, *, audience_schema=False):
     op = body.operation
     ids = tuple(e.evidence_ref_id for e in evidence)
 
     def metadata(payload):
-        return wk.AssertionMetadata(
+        if audience_schema:
+            model = wk.AudienceAssertionMetadata
+            policy = {"lifecycle": "active"}
+        else:
+            model = wk.AssertionMetadata
+            policy = {"standing": "established"}
+        return model(
             scope=(),
             visibility=wk.Visibility("labels_any", (GM_LABEL,)),
             epistemic_basis="asserted",
             claim_mode="dungeonbuddy.claim:fact",
-            standing="established",
+            **policy,
             evidence_ref_ids=ids,
             temporal_scope=wk.TemporalScope(kind="unknown"),
             domain_metadata=(
@@ -483,7 +491,7 @@ def _operations(body, evidence, principal):
     ), []
 
 
-def _compose(repo, body, basis, domain, profile, principal):
+def _compose(repo, body, basis, domain, profile, principal, *, graph_schema):
     evidence = preview_native_source_publication_evidence(
         repository=repo,
         request=basis,
@@ -491,7 +499,8 @@ def _compose(repo, body, basis, domain, profile, principal):
         semantic_profile=profile,
         audience_labels=(GM_LABEL,),
     )
-    operations, alias_texts = _operations(body, evidence, principal)
+    audience_schema = graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
+    operations, alias_texts = _operations(body, evidence, principal, audience_schema=audience_schema)
 
     class PreviewAuthority(DungeonMindVNextPreparationAuthority):
         def read_current_space(self, space):
@@ -531,6 +540,11 @@ def _compose(repo, body, basis, domain, profile, principal):
         prepared.prepared_operations == operations, "manual_preparation_incomplete"
     )
     compiled = compile_prepared_change_to_dungeonmind(prepared)
+    alias_policy = (
+        {"visibility": {"kind": "labels_any", "labels": [GM_LABEL]}}
+        if audience_schema
+        else {"standing": "established"}
+    )
     aliases = [
         dict(
             item_id=f"alias:{i}",
@@ -538,7 +552,7 @@ def _compose(repo, body, basis, domain, profile, principal):
             entity=dict(kind="result_of", client_op_id="object"),
             alias_text=text,
             evidence_ref_ids=[e.evidence_ref_id for e in evidence],
-            standing="established",
+            **alias_policy,
         )
         for i, text in enumerate(alias_texts)
     ]
@@ -563,10 +577,13 @@ def _compose(repo, body, basis, domain, profile, principal):
             "diagnostics": [*compiled.prospective_contribution.diagnostics, original]
         }
     )
-    publication = GovernedNativeSourcePublicationV1.model_validate(
+    publication_model = (
+        GovernedNativeSourcePublicationV2 if audience_schema else GovernedNativeSourcePublicationV1
+    )
+    publication = publication_model.model_validate(
         {
             **basis.model_dump(mode="json"),
-            "schema_version": "dm_governed_native_source_publication_v1",
+            "schema_version": publication_model.model_fields["schema_version"].default,
             "contribution": contribution.model_dump(mode="json"),
             "aliases": aliases,
             "dispositions": [
@@ -609,7 +626,9 @@ def prepare(body, principal):
         "manual_profile_transition_required",
     )
     basis = _basis(repo, body, admitted, access)
-    publication, prepared_json = _compose(repo, body, basis, domain, profile, principal)
+    publication, prepared_json = _compose(
+        repo, body, basis, domain, profile, principal, graph_schema=access.parsed.graph_schema,
+    )
     _source(body.source, bound)
     final_head = repo.get_head(source.native_world_id)
     _require(

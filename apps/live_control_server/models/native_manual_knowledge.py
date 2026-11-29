@@ -12,6 +12,7 @@ from dungeonmind.contracts.vnext.domain import DomainContractRef
 from dungeonmind.contracts.semantic_profile import SemanticProfileRef
 from dungeonmind.contracts.vnext.native_source_publication import (
     GovernedNativeSourcePublicationV1,
+    GovernedNativeSourcePublicationV2,
 )
 from apps.live_control_server.models.native_profile_transition import Closed, Identifier
 
@@ -116,7 +117,9 @@ class ManualPlanContent(Closed):
         default="dmb_native_manual_plan_v1", alias="schema"
     )
     review: ManualPrepareRequest
-    publication: GovernedNativeSourcePublicationV1
+    publication: GovernedNativeSourcePublicationV1 | GovernedNativeSourcePublicationV2 = Field(
+        discriminator="schema_version"
+    )
     prepared_change_json: str
     domain_contract_ref: DomainContractRef
     semantic_profile_ref: SemanticProfileRef
