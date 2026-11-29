@@ -74,12 +74,33 @@ def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
     return frozenset(kept) if matched else None
 
 
+def opening_session_end(question):
+    """Recognize a bounded request for the opening sessions of a campaign."""
+    match = re.search(
+        r"\b(?:the\s+)?first\s+(several|one|two|three|four|five|six|seven|eight|nine|ten|[1-9]\d?)\s+sessions?\b",
+        question, re.I,
+    )
+    if match is None:
+        return None
+    if re.search(
+        r"\b(?:later|afterward|afterwards|beyond|onward|except|excluding|"
+        r"compare|contrast|instead|without|not|never|before|after|all sessions)\b",
+        question, re.I,
+    ) or re.search(r"\bsessions?\s*[- ]?\d+\b", question, re.I):
+        return None
+    number = match[1].casefold()
+    if number.isdigit():
+        return int(number)
+    counts = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+    return 5 if number == "several" else counts.index(number) + 1
+
+
 def post_cutoff_source_pairs(question, displays):
-    """Identify registered recap sessions later than an explicit cutoff."""
+    """Identify registered recap sessions beyond the requested session window."""
     cutoff = session_cutoff(question)
-    if cutoff is None:
+    end = int(cutoff[1]) if cutoff is not None else opening_session_end(question)
+    if end is None:
         return set()
-    end = int(cutoff[1])
     excluded = set()
     for pair, display in displays.items():
         if (display.get("kind") != "recap" or display.get("status") != "available"
