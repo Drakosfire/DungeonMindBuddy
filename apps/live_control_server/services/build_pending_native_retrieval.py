@@ -23,7 +23,7 @@ from .build_pending_app_pages import PendingAppPageDriver, _commit
 from .build_jev_driver import canonical, sdk_answers
 from .build_jev_transitions import DecisionIntent, DecisionQuestion
 from .build_jev_dispatch import prepared_driver_view
-from .native_object_navigation import object_candidates, object_read_state
+from .native_object_navigation import authorize_graph_read, object_candidates, object_read_state, observe_graph_read
 
 
 class PendingNativeRetrievalDriver(PendingAppPageDriver):
@@ -109,7 +109,6 @@ class PendingNativeRetrievalDriver(PendingAppPageDriver):
 
 def _read_selected_objects(adapter, query, selection):
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_ids
-    from .native_graph_reads import read_selected
     if type(query) is not NativeGraphQueryV4:
         return
     for family in ('statement', 'assertion'):
@@ -120,17 +119,9 @@ def _read_selected_objects(adapter, query, selection):
             raise ValueError('Pending native read belongs to another controller')
         ids = object_record_ids(query, selection.selected_handles, assertion=family == 'assertion', attempted=attempted)
         if ids:
-            event_id = uuid4()
-            _commit(adapter, 'authorize_pending_native_read', event_id=event_id, record_kind=family,
-                record_ids=tuple(ids), authorize_current_access=adapter.pending_build_access)
-            pending.append(next(e for e in adapter._broker_execution().events if e.event_id == event_id))
+            pending.append(authorize_graph_read(adapter, family, ids))
         for grant in pending:
-            context = adapter.native_query_context
-            if context is None or context.query != query:
-                raise ValueError('Pending native reads require the original public query context')
-            _commit(adapter, 'observe_pending_native_read', event_id=uuid4(), authorization_event_id=grant.event_id,
-                read=lambda actual, context=context: read_selected(context, actual, context.principal),
-                authorize_current_access=adapter.pending_build_access)
+            observe_graph_read(adapter, query, family, grant)
 
 
 def _followup_statblock(adapter, authority):
