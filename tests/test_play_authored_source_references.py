@@ -1145,6 +1145,19 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         with pytest.raises(AgentTurnServiceError):execute_agent_turn(request,**kwargs)
         assert before==(len(decisions.calls),len(wire.calls))
         return
+    from application_state.agent_conversation import repository
+
+    appended = []
+    append = repository._append_plan_session_events
+
+    def record_append(conn, **fields):
+        image = append(conn, **fields)
+        if image is not None:
+            assert dict(image[0])["graph_context_execution"] == dict(fields["before"][0])["graph_context_execution"]
+            appended.extend(event.kind for event in fields["execution"].events[fields["prior_count"]:])
+        return image
+
+    monkeypatch.setattr(repository, "_append_plan_session_events", record_append)
     response=execute_agent_turn(request,**kwargs)
     assert response.answer.status=='ok'
     if mode not in {'gap_only','proposal_gap'}:
@@ -1202,6 +1215,32 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             dict(role='assistant',content=response.answer.text)]
         assert 'dialogue_reference' not in state['surface_work']
     if mode in {'selected','automatic','mixed'}:assert stored.completion.native_body_citations
+    if mode == "automatic":
+        assert "native_direct_source_authorized_v1" in appended
+        assert "native_direct_source_observed_v1" in appended
+        import psycopg
+        with psycopg.connect(application_state_dsn) as conn:
+            assert conn.execute(
+                "SELECT count(*) FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (stored.turn_id,),
+            ).fetchone() == (0,)
+        from hashlib import sha256
+        from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
+        from apps.live_control_server.services.agent_source_passages import SourcePassageOpenError
+
+        arguments = dict(world_id=world, turn_id=stored.turn_id, citation_index=0,
+            repository=source_case.repo, resolve_identity=lambda _: source_case.bound)
+        opened = open_native_body_excerpt(principal=GM, **arguments)
+        assert opened.citation == stored.completion.native_body_citations[0]
+        assert sha256(opened.content.encode()).hexdigest() == opened.citation.excerpt_sha256
+        with pytest.raises(SourcePassageOpenError) as denied:
+            open_native_body_excerpt(principal=SimpleNamespace(role="player"), **arguments)
+        assert denied.value.status_code == 403
+    if mode in {"work", "clarify"}:
+        assert not appended
+    if mode in {"selected", "mixed"}:
+        events = stored.graph_context_execution.events
+        choice = next(event.sequence for event in events if event.kind == "native_play_intent_selected_v1")
+        assert choice < next(event.sequence for event in events if isinstance(event, t.NativeAuthoredSourceReadV1))
     if mode=='memory':assert stored.completion.answer_segments[-1].kind=='session_summary'
     if mode in {'graph','object','mixed'}:assert stored.completion.native_assertion_citations
     if mode in {'object','mixed'}:
