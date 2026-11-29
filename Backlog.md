@@ -403,7 +403,7 @@ a prototype is not a new durable authority.
 **Verification:** Open a new World before and after its first Graph publication. Check that user-facing surfaces show an inviting empty state or actionable feedback and that operators can still inspect the underlying state and provenance.
 **Surfaces when:** World onboarding, first Graph publication, or empty states across Buddy are being changed.
 
-## [IN PROGRESS] Retire Graph standing across hosted Worlds
+## [SHIPPED] Retire Graph standing across hosted Worlds
 
 **Shipped:** The recap review uses Add to World and leaves unselected records in review. Buddy Cloud Pilot reopened the published fact, attributed belief, and plan. The deferred item stayed out of Graph and References. The audience-schema reader and writer rollout is live in serving revision `3c86834bd23e1c911169839a09170422ee6282c1`. [Serving PR #5142](https://github.com/Drakosfire/DungeonMindBuddy/pull/5142) · [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46240272425)
 
@@ -419,7 +419,9 @@ a prototype is not a new durable authority.
 
 **Retirement prerequisite met:** The operator identified the 106 unexpired V1 sessions as disposable Onboarding fixtures and approved expiring them. The production transaction changed expiry timestamps only and the readback reported `V1_SESSIONS_EXPIRED=106 ACTIVE_V1=0`. Before expiry, all 65 seeded V1 sessions had receipts for the exact deployed prior bundle. The other 41 had yet to seed documents. Both bundles passed digest verification.
 
-**Remaining:** Retire the hosted V1 guest path and prior bundle configuration. Reconfirm zero active V1 pins before deployment, verify fresh hosted V2 guest access, and preserve historical revision reads, guest Graphs, and saved documents.
+**Hosted retirement:** Hosted guest access requires Graph V2. Release `21ec4ff946267275ee3ff5452802c5a1b8429df9` is healthy with the prior V1 bundle absent from the active container and zero active V1 pins. A fresh signed-out guest reopened the same V2 Graph and seeded all seven starter documents. A read-only production check loaded both Elderwyld’s historical V1 payload and current V2 head. The template-rotation test confirms the retained historical revision opens through the repository while an old V1 allocation cannot enter the hosted guest flow. [Runtime #5184](https://github.com/Drakosfire/DungeonMindBuddy/pull/5184) · [Rotation test #5186](https://github.com/Drakosfire/DungeonMindBuddy/pull/5186) · [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46323445996)
+
+**Pilot retrieval:** On the V2 head, the signed-in Build conversation retrieved Juniper Landing with three Graph assertion citations. The deferred Mara Bell item did not appear as a standalone Graph object or retrieved claim. The published report retained her attribution, verified in the Graph object details.
 
 ## [IDEA] Show what Buddy is doing while it works — captured 2026-11-20
 
