@@ -1870,15 +1870,17 @@ class AgentConversationService:
         return repo.lock_turn(conn, world_id, turn_id)
 
     def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution):
-        from .native_execution import BuildPendingExecutionV1
+        from .native_execution import BuildPendingExecutionV1, NativePlayActionV1, SurfaceNativeExecutionV1
 
-        if type(execution) is BuildPendingExecutionV1 and conn.execute(
+        checkpoint_surface = (type(execution) is BuildPendingExecutionV1
+            or (type(execution) is SurfaceNativeExecutionV1 and type(execution.policy.action) is NativePlayActionV1))
+        if checkpoint_surface and conn.execute(
             "SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn_id,),
         ).fetchone() is not None:
             previous = self._lock_execution_append_turn(conn, world_id, turn_id)
             if previous is None or previous.revision != expected_revision:
                 return None
-            return repo.append_build_retrieval_checkpoint(conn, previous, execution)
+            return repo.append_retrieval_checkpoint(conn, previous, execution)
         return repo.update_graph_execution(conn, world_id=world_id, turn_id=turn_id,
             expected_revision=expected_revision, execution=execution)
 
@@ -2674,6 +2676,10 @@ class AgentConversationService:
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             with measure("first_jev_send_update_and_readback"):
+                from .native_execution import NativePlayActionV1
+                from .native_reads import (_NativeReadOperation, authorize_body_reads_locked,
+                    authorize_body_search_locked, authorize_direct_sources_locked,
+                    authorize_initial_source_search_locked, authorize_read)
                 from .native_retrieval import NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1
 
                 if (
@@ -2685,6 +2691,14 @@ class AgentConversationService:
                             for auth in execution.events)
                 ):
                     updated = repo.acknowledge_plan_opening_outcome(conn, turn, updated_execution)
+                elif (type(execution) is SurfaceNativeExecutionV1
+                        and type(execution.policy.action) is NativePlayActionV1
+                        and type(native_source_materializer) is _NativeReadOperation
+                        and native_source_materializer.producer in (
+                            authorize_read, authorize_body_search_locked, authorize_initial_source_search_locked,
+                            authorize_body_reads_locked, authorize_direct_sources_locked)):
+                    repo._activate_plan_checkpoint(conn, turn)
+                    updated = repo.append_retrieval_checkpoint(conn, turn, updated_execution)
                 else:
                     updated = self._persist_execution_append(
                         conn, world_id=world_id, turn_id=turn_id,
@@ -3952,7 +3966,7 @@ class AgentConversationService:
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired before append')
             repo._activate_plan_checkpoint(conn, turn)
-            updated = repo.append_build_retrieval_checkpoint(conn, turn, execution)
+            updated = repo.append_retrieval_checkpoint(conn, turn, execution)
             if updated is None:
                 raise ApplicationStateConflictError('Pending native IO lost its claim fence')
             return updated, True
