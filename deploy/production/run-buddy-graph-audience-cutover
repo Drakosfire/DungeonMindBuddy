@@ -21,9 +21,13 @@ pg=dmb-worldgraph-pg16
 network=dmb-worldgraph-private-loopback
 work=$(mktemp -d)
 phase=live
+restore_container=
 cleanup() {
   local rc=$?
   trap - EXIT
+  if [[ -n $restore_container ]]; then
+    docker stop --time 10 "$restore_container" >/dev/null || true
+  fi
   rm -rf -- "$work"
   if [[ $phase != live ]]; then
     printf 'Buddy Graph cutover stopped in phase %s. Keep the write fence closed and inspect %s.\n' "$phase" "$publication" >&2
@@ -112,6 +116,29 @@ start_healthy() {
   return 1
 }
 
+verify_restorable() {
+  local archive=$1 pg_image
+  pg_image=$(docker inspect --type container --format '{{.Image}}' "$pg_id") || return 1
+  [[ $pg_image =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+  restore_container=$(docker run --detach --rm --pull never --network none \
+    --env POSTGRES_HOST_AUTH_METHOD=trust --env POSTGRES_DB=dmb_graph "$pg_image") || return 1
+  [[ $restore_container =~ ^[0-9a-f]{64}$ ]] || return 1
+  for _ in {1..45}; do
+    if docker exec "$restore_container" pg_isready -q -h 127.0.0.1 -U postgres -d dmb_graph; then
+      docker exec -i "$restore_container" pg_restore --exit-on-error --single-transaction --no-owner --no-acl \
+        -h 127.0.0.1 -U postgres -d dmb_graph <"$archive" || return 1
+      [[ $(docker exec "$restore_container" psql -XAt -v ON_ERROR_STOP=1 \
+        -h 127.0.0.1 -U postgres -d dmb_graph \
+        -c 'SELECT EXISTS (SELECT FROM dungeonmind.knowledge_revisions)') == t ]] || return 1
+      docker stop --time 10 "$restore_container" >/dev/null || return 1
+      restore_container=
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
 verify_database "$work/graph.env" DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL dmb_graph
 verify_database "$work/app.env" DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL dmb_app
 run_batch check
@@ -136,7 +163,11 @@ if ! (
   start_healthy && phase=live
   fail "Graph backup failed"
 fi
-echo "GRAPH_AUDIENCE_BACKUP $backup"
+if ! verify_restorable "$backup/worldgraph.dump"; then
+  start_healthy && phase=live
+  fail "fresh Graph backup failed its isolated restore"
+fi
+echo "GRAPH_AUDIENCE_BACKUP_RESTORED $backup"
 
 phase=publishing
 if verify_database "$work/graph.env" DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL dmb_graph &&
