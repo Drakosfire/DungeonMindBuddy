@@ -47,6 +47,8 @@ export interface BuildProposalRecord {
   authorization: null | { provider_attempt_id: string; provider: string; model: string; api_mode: string;
     payload_sha256: string; payload_utf8_bytes: number; evidence_id: string | null; serializer_version: string };
   proposal: null | { replacement_markdown: string; summary: string; assumptions: string[];
+    recap_citations?: Array<{ excerpt_handle: string; read_event_id: string; section_id: string;
+      excerpt_sha256: string; quote: string; supports: string }>;
     citations?: Array<{ read_id: string; quote: string; supports: string;
       page: Extract<import('./types').WorldBuildRelatedPageCompletionV1['answer_segments'][number],
         {kind:'related_page_claim'}>['page'] }>; target?: 'captured' | 'page_body' | 'page_end' | 'prose_target' | null };

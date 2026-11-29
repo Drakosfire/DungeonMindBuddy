@@ -350,7 +350,7 @@ STAFL_EDITOR = (
     (3, "The people", "Who belongs here? What do they want, and who stands in their way?"),
     (3, "The unexpected", "A secret, a tension, or a choice that could change everything."),
 )
-STAFL_RECAP = ("# Longmont Session 3\n\nThe party heads back to the Inn. Before heading to sleep Stafl asks "
+STAFL_RECAP = ("# Intro\n\nA separate recap section.\n\n# Longmont Session 3\n\nThe party heads back to the Inn. Before heading to sleep Stafl asks "
     "if anyone else has an item that they would like him to Identify. Caelynn, Kasemine, Baergrom "
     "and Bonogo all have items.\n")
 
@@ -407,6 +407,22 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
         assert record.state == "proposed" and not record.inserted_in_draft
         assert record.proposal.target == destination
         assert record.proposal.replacement_markdown == timeline
+        citation, = record.proposal.recap_citations
+        assert citation.supports == detail
+        turn_id = record.reservation.origin.durable_turn_id
+        opened = client.get(f"/api/live/agent/worlds/{world}/conversation/turns/{turn_id}/native-body-excerpts/0")
+        assert opened.status_code == 200, opened.text
+        assert citation.quote in opened.json()["content"]
+        proof = opened.json()["citation"]
+        assert sha256(opened.json()["content"].encode()).hexdigest() == citation.excerpt_sha256
+        assert (proof["read_event_id"], proof["section_id"], proof["excerpt_sha256"]) == (
+            str(citation.read_event_id), citation.section_id, citation.excerpt_sha256)
+        from apps.live_control_server.services import hosted_native_graph_access
+        with monkeypatch.context() as denied:
+            denied.setattr(hosted_native_graph_access, "conversation_graph_principal",
+                lambda *args, **kwargs: SimpleNamespace(role="player"))
+            refused = client.get(f"/api/live/agent/worlds/{world}/conversation/turns/{turn_id}/native-body-excerpts/0")
+            assert refused.status_code == 403
         if destination == "prose_target":
             assert record.reservation.prose_target.alias == "passage2:insert_after"
         assert all(message == continuation["message"] for _, message in read_stages)
@@ -929,6 +945,13 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 or (saved_statblock and c['kind'].startswith('Saved statblock'))
                 or ((failure=='used_rules' or failure=='mixed_questions' and writer.review is not None) and c['kind']=='public_rules_lookup')
                 or (native_body and c['kind'] in ({'Explicit admitted full-source read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Explicit admitted full-source read; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
+            if stafl_target and candidates:
+                sections = {i for i, c in enumerate(candidates)
+                    if c["kind"] in {"Exact source section", "Select passage from inspected source"}
+                    and "Longmont Session 3" in c["label"]}
+                navigation = {i for i, c in enumerate(candidates)
+                    if c["kind"] == "Source lexical navigation; not evidence or semantic completeness"}
+                selected = sections or navigation or selected
             if failure == "deferred_graph_citation":
                 selected = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
             if direct_source == 'covered-batch' and candidates:
@@ -1214,6 +1237,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 properties = body["text"]["format"]["schema"]["properties"]
                 if "citations" in properties:
                     candidate["citations"] = []
+                    if stafl_target:
+                        handle, = properties["citations"]["items"]["properties"]["source"]["enum"]
+                        candidate["citations"].append({"source": handle,
+                            "quote": "Before heading to sleep Stafl asks",
+                            "supports": proposal_markdown.split("\n\n")[-1]})
                     if cite_optional_page:
                         handle, = properties["citations"]["items"]["properties"]["source"]["enum"]
                         candidate["citations"].append({"source": handle,

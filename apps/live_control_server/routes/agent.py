@@ -1982,8 +1982,11 @@ def get_world_turn_native_body_excerpt(world_id: str, turn_id: UUID, citation_in
     from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
     from apps.live_control_server.services.agent_source_passages import SourcePassageOpenError
     try:
+        from application_state.build_proposal.service import BuildProposalService
+
         return open_native_body_excerpt(world_id=world, turn_id=turn_id, citation_index=citation_index,
-            principal=principal, service=_conversation_service(request)).model_dump(mode="json", by_alias=True)
+            principal=principal, service=_conversation_service(request),
+            proposal_service=BuildProposalService(**_guest_proposal_options(request))).model_dump(mode="json", by_alias=True)
     except SourcePassageOpenError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
     except ApplicationStateError as exc:
