@@ -2,6 +2,7 @@
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import (
     EntityReadService, get_prospective_publication, open_admitted_native_text,
     publish_native_source_evidence_extension,
@@ -95,14 +96,21 @@ def _source(root, state):
     return snapshot
 
 
-def _intent(intent, packet):
+def _intent(intent, packet, *, audience_schema):
+    if audience_schema:
+        model = wk.AudienceAssertionMetadata
+        state = {"lifecycle": "active"}
+    else:
+        model = wk.AssertionMetadata
+        state = {"standing": "established"}
     bindings = packet['extension_receipt']['bindings']
     evidence = {b['client_ref']: b['evidence_ref_id'] for b in bindings}
     def metadata(index=0):
-        return wk.AssertionMetadata(
+        return model(
             scope=(), visibility=wk.Visibility('labels_any', (GM_LABEL,)),
-            epistemic_basis='asserted', claim_mode='dungeonbuddy.claim:fact', standing='established',
-            evidence_ref_ids=(evidence[f'declaration:{index}'],), temporal_scope=wk.TemporalScope(kind='unknown'))
+            epistemic_basis='asserted', claim_mode='dungeonbuddy.claim:fact',
+            evidence_ref_ids=(evidence[f'declaration:{index}'],), temporal_scope=wk.TemporalScope(kind='unknown'),
+            **state)
     operations = []
     def endpoint(obj, key):
         facts = (wk.CreateFact(key+'.name', 'dnd5e:name', wk.LiteralFactValue(obj.label), metadata()),)
@@ -197,9 +205,11 @@ def prepare(root, state, intent, principal, declarations, persist, *, authorize=
             domain_contract=domain, semantic_profile=profile, audience_labels=(GM_LABEL, PLAYER_LABEL))
         packet['extension_receipt'] = receipt.model_dump(mode='json')
         persist(state)
-    context, _ = native.access_context(repo, bound['native_world_id'])
+    context, access = native.access_context(repo, bound['native_world_id'])
     domain, profile = native.descriptors(repo, bound['native_world_id'], context['revision_id'])
-    desired = _intent(intent, packet)
+    desired = _intent(
+        intent, packet, audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
+    )
     now = datetime.now(UTC)
     prepared = transport.runtime(repo, domain, profile, now=now, operation_id=publication_id(intent)).prepare_change(desired)
     _parent(prepared, context)
@@ -226,10 +236,12 @@ def confirm(root, state, intent, principal, *, authorize=None):
     bound = native.binding(intent.world_id)
     require(bound == signed['binding'] == packet['binding'], 'The reviewed World binding changed')
     repo = native.repository()
-    prepared = transport.decode_prepared(review['native_prepared'])
+    encoded = review['native_prepared']
+    prepared = transport.decode_prepared(encoded)
+    desired = _intent(intent, packet, audience_schema=encoded['schema'] == transport.AUDIENCE_CODEC)
     require(prepared.space_id == bound['native_world_id'] and prepared.producer == PRODUCER
             and prepared.prepared_change_id == prepared.dungeonmind_publication_id == publication_id(intent)
-            and prepared.prepared_operations == _intent(intent, packet).operations,
+            and prepared.prepared_operations == desired.operations,
             'The prepared native connections differ from the reviewed intent')
     if _committed(repo, intent, bound) is None:
         decode_publication_intent(review['confirm_token'])

@@ -161,7 +161,10 @@ def _open_native_binding_repository(_native_world_id: str) -> Any:
 def _validate_native_binding_head(
     world_id: str, repository_factory: NativeGraphAuthorityValidator,
 ) -> str:
-    from dungeonmind.application.vnext.materialization import NATIVE_VNEXT_GRAPH_SCHEMA
+    from dungeonmind.application.vnext.materialization import (
+        NATIVE_AUDIENCE_GRAPH_SCHEMA,
+        NATIVE_VNEXT_GRAPH_SCHEMA,
+    )
 
     try:
         repository = repository_factory(world_id)
@@ -182,7 +185,7 @@ def _validate_native_binding_head(
     if stored is None or (
         stored.revision.space_id != world_id
         or stored.revision.revision_id != revision_id
-        or stored.revision.graph_schema != NATIVE_VNEXT_GRAPH_SCHEMA
+        or stored.revision.graph_schema not in {NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA}
     ):
         raise WorldGraphBindingError("Native Graph head revision is invalid.", status_code=502)
     return revision_id
