@@ -115,6 +115,70 @@ STAFL_RECAP = ("# Intro\n\nA separate recap section.\n\n# Longmont Session 3\n\n
     "and Bonogo all have items.\n")
 
 
+def test_stafl_source_lookup_without_write_destination_returns_placement_guidance(lane, tmp_path, monkeypatch):
+    from application_state.build_proposal.service import BuildProposalService
+    from apps.live_control_server.services import build_pending_app_pages, build_pending_source
+
+    # The hosted opening ballot, normalized to the SDK transport's wire names.
+    ballot = {'requested_work': {'type': 'choice',
+                        'choice': 'write_current_page',
+                        'confidence': 0.91,
+                        'probabilities': {'build_encounter': 0.0,
+                                          'change_mechanics': 0.0,
+                                          'clarify_creation': 0.0,
+                                          'clarify_request': 0.01,
+                                          'discuss': 0.04,
+                                          'draft_in_conversation': 0.0,
+                                          'other_creation': 0.0,
+                                          'place_generated_image': 0.0,
+                                          'place_map_coordinates': 0.0,
+                                          'plan': 0.0,
+                                          'prepare_image': 0.0,
+                                          'publish_relationships': 0.0,
+                                          'review_blank_lore_page': 0.0,
+                                          'review_connected_page': 0.0,
+                                          'review_lore_page': 0.03,
+                                          'review_lore_page_from_conversation': 0.01,
+                                          'review_relationship': 0.0,
+                                          'review_variant_approval': 0.0,
+                                          'save_page': 0.0,
+                                          'write_current_page': 0.91}},
+     'source_need': {'type': 'choice',
+                     'choice': 'source_lookup',
+                     'confidence': 0.15,
+                     'probabilities': {'anchored': 0.23,
+                                       'current_saved_page': 0.31,
+                                       'source_lookup': 0.36,
+                                       'uncertain': 0.1}}}
+
+    def no_source(*args, **kwargs):
+        pytest.fail("Missing write destination attempted source acquisition")
+
+    monkeypatch.setattr(build_pending_app_pages, "acquire_pending_app_pages", no_source)
+    monkeypatch.setattr(build_pending_source, "prepare_pending_native_source", no_source)
+
+    def send(client, world, body, decisions):
+        body.pop("build_write_capability", None)
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
+        message=STAFL_REQUEST, capture_pending=True, dispatch=send, captured_ballot=ballot,
+        requested_work="write_current_page")
+    assert case.response.status_code == 409, case.response.text
+    assert case.response.json()["detail"] == {
+        "code": "build_contextual_placement_unresolved",
+        "message": "Choose a writing destination in the current page editor, then send again.",
+    }
+    assert not case.writer.calls
+    assert len(case.decisions.calls) == 1
+    resolution, = [e for e in case.turn.graph_context_execution.events
+                   if type(e) is t.BuildRequestedWorkResolutionV1]
+    assert resolution.resolution["barrier"] == "current_page_target_absent"
+    assert resolution.resolution["source_scope"] == "source_lookup"
+    assert not BuildProposalService().list(case.world, case.turn.conversation_id)
+
+
 @pytest.mark.parametrize("destination", ["page_body", "prose_target"])
 def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, monkeypatch, destination):
     from copy import deepcopy
@@ -321,7 +385,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,captured_ballot=None):
     if failure == 'retry_controller_bad_request':
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         observe = native_corpus_source.observe_build_source_pointer
@@ -769,6 +833,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 assert chosen in choices, (name, choices)
                 answers[name] = dict(type='choice', choice=chosen, confidence=1,
                     probabilities=(selection_probabilities if name=='requested_work' and selection_probabilities is not None else {key: float(key == chosen) for key in choices}))
+            if captured_ballot is not None:
+                assert set(answers) == set(captured_ballot)
+                answers = captured_ballot
             assert body['model'] == 'typesafe-ai/jev-1.14.0'
             return httpx2.Response(200, request=req, json=dict(model='typesafe-ai/jev-1.14.0', answers=answers,
                 usage=dict(input_tokens=37, output_tokens=9)))
