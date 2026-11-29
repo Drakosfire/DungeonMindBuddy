@@ -179,12 +179,19 @@ async def resolve_native_recap_hosted_world(request: Request) -> str:
     )
     from graph_memory.ingestion.native_recap_source import StatusBody
 
+    if request.query_params:
+        raise ValueError("Hosted recap operation does not accept query parameters")
     payload = await request.json()
     if isinstance(payload, dict) and payload.get("native_recap_run_id") is not None:
         body = StatusBody.model_validate(payload)
     else:
         body = RecapIngestRequest.model_validate(payload)
-        if not _source_only(body) or not body.managed_world_id:
+        if (
+            not _source_only(body)
+            or not body.managed_world_id
+            or (body.native_recap_source is None and body.native_recap_resume is None)
+            or body.name_review is not None
+        ):
             raise ValueError("Hosted recap operation is outside source admission")
     config.managed_world_data_root(repo_root())
     world = get_world_container(
