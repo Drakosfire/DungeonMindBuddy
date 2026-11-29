@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 
 from application_state.ingest import service as ingest
 from application_state.source import service as sources
-from apps.live_control_server.routes import graph_preview
+from apps.live_control_server.routes import graph_preview, saved_recap_reads
 from apps.live_control_server.services.world_container_registry import (
     create_world_container,
 )
@@ -33,7 +33,7 @@ def lane(application_state_dsn, tmp_path, monkeypatch):
     monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_MODE", "local_operator")
     monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_ENVIRONMENT", "local")
     monkeypatch.setenv("DMB_AGENT_GRAPH_LOCAL_OPERATOR_TOKEN", TOKEN)
-    monkeypatch.setattr(graph_preview, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(saved_recap_reads, "repo_root", lambda: tmp_path)
     world = create_world_container(name="Saved extraction World")
     other = create_world_container(name="Other extraction World")
     app = FastAPI()
