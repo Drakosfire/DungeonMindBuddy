@@ -435,6 +435,68 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
     assert any(name == "prepare_pending_native_source" for name, _ in read_stages)
     assert replay.turn.status == "completed"
 
+    from apps.live_control_server.services.workspace_document_registry import get_committed_page_snapshot
+
+    client, world, turn = replay.client, replay.world, replay.turn
+    document_id = replay.request["build_write_capability"]["basis"]["document_id"]
+    before = get_committed_page_snapshot(tmp_path, document_id)
+    review_url = f"/api/live/agent/worlds/{world}/build-proposals/{turn.completion.action_id}/review"
+    without_review = client.post(review_url, json={
+        "operation": "confirm", "expected_revision": 1, "apply_id": str(uuid4()),
+    })
+    assert without_review.status_code == 409, without_review.text
+    opened = client.post(review_url, json={"operation": "open", "expected_revision": 0})
+    assert opened.status_code == 200, opened.text
+    review = opened.json()
+    assert review["state"] == "editing" and review["markdown"] == timeline
+    assert get_committed_page_snapshot(tmp_path, document_id) == before
+
+    node = {"type": "paragraph", "content": [{"type": "text", "text": detail}]}
+    if destination == "prose_target":
+        original = replay.request["build_draft_context"]["snapshot"]["draft_markdown"]
+        anchor = STAFL_EDITOR[1][2]
+        prefix, suffix = original.split(anchor, 1)
+        expected = prefix + anchor + "\n\n" + timeline + suffix
+        editor = json.loads(review["original_editor_json"])
+        anchor_index, = [i for i, block in enumerate(editor["content"])
+                         if block["type"] == "paragraph" and block["content"][0]["text"] == anchor]
+        editor["content"].insert(anchor_index + 1, node)
+        target = {"prose_target": review["prose_target"]}
+    else:
+        expected = timeline + "\n"
+        editor = {"type": "doc", "content": [
+            {"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "Session 3"}]},
+            node,
+        ]}
+        target = {"page_body_target": review["page_body_target"]}
+    apply_id = str(uuid4())
+    prepare = {"operation": "prepare", "expected_revision": review["revision"],
+        "apply_id": apply_id, **target,
+        "after_editor_sha256": sha256(json.dumps(editor, ensure_ascii=False).encode()).hexdigest(),
+        "after_draft_sha256": sha256(expected.encode()).hexdigest()}
+    withheld = client.post(review_url, json={key: value for key, value in prepare.items() if key not in target})
+    assert withheld.status_code in {409, 422}, withheld.text
+    pending = client.post(review_url, json=prepare)
+    assert pending.status_code == 200, pending.text
+    assert pending.json()["state"] == "applying"
+    assert get_committed_page_snapshot(tmp_path, document_id) == before
+
+    save_page(tmp_path, document_id, expected)
+    saved = get_committed_page_snapshot(tmp_path, document_id)
+    assert saved.loaded_revision == before.loaded_revision + 1
+    assert saved.markdown == expected
+    assert saved.markdown.count(detail) == 1
+    confirm = {"operation": "confirm", "expected_revision": pending.json()["revision"], "apply_id": apply_id}
+    applied = client.post(review_url, json=confirm)
+    assert applied.status_code == 200 and applied.json()["state"] == "applied", applied.text
+    assert client.post(review_url, json=confirm).json() == applied.json()
+    assert client.get(review_url).json() == applied.json()
+    assert get_committed_page_snapshot(tmp_path, document_id) == saved
+    citation_url = f"/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-body-excerpts/0"
+    reopened = client.get(citation_url)
+    assert reopened.status_code == 200, reopened.text
+    assert "Before heading to sleep Stafl asks" in reopened.json()["content"]
+
 
 @pytest.mark.parametrize("disposition", ["ready", "wrong_kind", "different_page", "remapped_inventory", "foreign_catalog"])
 def test_ordinary_build_graph_reference_replays_without_writer(lane, tmp_path, monkeypatch, disposition):
