@@ -339,7 +339,7 @@ function NativePublication({review, managedWorldId, isCurrent, onConfirmInFlight
     evidence_ref_ids: [support],
     visibility: { kind: "labels_any", labels: ["dungeonbuddy.visibility:gm"] },
     epistemic_basis: "asserted", claim_mode: "dungeonbuddy.claim:fact",
-    standing: "provisional", temporal_scope: { kind: "timeless" },
+    temporal_scope: { kind: "timeless" },
   });
   const [packet, setPacket] = useState<NativeWorldbuildingConfirmation>();
   const [error, setError] = useState<string>();
