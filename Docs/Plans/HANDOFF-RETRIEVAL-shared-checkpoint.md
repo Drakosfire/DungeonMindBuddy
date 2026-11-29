@@ -212,3 +212,42 @@ event and then the writer, exact citation and confirmed Save checks. Forbid
 another navigator or Jev ballot during retrieval resume. This is an
 in-process worker simulation with the active attempt and the existing
 surface adapter. It does not simulate process loss or expired-claim takeover.
+
+## Integrated qualification
+
+Ten selected local cases passed on `a67a7b6b4d934b51704b3c589452748bcfa903f3`.
+They cover the ordinary Build clarification, exact “Fill the page”
+continuation and anchored insertion; ordinary source-required Plan and Play;
+mixed Plan Graph and source reads; and the shared checkpoint recovery cases.
+Both disposable App databases used for the sequential verification runs were
+released.
+
+- Shared runtime dispatch, native Graph grant and observation, and final
+  batch completion landed in #5115, #5110 and #5113. Build, Plan and Play
+  use the shared checkpoint lifecycle from #5095, #5097 and #5099. Historical
+  receipt readers remain available for retained conversation data.
+- The opening made zero new reads and left the saved page unchanged. Both
+  preview destinations saved only through review and explicit confirmation.
+  The insertion preserved adjacent content; duplicate confirmation preserved
+  the saved revision. The exact recap citation reopened before and after Save.
+  Plan and Play independently reached the ordinary writer with source support.
+- Retrying the committed grant or observation with a stale revision failed.
+  An exact retry recovered the ordered execution without another append or
+  an extra source read. Revoked or expired access cases were verified in #5110.
+  A replacement fence resumed the settled Stafl batch under the same active
+  attempt and appended one conclusion without another navigator or Jev call.
+  Unknown in-flight reads continue to fail closed.
+- The explicit finish and final batch arms delivered identical writer request
+  bytes and reopened identical source text. The final batch used six Jev calls
+  compared with seven for the explicit finish arm.
+- The 46-recap pass reached clarification in 1.649 s with two Jev calls and
+  no new reads. The continuation reached writer transport in 3.874 s after
+  six Jev calls, one search, one section read and no whole-document reads.
+  Source materialization totaled 11.4 ms; source append totaled 275.5 ms
+  inclusive. Independent validation and SQL intervals were unavailable.
+  Retained timings and the local comparison limits are in the
+  [Stafl evidence record](../Experiments/FIXTURE-Stafl-retrieval-continuation.md).
+
+The verification used fixed provider responses and isolated data. Live
+provider latency, production selection quality and abrupt process-loss
+continuation are outside the observed evidence. Primary data was unchanged.
