@@ -9,10 +9,17 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
+from pydantic import TypeAdapter
+
 from dungeonmind.contracts.vnext.native_source import NativeUtf8SpanProofV1
-from dungeonmind.contracts.vnext.prospective_aliases import ProspectiveAliasContributionV1
+from dungeonmind.contracts.vnext.prospective_aliases import (
+    ProspectiveAliasContributionV1, ProspectiveAliasContributionV2,
+)
 from dungeonmind.contracts.vnext.contribution import ContributionDisposition
 from dungeonmind.contracts.vnext.source import SourceRevisionV2
+
+
+_PROSPECTIVE_ALIAS_REQUEST = TypeAdapter(ProspectiveAliasContributionV1 | ProspectiveAliasContributionV2)
 
 
 class FirstWorldCompilationError(ValueError):
@@ -85,8 +92,8 @@ class BoundFirstWorldNativeCompilation:
     parent_semantic_digest: str
 
     @property
-    def request(self) -> ProspectiveAliasContributionV1:
-        return ProspectiveAliasContributionV1.model_validate_json(self.request_json)
+    def request(self) -> ProspectiveAliasContributionV1 | ProspectiveAliasContributionV2:
+        return _PROSPECTIVE_ALIAS_REQUEST.validate_json(self.request_json)
 
     @property
     def dispositions(self) -> list[ContributionDisposition]:

@@ -5,6 +5,7 @@ import hmac
 import json
 from datetime import UTC, datetime, timedelta
 
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import (
     EntityReadService,
     open_admitted_native_text,
@@ -329,6 +330,10 @@ def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=Non
         )
     for a in own:
         m = a.metadata
+        active = (
+            m.lifecycle == "active" if m.lifecycle is not None
+            else m.standing is not None and m.standing.value == "established"
+        )
         if (
             tuple((b.axis, b.value) for b in m.scope)
             != ((CAMPAIGN_SCOPE_AXIS, campaign),)
@@ -336,7 +341,7 @@ def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=Non
             or tuple(m.visibility.labels) != (GM_LABEL,)
             or m.claim_mode != "dungeonbuddy.claim:fact"
             or m.epistemic_basis != "asserted"
-            or m.standing.value != "established"
+            or not active
             or m.temporal_scope.kind != "unknown"
             or tuple(m.evidence_ref_ids) != (payload["proof"]["evidence_ref_id"],)
             or m.domain_metadata
@@ -468,14 +473,15 @@ def prepare(request, principal):
     operation = mapping.publication_id(payload["clause"])
     now = datetime.now(UTC)
     runtime = transport.runtime(repo, domain, profile, now=now, operation_id=operation)
-    prepared = runtime.prepare_change(
-        mapping.intent(space, payload, request.evidence_ref_id)
+    desired = mapping.intent(
+        space, payload, request.evidence_ref_id,
+        audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
     )
+    prepared = runtime.prepare_change(desired)
     # WK must preserve the reviewed exact parent and all selected operations.
     if (
         prepared.expected_parent_revision_id != request.expected_parent_revision_id
-        or prepared.prepared_operations
-        != mapping.intent(space, payload, request.evidence_ref_id).operations
+        or prepared.prepared_operations != desired.operations
     ):
         _refuse(
             "statement_parent_stale",
@@ -550,7 +556,8 @@ def confirm(request, principal):
         or prepared.producer != mapping.PRODUCER
         or prepared.prepared_operations
         != mapping.intent(
-            space, payload, payload["proof"]["evidence_ref_id"]
+            space, payload, payload["proof"]["evidence_ref_id"],
+            audience_schema=request.prepared["schema"] == transport.AUDIENCE_CODEC,
         ).operations
     ):
         _refuse(

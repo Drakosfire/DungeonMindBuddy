@@ -15,6 +15,7 @@ import re
 import unicodedata
 from typing import Any, Iterator
 
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import (
     open_admitted_native_text,
     publish_native_text_source_evidence,
@@ -728,16 +729,23 @@ def _source_matches(
 
 
 def _intent(
-    payload: dict[str, Any], evidence_ref_id: str, native_world_id: str, profile: Any
+    payload: dict[str, Any], evidence_ref_id: str, native_world_id: str, profile: Any,
+    *, audience_schema: bool,
 ) -> wk.WorldChangeIntent:
-    metadata = wk.AssertionMetadata(
+    if audience_schema:
+        model = wk.AudienceAssertionMetadata
+        state = {"lifecycle": "active"}
+    else:
+        model = wk.AssertionMetadata
+        state = {"standing": "established"}
+    metadata = model(
         scope=(),
         visibility=wk.Visibility("labels_any", (GM_LABEL,)),
         epistemic_basis="asserted",
         claim_mode="dungeonbuddy.claim:fact",
-        standing="established",
         temporal_scope=wk.TemporalScope(kind="unknown"),
         evidence_ref_ids=(evidence_ref_id,),
+        **state,
     )
     if payload["kind"] == "create_object":
         classification = (
@@ -809,7 +817,8 @@ def _decode_prepared(record: dict[str, Any], bound: dict[str, Any]) -> Any:
             read_repo, bound["native_world_id"], prepared.expected_parent_revision_id
         )
         expected_intent = _intent(
-            payload, receipt["evidence_ref_id"], bound["native_world_id"], profile
+            payload, receipt["evidence_ref_id"], bound["native_world_id"], profile,
+            audience_schema=record["prepared"]["schema"] == transport.AUDIENCE_CODEC,
         )
         if prepared.prepared_operations != expected_intent.operations:
             raise ValueError("prepared operations differ from exact submitted intent")
@@ -1438,6 +1447,7 @@ def prepare(
                     receipt_payload["evidence_ref_id"],
                     bound["native_world_id"],
                     profile,
+                    audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
                 )
                 publication_id = _publication_id(operation_id, principal.subject, bound)
                 prepared = transport.runtime(

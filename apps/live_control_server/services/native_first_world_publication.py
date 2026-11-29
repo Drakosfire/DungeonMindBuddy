@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext.authority import verify_stored_revision
 from dungeonmind.application.vnext.builder import build_parsed_knowledge_revision
 from dungeonmind.application.vnext.materialization import decode_native_graph_payload
@@ -95,7 +96,7 @@ def _parsed(repository, space, revision_id):
     if stored.revision.space_id != space or stored.revision.revision_id != revision_id:
         raise PersistenceIntegrityError("native first-World revision identity drift")
     return build_parsed_knowledge_revision(stored.revision,
-              decoded_content=decode_native_graph_payload(stored.graph_payload))
+              decoded_content=decode_native_graph_payload(stored.graph_payload, graph_schema=stored.revision.graph_schema))
 
 
 def _source_only(parsed):
@@ -531,7 +532,8 @@ def _stage_genesis(repository, plan, recovery_only):
         _stage_fresh(repository, plan, None, stage.source_authority_epoch)
         receipt = initialize_empty_knowledge_space(repository=repository, space_id=space,
             initialization_id=stage.genesis_initialization_id, created_at=_time(stage.genesis_created_at),
-            domain_contract=dungeonbuddy_world_domain_contract(), semantic_profile=dungeonbuddy_dnd5e_semantic_profile())
+            domain_contract=dungeonbuddy_world_domain_contract(),
+            semantic_profile=dungeonbuddy_dnd5e_semantic_profile(), graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA)
     _verify_genesis(repository, stage, space, receipt.published_revision_id)
     # A pre-existing source-only parent is an observed pin, not a refreshed head.
     parent_id = stage.head_revision_id or receipt.published_revision_id
@@ -606,7 +608,9 @@ def _stage_verify_extension(repository, plan, admission, request, receipt, paren
     stored_parent = repository.get_revision(parent.space_id, parent.revision_id)
     if stored_parent is None:
         raise PersistenceIntegrityError("native first-World extension parent missing")
-    decoded = decode_native_graph_payload(stored_parent.graph_payload)
+    decoded = decode_native_graph_payload(
+        stored_parent.graph_payload, graph_schema=stored_parent.revision.graph_schema,
+    )
     evidence = {e.evidence_ref_id: e for e in decoded.evidence}
     for span, binding, proof in zip(request.spans, receipt.bindings, receipt.proofs, strict=True):
         if (binding.client_ref != span.client_ref or proof.source_revision_id != request.source_revision_id

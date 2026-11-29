@@ -1220,3 +1220,63 @@ def test_repeat_graph_read_reuses_parsing_but_refetches_the_revision(explorer, m
     revision = first.json()["graph"]["revision_id"]
     assert loaded == [(x.bound["native_world_id"], revision)] * 2
     assert _snapshot(repo) == before
+
+
+@pytest.mark.parametrize("migrated", [False, True])
+def test_editor_prepared_objects_and_connections_replay_on_pinned_schema(migrated, monkeypatch):
+    from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+    from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
+    from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+    from apps.live_control_server.services import native_graph_explorer as service
+    from tests import test_governed_native_source_publication_adoption as fixture
+
+    case = fixture.setup()
+    if migrated:
+        publish_audience_graph_migration(
+            case.repo, space_id=case.space,
+            expected_parent_revision_id=case.repo.get_head(case.space).head_revision_id,
+            domain_contract=case.domain, publication_id="editor-migration",
+            created_at=fixture.NOW, gm_label=GM_LABEL, player_label=PLAYER_LABEL,
+        )
+    monkeypatch.setattr(service.native, "read_repository", lambda: case.repo)
+    bound = {"native_world_id": case.space, "managed_world_id": "editor-world", "binding_version": 1}
+    evidence_id = case.root.bindings[0].evidence_ref_id
+
+    def publish(operation_id, request):
+        request = request | {"managed_world_id": bound["managed_world_id"]}
+        runtime = service.transport.runtime(
+            case.repo, case.domain, case.profile, now=fixture.NOW,
+            operation_id=service._publication_id(operation_id, "editor", bound),
+        )
+        intent = service._intent(
+            request, evidence_id, case.space, case.profile, audience_schema=migrated,
+        )
+        prepared = runtime.prepare_change(intent)
+        packet = service.transport.encode_prepared(prepared)
+        recovered = service._decode_prepared({
+            **bound, "principal_subject": "editor", "operation_id": operation_id,
+            "request": request, "prepared": packet, "source_receipt": {"evidence_ref_id": evidence_id},
+            "parent_revision_id": prepared.expected_parent_revision_id,
+        }, bound)
+        result = runtime.commit_prepared_change(recovered, "editor")
+        assert runtime.commit_prepared_change(recovered, "editor") == result
+        return result
+
+    first = publish("editor-person", {"kind": "create_object", "object_kind": "person", "name": "Witness"})
+    second = publish("editor-place", {"kind": "create_object", "object_kind": "location", "name": "Landing"})
+    connected = publish("editor-connection", {
+        "kind": "create_relationship", "predicate": "visited",
+        "source_id": first.object_results[0].durable_object_id,
+        "target_id": second.object_results[0].durable_object_id,
+    })
+    stored = case.repo.get_revision(case.space, connected.child_revision_id)
+    assertions = NativeParsedRevisionCache().parse(stored).assertions_by_id
+    assert len(assertions) == 5
+    for value in assertions.values():
+        metadata = service.native.assertion_contract(value).metadata.model_dump(mode="json")
+        assert metadata["visibility"]["labels"] == [GM_LABEL]
+        assert metadata["evidence_ref_ids"] == [evidence_id]
+        assert metadata.get("lifecycle" if migrated else "standing") == (
+            "active" if migrated else "established"
+        )

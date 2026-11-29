@@ -580,3 +580,18 @@ def test_missing_or_non_native_head_does_not_write_binding(
     assert exc.value.status_code == expected_status
     assert world_snapshot() == before
     assert authority.get_revision_calls == ([] if missing_head else [(NATIVE_ID, "rev:head-1")])
+
+
+def test_existing_binding_validates_legacy_and_migrated_heads():
+    from dungeonmind.application.vnext.materialization import NATIVE_AUDIENCE_GRAPH_SCHEMA
+
+    from apps.live_control_server.services.world_graph_binding import _validate_native_binding_head
+
+    authority = _Authority()
+    for schema in (NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA):
+        authority.revision.graph_schema = schema
+        assert _validate_native_binding_head(NATIVE_ID, lambda _: authority) == "rev:head-1"
+    authority.revision.graph_schema = "unsupported"
+    with pytest.raises(WorldGraphBindingError, match="head revision is invalid"):
+        _validate_native_binding_head(NATIVE_ID, lambda _: authority)
+    assert authority.get_revision_calls == [(NATIVE_ID, "rev:head-1")] * 3

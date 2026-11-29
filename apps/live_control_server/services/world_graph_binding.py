@@ -161,7 +161,10 @@ def _open_native_binding_repository(_native_world_id: str) -> Any:
 def _validate_native_binding_head(
     world_id: str, repository_factory: NativeGraphAuthorityValidator,
 ) -> str:
-    from dungeonmind.application.vnext.materialization import NATIVE_VNEXT_GRAPH_SCHEMA
+    from dungeonmind.application.vnext.materialization import (
+        NATIVE_AUDIENCE_GRAPH_SCHEMA,
+        NATIVE_VNEXT_GRAPH_SCHEMA,
+    )
 
     try:
         repository = repository_factory(world_id)
@@ -182,7 +185,7 @@ def _validate_native_binding_head(
     if stored is None or (
         stored.revision.space_id != world_id
         or stored.revision.revision_id != revision_id
-        or stored.revision.graph_schema != NATIVE_VNEXT_GRAPH_SCHEMA
+        or stored.revision.graph_schema not in {NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA}
     ):
         raise WorldGraphBindingError("Native Graph head revision is invalid.", status_code=502)
     return revision_id
@@ -407,7 +410,7 @@ def activate_native_source_graph(managed_world_id, *, identity, repository, publ
     """Activate the exact reservation after a reviewed native publication."""
     from dungeonmind.application.vnext import get_publication_receipt
     from dungeonmind.application.vnext.materialization import (
-        NATIVE_VNEXT_GRAPH_SCHEMA, encode_native_graph_payload,
+        NATIVE_AUDIENCE_GRAPH_SCHEMA, NATIVE_VNEXT_GRAPH_SCHEMA, encode_native_graph_payload,
     )
 
     from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
@@ -448,7 +451,7 @@ def activate_native_source_graph(managed_world_id, *, identity, repository, publ
         parent = stored.revision.parent_revision_id
         if current == genesis and parent is None:
             if (
-                stored.revision.graph_schema == NATIVE_VNEXT_GRAPH_SCHEMA
+                stored.revision.graph_schema in {NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA}
                 and stored.revision.operation_ids == [operation]
                 and stored.revision.graph_payload_sha256 == receipt.graph_payload_sha256
                 and stored.revision.domain_contract_ref.domain_id == domain.domain_id
