@@ -132,15 +132,35 @@ def test_player_projection_excludes_assertions_backed_only_by_gm_source(monkeypa
                for item in owner_support.listing.admitted_assertion_ids)
 
 
-@pytest.mark.parametrize("migrated", [False, True])
-def test_owner_selection_retains_real_ingested_unknown_temporal_scope(monkeypatch, migrated):
+@pytest.mark.parametrize("scenario", ["legacy", "migrated_established", "migrated_private"])
+def test_owner_selection_checks_exact_claim_release_permission(monkeypatch, scenario):
     from tests import test_governed_native_source_publication_adoption as fixture
     from apps.live_control_server.services import guest_release_assertions as selections
 
     case = fixture.setup()
     _, receipt = fixture.exercise(case, "new_intervals", primary=False)
     revision = receipt.publication_receipt.published_revision_id
-    if migrated:
+    if scenario == "migrated_private":
+        from dungeonmind.contracts.vnext.knowledge import PublishKnowledgeRevisionCommand
+
+        current = case.repo.get_revision(case.space, revision)
+        payload = current.graph_payload
+        for claim in payload["assertions"]:
+            if claim["predicate"] == "dnd5e:name":
+                claim["metadata"]["standing"] = "provisional"
+        revised = case.repo.publish_revision(PublishKnowledgeRevisionCommand(
+            space_id=case.space,
+            parent_revision_id=revision,
+            expected_parent_revision_id=revision,
+            operation_ids=["op:private-claim-fixture"],
+            graph_schema=current.revision.graph_schema,
+            graph_payload=payload,
+            domain_contract_ref=current.revision.domain_contract_ref,
+            semantic_profile_ref=current.revision.semantic_profile_ref,
+            created_at=fixture.NOW,
+        ))
+        revision = revised.revision.revision_id
+    if scenario != "legacy":
         from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
         from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
 
@@ -164,10 +184,15 @@ def test_owner_selection_retains_real_ingested_unknown_temporal_scope(monkeypatc
     monkeypatch.setattr(selections, "verify_source_citation", lambda **k: k["excerpt"]["id"])
     def citation(assertion):
         return assertion.metadata.evidence_ref_ids[0], {"id": "selected-excerpt"}, ()
-    public, _ = selections.select_node(context=context, admitted_ids=set(support.listing.admitted_assertion_ids),
+    options = dict(context=context, admitted_ids=set(support.listing.admitted_assertion_ids),
         entity_id=name.subject_entity_id, name_assertion_id=name.assertion_id, kind_assertion_id=kind.assertion_id,
         name_evidence=citation(name), kind_evidence=citation(kind), access=access,
         native_world_id=case.space, revision_id=revision)
+    if scenario == "migrated_private":
+        with pytest.raises(selections.GuestReleaseAssertionError, match="unsupported"):
+            selections.select_node(**options)
+        return
+    public, _ = selections.select_node(**options)
     assert public["name_temporal"] == "unknown" and public["kind_temporal"] == "unknown"
 
 

@@ -28,7 +28,7 @@ def _assertion(context, admitted_ids: set[str], assertion_id: str, *, subject: s
     # must not be silently flattened into this representation.
     metadata = assertion.metadata
     eligible = (
-        metadata.lifecycle == "active"
+        (metadata.lifecycle == "active" and metadata.explicit_release_allowed is True)
         if context.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
         else metadata.standing == "established"
     )
