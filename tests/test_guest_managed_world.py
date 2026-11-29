@@ -74,13 +74,14 @@ def test_concurrent_binding_recovers_one_world_and_refuses_changed_allocation(
 
 
 def test_hosted_snapshot_world_binding_preserves_source_and_guest_graph(
-    application_state_dsn, guest_repository, monkeypatch, tmp_path,
+    application_state_dsn, guest_repository, monkeypatch, tmp_path, publish_hosted_guest_template,
 ):
     from apps.live_control_server.native_graph_demo import NativeGraphDemoService
 
     source_service = NativeGraphDemoService(guest_repository, tmp_path / "source", storage_label="memory")
     try:
         source = source_service.graph()
+        source["revision_id"] = publish_hosted_guest_template(guest_repository, source["world_id"])
     finally:
         source_service.close()
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "production")
@@ -101,7 +102,7 @@ def test_hosted_snapshot_world_binding_preserves_source_and_guest_graph(
 
 
 def test_released_pages_are_seeded_once_per_guest_and_reset(
-    application_state_dsn, guest_repository, monkeypatch, tmp_path,
+    application_state_dsn, guest_repository, monkeypatch, tmp_path, publish_hosted_guest_template,
 ):
     import json
     import hashlib
@@ -112,6 +113,7 @@ def test_released_pages_are_seeded_once_per_guest_and_reset(
     source_service = NativeGraphDemoService(guest_repository, tmp_path / 'source', storage_label='memory')
     try:
         source = source_service.graph()
+        source["revision_id"] = publish_hosted_guest_template(guest_repository, source["world_id"])
     finally:
         source_service.close()
     bundle = tmp_path / 'release.json'
