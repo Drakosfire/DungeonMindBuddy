@@ -52,3 +52,15 @@ requires review, source-free turns and rejected proof. Reopen the exact Play
 citation as GM and verify denial as player. Run the focused checks on one
 disposable App clone. Concurrent and rollback readers need the new Play
 decision codec and must accept Play’s stored V2 selection events.
+
+### Stafl ordinary replay
+
+The serial successor to #5101 is `codex/stafl-shared-retrieval-replay`, based on
+`542c871cd2d0`. It owns the existing ordinary Build fixture, the Stafl evidence
+record, and this handoff. Use the same HTTP entry point for the original
+placement question, the whole-page continuation, and an explicit insertion
+companion. The synthetic provider transport verifies runtime routing and
+boundaries. It does not measure live model quality or latency. Count historical
+source operations and distinct attempts from the two retained trace exports.
+A separate verified proposal citation owner is required if native recap
+evidence cannot currently be selected and reopened from an authoring proposal.

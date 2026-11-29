@@ -341,6 +341,82 @@ def test_ordinary_build_asks_for_placement_before_source_lookup(lane, tmp_path, 
     assert not BuildProposalService().list(case.world, case.turn.conversation_id)
 
 
+STAFL_REQUEST = "This page is going to be a timeline of the player character Stafl, retrieve the first several session and summarize Stafl's impact"
+STAFL_QUESTION = ("Where should the Stafl timeline go on this page—which existing paragraph should I use "
+                  "as an anchor, and should I insert it before or after that paragraph?")
+STAFL_EDITOR = (
+    (2, "Start with a spark", "A place, a person, a strange rumor. What makes this corner of your world worth exploring?"),
+    (3, "The place", "What do we see, hear, and feel when we arrive?"),
+    (3, "The people", "Who belongs here? What do they want, and who stands in their way?"),
+    (3, "The unexpected", "A secret, a tension, or a choice that could change everything."),
+)
+STAFL_RECAP = ("# Longmont Session 3\n\nThe party heads back to the Inn. Before heading to sleep Stafl asks "
+    "if anyone else has an item that they would like him to Identify. Caelynn, Kasemine, Baergrom "
+    "and Bonogo all have items.\n")
+
+
+@pytest.mark.parametrize("destination", ["page_body", "prose_target"])
+def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, monkeypatch, destination):
+    from copy import deepcopy
+    from application_state.build_proposal.service import BuildProposalService
+    from apps.live_control_server.services import build_pending_app_pages, build_pending_source, plan_source_turn
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+
+    read_stages = []
+    monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+    monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+
+    def record_read(name, operation):
+        def measured(adapter, *args, **kwargs):
+            read_stages.append((name, adapter.request.message))
+            return operation(adapter, *args, **kwargs)
+        return measured
+
+    for owner, name in ((build_pending_app_pages, "acquire_pending_app_pages"),
+                        (build_pending_source, "prepare_pending_native_source")):
+        monkeypatch.setattr(owner, name, record_read(name, getattr(owner, name)))
+
+    proposal_service = BuildProposalService()
+
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        initial = client.post("/api/live/agent/turn", json=body)
+        assert initial.status_code == 200, initial.text
+        question, = initial.json()["knowledge_context"]["completion"]["collaboration"]["questions"]
+        assert question["text"] == STAFL_QUESTION
+        assert not read_stages
+        conversation_id = UUID(body["build_write_capability"]["conversation_id"])
+        assert not proposal_service.list(world, conversation_id)
+
+        answer = "Fill the page" if destination == "page_body" else "Insert after the paragraph in The place."
+        continuation = deepcopy(body)
+        continuation.update(turn_id=str(uuid4()), message=(
+            "Continue my original Build request using my answers below.\n\n"
+            f"Original request:\n{STAFL_REQUEST}\n\n"
+            f"My answers to your clarifying questions:\n\nQuestion: {STAFL_QUESTION}\nMy answer: {answer}"
+        ))
+        revision = AgentConversationService().get_world_pointer(world).revision
+        continuation["build_draft_context"]["expected_pointer_revision"] = revision
+        capability = continuation["build_write_capability"]
+        capability.update(idempotency_key=str(uuid4()), expected_pointer_revision=revision)
+        resumed = client.post("/api/live/agent/turn", json=continuation)
+        assert resumed.status_code == 200, resumed.text
+        record = proposal_service.get(world, UUID(capability["idempotency_key"]))
+        assert record.state == "proposed" and not record.inserted_in_draft
+        assert record.proposal.target == destination
+        if destination == "prose_target":
+            assert record.reservation.prose_target.alias == "passage2:insert_after"
+        assert all(message == continuation["message"] for _, message in read_stages)
+        return resumed
+
+    replay = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
+        contextual="ambiguous", requested_work="write_current_page", capture_pending=True,
+        message=STAFL_REQUEST, dispatch=send, native_body="direct_support", native_source_text=STAFL_RECAP,
+        finish_after_reads=True, stafl_target=destination)
+    assert any(name == "prepare_pending_native_source" for name, _ in read_stages)
+    assert replay.turn.status == "completed"
+
+
 @pytest.mark.parametrize("disposition", ["ready", "wrong_kind", "different_page", "remapped_inventory", "foreign_catalog"])
 def test_ordinary_build_graph_reference_replays_without_writer(lane, tmp_path, monkeypatch, disposition):
     request = ("Insert a reference to the selected object on the separate Lanterns page."
@@ -494,7 +570,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import native_graph_reads as native, managed_world_graph_projection as managed
     from apps.live_control_server.services import build_jev_runtime as factory
@@ -654,6 +730,13 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 *protected, block("heading", "East", level=2), block("paragraph", text),
             ]}, ensure_ascii=False)
             text = f"## West\n\n{text}\n\n{protected_markdown}## East\n\n{text}\n"
+            if stafl_target:
+                editor_json = json.dumps({"type": "doc", "content": [
+                    node for level, heading, paragraph in STAFL_EDITOR
+                    for node in (block("heading", heading, level=level), block("paragraph", paragraph))
+                ]}, ensure_ascii=False)
+                text = "\n".join(f"{'#' * level} {heading}\n\n{paragraph}\n"
+                    for level, heading, paragraph in STAFL_EDITOR)
         snapshot = BuildDraftSnapshotV1(world_id=world,document_id=page.document_id,
             registry_revision=source.loaded_revision,content_sha256=source.content_sha256,visibility='internal',
             draft_markdown=text,draft_sha256=sha256(text.encode()).hexdigest(),
@@ -920,12 +1003,21 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                         "Continue my original Build request using my answers below."
                     ) else contextual
                 )
+                if stafl_target and name.startswith(("paragraph_text", "paragraph_scope")) and set(choices) == {"include", "exclude"}:
+                    included = stafl_target == "prose_target" and placement_scope == "unique" and name in {
+                        "paragraph_text1", "paragraph_scope1",
+                    }
+                    chosen = "include" if included else "exclude"
+                    answers[name] = dict(type="choice", choice=chosen, confidence=1,
+                        probabilities={key: float(key == chosen) for key in choices})
+                    continue
                 chosen = ((current_work or ('review_connected_page' if connected_review else 'prepare_image' if proposal=='image' else 'write_current_page' if proposal else 'discuss')) if name=='requested_work' else (source_need(writer.adapter.request.message) if callable(source_need) else source_need) if name=='source_need'
                     else ('select_candidates' if selected and 'select_candidates' in choices else 'finish_retrieval') if name=='operation'
                     else ('include' if int(name.split('_')[-1]) in selected else 'exclude') if name.startswith('candidate_')
                     else 'finish_if_selected_reads_succeed' if name == 'post_read_plan' and finish_after_reads else 'review_after_reads' if name == 'post_read_plan'
                     else "read" if read_optional_page and name.startswith("related_page_")
-                    else {"paragraph_work": f"explicit_{contextual}" if contextual in {"page_end", "page_body"} else "place_paragraph",
+                    else {"paragraph_work": "explicit_page_body" if stafl_target == "page_body" and placement_scope == "unique"
+                            else f"explicit_{contextual}" if contextual in {"page_end", "page_body"} else "place_paragraph",
                           "paragraph_destination": "different_page" if contextual == "different" else "current_page",
                           "paragraph_insertion_location": "unstated",
                           "paragraph_relation": "unresolved" if contextual == "caret" else "after",
@@ -1113,7 +1205,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if saved:
                 assert (read_ids or using_prior_citations) and 'A proposed conversation.' in str(work)
             if mode:
-                target = contextual if contextual in {"page_end", "page_body"} else "prose_target" if contextual else "captured"
+                target = stafl_target or (contextual if contextual in {"page_end", "page_body"} else "prose_target" if contextual else "captured")
                 candidate=dict(destination='current_page',target=target,replacement_markdown=proposal_markdown or 'A proposed copper lamp.',
                     summary='Proposed detail.',assumptions=['The lamp is invented.'])
                 properties = body["text"]["format"]["schema"]["properties"]
@@ -1152,6 +1244,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     "ambiguous": "That passage appears more than once. Which section should I use?",
                     "missing": "I couldn't find that passage in the requested section. Which existing passage should I use?",
                 }[contextual]
+                if stafl_target:
+                    question = STAFL_QUESTION
                 candidate.update(answer_segments=[], collaboration={
                     "kind": "questions", "questions": [{"text": question}],
                 })
@@ -1191,17 +1285,17 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                         handle = offered[0]
                         candidate["statblock_variant"]["passage_review"][handle] = "retain"
                         new_rule["authored_passages"] = [handle]
-            if (native_body or authored_source) and not using_prior_citations:
+            if (native_body or authored_source) and not using_prior_citations and not placement_question:
                 from application_state.agent_conversation import native_corpus as corpus
                 acquired = corpus.acquired_body_reads(self.adapter._broker_execution())
                 assert acquired
                 exposed = frame['native_body_evidence']['excerpts']
                 assert bool(exposed) == (bool(authored_source) or native_body != 'irrelevant')
-                if exposed:
+                if exposed and not mode:
                     candidate['answer_segments'].append(dict(kind='native_body_claim',
                         text='The source describes a source-local episode.',
                         excerpt_handles=[r['excerpt_handle'] for r in exposed]))
-                else:
+                elif not exposed:
                     assert all(r.excerpt.text not in json.dumps(frame) for r in acquired)
             if using_prior_citations:
                 exposed = frame["native_body_evidence"]["excerpts"]
@@ -1387,7 +1481,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
 
             before_caret = json.loads(editor_json)["content"][:2]
             caret = sum(prose_editor_node_size(node) for node in before_caret) - 1
-        if contextual in {"page_body", "page_end"}:
+        if contextual in {"page_body", "page_end"} or stafl_target:
             from application_state.agent_conversation.plan_slot_layout import prose_editor_node_size
 
             end = sum(prose_editor_node_size(node) for node in json.loads(editor_json)["content"])
