@@ -1,6 +1,6 @@
 import { requiresManualSave, releaseManualSave } from "./draftSavePolicy";
 import "../tiptap/pageComposer/apiPresentation";
-import { hydratePresentation, flattenPresentation, hasPresentation, hasEmptyParagraphs, projectPresentation, presentationFingerprint, composerDisabledReason, type PagePresentation } from "../tiptap/pageComposer/presentation";
+import { hydratePresentation, flattenPresentation, hasPresentation, hasEmptyParagraphs, projectPresentation, preserveRootImageInsertion, presentationFingerprint, composerDisabledReason, type PagePresentation } from "../tiptap/pageComposer/presentation";
 import {useTourNavigationGuard} from '../guidedTour/Navigation';
 import {WorkspaceDraftCoordinator, type DraftPersistenceStatus} from "./workspaceDraftCoordinator";
 import { conflictCopiesKey, preserveConflictCopies, type WorkspaceConflictRecovery, type WorkspaceConflictReview } from "./workspaceConflictRecovery";
@@ -396,7 +396,10 @@ export function useWorkspaceDocumentAuthoring(
     const preservingAuthoritativeExport = serializationUnsafe || sourceHasBlockingImport;
     const exportedMarkdown = preservingAuthoritativeExport || projectionPending
       ? (sourceHasBlockingImport && snap ? snap.markdown : current.exported_markdown)
-      : projected?.markdown ?? preserveLeadingYamlFrontmatter(
+      : projected?.markdown
+        ?? (args.surface === "build" && args.kind === "worldbuilding_source" && snap
+          ? preserveRootImageInsertion(snap.markdown, tiptapJson) : null)
+        ?? preserveLeadingYamlFrontmatter(
         snap?.markdown ?? current.exported_markdown,
         tiptapJsonToSemanticMarkdown(tiptapJson),
       );
@@ -753,7 +756,10 @@ export function useWorkspaceDocumentAuthoring(
       return;
     }
     const editableBody = tiptapJsonToSemanticMarkdown(flattenPresentation(tiptapJson));
-    const markdown = projected?.markdown ?? preserveLeadingYamlFrontmatter(snapshot.markdown, editableBody);
+    const markdown = projected?.markdown
+      ?? (args.surface === "build" && args.kind === "worldbuilding_source"
+        ? preserveRootImageInsertion(snapshot.markdown, tiptapJson) : null)
+      ?? preserveLeadingYamlFrontmatter(snapshot.markdown, editableBody);
     const profile = snapshot.layout_writer_profile ?? ((localState.manual_save_required || projected?.presentation?.schema_version === "dmb_page_presentation_v2")
       && projected?.presentation && presentationFingerprint(projected.presentation) !== snapshot.page_presentation_sha256
       ? "dmb_page_layout_writer_v1" as const : undefined);

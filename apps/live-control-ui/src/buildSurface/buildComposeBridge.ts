@@ -16,7 +16,7 @@ import {semanticMarkdownSerializationDiagnostics} from '../tiptap/markdown/seman
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { admitMarkdownInsertion, insertReviewedMarkdownAtAnchor, prepareReviewedMarkdownAtAnchor } from '../documentEditing/markdownInsertion';
 import {captureProseTargetCatalog,resolveProseTarget} from '../documentEditing/proseTargetCatalog';
-import {flattenPresentation,hasPresentation,hasEmptyParagraphs,hydratePresentation,presentationFingerprint,projectPresentation,type PagePresentation} from '../tiptap/pageComposer/presentation';
+import {flattenPresentation,hasPresentation,hasEmptyParagraphs,hydratePresentation,presentationFingerprint,preserveRootImageInsertion,projectPresentation,type PagePresentation} from '../tiptap/pageComposer/presentation';
 import {preserveLeadingYamlFrontmatter,stripLeadingYamlFrontmatter} from '../tiptap/markdown/stripLeadingYamlFrontmatter';
 import {
   applyAgentImageMove, captureAgentImageMoves, matchAgentImageMove, preservePlainReviewBlockIdentities,
@@ -106,7 +106,7 @@ export interface BuildComposeBridge {
   inspectProposal: (basis: BuildProposalBasis, afterEditor: string, afterDraft: string,
     proseTarget?: BuildProseBoundaryTarget, recovery?:{originalEditorJson:string;markdown:string}) => Promise<ProposalInspection>;
   restore: (basis: BuildProposalBasis, pageBodyTarget?:BuildPageBodyTarget, pageEndTarget?:BuildPageEndTarget,
-    proseTarget?:BuildProseBoundaryTarget, originalEditorJson?:string) => Promise<CapturedBuildInsertion>;
+    proseTarget?:BuildProseBoundaryTarget, originalEditorJson?:string, generatedImage?:boolean) => Promise<CapturedBuildInsertion>;
   insertProposal: (captured: CapturedBuildInsertion, markdown: string) => void;
 }
 async function sha256(value: string) {
@@ -156,7 +156,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
     return now ? {editor: now.editor, canEdit: now.canEdit, draftGeneration: now.draftGeneration,
       scopeKey: JSON.stringify([now.worldId, now.documentId, now.revision, now.contentSha256, now.visibility])} : null;
   }
-  async function bindProse(captured: CapturedBuildInsertion, proof: BuildProseBoundaryTarget) {
+  async function bindProse(captured: CapturedBuildInsertion, proof: BuildProseBoundaryTarget, generatedImage: boolean) {
     if (!isBuildProseBoundaryTarget(proof) || captured.basis.selection || captured.pageBodyTarget || captured.pageEndTarget)
       throw new Error('This suggestion does not have one exact Build paragraph boundary.');
     const catalog = captureProseTargetCatalog(proseState);
@@ -170,7 +170,8 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       throw new Error('The exact offered passage differs. Ask again on the current page.');
     assertSame(captured, true);
     const saved = getCurrent()?.savedMarkdown;
-    if (saved !== undefined && stripLeadingYamlFrontmatter(saved).markdown !== captured.draftMarkdown)
+    if (saved !== undefined && stripLeadingYamlFrontmatter(saved).markdown !== captured.draftMarkdown
+      && !(generatedImage && canonicalProjection(captured.editor, saved, true, false)))
       throw new Error('The saved source differs from the exact editable Markdown. Save or recover the current page before requesting a paragraph insertion.');
     const result = {...captured, proseTarget:Object.freeze({...proof})};
     boundProse.add(result);
@@ -482,17 +483,20 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       changed(captured.editor);
     },
     async prepareGeneratedImage({basis, boundary, asset_id, alt, anchor_text}) {
-      if (basis.visibility !== 'internal' || basis.selection || basis.content_sha256 !== basis.draft_sha256)
+      if (basis.visibility !== 'internal' || basis.selection)
         throw new Error('Image placement requires the original saved internal page.');
       if (await sha256(anchor_text) !== boundary.before_text_sha256)
         throw new Error('The reviewed paragraph differs from the placement target.');
       const content = admitMarkdownInsertion(mediaMarkdown(asset_id, alt)).content;
-      const captured = await bridge.restore(basis, undefined, undefined, boundary);
+      const captured = await bridge.restore(basis, undefined, undefined, boundary, undefined, true);
       const result = rootBoundaryTransaction(captured, content, 'page-generated-image', true);
       const afterEditorJson = JSON.stringify(result.after);
+      const exactMarkdown = result.projection ? null : preserveRootImageInsertion(result.savedMarkdown, result.after);
+      if (basis.content_sha256 !== basis.draft_sha256 && !exactMarkdown)
+        throw new Error('The saved Markdown cannot preserve this exact image insertion.');
       const [editor_sha256, draft_sha256, content_sha256] = await Promise.all([
         sha256(afterEditorJson), sha256(result.body),
-        sha256(result.projection?.markdown ?? preserveLeadingYamlFrontmatter(result.savedMarkdown, result.body)),
+        sha256(exactMarkdown ?? result.projection?.markdown ?? preserveLeadingYamlFrontmatter(result.savedMarkdown, result.body)),
       ]);
       assertSame(captured, true);
       const prepared = Object.freeze({
@@ -577,7 +581,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       }
       return {state:'changed'};
     },
-    async restore(basis,pageBodyTarget,pageEndTarget,proseTarget,originalEditorJson) {
+    async restore(basis,pageBodyTarget,pageEndTarget,proseTarget,originalEditorJson,generatedImage = false) {
       if (!basis.editor_sha256) throw new Error('This earlier proposal has no saved insertion anchor. Ask again where you want the new text.');
       const now = getCurrent();
       if (!now?.canEdit || now.editor.isDestroyed) throw new Error('Open the original editable Build page first.');
@@ -600,7 +604,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
         throw new Error('This page has changed since the proposal. Nothing was inserted.');
       }
       assertSame(captured, true);
-      if (proseTarget) return bindProse(captured, proseTarget);
+      if (proseTarget) return bindProse(captured, proseTarget, generatedImage);
       target(captured);
       return captured;
     },
@@ -731,7 +735,7 @@ function supportsRootProse(doc: JSONContent): boolean {
   });
 }
 
-function canonicalProjection(editor:Editor,markdown:string,ignorePageBlockIds=false):boolean {
+function canonicalProjection(editor:Editor,markdown:string,ignorePageBlockIds=false, requireCanonicalBytes=true):boolean {
   try{
     const json=editor.getJSON(),parsed=markdownToTiptapDoc(markdown);
     if(semanticMarkdownSerializationDiagnostics(json).length || parsed.diagnostics.some(issue=>issue.level==='warning'))return false;
@@ -740,6 +744,6 @@ function canonicalProjection(editor:Editor,markdown:string,ignorePageBlockIds=fa
       :value&&typeof value==='object'?Object.fromEntries(Object.entries(value)
         .filter(([key])=>!ignorePageBlockIds || key!=='pageBlockId')
         .sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,stable(item)])):value;
-    return JSON.stringify(stable(json))===JSON.stringify(stable(reopened)) && tiptapJsonToSemanticMarkdown(reopened)===markdown;
+    return JSON.stringify(stable(json))===JSON.stringify(stable(reopened)) && (!requireCanonicalBytes || tiptapJsonToSemanticMarkdown(reopened)===markdown);
   }catch{return false;}
 }
