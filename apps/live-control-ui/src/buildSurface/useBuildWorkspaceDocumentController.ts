@@ -533,7 +533,8 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       const sequence = ++historyOpen;
       const search = window.location.search;
       const params = new URLSearchParams(search);
-      const remembered = resume && !params.has("documentId") && canResume
+      const hasExplicitScope = ["documentId", "campaign", "campaigns"].some(key => params.has(key));
+      const remembered = resume && !hasExplicitScope && canResume
         && !guestBuildActive() ? readLastBuildArticle(selectedWorldId) : null;
       if (remembered) params.set("documentId", remembered);
       createControllerRef.current.supersedePendingCreateIntent();

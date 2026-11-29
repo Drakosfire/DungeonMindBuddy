@@ -174,6 +174,19 @@ describe("useBuildWorkspaceDocumentController", () => {
     expect(liveApi.getCommittedPageSnapshot).toHaveBeenCalledExactlyOnceWith(DOC_B);
   });
 
+  it.each(["campaign=longmont-c2", "campaigns=", "campaigns=longmont-c1,longmont-c2"])(
+    "keeps explicit Build campaign scope %s",
+    async query => {
+      rememberBuildArticle(null, DOC_A);
+      window.history.replaceState({}, "", `/build?${query}`);
+      const { result } = renderHook(() => useBuildWorkspaceDocumentController());
+      await waitFor(() => expect(result.current.listStatus).toBe("ready"));
+      expect(result.current.loadStatus).toBe("empty");
+      expect(window.location.search).toBe(`?${query}`);
+      expect(liveApi.getCommittedPageSnapshot).not.toHaveBeenCalled();
+    },
+  );
+
   it("falls back to the picker when the remembered article is unavailable", async () => {
     rememberBuildArticle(null, DOC_A);
     vi.mocked(liveApi.getCommittedPageSnapshot).mockRejectedValue(new Error("Unavailable"));
