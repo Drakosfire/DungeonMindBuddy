@@ -22,6 +22,7 @@ from .build_pending_app_pages import PendingAppPageDriver, _commit
 from .build_jev_driver import canonical, sdk_answers
 from .build_jev_transitions import DecisionIntent, DecisionQuestion
 from .build_jev_dispatch import prepared_driver_view
+from .native_object_navigation import object_candidates, object_read_state
 
 
 class PendingNativeRetrievalDriver(PendingAppPageDriver):
@@ -105,45 +106,6 @@ class PendingNativeRetrievalDriver(PendingAppPageDriver):
         self.selection, self.proof = event, proof
 
 
-def _record_state(execution):
-    from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1
-    from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1
-    result = {}
-    for family, grant_type, observed_type, field in (
-            ('statement', NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1, 'statement_ids'),
-            ('assertion', NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1, 'assertion_ids')):
-        grants = [e for e in execution.events if type(e) is grant_type]
-        observed = {e.authorization_event_id: e for e in execution.events if type(e) is observed_type}
-        attempted = {identity for e in grants for identity in getattr(e, field)}
-        opened = {r.support.statement_id if family == 'statement' else r.assertion.assertion_id
-                  for e in observed.values() for r in e.reads}
-        result[family] = grants, observed, attempted, opened
-    return result
-
-
-def _object_candidates(query, execution):
-    from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
-    from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
-    if type(query) is not NativeGraphQueryV4:
-        return (), ()
-    state = _record_state(execution)
-    offers, examined = [], []
-    for unit in object_record_catalog(query).units:
-        ids = {'statement': set(unit.statement_ids), 'assertion': set(unit.assertion_ids)}
-        if not any(ids.values()):
-            continue
-        if any(values - state[family][2] for family, values in ids.items()):
-            offers.append(RetrievalCandidate(handle=unit.handle, label=unit.label,
-                kind='Native Graph object; open its complete admitted statement and assertion support'))
-        else:
-            opened = {(family, identity) for family, values in ids.items() for identity in values & state[family][3]}
-            complete = all(values <= state[family][3] for family, values in ids.items())
-            status = 'opened' if complete else 'partial' if opened else 'unavailable'
-            examined.append(RetrievalCandidate(handle=unit.handle, label=unit.label,
-                kind=f'Previously selected native object: {status}; not an answer-sufficiency verdict'))
-    return tuple(offers), tuple(examined)
-
-
 def _read_selected_objects(adapter, query, selection):
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_ids
     from .native_graph_reads import read_selected
@@ -151,7 +113,7 @@ def _read_selected_objects(adapter, query, selection):
         return
     for family in ('statement', 'assertion'):
         execution = adapter._broker_execution()
-        grants, observed, attempted, _ = _record_state(execution)[family]
+        grants, observed, attempted, _ = object_read_state(execution)[family]
         pending = [g for g in grants if g.event_id not in observed]
         if any(g.provider_attempt_id != selection.controller_attempt_id for g in pending):
             raise ValueError('Pending native read belongs to another controller')
@@ -231,7 +193,15 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
                     selection_event_id=selected.event_id,
                     authorize_current_access=adapter.pending_build_access)
                 return {}
-        offers, examined = _object_candidates(query, adapter._broker_execution())
+        offers, examined = (), ()
+        if type(query) is NativeGraphQueryV4:
+            state = object_read_state(adapter._broker_execution())
+            catalog = object_record_catalog(query)
+            attempts = dict(statement_attempts=state['statement'][2], assertion_attempts=state['assertion'][2])
+            opened = {(family == 'assertion', identity) for family, (_, _, _, records) in state.items()
+                      for identity in records}
+            offers = object_candidates(catalog, **attempts)
+            examined = object_candidates(catalog, examined=True, opened=opened, **attempts)
         candidates = [*offers, *sources.offered()]
         reviewed = [*examined, *sources.examined()]
         if rules is not None:
