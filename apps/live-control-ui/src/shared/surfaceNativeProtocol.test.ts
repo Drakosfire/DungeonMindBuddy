@@ -492,7 +492,7 @@ it.each(['bound', 'foreign-receipt', 'unexpected-citations'])(
   },
 );
 
-it.each(['bound', 'foreign-page', 'dirty-draft', 'extra-citations', 'different-receipt', 'different-pointer'])(
+it.each(['bound', 'equivalent-draft', 'foreign-page', 'malformed-draft', 'different-saved-hash', 'extra-citations', 'different-receipt', 'different-pointer'])(
   'checks pending generated image placement: %s', mode => {
     const c = structuredClone(pendingBuild);
     c.receipt.conversation_observation.pointer_revision = 1;
@@ -507,7 +507,9 @@ it.each(['bound', 'foreign-page', 'dirty-draft', 'extra-citations', 'different-r
     };
     if (mode === 'different-pointer') placement.pointer_revision++;
     if (mode === 'foreign-page') placement.basis.document_id = 'other-page';
-    if (mode === 'dirty-draft') placement.basis.draft_sha256 = '0'.repeat(64);
+    if (mode === 'equivalent-draft') placement.basis.draft_sha256 = '0'.repeat(64);
+    if (mode === 'malformed-draft') placement.basis.draft_sha256 = 'invalid';
+    if (mode === 'different-saved-hash') placement.basis.content_sha256 = '0'.repeat(64);
     const completion = {
       schema: 'dmb_build_generated_image_completion_v1',
       context_receipt_sha256: mode === 'different-receipt' ? '0'.repeat(64) : c.receipt.context_receipt_sha256,
@@ -515,6 +517,6 @@ it.each(['bound', 'foreign-page', 'dirty-draft', 'extra-citations', 'different-r
       placement,
     };
     const input = {...c, completion, ...(mode === 'extra-citations' ? {deferred_build_citations: {}} : {})};
-    expect(isBuildPendingContext(input, buildWork, () => true)).toBe(mode === 'bound');
+    expect(isBuildPendingContext(input, buildWork, () => true)).toBe(mode === 'bound' || mode === 'equivalent-draft');
   },
 );

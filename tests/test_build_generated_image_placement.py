@@ -45,6 +45,36 @@ def postimage():
     return placement, editor, draft, after, markdown
 
 
+@pytest.mark.parametrize("changed", [False, True])
+def test_saved_image_page_proves_escaped_markdown_against_frozen_editor(postimage, monkeypatch, changed):
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation.service import AgentConversationService
+    from application_state.content import pages, repository
+
+    placement, editor, draft, _, _ = postimage
+    saved = draft.replace("Keep the bell quiet.", r"Keep the bell quiet\.").rstrip("\n")
+    if changed:
+        saved = saved.replace("Keep the bell", "Move the bell")
+    basis = placement.basis.model_copy(update={"content_sha256": sha256(saved.encode()).hexdigest()})
+    state = SimpleNamespace(
+        page=SimpleNamespace(status="active", object_revision=basis.registry_revision, work_object_id="page"),
+        metadata=SimpleNamespace(visibility_state="internal"),
+    )
+    monkeypatch.setattr(pages, "_state", lambda *args, **kwargs: state)
+    monkeypatch.setattr(pages, "_committed_snapshot", lambda *_: SimpleNamespace(
+        revision=SimpleNamespace(content_sha256=basis.content_sha256, markdown=saved),
+    ))
+    monkeypatch.setattr(repository, "get_working_copy", lambda *_: None)
+    exact = SimpleNamespace(boundary_editor_json=editor)
+    validate = AgentConversationService._require_generated_image_saved_page
+    if changed:
+        with pytest.raises(ApplicationStateConflictError, match="editor differs"):
+            validate(object(), basis, exact)
+    else:
+        validate(object(), basis, exact)
+
+
 def test_exact_managed_image_between_unchanged_paragraphs(postimage):
     placement, editor, draft, after, markdown = postimage
     placement.require_postimage(editor, draft, json.dumps(after), markdown)

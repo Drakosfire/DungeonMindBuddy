@@ -295,7 +295,7 @@ export function isGeneratedImageCompletion(value: unknown, receipt: Pick<Surface
     && basis.world_id === saved.world_id && basis.document_id === saved.document_id
     && basis.registry_revision === saved.registry_revision && basis.content_sha256 === saved.content_sha256
     && basis.visibility === 'internal' && saved.visibility === 'internal'
-    && basis.draft_sha256 === basis.content_sha256 && hash(basis.editor_sha256)
+    && hash(basis.draft_sha256) && hash(basis.editor_sha256)
     && integer(basis.caret) && integer(basis.draft_generation) && integer(basis.selection_generation);
 }
 

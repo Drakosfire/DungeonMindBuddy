@@ -169,6 +169,44 @@ export function hydratePresentation(markdown: string, presentation: PagePresenta
   return {type:"doc",content};
 }
 
+/** Preserve the exact saved bytes when the editor adds one root managed image. */
+export function preserveRootImageInsertion(markdown: string, editor: JSONContent): string | null {
+  if (hasPresentation(editor)) return null;
+  const edited = flattenPresentation(editor);
+  const blocks = edited.content ?? [];
+  const candidates = blocks.flatMap((block, index) =>
+    block.type === 'paragraph' && block.content?.length === 1 && block.content[0].type === 'mediaImage'
+      ? [index] : []);
+  if (!candidates.length) return null;
+  try {
+    const original = admittedPresentationBlocks(markdown);
+    if (blocks.length !== original.length + 1) return null;
+    const source = {type: 'doc', content: original.map(block => block.node)};
+    const originalBody = tiptapJsonToSemanticMarkdown(source);
+    const encoded = encoder.encode(markdown);
+    const decoder = new TextDecoder('utf-8', {ignoreBOM: true});
+
+    for (const index of candidates) {
+      const block = blocks[index];
+      const neighbors = {...edited, content: blocks.filter((_, position) => position !== index)};
+      if (tiptapJsonToSemanticMarkdown(neighbors) !== originalBody) continue;
+      const offset = original[index]?.byte_start ?? encoded.length;
+      const before = decoder.decode(encoded.subarray(0, offset));
+      const after = decoder.decode(encoded.subarray(offset));
+      const eol = markdown.includes('\r\n') ? '\r\n' : '\n';
+      const separator = !before || before.endsWith(eol + eol) ? '' : before.endsWith(eol) ? eol : eol + eol;
+      const inserted = tiptapJsonToSemanticMarkdown({type: 'doc', content: [block]}).trimEnd();
+      const result = before + separator + inserted + (after ? eol + eol : eol) + after;
+      const reopened = markdownToTiptapDoc(result);
+      if (!reopened.diagnostics.some(item => item.level === 'warning')
+        && tiptapJsonToSemanticMarkdown(reopened.doc) === tiptapJsonToSemanticMarkdown(edited)) return result;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export function projectPresentation(doc: JSONContent, originalMarkdown: string, originalDoc: JSONContent, existingPresentation?: PagePresentation | null, retainPlainIdentities = false): {markdown: string; presentation: PagePresentation | null} {
   const flat=flattenPresentation(doc), originalFlat=flattenPresentation(originalDoc);
   if(semanticMarkdownSerializationDiagnostics(flat).length) return fail("unsupported editor structure");
