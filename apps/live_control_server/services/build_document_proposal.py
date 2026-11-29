@@ -497,6 +497,15 @@ def _writer_request(request, snapshot, model, *, frozen_history=None, related_au
             "and features to correct discrepancies. Preserve author decisions and encounter details "
             "the image cannot establish. Do not invent measurements or claim the image shows unseen details."
         )
-    from application_state.build_proposal.citations import offer_citations
-    offer_citations(schema, body, enabled=False, include_recaps=False)
+    from application_state.build_proposal.citations import RECAP_PROPOSAL_FORMAT, offer_citations, recap_excerpt_rows
+    if offer_citations(schema, body):
+        include_recaps = bool(recap_excerpt_rows(body))
+        if include_recaps:
+            expected["text"]["format"]["name"] = RECAP_PROPOSAL_FORMAT
+        sources = "offered sources" if include_recaps else "saved pages"
+        expected["instructions"] += (
+            f"\nCite {sources} used in the replacement. For each citation return its offered source handle, "
+            "an exact quote from that source, and the exact replacement text it supports. "
+            "Return an empty citations list when no offered source supports the replacement."
+        )
     return expected
