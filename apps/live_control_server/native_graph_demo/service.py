@@ -21,6 +21,7 @@ from dungeonmind.application.vnext import (
     create_empty_space,
     publish_native_text_source_evidence,
 )
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext.world_copy import copy_native_world
 from dungeonmind.application.vnext.native_source_access import (
     open_admitted_native_text,
@@ -55,6 +56,7 @@ from worldkeeper.application.commit import (
 )
 from worldkeeper.application.contracts import (
     AssertionMetadata,
+    AudienceAssertionMetadata,
     CreateFact,
     CreateObject,
     CreateRelationship,
@@ -250,7 +252,7 @@ class NativeGraphDemoService:
                     target = names.get(value.get("entity_id")) if value.get("kind") == "entity_ref" else value.get("value", value.get("term", ""))
                     claim = f"{names.get(assertion['subject_entity_id'], 'Object')} · {assertion['predicate']} · {target}"
                     metadata = assertion["metadata"]
-                    qualification = f"{metadata.get('epistemic_basis', 'unknown')} · {metadata.get('claim_mode', 'unknown')} · {metadata.get('standing', 'unknown')} · {json.dumps(metadata.get('temporal_scope', {}), ensure_ascii=False, sort_keys=True)}"
+                    qualification = f"{metadata.get('epistemic_basis', 'unknown')} · {metadata.get('claim_mode', 'unknown')} · {metadata.get('lifecycle', metadata.get('standing', 'unknown'))} · {json.dumps(metadata.get('temporal_scope', {}), ensure_ascii=False, sort_keys=True)}"
                     for ref in metadata.get("evidence_ref_ids", []):
                         if ref not in cached:
                             opened = open_admitted_native_text(scoped, ref)
@@ -899,7 +901,7 @@ class NativeGraphDemoService:
             item.client_ref: item.evidence_ref_id for item in source.bindings
         }
 
-        def metadata(evidence_ref: str) -> AssertionMetadata:
+        def metadata(evidence_ref: str) -> AssertionMetadata | AudienceAssertionMetadata:
             return self._metadata((evidence_ref,))
 
         objects = (
@@ -1242,7 +1244,9 @@ class NativeGraphDemoService:
         self._verify_operation_source(source, request)
         try:
             intent, summary = self._intent_for_request(
-                request, evidence_ref_id=source.bindings[0].evidence_ref_id
+                request,
+                evidence_ref_id=source.bindings[0].evidence_ref_id,
+                source_revision_id=source.published_revision_id,
             )
             prepared = self._runtime(
                 prepared_id=f"prepared:{operation_id.replace('-', '')}"
@@ -1292,12 +1296,17 @@ class NativeGraphDemoService:
         }
 
     def _intent_for_request(
-        self, request: dict[str, str], *, evidence_ref_id: str
+        self, request: dict[str, str], *, evidence_ref_id: str, source_revision_id: str
     ) -> tuple[WorldChangeIntent, str]:
+        assert self._space_id is not None
+        pinned = self._repository.get_revision(self._space_id, source_revision_id)
+        if pinned is None:
+            raise PersistenceIntegrityError("Guest edit source revision is unavailable")
+        audience_schema = pinned.revision.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
+        metadata = self._metadata((evidence_ref_id,), audience_schema=audience_schema)
         if request["kind"] == "create_object":
             name, kind = request["name"], request["object_kind"]
             term = "dnd5e:npc" if kind == "person" else "dnd5e:location"
-            metadata = self._metadata((evidence_ref_id,))
             operation = CreateObject(
                 client_op_id="new-object",
                 facts=(
@@ -1327,7 +1336,6 @@ class NativeGraphDemoService:
 
         # A new assertion is grounded in the exact authored input admitted as
         # native text for this operation, never in caller-injected evidence IDs.
-        metadata = self._metadata((evidence_ref_id,))
         operation = CreateRelationship(
             client_op_id="new-relationship",
             source=DurableObjectRef(request["source_id"]),
@@ -1440,13 +1448,17 @@ class NativeGraphDemoService:
             )
 
     @staticmethod
-    def _metadata(evidence_ref_ids: tuple[str, ...]) -> AssertionMetadata:
-        return AssertionMetadata(
+    def _metadata(
+        evidence_ref_ids: tuple[str, ...], *, audience_schema: bool = False,
+    ) -> AssertionMetadata | AudienceAssertionMetadata:
+        model = AudienceAssertionMetadata if audience_schema else AssertionMetadata
+        policy = {"lifecycle": "active"} if audience_schema else {"standing": "established"}
+        return model(
             scope=(),
             visibility=Visibility(kind="public"),
             epistemic_basis="asserted",
             claim_mode="dungeonbuddy.claim:fact",
-            standing="established",
+            **policy,
             evidence_ref_ids=evidence_ref_ids,
             temporal_scope=TemporalScope(kind="timeless"),
             domain_metadata=(),
@@ -1815,6 +1827,7 @@ class NativeGraphDemoService:
                 intent, _summary = self._intent_for_request(
                     normalized_request,
                     evidence_ref_id=source.bindings[0].evidence_ref_id,
+                    source_revision_id=source.published_revision_id,
                 )
             if (
                 prepared.space_id != self._space_id
