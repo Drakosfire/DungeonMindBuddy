@@ -95,7 +95,7 @@ PY
 }
 
 run_batch() {
-  docker run --rm --pull never --network "$network" --user 0 --cap-drop ALL     --env-file "$work/graph.env"     --mount "type=bind,source=$work/check_audience_graph_migration.py,target=/tmp/check_audience_graph_migration.py,readonly"     --mount "type=bind,source=$work/run_audience_graph_batch.py,target=/tmp/run_audience_graph_batch.py,readonly"     --mount "type=bind,source=$work/targets.json,target=/tmp/targets.json,readonly"     --entrypoint python "$image" /tmp/run_audience_graph_batch.py "$1" /tmp/targets.json --publication-id "$publication"
+  docker run --rm --pull never --network "$network" --user 0 --cap-drop ALL     --env-file "$work/graph.env" --env PYTHONPATH=/app     --mount "type=bind,source=$work/check_audience_graph_migration.py,target=/tmp/check_audience_graph_migration.py,readonly"     --mount "type=bind,source=$work/run_audience_graph_batch.py,target=/tmp/run_audience_graph_batch.py,readonly"     --mount "type=bind,source=$work/targets.json,target=/tmp/targets.json,readonly"     --entrypoint python "$image" /tmp/run_audience_graph_batch.py "$1" /tmp/targets.json --publication-id "$publication"
 }
 
 require_no_graph_sessions() {
