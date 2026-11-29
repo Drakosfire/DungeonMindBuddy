@@ -4264,3 +4264,26 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     assert conclusion.read_event_ids
     citations = case.turn.completion.native_assertion_citations
     assert citations and {citation.read_event_id for citation in citations} <= set(conclusion.read_event_ids)
+    citation = citations[0]
+    path = f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-assertion-sources/0"
+    opened = case.client.get(path)
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["citation"] == citation.model_dump(mode="json")
+    from application_state.agent_conversation.native_plan_assertions import selected_read_records
+    read, = [read for event, read in selected_read_records(case.turn.graph_context_execution)
+             if event.event_id == citation.read_event_id and read.assertion.assertion_id == citation.assertion_id]
+    span, = [span for span in read.spans if span.evidence_ref_id == citation.evidence_ref_id]
+    assert opened.json()["content"] == span.text
+    from apps.live_control_server.services import hosted_native_graph_access
+    with monkeypatch.context() as denied:
+        denied.setattr(hosted_native_graph_access, "conversation_graph_principal",
+            lambda *args, **kwargs: SimpleNamespace(role="player"))
+        refused = case.client.get(path)
+        assert refused.status_code == 409, refused.text
+    trace, = AgentConversationService().list_context_trace_attempts(world_id=case.world, turn_id=case.turn.turn_id)
+    step = next(step for step in trace.native_assertion_steps if citation.assertion_id in step.assertion_ids)
+    replay_path = (f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}"
+                   f"/context-trace/{trace.trace_id}/native-steps/{step.sequence}/assertion")
+    replay = case.client.get(replay_path, params={"assertion_id": citation.assertion_id})
+    assert replay.status_code == 200, replay.text
+    assert span.model_dump(mode="json") in replay.json()["excerpts"]
