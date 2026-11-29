@@ -5263,8 +5263,7 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
         pytest.fail("A settled batch reopened sources or dispatched a ballot")
 
     monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", closed)
-    monkeypatch.setattr(native_source_navigation, "navigator",
-        lambda _: SimpleNamespace(_events=forbidden, offered=forbidden))
+    monkeypatch.setattr(native_source_navigation, "navigator", forbidden)
     harness = SimpleNamespace(_decide=forbidden)
     assert asyncio.run(runtime.run_pending_native_retrieval(adapter, harness)) == {}
     assert opened == [selection_id]
