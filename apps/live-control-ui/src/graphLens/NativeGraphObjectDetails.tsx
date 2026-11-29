@@ -33,7 +33,7 @@ function NativeRecord({assertion:a,detail,labels,entityOnly}:{assertion:NativeAs
  const choices=nativeObjectEvidenceChoices(detail,[a],entityOnly);
  const text=`${labels.get(a.subject_entity_id)??a.subject_entity_id} · ${a.predicate.split(':').at(-1)!.replaceAll('_',' ')}: ${valueText(a,labels)}`;
  return <section aria-label="Reviewed Graph record">
-  <p>{a.metadata.claim_mode.replace('dungeonbuddy.claim:','')} · {a.metadata.epistemic_basis} · {a.metadata.standing}</p>
+  <p>{a.metadata.claim_mode.replace('dungeonbuddy.claim:','')} · {a.metadata.epistemic_basis}</p>
   {entityOnly?<p>{text}</p>:<SourceCitationEvidence identity={JSON.stringify([nativeObjectSubjectKey({kind:"admitted-native",entityId:a.subject_entity_id,pin:detail.scope}),a.assertion_id])}
    statements={[{text,choices}]}/> }
   <details><summary>Record qualifications</summary><pre>{JSON.stringify(a.metadata,null,2)}</pre></details>

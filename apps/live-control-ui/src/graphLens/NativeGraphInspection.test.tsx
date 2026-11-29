@@ -22,7 +22,7 @@ it('uses the existing modal, loads native only on explicit demand and opens only
  expect(screen.queryByRole('group',{name:'Graph material'})).not.toBeInTheDocument();
  expect(within(screen.getByRole('navigation',{name:'Reviewed Graph objects'})).getAllByRole('button')).toHaveLength(31);
  expect(screen.getByRole('button',{name:'e30'})).toBeInTheDocument();expect(inspectNativeGraph).not.toHaveBeenCalled();
- fireEvent.click(screen.getByRole('button',{name:'Object 0'}));expect(await screen.findByText('belief · speculative · provisional')).toBeInTheDocument();expect(inspectNativeGraph).toHaveBeenCalledTimes(1);
+ fireEvent.click(screen.getByRole('button',{name:'Object 0'}));expect(await screen.findByText('belief · speculative')).toBeInTheDocument();expect(inspectNativeGraph).toHaveBeenCalledTimes(1);
  fireEvent.click(screen.getByRole('button',{name:'Read supporting source'}));expect(await screen.findByText(source.source.text)).toBeInTheDocument();
  expect(inspectNativeGraph).toHaveBeenLastCalledWith(scope,{kind:'source',assertion_id:'a0',evidence_ref_id:'ev'});
  fireEvent.click(screen.getByRole('button',{name:'Object 0'}));expect(screen.getByText(source.source.text)).toBeInTheDocument();expect(screen.queryByText('Loading selected object…')).not.toBeInTheDocument();expect(inspectNativeGraph).toHaveBeenCalledTimes(2);
@@ -52,7 +52,7 @@ it('retains a selected refusal on repeated click and recovers through explicit r
  fireEvent.click(screen.getByRole('button',{name:'Object 0'}));expect(await screen.findByRole('alert')).toHaveTextContent('Record unavailable');
  fireEvent.click(screen.getByRole('button',{name:'Object 0'}));expect(screen.getByRole('alert')).toHaveTextContent('Record unavailable');expect(screen.queryByText('Loading selected object…')).not.toBeInTheDocument();expect(inspectNativeGraph).toHaveBeenCalledTimes(1);
  fireEvent.click(screen.getByRole('button',{name:'Refresh reviewed Graph'}));await screen.findByText(/31 objects/);
- fireEvent.click(screen.getByRole('button',{name:'Object 0'}));expect(await screen.findByText('belief · speculative · provisional')).toBeInTheDocument();expect(inspectNativeGraph).toHaveBeenCalledTimes(2);
+ fireEvent.click(screen.getByRole('button',{name:'Object 0'}));expect(await screen.findByText('belief · speculative')).toBeInTheDocument();expect(inspectNativeGraph).toHaveBeenCalledTimes(2);
 });
 
 it('shows and searches every admitted name while keeping entity and source pins',async()=>{
@@ -114,7 +114,7 @@ it('renders hosted entity facts and qualifications without mounting statblock or
  render(<NativeGraphObjectDetails detail={partial} entityId="e0" label="Object 0" entityOnly/>);
  expect(screen.getByText('Source excerpts and linked statblocks are not available in the hosted explorer yet.')).toBeInTheDocument();
  expect(screen.getByText('Object 0 · name: Object 0')).toBeInTheDocument();
- expect(screen.getByText('belief · speculative · provisional')).toBeInTheDocument();
+ expect(screen.getByText('belief · speculative')).toBeInTheDocument();
  expect(screen.getByText('Some records are unavailable.')).toBeInTheDocument();
  fireEvent.click(screen.getByText('Record qualifications'));
  expect(screen.getByText(/"temporal_scope"/)).toHaveTextContent('unknown');

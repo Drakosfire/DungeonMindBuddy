@@ -30,7 +30,7 @@ export function ReplayNodeFinding({ trace, step, assertionId, nodeId, nodeLabel,
   const qualifications = assertion.metadata;
   return <div>
     {qualifications && <p className="graph-node-explorer__context">
-      {[qualifications.claim_mode.replace(/^dungeonbuddy\.claim:/, ""), qualifications.epistemic_basis, qualifications.standing].join(" · ")}
+      {[qualifications.claim_mode.replace(/^dungeonbuddy\.claim:/, ""), qualifications.epistemic_basis].join(" · ")}
     </p>}
     <p>{finding}</p>
     <details><summary>Open exact evidence</summary><RecordedReplayAssertionContent read={read} labelFor={id => id === nodeId ? nodeLabel : labelFor(id)} /></details>
