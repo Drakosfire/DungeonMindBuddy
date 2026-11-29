@@ -594,7 +594,6 @@ def hosted_client(lane, monkeypatch, subject="recap-owner"):
 
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "production")
     monkeypatch.setenv("DMB_AUTH_MODE", "hosted_dms")
-    monkeypatch.setenv("DMB_NATIVE_RECAP_EXECUTION_SCOPE", "single_host_shared_root")
     monkeypatch.setenv("AUTH_TRUSTED_FRONTEND_ORIGINS", "https://buddy.dungeonmind.net")
     monkeypatch.setenv(
         "DMB_HOSTED_WORLD_ACCESS_JSON",
@@ -850,21 +849,27 @@ def test_live_Core_commit_retains_mutex_until_kill_then_settles_without_redispat
         child.close()
 
 
-def test_hosted_execution_requires_explicit_single_host_topology(lane, monkeypatch):
+def test_hosted_admission_serializes_across_app_database_sessions(lane, monkeypatch):
     client = hosted_client(lane, monkeypatch)
-    monkeypatch.delenv("DMB_NATIVE_RECAP_EXECUTION_SCOPE")
-    before = tree(lane.root)
+    from apps.live_control_server.services.native_recap_execution_lock import (
+        NativeRecapExecutionConflict,
+        hosted_native_recap_lock,
+    )
+
+    with hosted_native_recap_lock("synthetic-admission"):
+        with pytest.raises(NativeRecapExecutionConflict, match="operation_busy"):
+            with hosted_native_recap_lock("synthetic-admission"):
+                pytest.fail("A second executor acquired the same admission lock")
+        with hosted_native_recap_lock("separate-admission"):
+            pass
+    with hosted_native_recap_lock("synthetic-admission"):
+        pass
     response = client.post(
         "/api/live/recap-ingest",
         json=lane.body,
         headers={"Origin": "https://buddy.dungeonmind.net"},
     )
-    assert response.status_code == 503
-    assert (
-        response.json()["detail"]["code"]
-        == "native_recap_execution_topology_unsupported"
-    )
-    assert tree(lane.root) == before and ingest.list_extraction_runs() == []
+    assert response.status_code == 200, response.text
 
 
 def test_generic_run_cannot_inject_or_drop_source_admission_intent(lane):

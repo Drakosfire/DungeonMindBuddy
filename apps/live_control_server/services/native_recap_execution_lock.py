@@ -1,13 +1,18 @@
-"""Local native-admission executor exclusion; APP/Core own durable state."""
+"""Executor exclusion for native recap admissions."""
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import fcntl
 import hashlib
 import os
 from pathlib import Path
 from typing import Iterator
+
+import psycopg
+
+from application_state.engine import connect
+from application_state.errors import ApplicationStateUnavailableError
 
 
 class NativeRecapExecutionConflict(RuntimeError):
@@ -36,3 +41,23 @@ class NativeRecapExecutionLock:
             yield
         finally:
             os.close(descriptor)
+
+
+@contextmanager
+def hosted_native_recap_lock(admission_id: str) -> Iterator[None]:
+    """Hold one session lock per admission until the dedicated connection closes."""
+    with ExitStack() as stack:
+        try:
+            connection = stack.enter_context(closing(connect()))
+            connection.autocommit = True
+            row = connection.execute(
+                "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))",
+                ("native-recap-admission:" + admission_id,),
+            ).fetchone()
+        except (ApplicationStateUnavailableError, psycopg.Error) as exc:
+            raise NativeRecapExecutionConflict("execution_lock_unavailable") from exc
+        if row is None:
+            raise NativeRecapExecutionConflict("execution_lock_unavailable")
+        if not row[0]:
+            raise NativeRecapExecutionConflict("operation_busy")
+        yield
