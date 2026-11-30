@@ -2124,9 +2124,12 @@ def pending_app_runtime_case(monkeypatch, *, seed=None, initial_request_json=Non
         if (seed is None or initial_request_json is not None) and str(ref.provider_attempt_id) == state.prompt['provider_attempt_id']
         else state.prompt_payloads[str(ref.evidence_id)])
     fence = _ClaimFence(state.service, state.turn, pending_build_access=state.authorize)
+    from dataclasses import replace
+    captured_accounting = state.turn.graph_context_execution.policy.controller_continuation_accounting
+    accounting = replace(counter(), tokenizer_version=captured_accounting.tokenizer_version)
     adapter = SimpleNamespace(turn=state.turn, fence=fence, failure=None, trace=None,
         pending_build_access=state.authorize, rules_runtime=None,
-        budget={'apiMode': 'typesafe_decision'}, _build_jev_accounting=counter(),
+        budget={'apiMode': 'typesafe_decision'}, _build_jev_accounting=accounting,
         request=SimpleNamespace(build_draft_context=None),
         last_provider_attempt_id=state.turn.graph_context_execution.events[0].provider_attempt_id)
     adapter._broker_receipt = lambda: fence.turn.graph_context_receipt
@@ -4411,6 +4414,14 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
             assert selected == driver.selection_event and selected.operation == operation
             assert selected.selected_handles == ([candidates[0].handle] if operation == 'select_candidates' else [])
             assert selected.actual_input_tokens == 23 and selected.actual_output_tokens == 4
+            assert driver.response_received
+            assert driver.call['inference_observation']['input_tokens'] == 23
+            assert driver.call['usage']['total_tokens'] == 27
+            captured = {material.item_id.split(':', 1)[0]: material.text
+                for observation in state.trace.observations if observation.kind == 'context_snapshot'
+                for material in observation.materials}
+            assert captured['unvalidated-controller-decision'] == driver.proof['response_json']
+            assert captured['unvalidated-native-retrieval-result'] == driver.proof['response_json']
             assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
 
 

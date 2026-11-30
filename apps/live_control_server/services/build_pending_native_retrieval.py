@@ -100,8 +100,9 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
         finally:
             if producing.call is not None:
                 harness.calls.append(producing.call)
-                if producing.call.get('response_model') is not None:
-                    harness.failure_stage = 'controller_validation'
+                harness.timings.append(dict(phase='controller', elapsed_ms=producing.call['duration_ms']))
+            if producing.response_received:
+                harness.failure_stage = 'controller_validation'
 
     await run_retrieval_loop(advance, dispatch)
     return {}  # Build's writer reconstructs its actual stored work.

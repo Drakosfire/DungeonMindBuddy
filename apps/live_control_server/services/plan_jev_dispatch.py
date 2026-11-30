@@ -169,7 +169,9 @@ class PlanJevDispatch:
         self.prepared = None
         self.authorization = None
         self.selection = None
+        self.selection_event = None
         self.call = None
+        self.response_received = False
 
     @classmethod
     def requested_work(cls, adapter, *, page_title, dialogue=(), candidates=(), examined_candidates=(),
@@ -339,7 +341,7 @@ class PlanJevDispatch:
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
 
             play_opening = type(self.parent) is NativePlayIntentDecisionInputV1
-            if a.request.surface.surface_id == "play" and not play_opening and not any(
+            if not pending and a.request.surface.surface_id == "play" and not play_opening and not any(
                 isinstance(e, t.ProviderAttemptAuthorizedEventV1)
                 for e in a.fence.turn.graph_context_execution.events
             ):
@@ -427,6 +429,8 @@ class PlanJevDispatch:
                 acknowledged = transition is not None and self.adapter.record_lifecycle({
                     "transition": transition, "statusCode": event.http_status,
                     "runtimeApiRequestId": f"generationengine:{self.prepared.attempt_id}"}, **entry_binding)
+            if acknowledged and transition == "response_received":
+                self.response_received = True
             if acknowledged and transition == "sdk_entered":
                 if self._pending_prefix is not None and self.adapter.context_capture is not None:
                     self.adapter.context_capture.bind_provider_request(
@@ -448,6 +452,8 @@ class PlanJevDispatch:
                 from .build_jev_driver import canonical
 
                 raw = canonical(result.model_dump(mode="json"))
+                a.context_capture.controller_decision_response(
+                    raw, producing_provider_attempt_id=self.authorization.provider_attempt_id)
             else:
                 raw = result.model_dump_json()
             from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
@@ -584,6 +590,19 @@ class PlanJevDispatch:
         self.selection_event, self.selection = event, observation
         return observation
 
+    def _record_build_usage(self, observation, started, status):
+        if self.call is None:
+            return
+        raw = (observation.model_dump(mode="json") if observation is not None
+               else {"provider": self.call["provider"], "resolved_model": self.call["requested_model"]})
+        known = all(type(raw.get(key)) is int for key in ("input_tokens", "output_tokens"))
+        usage = {**raw, "status": "reported" if known else "unavailable"}
+        if known and usage.get("total_tokens") is None:
+            usage["total_tokens"] = raw["input_tokens"] + raw["output_tokens"]
+        elapsed = (perf_counter() - started) * 1000
+        self.call.update(status=status, response_model=raw.get("response_model") or raw.get("resolved_model"),
+            duration_ms=elapsed, api_duration=elapsed / 1000, usage=usage, inference_observation=raw)
+
     async def run(self, *, transport=None, api_key=None, client=None):
         trace = getattr(self.adapter, "trace", None)
         detailed = trace is not None and host_work_observer.get() is not None
@@ -609,17 +628,29 @@ class PlanJevDispatch:
                             else prepare_decision(self.parent, controller_accounting=self._native_accounting()))
                 result = await client.decide(request)
                 observation = result.observation
-                if self.call is not None:
+                if self._pending_prefix is not None:
+                    self._record_build_usage(observation, started, "ok")
+                elif self.call is not None:
                     counts = {"input_tokens": observation.input_tokens, "output_tokens": observation.output_tokens}
                     usage = {"status": "reported" if any(value is not None for value in counts.values()) else "unavailable", **counts}
                     if all(value is not None for value in counts.values()): usage["total_tokens"] = sum(counts.values())
                     self.call.update(status="ok", response_model=observation.response_model, usage=usage)
-                return self.acknowledge(result), result
+                try:
+                    return self.acknowledge(result), result
+                except Exception:
+                    if self._pending_prefix is not None and self.adapter.context_capture is not None:
+                        self.adapter.context_capture.observe({"kind": "failure", "phase": "delivery",
+                            "code": "build_controller_decision_rejected"})
+                    raise
             except GenerationEngineError as exc:
                 # A trusted host rejection retains its public code; an SDK failure
                 # cannot invent one from exception text or response bodies.
                 from .agent_turn_service import AgentTurnServiceError
                 rejection = self.adapter.failure
+                if self._pending_prefix is not None:
+                    self._record_build_usage(exc.observation, started, "error")
+                    if not isinstance(rejection, AgentTurnServiceError) or rejection.code != "provider_envelope_over_budget":
+                        raise
                 if self.adapter.context_capture is not None:
                     self.adapter.context_capture.observe({"kind": "failure",
                         "phase": "context_build" if isinstance(rejection, AgentTurnServiceError) else "provider",
@@ -631,7 +662,7 @@ class PlanJevDispatch:
             finally:
                 try:
                     if self.call is not None:
-                        self.call["duration_ms"] = (perf_counter() - started) * 1000
+                        self.call.setdefault("duration_ms", (perf_counter() - started) * 1000)
                         self.adapter.context_capture.provider_usage([self.call])
                 finally:
                     if owns_client: await client.aclose()
