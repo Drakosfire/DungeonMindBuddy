@@ -552,8 +552,8 @@ def test_mixed_selection_closes_objects_before_passages_native_and_rules(plan_ad
     driver.native_sources = SimpleNamespace(offered=lambda: native,
         select=lambda handles: outside(tuple(handles)), unavailable=lambda _: pytest.fail('Unexpected unavailable'))
     driver._read_new_sources=lambda operations:outside('passages')
-    offered = (driver.catalog['node:pond'][1], driver.catalog['node:bridge'][1],
-        *native[:2], rules_candidate(), native[2])
+    offered = (*native[:2], driver.catalog['node:pond'][1], rules_candidate(),
+        driver.catalog['node:bridge'][1], native[2])
     dispatch=PlanJevDispatch(a,offered)
     asyncio.run(dispatch.run(transport=Decisions(),api_key='synthetic-not-secret'))
     driver.current=dispatch
