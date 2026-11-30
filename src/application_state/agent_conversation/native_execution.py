@@ -932,10 +932,16 @@ class SurfaceNativeExecutionV1(Strict):
                 or (type(event) is NativeBuildSourceSettledV1 and event.sequence != len(self.events) - 1)
                 for event in self.events):
                 raise ValueError("Shared Build reader cannot admit events beyond source settlement")
-            if (any(type(event) is t.BuildRequestedWorkResolutionV1 for event in self.events)
-                    and not any(type(event) is t.BuildOpeningIntentSelectedV1 for event in self.events)):
-                raise ValueError("Shared Build work requires an acknowledged intent-only opening")
-            return _validate_build_request_events(self)
+            _validate_build_request_events(self)
+            work = next((event for event in self.events if type(event) is t.BuildRequestedWorkResolutionV1), None)
+            if work is not None:
+                from .build_intentional_response import split_build_clarification
+
+                scope = [event for event in self.events[:work.sequence] if type(event) is BuildSourceScopeAuthorizedV1]
+                if split_build_clarification(self) != work and (
+                        len(scope) != 1 or scope[0].provider_attempt_id != work.controller_attempt_id):
+                    raise ValueError("Shared Build work requires its acknowledged separate source scope")
+            return self
         if any(type(event) is NativeBuildSourceSettledV1 for event in self.events):
             raise ValueError("Build source settlement requires its request-owned opening")
         t.validate_provider_execution(self)

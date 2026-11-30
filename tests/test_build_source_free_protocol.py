@@ -54,7 +54,7 @@ def test_pending_submission_and_actual_stored_row_roundtrip_without_core():
 @pytest.mark.parametrize("mutation", [
     None, "conversation", "question", "world", "authority", "missing_flag",
     "opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement",
-    "combined_opening",
+    "combined_opening", "missing_scope",
 ])
 def test_shared_unacquired_build_request_reader_reloads_without_granting_access(mutation):
     from datetime import UTC, datetime, timedelta
@@ -63,7 +63,7 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
     from application_state.agent_conversation.build_intentional_response import resolution_for
     from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1, SurfaceNativeExecutionV1
     from application_state.agent_conversation.native_retrieval import owner
-    from tests.test_build_source_free_routing import pending_settlement, pending_work_prefix
+    from tests.test_build_source_free_routing import pending_settlement
     from tests.test_surface_native_execution import build_resolution, controller, outcomes
 
     sub = pending_submission(with_source=True)
@@ -101,7 +101,7 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
     execution["execution_policy_sha256"] = t.canonical_sha256({
         k: execution[k] for k in ("schema", "context_receipt_sha256", "policy")
     })
-    if mutation in {"opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement", "combined_opening"}:
+    if mutation in {"opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement", "combined_opening", "missing_scope"}:
         first_policy = sub.graph_context_execution.policy
         initial = controller("build", first_policy)
         intent = t.BuildOpeningIntentSelectedV1(
@@ -115,10 +115,15 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
         work = build_resolution(first_policy, scope, 7, turn_id=running.turn_id)
         work = work.model_copy(update={"resolution": resolution_for(first_policy, "discuss",
             source_scope="anchored" if mutation == "anchored_settlement" else "source_lookup")})
-        prefix = ([initial, *outcomes(initial, 1), intent, scope, *outcomes(scope, 5), work]
-                  if mutation != "combined_opening" else pending_work_prefix(first_policy))
+        if mutation == "combined_opening":
+            prefix = [initial, *outcomes(initial, 1), build_resolution(first_policy, initial, 3, turn_id=running.turn_id)]
+        elif mutation == "missing_scope":
+            prefix = [initial, *outcomes(initial, 1), intent,
+                      build_resolution(first_policy, initial, 4, turn_id=running.turn_id)]
+        else:
+            prefix = [initial, *outcomes(initial, 1), intent, scope, *outcomes(scope, 5), work]
         events = [event.model_dump(mode="json", by_alias=True) for event in prefix]
-        if mutation not in {"opening", "combined_opening"}:
+        if mutation not in {"opening", "combined_opening", "missing_scope"}:
             settlement = pending_settlement(sub.graph_context_receipt, first_policy, prefix[-1]).model_dump(
                 mode="json", by_alias=True)
             settlement.update(pending_context_receipt_sha256=receipt["context_receipt_sha256"], sequence=len(prefix))
