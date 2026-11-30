@@ -349,8 +349,11 @@ class TurnContextTraceStore:
                     "SELECT agent.reconstruct_plan_execution("
                     "turn_id, revision, attempt, graph_context_execution, %s) "
                     "|| jsonb_build_object('schema', graph_context_execution->>'schema') "
+                    "|| CASE WHEN %s::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object("
+                    "'policy', jsonb_build_object('build_request_opening', "
+                    "graph_context_execution#>'{policy,build_request_opening}')) END "
                     "FROM agent.turn WHERE world_id=%s AND turn_id=%s",
-                    (prompt_attempt, world_id, turn_id),
+                    (prompt_attempt, prompt_attempt, world_id, turn_id),
                 ).fetchone()[0]
             row = _trace_row(conn, turn_id, attempt)
             if row is None:
@@ -705,7 +708,12 @@ def validate_prompt_authorization(observation: TracePromptReference, execution: 
     events = execution.get("events", []) if isinstance(execution, dict) else []
     kinds = {"provider_attempt_authorized", "provider_attempt_authorized_v2", "provider_attempt_authorized_v3", "provider_attempt_authorized_v4", "provider_attempt_authorized_v5", "plan_jev_provider_authorized_v1", "plan_requested_work_authorized_v1", "plan_requested_work_authorized_v2", "plan_jev_writer_authorized_v1", "plan_jev_writer_authorized_v2", "plan_native_writer_authorized_v1", "plan_native_writer_authorized_v2", "native_writer_authorized_v1", "native_build_writer_authorized_v2", "native_retrieval_authorized_v1", "native_plan_opening_authorized_v1",
             "native_plan_author_scope_authorized_v1", "build_source_scope_authorized_v1", "native_plan_graph_need_authorized_v1"}
-    if isinstance(execution, dict) and execution.get('schema') == 'dmb_build_pending_execution_v1':
+    if isinstance(execution, dict) and (
+        execution.get('schema') == 'dmb_build_pending_execution_v1'
+        or (execution.get('schema') == 'dmb_surface_native_execution_v1'
+            and isinstance(execution.get('policy'), dict)
+            and execution['policy'].get('build_request_opening') is True)
+    ):
         kinds.update({'build_app_page_selection_authorized_v1', 'build_app_coverage_authorized_v1'})
     matches = [event for event in events if isinstance(event, dict)
         and event.get('kind') in kinds

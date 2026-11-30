@@ -138,7 +138,7 @@ def test_aw_edge_table_proposal_saves_and_reopens(lane, tmp_path, monkeypatch, m
             read_optional_page=mode == 'cited-recover',
         )
         assert case.response.status_code == 200, case.response.text
-        assert case.turn.graph_context_receipt.schema_ == 'dmb_build_pending_context_receipt_v1'
+        assert case.turn.graph_context_receipt.native_query.schema_ == 'dmb_native_build_request_query_v1'
         assert case.turn.status == 'completed'
         assert len(case.writer.calls) == 1
         if mode in {'pending', 'cited-recover'}:
@@ -706,7 +706,7 @@ def test_native_image_clarification_uses_only_the_intent_ballot(lane, tmp_path, 
     assert opening["state"]["interaction"]["surface"] == "build"
     assert opening["questions"]["requested_work"]["criteria"] == dict.fromkeys(opening_action_menu("build"))
     assert "related_page_labels" not in opening["state"]["interaction"]
-    assert case.turn.graph_context_receipt.schema_ == "dmb_build_pending_context_receipt_v1"
+    assert case.turn.graph_context_receipt.native_query.schema_ == "dmb_native_build_request_query_v1"
     assert case.turn.completion.collaboration.kind == "questions"
     assert not any(event.kind == "native_build_query_settled_v1"
                    for event in case.turn.graph_context_execution.events)
@@ -2953,7 +2953,6 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     monkeypatch.setattr(native_corpus_source, reader_name, read_without_app_lock)
     from application_state.agent_conversation import native_execution
-    from application_state.agent_conversation.build_source_free import validate_pending_execution_binding
 
     validate_suffix = native_execution._append_owned_pending_read_events
     compared_suffixes = []
@@ -2964,7 +2963,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         assert all(a is b for a, b in zip(prior.events, candidate.events))
         assert candidate.events[len(prior.events):] == list(events)
         complete = type(prior).model_validate_json(candidate.model_dump_json(by_alias=True))
-        assert validate_pending_execution_binding(turn.graph_context_receipt, complete) == candidate
+        assert native_execution.validate_context_binding(turn.graph_context_receipt, complete) == candidate
         changed = events[0].model_copy(update={"sequence": len(prior.events) - 1})
         with pytest.raises(ValueError):
             validate_suffix(turn, (changed, *events[1:]))
@@ -4551,7 +4550,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
         before_provider=lambda adapter, _: adapters.append(adapter))
     monkeypatch.setattr(native_graph_reads, "read_selected", read_selected)
     assert case.response.status_code == 200, case.response.text
-    assert case.turn.graph_context_receipt.schema_ == "dmb_build_pending_context_receipt_v1"
+    assert case.turn.graph_context_receipt.native_query.schema_ == "dmb_native_build_request_query_v1"
     events = case.turn.graph_context_execution.events
     conclusion, = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
     assert opened_grants and len(opened_grants) == len(set(opened_grants))

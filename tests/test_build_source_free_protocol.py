@@ -299,10 +299,18 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
     else:
         with pytest.raises(ValueError, match="no admitted native source settlement"):
             owner(restored)
-    with pytest.raises(ValidationError, match="Shared Build request producer is not active"):
-        t.TurnSubmission.model_validate_json(json.dumps(sub.model_dump(mode="json", by_alias=True) | {
-            "graph_context_receipt": receipt, "graph_context_execution": execution,
-        }))
+    fields = sub.model_dump(mode="json", by_alias=True) | {
+        "graph_context_receipt": receipt, "graph_context_execution": execution,
+    }
+    if mutation is None:
+        proposed = t.TurnSubmission.model_validate_json(json.dumps(fields))
+        assert type(proposed.graph_context_execution) is SurfaceNativeExecutionV1
+        with pytest.raises(ValidationError, match="belongs to a different conversation"):
+            t.TurnSubmission.model_validate_json(json.dumps(fields | {"conversation_id": str(uuid4())}))
+    else:
+        with pytest.raises(ValidationError, match="exact request and empty execution"):
+            t.TurnSubmission.model_validate_json(json.dumps(fields))
+
 
 
 def test_shared_build_reader_reopens_a_current_graph_assertion_batch(core_read):

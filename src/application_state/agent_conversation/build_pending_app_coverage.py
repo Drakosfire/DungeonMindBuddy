@@ -13,7 +13,7 @@ from .model_markdown import project_retained_source_markdown
 
 from . import types as t
 from .build_source_free import (
-    _pending_components, _pending_evidence_work, pending_app_page_selection_input,
+    _pending_evidence_work, _validated_app_navigation, pending_app_page_selection_input,
 )
 
 class BuildAppCoverageAuthorizedV1(t.ProviderAttemptAuthorizedEventV5):
@@ -48,7 +48,7 @@ COVERAGE_QUESTION = (
 
 def pending_app_coverage_reads(receipt, execution):
     """Require the complete exact App read phase, never a title-only shortcut."""
-    receipt, execution = _pending_components(receipt, execution)
+    receipt, execution = _validated_app_navigation(receipt, execution)
     authorizations = [row for row in execution.events if type(row) is BuildAppCoverageAuthorizedV1]
     if authorizations:
         execution = execution.model_copy(update={'events': execution.events[:authorizations[0].sequence]})

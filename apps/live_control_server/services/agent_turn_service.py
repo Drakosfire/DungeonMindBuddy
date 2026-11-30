@@ -2075,7 +2075,8 @@ class _PolicyExecutionAdapter:
                 raise ValueError('Pending source preparation differs from its current App owner')
         if pending_build_source_observation is not None:
             from application_state.agent_conversation.build_source_free import BuildSourceObservationV1, BuildConversationObservationV1
-            from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+            from application_state.agent_conversation.build_source_free import build_observations
+            from application_state.agent_conversation.native_execution import uses_build_source_observation
             if (type(pending_build_source_observation) is not BuildSourceObservationV1
                     or pending_build_conversation_observation is not None and type(pending_build_conversation_observation) is not BuildConversationObservationV1
                     or not self._is_build_turn() or not callable(pending_build_access)
@@ -2087,9 +2088,9 @@ class _PolicyExecutionAdapter:
             observed = BuildSourceObservationV1.model_validate_json(pending_build_source_observation.model_dump_json(by_alias=True))
             if observed.managed_world_id != world_id:
                 raise ValueError('Pending Build observation belongs to another World')
-            if existing_turn is not None and (type(existing_turn.graph_context_receipt) is not BuildPendingContextReceiptV1
-                    or existing_turn.graph_context_receipt.source_observation != observed
-                    or existing_turn.graph_context_receipt.conversation_observation != pending_build_conversation_observation):
+            if existing_turn is not None and (not uses_build_source_observation(existing_turn.graph_context_execution)
+                    or build_observations(existing_turn.graph_context_receipt)
+                        != (observed, pending_build_conversation_observation)):
                 raise ValueError('Retained pending Build cannot refresh its captured observations')
             self.pending_build_source_observation = observed
         elif pending_build_conversation_observation is not None or pending_build_access is not None:
@@ -2448,6 +2449,8 @@ class _PolicyExecutionAdapter:
                 self.trace.bind_durable_turn(accepted)
         else:
             receipt = self.turn.graph_context_receipt
+            from application_state.agent_conversation.build_source_free import build_observations
+            from application_state.agent_conversation.native_execution import uses_build_source_observation
             from application_state.agent_conversation.native_context import NativePlanRequestAdmissionV1
             from application_state.agent_conversation.native_plan_opening import opening_dialogue_sha256
             request_matches = (receipt is not None
@@ -2456,9 +2459,9 @@ class _PolicyExecutionAdapter:
             if (
                 receipt is None
                 or (self.pending_build_source_observation is not None and (
-                    type(receipt) is not BuildPendingContextReceiptV1
-                    or receipt.source_observation != self.pending_build_source_observation
-                    or receipt.conversation_observation != self.pending_build_conversation_observation))
+                    not uses_build_source_observation(self.turn.graph_context_execution)
+                    or build_observations(receipt) != (self.pending_build_source_observation,
+                                                       self.pending_build_conversation_observation)))
                 or (self.pending_build_source_observation is None and self.native_source_authority is None and (
                     receipt.graph_authority.graph_revision != self.bootstrap.world_scope.revision_id
                     or receipt.graph_authority.binding_version != self.bootstrap.binding_version))
@@ -3419,8 +3422,8 @@ class _PolicyExecutionAdapter:
             graph_reference_inventory_sha256=(graph_reference_decision.host_inventory_sha256()
                                                if graph_reference_decision is not None else None))
         from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
-        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-        opening = view["contextPhase"] == "select" and (type(self.turn.graph_context_receipt) is BuildPendingContextReceiptV1
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+        opening = view["contextPhase"] == "select" and (uses_build_source_observation(self.turn.graph_context_execution)
             or isinstance(getattr(self.turn.graph_context_receipt, "native_query", None), NativeBuildQueryPendingV1))
         if opening:
             self.turn = _require_fresh_execution_append(self.context_capture.authorize_build_opening(view, event))
@@ -7277,9 +7280,8 @@ def _pending_build_app_access(world_id, authorize_world):
 
 def _pending_build_startup_eligible(request, *, principal, durable_turn, authorize_world):
     """Pure request/owner-family selection; no metadata or content reads."""
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-    retained = getattr(durable_turn, 'graph_context_receipt', None)
-    pending_retained = type(retained) is BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
+    pending_retained = uses_build_source_observation(getattr(durable_turn, 'graph_context_execution', None))
     if not _governed_build_turn(request):
         return False
     eligible = (callable(authorize_world) and principal is not None and principal.role == 'gm'
@@ -7301,17 +7303,17 @@ def _prepare_pending_build_startup(request, *, world_id, principal, durable_turn
     if not _pending_build_startup_eligible(request, principal=principal,
             durable_turn=durable_turn, authorize_world=authorize_world):
         return None, None, None
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-    retained = getattr(durable_turn, 'graph_context_receipt', None)
-    pending_retained = type(retained) is BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
+    pending_retained = uses_build_source_observation(getattr(durable_turn, 'graph_context_execution', None))
     if authorize_world(world_id) is not None:
         raise AgentTurnServiceError('Current World access does not authorize pending Build.',
             code='native_source_access_denied', status_code=403, provider_dispatched=False)
     if pending_retained:
-        if retained.source_observation.managed_world_id != world_id:
+        from application_state.agent_conversation.build_source_free import build_observations
+        observed, conversation = build_observations(durable_turn.graph_context_receipt)
+        if observed.managed_world_id != world_id:
             raise AgentTurnServiceError('The retained Build belongs to another World.',
                 code='turn_receipt_unverifiable', status_code=409, provider_dispatched=False)
-        observed, conversation = retained.source_observation, retained.conversation_observation
     else:
         from ..integrations.dungeonmind.native_corpus_source import observe_build_source_pointer
         observed = observe_build_source_pointer(managed_world_id=world_id, principal=principal,
@@ -7439,10 +7441,10 @@ def execute_agent_turn(
                     recovered = recover_prepared_image(conversation_service, durable_turn,
                         request.build_write_capability.idempotency_key, operator_subject)
                     if recovered is None:
-                        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+                        from application_state.agent_conversation.native_execution import uses_build_source_observation
 
                         pending_access = None
-                        if type(durable_turn.graph_context_receipt) is BuildPendingContextReceiptV1:
+                        if uses_build_source_observation(durable_turn.graph_context_execution):
                             if not _pending_build_startup_eligible(
                                 request, principal=native_principal, durable_turn=durable_turn,
                                 authorize_world=authorize_build_world,
