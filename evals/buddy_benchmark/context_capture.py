@@ -1,4 +1,4 @@
-"""Evaluation-only stop at the real admitted Plan writer-input boundary.
+"""Evaluation-only stop at the real admitted shared writer-input boundary.
 
 No replacement input producer or response is supplied. The ordinary SDK prepares
 its request and APP/Rules authorize it. The default stops before dispatch.
@@ -48,6 +48,8 @@ def validate_context_packet(ready, request, terminal, *, writer_transport=None):
     if len(body) != request["body_size"] or sha256(body).hexdigest() != request["body_sha256"]:
         raise ValueError("Prepared context bytes changed")
     turn = t.Turn.model_validate_json(json.dumps(terminal["turn"]))
+    if turn.graph_context_receipt.work_context.surface_id != ready.get("surface_id", "plan"):
+        raise ValueError("Context packet differs from its captured surface")
     execution = turn.graph_context_execution
     if (turn.status != "interrupted" or turn.claim_expires_at is not None
             or turn.completion is not None or turn.assistant_text is not None
@@ -130,8 +132,11 @@ def summarize_host_trace(detail, ready, terminal):
 
 
 class ContextCapture:
-    def __init__(self, directory, *, writer_transport=False, detailed_trace=False):
+    def __init__(self, directory, *, writer_transport=False, detailed_trace=False, surface_id="plan"):
+        if surface_id not in {"build", "plan", "play"}:
+            raise ValueError("Context capture requires a shared native writer surface")
         self.directory = Path(directory)
+        self.surface_id = surface_id
         self.writer_transport = writer_transport
         self.detailed_trace = detailed_trace
         self.host_intervals = []
@@ -179,7 +184,9 @@ class ContextCapture:
         def authorize(writer, prepared):
             owner.authorization_calls += 1
             if owner.authorization_calls != 1 or not writer.shared:
-                raise ContextReadyStop("Context capture requires one shared native Plan writer")
+                raise ContextReadyStop("Context capture requires one shared native writer")
+            if writer.adapter.turn.graph_context_receipt.work_context.surface_id != owner.surface_id:
+                raise ContextReadyStop("Context capture requires its pinned surface")
             if original_authorize(writer, prepared) is not True:
                 return False
             # Original authorization has populated writer.record's lifecycle
@@ -188,11 +195,10 @@ class ContextCapture:
             turn, event = writer.adapter.turn, writer.authorization
             if writer.prepared is not prepared:
                 raise ContextReadyStop("Writer lifecycle has not retained its prepared context")
-            if turn.graph_context_receipt.work_context.surface_id != "plan":
-                raise ContextReadyStop("Context capture requires the ordinary Plan owner")
             trace = getattr(writer.adapter, "trace", None)
             owner.ready = {
                 "schema": "dmb_benchmark_context_ready_v1", "world_id": turn.world_id,
+                "surface_id": owner.surface_id,
                 "conversation_id": str(turn.conversation_id), "turn_id": str(turn.turn_id),
                 "attempt": turn.attempt, "authorization_event_id": str(event.event_id),
                 "provider_attempt_id": str(event.provider_attempt_id),

@@ -164,6 +164,14 @@ citation reopening.
 For authoring actions, conversation-only boundaries, and Build and Ingest
 workflows, see the [Buddy actions and authoring benchmark](plan-authoring-benchmark.md).
 
+Request-mode writer-off capture also supports a saved Build page or Play
+Run. Pin the saved page identity, revision and content digest in a
+single-case `build_sequence` manifest. Pin Play's saved Run, content
+basis and target in the ordinary World request. The capture checks the
+same surface in the durable writer receipt and preserves the exact
+saved-work instance in the submitted turn. Use one owned App clone for
+the qualification run and keep the referenced Core snapshot read-only.
+
 For an ordinary Plan browser replay, select a case in the context capture
 command as well as choosing the writer sink.
 

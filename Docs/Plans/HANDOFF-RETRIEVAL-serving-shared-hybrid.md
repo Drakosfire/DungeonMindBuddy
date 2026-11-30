@@ -145,6 +145,13 @@ focused replay in addition to this handoff, leaving the Build harness
 and recovery PRs alone. Verify real entry-point sequencing, exact
 source and citation projection, and that uncertain acquisition stops.
 
+For route qualification, use the shared request capture with the exact
+serving source pin and extend its writer-off boundary to saved Build and
+Play requests. The slice owns `evals/buddy_benchmark/workflow.py`,
+`evals/buddy_benchmark/context_capture.py`, the lab guide and the focused
+workflow cases. Keep the shared local transport sink, preserve saved
+surface identity, and reject a foreign World or mismatched writer surface.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

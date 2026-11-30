@@ -75,12 +75,31 @@ def _pointer(value, pointer):
 def validate_template(template, world, *, context_only=False, build_sequence=False):
     allowed = {"schema", "client_thread_id", "turn_id", "surface", "owner_scope",
         "primary_work", "client_work_state", "graph_request", "graph_selection", "plan_context_policy"}
+    surface_id = template.get("surface", {}).get("surface_id")
+    if surface_id == "play":
+        work = template.get("primary_work", {})
+        run = work.get("object_id")
+        graph = template.get("graph_request", {})
+        if (not context_only or build_sequence or set(template) - (allowed | {"play_target"})
+                or template.get("schema") != "dmb_agent_turn_request_v1"
+                or template.get("owner_scope") != {"kind": "world", "world_id": world}
+                or template.get("client_work_state") != "saved_clean" or template.get("graph_selection") is not None
+                or work.get("kind") != "run" or not run
+                or template["surface"].get("instance_id") != json.dumps(["play", run], separators=(",", ":"))
+                or graph != {"mode": "world", "world_id": world, "campaign_id": None, "revision_pin": None,
+                             "focus": {"kind": "none", "session_id": None, "campaign_id": None}}
+                or "plan_context_policy" in template):
+            raise ValueError("Play capture requires an exact saved Run and ordinary World scope")
+        from apps.live_control_server.models.agent_turn import AgentTurnRequest
+        AgentTurnRequest.model_validate({**template, "client_thread_id": str(uuid4()),
+                                         "turn_id": str(uuid4()), "message": "Validate the Play fixture."})
+        return
     if build_sequence:
         allowed = (allowed - {"plan_context_policy"}) | {"build_authored_references"}
         surface = template.get("surface", {})
         work = template.get("primary_work", {})
         graph = template.get("graph_request", {})
-        if (context_only or set(template) - allowed
+        if (set(template) - allowed
                 or template.get("schema") != "dmb_agent_turn_request_v1"
                 or template.get("owner_scope") != {"kind": "world", "world_id": world}
                 or template.get("client_work_state") != "saved_clean"
@@ -375,7 +394,7 @@ def capture_case(client, world, template, case, directory, *, context_only=False
     request.update(client_thread_id=build_thread_id or str(uuid4()), turn_id=str(uuid4()), message=case["question"])
     if build_sequence and expected_conversation_id is not None:
         request.pop("build_authored_references", None)
-    if not build_sequence:
+    if request["surface"]["surface_id"] == "plan":
         request["surface"]["instance_id"] = request["client_thread_id"]
     if build_editor_snapshot is not None:
         request["build_draft_context"] = BuildDraftContextRequestV1(
@@ -388,7 +407,8 @@ def capture_case(client, world, template, case, directory, *, context_only=False
     error, known_response = None, False
     from contextlib import nullcontext
     from .context_capture import ContextCapture
-    context_stop = ContextCapture(directory, writer_transport=writer_transport, detailed_trace=detailed_trace) if context_only else None
+    context_stop = ContextCapture(directory, writer_transport=writer_transport, detailed_trace=detailed_trace,
+        surface_id=request["surface"]["surface_id"]) if context_only else None
     try:
         with context_stop.install() if context_stop is not None else nullcontext():
             if context_stop is not None:
@@ -486,6 +506,8 @@ def capture(manifest_path, output, *, context_only=False, writer_transport=False
         raise ValueError("Unknown benchmark conversation mode")
     build_sequence = mode == "build_sequence"
     validate_template(template, manifest["world"], context_only=context_only, build_sequence=build_sequence)
+    if context_only and build_sequence and len(manifest["cases"]) != 1:
+        raise ValueError("Writer-off Build capture requires a single turn because the writer is interrupted")
     browser = None
     if browser_case is not None:
         if not (context_only and writer_transport and not build_sequence
@@ -602,7 +624,7 @@ def capture(manifest_path, output, *, context_only=False, writer_transport=False
                 response = capture_case(client, manifest["world"], template, case, directory,
                     context_only=context_only, writer_transport=writer_transport, detailed_trace=detailed_trace, build_thread_id=build_thread_id,
                     expected_conversation_id=conversation_id, build_editor_snapshot=editor_snapshot)
-                if build_sequence:
+                if build_sequence and not context_only:
                     if response.status_code != 200:
                         raise ValueError("Build turn failed; later turns not dispatched")
                     conversation_id = _wrapped(directory / "history-after.json")["body"]["active_conversation_id"]

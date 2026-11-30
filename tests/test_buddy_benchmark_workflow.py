@@ -1084,6 +1084,51 @@ def test_context_capture_accepts_only_the_supported_native_policy():
         'graph_source': 'reviewed_native_graph'}}, 'world', context_only=True)
 
 
+@pytest.mark.parametrize("surface", ["build", "play"])
+def test_context_capture_preserves_the_saved_surface_and_rejects_another_world(tmp_path, monkeypatch, surface):
+    object_id = str(uuid4())
+    instance = object_id if surface == "build" else json.dumps(["play", object_id], separators=(",", ":"))
+    graph = {"mode": "world", "world_id": "world"}
+    work = {"kind": "build" if surface == "build" else "run", "object_id": object_id, "expected_revision": 7}
+    extra = {}
+    if surface == "build":
+        work["expected_content_sha256"] = "c" * 64
+    else:
+        work["play_content_basis"] = {
+            "edition_revision": 0, "edition_revision_id": None, "content_sha256": "c" * 64}
+        graph.update(campaign_id=None, revision_pin=None,
+            focus={"kind": "none", "session_id": None, "campaign_id": None})
+        extra["play_target"] = {
+            "beat_id": "beat:arrival", "scene_id": "scene:gate", "marker_grammar_version": "v2"}
+    candidate = template() | {
+        "surface": {"surface_id": surface, "instance_id": instance},
+        "primary_work": work, "graph_request": graph, "graph_selection": None,
+        "client_work_state": "saved_clean", **extra}
+    client = Client("Explain the route.")
+    sequence = {"build_thread_id": "thread"} if surface == "build" else {}
+    with pytest.raises(ValueError, match="ordinary World scope"):
+        w.capture_case(client, "another-world", candidate, {"question": client.question},
+            tmp_path / "foreign", context_only=True, **sequence)
+    assert not client.posts
+
+    class StopBeforeSend(Exception):
+        pass
+
+    post = client.post
+    def capture_post(route, *, json):
+        if route.endswith("/new"):
+            return client.response({"active_conversation_id": "prior"})
+        post(route, json=json)
+        raise StopBeforeSend()
+
+    monkeypatch.setattr(client, "post", capture_post)
+    with pytest.raises(StopBeforeSend):
+        w.capture_case(client, "world", candidate, {"question": client.question},
+            tmp_path / "local", context_only=True, **sequence)
+    assert client.posts[-1][1]["surface"] == candidate["surface"]
+    assert client.posts[-1][1]["primary_work"] == work
+
+
 def test_context_report_does_not_relabel_old_response_as_context_success(retained):
     _, case, _ = retained
     result = w.report_case(case | {'capture_boundary': 'context_ready'}, Path('.'))
@@ -1144,16 +1189,19 @@ def test_failed_context_authorization_cannot_emit_a_ready_packet(tmp_path, monke
         return failure
     monkeypatch.setattr(PlanJevWriter, 'authorize', reject)
     stop = ContextCapture(tmp_path)
+    adapter = SimpleNamespace(turn=SimpleNamespace(graph_context_receipt=SimpleNamespace(
+        work_context=SimpleNamespace(surface_id="plan"))))
     with stop.install():
         if failure is False:
-            assert PlanJevWriter.authorize(SimpleNamespace(shared=True), object()) is False
+            assert PlanJevWriter.authorize(SimpleNamespace(shared=True, adapter=adapter), object()) is False
         else:
             with pytest.raises(ValueError, match='rejected input'):
-                PlanJevWriter.authorize(SimpleNamespace(shared=True), object())
+                PlanJevWriter.authorize(SimpleNamespace(shared=True, adapter=adapter), object())
     assert not stop.stop_issued and not list(tmp_path.iterdir())
 
 
-def test_context_artifact_failure_cannot_be_reported_as_a_success(tmp_path, monkeypatch):
+@pytest.mark.parametrize("surface", ["build", "plan", "play"])
+def test_context_artifact_failure_cannot_be_reported_as_a_success(tmp_path, monkeypatch, surface):
     from datetime import datetime, timezone
     from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
     from evals.buddy_benchmark import context_capture as cc
@@ -1162,17 +1210,22 @@ def test_context_artifact_failure_cannot_be_reported_as_a_success(tmp_path, monk
         body_size=2, body_sha256=sha256(b'{}').hexdigest())
     turn = SimpleNamespace(world_id='world', conversation_id=uuid4(), turn_id=uuid4(), attempt=1,
         accepted_at=datetime.now(timezone.utc), graph_context_receipt=SimpleNamespace(
-            context_receipt_sha256='a'*64, work_context=SimpleNamespace(surface_id='plan')))
+            context_receipt_sha256='a'*64, work_context=SimpleNamespace(surface_id=surface)))
     event = SimpleNamespace(event_id=uuid4(), provider_attempt_id=uuid4(), frame_sha256='b'*64)
     writer = SimpleNamespace(shared=True, prepared=prepared, authorization=event, adapter=SimpleNamespace(turn=turn))
     monkeypatch.setattr(PlanJevWriter, 'authorize', lambda *a: True)
     def fail_write(*a):
         raise OSError('capture storage unavailable')
     monkeypatch.setattr(cc, 'immutable_save', fail_write)
-    stop = cc.ContextCapture(tmp_path)
+    stop = cc.ContextCapture(tmp_path, surface_id=surface)
+    wrong = cc.ContextCapture(tmp_path, surface_id="play" if surface != "play" else "build")
+    with wrong.install(), pytest.raises(cc.ContextReadyStop, match="pinned surface"):
+        PlanJevWriter.authorize(writer, prepared)
+    assert wrong.ready is None and not wrong.stop_issued
     with stop.install(), pytest.raises(cc.ContextReadyStop):
         PlanJevWriter.authorize(writer, prepared)
     assert stop.authorization_calls == 1 and stop.stop_issued and not list(tmp_path.iterdir())
+    assert stop.ready["surface_id"] == surface
     turn.model_dump = lambda **kwargs: {}
     with pytest.raises(OSError, match='storage unavailable'):
         stop.finalize(turn)
