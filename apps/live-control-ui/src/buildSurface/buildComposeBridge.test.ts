@@ -27,6 +27,10 @@ it('captures an empty page as an insertion target without admitting structured o
   const blank=await bridge.capture();
   expect(blank.emptyPage).toBe(true);
   expect(blank.contextualProse).toBeUndefined();
+  // Explicit page-wide targets stay unavailable until the writer can offer
+  // them without putting host-owned offsets in model input.
+  expect(blank.pageBodyOffer).toBeUndefined();
+  expect(blank.pageEndOffer).toBeUndefined();
   const prepared=await bridge.prepareProposal(blank,'The first entry.');
   bridge.applyPrepared(prepared);
   expect(editor.getText()).toBe('The first entry.');
@@ -37,7 +41,10 @@ it('captures an empty page as an insertion target without admitting structured o
   editor.commands.setContent('<h2></h2>');
   expect((await bridge.capture()).emptyPage).toBeUndefined();
   editor.commands.setContent('<p></p><p></p>');
-  expect((await bridge.capture()).emptyPage).toBeUndefined();
+  const multiple=await bridge.capture();
+  expect(multiple.emptyPage).toBe(true);
+  bridge.applyPrepared(await bridge.prepareProposal(multiple,'Another first entry.'));
+  expect(editor.getText().trim()).toBe('Another first entry.');
   state.canEdit=false;
   await expect(bridge.capture()).rejects.toThrow('editable');
  } finally {editor.destroy();}

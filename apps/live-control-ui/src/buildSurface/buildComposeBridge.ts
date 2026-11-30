@@ -396,13 +396,8 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
           ...(!selection.empty ? {selection:{end:selection.to,text:selectedText}} : {}) } };
       assertSame(captured);
       const document = now.editor.getJSON();
-      const block = document.content?.[0];
       if (selection instanceof TextSelection && selection.empty && selection.$from.depth === 1
-          && selection.$from.parent.type.name === 'paragraph' && !draftMarkdown.trim() && document.type === 'doc'
-          && Object.values(document.attrs ?? {}).every(value => value == null)
-          && document.content?.length === 1 && block?.type === 'paragraph'
-          && Object.entries(block.attrs ?? {}).every(([key, value]) => value == null || key === 'pageBlockId')
-          && (block.content ?? []).every(child => child.type === 'text' && !child.text?.trim() && !child.marks?.length)) {
+          && selection.$from.parent.type.name === 'paragraph' && isEmptyPage(document,draftMarkdown)) {
         captured.emptyPage = true;
       }
       if (selection.empty && supportsRootProse(now.editor.getJSON()) &&
@@ -710,6 +705,15 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
     },
   };
   return bridge;
+}
+
+/** Only unmarked empty paragraphs can stand for the whole empty page. */
+function isEmptyPage(document:JSONContent,markdown:string):boolean {
+  return !markdown.trim() && document.type==='doc'
+    && Object.values(document.attrs??{}).every(value=>value==null)
+    && !!document.content?.length && document.content.every(block=>block.type==='paragraph'
+      && Object.entries(block.attrs??{}).every(([key,value])=>value==null||key==='pageBlockId')
+      && (block.content??[]).every(child=>child.type==='text'&&!child.text?.trim()&&!child.marks?.length));
 }
 
 /** A representable current projection cannot hide dropped nodes or attributes. */

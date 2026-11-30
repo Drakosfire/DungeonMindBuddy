@@ -22,8 +22,27 @@ discussion remains discussion; a nonempty, structured, stale, read-only,
 foreign, or changed page must not gain
 empty-page authority. Do not make a corpus-specific or utterance-specific rule.
 The failed turn's private retained snapshot contains one whitespace character;
-its write capability was absent. Capture eligibility rejects a root empty
-paragraph and the prose catalog has no passage to select on a blank page.
+its write capability was absent. The old capture eligibility rejects root empty
+paragraphs and the prose catalog has no passage to select on a blank page.
+
+**Review HOLD on the reviewed head:** Independent review of `fbe684156ed1` found that explicit
+whole-page and page-end requests remain unavailable because blank Markdown does
+not produce those offers. It also found that multiple empty paragraphs were
+excluded; the current unreviewed work addresses that second case. An attempted
+offer expansion was not retained: for a non-contextual capability the native
+writer currently includes `page_body_offer`/`page_end_offer` objects containing
+numeric editor offsets in the serialized model packet. That conflicts with the
+prompt-context boundary. The writer owner and its existing persisted request
+proof/readback must be audited before enabling those offers; do not add offsets
+to a model-visible request or weaken historical checks. This is an implementation
+and review gate, not a completed blank-page fix. The assignment owner splits
+this slice at an unspecified current-page insertion: explicit page-end and
+whole-page instructions remain a known limitation and must not be presented as
+supported. After the automatic-placement successor, a serial privacy-safe writer
+and page-wide-offer successor must carry that behavior through its own reviewed
+reader/rollback and receiver contracts. This split preserves, rather than
+completes or waives, the broader user outcome. Re-review the revised head and
+the narrowed boundary before merging this prerequisite.
 
 ## Ownership and sequence
 
@@ -70,6 +89,14 @@ Save. The successor must decide and verify the intended draft/save lifecycle,
 reconcile an unknown apply or save result on reload, preserve Undo and other
 content, and fence changed pages and concurrent tabs. Do not dispatch it under
 this lane's current write lease.
+
+Then address explicit whole-page and page-end requests with a separately pinned
+serial writer/offer successor based on the actual serving revision produced by
+the automatic-placement slice. Determine whether its prompt-projection and
+historical-reader changes require a reader-first stack, naming any parents and
+rollout order before implementation. Preserve current page-body reference and
+page-end prefix checks and prove existing nonblank and blank cases, source
+access, exact offsets held only by the host, old-record readback and rollback.
 
 ## Initial component evidence
 
@@ -143,3 +170,10 @@ After adding a joined real-editor-bridge to Send-preparation case, six focused
 Vitest cases passed (114 filtered) using Node 24.22.3 and matching-lock
 dependencies. This checks the actual bridge-to-transport capture, but still
 does not join the browser to HTTP or execute a provider.
+
+After the first review, the scoped capture was expanded to multiple unmarked
+empty paragraphs, and the test explicitly records that page-body and page-end
+offers remain absent. Six selected Vitest cases passed (114 filtered), including
+real insertion into a multi-paragraph empty draft. A short-lived attempt to add
+those offers passed focused editor tests but was removed before commit when the
+model-visible offset issue was found; that attempt is not delivery evidence.
