@@ -474,6 +474,20 @@ it.each(['eligible', 'unsupported', 'selected'] as const)(
   }
 });
 
+it('sends an empty-page capture without a fabricated paragraph catalog',async()=>{
+ const blank={...captured,emptyPage:true as const,draftMarkdown:'\n'};
+ vi.mocked(bridge.capture).mockResolvedValue(blank);
+ vi.mocked(bridge.captureContext).mockResolvedValue({...await bridge.captureContext(),draft_markdown:'\n'});
+ const hook=renderHook(()=>useBuildCompose({worldId:'world',pageDocumentId:'doc',history,bridge,enabled:true,onHistory:vi.fn()}));
+ let prepared:Awaited<ReturnType<typeof hook.result.current.prepareHarnessTurn>>|undefined;
+ await act(async()=>{prepared=await hook.result.current.prepareHarnessTurn('33333333-3333-4333-8333-333333333333',false,false,false,undefined,true);});
+ expect(prepared?.capability?.basis).toEqual(blank.basis);
+ expect(prepared?.capability?.draft_markdown).toBe('\n');
+ expect(prepared?.capability?.boundary_editor_json).toBeUndefined();
+ await act(async()=>{prepared=await hook.result.current.prepareHarnessTurn('33333333-3333-4333-8333-333333333334',true,false,false,undefined,true);});
+ expect(prepared?.capability).toBeUndefined();
+});
+
 it('keeps a generated suggestion readable after insertion without offering another insertion',async()=>{
  vi.mocked(api.listBuildProposals).mockResolvedValue([{...receipt(),inserted_in_draft:true}]);
  const hook=renderHook(()=>useBuildCompose({worldId:'world',pageDocumentId:'doc',history,bridge,enabled:true,onHistory:vi.fn()}));

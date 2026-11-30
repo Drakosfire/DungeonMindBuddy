@@ -48,3 +48,17 @@ required hosted checks, compatible rollback, and signed-in production evidence.
 One serial PR is intended; no unmerged parent is assumed. If the exact serving
 parent changes, reconcile it before delivery. This slice is not completion of
 the broader recovery-loop goal.
+
+## Initial component evidence
+
+On the initial uncommitted implementation, five selected Vitest cases passed
+(114 filtered): the real editor capture/insertion and its stale, populated,
+structured and read-only controls; empty capture transport and discussion; and
+three existing contextual Send controls. The run used Node 24.22.3 and a
+dependency tree with a matching package-lock, linked into a temporary local
+node_modules directory and removed afterward. A first attempt failed before
+test collection because Vite tried to write through a read-only shared
+dependency link; the successful run used local temporary Vite state. These are
+component results, not exact-head, Node 22, ordinary HTTP, model, persisted Save,
+or deployment evidence. The empty capture uses the already supported captured
+caret wire, not a new paragraph catalog or durable schema.

@@ -17,6 +17,30 @@ const testDigest=async (text:string)=>Array.from(
  new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),x=>x.toString(16).padStart(2,'0'),
 ).join('');
 
+it('captures an empty page as an insertion target without admitting structured or populated pages',async()=>{
+ const editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],content:'<p></p>'});
+ try {
+  const state:BuildComposeEditorState={editor,worldId:'fixture-world',documentId:'fixture-page',revision:1,
+   contentSha256:await testDigest(''),visibility:'internal',draftGeneration:0,selectionGeneration:0,
+   canEdit:true,pagePresentation:null,savedMarkdown:''};
+  const bridge=createBuildComposeBridge(()=>state,vi.fn());
+  const blank=await bridge.capture();
+  expect(blank.emptyPage).toBe(true);
+  expect(blank.contextualProse).toBeUndefined();
+  const prepared=await bridge.prepareProposal(blank,'The first entry.');
+  bridge.applyPrepared(prepared);
+  expect(editor.getText()).toBe('The first entry.');
+  expect((await bridge.capture()).emptyPage).toBeUndefined();
+  await expect(bridge.prepareProposal(blank,'Stale content.')).rejects.toThrow();
+  editor.commands.setContent('<h2></h2>');
+  expect((await bridge.capture()).emptyPage).toBeUndefined();
+  editor.commands.setContent('<p></p><p></p>');
+  expect((await bridge.capture()).emptyPage).toBeUndefined();
+  state.canEdit=false;
+  await expect(bridge.capture()).rejects.toThrow('editable');
+ } finally {editor.destroy();}
+});
+
 it('admits image moves only from a matching saved internal layout',async()=>{
  const asset='11111111-1111-4111-8111-111111111111';
  const source=mediaMarkdown(asset,'Marsh map')+'\n';

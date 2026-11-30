@@ -35,6 +35,7 @@ export interface CapturedBuildInsertion {
   pageEndOffer?:BuildPageEndTarget; pageEndTarget?:BuildPageEndTarget;
   proseTarget?:BuildProseBoundaryTarget;
   contextualProse?:true;
+  emptyPage?:true;
   basis: BuildProposalBasis; draftMarkdown: string; editor: Editor; editorJson: string;
 }
 export interface PreparedBuildProposal {
@@ -394,6 +395,16 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
           editor_sha256: await sha256(editorJson), caret, draft_generation: draftGeneration, selection_generation: selectionGeneration,
           ...(!selection.empty ? {selection:{end:selection.to,text:selectedText}} : {}) } };
       assertSame(captured);
+      const document = now.editor.getJSON();
+      const block = document.content?.[0];
+      if (selection instanceof TextSelection && selection.empty && selection.$from.depth === 1
+          && selection.$from.parent.type.name === 'paragraph' && !draftMarkdown.trim() && document.type === 'doc'
+          && Object.values(document.attrs ?? {}).every(value => value == null)
+          && document.content?.length === 1 && block?.type === 'paragraph'
+          && Object.entries(block.attrs ?? {}).every(([key, value]) => value == null || key === 'pageBlockId')
+          && (block.content ?? []).every(child => child.type === 'text' && !child.text?.trim() && !child.marks?.length)) {
+        captured.emptyPage = true;
+      }
       if (selection.empty && supportsRootProse(now.editor.getJSON()) &&
           canonicalProjection(now.editor, draftMarkdown, true)) {
         captured.contextualProse = true;
