@@ -1126,7 +1126,7 @@ def test_prepared_graph_authorization_checks_intent_predecessor(monkeypatch, cas
         'input_tokens': len(raw) + 64 * (1 + json_container_count(strict_json(raw.decode()))),
     })
     turn = SimpleNamespace(status='running', graph_context_receipt=context, graph_context_execution=prefix)
-    assert safe_reclaimable_graph_need_prefix(turn) is (case in ('acknowledged', 'conversation_only', 'uncertain'))
+    assert safe_reclaimable_graph_need_prefix(turn) is (case in ('acknowledged', 'clarify', 'conversation_only', 'uncertain'))
     if case == 'acknowledged':
         assert validate_prepared_authorization(context, prefix, graph_auth, raw).events[-1] == graph_auth
     else:
@@ -1708,6 +1708,7 @@ def test_plan_opening_fences_new_initial_corpus_search(monkeypatch, work, scope,
 
     from application_state.agent_conversation import native_reads
     from application_state.agent_conversation.native_corpus import plan_opening_excludes_corpus_discovery
+    from application_state.agent_conversation.native_execution import NativePlanRequestedWorkSelectedV3
     from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
     from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
@@ -1730,3 +1731,6 @@ def test_plan_opening_fences_new_initial_corpus_search(monkeypatch, work, scope,
             native_reads.authorize_request_source_search_locked(turn, event_id=uuid4())
         adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
         NativeBodyNavigation.discover_initial(SimpleNamespace(adapter=adapter))
+        events.append(NativePlanRequestedWorkSelectedV3.model_construct(event_id=uuid4()))
+        with pytest.raises(ValueError, match="does not permit corpus discovery"):
+            native_reads.authorize_initial_source_search_locked(turn, event_id=uuid4())

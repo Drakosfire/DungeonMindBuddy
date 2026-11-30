@@ -658,6 +658,11 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
             assert len(evidence) == 1 and messages[-1] == evidence[0]
             prose = evidence[0]['content']
             assert evidence[0]['role'] == 'user'
+            if creative:
+                assert HTTP_PASSAGE not in prose
+                self.text = json.dumps({'schema': 'dmb_surface_evidence_answer_v8', 'limitations': [],
+                    'requested_detail_gaps': [], 'answer_segments': [{'kind': 'proposal', 'label': 'invented_idea', 'text': 'Lantern Quay.'}]})
+                return await super().handle_async_request(request)
             handles = re.findall(r'^\[(body\d+)\] [^\n]+$', prose, re.MULTILINE)
             assert len(handles) == 1, prose
             handle, = handles
@@ -725,24 +730,19 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     receipt = data['plan_context']['receipt']
     assert receipt['work_context']['surface_id'] == 'plan'
     assert 'graph_capability' not in receipt
-    if graph_available:
-        decisions = [event for event in wire.adapter.turn.graph_context_execution.events
-            if event.kind == 'native_plan_graph_need_observed_v1']
-        assert len(decisions) == 1
-        if creative and not graph_required:
-            assert decisions[0].choice == 'no_graph'
-        if graph_required:
-            assert decisions[0].choice == 'require_graph'
-        expected_graph_calls = [True] if decisions[0].choice == 'require_graph' else []
-        assert graph_calls == expected_graph_calls
-        assert receipt['native_query']['schema'] == 'dmb_native_plan_graph_query_pending_v1'
-        assert 'authority' not in receipt['native_query']
-        assert receipt['source_authority']['schema'] == 'dmb_native_plan_source_pending_v1'
-        assert receipt['native_query']['question'] == request.message
+    events = wire.adapter.turn.graph_context_execution.events
+    decisions = [event for event in events if event.kind == 'native_plan_graph_need_observed_v1']
+    if creative and not graph_required:
+        assert not decisions
     else:
-        expected_graph_calls = [True]
-        assert graph_calls == expected_graph_calls
-        assert receipt['native_query']['schema'] == 'dmb_native_plan_query_unavailable_v1'
+        decision, = decisions
+        assert decision.choice == ('require_graph' if graph_required else 'no_graph')
+    expected_graph_calls = [True] if graph_required else []
+    assert graph_calls == expected_graph_calls
+    assert receipt['native_query']['schema'] == 'dmb_native_plan_graph_query_pending_v1'
+    assert 'authority' not in receipt['native_query']
+    assert receipt['source_authority']['schema'] == 'dmb_native_plan_source_pending_v1'
+    assert receipt['native_query']['question'] == request.message
     assert data['answer']['status'] == 'ok' and not data['answer']['graph_grounded']
     assert len(wire.calls) == 1 and len(constructions) == (2 if graph_recovery else 1)
     from application_state.agent_conversation.native_retrieval import NativePlanOpeningAuthorizedV1
@@ -762,7 +762,10 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
             NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1,
         )
         turn = wire.adapter.turn
-        assert turn.graph_context_execution.policy.action.source_discovery_mode == 'controller_selection_v1'
+        from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+        scopes = [event.scope_observation.source_use for event in turn.graph_context_execution.events
+                  if type(event) is NativePlanAuthorScopeObservedV1 and event.scope_observation.source_use is not None]
+        assert scopes == ['conversation_only']
         assert not any(isinstance(e, (NativeBodySearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1,
                                       NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1))
                        for e in turn.graph_context_execution.events)
@@ -985,11 +988,18 @@ def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
     calls = []
     class UncertainWire(httpx2.AsyncBaseTransport):
         async def handle_async_request(self, wire):
-            body = json.loads(wire.content); calls.append(body)
-            assert set(body['questions']) == {'graph_need'}
-            return httpx2.Response(200, request=wire, json={'model': 'typesafe-ai/jev-1.14.0',
-                'answers': {'graph_need': {'type': 'choice', 'choice': 'uncertain', 'confidence': 1,
-                    'probabilities': {'require_graph': 0, 'no_graph': 0, 'uncertain': 1}}},
+            body = json.loads(wire.content)
+            calls.append(body)
+            questions = body['questions']
+            if set(questions) == {'graph_need'}:
+                selected = {'graph_need': 'uncertain'}
+            else:
+                assert set(questions) == {'requested_work', 'source_use'}
+                selected = {'requested_work': 'discuss', 'source_use': 'source_needed'}
+            return httpx2.Response(200, request=wire, json={'model': 'jev-1.14.0',
+                'answers': {name: {'type': 'choice', 'choice': choice, 'confidence': 1,
+                    'probabilities': {option: float(choice == option) for option in questions[name]['criteria']}}
+                    for name, choice in selected.items()},
                 'usage': {'input_tokens': 10, 'output_tokens': 1}})
     class NoWriter(httpx2.AsyncBaseTransport):
         async def handle_async_request(self, wire):
@@ -998,7 +1008,12 @@ def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
     class Harness(PlanJevHarness):
         def execute(self, adapter, **kwargs):
             holder['adapter'] = adapter
-            return super().execute(adapter, **kwargs)
+            try:
+                return super().execute(adapter, **kwargs)
+            except BaseException:
+                import traceback
+                holder['failure'] = traceback.format_exc()
+                raise
     monkeypatch.setattr(plan_jev_harness, 'default_plan_jev_runtime', lambda: Harness(
         decision_transport=UncertainWire(), writer_transport=NoWriter(),
         decision_api_key='synthetic-not-secret', writer_api_key='synthetic-not-secret'))
@@ -1014,21 +1029,21 @@ def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
             monkeypatch.setattr(plan_graph_need_dispatch, 'settle_graph_need', stop_after_decision)
             monkeypatch.setattr(agent_turn_service, '_interrupt_policy_delivery', lambda *_args, **_kwargs: None)
             stopped = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
-            assert stopped.status_code == 503 and len(calls) == 1
+            assert stopped.status_code == 503 and len(calls) == 2
             current = holder['adapter'].turn
             assert current.graph_context_execution.events[-1].kind == 'native_plan_graph_need_observed_v1'
             with psycopg.connect(application_state_dsn) as conn:
                 conn.execute("UPDATE agent.turn SET claim_expires_at = clock_timestamp() - interval '1 second' WHERE world_id=%s AND turn_id=%s", (current.world_id, current.turn_id))
             monkeypatch.setattr(plan_graph_need_dispatch, 'settle_graph_need', original)
         first = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
-        assert first.status_code == 200, first.text
+        assert first.status_code == 200, first.text + holder.get("failure", "")
         data = first.json()
         assert data['answer']['text'] == GRAPH_NEED_CLARIFICATION_QUESTION
         assert data['plan_context']['completion']['schema'] == 'dmb_plan_graph_need_clarification_v1'
         replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
         assert replay.status_code == 200 and replay.json()['plan_context']['delivery_replay']
         assert replay.json()['answer']['text'] == GRAPH_NEED_CLARIFICATION_QUESTION
-        assert len(calls) == 1
+        assert len(calls) == 2
 
         # A new user answer must continue the same conversation, rather than
         # treating the stored question as an error or replaying the first turn.
@@ -1036,7 +1051,7 @@ def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
         from tests.test_plan_jev_writer import WriterWire
         choices = SourceChoices(no_source=True)
         writer = WriterWire(None, json.dumps({'schema': 'dmb_surface_evidence_answer_v8', 'limitations': [],
-            'answer_segments': [{'kind': 'proposal', 'label': 'invented_idea', 'text': 'Lantern Quay.'}]}))
+            'requested_detail_gaps': [], 'answer_segments': [{'kind': 'proposal', 'label': 'invented_idea', 'text': 'Lantern Quay.'}]}))
         class FollowHarness(PlanJevHarness):
             def execute(self, adapter, **kwargs):
                 writer.adapter = adapter
@@ -1053,4 +1068,4 @@ def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
         history = client.get('/api/live/agent/worlds/' + a.world_id + '/conversation').json()
         assert [row['assistant_text'] for row in history['turns']] == [GRAPH_NEED_CLARIFICATION_QUESTION, 'Lantern Quay.']
         assert any(GRAPH_NEED_CLARIFICATION_QUESTION in json.dumps(call) for call in choices.calls)
-    assert len(calls) == 1
+    assert len(calls) == 2
