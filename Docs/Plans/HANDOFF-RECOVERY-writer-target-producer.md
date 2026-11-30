@@ -1,6 +1,6 @@
 # Recovery: semantic writer targets
 
-**PARKED; production activation HOLD.** The user authorized
+**PARKED pending serving-parent reconciliation.** The user authorized
 the broader recovery and production delivery. The page-offer reader
 [#5254](https://github.com/Drakosfire/DungeonMindBuddy/pull/5254) merged as
 `c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e` and is live via
@@ -53,18 +53,24 @@ its existing bytes. Captured image and discussion paths are coupled to the same
 work-view default; they must be qualified rather than silently left on a newly
 reachable offset-bearing path.
 
-Serial delivery is replanned: park #5253 without merging or activating it;
-design and independently critique the non-native prompt-boundary prerequisite,
-including its reader-first rollback and any safe intermediate release; pin its
-exact base, write lease, PR order and serving topology before implementation.
+The previous blanket activation hold for inherited legacy exposures is withdrawn.
+Current policy does not make an inherited issue a delivery blocker unless it
+affects this candidate or an applicable gate explicitly requires it. The native
+diff changes the captured-editor projection and native proposal packet; source
+review found no newly routed legacy proposal or image traffic. Verify that
+conclusion against the actual serving candidate and configuration, including
+all newly reachable serialized requests. Legacy exposure remains a required
+successor and is not claimed fixed.
+
 The last successful deployment is `c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e`,
-while the configured serving branch has advanced to `5a5ff8f95ee1`. The owner
-must reconcile that pending change and the publisher's live-parent constraint;
-no release order is presumed. After the prerequisite's applicable gates resolve,
-rebase and requalify #5253, then qualify blank-page capture #5249 and automatic
-placement. Remaining recovery work and signed-in production acceptance are
-still required. Concurrent #5250 owns `native_writer.py`; no new lane may edit
-that file without a lease transfer.
+while the configured serving branch has advanced to `5a5ff8f95ee1`. Before
+merging, reconcile the actual live parent, pending serving work and publisher's
+parent rule so this slice does not strand an earlier candidate. Do not deploy
+unrelated changes merely to bypass that gate. #5249 is a held-release stacked
+implementation dependent on this PR; rebase and independently requalify both
+after the relevant predecessors land. Automatic placement, the legacy paths,
+remaining recovery work and signed-in acceptance are still required. #5250
+owns `native_writer.py`; no new lane may edit it without a lease transfer.
 
 The previous hold for the page-offer reader is resolved. Independent critique
 conditionally approved the expanded native scope, with non-native proposal and
@@ -149,12 +155,10 @@ At `36f0badfcb4c4883c0b20a0c51b507d0cf4d6464`, independent cumulative review
 passed; 31 focused native projection and authenticated HTTP cases and 10
 receiver, contextual and image controls passed on the isolated App clone,
 with 19 and 3 existing fixture serializer warnings respectively. These qualify
-the bounded native implementation but do not resolve the mandatory production
-prompt-boundary gate: the recovery owner must remediate the reachable non-native
-proposal route and insertion tool, and establish the legacy image route's
-reachability and safe serialized requests, with compatible reader-first recovery
-and independent review. Until that evidence is available, production activation
-is on HOLD. Unknown-outcome retry refusal and writer dispatch have focused
+the bounded native implementation but do not establish global prompt-boundary
+compliance. The former blanket legacy activation hold was an overbroad reading
+of the inherited-failure rule and is superseded by the candidate-specific gates
+above. Unknown-outcome retry refusal and writer dispatch have focused
 controls, but duplicate HTTP POST safety remains open for the broader recovery
 objective. These tests do not qualify blank-page placement or signed-in production
 acceptance. The serving branch advanced to `5a5ff8f95ee1` after the recorded base;
