@@ -511,3 +511,90 @@ def test_live_recovery_requires_pre_migration_row_parity(tmp_path, monkeypatch, 
     else:
         with pytest.raises(AssertionError, match="pre-migration"):
             operator.require_preserved_rows("unused", "isolated", expected)
+
+
+@pytest.mark.parametrize('reference', ['none', 'packet', 'container', 'tag', 'wrong_image'])
+def test_app_fence_cleanup_removes_only_unreferenced_exact_backup_download(helper, monkeypatch, reference):
+    backup = 'sha256:' + 'f' * 64
+    ref = 'ghcr.io/drakosfire/dungeonmindbuddy@sha256:' + '0' * 64
+    manifest = dict(backup_id=backup, backup_registry_digest=ref.split('@')[1],
+                    rollback_id=OLD_IMAGE, rollback_revision=OLD)
+    calls = []
+
+    def docker(*args):
+        calls.append(args)
+        if args[:2] == ('image', 'inspect'):
+            return json.dumps(dict(
+                Id=OLD_IMAGE if reference == 'wrong_image' else backup,
+                Config={'Labels': {'org.dungeonmindbuddy.image-purpose': 'app-fence-backup',
+                                   'org.opencontainers.image.revision': OLD,
+                                   'org.dungeonmindbuddy.backup-parent-id': OLD_IMAGE}},
+                RepoDigests=[ref], RepoTags=['keep:latest'] if reference == 'tag' else []))
+        if args[:2] == ('container', 'ls'):
+            return 'a' * 64 if reference == 'container' else ''
+        if args[:2] == ('container', 'inspect'):
+            return backup
+        assert args == ('image', 'rm', '--no-prune', ref)
+        return ''
+
+    monkeypatch.setattr(helper, 'docker', docker)
+    pins = {backup} if reference == 'packet' else set()
+    if reference == 'wrong_image':
+        with pytest.raises(ValueError, match='exact release-owned image'):
+            helper.retire_backup_download(manifest, pins)
+    else:
+        result = helper.retire_backup_download(manifest, pins)
+        assert (result == 'retired') == (reference == 'none')
+    assert (('image', 'rm', '--no-prune', ref) in calls) == (reference == 'none')
+
+
+@pytest.mark.parametrize('state', ['disposable', 'pinned', 'ran', 'unexpected_write', 'anonymous_volume'])
+def test_app_fence_cleanup_preserves_used_or_unproven_recovery_containers(helper, monkeypatch, tmp_path, state):
+    cid = 'd' * 64
+    manifest = {'target_schema': '20261130_0221', 'recovery_id': REC_IMAGE}
+    host = {'RestartPolicy': {'Name': 'no'}}
+    config = {'Labels': {}}
+
+    def digest(value):
+        return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+    plan = tmp_path / 'plan.json'
+    plan.write_text(json.dumps({'prepared': {'recovery': {
+        'id': cid, 'config_hash': digest(config), 'host_hash': digest(host),
+    }}}))
+    plan.chmod(0o600)
+    calls = []
+
+    def docker(*args):
+        calls.append(args)
+        if args[:2] == ('container', 'ls'):
+            return cid
+        if args[:2] == ('container', 'inspect'):
+            return json.dumps({
+                'Id': cid, 'Name': '/buddy-dogfood0221-recovery-' + REC_IMAGE[7:19],
+                'Image': REC_IMAGE, 'State': {'Status': 'created',
+                                              'StartedAt': '2026-11-30T00:00:00' if state == 'ran' else '0001-01-01'},
+                'HostConfig': host, 'Config': config,
+                'Mounts': [{'Type': 'volume' if state == 'anonymous_volume' else 'bind', 'Destination': '/state'}],
+            })
+        if args[:2] == ('container', 'diff'):
+            return 'A /unexplained' if state == 'unexpected_write' else 'A /state'
+        assert args == ('container', 'rm', cid)
+        return ''
+
+    monkeypatch.setattr(helper, 'docker', docker)
+    monkeypatch.setattr(helper, 'read_bytes', lambda path: path.read_bytes())
+    if state in {'disposable', 'pinned'}:
+        helper.retire_superseded_recovery(tmp_path, manifest, {cid} if state == 'pinned' else set())
+    else:
+        with pytest.raises(ValueError, match='disposable|filesystem|mounts'):
+            helper.retire_superseded_recovery(tmp_path, manifest, set())
+    assert (('container', 'rm', cid) in calls) == (state == 'disposable')
+
+
+def test_app_fence_cleanup_requires_public_auth_before_reading_retention_records(helper, monkeypatch, tmp_path):
+    monkeypatch.setattr(helper, 'require_lock', lambda: None)
+    monkeypatch.setattr(helper, 'identity', lambda: f'{REV} {IMAGE} healthy')
+    monkeypatch.setattr(helper, 'run', lambda args: '200')
+    with pytest.raises(ValueError, match='signed-out auth'):
+        helper.release_storage_cleanup(tmp_path, {'candidate_revision': REV, 'candidate_id': IMAGE})

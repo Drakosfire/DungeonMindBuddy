@@ -266,6 +266,139 @@ def pull_backup_tool(manifest):
             'published backup tool differs from approved predecessor')
 
 
+def docker(*args):
+    return run(['/usr/bin/docker', '--context', 'default', *args])
+
+
+def verified_success(directory, candidate_id):
+    journal = object_json(read_bytes(directory / 'journal.json'))
+    proof = journal.get('fresh_restore', {})
+    require(journal.get('phase') == 'candidate_healthy'
+            and journal.get('candidate_image') == candidate_id
+            and all(proof.get(key) is True for key in
+                    ('restore_and_fingerprint_parity', 'targeted_rows_unchanged',
+                     'old_reader_refused', 'recovery_read_restore_ok', 'owned_workers_closed')),
+            'no terminal journal with verified App restore')
+    return journal
+
+
+def retire_backup_download(manifest, other_pins):
+    backup = manifest['backup_id']
+    if backup in other_pins:
+        return 'protected_by_another_packet'
+    ref = 'ghcr.io/drakosfire/dungeonmindbuddy@' + manifest['backup_registry_digest']
+    image = object_json(docker('image', 'inspect', '--format', '{{json .}}', ref).encode())
+    labels = image.get('Config', {}).get('Labels', {})
+    require(image.get('Id') == backup
+            and labels.get('org.dungeonmindbuddy.image-purpose') == 'app-fence-backup'
+            and labels.get('org.opencontainers.image.revision') == manifest['rollback_revision']
+            and labels.get('org.dungeonmindbuddy.backup-parent-id') == manifest['rollback_id'],
+            'backup download is not the exact release-owned image')
+    if image.get('RepoTags') or image.get('RepoDigests') != [ref]:
+        return 'protected_by_other_image_references'
+    containers = docker('container', 'ls', '--all', '--quiet', '--no-trunc').splitlines()
+    if containers:
+        images = docker('container', 'inspect', '--format', '{{.Image}}', *containers).splitlines()
+        require(len(images) == len(containers) and all(re.fullmatch(DIGEST, item) for item in images),
+                'unable to verify all container image references')
+        if backup in images:
+            return 'protected_by_container'
+    docker('image', 'rm', '--no-prune', ref)
+    return 'retired'
+
+
+def retire_superseded_recovery(directory, manifest, protected_ids):
+    plan = object_json(read_bytes(directory / 'plan.json'))
+    prepared = plan['prepared']['recovery']
+    identifier = prepared['id']
+    require(type(identifier) is str and re.fullmatch(HEX, identifier),
+            'unknown prepared recovery identity')
+    if identifier in protected_ids:
+        return
+    containers = docker('container', 'ls', '--all', '--quiet', '--no-trunc',
+                        '--filter', 'id=' + identifier).splitlines()
+    if not containers:
+        return
+    require(containers == [identifier], 'unknown prepared recovery inventory')
+    inspected = object_json(docker('container', 'inspect', '--format', '{{json .}}', identifier).encode())
+    expected_name = '/buddy-dogfood' + manifest['target_schema'].split('_')[1] + (
+        '-recovery-' + manifest['recovery_id'][7:19]
+    )
+    def canonical_digest(value):
+        return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    require(inspected['Id'] == identifier and inspected['Name'] == expected_name
+            and inspected['Image'] == manifest['recovery_id']
+            and inspected['State']['Status'] == 'created'
+            and inspected['State']['StartedAt'].startswith('0001-')
+            and inspected['HostConfig']['RestartPolicy']['Name'] in ('', 'no')
+            and canonical_digest(inspected['Config']) == prepared['config_hash']
+            and canonical_digest(inspected['HostConfig']) == prepared['host_hash'],
+            'prepared recovery container is no longer disposable')
+    require(inspected['Mounts'] and all(mount['Type'] == 'bind' for mount in inspected['Mounts']),
+            'recovery container has unknown mounts')
+    destinations = [mount['Destination'] for mount in inspected['Mounts']]
+    for line in docker('container', 'diff', identifier).splitlines():
+        if line in ('C /usr', 'C /usr/sbin', 'A /usr/sbin/docker-init'):
+            continue
+        path = line[2:]
+        require(line.startswith(('A /', 'C /'))
+                and any(target == path or target.startswith(path + '/') for target in destinations),
+                'prepared recovery container has unknown filesystem changes')
+    docker('container', 'rm', identifier)
+    print('BUDDY_APP_FENCE_RECOVERY_CONTAINER_RETIRED', identifier, flush=True)
+
+
+def release_storage_cleanup(directory, manifest):
+    require_lock()
+    expected = f"{manifest['candidate_revision']} {manifest['candidate_id']} healthy"
+    require(identity() == expected, 'storage cleanup requires healthy serving candidate')
+    public = 'https://buddy.dungeonmind.net'
+    curl = ['/usr/bin/curl', '--silent', '--show-error', '--connect-timeout', '5', '--max-time', '15']
+    run(curl + ['--fail', '--output', '/dev/null', public + '/health/ready'])
+    auth = run(curl + ['--output', '/dev/null', '--write-out', '%{http_code}',
+                       public + '/api/auth/current-user'])
+    require(auth == '401', 'storage cleanup requires signed-out auth check')
+    journal = verified_success(directory, manifest['candidate_id'])
+    require(journal['fresh_restore']['head'] == manifest['target_schema'],
+            'restore receipt does not match deployed App schema')
+    current_plan = object_json(read_bytes(directory / 'plan.json'))
+    protected_ids = {journal['new_id'], current_plan['old_id'],
+                     *(item['id'] for item in current_plan['prepared'].values())}
+    other_pins = set()
+    completed = []
+    for sibling in directory.parent.iterdir():
+        if sibling == directory or not re.fullmatch(SHA, sibling.name):
+            continue
+        trusted(sibling, directory=True)
+        pending = object_json(read_bytes(sibling / 'manifest.json'))
+        for key in ('candidate_id', 'rollback_id', 'recovery_id', 'backup_id'):
+            if key in pending:
+                pin = pending[key]
+                require(type(pin) is str and re.fullmatch(DIGEST, pin), 'unknown release image pin')
+                other_pins.add(pin)
+        if pending.get('schema') != REUSABLE_SCHEMA or not (sibling / 'journal.json').is_file():
+            continue
+        previous = object_json(read_bytes(sibling / 'journal.json'))
+        if previous.get('phase') != 'candidate_healthy':
+            continue
+        previous = verified_success(sibling, pending['candidate_id'])
+        require(previous['fresh_restore']['head'] == pending['target_schema']
+                and re.fullmatch(r'[0-9]{8}_[0-9]{4}', pending['target_schema']),
+                'prior restore receipt does not match App schema')
+        if pending['target_schema'] < manifest['source_schema']:
+            completed.append((sibling, pending))
+    require(identity() == expected, 'serving identity changed during cleanup')
+    before = docker('system', 'df', '--format', '{{.Type}} {{.Size}}')
+    outcome = retire_backup_download(manifest, other_pins)
+    for sibling, pending in completed:
+        retire_superseded_recovery(sibling, pending, protected_ids)
+    after = docker('system', 'df', '--format', '{{.Type}} {{.Size}}')
+    for kind, use in [('before', before), ('after', after)]:
+        for row in use.splitlines():
+            print('BUDDY_APP_FENCE_DISK', kind, row, flush=True)
+    print('BUDDY_APP_FENCE_CLEANUP', outcome, flush=True)
+
+
 def deploy(args, request=b''):
     require_lock()
     validate_pins(args)
@@ -320,6 +453,12 @@ def deploy(args, request=b''):
         if os.path.exists(path):
             os.unlink(path)
     print(line, end='', flush=True)
+    if manifest['schema'] == REUSABLE_SCHEMA:
+        try:
+            release_storage_cleanup(directory, manifest)
+        except Exception as error:
+            # Storage maintenance cannot change the outcome of a healthy cutover.
+            print('BUDDY_APP_FENCE_CLEANUP skipped ' + type(error).__name__, flush=True)
 
 
 def read_request(stream):
