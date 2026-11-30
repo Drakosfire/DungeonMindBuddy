@@ -92,7 +92,8 @@ def prospective_selection_types():
 
 
 def play_read_batch_enabled(execution, *, before_sequence=None):
-    return execution.policy.action.surface_id == 'play' and any(
+    action = _action(execution)
+    return action is not None and action.surface_id == 'play' and any(
         type(event) is NativePlayIntentSelectedV1 and event.requested_work == 'read_source'
         for event in execution.events[:before_sequence])
 
