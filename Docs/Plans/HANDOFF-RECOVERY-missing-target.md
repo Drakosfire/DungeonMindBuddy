@@ -54,3 +54,25 @@ dispatch and unmodified page, plus unseen controls. Keep model votes and actual
 source evidence intact. Check current and rollback readers on stored records.
 Collect focused evidence at exact head, independent code review, required checks,
 and release/rollback qualification before production activation.
+
+## Initial characterization
+
+On serving `ebf542fa`, `placement_question` requires a captured capability and
+an unresolved placement. `selected_contract` projects such a selection to the
+existing clarification contract, and the writer asks one inline question. The
+source-free terminal allows that placement question without source acquisition.
+The UI continuation includes the original request and the author's answer; the
+Stafl fixture checks both page-body and anchored placement continuations. These
+are existing component and synthetic workflow evidence, not a live acceptance
+claim for an absent capability.
+
+For the reported shape, placement is absent rather than unresolved, so
+`placement_question` returns none; the harness raises before the writer, and the
+source-free terminal does not accept a `source_lookup` vote with this barrier.
+Removing only the exception would therefore not establish a useful response.
+Changing `placement_question` or the terminal in place would also alter how
+historical executions are interpreted by selected-contract and writer validation.
+Any proposal must explicitly fence old behavior and prove compatible readers,
+including interrupted and completed turns; it must not merely relax source or
+completion validation. Existing unknown-outcome, author intent and explicit
+page confirmation controls remain unchanged.
