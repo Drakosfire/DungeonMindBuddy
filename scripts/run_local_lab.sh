@@ -34,5 +34,14 @@ export UV_PROJECT_ENVIRONMENT="$task_root/cache/venv"
 for path in "$TMPDIR" "$UV_CACHE_DIR" "$UV_PROJECT_ENVIRONMENT"; do
   verify_directory "$path"
 done
+
+# Refuse to start when there is no room for normal system operation. This is a
+# preflight, not a reservation or a limit on writes by the launched command.
+minimum_free_bytes=$((10 * 1024 * 1024 * 1024))
+available_bytes="$(df -B1 --output=avail "$projects" | tail -n 1 | tr -d '[:space:]')"
+if [[ ! "$available_bytes" =~ ^[0-9]+$ ]] || (( available_bytes < minimum_free_bytes )); then
+  echo "Buddy lab requires at least $minimum_free_bytes free bytes on Projects; available: ${available_bytes:-unknown}" >&2
+  exit 1
+fi
 mkdir -p -- "$TMPDIR" "$UV_CACHE_DIR"
 exec "$@"
