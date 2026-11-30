@@ -7411,6 +7411,13 @@ def execute_agent_turn(
                     request, owner=owner, turn=durable_turn, trace_builder=trace)
             if durable_turn is not None:
                 trace.bind_durable_turn(durable_turn)
+            from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
+            if (durable_turn is not None and durable_turn.status != 'completed'
+                    and type(getattr(durable_turn.graph_context_receipt, 'native_query', None))
+                        is NativeBuildRequestQueryV1):
+                raise AgentTurnServiceError(
+                    'This saved attempt needs the newer Build version to resume. You can inspect its history.',
+                    code='turn_receipt_unverifiable', status_code=409, provider_dispatched=False)
             if (durable_turn is not None and request.build_write_capability is not None
                     and _governed_build_turn(request)):
                 from application_state.agent_conversation.build_authoring import recover_prepared_proposal, recover_prepared_image

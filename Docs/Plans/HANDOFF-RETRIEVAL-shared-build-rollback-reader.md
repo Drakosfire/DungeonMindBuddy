@@ -21,3 +21,7 @@ reader-first release must succeed before deploying a producer that emits the
 new receipt. Qualify the current production pins through the approved image
 workflow. No benchmark provider calls, primary content writes, or migrations
 are required for this reader release.
+
+An interrupted shared Build request remains viewable on rollback. Recovery,
+completion, and question-only Retry require the newer producer, so the old
+serving image must refuse those mutations without dispatch.

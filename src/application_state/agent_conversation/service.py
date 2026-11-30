@@ -4985,7 +4985,10 @@ class AgentConversationService:
             turn = _ordinary_mutation_turn(turn, result.conversation_id)
             if turn is None or turn.conversation_id != result.conversation_id:
                 raise ApplicationStateNotFoundError("turn not found in verified World conversation")
-            from .native_context import BuildPendingContextReceiptV1
+            from .native_context import BuildPendingContextReceiptV1, NativeBuildRequestQueryV1
+            if (turn.status != 'completed'
+                    and type(getattr(turn.graph_context_receipt, 'native_query', None)) is NativeBuildRequestQueryV1):
+                raise ApplicationStateConflictError('Shared Build completion requires the newer serving producer')
             if type(turn.graph_context_receipt) is BuildPendingContextReceiptV1:
                 if (pending_pointer is None or pending_current_access is None
                         or pending_pointer.revision != turn.graph_context_receipt.conversation_observation.pointer_revision
@@ -5384,6 +5387,9 @@ class AgentConversationService:
                 raise ApplicationStateNotFoundError(
                     "turn not found in verified World conversation"
                 )
+            from .native_context import NativeBuildRequestQueryV1
+            if type(getattr(turn.graph_context_receipt, 'native_query', None)) is NativeBuildRequestQueryV1:
+                raise ApplicationStateConflictError('Shared Build completion requires the newer serving producer')
             now = repo.database_clock(conn)
             if (
                 turn.status != "running"

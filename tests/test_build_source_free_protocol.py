@@ -302,6 +302,31 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
         }))
 
 
+def test_rollback_reader_fences_shared_interrupted_recovery_and_retry(monkeypatch):
+    from contextlib import nullcontext
+    from application_state.agent_conversation import retry, service
+    from application_state.errors import ApplicationStateConflictError
+
+    _, row, references = shared_build_storage_row('closed_batch')
+    row['status'] = 'interrupted'
+    row['claim_expires_at'] = None
+    turn = repository._turn_from_row(None, row, references=references)
+    app = service.AgentConversationService()
+    conn = object()
+    monkeypatch.setattr(service, '_ready_dsn', lambda: 'unused-test-dsn')
+    monkeypatch.setattr(app, '_transaction', lambda _: nullcontext(conn))
+    monkeypatch.setattr(repository, 'lock_turn', lambda *_: turn)
+    monkeypatch.setattr(repository, 'complete_prepared_build_turn',
+                        lambda *args, **kwargs: pytest.fail('rollback writer was entered'))
+    result = t.TurnResult.model_construct(
+        world_id=turn.world_id, conversation_id=turn.conversation_id,
+        turn_id=turn.turn_id, expected_revision=turn.revision,
+        completion=t.BuildAuthoringCompletionV1.model_construct())
+    with pytest.raises(ApplicationStateConflictError, match='newer serving producer'):
+        app.recover_prepared_build_turn(result)
+    assert retry._settled(conn, turn, lock=True) == 'unverified'
+
+
 def test_shared_build_reader_reopens_a_current_graph_assertion_batch(core_read):
     from types import SimpleNamespace
 
