@@ -1,6 +1,7 @@
 """Actual APP contract boundaries; no network or retained user data."""
 
 import json
+from hashlib import sha256
 from uuid import uuid4
 import pytest
 from jsonschema import Draft202012Validator
@@ -596,3 +597,50 @@ def test_split_retry_reader_preserves_opening_and_rejects_unadmitted_mapping(ret
     else:
         with pytest.raises(ValueError, match="cannot replace the retained opening intent"):
             c.validate_native_action_events(candidate)
+
+
+@pytest.mark.parametrize("marked", [True, False])
+def test_split_retry_reader_reconstructs_captured_draft_record(marked):
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.build_draft_context import (
+        BuildDraftContextRecordV1, BuildDraftContextRequestV1, BuildDraftSnapshotV1, digest,
+    )
+    from application_state.errors import ApplicationStateIntegrityError
+    from tests.test_build_source_free_protocol import shared_build_storage_row
+
+    _, row, references = shared_build_storage_row("settled")
+    execution = row["graph_context_execution"]
+    intent = execution["policy"]["action"]["intent"]
+    basis = row["graph_context_receipt"]["work_context"]["source_basis"]
+    pointer_revision = row["graph_context_receipt"]["native_query"]["conversation_observation"]["pointer_revision"]
+    snapshot = BuildDraftSnapshotV1(**basis, draft_markdown="draft",
+        draft_sha256=sha256(b"draft").hexdigest(), editor_sha256="c" * 64, draft_generation=1)
+    request = BuildDraftContextRequestV1(snapshot=snapshot, conversation_id=row["conversation_id"],
+                                         expected_pointer_revision=pointer_revision)
+    intent["build_draft_context_sha256"] = digest(request.model_dump(mode="json", by_alias=True))
+    intent["retry_of"] = {"turn_id": str(uuid4()), "revision": 1, "question_only": True,
+                          **({"answer_in_conversation": True} if marked else {})}
+    fingerprint = t.submitted_turn_intent_fingerprint_v2(t.BuildGraphIntentV1.model_validate(intent))
+    row["submitted_intent_fingerprint_v2"] = fingerprint
+    record = BuildDraftContextRecordV1(record_id=uuid4(), turn_id=row["turn_id"],
+        conversation_id=row["conversation_id"], attempt=1, submitted_intent_fingerprint=fingerprint,
+        expected_pointer_revision=pointer_revision, snapshot=snapshot)
+    capture = t.BuildDraftContextCapturedV1(kind="build_draft_context_captured_v1", event_id=uuid4(),
+                                            sequence=0, record=record)
+    execution["execution_policy_sha256"] = t.canonical_sha256({
+        key: execution[key] for key in ("schema", "context_receipt_sha256", "policy")})
+    for event in execution["events"]:
+        event["sequence"] += 1
+        if "execution_policy_sha256" in event:
+            event["execution_policy_sha256"] = execution["execution_policy_sha256"]
+        if event["kind"] == "build_opening_intent_selected_v1":
+            event["requested_work"] = "write_current_page"
+    execution["events"].insert(0, capture.model_dump(mode="json", by_alias=True))
+    if marked:
+        restored = repository._turn_from_row(None, row, references=references)
+        opening = next(e for e in restored.graph_context_execution.events if type(e) is t.BuildOpeningIntentSelectedV1)
+        resolved = next(e for e in restored.graph_context_execution.events if type(e) is t.BuildRequestedWorkResolutionV1)
+        assert (opening.requested_work, resolved.requested_work) == ("write_current_page", "discuss")
+    else:
+        with pytest.raises(ApplicationStateIntegrityError, match="Stored native context failed typed validation"):
+            repository._turn_from_row(None, row, references=references)
