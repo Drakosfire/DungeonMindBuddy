@@ -113,6 +113,16 @@ and stays parked. #5243, #5245, #5247, and #5249 have no paths in this
 slice. Native capture and ranking will run outside the App lock.
 An admitted ranked checkpoint cannot fall through to eager Graph discovery.
 
+The next Build slice admits the shared seeded Jev wire and lifecycle under
+the existing pending claim. It owns `build_pending_ranked_sources.py`, the
+Build pending event union and provider validation, the existing pending
+append and closed producer list, and the shared decision dispatcher.
+Build keeps its role and request accounting. Verify dispatch and exact
+SDK result readback before connecting the post-decision Graph handoff.
+The scope includes the shared Graph-need authorization type and Build's
+existing capacity validation. Plan and Play retain their existing accounting.
+The parked #5241 and the active Build recovery drafts remain separate.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

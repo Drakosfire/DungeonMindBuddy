@@ -468,6 +468,8 @@ def validate_pending_graph(context, execution):
         context, execution, graph_events, pending_sha=pending_sha, need_auth=need_auth)
     authorized_parent = None
     if need_auth:
+        if need_auth.build_context is not None:
+            raise ValueError('Plan and Play Graph authorization cannot carry Build accounting')
         if play:
             if not ranked_passages or play_intent is None or play_intent.requested_work != 'read_source':
                 raise ValueError('Play Graph decision requires its settled ranked passages and source intent')

@@ -60,8 +60,8 @@ def mode_context(event):
     from .build_pending_app_coverage import BuildAppCoverageAuthorizedV1
     if type(event) in (BuildAppPageSelectionAuthorizedV1, BuildAppCoverageAuthorizedV1, BuildSourceScopeAuthorizedV1):
         return event
-    from .native_retrieval import NativeRetrievalAuthorizedV1
-    if type(event) is NativeRetrievalAuthorizedV1 and event.build_context is not None:
+    from .native_retrieval import NativePlanGraphNeedAuthorizedV1, NativeRetrievalAuthorizedV1
+    if type(event) in (NativeRetrievalAuthorizedV1, NativePlanGraphNeedAuthorizedV1) and event.build_context is not None:
         return event.build_context
     raise ValueError("Build decision requires its actual mode-bound dispatch context")
 

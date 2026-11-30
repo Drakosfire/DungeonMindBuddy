@@ -3485,7 +3485,11 @@ class _PolicyExecutionAdapter:
 
             pending = uses_build_source_observation(self._broker_execution())
             if pending or record_options or checkpoint is None or not self.fence.commit_plan_provider_outcome(event):
-                if pending:
+                ranked = getattr(self, '_prepared_ranked_build_decision', None)
+                if (pending and ranked is not None and str(ranked.attempt_id) == str(self.last_provider_attempt_id)):
+                    result = self.fence.append('_advance_pending_build_ranked_decision', 'event', event,
+                        prepared_request=ranked.body, authorize_current_access=self.pending_build_access)
+                elif pending:
                     if not callable(self.pending_build_access):
                         raise ValueError('Pending lifecycle requires its current App access owner')
                     from application_state.agent_conversation.native_execution import NativeBuildWriterAuthorizedV2

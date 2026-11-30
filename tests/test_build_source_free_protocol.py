@@ -535,7 +535,7 @@ def test_pending_draft_cannot_replace_a_resealed_captured_pointer():
         effective_pending_source(changed, execution)
 
 
-def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', lore_page=False):
+def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', lore_page=False, sdk_model=None):
     """Real service decisions, fake transaction/row owners; not SQL qualification."""
     from contextlib import contextmanager
     from datetime import UTC, datetime, timedelta
@@ -544,6 +544,18 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
     from tests.test_surface_native_execution import BUILD_TURN_ID
     from tests.test_build_source_free_routing import pending_work_prefix, settled_source, prepared_query
     sub = pending_submission(with_source=with_source, lore_page=lore_page)
+    if sdk_model is not None:
+        receipt = sub.graph_context_receipt.model_dump(mode='json', by_alias=True)
+        receipt.pop('context_receipt_sha256')
+        receipt['assembled_input']['provider_model_name'] = sdk_model
+        receipt = seal_pending_receipt(receipt)
+        policy = sub.graph_context_execution.policy
+        roles = policy.provider_roles
+        policy = policy.model_copy(update={'provider_roles': roles.model_copy(update={
+            'controller': roles.controller.model_copy(update={'model': sdk_model}),
+        })})
+        sub = sub.model_copy(update={'graph_context_receipt': receipt,
+            'graph_context_execution': pending_execution(receipt, policy)})
     events = pending_work_prefix(sub.graph_context_execution.policy, scope=scope)
     if lore_page:
         from tests.test_surface_native_execution import build_resolution
@@ -708,7 +720,8 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
     from tests.test_build_source_free_routing import settled_source
     from tests.test_native_corpus_source_access import lane, admit, capture
 
-    state, legacy_graph = settlement_harness(monkeypatch, with_source=True, scope='source_lookup')
+    from application_state.agent_conversation.jev_retrieval_contract import MODEL
+    state, legacy_graph = settlement_harness(monkeypatch, with_source=True, scope='source_lookup', sdk_model=MODEL)
     turn = state.turn
     authority = settled_source(managed_world_id=turn.world_id)
     keys = dict(world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
@@ -746,6 +759,72 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
     with pytest.raises(ApplicationStateConflictError, match='decision before Graph preparation'):
         legacy_graph(revision=ranked.revision)
     assert state.materialized == 0 and state.depth == 0
+
+    import asyncio
+    from types import SimpleNamespace
+    import httpx2
+    from apps.live_control_server.services.agent_turn_service import _PolicyExecutionAdapter
+    from apps.live_control_server.services.build_jev_accounting import ExperimentalAccounting
+    from apps.live_control_server.services.plan_graph_need_dispatch import PlanGraphNeedDispatch
+
+    class Fence:
+        @property
+        def turn(self):
+            return state.turn
+
+        def plan_provider_checkpoint(self, _attempt_id):
+            return None
+
+        def append(self, method, field, value, **options):
+            assert method == '_advance_pending_build_ranked_decision'
+            options.pop('authorize_current_access')
+            if field == 'event' and value.kind == 'native_plan_graph_need_authorized_v1':
+                from application_state.errors import ApplicationStateValidationError
+                mismatched = value.model_copy(update={'input_estimator': 'different-accounting-policy'})
+                with pytest.raises(ApplicationStateValidationError, match='accounting differs'):
+                    state.service._advance_pending_build_ranked_decision(
+                        expected_revision=self.turn.revision, **keys, **options, event=mismatched)
+                assert state.persisted == 2
+            return state.service._advance_pending_build_ranked_decision(
+                expected_revision=self.turn.revision, **keys, **options, **{field: value})
+
+    class Adapter(SimpleNamespace):
+        record_lifecycle = _PolicyExecutionAdapter.record_lifecycle
+
+        def _is_build_turn(self):
+            return True
+
+        def _broker_execution(self):
+            return self.fence.turn.graph_context_execution
+
+        def _capture_prepared_prompt(self, *_args):
+            pass
+
+    class Wire(httpx2.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            assert state.depth == 0
+            body = json.loads(request.content)
+            assert body['state']['ranked_source_passages'] == [{'handle': 'p1', 'text': text}]
+            assert state.turn.graph_context_execution.events[-1].outcome == 'sdk_entered'
+            return httpx2.Response(200, request=request, json={
+                'model': body['model'], 'usage': {'input_tokens': 9, 'output_tokens': 3},
+                'answers': {
+                    'graph_need': {'type': 'choice', 'choice': 'no_graph', 'confidence': 1,
+                        'probabilities': {'require_graph': 0, 'no_graph': 1, 'uncertain': 0}},
+                    'p1': {'type': 'choice', 'choice': 'keep', 'confidence': 1,
+                        'probabilities': {'keep': 1, 'skip': 0}},
+                },
+            })
+
+    adapter = Adapter(fence=Fence(), pending_build_access=state.authorize, context_capture=None, failure=None,
+        trace=None, rules_runtime=None)
+    adapter._build_jev_accounting = ExperimentalAccounting('fixture', len)
+    dispatch = PlanGraphNeedDispatch(adapter, dialogue=())
+    observed = asyncio.run(dispatch.run(transport=Wire(), api_key='synthetic-not-secret'))
+    assert observed.choice == 'no_graph' and observed.kept_seed_aliases == ('p1',)
+    assert state.turn.graph_context_execution.events[-1] == observed
+    assert t.Turn.model_validate_json(state.turn.model_dump_json(by_alias=True)) == state.turn
+    assert state.persisted == 6 and state.materialized == 0
 
 
 def test_service_pending_settlement_cannot_replace_an_admitted_source(monkeypatch):

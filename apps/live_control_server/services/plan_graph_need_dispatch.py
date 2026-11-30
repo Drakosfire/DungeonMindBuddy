@@ -20,25 +20,29 @@ class PlanGraphNeedDispatch:
     """Dispatch once; actual SDK callbacks own authorization and result admission."""
     def __init__(self, adapter, *, dialogue):
         from application_state.agent_conversation.native_context import NativePlanGraphQueryPendingV1, NativePlayGraphQueryPendingV1
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
         self.adapter = adapter
         if adapter.fence is None:
             raise ValueError('Graph-need dispatch requires the actual claimed Plan turn')
         turn = adapter.fence.turn
         context = turn.graph_context_receipt
-        play = type(context.native_query) is NativePlayGraphQueryPendingV1
-        if not play and type(context.native_query) is not NativePlanGraphQueryPendingV1:
-            raise ValueError('Graph-need dispatch requires its exact pending receipt')
         execution = turn.graph_context_execution
+        self.build = uses_build_source_observation(execution)
+        query = getattr(context, 'native_query', None)
+        play = type(query) is NativePlayGraphQueryPendingV1
+        if not self.build and not play and type(query) is not NativePlanGraphQueryPendingV1:
+            raise ValueError('Graph-need dispatch requires its exact pending receipt')
         last = execution.events[-1] if execution.events else None
         if type(last) is NativePlanSeedReadAuthorizedV1:
             from .agent_turn_service import AgentTurnServiceError
             raise AgentTurnServiceError('The earlier ranked source read has an uncertain outcome.',
                 code='plan_ranked_source_outcome_uncertain', status_code=409, provider_dispatched=False)
         self.parent = NativePlanGraphNeedInputV1(
-            pending_query_sha256=t.canonical_sha256(context.native_query),
+            pending_query_sha256=context.context_receipt_sha256 if self.build else t.canonical_sha256(query),
             admission_sha256=t.canonical_sha256(context.assembled_input),
             question=turn.graph_context_execution.policy.action.intent.message,
-            dialogue=() if play else tuple(dialogue), current_work='' if play else adapter.work.plan_markdown,
+            dialogue=() if play or self.build else tuple(dialogue),
+            current_work='' if play or self.build else adapter.work.plan_markdown,
             exclusion_guidance_version='v1',
             ranked_passages=last.passages if type(last) is NativePlanSeedReadSettledV1 else ())
         self.prepared = self.authorization = self.selection = None
@@ -53,19 +57,38 @@ class PlanGraphNeedDispatch:
         turn = a.fence.turn
         execution = turn.graph_context_execution
         role = execution.policy.provider_roles.controller
+        body = strict_json(prepared.body.decode())
+        if self.build:
+            from application_state.agent_conversation.native_retrieval import RankedBuildDecisionContextV1
+            from .build_jev_dispatch import prepared_view
+
+            accounting = a._build_jev_accounting
+            view = prepared_view(prepared, body['state'], accounting=accounting, host_phase='source_scope')
+            accounting_fields = dict(input_accounting_kind='estimated_token_count',
+                input_estimator=accounting.descriptor['policy'], input_tokens=accounting.estimate(body),
+                output_token_reserve=0, build_context=RankedBuildDecisionContextV1(
+                    context_mode=view['contextMode'], max_question_input_tokens=view['maxQuestionInputTokens'],
+                    dispatch_identity_sha256=view['dispatchIdentitySha256']))
+        else:
+            accounting_fields = dict(input_accounting_kind='conservative_upper_bound',
+                input_estimator=turn.graph_context_receipt.assembled_input.tokenizer_name,
+                input_tokens=len(prepared.body) + 64 * (1 + json_container_count(body)),
+                output_token_reserve=turn.graph_context_receipt.assembled_input.output_token_reserve)
         auth = NativePlanGraphNeedAuthorizedV1(event_id=uuid4(), sequence=len(execution.events),
             provider_attempt_id=UUID(prepared.attempt_id), decision_request_id=uuid4(),
             parent_request_sha256=self.parent.digest, parent_json=self.parent.model_dump_json(by_alias=True),
             envelope_sha256=prepared.body_sha256, serializer_version='typesafe-sdk-json-v1',
             provider=role.provider, model=role.model, api_mode=role.api_mode,
-            tool_schema_sha256=sha256(b'[]').hexdigest(), input_accounting_kind='conservative_upper_bound',
-            input_estimator=turn.graph_context_receipt.assembled_input.tokenizer_name,
-            input_tokens=len(prepared.body) + 64 * (1 + json_container_count(strict_json(prepared.body.decode()))),
-            output_token_reserve=turn.graph_context_receipt.assembled_input.output_token_reserve,
+            tool_schema_sha256=sha256(b'[]').hexdigest(), **accounting_fields,
             included_assertion_ids=[], included_relationship_ids=[], included_evidence_ref_ids=[],
             included_graph_event_ids=[], included_source_read_event_ids=[])
-        a.turn = _require_fresh_execution_append(a.fence.append('_authorize_plan_graph_need', 'authorization', auth,
-            prepared_request=prepared.body))
+        if self.build:
+            appended = a.fence.append('_advance_pending_build_ranked_decision', 'event', auth,
+                prepared_request=prepared.body, authorize_current_access=a.pending_build_access)
+            a._prepared_ranked_build_decision = prepared
+        else:
+            appended = a.fence.append('_authorize_plan_graph_need', 'authorization', auth, prepared_request=prepared.body)
+        a.turn = _require_fresh_execution_append(appended)
         a.last_provider_attempt_id = auth.provider_attempt_id
         a._capture_prepared_prompt({'provider': role.provider, 'model': role.model, 'apiMode': role.api_mode,
             'payloadJson': prepared.body.decode(), 'payloadSha256': prepared.body_sha256,
@@ -94,8 +117,12 @@ class PlanGraphNeedDispatch:
         if self.prepared is None or self.authorization is None or self.selection is not None:
             raise ValueError('Graph-need result requires one actual authorized SDK dispatch')
         a = self.adapter
-        a.turn = _require_fresh_execution_append(a.fence.append('_record_plan_graph_need_result', 'sdk_result', result,
-            event_id=uuid4()))
+        if self.build:
+            appended = a.fence.append('_advance_pending_build_ranked_decision', 'sdk_result', result,
+                event_id=uuid4(), authorize_current_access=a.pending_build_access)
+        else:
+            appended = a.fence.append('_record_plan_graph_need_result', 'sdk_result', result, event_id=uuid4())
+        a.turn = _require_fresh_execution_append(appended)
         self.selection = a.turn.graph_context_execution.events[-1]
         return self.selection
 

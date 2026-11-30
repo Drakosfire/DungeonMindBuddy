@@ -34,6 +34,13 @@ class NativeRetrievalAuthorizedV1(t.PlanJevProviderAuthorizedV1):
     play_intent_opening: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class RankedBuildDecisionContextV1(t.StrictModel):
+    context_mode: Literal['default'] = 'default'
+    context_phase: Literal['source_scope'] = 'source_scope'
+    max_question_input_tokens: int = Field(strict=True, ge=0)
+    dispatch_identity_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+
 class NativePlanOpeningAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
     """One actual SDK envelope explicitly produces work and its first batch."""
     kind: Literal['native_plan_opening_authorized_v1'] = 'native_plan_opening_authorized_v1'
@@ -44,6 +51,8 @@ class NativePlanGraphNeedAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
     """An actual Plan Graph-need SDK request, before Graph acquisition."""
     kind: Literal['native_plan_graph_need_authorized_v1'] = 'native_plan_graph_need_authorized_v1'
     parent_json: str = Field(min_length=1)
+    build_context: RankedBuildDecisionContextV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None)
 
 
 class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):

@@ -805,6 +805,7 @@ BuildPendingPrefixEventV1 = Annotated[
     | t.RelatedPagesSelection | t.RelatedPageRead | t.BuildDraftContextCapturedV1 | t.BuildRequestedWorkResolutionV1
     | NativeBuildSourceSettledV1 | BuildAppPageCatalogObservedV1 | t.BuildPriorBodyEvidenceAdmittedV3
     | NativePlanSeedReadAuthorizedV1 | NativePlanSeedReadSettledV1
+    | NativePlanGraphNeedAuthorizedV1 | NativePlanGraphNeedObservedV1
     | NativeRetrievalAuthorizedV1 | NativeRetrievalSelectedV1 | BuildSavedStatblockReadV1 | NativeRetrievalSelectedV2 | NativeReadBatchConcludedV1
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
     | t.NativeBodySearchAuthorizedV1 | t.NativeBodySearchObservedV1
@@ -883,6 +884,9 @@ class BuildPendingExecutionV1(Strict):
                             or (event.provider, event.model, event.api_mode)
                             != self.policy.provider_roles.controller.identity()):
                         raise ValueError('Pending retrieval requires its settled source and actual Build controller')
+                elif type(event) is NativePlanGraphNeedAuthorizedV1:
+                    if settled or not work_selected:
+                        raise ValueError('Ranked Build decision must follow work and precede Graph settlement')
                 elif type(event) is BuildAppCoverageAuthorizedV1:
                     if settled:
                         raise ValueError('App coverage cannot follow native source preparation')
@@ -1040,6 +1044,9 @@ def _validate_build_request_events(execution):
                         or (event.provider, event.model, event.api_mode)
                         != execution.policy.provider_roles.controller.identity()):
                     raise ValueError('Pending retrieval requires its settled source and actual Build controller')
+            elif type(event) is NativePlanGraphNeedAuthorizedV1:
+                if settled or not work_selected:
+                    raise ValueError('Ranked Build decision must follow work and precede Graph settlement')
             elif type(event) is BuildSourceScopeAuthorizedV1:
                 if settled:
                     raise ValueError("Build source scope cannot follow source preparation")
