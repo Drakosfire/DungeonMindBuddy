@@ -397,16 +397,16 @@ def _body_handle(catalog, retrieval_kind, section_id):
 
 
 def _body_group(turn, execution, grants, *, settled=False):
-    """One exact catalog binds the complete immutable member/access span."""
+    """Bind consecutive extents to one selection and their exact catalogs."""
     from . import types as t
     if not grants or len({g.event_id for g in grants}) != len(grants):
         raise ValueError('Native body group repeats a grant')
     first = grants[0]
-    if any((g.search_event_id, g.catalog_sha256, g.provider_attempt_id)
-            != (first.search_event_id, first.catalog_sha256, first.provider_attempt_id) for g in grants):
-        raise ValueError('Native body group requires the same exact catalog and source member')
-    catalog = _body_catalog(execution, first.search_event_id, first.catalog_sha256)
-    handles = [_body_handle(catalog, g.retrieval_kind, g.section_id) for g in grants]
+    if any((g.search_event_id, g.provider_attempt_id)
+            != (first.search_event_id, first.provider_attempt_id) for g in grants):
+        raise ValueError('Native body group requires the same search and controller')
+    catalogs = tuple(_body_catalog(execution, g.search_event_id, g.catalog_sha256) for g in grants)
+    handles = [_body_handle(c, g.retrieval_kind, g.section_id) for c, g in zip(catalogs, grants, strict=True)]
     if len(set(handles)) != len(handles):
         raise ValueError('Native body group repeats a selected extent')
     choices = [e for e in execution.events if isinstance(e, t.PlanJevRetrievalSelectionV1)
@@ -429,13 +429,13 @@ def _body_group(turn, execution, grants, *, settled=False):
     if positions != list(range(positions[0], positions[0] + len(positions))):
         raise ValueError('Native body group must follow consecutive selected order')
     if len(grants) > 1 and (any(g.retrieval_kind != 'section' for g in grants)
-            or native_full_document_handle(first.catalog_sha256) in selection.selected_handles):
+            or any(native_full_document_handle(g.catalog_sha256) in selection.selected_handles for g in grants)):
         raise ValueError('Full-document coverage is a native body group boundary')
-    return catalog, selection
+    return catalogs, selection
 
 
 def authorize_body_reads_locked(turn, *, grants):
-    """Commit every extent grant before the group's single physical capture."""
+    """Commit every extent grant before physical capture."""
     _, execution = _owner(turn, require_source=True)
     fields = {'event_id', 'search_event_id', 'catalog_sha256', 'retrieval_kind', 'section_id'}
     if type(grants) is not tuple or not grants or any(type(g) is not dict or set(g) != fields for g in grants):
@@ -480,7 +480,7 @@ class NativeBodyCapture:
 
 
 def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
-    """Validate and atomically settle the selected extents of one exact member."""
+    """Settle a batch of exact extents, or its known prefix after interrupted I/O."""
     if (read is None) == (capture is None):
         raise ValueError('Native body observation requires exactly one capture owner')
     receipt, execution = _owner(turn, require_source=True)
@@ -504,35 +504,58 @@ def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
         start -= 1
     while end < len(execution.events) and type(execution.events[end]) is NativeBodyReadAuthorizedV1:
         end += 1
-    if [e.event_id for e in execution.events[start:end]] != [g.event_id for g in grants]:
+    issued = tuple(execution.events[start:end])
+    grouped_capture = type(capture) is tuple
+    if grants != issued[:len(grants)] or (not grouped_capture and grants != issued):
         raise ValueError('Native body observations must settle the complete issued group')
-    if any(priors):
-        if not all(priors) or [p.sequence for p in priors] != list(range(priors[0].sequence, priors[0].sequence + len(priors))):
-            raise ValueError('Native body observation replay is partial or reordered')
-        _body_group(turn, execution, grants, settled=True)
-        return priors
-    catalog, selection = _body_group(turn, execution, grants)
-    if any(g.provider_attempt_id != selection.controller_attempt_id for g in grants):
-        raise ValueError('Native body authorization is no longer current')
-    group_ids = {g.event_id for g in grants}
-    if any(type(e) is NativeBodyReadObservedV1 and e.authorization_event_id in group_ids for e in execution.events):
-        raise ValueError('Native body group already has an observation; reuse its receipt')
+    catalogs, _ = _body_group(turn, execution, issued, settled=any(priors))
     from .build_pending_native import read_source_authority
     authority = read_source_authority(receipt, execution)
-    if capture is not None:
-        if (type(capture) is not NativeBodyCapture or capture.authority != authority
-                or capture.member != catalog.source):
-            raise ValueError('Native body capture differs from its exact authorized member')
-        text = capture.text
-    else:
-        # Pending acquisition retains its existing callback boundary.
-        text = read(deepcopy(authority), deepcopy(catalog.source))
+    members = {catalog.catalog_sha256: catalog.source for catalog in catalogs}
+    if grouped_capture:
+        known = tuple(members)[:len(capture)]
+        if (not capture or len(capture) != len(known) or any(
+                type(material) is not NativeBodyCapture or material.authority != authority
+                or material.member != members[key] for key, material in zip(known, capture, strict=True))):
+            raise ValueError('Native body capture differs from its exact authorized members')
+        text_by_catalog = dict(zip(known, (material.text for material in capture), strict=True))
+        prefix = next((i for i, g in enumerate(issued) if g.catalog_sha256 not in text_by_catalog), len(issued))
+        if len(reads) != prefix:
+            raise ValueError('Native body observations must settle the complete captured prefix')
+        texts = tuple(text_by_catalog[g.catalog_sha256] for g in grants)
+        if any(text is not None and not isinstance(text, str) for text in texts):
+            raise ValueError('Native body owner must return verified text or explicit unavailability')
+    elif len(members) != 1:
+        raise ValueError('Native body group requires detached captures for multiple members')
+    group_ids = {g.event_id for g in issued}
+    observations = tuple(e for e in execution.events
+        if type(e) is NativeBodyReadObservedV1 and e.authorization_event_id in group_ids)
+    if any(priors):
+        if priors != observations:
+            raise ValueError('Native body observation replay is partial or reordered')
+        if grouped_capture and any(
+                _body_observation(grant, catalog, text, event_id=prior.event_id, sequence=prior.sequence) != prior
+                for grant, catalog, text, prior in zip(grants, catalogs[:len(grants)], texts, priors, strict=True)):
+            raise ValueError('Native body observation replay changed a stored outcome')
+        return priors
+    if observations:
+        raise ValueError('Native body group already has an observation; reuse its receipt')
+    if not grouped_capture:
+        member = catalogs[0].source
+        if capture is not None:
+            if (type(capture) is not NativeBodyCapture or capture.authority != authority
+                    or capture.member != member):
+                raise ValueError('Native body capture differs from its exact authorized member')
+            text = capture.text
+        else:
+            text = read(deepcopy(authority), deepcopy(member))
+        if text is not None and not isinstance(text, str):
+            raise ValueError('Native body owner must return verified text or explicit unavailability')
+        texts = (text,) * len(grants)
     if reads != tuple(dict(event_id=eid, authorization_event_id=aid) for eid, aid in command):
         raise ValueError('Native body group command changed during physical capture')
-    if text is not None and not isinstance(text, str):
-        raise ValueError('Native body owner must return verified text or explicit unavailability')
-    return tuple(_body_observation(g, catalog, text, event_id=eid,
-        sequence=len(execution.events) + i) for i, (g, (eid, _)) in enumerate(zip(grants, command, strict=True)))
+    return tuple(_body_observation(g, catalog, text, event_id=eid, sequence=len(execution.events) + i)
+        for i, (g, catalog, text, (eid, _)) in enumerate(zip(grants, catalogs[:len(grants)], texts, command, strict=True)))
 
 
 def authorize_direct_sources_locked(turn, *, grants):

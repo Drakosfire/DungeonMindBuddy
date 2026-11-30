@@ -783,8 +783,8 @@ class NativeBodyNavigation:
         ))
 
     def select(self, handles):
-        # Close Core's read transport separately from the APP commit's exception
-        # handling. Each observation still owns its original durable boundary.
+        # Reuse transports across selected work. Each source operation retains
+        # its own durable grant and outcome boundaries.
         from application_state.agent_conversation.service import reuse_source_append_connection
 
         with reuse_source_append_connection(), closing(ExitStack()) as source_session:
@@ -860,29 +860,39 @@ class NativeBodyNavigation:
                     if turn is not None:
                         _, search, _, _ = self._events(turn)
                         search_event_id = search.event_id
-                        selection_handles = current_selection(turn).selected_handles
+                        selection_handles = tuple(current_selection(turn).selected_handles)
                         catalog = next(row for row in search.catalogs if row.catalog_sha256 == catalog_sha)
                     else:
                         search_event_id, selection_handles, catalog = session.source_batch_catalog(catalog_sha)
-                    group_handles = [handle]
+                    catalogs = {catalog_sha: catalog}
+                    extents = [(handle, catalog_sha, section)]
                     if kind == 'section' and 'native-full-document:' + catalog_sha not in selection_handles:
                         position = selection_handles.index(handle)
-                        for following in handles[index + 1:]:
-                            if (not following.startswith('native-body:' + catalog_sha + ':')
-                                    or selection_handles.index(following) != position + len(group_handles)
+                        following_selections = selection_handles[position + 1:]
+                        for following, selected in zip(handles[index + 1:], following_selections):
+                            if (following != selected or not following.startswith('native-body:')
+                                    or following not in offered
                                     or self._fulfilled_in_current_selection(following)):
                                 break
-                            group_handles.append(following)
+                            following_sha, following_section = following.removeprefix('native-body:').split(':', 1)
+                            if 'native-full-document:' + following_sha in selection_handles:
+                                break
+                            if following_sha not in catalogs:
+                                if turn is None:
+                                    _, _, catalogs[following_sha] = session.source_batch_catalog(following_sha)
+                                else:
+                                    catalogs[following_sha] = next(row for row in search.catalogs
+                                        if row.catalog_sha256 == following_sha)
+                            extents.append((following, following_sha, following_section))
                     grants = self._commit('authorize_native_body_reads', grants=tuple(dict(
-                        event_id=uuid4(), search_event_id=search_event_id, catalog_sha256=catalog_sha,
-                        retrieval_kind=kind, section_id=None if kind == 'full_document' else h.removeprefix('native-body:').split(':', 1)[1])
-                        for h in group_handles))
+                        event_id=uuid4(), search_event_id=search_event_id, catalog_sha256=digest,
+                        retrieval_kind=kind, section_id=section_id) for _, digest, section_id in extents))
                     from application_state.agent_conversation.build_pending_native import read_source_authority
                     body_authority = (context.authority if turn is None else
                         read_source_authority(turn.graph_context_receipt, turn.graph_context_execution))
                     operation = 'source_document_read' if kind == 'full_document' else 'source_section_read'
-                    body_group = tuple((h, g, self._read_label(catalog, g.section_id))
-                        for h, g in zip(group_handles, grants, strict=True))
+                    body_group = tuple((h, g, self._read_label(catalogs[digest], g.section_id))
+                        for (h, digest, _), g in zip(extents, grants, strict=True))
             if is_direct:
                 trace = getattr(a, 'trace', None)
                 reads = []
@@ -901,19 +911,27 @@ class NativeBodyNavigation:
                             completed_handles.add(h)
                 continue
             if not is_direct and not is_search:
-                for h, g, label in body_group:
-                    observe_native_retrieval(a, operation, h, label=label)
-                reads = tuple(dict(event_id=uuid4(), authorization_event_id=g.event_id)
-                    for _, g, _ in body_group)
+                captures = {}
+                reads = []
                 trace = getattr(a, "trace", None)
-                with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
-                    text = read_member(body_authority, catalog.source)
-                results = self._commit('observe_native_body_reads', reads=reads,
-                    capture=NativeBodyCapture(body_authority, catalog.source, text))
-                for (h, _, label), result in zip(body_group, results, strict=True):
-                    observe_native_retrieval(a, operation, h, label=label, completed=True,
-                        unavailable=result.excerpt is None)
-                    completed_handles.add(h)
+                try:
+                    for h, grant, label in body_group:
+                        observe_native_retrieval(a, operation, h, label=label)
+                        digest = grant.catalog_sha256
+                        if digest not in captures:
+                            member = catalogs[digest].source
+                            with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
+                                text = read_member(body_authority, member)
+                            captures[digest] = NativeBodyCapture(body_authority, member, text)
+                        reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id))
+                finally:
+                    if reads:
+                        results = self._commit('observe_native_body_reads', reads=tuple(reads),
+                            capture=tuple(captures.values()))
+                        for (h, _, label), result in zip(body_group[:len(reads)], results, strict=True):
+                            observe_native_retrieval(a, operation, h, label=label, completed=True,
+                                unavailable=result.excerpt is None)
+                            completed_handles.add(h)
                 continue
             # Capture owns the same claim lock. Persist the issued request before
             # I/O, outside that lock; each materialization uses the latest turn.
