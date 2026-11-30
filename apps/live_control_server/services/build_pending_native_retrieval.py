@@ -113,13 +113,11 @@ def _read_selected_objects(adapter, query, selection):
     for family in ('statement', 'assertion'):
         execution = adapter._broker_execution()
         grants, observed, attempted, _ = object_read_state(execution)[family]
-        pending = [g for g in grants if g.event_id not in observed]
-        if any(g.provider_attempt_id != selection.controller_attempt_id for g in pending):
-            raise ValueError('Pending native read belongs to another controller')
+        if any(grant.event_id not in observed for grant in grants):
+            raise ValueError('Pending native Graph read has an unresolved result')
         ids = object_record_ids(query, selection.selected_handles, assertion=family == 'assertion', attempted=attempted)
         if ids:
-            pending.append(authorize_graph_read(adapter, family, ids))
-        for grant in pending:
+            grant = authorize_graph_read(adapter, family, ids)
             observe_graph_read(adapter, query, family, grant)
 
 

@@ -71,15 +71,13 @@ def observe_graph_read(adapter, query, record_kind, grant):
     event_id = uuid4()
     target = f"native-{record_kind}-read:{grant.event_id}"
     observe_native_retrieval(adapter, record_kind + "_read", target)
-    fields = dict(authorization_event_id=grant.event_id)
+    reads, unavailable = read_selected(context, grant, context.principal)
+    fields = dict(authorization_event_id=grant.event_id, reads=reads, unavailable_ids=unavailable)
     if type(adapter.fence.turn.graph_context_execution) is BuildPendingExecutionV1:
         result = adapter.fence.commit("observe_pending_native_read",
-            event_id=event_id, read=lambda actual: read_selected(context, actual, context.principal),
-            authorize_current_access=adapter.pending_build_access, **fields)
+            event_id=event_id, authorize_current_access=adapter.pending_build_access, **fields)
     else:
-        reads, unavailable = read_selected(context, grant, context.principal)
-        result = adapter.fence.append("observe_native_read", "event_id", event_id,
-            reads=reads, unavailable_ids=unavailable, **fields)
+        result = adapter.fence.append("observe_native_read", "event_id", event_id, **fields)
     adapter.turn = _require_fresh_execution_append(result)
     observed = next(event for event in adapter.fence.turn.graph_context_execution.events if event.event_id == event_id)
     unavailable = observed.status != "complete"

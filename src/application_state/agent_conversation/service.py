@@ -4009,12 +4009,12 @@ class AgentConversationService:
 
     def observe_pending_native_read(self, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, event_id,
-                                    authorization_event_id, read, authorize_current_access):
+                                    authorization_event_id, reads, unavailable_ids, authorize_current_access):
         from .native_reads import observe_selected_read_locked
         return self._pending_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             producer=observe_selected_read_locked, event_id=event_id,
-            authorization_event_id=authorization_event_id, read=read,
+            authorization_event_id=authorization_event_id, reads=reads, unavailable_ids=unavailable_ids,
             authorize_current_access=authorize_current_access)
 
     def authorize_pending_native_direct_sources(self, world_id, conversation_id, turn_id, *,

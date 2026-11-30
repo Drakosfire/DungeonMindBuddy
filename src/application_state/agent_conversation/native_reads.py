@@ -194,18 +194,22 @@ def observe_read(turn, *, event_id, authorization_event_id, reads, unavailable_i
     return event
 
 
-def observe_selected_read_locked(turn, *, event_id, authorization_event_id, read):
-    """Open only the actual current grant; never expose a Turn to a reader."""
+def observe_selected_read_locked(turn, *, event_id, authorization_event_id, reads, unavailable_ids):
+    """Settle detached Core results against the exact current pending grant."""
     from .native_plan_assertions import NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1
     from .build_pending_native import read_selection
     from .native_context import BuildPendingContextReceiptV1
     if type(turn.graph_context_receipt) is not BuildPendingContextReceiptV1:
-        raise ValueError('Guarded selected-record materialization requires its actual pending Build owner')
+        raise ValueError('Guarded selected-record observation requires its actual pending Build owner')
     _, execution = _owner(turn)
     prior = _prior_event(execution, event_id,
         (NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1),
         authorization_event_id=authorization_event_id)
     if prior is not None:
+        previous_unavailable = (prior.unavailable_assertion_ids if type(prior) is NativePlanAssertionReadObservedV1
+            else prior.unavailable_statement_ids)
+        if prior.reads != tuple(reads) or previous_unavailable != tuple(unavailable_ids):
+            raise ValueError('Selected native read replay changed the recorded outcome')
         return prior
     grants = [e for e in execution.events
         if type(e) in (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1)
@@ -216,9 +220,8 @@ def observe_selected_read_locked(turn, *, event_id, authorization_event_id, read
             or any(isinstance(e, (NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1))
                    and e.authorization_event_id == authorization_event_id for e in execution.events)):
         raise ValueError('Selected native read requires its unique current unobserved grant')
-    reads, unavailable = read(deepcopy(grants[0]))
     return observe_read(turn, event_id=event_id, authorization_event_id=authorization_event_id,
-        reads=reads, unavailable_ids=unavailable)
+        reads=reads, unavailable_ids=unavailable_ids)
 
 
 def _prior_event(execution, event_id, model, **identity):

@@ -4468,8 +4468,27 @@ def test_deferred_build_display_keeps_admission_and_exact_native_citations(lane,
         assert membership["assertions"]
 
 
-def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch):
-    from apps.live_control_server.services import plan_source_turn
+def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch, application_state_dsn):
+    import psycopg
+    from application_state.agent_conversation import repository
+    from apps.live_control_server.services import native_graph_reads, plan_source_turn
+
+    adapters, opened_grants = [], []
+    read_selected = native_graph_reads.read_selected
+
+    def read_without_app_lock(context, grant, principal):
+        claim = adapters[-1].fence.renewer._claim
+        with psycopg.connect(application_state_dsn) as conn:
+            assert conn.execute(
+                "SELECT turn_id FROM agent.turn WHERE world_id=%s AND turn_id=%s FOR UPDATE NOWAIT",
+                (claim.world_id, claim.turn_id),
+            ).fetchone() == (claim.turn_id,)
+            stored = repository.get_turn(conn, claim.world_id, claim.turn_id)
+            assert stored.graph_context_execution.events[-1] == grant
+        opened_grants.append(grant.event_id)
+        return read_selected(context, grant, principal)
+
+    monkeypatch.setattr(native_graph_reads, "read_selected", read_without_app_lock)
 
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
 
@@ -4477,12 +4496,15 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
         return client.post("/api/live/agent/turn", json=body)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation", False, False, False,
-        message="Describe A and B.", dispatch=send, capture_pending=True, finish_after_reads=True)
+        message="Describe A and B.", dispatch=send, capture_pending=True, finish_after_reads=True,
+        before_provider=lambda adapter, _: adapters.append(adapter))
     assert case.response.status_code == 200, case.response.text
     assert case.turn.graph_context_receipt.schema_ == "dmb_build_pending_context_receipt_v1"
     events = case.turn.graph_context_execution.events
     conclusion, = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
-    assert conclusion.read_event_ids
+    assert opened_grants and len(opened_grants) == len(set(opened_grants))
+    observed_grants = [event.authorization_event_id for event in events if event.event_id in conclusion.read_event_ids]
+    assert set(opened_grants) == set(observed_grants)
     citations = case.turn.completion.native_assertion_citations
     assert citations and {citation.read_event_id for citation in citations} <= set(conclusion.read_event_ids)
     citation = citations[0]
