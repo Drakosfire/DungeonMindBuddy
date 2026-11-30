@@ -3060,14 +3060,25 @@ def test_pending_retained_capture_refuses_foreign_history_and_conflicting_duplic
         assert state.persisted == 1 and state.retained_reads == 2
 
 
+def use_shared_build_fixture(state, adapter):
+    row, references = stored_row(state.turn)
+    _, shared_execution = shared_build_wire(row)
+    split_legacy_opening_fixture(shared_execution["events"])
+    state.turn = repository._turn_from_row(None, row, references=references)
+    adapter.turn = state.turn
+    adapter.fence.renewer.update_turn(state.turn)
+
+
 @_pending_test_contextmanager
-def pending_writer_runtime_case(monkeypatch, *, source_free_work=None, lore_page=False, app_pages=False):
+def pending_writer_runtime_case(monkeypatch, *, source_free_work=None, lore_page=False, app_pages=False, shared=False):
     from types import SimpleNamespace
     from apps.live_control_server.services.build_pending_retained import admit_pending_conversation
     from apps.live_control_server.services.build_jev_writer_selection import WriterSelectionDriver
     from application_state.agent_conversation.writer_evidence_selection import native_conversation_terminal
     seed = pending_app_writer_seed if app_pages else pending_retained_runtime_case
     with seed(monkeypatch, lore_page=lore_page) as (state, adapter, turns):
+        if shared and source_free_work is None:
+            use_shared_build_fixture(state, adapter)
         if app_pages:
             pass
         elif source_free_work is None:
@@ -3087,6 +3098,8 @@ def pending_writer_runtime_case(monkeypatch, *, source_free_work=None, lore_page
             state.turn = t.Turn.model_validate(state.turn.model_copy(update={'graph_context_execution': execution}))
             adapter.turn = state.turn
             adapter.fence.renewer.update_turn(state.turn)
+        if shared and source_free_work is not None:
+            use_shared_build_fixture(state, adapter)
         trace = {'world_id': state.turn.world_id, 'conversation_id': str(state.turn.conversation_id),
             'turn_id': str(state.turn.turn_id), 'attempt': state.turn.attempt, 'capture_status': 'recording', 'observations': []}
         def query(sql, args):
@@ -3219,12 +3232,12 @@ def test_pending_writer_selection_requires_strict_positive_claim_integers_before
 
 
 @_pending_test_contextmanager
-def pending_rules_runtime_case(monkeypatch, *, source_free_work=None, lore_page=False, app_pages=False):
+def pending_rules_runtime_case(monkeypatch, *, source_free_work=None, lore_page=False, app_pages=False, shared=False):
     from types import SimpleNamespace
     from apps.live_control_server.services.agent_turn_service import _turn_idempotency_key
     from apps.live_control_server.services.plan_jev_rules_runtime import PlanRulesRuntime
     from application_state.agent_conversation.rules_authority_policy import rules_capability
-    with pending_writer_runtime_case(monkeypatch, source_free_work=source_free_work, lore_page=lore_page, app_pages=app_pages) as (state, adapter, selector, turns):
+    with pending_writer_runtime_case(monkeypatch, source_free_work=source_free_work, lore_page=lore_page, app_pages=app_pages, shared=shared) as (state, adapter, selector, turns):
         request_id = str(uuid4())
         adapter.request = SimpleNamespace(turn_id=request_id, surface=SimpleNamespace(surface_id='build'))
         adapter.world_id, adapter.expected_conversation_id = state.turn.world_id, None
@@ -3276,7 +3289,7 @@ def test_pending_rules_runtime_refuses_stale_or_crossed_parent_before_ledger_cre
 
 
 @_pending_test_contextmanager
-def pending_writer_dispatch_case(monkeypatch, *, source_free_work=None, lore_page=False, app_pages=False):
+def pending_writer_dispatch_case(monkeypatch, *, source_free_work=None, lore_page=False, app_pages=False, shared=False):
     import asyncio
     import httpx
     from datetime import UTC, datetime
@@ -3293,7 +3306,7 @@ def pending_writer_dispatch_case(monkeypatch, *, source_free_work=None, lore_pag
     from application_state.agent_conversation.writer_evidence_selection import native_work_terminal
     from application_state.agent_conversation.native_writer import output_request_fields
     from tests.test_build_jev_estimated_continuations import counter
-    with pending_rules_runtime_case(monkeypatch, source_free_work=source_free_work, lore_page=lore_page, app_pages=app_pages) as (state, adapter, rules):
+    with pending_rules_runtime_case(monkeypatch, source_free_work=source_free_work, lore_page=lore_page, app_pages=app_pages, shared=shared) as (state, adapter, rules):
         adapter.budget = {'estimator': state.turn.graph_context_execution.policy.provider_input_accounting.estimator,
             'apiMode': 'typesafe_decision'}
         adapter.trace, adapter.failure = None, None
@@ -3493,9 +3506,9 @@ def test_pending_writer_actual_serialized_request_omits_host_bindings_and_preser
 
 
 @_pending_test_contextmanager
-def pending_writer_completion_case(monkeypatch, *, source_free_work=None, lore_page=False, app_pages=False):
+def pending_writer_completion_case(monkeypatch, *, source_free_work=None, lore_page=False, app_pages=False, shared=False):
     from application_state.agent_conversation import repository
-    with pending_writer_dispatch_case(monkeypatch, source_free_work=source_free_work, lore_page=lore_page, app_pages=app_pages) as (state, adapter, rules, writer, prepared):
+    with pending_writer_dispatch_case(monkeypatch, source_free_work=source_free_work, lore_page=lore_page, app_pages=app_pages, shared=shared) as (state, adapter, rules, writer, prepared):
         configure_pending_completion_storage(monkeypatch,state)
         yield state, adapter, rules, writer, prepared
 
@@ -3557,8 +3570,11 @@ def test_pending_writer_real_sdk_reply_is_proved_completed_and_stored_readable_w
                 repository._turn_from_row(None, altered, references=references)
 
 
-@pytest.mark.parametrize('failure', ['pointer', 'access', 'expiry', 'trace', 'text', 'output_proof', 'rules_revision', 'generic_owner'])
-def test_pending_writer_final_acceptance_refuses_changed_capture_or_current_owner(monkeypatch, failure):
+@pytest.mark.parametrize('failure,shared', [
+    *[(failure, False) for failure in ('pointer', 'access', 'expiry', 'trace', 'text', 'output_proof', 'rules_revision', 'generic_owner')],
+    ('pointer', True), ('access', True), ('generic_owner', True),
+])
+def test_pending_writer_final_acceptance_refuses_changed_capture_or_current_owner(monkeypatch, failure, shared):
     import asyncio
     import httpx
     from datetime import timedelta
@@ -3566,13 +3582,17 @@ def test_pending_writer_final_acceptance_refuses_changed_capture_or_current_owne
     calls = []
     def respond(request):
         calls.append(request)
-        output = json.dumps({'answer_segments': [{'kind': 'discussion', 'text': 'The identity remains unresolved.'}],
-            'limitations': []})
+        schema = json.loads(request.content)['text']['format']['schema']['properties']
+        candidate = {'schema': schema['schema']['const'], 'requested_detail_gaps': [],
+            'answer_segments': [{'kind': 'discussion', 'text': 'The identity remains unresolved.'}], 'limitations': []}
+        if 'collaboration' in schema:
+            candidate['collaboration'] = None
+        output = json.dumps(candidate)
         return httpx.Response(200, request=request, json={'id': 'resp_pending', 'object': 'response', 'created_at': 1,
             'model': json.loads(request.content)['model'], 'status': 'completed', 'output': [{
                 'type': 'message', 'id': 'msg_pending', 'role': 'assistant', 'status': 'completed',
                 'content': [{'type': 'output_text', 'text': output, 'annotations': []}]}]})
-    with pending_writer_completion_case(monkeypatch) as (state, adapter, rules, writer, prepared):
+    with pending_writer_completion_case(monkeypatch, shared=shared) as (state, adapter, rules, writer, prepared):
         original = state.service.complete_pending_native_base_turn
         def accept(result, **kwargs):
             if failure == 'pointer':
@@ -3599,6 +3619,71 @@ def test_pending_writer_final_acceptance_refuses_changed_capture_or_current_owne
         assert len(calls) == 1 and state.completions == 0 and state.materialized == 0
         assert state.turn.completion is None and state.turn.assistant_text is None
         assert not any(event.kind == 'completion_binding' for event in state.turn.graph_context_execution.events)
+
+
+@pytest.mark.parametrize('condition', [
+    'current', 'pointer_changed', 'access_revoked', 'generic_owner',
+    'approved_replay_revoked', 'unclaimed_replay_revoked',
+])
+def test_shared_build_mixed_writer_acceptance_requires_current_app_access(monkeypatch, condition):
+    from hashlib import sha256
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation import native_rules_output, rules_authority_store
+    from application_state.agent_conversation.rules_authority_types import AnswerCompositionV1
+    from application_state.errors import ApplicationStateConflictError
+
+    with pending_writer_completion_case(monkeypatch, shared=True) as (state, adapter, rules, writer, prepared):
+        runtime = rules.native
+        scope = runtime.record.execution.scope
+        # Exercise the nonzero-call completion route. The acceptance fence is
+        # checked before the locked Rules ledger is read or either result written.
+        execution = SimpleNamespace(scope=scope, budget_use=SimpleNamespace(calls=1))
+        runtime.record = SimpleNamespace(execution=execution, revision=runtime.record.revision)
+        provider_attempt = uuid4()
+        adapter.producing_provider_attempt_id = provider_attempt
+        runtime.last_provider = {'providerAttemptId': str(provider_attempt)}
+        runtime.last_prepared_json = prepared.body.decode()
+        reply = SimpleNamespace(status='answered', text='{}', request_sha256=sha256(prepared.body).hexdigest(),
+                                authorization_id='prepared', api_request_id='response')
+        text = 'The rule application remains unclear.'
+        composition = AnswerCompositionV1(
+            schema='dmb_answer_composition_v1', base_disposition='unclaimed',
+            ordered_refs=({'domain': 'rules', 'segment_index': 0},),
+            rules_segments=({'kind': 'rules_context', 'segment_id': 'gap-1', 'category': 'gap', 'text': text},),
+            assistant_text_sha256=sha256(text.encode()).hexdigest(),
+        )
+        monkeypatch.setattr(native_rules_output, 'normalize_shared_native_output',
+                            lambda *args, **kwargs: SimpleNamespace(
+                                base_completion=None, assistant_text=text, composition=composition))
+        locked_rules_reads = []
+        def load_rules(conn, turn):
+            locked_rules_reads.append((conn, turn))
+            return None
+        monkeypatch.setattr(rules_authority_store, 'load_turn_rules_locked', load_rules)
+        if condition == 'pointer_changed':
+            state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 1})
+        elif condition == 'access_revoked':
+            state.denied = True
+        elif condition.endswith('_replay_revoked'):
+            from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
+            base = (SimpleNamespace(kind='approved', turn=state.turn) if condition.startswith('approved')
+                    else SimpleNamespace(kind='unclaimed', graph_context_receipt=state.turn.graph_context_receipt,
+                                         graph_context_execution=state.turn.graph_context_execution))
+            accepted = MixedCompletedTurnV1.model_construct(envelope=state.turn, base_projection=base)
+            monkeypatch.setattr(repository, 'lock_turn', lambda *args: accepted)
+            state.denied = True
+        elif condition == 'generic_owner':
+            checked_complete = state.service.complete_mixed_turn
+            def without_owner(result, *, work_proof, authorize_current_access):
+                assert authorize_current_access == adapter.pending_build_access
+                return checked_complete(result, work_proof=work_proof)
+            monkeypatch.setattr(state.service, 'complete_mixed_turn', without_owner)
+        reason = 'frozen Rules execution' if condition == 'current' else 'current captured App pointer and access'
+        with pytest.raises(ApplicationStateConflictError, match=reason):
+            runtime.complete(state.turn, reply)
+        assert locked_rules_reads == ([(state.conn, state.turn)] if condition == 'current' else [])
+        assert state.completions == 0 and state.turn.assistant_text is None and state.materialized == 0
 
 
 def test_pending_writer_unbound_source_reference_cannot_become_an_accepted_reply(monkeypatch):
@@ -3685,8 +3770,11 @@ def test_pending_source_free_real_sdk_completion(monkeypatch, label):
         assert repository._turn_from_row(None, row, references=references) == completed
 
 
-@pytest.mark.parametrize('outcome', ['draft', 'bare_discussion', 'unbound_citation', 'gap_only', 'unbound_gap'])
-def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_search(monkeypatch, outcome):
+@pytest.mark.parametrize('outcome,shared', [
+    ('draft', False), ('bare_discussion', False), ('unbound_citation', False), ('gap_only', False),
+    ('unbound_gap', False), ('draft', True), ('bare_discussion', True),
+])
+def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_search(monkeypatch, outcome, shared):
     import asyncio
     import httpx
     from application_state.agent_conversation.plan_writer_output_schema import ASSERTION_POLICY
@@ -3718,7 +3806,7 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
             'created_at': 1, 'model': calls[-1]['model'], 'status': 'completed', 'output': [{
                 'type': 'message', 'id': 'msg_maelthor', 'role': 'assistant', 'status': 'completed',
                 'content': [{'type': 'output_text', 'text': json.dumps(candidate), 'annotations': []}]}]})
-    with pending_writer_completion_case(monkeypatch, lore_page=True) as (state, adapter, rules, writer, prepared):
+    with pending_writer_completion_case(monkeypatch, lore_page=True, shared=shared) as (state, adapter, rules, writer, prepared):
         if outcome in {'bare_discussion', 'unbound_citation', 'unbound_gap'}:
             from generationengine import GenerationEngineError
             from application_state.errors import ApplicationStateError
@@ -3749,6 +3837,10 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
         assert 'Do not search again' in rendered
         row, references = stored_row(completed)
         assert repository._turn_from_row(None, row, references=references) == completed
+        if shared:
+            assert completed.graph_context_execution.policy.build_request_opening is True
+            assert not any(e.kind == 'native_build_source_settled_v1' for e in completed.graph_context_execution.events)
+            return
         shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
         shared_turn = repository._turn_from_row(None, shared_row, references=shared_refs)
         from apps.live_control_server.services.agent_turn_service import project_plan_turn_context, AgentTurnServiceError
@@ -4283,8 +4375,8 @@ def pending_app_writer_seed(monkeypatch, *, lore_page=False):
         yield state,adapter,[]
 
 
-@pytest.mark.parametrize('failure',[None,'alias','access','access_after'])
-def test_pending_app_writer_real_sdk_reply_binds_saved_page_and_stored_citation_without_search(monkeypatch,failure):
+@pytest.mark.parametrize('failure,shared', [(None,False),('alias',False),('access',False),('access_after',False),(None,True),('access_after',True)])
+def test_pending_app_writer_real_sdk_reply_binds_saved_page_and_stored_citation_without_search(monkeypatch,failure,shared):
     import asyncio
     import httpx
     from application_state.errors import ApplicationStateError
@@ -4307,7 +4399,7 @@ def test_pending_app_writer_real_sdk_reply_binds_saved_page_and_stored_citation_
         return httpx.Response(200,request=request,json={'id':'resp_app_page','object':'response','created_at':1,
             'model':calls[-1]['model'],'status':'completed','output':[{'type':'message','id':'msg_app_page',
                 'role':'assistant','status':'completed','content':[{'type':'output_text','text':json.dumps(candidate),'annotations':[]}]}]})
-    with pending_writer_completion_case(monkeypatch,app_pages=True) as (state,adapter,rules,writer,prepared):
+    with pending_writer_completion_case(monkeypatch,app_pages=True,shared=shared) as (state,adapter,rules,writer,prepared):
         if failure=='access':state.denied=True
         if failure:
             with pytest.raises((ValueError,ApplicationStateError,GenerationEngineError)):
@@ -4329,6 +4421,9 @@ def test_pending_app_writer_real_sdk_reply_binds_saved_page_and_stored_citation_
             assert binding not in json.dumps(calls[0]['input'])
         row,references=stored_row(completed)
         assert repository._turn_from_row(None,row,references=references)==completed
+        if shared:
+            assert completed.graph_context_execution.policy.build_request_opening is True
+            return
         shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
         shared_row["completion"]["answer_segments"][0]["page"]["registry_revision"] += 1
         shared_row["graph_context_execution"]["events"][-1]["completion_sha256"] = t.canonical_sha256(
@@ -5075,7 +5170,7 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
         assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
 
 
-@pytest.mark.parametrize('mode', ['complete', 'later_head', 'binding_changed', 'principal_lost', 'app_access_lost', 'section', 'section_binding_changed', 'section_access_lost', 'navigation_direct', 'navigation_denied', 'section_navigation', 'section_navigation_epoch', 'section_capture_scope', 'section_capture_epoch', 'loop_direct', 'section_loop', 'loop_invalid', 'loop_objects', 'loop_objects_context', 'loop_selection', 'loop_selection_history', 'loop_selection_access', 'loop_selection_unknown', 'loop_selection_main', 'loop_selection_main_object', 'shared_loop_direct', 'shared_loop_objects'])
+@pytest.mark.parametrize('mode', ['complete', 'later_head', 'binding_changed', 'principal_lost', 'app_access_lost', 'section', 'section_binding_changed', 'section_access_lost', 'navigation_direct', 'navigation_denied', 'section_navigation', 'section_navigation_epoch', 'section_capture_scope', 'section_capture_epoch', 'loop_direct', 'section_loop', 'loop_invalid', 'loop_objects', 'loop_objects_context', 'loop_selection', 'loop_selection_history', 'loop_selection_access', 'loop_selection_unknown', 'loop_selection_main', 'loop_selection_main_object', 'shared_loop_direct', 'shared_loop_objects', 'shared_loop_selection_main', 'shared_loop_selection_main_object'])
 def test_pending_guarded_direct_read_uses_public_core_with_original_real_authority(monkeypatch, mode):
     from types import SimpleNamespace
     from application_state.agent_conversation import native_corpus as bodies
@@ -5300,7 +5395,10 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                         assert projected.deferred_build_citations is None
                     row, references = stored_row(completed)
                     assert repository._turn_from_row(None, row, references=references) == completed
-                    shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
+                    if shared:
+                        shared_row, shared_refs = row, references
+                    else:
+                        shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
                     reopened = repository._turn_from_row(None, shared_row, references=shared_refs)
                     shared_delivery = project_plan_turn_context(reopened, delivery_replay=True)
                     assert shared_delivery.receipt.native_query.schema_ == "dmb_native_build_request_query_v1"
@@ -5317,7 +5415,8 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                         with pytest.raises(ApplicationStateIntegrityError) as rejected:
                             repository._turn_from_row(None, shared_row, references=shared_refs)
                         assert "changed original source support" in str(rejected.value.__cause__)
-                    assert len(calls) == (2 if mode == 'loop_selection_main_object' else 3)
+                    expected_calls = 2 if mode == 'loop_selection_main_object' else 3
+                    assert len(calls) == expected_calls - int(shared)
                     assert len(opens) == (0 if mode == 'loop_selection_main_object' else 1)
                     assert len(writers) == len(searches) == 1
                     assert all(len(body['state'].get('dialogue_reference', body['state'].get('conversation', {}).get('history', []))) in {60, 120}

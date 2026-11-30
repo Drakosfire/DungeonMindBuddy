@@ -325,6 +325,32 @@ def _ordinary_mutation_turn(turn: TurnReadModel | None, conversation_id: UUID) -
     return turn
 
 
+def _lock_completion_app_pointer(conn, world_id, conversation_id, authorize_current_access):
+    if authorize_current_access is None:
+        return None
+    if not callable(authorize_current_access):
+        raise ApplicationStateValidationError('Pending completion requires a callable access owner')
+    pointer = repo.lock_world_state(conn, world_id)
+    conversation = repo.lock_conversation(conn, world_id, conversation_id)
+    if (pointer is None or pointer.active_conversation_id != conversation_id
+            or conversation is None or conversation.status != 'active'):
+        raise ApplicationStateConflictError('Pending completion lost its active conversation')
+    return pointer
+
+
+def _validate_completion_app_access(conn, context, pointer, authorize_current_access, *, envelope=None):
+    from .build_pending_app_coverage import pending_writer_access_pages
+    from .build_source_free import build_observations
+    from .native_execution import uses_build_source_observation
+
+    if uses_build_source_observation(getattr(context, 'graph_context_execution', None)):
+        if (pointer is None or pointer.revision != build_observations(context.graph_context_receipt)[1].pointer_revision
+                or authorize_current_access(conn, envelope or context, pending_writer_access_pages(context)) is not True):
+            raise ApplicationStateConflictError('Pending completion requires its current captured App pointer and access')
+    elif authorize_current_access is not None:
+        raise ApplicationStateValidationError('Pending completion owner cannot accept another receipt family')
+
+
 def _validated_base_execution_locked(
     conn, turn: Turn, result: TurnResult, *, prepared_recovery: bool = False,
     mixed_output_context=None, native_output_verified=False,
@@ -2940,8 +2966,7 @@ class AgentConversationService:
             expected_revision, expected_attempt, expected_rules_revision, authorization,
             prepared_request_json, work_proof, authorize_current_access):
         """Atomically admit pending writer input and its existing Rules proof."""
-        from .native_execution import NativeBuildWriterAuthorizedV2, BuildPendingExecutionV1
-        from .build_source_free import validate_pending_execution_binding
+        from .native_execution import NativeBuildWriterAuthorizedV2
         from .rules_authority_store import admit_native_writer_input_locked
         if (type(authorization) is not NativeBuildWriterAuthorizedV2
                 or any(type(value) is not int or value < 1 for value in (
@@ -2968,9 +2993,8 @@ class AgentConversationService:
             if authorization.sequence != len(execution.events):
                 raise ApplicationStateConflictError('Pending writer authorization has a stale sequence')
             try:
-                prospective = BuildPendingExecutionV1.model_validate_json(execution.model_copy(
-                    update={'events': [*execution.events, authorization]}).model_dump_json(by_alias=True))
-                prospective = validate_pending_execution_binding(turn.graph_context_receipt, prospective)
+                prospective = self._bind_execution_append(turn.graph_context_receipt,
+                    execution.model_copy(update={'events': [*execution.events, authorization]}))
                 _rules, fresh = admit_native_writer_input_locked(conn, turn, prospective, authorization,
                     expected_revision=expected_rules_revision, prepared_request_json=prepared_request_json,
                     work_proof=work_proof)
@@ -3106,7 +3130,7 @@ class AgentConversationService:
         """Freeze existing App conversation under its current pointer and claim."""
         from . import types as t
         from .native_corpus import prior_conversation_work
-        from .build_source_free import pending_conversation_route_can_admit
+        from .build_source_free import build_observations, pending_conversation_route_can_admit
         from .retained_conversation import capture
         world_id = _world_id(world_id)
         if (type(event_id) is not UUID or type(expected_revision) is not int or expected_revision < 1
@@ -3133,7 +3157,7 @@ class AgentConversationService:
                 turns, seed = repo.list_retained_build_turns(conn, turn)
                 # Pending discussion and page review both require the V3 closure.
                 event = capture(turn, turns, seed=seed, event_id=event_id, work_event_id=work.event_id,
-                    pointer_revision=receipt.conversation_observation.pointer_revision,
+                    pointer_revision=build_observations(receipt)[1].pointer_revision,
                     authorize_authored=_retained_authored_authorizer(conn, world_id),
                     discussion=True)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
@@ -4189,9 +4213,9 @@ class AgentConversationService:
         recorded entry is non-fresh; stale revision/claim or changed entry is a
         conflict. The host App access callback performs no Core/network IO.
         """
-        from .native_execution import BuildPendingExecutionV1, BuildAppPageSelectionAuthorizedV1, BuildSourceScopeAuthorizedV1
+        from .native_execution import BuildAppPageSelectionAuthorizedV1, BuildSourceScopeAuthorizedV1
         from .types import ProviderAttemptAuthorizedEventV5
-        from .build_source_free import BuildAppPageCatalogObservedV1, effective_pending_app_catalog
+        from .build_source_free import BuildAppPageCatalogObservedV1
         world_id = _world_id(world_id)
         if (type(outcome) is not ProviderOutcomeEventV1 or outcome.outcome != 'sdk_entered'
                 or type(expected_revision) is not int or expected_revision < 1
@@ -4236,37 +4260,18 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Pending controller already has an observed SDK outcome')
             if type(authorization) is NativeRetrievalAuthorizedV1:
                 return self._append_pending_retrieval_suffix(conn, turn, (outcome,))
-            try:
-                execution = BuildPendingExecutionV1.model_validate_json(json.dumps(
-                    turn.graph_context_execution.model_dump(mode='json', by_alias=True) | {
-                        'events': [event.model_dump(mode='json', by_alias=True)
-                                   for event in [*turn.graph_context_execution.events, outcome]]}))
-                effective_pending_app_catalog(turn.graph_context_receipt, execution)
-            except (ValueError, TypeError, KeyError, AttributeError) as exc:
-                raise ApplicationStateValidationError(str(exc)) from exc
-            if turn.claim_expires_at <= repo.database_clock(conn):
-                raise ApplicationStateConflictError('Pending SDK entry claim expired before append')
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=execution)
-            if updated is None:
-                raise ApplicationStateConflictError('Pending SDK entry lost its claim fence')
-            return updated, True
+            return self._append_pending_checked(conn, turn, outcome, expected_revision)
 
     def _append_pending_checked(self, conn, turn, event, expected_revision, *, allow_native_build_intent=False):
         """Append only after the caller's locked claim and proof checks."""
-        from .native_execution import BuildPendingExecutionV1, SurfaceNativeExecutionV1
-        from .build_source_free import effective_pending_source
+        from .native_execution import SurfaceNativeExecutionV1, uses_build_source_observation
+        prior = turn.graph_context_execution
         try:
-            native = allow_native_build_intent and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
-            execution_type = SurfaceNativeExecutionV1 if native else BuildPendingExecutionV1
-            execution = execution_type.model_validate_json(json.dumps(
-                turn.graph_context_execution.model_dump(mode='json', by_alias=True) | {
-                    'events': [row.model_dump(mode='json', by_alias=True)
-                               for row in [*turn.graph_context_execution.events, event]]}))
-            if native:
-                execution = self._bind_execution_append(turn.graph_context_receipt, execution)
-            else:
-                effective_pending_source(turn.graph_context_receipt, execution)
+            if (not uses_build_source_observation(prior)
+                    and not (allow_native_build_intent and type(prior) is SurfaceNativeExecutionV1)):
+                raise ValueError('Observed Build append requires its exact execution owner')
+            execution = self._bind_execution_append(turn.graph_context_receipt,
+                prior.model_copy(update={'events': [*prior.events, event]}))
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
         if turn.claim_expires_at <= repo.database_clock(conn):
@@ -5225,17 +5230,10 @@ class AgentConversationService:
         from .plan_authoring import lock_authoring_owners,validate_authoring_transaction,validate_stored_authoring_result
         from application_state.plan_action_dialogue import repository as actions
         with self._transaction(dsn) as conn:
-            pending_pointer = None
-            if pending_current_access is not None:
-                from .build_pending_app_coverage import pending_writer_access_pages
-                if (not callable(pending_current_access)
-                        or prepared_recovery and type(result.completion) is not BuildAuthoringCompletionV1):
-                    raise ApplicationStateValidationError('Pending completion cannot borrow another lifecycle owner')
-                pending_pointer = repo.lock_world_state(conn, world_id)
-                pending_conversation = repo.lock_conversation(conn, world_id, result.conversation_id)
-                if (pending_pointer is None or pending_pointer.active_conversation_id != result.conversation_id
-                        or pending_conversation is None or pending_conversation.status != 'active'):
-                    raise ApplicationStateConflictError('Pending completion lost its active conversation')
+            if pending_current_access is not None and prepared_recovery and type(result.completion) is not BuildAuthoringCompletionV1:
+                raise ApplicationStateValidationError('Pending completion cannot borrow another lifecycle owner')
+            pending_pointer = _lock_completion_app_pointer(
+                conn, world_id, result.conversation_id, pending_current_access)
             from .lore_page_review import ProposedLorePage
             from .types import LoreSaveReviewReference
             if isinstance(result.completion, LoreSaveReviewReference):
@@ -5254,14 +5252,7 @@ class AgentConversationService:
             turn = _ordinary_mutation_turn(turn, result.conversation_id)
             if turn is None or turn.conversation_id != result.conversation_id:
                 raise ApplicationStateNotFoundError("turn not found in verified World conversation")
-            from .native_context import BuildPendingContextReceiptV1
-            if type(turn.graph_context_receipt) is BuildPendingContextReceiptV1:
-                if (pending_pointer is None or pending_current_access is None
-                        or pending_pointer.revision != turn.graph_context_receipt.conversation_observation.pointer_revision
-                        or pending_current_access(conn, turn, pending_writer_access_pages(turn)) is not True):
-                    raise ApplicationStateConflictError('Pending completion requires its current captured App pointer and access')
-            elif pending_current_access is not None:
-                raise ApplicationStateValidationError('Pending completion owner cannot accept another receipt family')
+            _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
             validate_authoring_transaction(conn,action,authoring_proposal,turn,result,native_output_proof)
             if turn.status == "completed":
                 stored_binding = None
@@ -5343,8 +5334,8 @@ class AgentConversationService:
                 native_output_verified = True
             execution = _validated_base_execution_locked(conn, turn, result,
                 prepared_recovery=prepared_recovery, native_output_verified=native_output_verified)
-            if pending_current_access is not None and pending_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:
-                raise ApplicationStateConflictError('Current App access changed during pending output verification')
+            if pending_current_access is not None:
+                _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
             if (pending_current_access is not None and not prepared_recovery
                     and turn.claim_expires_at <= repo.database_clock(conn)):
                 raise ApplicationStateConflictError('Pending claim expired during final output verification')
@@ -5419,10 +5410,13 @@ class AgentConversationService:
                 actions.finish_authoring_result(conn,action,authoring_proposal,updated)
         return updated
 
-    def complete_mixed_turn(self,result:MixedTurnResultV1,*,work_proof=None)->MixedCompletedTurnV1:
-        return self._complete_mixed_turn(result,native_work_proof=work_proof)
+    def complete_mixed_turn(self, result: MixedTurnResultV1, *, work_proof=None,
+                            authorize_current_access=None) -> MixedCompletedTurnV1:
+        return self._complete_mixed_turn(result, native_work_proof=work_proof,
+                                         pending_current_access=authorize_current_access)
 
-    def _complete_mixed_turn(self, result: MixedTurnResultV1, *, authoring_proposal=None,native_work_proof=None) -> MixedCompletedTurnV1:
+    def _complete_mixed_turn(self, result: MixedTurnResultV1, *, authoring_proposal=None,
+                             native_work_proof=None, pending_current_access=None) -> MixedCompletedTurnV1:
         """Accept both domains and an optional owned Plan result in one transaction."""
         from .rules_authority_completion import prepare_rules_acceptance
         from .rules_authority_store import (
@@ -5451,6 +5445,8 @@ class AgentConversationService:
         from .plan_authoring import lock_authoring_owners,validate_authoring_transaction,validate_stored_authoring_result
         from application_state.plan_action_dialogue import repository as actions
         with self._transaction(_ready_dsn()) as conn:
+            pending_pointer = _lock_completion_app_pointer(
+                conn, world_id, scope.conversation_id, pending_current_access)
             action=(lock_authoring_owners(conn,authoring_proposal,world_id=world_id,
                 conversation_id=scope.conversation_id,turn_id=scope.turn_id) if authoring_proposal is not None else None)
             turn = repo.lock_turn(conn, world_id, scope.turn_id)
@@ -5462,6 +5458,12 @@ class AgentConversationService:
                     raise ApplicationStateNotFoundError(
                         "turn not found in verified World conversation"
                     )
+                base = turn.base_projection
+                if base.kind == 'approved':
+                    _validate_completion_app_access(conn, base.turn, pending_pointer, pending_current_access)
+                else:
+                    _validate_completion_app_access(
+                        conn, base, pending_pointer, pending_current_access, envelope=turn.envelope)
                 # Read only frozen scope metadata, never source bodies on replay.
                 frozen = conn.execute(
                     """SELECT revision,CASE WHEN octet_length((payload->'scope')::text)<=4096
@@ -5504,7 +5506,6 @@ class AgentConversationService:
                     raise ApplicationStateIntegrityError(
                         "accepted Rules scope differs from its sealed binding"
                     )
-                base = turn.base_projection
                 base_matches = (
                     result.base_result is None
                     if base.kind != "approved"
@@ -5654,6 +5655,7 @@ class AgentConversationService:
                 raise ApplicationStateNotFoundError(
                     "turn not found in verified World conversation"
                 )
+            _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
             now = repo.database_clock(conn)
             if (
                 turn.status != "running"
@@ -5796,6 +5798,8 @@ class AgentConversationService:
                     raise ApplicationStateValidationError(
                         "Rules/base producing request or provenance differs"
                     ) from exc
+            if pending_current_access is not None:
+                _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
             persist_accepted_locked(conn, current, accepted, binding)
             updated = repo.complete_mixed_claimed_turn(
                 conn,

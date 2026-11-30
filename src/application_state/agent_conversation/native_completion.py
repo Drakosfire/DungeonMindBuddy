@@ -546,8 +546,8 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 author_text=execution.policy.action.intent.message,
             ) if review_enabled and not plan_review else None
         )
-    from .native_execution import BuildPendingExecutionV1
-    pending_lore = (type(execution) is BuildPendingExecutionV1
+    from .native_execution import uses_build_source_observation
+    pending_lore = (uses_build_source_observation(execution)
         and evidence.work_frame.get('response_contract', {}).get('requested_work') == 'review_lore_page_from_conversation')
     gap_only = pending_lore and collaboration is None and not segments and bool(candidate['requested_detail_gaps'])
     if pending_lore and collaboration is None and not gap_only:

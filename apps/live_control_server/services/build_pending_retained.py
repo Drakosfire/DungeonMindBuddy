@@ -1,12 +1,12 @@
 """Host entry into the existing retained conversation capture owner."""
 from uuid import uuid4
 from application_state.agent_conversation import types as ledger
-from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+from application_state.agent_conversation.native_execution import uses_build_source_observation
 from application_state.agent_conversation.native_corpus import prior_conversation_work
 
 
 def admit_pending_conversation(adapter):
-    if type(adapter._broker_receipt()) is not BuildPendingContextReceiptV1:
+    if not uses_build_source_observation(adapter._broker_execution()):
         return False
     execution = adapter._broker_execution()
     if prior_conversation_work(execution.events, allow_discussion=True) is None:
