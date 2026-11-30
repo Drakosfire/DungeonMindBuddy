@@ -4533,7 +4533,19 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
         ids = ('ent:shared', 'ent:a') if record_kind == 'statement' else ('assertion:shared', 'assertion:a')
         if record_kind == 'direct':
             grant_id = uuid4()
-            assert call('authorize_pending_native_direct_sources', grants=({'event_id': grant_id, **target},))[1]
+            grants = ({'event_id': grant_id, **target},)
+            if failure is None:
+                before = state.turn
+                from application_state.agent_conversation import service as app_service
+
+                with monkeypatch.context() as readonly:
+                    readonly.setattr(app_service, '_execution_append_transaction', state.uow)
+                    readonly.setattr(state.service, '_lock_execution_append_turn', lambda *_: before)
+                    with pytest.raises(ApplicationStateError, match='exact prepared-input admission owner'):
+                        state.service.authorize_native_direct_sources(before.world_id, before.conversation_id, before.turn_id,
+                            expected_revision=before.revision, expected_attempt=before.attempt, grants=grants)
+                assert state.turn == before
+            assert call('authorize_native_direct_sources', grants=grants)[1]
         else:
             grant_id = uuid4()
             assert call('authorize_pending_native_read', event_id=grant_id, record_kind=record_kind, record_ids=ids)[1]
@@ -4571,7 +4583,7 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
         def observe():
             target_id = uuid4() if failure == 'grant' else grant_id
             if record_kind == 'direct':
-                return call('observe_pending_native_direct_sources', reads=(
+                return call('observe_native_direct_sources', reads=(
                     dict(event_id=observation_id, authorization_event_id=target_id, result=None),))
             return call('observe_pending_native_read', event_id=observation_id, authorization_event_id=target_id,
                 reads=(), unavailable_ids=ids)
@@ -4747,6 +4759,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     answers = {}
                     for name, question in body['questions'].items():
                         chosen = ('include' if name == f'candidate_{pick}' else 'exclude') if name.startswith('candidate_') else 'finish_retrieval'
+                        if name == 'post_read_plan': chosen = 'review_after_reads'
                         if mode == 'loop_invalid': chosen = 'not_offered'
                         answers[name] = {'type': 'choice', 'choice': chosen, 'confidence': 1,
                             'probabilities': {key: float(key == chosen) for key in question['criteria']}}
@@ -4973,7 +4986,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
         if section_mode:
             from hashlib import sha256
             choose(bodies.native_corpus_search_handle(sha256(state.turn.user_text.encode()).hexdigest()))
-            call('authorize_pending_native_body_search', event_id=grant_id)
+            call('authorize_native_body_search', event_id=grant_id)
             search_id = uuid4()
 
             def capture():
@@ -4989,7 +5002,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
             if mode in {'section_capture_scope', 'section_capture_epoch'}:
                 before = state.persisted
                 with pytest.raises(ApplicationStateError):
-                    call('observe_pending_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)
+                    call('observe_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)
                 assert state.persisted == before
                 changed = ({'revision_id': 'foreign'} if mode == 'section_capture_scope'
                            else {'acquisition_epoch': authority.acquisition_epoch - 1})
@@ -5004,21 +5017,21 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                 with pytest.raises(ValueError, match='changed its source authority'):
                     type(candidate).model_validate_json(candidate.model_dump_json(by_alias=True))
                 return
-            call('observe_pending_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)
-            assert call('observe_pending_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)[1] is False
+            call('observe_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)
+            assert call('observe_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)[1] is False
             search = state.turn.graph_context_execution.events[-1]
             hit = search.matches[0]
             catalog = next(c for c in search.catalogs if c.catalog_sha256 == hit.catalog_sha256)
             section = next(s for s in catalog.sections if s.section_id == hit.section_id)
             choose(bodies.native_body_handle(catalog.catalog_sha256, section.section_id))
             grant_id = uuid4()
-            call('authorize_pending_native_body_reads', grants=({'event_id': grant_id, 'search_event_id': search_id,
+            call('authorize_native_body_reads', grants=({'event_id': grant_id, 'search_event_id': search_id,
                 'catalog_sha256': catalog.catalog_sha256, 'retrieval_kind': 'section', 'section_id': section.section_id},))
             expected_text = source_body[section.char_start:section.char_end]
             opens.clear()
         else:
             choose(bodies.native_direct_source_handle(authority, **target))
-            call('authorize_pending_native_direct_sources', grants=({'event_id': grant_id, **target},))
+            call('authorize_native_direct_sources', grants=({'event_id': grant_id, **target},))
             expected_text = BODY
         if mode == 'later_head': admit(memory, 'later', body='# Elsewhere\nDifferent source.\n')
         elif mode.endswith('binding_changed'): memory.bound = SimpleNamespace(**(vars(memory.bound) | {'binding_version': 2}))
@@ -5037,8 +5050,17 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
         def observe(material):
             command = dict(event_id=event_id, authorization_event_id=grant_id)
             if section_mode:
-                return call('observe_pending_native_body_reads', reads=(command,), capture=material)
-            return call('observe_pending_native_direct_sources', reads=(dict(command, result=material),))
+                return call('observe_native_body_reads', reads=(command,), capture=material)
+            return call('observe_native_direct_sources', reads=(dict(command, result=material),))
+
+        if mode == 'section':
+            def forbidden_read(*args):
+                pytest.fail('Build must materialize the body before acquiring the App lock')
+
+            with pytest.raises(ApplicationStateError, match='detached source captures'):
+                call('observe_native_body_reads', reads=(dict(event_id=event_id, authorization_event_id=grant_id),),
+                    read=forbidden_read)
+            assert state.persisted == before
 
         if mode in {'binding_changed', 'principal_lost', 'section_binding_changed'}:
             with pytest.raises(ValueError):
@@ -5138,7 +5160,7 @@ def test_pending_native_finish_requires_real_owned_rules_ledger_closure(monkeypa
         state.rules_payload = ledger.model_dump(mode='json', by_alias=True)
         expected_error = 'no proven prospective completion' if settled else 'unresolved Rules read'
         with pytest.raises(ApplicationStateError, match=expected_error):
-            call('conclude_pending_native_read_batch', event_id=uuid4(), selection_event_id=selected.event_id)
+            call('conclude_native_read_batch', event_id=uuid4(), selection_event_id=selected.event_id)
         class Transport(httpx2.AsyncBaseTransport):
             async def handle_async_request(self, request):
                 body = json.loads(request.content)

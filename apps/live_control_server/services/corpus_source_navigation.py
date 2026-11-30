@@ -733,24 +733,13 @@ class NativeBodyNavigation:
         pending = type(a.fence.turn.graph_context_receipt) is t.BuildPendingContextReceiptV1
         with trace.measure_host_work("native_source_append") if trace is not None else nullcontext():
             if pending:
-                methods = {
-                    'authorize_native_body_search': 'authorize_pending_native_body_search',
-                    'observe_native_body_search': 'observe_pending_native_body_search',
-                    'authorize_native_body_reads': 'authorize_pending_native_body_reads',
-                    'observe_native_body_reads': 'observe_pending_native_body_reads',
-                    'authorize_native_direct_sources': 'authorize_pending_native_direct_sources',
-                    'observe_native_direct_sources': 'observe_pending_native_direct_sources',
-                }
-                if method not in methods:
-                    raise ValueError('Pending navigation requires its exact guarded source owner')
-                result = a.fence.commit(methods[method], authorize_current_access=a.pending_build_access, **fields)
+                fields['authorize_current_access'] = a.pending_build_access
             elif method in {'authorize_native_body_reads', 'authorize_native_direct_sources',
                           'observe_native_body_reads', 'observe_native_direct_sources'}:
                 events = a.fence.commit_session_source_events(method, **fields)
                 if events is not None:
                     return events
-            if not pending:
-                result = a.fence.commit(method, **fields)
+            result = a.fence.commit(method, **fields)
         a.turn = result[0]
         if method in {'authorize_native_direct_sources', 'authorize_native_body_reads',
                       'observe_native_body_reads', 'observe_native_direct_sources'}:

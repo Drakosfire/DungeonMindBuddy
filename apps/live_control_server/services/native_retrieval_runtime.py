@@ -38,10 +38,8 @@ def conclude_final_batch(adapter, selection_event_id):
 
     fields = dict(event_id=uuid4(), selection_event_id=selection_event_id)
     if pending_build:
-        result = adapter.fence.commit("conclude_pending_native_read_batch",
-            authorize_current_access=adapter.pending_build_access, **fields)
-    else:
-        result = adapter.fence.commit("conclude_native_read_batch", **fields)
+        fields['authorize_current_access'] = adapter.pending_build_access
+    result = adapter.fence.commit("conclude_native_read_batch", **fields)
     from .agent_turn_service import _require_fresh_execution_append
 
     adapter.turn = _require_fresh_execution_append(result)
