@@ -1133,9 +1133,20 @@ def _join_context_binding(context, execution):
             or execution.policy.source_authority_sha256 != t.canonical_sha256(context.source_authority)
             or execution.policy.native_query_sha256 != t.canonical_sha256(context.native_query)):
         raise ValueError("Native action, work and authority commitments differ")
+    from .native_context import NativeBuildRequestQueryV1
+
     if isinstance(work, BuildWorkContextV1):
         from .build_world_context import validate_work_intent
         validate_work_intent(work.source_basis, action.intent)
+        if type(context.native_query) is NativeBuildRequestQueryV1:
+            if (type(action) is not NativeBuildActionV1 or action.intent.reviewed_step is not None
+                    or getattr(action.intent, "authored_references", None) is not None
+                    or action.related_page_catalog is not None
+                    or context.native_query.question != action.intent.message
+                    or context.source_authority.requested_revision_id != action.intent.graph_request.revision_pin
+                    or execution.events):
+                raise ValueError("Shared Build request reader requires its unchanged unacquired opening")
+            return execution
         for event in execution.events:
             if isinstance(event, BuildSavedStatblockReadV1) and event.pdf_support is not None:
                 from .authored_graph_references import native_references, object_selections
@@ -1228,6 +1239,10 @@ def _join_context_binding(context, execution):
 def validate_submission(submission):
     """Join new native admission to the actual request, before any APP mutation."""
     receipt, execution = submission.graph_context_receipt, submission.graph_context_execution
+    from .native_context import NativeBuildRequestQueryV1
+
+    if type(getattr(receipt, "native_query", None)) is NativeBuildRequestQueryV1:
+        raise ValueError("Shared Build request producer is not active")
     validate_context_binding(receipt, execution)
     from .native_context import validate_work_context
     validate_work_context(receipt, submission.provenance,
@@ -1294,6 +1309,11 @@ def _join_request_identity(receipt, execution, envelope):
             or envelope.world_id!=intent.world_id or envelope.user_text!=intent.message
             or envelope.provenance.surface_instance_id!=intent.surface_instance_id):
         raise ValueError('Stored shared native request differs from admission')
+    from .native_context import NativeBuildRequestQueryV1
+
+    if (type(receipt.native_query) is NativeBuildRequestQueryV1
+            and receipt.native_query.conversation_observation.conversation_id != envelope.conversation_id):
+        raise ValueError("Shared Build request belongs to a different captured conversation")
     from .authored_graph_references import validate_native_capture_identity
     validate_native_capture_identity(execution, turn_id=envelope.turn_id,
         conversation_id=envelope.conversation_id, attempt=envelope.attempt,

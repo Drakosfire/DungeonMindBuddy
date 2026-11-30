@@ -1,0 +1,7 @@
+# Read an unresolved Build request on the shared execution
+
+ACTIVE under the [action and retrieval decision](../Design/DECISION-action-and-retrieval.md). Serial after #5218 at `3a56a04925ac`, branch `codex/retrieval-read-shared-build-request` in the shared-selected-graph-reads checkout. Write scope is the shared receipt and execution joins, the retrieval admission owner, existing Build storage tests, and this handoff.
+
+An ordinary Build turn needs a durable request before its first Jev call, even when no Graph or corpus authority has been acquired. Decode the existing source and conversation observations on the shared root and bind them to the exact World, question, requested revision and captured chat. The reader accepts the empty opening only. Submission and retrieval refuse this shape until the controlled producer and its downstream lifecycle are ready. Retain the distinct historical pending readers. No migration, producer switch, provider call, or production write.
+
+Qualification uses the actual storage reader with an unresolved Build request, existing pending and committed controls, and refusal of altered or prematurely acquired records and live submission. Independent review precedes merge. The next slice must wire intent, source settlement and terminal handling on this shape before retiring fresh pending production. Serving and rollback readers need the completed compatible shape before the active producer rollout.
