@@ -84,6 +84,17 @@ try:
     receipts = root / "receipts"
     receipts.mkdir(mode=0o700)
     args = (pins, str(lock), str(receipts), lambda _: True)
+    with locked_registry(pins, str(lock), lambda _: True) as conns:
+        conns[pins[0].name].execute("CREATE ROLE dangerous_group NOLOGIN")
+        conns[pins[0].name].execute("GRANT pg_execute_server_program TO dangerous_group")
+        conns[pins[0].name].execute("GRANT dangerous_group TO admitted_worker")
+    try:
+        create_benchmark_database(*args, target=pins[0].name, template="app_fixture", template_oid=oid, worker_role="admitted_worker", worker_scope="unit-test-scope")
+        raise AssertionError("transitively privileged worker accepted")
+    except RuntimeError as exc:
+        assert "privileged role" in str(exc)
+    with locked_registry(pins, str(lock), lambda _: True) as conns:
+        conns[pins[0].name].execute("REVOKE dangerous_group FROM admitted_worker")
     allocation = create_benchmark_database(*args, target=pins[0].name, template="app_fixture", template_oid=oid, worker_role="admitted_worker", worker_scope="unit-test-scope")
     assert allocation["stage"] == "ready" and allocation["oid"].isdigit()
     rebound = (replace(pins[0], storage_binding="different-physical-storage"), pins[1])

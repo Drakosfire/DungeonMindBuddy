@@ -201,7 +201,9 @@ def create_benchmark_database(
         role = conn.execute("""
             SELECT r.rolcanlogin, EXISTS (
               SELECT 1 FROM pg_roles privileged
-              WHERE (privileged.rolsuper OR privileged.rolcreatedb OR privileged.rolcreaterole)
+              WHERE (privileged.rolsuper OR privileged.rolcreatedb OR privileged.rolcreaterole
+                     OR privileged.rolreplication OR privileged.rolbypassrls
+                     OR left(privileged.rolname, 3) = 'pg_')
                 AND pg_has_role(r.oid, privileged.oid, 'MEMBER')
             ) FROM pg_roles r WHERE r.rolname = %s
         """, (worker_role,)).fetchone()
