@@ -158,9 +158,10 @@ class _SessionAdmission(AgentConversationService):
         # actual complete prefix, including source, role and record invariants.
         candidate = execution.model_copy(update={'events': [*prior.events,
             *(_owned_event(event) for event in execution.events[count:])]})
+        verified_count = 0 if type(candidate.events[-1]) is NativeWriterAuthorizedV1 else count
         with self._owner._measure("plan_append_binding"):
             return _validate_owned_context_binding(
-                context, candidate, record_prefix=self._owner._record_prefix)
+                context, candidate, record_prefix=self._owner._record_prefix, verified_prefix_count=verified_count)
 
     def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution):
         owner = self._owner

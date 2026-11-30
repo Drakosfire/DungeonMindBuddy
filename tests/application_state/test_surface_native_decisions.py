@@ -120,12 +120,20 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
         conn.rollback()
 
 
-def test_readonly_session_commits_detached_views_and_finishes_through_real_codec(application_state_dsn):
+def test_readonly_session_commits_detached_views_and_finishes_through_real_codec(application_state_dsn, monkeypatch):
     from application_state.agent_conversation.native_plan_session import NativePlanSession, PlanSessionCommand, eligible
 
     case = sdk_case(application_state_dsn, native='current', readonly_session=True)
     assert eligible(case.turn)
     session = NativePlanSession(case.turn)
+    accounting = t.validate_provider_envelope_accounting
+    checked = []
+
+    def record_accounting(assembled, prefix, event):
+        checked.append(event.event_id)
+        return accounting(assembled, prefix, event)
+
+    monkeypatch.setattr(t, 'validate_provider_envelope_accounting', record_accounting)
     old_receipt, old_execution = case.turn.graph_context_receipt, case.turn.graph_context_execution
     assert session.matches_verified_execution(old_receipt, old_execution)
     step = case.steps[-1]
@@ -133,6 +141,7 @@ def test_readonly_session_commits_detached_views_and_finishes_through_real_codec
         expected_revision=case.turn.revision, expected_attempt=case.turn.attempt,
         selection=step.selection, producer_proof=step.proof)
     assert fresh
+    assert checked == []
     revision = updated.revision
     receipt, execution = updated.graph_context_receipt, updated.graph_context_execution
     assert session.matches_verified_execution(receipt, execution)
@@ -146,7 +155,9 @@ def test_readonly_session_commits_detached_views_and_finishes_through_real_codec
         selection=step.selection, producer_proof=step.proof)
     assert not fresh and replay.graph_context_execution.events
     assert replay.user_text == case.turn.user_text
+    assert checked == []
     final = session.finish()
+    assert checked
     assert final == case.service.inspect_turn(world_id=final.world_id, turn_id=final.turn_id)
     assert final == replay
     assert not session.matches_verified_execution(final.graph_context_receipt, final.graph_context_execution)

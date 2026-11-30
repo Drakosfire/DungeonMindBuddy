@@ -1051,7 +1051,7 @@ def _revalidate_context_binding(context, execution):
     return context, _join_context_binding(context, execution)
 
 
-def _validate_owned_context_binding(context, execution, *, record_prefix=None):
+def _validate_owned_context_binding(context, execution, *, record_prefix=None, verified_prefix_count=0):
     """Run the complete predicate owners on APP's exclusively owned prefix.
 
     This pure function grants no IO authority. A session caller must prove
@@ -1064,11 +1064,21 @@ def _validate_owned_context_binding(context, execution, *, record_prefix=None):
         raise ValueError('Owned native binding requires its concrete complete components')
     if len(execution.events) > NATIVE_EXECUTION_EVENT_LIMIT:
         raise ValueError('Native execution exceeds its event bound')
+    if not 0 <= verified_prefix_count <= len(execution.events) or (verified_prefix_count and record_prefix is None):
+        raise ValueError('Provider accounting reuse requires an owned execution prefix')
     execution.actual_records()
-    return _join_context_binding(context, execution, record_prefix=record_prefix)
+    return _join_context_binding(context, execution, record_prefix=record_prefix,
+        verified_prefix_count=verified_prefix_count)
 
 
-def _join_context_binding(context, execution, *, record_prefix=None):
+def _validate_provider_accounting(assembled, execution, verified_prefix_count):
+    for index, event in enumerate(execution.events[verified_prefix_count:], start=verified_prefix_count):
+        if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
+            t.validate_provider_envelope_accounting(assembled,
+                execution.model_copy(update={'events': execution.events[:index]}), event)
+
+
+def _join_context_binding(context, execution, *, record_prefix=None, verified_prefix_count=0):
     """Join components freshly validated by the calling construction owner."""
     action, work = execution.policy.action, context.work_context
     if (action.surface_id != work.surface_id or action.intent.world_id != work_world_id(work)
@@ -1122,17 +1132,11 @@ def _join_context_binding(context, execution, *, record_prefix=None):
     elif isinstance(assembled, NativePlanRequestAdmissionV1):
         from .native_plan_opening import validate_request_admission
         validate_request_admission(context, execution)
-        for index, event in enumerate(execution.events):
-            if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
-                t.validate_provider_envelope_accounting(assembled,
-                    execution.model_copy(update={'events': execution.events[:index]}), event)
+        _validate_provider_accounting(assembled, execution, verified_prefix_count)
     elif isinstance(assembled, NativeProviderInputV1):
         if isinstance(action, NativeBuildActionV1) and action.intent.reviewed_step is not None:
             raise ValueError("Native reviewed action requires its model-free admission")
-        for index, event in enumerate(execution.events):
-            if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
-                t.validate_provider_envelope_accounting(assembled,
-                    execution.model_copy(update={"events": execution.events[:index]}), event)
+        _validate_provider_accounting(assembled, execution, verified_prefix_count)
     from .native_corpus import conversation_route_can_admit
     if (any(isinstance(event, t.BuildPriorBodyEvidenceAdmittedV1) for event in execution.events)
             and not conversation_route_can_admit(context, execution)):
