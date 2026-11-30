@@ -141,8 +141,9 @@ def test_semantic_page_offer_reader_binds_exact_host_frame(monkeypatch, offers, 
         **{name + '_offer': {'end': 987699} for name in offers}}
     execution.policy.provider_roles = SimpleNamespace(writer=SimpleNamespace(model='fixture-writer'))
     monkeypatch.setattr(primary, 'native_work_frame', lambda *_: host)
-    legacy = semantic_frame(host, execution)
+    legacy = semantic_frame(host, execution, semantic_edit_target=False)
     future = semantic_frame(host, execution, semantic_edit_target=True)
+    assert semantic_frame(host, execution) == future
     target = future['build_work']['edit_target']
     assert target == {'kind': 'offered_page_targets', 'offers': list(offers), 'captured': (
         {'kind': 'replace_selection', 'text': selection['text']} if selection else {'kind': 'insert_at_caret'})}
@@ -185,11 +186,10 @@ def test_semantic_page_offer_packet_cross_checks_both_carriers():
 
 
 @pytest.mark.parametrize('extra', [
-    {'page_end_offer': {'end': 42}},
-    {'page_body_offer': {'end': 42}},
     {'boundary_editor_json': '{}'},
+    {'boundary_editor_json': '{}', 'page_body_offer': {'end': 42}},
 ])
-def test_default_preserves_existing_projection_for_competing_authorities(extra):
+def test_default_preserves_contextual_projection(extra):
     host, execution = example()
     host['captured_editor'] = {'basis': {'caret': 17}, **extra}
     assert semantic_frame(host, execution) == semantic_frame(host, execution, semantic_edit_target=False)
@@ -670,32 +670,16 @@ from tests.test_surface_native_build_ordinary import _fresh_case
     (('page_body', 'page_end'), False, True),
 ])
 def test_page_offer_writer_admission_and_readback(lane, tmp_path, monkeypatch, offers, selection, interrupted):
-    from apps.live_control_server.services import build_document_proposal as proposal
     from application_state.agent_conversation import AgentConversationService, native_build_work_view
     from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
-    original_input, original_request = native_writer.authoring_input, proposal._writer_request
+    original_input = native_writer.authoring_input
     contexts = []
 
     def future_input(native_context, capability, instruction, operation):
         contexts.append(native_context)
-        material = original_input(native_context, capability, instruction, operation)
-        receipt, execution, work = native_context
-        host = native_writer.model_work_frame(receipt, execution, **work)
-        material['surface_work'] = semantic_frame(host, execution, semantic_edit_target=True)
-        return material
-
-    def future_request(*args, **kwargs):
-        body = original_request(*args, **kwargs)
-        packet = json.loads(body['input'])
-        for name in ('page_body', 'page_end'):
-            packet.pop(name + '_offer', None)
-            if name in offers:
-                packet[name + '_offer'] = True
-        body['input'] = json.dumps(packet, ensure_ascii=False, separators=(',', ':'))
-        return body
+        return original_input(native_context, capability, instruction, operation)
 
     monkeypatch.setattr(native_writer, 'authoring_input', future_input)
-    monkeypatch.setattr(proposal, '_writer_request', future_request)
     if interrupted:
         def interrupt_delivery(*_args, **_kwargs):
             raise RuntimeError('synthetic delivery interruption')
@@ -714,9 +698,20 @@ def test_page_offer_writer_admission_and_readback(lane, tmp_path, monkeypatch, o
     assert run.response.status_code == (503 if interrupted else 200), run.response.text
     assert run.turn.status == ('interrupted' if interrupted else 'completed')
     raw = run.writer.calls[-1].content.decode()
-    packet = json.loads(json.loads(raw)['input'])
+    envelope = json.loads(raw)
+    packet = json.loads(envelope['input'])
     assert packet['surface_work']['build_work']['edit_target']['offers'] == list(offers)
+    assert 'captured entry is always available as target captured' in envelope['instructions']
     assert all(packet[name + '_offer'] is True for name in offers)
+    assert all(name + '_offer' not in packet for name in {'page_body', 'page_end'} - set(offers))
+    def keys(value):
+        if isinstance(value, dict):
+            return set(value) | set().union(*(keys(item) for item in value.values()))
+        if isinstance(value, list):
+            return set().union(*(keys(item) for item in value))
+        return set()
+    assert not {'caret', 'world_id', 'document_id', 'content_sha256', 'draft_sha256',
+                'editor_sha256', 'idempotency_key', 'conversation_id', 'end'} & keys(packet)
     execution = run.turn.graph_context_execution
     authorization, = [event for event in execution.events if type(event) in NATIVE_WRITER_TYPES]
     receipt, _, work = contexts[-1]
@@ -754,6 +749,26 @@ def test_page_offer_writer_admission_and_readback(lane, tmp_path, monkeypatch, o
                     in {'insert_at_caret', 'replace_selection'})
         with pytest.raises(ValueError):
             native_writer.verify_input_records(receipt, execution, authorization, raw, **work, retained_build_proof=True)
+
+
+@pytest.mark.parametrize('target,message', [
+    ('page_body', 'Rewrite the entire current page as a concise paragraph.'),
+    ('page_end', 'Append a short paragraph after all existing page content.'),
+])
+def test_native_page_offer_producer_preserves_selected_result(lane, tmp_path, monkeypatch, target, message):
+    from application_state.build_proposal.service import BuildProposalService
+
+    def send(client, _world, body, _decisions):
+        body['build_write_capability'][target + '_offer'] = {'end': 50}
+        return client.post('/api/live/agent/turn', json=body)
+
+    run = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
+        requested_work='write_current_page', message=message, native_target_override=target,
+        proposal_markdown='A concise orchid detail.', capture_pending=True, dispatch=send)
+    assert run.response.status_code == 200, run.response.text
+    record, = BuildProposalService().list(run.world, run.turn.conversation_id)
+    assert record.state == 'proposed' and record.proposal.target == target
+    assert not record.inserted_in_draft
 
 
 @pytest.mark.parametrize('semantic,selection,interrupted', [(False, False, False), (True, False, False),
@@ -832,13 +847,16 @@ def test_captured_target_writer_admission_and_readback(lane, tmp_path, monkeypat
 
 
 @pytest.mark.parametrize('selection', [False, True])
-def test_image_direction_uses_semantic_capture_without_activating_an_edit(lane, tmp_path, monkeypatch, selection):
+@pytest.mark.parametrize('with_offer', [False, True])
+def test_image_direction_uses_semantic_capture_without_activating_an_edit(lane, tmp_path, monkeypatch, selection, with_offer):
     from application_state.agent_conversation.build_intentional_response import selected_action
     from application_state.build_proposal.service import BuildProposalService
 
     def send(client, _world, body, _decisions):
         if selection:
             body['build_write_capability']['basis']['selection'] = {'end': 3, 'text': 'An'}
+        if with_offer:
+            body['build_write_capability']['page_end_offer'] = {'end': 50}
         return client.post('/api/live/agent/turn', json=body)
 
     run = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, 'image',
@@ -849,8 +867,9 @@ def test_image_direction_uses_semantic_capture_without_activating_an_edit(lane, 
     packet = json.loads(body['input'])
     assert packet['task'] == 'prepare_image_direction'
     assert selected_action(run.turn.graph_context_execution).operation == 'prepare_build_image'
+    captured = {'kind': 'replace_selection', 'text': 'An'} if selection else {'kind': 'insert_at_caret'}
     assert packet['surface_work']['build_work']['edit_target'] == (
-        {'kind': 'replace_selection', 'text': 'An'} if selection else {'kind': 'insert_at_caret'})
+        {'kind': 'offered_page_targets', 'captured': captured, 'offers': ['page_end']} if with_offer else captured)
     assert 'Nothing has been generated, inserted or saved' in body['instructions']
     assert not BuildProposalService().list(run.world, run.turn.conversation_id)
 

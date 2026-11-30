@@ -51,9 +51,10 @@ its existing bytes. Captured image and discussion paths are coupled to the same
 work-view default; they must be qualified rather than silently left on a newly
 reachable offset-bearing path.
 
-Serial delivery: qualify and release this native producer, then handle the
-separately bounded non-native exposure, rebase and qualify blank-page capture
-#5249, and deliver automatic placement and other recovery work. The blank-page workflow and broader goal
+Serial delivery: qualify and release this native producer, rebase and qualify
+blank-page capture #5249, then deliver automatic placement. The separately
+bounded non-native exposure and remaining recovery work follow before the
+broader goal can be complete. The blank-page workflow and broader goal
 remain incomplete until signed-in production acceptance. Concurrent #5250
 owns `native_writer.py`; this proposed slice does not edit that file. Re-anchor
 and reconcile serving revisions before release.
@@ -116,3 +117,23 @@ metadata and failed their citation assertions; selecting the fixture's admitted
 source section corrected the test. Checks initially reused one clone; an
 interrupted exact-head run inadvertently stopped its runner and abandoned that
 clone. Its exact teardown was verified before a replacement was allocated.
+
+On the expanded uncommitted native producer after `ef0b4a6eec7c`, 15 focused
+projection/HTTP cases passed with seven existing serializer warnings, including
+native offer packets and image directions with and without selection. Seven
+existing proposal receiver controls and two contextual placement cases passed;
+an image-grounded revision control passed. Two native page-wide output cases
+passed after the first attempt failed because the synthetic fixture did not
+declare its new test-only target override. These checks used one disposable App
+clone and scripted providers; the clone remains owned until final verification.
+
+Synthetic `gpt-6-luna` target-choice probes used packets from the test route,
+with no user content or host identifiers. In the first four calls, captured
+insertion, page-body and page-end targets matched; selected-passage revision
+returned unavailable. A fifth call reproduced that result and explained that
+the model interpreted the page-wide offers as the complete target list. The
+producer now explains that the nested captured target remains available and
+the offer list is additional. Four further calls then chose all four intended
+targets. Nine calls used 20,438 input and 2,123 output tokens; cost unavailable.
+These are small, non-blind diagnostic samples, not general quality evidence or
+an ordinary live workflow. Exact-head tests and independent review remain open.

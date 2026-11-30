@@ -251,8 +251,7 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
                 work['lore_page_destination'] = witness.model_dump(mode='json')
     if semantic_edit_target is None:
         editor = host.get('captured_editor')
-        semantic_edit_target = (editor is not None and 'boundary_editor_json' not in editor
-            and editor.get('page_body_offer') is None and editor.get('page_end_offer') is None)
+        semantic_edit_target = editor is not None and 'boundary_editor_json' not in editor
     if semantic_edit_target and 'captured_editor' not in host:
         raise ValueError('Semantic edit target requires the captured editor')
     if 'captured_editor' in host:
