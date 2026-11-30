@@ -365,9 +365,8 @@ def pending_source_work(execution):
 def _pending_evidence_work(execution):
     """Pre-coverage work shape only; never permission for source preparation."""
     from . import types as t
-    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1, SurfaceNativeExecutionV1
-    if (type(execution) is not BuildPendingExecutionV1
-            and not (type(execution) is SurfaceNativeExecutionV1 and execution.policy.build_request_opening)):
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+    if not uses_build_source_observation(execution):
         raise ValueError("Pending settlement requires its concrete execution")
     rows = [event for event in execution.events if type(event) is t.BuildRequestedWorkResolutionV1]
     if len(rows) != 1 or any(type(event) is NativeBuildSourceSettledV1 for event in execution.events):

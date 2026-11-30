@@ -896,7 +896,7 @@ def _validate_build_request_events(execution):
                 t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1):
             if not settled:
                 raise ValueError('Pending native acquisition cannot precede its source settlement')
-    if settled and type(execution) is BuildPendingExecutionV1:
+    if settled:
         from .native_retrieval import validate_decision_phases
         validate_decision_phases(execution)
         settlement = next(e for e in execution.events if type(e) is NativeBuildSourceSettledV1)
@@ -927,11 +927,16 @@ class SurfaceNativeExecutionV1(Strict):
             if any(type(event) not in (
                     t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
                     t.BuildOpeningIntentSelectedV1, BuildSourceScopeAuthorizedV1, t.BuildRequestedWorkResolutionV1,
-                    NativeBuildSourceSettledV1,
+                    NativeBuildSourceSettledV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
+                    NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
+                    t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
+                    t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
+                    t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
+                    t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
+                    t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
             ) or (type(event) is t.ProviderAttemptAuthorizedEventV5 and event.context_phase != "select")
-                or (type(event) is NativeBuildSourceSettledV1 and event.sequence != len(self.events) - 1)
                 for event in self.events):
-                raise ValueError("Shared Build reader cannot admit events beyond source settlement")
+                raise ValueError("Shared Build reader cannot admit events beyond selected source retrieval")
             _validate_build_request_events(self)
             work = next((event for event in self.events if type(event) is t.BuildRequestedWorkResolutionV1), None)
             if work is not None:
@@ -1088,6 +1093,12 @@ class SurfaceNativeExecutionV1(Strict):
         # bound and owner checks apply here; actual SDK envelope budgets apply at
         # dispatch. APP's shared native JSONB contract has no aggregate byte cap.
         return self
+
+
+def uses_build_source_observation(execution):
+    """Both Build execution codecs settle source authority after opening."""
+    return (type(execution) is BuildPendingExecutionV1
+            or (type(execution) is SurfaceNativeExecutionV1 and execution.policy.build_request_opening is True))
 
 
 def validate_context_binding(context, execution) -> SurfaceNativeExecutionV1:

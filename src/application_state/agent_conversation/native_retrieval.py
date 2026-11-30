@@ -556,8 +556,8 @@ def validate_decision_phases(execution):
     retrieval_finished = False
     initial_search = None
     events = execution.events
-    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1, BuildSourceScopeAuthorizedV1
-    pending_source = type(execution) is BuildPendingExecutionV1
+    from .native_execution import NativeBuildSourceSettledV1, BuildSourceScopeAuthorizedV1, uses_build_source_observation
+    pending_source = uses_build_source_observation(execution)
     if pending_source:
         settlements = [e for e in events if type(e) is NativeBuildSourceSettledV1]
         if len(settlements) != 1:

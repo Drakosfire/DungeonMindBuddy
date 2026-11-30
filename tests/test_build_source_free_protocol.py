@@ -51,10 +51,63 @@ def test_pending_submission_and_actual_stored_row_roundtrip_without_core():
     assert restored.graph_context_execution.schema_ == 'dmb_build_pending_execution_v1'
 
 
+def shared_build_read_events(prefix, receipt, execution, *, fault):
+    from application_state.agent_conversation import native_corpus
+    from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1, SurfaceNativeExecutionPolicyV1
+    from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV2
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from tests.test_native_corpus_source_access import lane, admit, BODY, GM
+    from tests.test_surface_native_execution import controller, outcomes, choice
+    from types import SimpleNamespace
+
+    memory = lane.__wrapped__()
+    admit(memory)
+    context = native_corpus_source.prepare_native_source_context(managed_world_id=memory.bound.managed_world_id,
+        principal=GM, repository=memory.repo, resolve_identity=lambda _: memory.bound)
+    member, = native_corpus_source.capture_native_sources(managed_world_id=memory.bound.managed_world_id,
+        principal=GM, prepared=context).members
+    authority = NativeBuildSourceSettledV1.model_validate_json(json.dumps(prefix[-1])).source_authority
+    catalog = native_corpus.build_native_body_catalog(authority, member, BODY)
+    target = dict(source_artifact_id=member.artifact.source_artifact_id,
+        source_revision_id=member.revision.source_revision_id, content_sha256=member.revision.content_sha256)
+    handle = native_corpus.native_direct_source_handle(authority, **target)
+    policy = SurfaceNativeExecutionPolicyV1.model_validate_json(json.dumps(execution["policy"]))
+    authorization = controller("build", policy, sequence=len(prefix), semantic=False)
+    selection = choice(SimpleNamespace(context_receipt_sha256=receipt["context_receipt_sha256"]),
+        SimpleNamespace(execution_policy_sha256=execution["execution_policy_sha256"]), authorization,
+        authorization.sequence + 3, "select_candidates", (handle,))
+    selection = NativeRetrievalSelectedV2.model_validate(selection.model_dump() | {
+        "kind": "native_retrieval_selected_v2", "post_read_plan": "finish_if_selected_reads_succeed",
+    })
+    grant = native_corpus.NativeDirectSourceAuthorizedV1(
+        event_id=uuid4(), sequence=selection.sequence + 1, provider_attempt_id=authorization.provider_attempt_id,
+        authority=authority, **target,
+    )
+    if fault == "foreign_grant":
+        grant = grant.model_copy(update={"authority": authority.model_copy(update={"binding_version": 2})})
+    observed = native_corpus.NativeDirectSourceObservedV1(
+        event_id=uuid4(), sequence=grant.sequence + 1, authorization_event_id=grant.event_id,
+        catalog=catalog, excerpt=native_corpus.select_native_full_document(catalog, BODY), failure_code=None,
+    )
+    conclusion = NativeReadBatchConcludedV1(
+        event_id=uuid4(), sequence=observed.sequence + 1, selection_event_id=selection.event_id,
+        read_event_ids=(observed.event_id,),
+    )
+    events = [authorization, *outcomes(authorization, authorization.sequence + 1), selection, grant]
+    if fault in {"closed_batch", "foreign_grant", "wrong_closure_read"}:
+        if fault == "wrong_closure_read":
+            conclusion = conclusion.model_copy(update={"read_event_ids": (uuid4(),)})
+        events.extend((observed, conclusion))
+    elif fault == "false_closure":
+        events.append(conclusion.model_copy(update={"sequence": grant.sequence + 1}))
+    return [event.model_dump(mode="json", by_alias=True) for event in events]
+
+
 @pytest.mark.parametrize("mutation", [
     None, "conversation", "question", "world", "authority", "missing_flag",
     "opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement",
-    "combined_opening", "missing_scope",
+    "combined_opening", "missing_scope", "interrupted_batch", "closed_batch", "false_closure", "foreign_grant",
+    "wrong_closure_read",
 ])
 def test_shared_unacquired_build_request_reader_reloads_without_granting_access(mutation):
     from datetime import UTC, datetime, timedelta
@@ -101,7 +154,11 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
     execution["execution_policy_sha256"] = t.canonical_sha256({
         k: execution[k] for k in ("schema", "context_receipt_sha256", "policy")
     })
-    if mutation in {"opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement", "combined_opening", "missing_scope"}:
+    batches = {"interrupted_batch", "closed_batch", "false_closure", "foreign_grant", "wrong_closure_read"}
+    if mutation in batches | {
+            "opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement",
+            "combined_opening", "missing_scope",
+    }:
         first_policy = sub.graph_context_execution.policy
         initial = controller("build", first_policy)
         intent = t.BuildOpeningIntentSelectedV1(
@@ -133,9 +190,11 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
                 settlement["source_authority"]["revision_id"] = "foreign-revision"
                 settlement["native_query"]["authority"]["revision_id"] = "foreign-revision"
             events.append(settlement)
+        if mutation in batches:
+            events.extend(shared_build_read_events(events, receipt, execution, fault=mutation))
         execution["events"] = events
 
-    if mutation not in {None, "opening", "settled"}:
+    if mutation not in {None, "opening", "settled", "interrupted_batch", "closed_batch"}:
         with pytest.raises((ApplicationStateIntegrityError, ValidationError)):
             repository._turn_from_row(None, row, references=references)
         return
@@ -144,6 +203,14 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
     assert restored.status == "running"
     assert restored.graph_context_receipt.native_query.question == sub.user_text
     assert restored.graph_context_receipt.source_authority == sub.graph_context_receipt.source_observation
+    if mutation == "interrupted_batch":
+        assert restored.graph_context_execution.events[-1].kind == "native_direct_source_authorized_v1"
+    elif mutation == "closed_batch":
+        from tests.test_native_corpus_source_access import BODY
+
+        read, closed = restored.graph_context_execution.events[-2:]
+        assert closed.read_event_ids == (read.event_id,)
+        assert read.excerpt.text == BODY
     with pytest.raises(ValueError, match="actual running surface owner"):
         owner(restored)
     with pytest.raises(ValidationError, match="Shared Build request producer is not active"):

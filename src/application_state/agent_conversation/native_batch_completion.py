@@ -36,9 +36,9 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
         NativePlanAssertionReadObservedV1, object_record_catalog,
     )
     from .native_plan_statements import NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1
-    from .native_execution import BuildPendingExecutionV1
+    from .native_execution import uses_build_source_observation
 
-    pending_build = type(execution) is BuildPendingExecutionV1
+    pending_build = uses_build_source_observation(execution)
     from .native_retrieval import play_read_batch_enabled
 
     if not (pending_build or initial_source_discovery_enabled(execution)
