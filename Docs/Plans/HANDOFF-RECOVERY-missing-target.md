@@ -44,8 +44,35 @@ scope are resolved. Preserve source access, selected-target and retry fences.
    unchanged before a separately authorized edit, and reload. This is one slice
    of the overall recovery loop, not completion of the broader goal.
 
-Initial write lease is **this handoff only**. Source, tests, action catalog and
-benchmark write leases must be enumerated after the contract and collision scan.
+## Reader-first lease and sequence
+
+The frozen Build menu digest distinguishes the proposed behavior from historical
+turns. A reader may register a new general menu and interpret only its missing
+current-page target as an inline clarification; all older menus retain their
+current interpretation. The new guidance distinguishes asking for research from
+an explicit page edit. The existing producer continues to select its old menu;
+no new record may be emitted until the reader and compatible rollback are live.
+An explicit edit receives a question, not a page mutation. The question must
+also allow answering in conversation, so an incorrectly selected writing vote does
+not force the user to invent a page location. It carries the original request
+through the existing inline clarification continuation.
+
+This reader-first branch targets `codex/conversation-image-8ab-base` at
+`ebf542fa23a71a537d7c3b8b45fba56302669722`; after its independently reviewed
+merge and live reader qualification, the producer starts from that actual merged
+serving revision, not this unmerged head. Deliver and verify the reader first,
+then rebase the separately reviewed producer on it; recheck the serving parent
+and #5241 before each merge and activation. This lane owns only
+`src/application_state/agent_conversation/build_intentional_response.py`,
+`tests/test_build_intentional_response.py`, and this handoff. #5241 owns its
+separate execution/persistence paths; #5243 and #5244 have released their leases.
+The reader does not change source-free admission or the producer. Prove the new
+menu is recognized, old menus and stored completion reconstruction are unchanged,
+and the missing-target projection is selected only by the new menu with the exact
+barrier and questions capability. No provider call or database is needed for these
+reader-only controls. Ordinary HTTP, fresh decision behavior, action catalog and
+benchmark coverage belong with the producer.
+
 No ports, provider, database or scratch are allocated at start. Use one owned
 disposable App clone for serial database cases; never use production data as a
 fixture. Verify marked and unmarked requests, explicit edit versus research,
