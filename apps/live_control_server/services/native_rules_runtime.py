@@ -132,6 +132,8 @@ class NativeRulesRuntime:
             PlayWorldGraphContextReceiptV1, PlayWorldGraphExecutionV1,
         )
         from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+
         receipt, graph = turn.graph_context_receipt, turn.graph_context_execution
         if not self.graph_enabled:
             if receipt is not None or graph is not None:
@@ -162,7 +164,7 @@ class NativeRulesRuntime:
                 capability_policy_sha256=cap.policy_sha256, budget=cap.budget,
             )
             self.record = (a.service.begin_pending_rules_execution(scope, expected_turn_revision=turn.revision,
-                authorize_current_access=a.pending_build_access) if type(receipt) is BuildPendingContextReceiptV1
+                authorize_current_access=a.pending_build_access) if uses_build_source_observation(graph)
                 else a.service.begin_rules_execution(scope, expected_turn_revision=turn.revision))
         elif (self.record.execution.scope.turn_id != turn.turn_id
                 or self.record.execution.scope.product_attempt != turn.attempt):

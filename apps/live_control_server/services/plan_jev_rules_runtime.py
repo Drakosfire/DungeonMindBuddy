@@ -43,9 +43,9 @@ class PlanRulesRuntime:
 
     def restore_pending(self):
         """Reuse completed pending Rules work; never resend an unresolved lookup."""
-        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
         from application_state.agent_conversation.rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
-        if type(self.adapter.fence.turn.graph_context_receipt) is not BuildPendingContextReceiptV1:
+        if not uses_build_source_observation(self.adapter.fence.turn.graph_context_execution):
             return
         native = self._initialize()
         def restore():

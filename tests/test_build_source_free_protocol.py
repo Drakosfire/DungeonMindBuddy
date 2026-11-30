@@ -5075,7 +5075,7 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
         assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
 
 
-@pytest.mark.parametrize('mode', ['complete', 'later_head', 'binding_changed', 'principal_lost', 'app_access_lost', 'section', 'section_binding_changed', 'section_access_lost', 'navigation_direct', 'navigation_denied', 'section_navigation', 'section_navigation_epoch', 'section_capture_scope', 'section_capture_epoch', 'loop_direct', 'section_loop', 'loop_invalid', 'loop_objects', 'loop_objects_context', 'loop_selection', 'loop_selection_history', 'loop_selection_access', 'loop_selection_unknown', 'loop_selection_main', 'loop_selection_main_object'])
+@pytest.mark.parametrize('mode', ['complete', 'later_head', 'binding_changed', 'principal_lost', 'app_access_lost', 'section', 'section_binding_changed', 'section_access_lost', 'navigation_direct', 'navigation_denied', 'section_navigation', 'section_navigation_epoch', 'section_capture_scope', 'section_capture_epoch', 'loop_direct', 'section_loop', 'loop_invalid', 'loop_objects', 'loop_objects_context', 'loop_selection', 'loop_selection_history', 'loop_selection_access', 'loop_selection_unknown', 'loop_selection_main', 'loop_selection_main_object', 'shared_loop_direct', 'shared_loop_objects'])
 def test_pending_guarded_direct_read_uses_public_core_with_original_real_authority(monkeypatch, mode):
     from types import SimpleNamespace
     from application_state.agent_conversation import native_corpus as bodies
@@ -5087,6 +5087,8 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
     from dungeonmind.application.vnext import list_admitted_native_text_sources
     from tests.test_native_corpus_source_access import lane, admit, BODY
     from tests.test_surface_native_execution import controller, outcomes, choice
+    shared = mode.startswith('shared_')
+    mode = mode.removeprefix('shared_')
     memory = lane.__wrapped__()
     writer_mode = mode.startswith('loop_selection')
     state = pending_page_dispatch_harness(monkeypatch)[0] if writer_mode else settlement_harness(monkeypatch, with_source=True)[0]
@@ -5140,6 +5142,11 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
         events[-1] = events[-1].model_copy(update={'pending_context_receipt_sha256': receipt.context_receipt_sha256, 'pages': ()})
     state.turn = t.Turn.model_validate_json(state.turn.model_copy(update={'graph_context_receipt': receipt,
         'graph_context_execution': pending_execution(receipt, policy, events)}).model_dump_json(by_alias=True))
+    if shared:
+        row, references = stored_row(state.turn)
+        _, shared_execution = shared_build_wire(row)
+        split_legacy_opening_fixture(shared_execution["events"])
+        state.turn = repository._turn_from_row(None, row, references=references)
     prepares, searches, opens = [], [], []
     def prepare(world, actual_principal, *, revision_id, resolve_identity):
         assert state.depth == 0 and actual_principal is principal
@@ -5212,7 +5219,8 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     answers = {}
                     for name, question in body['questions'].items():
                         chosen = ('include' if name == f'candidate_{pick}' else 'exclude') if name.startswith('candidate_') else 'finish_retrieval'
-                        if name == 'post_read_plan': chosen = 'review_after_reads'
+                        if name == 'post_read_plan':
+                            chosen = 'finish_if_selected_reads_succeed' if shared else 'review_after_reads'
                         if mode == 'loop_invalid': chosen = 'not_offered'
                         answers[name] = {'type': 'choice', 'choice': chosen, 'confidence': 1,
                             'probabilities': {key: float(key == chosen) for key in question['criteria']}}
@@ -5342,11 +5350,14 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     assert len(calls) == 1 and not opens
                 else:
                     assert run() == {}
-                    assert len(calls) == (3 if mode == 'section_loop' else 2)
+                    assert len(calls) == (1 if shared else 3 if mode == 'section_loop' else 2)
                     assert len(opens) == (2 if mode == 'section_loop' else 0 if mode in {'loop_objects', 'loop_objects_context', 'loop_selection_main_object'} else 1)
                     if mode in {'loop_objects', 'loop_objects_context', 'loop_selection_main_object'}:
-                        from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadObservedV1
-                        observed = [e for e in state.turn.graph_context_execution.events if type(e) is NativePlanAssertionReadObservedV1]
+                        from application_state.agent_conversation.native_plan_assertions import (
+                            NativePlanAssertionReadObservedV1, NativePlanAssertionReadObservedV2,
+                        )
+                        observed_type = NativePlanAssertionReadObservedV2 if shared else NativePlanAssertionReadObservedV1
+                        observed = [e for e in state.turn.graph_context_execution.events if type(e) is observed_type]
                         assert observed
                         if mode in {'loop_objects', 'loop_selection_main_object'}:
                             assert any(e.reads for e in observed)
@@ -5356,7 +5367,26 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     assert all(body['state']['dialogue_reference'] == list(dialogue) for body in calls)
                     before = len(calls), len(opens)
                     assert run() == {} and (len(calls), len(opens)) == before
-                    assert state.turn.graph_context_execution.events[-1].operation == 'finish_retrieval'
+                    if shared:
+                        from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1
+
+                        events = state.turn.graph_context_execution.events
+                        assert type(events[-1]) is NativeReadBatchConcludedV1
+                        assert set(events[-1].read_event_ids) == {e.event_id for e in events
+                            if e.kind in {"native_direct_source_observed_v1", "native_plan_statement_read_observed_v1",
+                                          "native_plan_assertion_read_observed_v2"}}
+                        from application_state.agent_conversation.native_writer import model_frame
+
+                        frame = model_frame(state.turn.graph_context_receipt, state.turn.graph_context_execution)
+                        if mode == 'loop_direct':
+                            assert frame['native_body_evidence']['excerpts']
+                            assert 'Éphanna heard the guard' in json.dumps(frame, ensure_ascii=False)
+                        else:
+                            assert frame['native_assertions']['assertions']
+                            assert 'Maelthor guards the ferry' in json.dumps(frame, ensure_ascii=False)
+                        assert len(searches) == 1
+                    else:
+                        assert state.turn.graph_context_execution.events[-1].operation == 'finish_retrieval'
                     if writer_mode:
                         from apps.live_control_server.services.build_jev_writer_selection import WriterSelectionDriver
                         from application_state.agent_conversation.native_writer import model_frame
@@ -5713,18 +5743,19 @@ def test_pending_rules_open_reuses_only_exact_frozen_scope_under_current_claim(m
         assert state.rules_inserts == int(mode == 'fresh')
 
 @pytest.mark.parametrize('settled', [False, True])
-def test_pending_rules_runtime_restores_completed_calls_without_lookup_or_resend(settled):
+@pytest.mark.parametrize('shared', [False, True])
+def test_pending_rules_runtime_restores_completed_calls_without_lookup_or_resend(monkeypatch, settled, shared):
     from types import SimpleNamespace
     from application_state.agent_conversation.rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
     from apps.live_control_server.services.plan_jev_rules_runtime import PlanRulesRuntime
     from application_state.agent_conversation.rules_authority_policy import rules_capability
-    receipt = pending_submission().graph_context_receipt
+    state, _ = settlement_harness(monkeypatch, shared=shared)
     grant = RulesToolAuthorizedV1.model_construct(call_id='stored-call')
     observation = RulesQueryObservedV1.model_construct(call_id='stored-call')
     record = SimpleNamespace(execution=SimpleNamespace(events=[grant, *([observation] if settled else [])]))
     bindings = []
     native = SimpleNamespace(record=record, _bind=lambda: bindings.append('bind'))
-    fence = SimpleNamespace(turn=SimpleNamespace(graph_context_receipt=receipt),
+    fence = SimpleNamespace(turn=state.turn,
         rules_checkpoint=lambda action, read: action())
     runtime = object.__new__(PlanRulesRuntime)
     runtime.adapter, runtime.selected, runtime.call_ids = SimpleNamespace(fence=fence), False, ()
@@ -5737,6 +5768,41 @@ def test_pending_rules_runtime_restores_completed_calls_without_lookup_or_resend
         with pytest.raises(ValueError, match='cannot resend'): runtime.restore_pending()
         assert not runtime.selected and runtime.call_ids == ()
     assert bindings == ['bind']
+
+@pytest.mark.parametrize('denied', [False, True])
+def test_shared_build_rules_bind_uses_current_app_access(monkeypatch, denied):
+    from types import SimpleNamespace
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.agent_conversation.rules_authority_policy import rules_capability
+    from apps.live_control_server.services.agent_turn_service import _turn_idempotency_key
+    from apps.live_control_server.services.native_rules_runtime import NativeRulesRuntime
+
+    state, settle = settlement_harness(monkeypatch, shared=True)
+    settle()
+    nonce = str(uuid4())
+    state.turn = state.turn.model_copy(update={"idempotency_key": _turn_idempotency_key(state.turn.world_id, nonce)})
+    configure_pending_rules_storage(state)
+    turn = state.turn
+    adapter = SimpleNamespace(turn=turn, world_id=turn.world_id, expected_conversation_id=turn.conversation_id,
+        _is_build_turn=lambda: True, request=SimpleNamespace(turn_id=nonce), rules_runtime=None,
+        submitted_intent=turn.graph_context_execution.policy.action.intent,
+        fence=SimpleNamespace(renewer=SimpleNamespace(_turn=turn)), service=state.service,
+        pending_build_access=state.authorize)
+    runtime = NativeRulesRuntime(adapter, rules_capability(graph=True))
+    state.denied = denied
+    before = state.access_calls
+    if denied:
+        with pytest.raises(ApplicationStateConflictError, match='does not authorize pending Rules'):
+            runtime._bind()
+        assert state.rules_inserts == 0 and state.access_calls == before + 1
+    else:
+        assert runtime._bind() == turn
+        original = runtime.record.execution.scope
+        assert state.rules_inserts == 1 and state.access_calls == before + 2
+        resumed = NativeRulesRuntime(adapter, rules_capability(graph=True))
+        assert resumed._bind() == turn and resumed.record.execution.scope == original
+        assert state.rules_inserts == 1 and state.access_calls == before + 4
+
 
 @pytest.mark.parametrize('kind', ['build_app_page_selection_authorized_v1', 'build_app_coverage_authorized_v1'])
 @pytest.mark.parametrize('mutation', [None, 'schema', 'payload', 'duplicate', 'sequence'])
