@@ -132,10 +132,22 @@ def _receipt_directory(path: str) -> Path:
     return directory
 
 
+def _binding(cluster: Cluster) -> dict[str, str]:
+    return {"system_identifier": cluster.system_identifier,
+            "data_directory": cluster.data_directory,
+            "storage_binding": cluster.storage_binding}
+
+
+def _verify_receipt_binding(record: dict, clusters: tuple[Cluster, ...]) -> None:
+    matches = [cluster for cluster in clusters if cluster.name == record.get("cluster")]
+    if len(matches) != 1 or record.get("cluster_binding") != _binding(matches[0]):
+        raise RuntimeError("Allocation receipt cluster binding differs from the registry")
+
+
 def _write_receipt(directory: Path, name: str, record: dict, *, replace: bool) -> None:
     """Synchronize the receipt and its directory before releasing DDL locks."""
     if replace:
-        fd, temp = tempfile.mkstemp(prefix=".receipt-", dir=directory)
+        fd, temp = tempfile.mkstemp(prefix=".receipt-" + name + "-", dir=directory)
         destination = directory / name
     else:
         destination = directory / name
@@ -199,7 +211,8 @@ def create_benchmark_database(
         receipt_name = name + ".json"
         record = {"version": 1, "stage": "reserved", "cluster": target,
                   "database": name, "oid": None, "worker_role": worker_role,
-                  "worker_scope": worker_scope}
+                  "worker_scope": worker_scope,
+                  "cluster_binding": _binding(next(c for c in clusters if c.name == target))}
         _write_receipt(directory, receipt_name, record, replace=False)
         conn.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {} OWNER {}").format(
             sql.Identifier(name), sql.Identifier(template), sql.Identifier(worker_role),
@@ -210,6 +223,69 @@ def create_benchmark_database(
         record.update(stage="ready", oid=identity[0])
         _write_receipt(directory, receipt_name, record, replace=True)
         return record
+
+
+def reconcile_reserved_database(
+    clusters: tuple[Cluster, ...], lock_path: str, receipt_directory: str,
+    verify_storage: Callable[[Cluster], bool], *, database: str,
+    verify_scope_closed: Callable[[dict], bool],
+) -> dict | None:
+    """Reconcile a creator crash under sole DDL authority and a dead scope.
+
+    All database creators and owners capable of renaming an allocation must
+    be supervised by this authority.  In particular, a session-count check
+    alone is not proof that the worker scope is closed.  Advisory locks fence
+    completion of a CREATE issued by an earlier allocator session.
+    """
+    if re.fullmatch(r"benchmark_run_[0-9a-f]{32}", database) is None:
+        raise ValueError("Invalid benchmark database identity")
+    directory = _receipt_directory(receipt_directory)
+    receipt_name = database + ".json"
+    receipt = directory / receipt_name
+    with locked_registry(clusters, lock_path, verify_storage) as connections:
+        fd = os.open(receipt, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        with os.fdopen(fd, encoding="utf-8") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_nlink != 1 or info.st_mode & 0o077):
+                raise ValueError("Allocation receipt is not private")
+            record = json.load(stream)
+        if (not isinstance(record, dict) or record.get("version") != 1
+                or record.get("stage") != "reserved" or record.get("database") != database
+                or record.get("oid") is not None or record.get("cluster") not in connections
+                or not record.get("worker_scope") or not record.get("worker_role")):
+            raise RuntimeError("Allocation receipt requires manual reconciliation")
+        _verify_receipt_binding(record, clusters)
+        if verify_scope_closed(record.copy()) is not True:
+            raise RuntimeError("Benchmark worker scope is still active or cannot be verified")
+        conn = connections[record["cluster"]]
+        identity = conn.execute("""
+            SELECT d.oid::text, r.rolname FROM pg_database d
+            JOIN pg_roles r ON r.oid = d.datdba WHERE d.datname = %s
+        """, (database,)).fetchone()
+        if identity is None:
+            receipt.unlink()
+            result = None
+        else:
+            if identity[1] != record["worker_role"]:
+                raise RuntimeError("Reserved benchmark database owner differs from its receipt")
+            record.update(stage="ready", oid=identity[0])
+            _write_receipt(directory, receipt_name, record, replace=True)
+            result = record
+        # A killed writer can leave an incomplete atomic-replacement file.
+        # Only this receipt's exact private temporary files belong to it.
+        for temp in directory.glob(".receipt-" + receipt_name + "-*"):
+            info = temp.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_nlink != 1 or info.st_mode & 0o077):
+                raise RuntimeError("Untrusted temporary allocation receipt")
+            temp.unlink()
+        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+        return result
 
 
 def drop_benchmark_database(
@@ -240,6 +316,7 @@ def drop_benchmark_database(
                 or not isinstance(record.get("oid"), str) or not record["oid"].isdecimal()
                 or record.get("cluster") not in connections or not record.get("worker_scope")):
             raise RuntimeError("Allocation receipt requires manual reconciliation")
+        _verify_receipt_binding(record, clusters)
         if verify_scope_closed(record.copy()) is not True:
             raise RuntimeError("Benchmark worker scope is still active or cannot be verified")
         conn = connections[record["cluster"]]

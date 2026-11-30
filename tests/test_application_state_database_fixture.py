@@ -4,8 +4,12 @@ from hashlib import sha256
 from pathlib import Path
 import json
 import os
+import secrets
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import threading
 from urllib.parse import urlsplit
 
@@ -56,8 +60,40 @@ def test_benchmark_admission_refuses_nonprivate_lock_before_database_io(tmp_path
 @pytest.mark.skipif(os.environ.get("DMB_ADMISSION_POSTGRES_PROBE") != "1", reason="explicit disposable Docker probe")
 def test_benchmark_admission_real_postgres():
     probe = Path(__file__).with_name("_benchmark_admission_probe.py")
-    result = subprocess.run([sys.executable, str(probe)], text=True, capture_output=True, timeout=120)
-    assert result.returncode == 0, result.stdout + result.stderr
+    projects = Path.home() / "Projects"
+    uuid = subprocess.check_output(["findmnt", "-T", str(projects), "-nr", "-o", "UUID"], text=True).split()
+    assert set(uuid) == {"48fa5d10-fe99-4557-9fc9-d8a2a4b41ac8"}
+    assert shutil.disk_usage(projects).free > 10 * 1024**3
+    root = Path(tempfile.mkdtemp(prefix="buddy-check.admission.", dir=projects / ".codex"))
+    probe_id = secrets.token_hex(8)
+    env = os.environ | {"DMB_ADMISSION_PROBE_ROOT": str(root), "DMB_ADMISSION_PROBE_ID": probe_id}
+    proc = None
+    try:
+        proc = subprocess.Popen([sys.executable, str(probe)], text=True, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=env, start_new_session=True)
+        try:
+            stdout, stderr = proc.communicate(timeout=120)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            stdout, stderr = proc.communicate()
+            pytest.fail("PostgreSQL probe timed out: " + stdout + stderr)
+        assert proc.returncode == 0, stdout + stderr
+    finally:
+        if proc is not None and proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.communicate()
+        errors = []
+        for suffix in ("a", "b"):
+            name = f"buddy-admit-{probe_id}-{suffix}"
+            result = subprocess.run(["docker", "rm", "-f", "-v", name], text=True, capture_output=True)
+            if result.returncode and "No such container" not in result.stderr:
+                errors.append(result.stderr.strip())
+        shutil.rmtree(root)
+        if errors:
+            pytest.fail("Disposable PostgreSQL cleanup failed: " + "; ".join(errors))
 
 
 def fake_prepared(tmp_path):

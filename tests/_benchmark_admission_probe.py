@@ -1,23 +1,25 @@
 import concurrent.futures
+from dataclasses import replace
 import json
 import os
-import secrets
 import shutil
 import subprocess
-import tempfile
 import time
 import sys
 from pathlib import Path
 
 import psycopg
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from evals.buddy_benchmark.database_admission import Cluster, count_databases, locked_registry, create_benchmark_database, drop_benchmark_database
+from evals.buddy_benchmark.database_admission import Cluster, count_databases, locked_registry, create_benchmark_database, drop_benchmark_database, reconcile_reserved_database
 
 projects = Path.home() / "Projects"
 assert set(subprocess.check_output(["findmnt", "-T", str(projects), "-nr", "-o", "UUID"], text=True).split()) == {"48fa5d10-fe99-4557-9fc9-d8a2a4b41ac8"}
 assert shutil.disk_usage(projects).free > 10 * 1024**3
-root = Path(tempfile.mkdtemp(prefix="buddy-check.admission.", dir=projects / ".codex"))
-names = ["buddy-admit-" + secrets.token_hex(5) for _ in range(2)]
+root = Path(os.environ["DMB_ADMISSION_PROBE_ROOT"])
+assert root.parent == projects / ".codex" and root.name.startswith("buddy-check.admission.")
+probe_id = os.environ["DMB_ADMISSION_PROBE_ID"]
+assert len(probe_id) == 16 and all(c in "0123456789abcdef" for c in probe_id)
+names = [f"buddy-admit-{probe_id}-{suffix}" for suffix in ("a", "b")]
 
 def command(*args):
     return subprocess.check_output(args, text=True, stderr=subprocess.PIPE).strip()
@@ -84,6 +86,12 @@ try:
     args = (pins, str(lock), str(receipts), lambda _: True)
     allocation = create_benchmark_database(*args, target=pins[0].name, template="app_fixture", template_oid=oid, worker_role="admitted_worker", worker_scope="unit-test-scope")
     assert allocation["stage"] == "ready" and allocation["oid"].isdigit()
+    rebound = (replace(pins[0], storage_binding="different-physical-storage"), pins[1])
+    try:
+        drop_benchmark_database(rebound, str(lock), str(receipts), lambda _: True, database=allocation["database"], verify_scope_closed=lambda _: True)
+        raise AssertionError("rebound physical cluster accepted")
+    except RuntimeError as exc:
+        assert "cluster binding" in str(exc)
     try:
         create_benchmark_database(*args, target=pins[0].name, template="app_fixture", template_oid=oid, worker_role="admitted_worker", worker_scope="unit-test-scope")
         raise AssertionError("outstanding receipt accepted")
@@ -144,10 +152,19 @@ a.create_benchmark_database(pins,c["lock"],c["receipts"],lambda _: True,target=p
         raise AssertionError("ambiguous crashed creation accepted")
     except RuntimeError as exc:
         assert "outstanding" in str(exc)
-    with locked_registry(pins, str(lock), lambda _: True) as conns:
-        from psycopg import sql
-        conns[pins[0].name].execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(pending_record["database"])))
-    pending[0].unlink()
+    try:
+        reconcile_reserved_database(rebound, str(lock), str(receipts), lambda _: True, database=pending_record["database"], verify_scope_closed=lambda _: True)
+        raise AssertionError("crashed allocation rebound to different storage")
+    except RuntimeError as exc:
+        assert "cluster binding" in str(exc)
+    try:
+        reconcile_reserved_database(*args, database=pending_record["database"], verify_scope_closed=lambda _: False)
+        raise AssertionError("crashed allocation recovered with active scope")
+    except RuntimeError as exc:
+        assert "scope" in str(exc)
+    recovered = reconcile_reserved_database(*args, database=pending_record["database"], verify_scope_closed=lambda _: True)
+    assert recovered["stage"] == "ready" and recovered["oid"].isdigit()
+    drop_benchmark_database(*args, database=pending_record["database"], verify_scope_closed=lambda _: True)
     with locked_registry(pins, str(lock), lambda _: True) as conns:
         conns[pins[0].name].execute("DROP DATABASE app_fixture")
     print("two real isolated clusters: verified disabled count, contention, DDL locks, restricted-owner create/drop, active-session refusal, five-db refusal and crash-reservation refusal")
@@ -157,6 +174,5 @@ finally:
         result = subprocess.run(["docker", "rm", "-f", "-v", name], text=True, capture_output=True)
         if result.returncode and "No such container" not in result.stderr:
             removal_errors.append(result.stderr.strip())
-    shutil.rmtree(root)
     if removal_errors:
         raise RuntimeError("Disposable PostgreSQL cleanup failed: " + "; ".join(removal_errors))
