@@ -6,6 +6,8 @@ and start writing without asking for placement. The clarification-only reader
 below does not satisfy that outcome. Its investigation and evidence are retained
 for redesign; the serial successor must re-anchor and establish its own bounded
 assignment and delivery sequence. The broader recovery goal remains active.
+The user's one-shot questions about the former assumed behavior and existing
+page placement tools have been answered; continue the revised investigation.
 
 The former ACTIVE investigation and contract slice was as follows. The
 user authorized the general recovery objective through production. This serial
