@@ -199,6 +199,10 @@ def source_expansion_selected(turn):
 
 def scope_digest(turn):
     receipt, execution = owner(turn)
+    return _scope_digest(turn, receipt, execution, source_pins(receipt, execution))
+
+
+def _scope_digest(turn, receipt, execution, pins):
     value = dict(
         world_id=turn.world_id,
         conversation_id=str(turn.conversation_id),
@@ -206,7 +210,7 @@ def scope_digest(turn):
         product_attempt=turn.attempt,
         context_receipt_sha256=receipt.context_receipt_sha256,
         execution_policy_sha256=execution.execution_policy_sha256,
-        **source_pins(receipt, execution),
+        **pins,
     )
     return sha256(
         json.dumps(
@@ -225,10 +229,14 @@ def controller_accounting(execution):
 
 
 def verify_input(turn, auth, proof):
+    receipt, execution = owner(turn)
+    return _verify_input(turn, receipt, execution, auth, proof, source_pins(receipt, execution))
+
+
+def _verify_input(turn, receipt, execution, auth, proof, pins):
     from .source_writer_output import strict_json
     from .jev_retrieval_contract import validate_wire_body
 
-    receipt, execution = owner(turn)
     if (
         type(auth) is not NativeRetrievalAuthorizedV1
         or not isinstance(proof, dict)
@@ -281,10 +289,10 @@ def verify_input(turn, auth, proof):
         or parent.request_id != auth.decision_request_id
         or parent.question != turn.user_text
         or parent.question != execution.policy.action.intent.message
-        or parent.scope_sha256 != scope_digest(turn)
+        or parent.scope_sha256 != _scope_digest(turn, receipt, execution, pins)
         or parent.parent_attempt_id != auth.provider_attempt_id
         or any(
-            getattr(parent, key) != value for key, value in source_pins(receipt, execution).items()
+            getattr(parent, key) != value for key, value in pins.items()
         )
         or sha256(proof["request_json"].encode()).hexdigest() != auth.envelope_sha256
         or (auth.provider, auth.model, auth.api_mode) != role.identity()
@@ -360,8 +368,10 @@ def verify_selection(turn, event, proof, trace):
         or auth.provider_attempt_id != event.controller_attempt_id
     ):
         raise ValueError("Native selection lacks its current native controller")
-    parent = verify_input(
-        turn, auth, {key: proof[key] for key in ("parent_request_json", "request_json")}
+    pins = source_pins(receipt, execution)
+    parent = _verify_input(
+        turn, receipt, execution, auth,
+        {key: proof[key] for key in ("parent_request_json", "request_json")}, pins,
     )
     from .jev_retrieval_contract import (
         NativeBuildBatchDecisionInputV1, NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1,
@@ -423,12 +433,11 @@ def verify_selection(turn, event, proof, trace):
         from .jev_retrieval_contract import retrieval_exclusions_for_replay
         if event.exclusion_replay != retrieval_exclusions_for_replay(parent, result):
             raise ValueError("Replay exclusions differ from the exact native controller votes")
-    pins = source_pins(receipt, execution)
     validate_source_selection(
         parent,
         selected,
         expected_request_sha256=auth.parent_request_sha256,
-        current_scope_sha256=scope_digest(turn),
+        current_scope_sha256=_scope_digest(turn, receipt, execution, pins),
         current_source_revision=pins["source_revision"],
         current_graph_revision=pins["graph_revision"],
         current_parent_attempt_id=auth.provider_attempt_id,
