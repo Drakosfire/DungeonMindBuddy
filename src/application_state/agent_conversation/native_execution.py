@@ -509,6 +509,14 @@ class NativeBuildQuerySettledV1(Strict):
     query: NativeGraphQueryV4
 
 
+class BuildSourceScopeAuthorizedV1(t.ProviderAttemptAuthorizedEventV5):
+    """A source-scope ballot tied to a previously saved Build intent."""
+    kind: Literal["build_source_scope_authorized_v1"] = "build_source_scope_authorized_v1"
+    context_phase: Literal["source_scope"] = "source_scope"
+    opening_intent_event_id: UUID
+    discovered_pages: tuple[PagePointer, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class BuildAppPageSelectionAuthorizedV1(t.ProviderAttemptAuthorizedEventV5):
     """A distinct later App metadata decision, never reopening initial work."""
     kind: Literal["build_app_page_selection_authorized_v1"] = "build_app_page_selection_authorized_v1"
@@ -736,6 +744,7 @@ SurfaceNativeEvent = Annotated[
     | t.NativePlanAssertionReadAuthorizedV1 | t.NativePlanAssertionReadObservedV1
     | t.BuildDraftContextCapturedV1 | NativeBuildQuerySettledV1 | t.BuildPriorBodyEvidenceAdmittedV1 | t.BuildPriorBodyEvidenceAdmittedV2 | t.BuildPriorBodyEvidenceAdmittedV3
     | t.BuildSectionReadAuthorizationV1 | t.ValidatedBuildSectionReadV1
+    | t.BuildOpeningIntentSelectedV1 | BuildSourceScopeAuthorizedV1
     | t.BuildRequestedWorkResolutionV1 | t.BuildReviewedActionSelectionV2 | t.BuildReviewedActionSelectionV1
     | t.BuildWriterEvidenceSelectionV1 | t.BuildWriterEvidenceSelectionV2 | t.BuildPlanOutputContractV2
     | t.RelatedPagesSelection | t.RelatedPageRead | BuildSavedStatblockReadV1
@@ -779,6 +788,12 @@ BuildPendingPrefixEventV1 = Annotated[
     | t.BuildGeneratedImageCompletionBindingV1,
     Field(discriminator="kind"),
 ]
+
+
+def _image_review_binding(work):
+    if work.requested_work == "place_generated_image":
+        return t.BuildGeneratedImageCompletionBindingV1
+    return t.BuildImageMoveCompletionBindingV1
 
 
 class BuildPendingExecutionV1(Strict):
@@ -1123,6 +1138,13 @@ def _validate_owned_context_binding(context, execution):
         raise ValueError('Native execution exceeds its event bound')
     execution.actual_records()
     return _join_context_binding(context, execution)
+
+
+def _validate_provider_accounting(assembled, execution, verified_prefix_count):
+    for index, event in enumerate(execution.events[verified_prefix_count:], start=verified_prefix_count):
+        if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
+            t.validate_provider_envelope_accounting(assembled,
+                execution.model_copy(update={'events': execution.events[:index]}), event)
 
 
 def _join_context_binding(context, execution):
