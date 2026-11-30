@@ -2007,13 +2007,13 @@ def _shared_plan_authoring_case(
         1 if failure == "save_after_send" else 0
     )
     assert (
-        len(decisions.calls) == (2 if mode == "base" else 3) + author_scope_calls and len(writer.calls) == 1
+        len(decisions.calls) == (2 if mode == "base" else 3) + author_scope_calls + int(ordinary_caret) and len(writer.calls) == 1
     )
     replay = execute_agent_turn(plan_adapter.request, **kwargs)
     assert (
         replay.plan_proposal == response.plan_proposal
         and len(writer.calls) == 1
-        and len(decisions.calls) == (2 if mode == "base" else 3) + author_scope_calls
+        and len(decisions.calls) == (2 if mode == "base" else 3) + author_scope_calls + int(ordinary_caret)
     )
     return response
 

@@ -7468,16 +7468,6 @@ def execute_agent_turn(
                     request, owner=owner, turn=durable_turn, trace_builder=trace
                 )
 
-    from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
-    if (durable_turn is not None
-            and type(getattr(durable_turn.graph_context_receipt, 'source_authority', None)) is NativePlanSourcePendingV1):
-        # This release can reopen completed intent-first Plan history, but the
-        # previous runtime cannot resume these turns without reacquiring sources.
-        raise AgentTurnServiceError(
-            'This saved Plan turn needs the current Plan runtime to continue. Nothing was sent.',
-            code='turn_receipt_unverifiable', status_code=409, provider_dispatched=False,
-        )
-
     graph_types = _app_state_graph_execution_types()
     if durable_turn is None and type(request.plan_context_policy) is graph_types.PlanContextPolicyV1:
         raise AgentTurnServiceError(
