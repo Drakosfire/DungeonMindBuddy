@@ -3474,6 +3474,9 @@ class AgentConversationService:
                         and prior[0].admitted_from_revision == expected_revision):
                     return before, False
                 raise ApplicationStateConflictError('Pending source was already settled')
+            from .native_plan_graph_need import SEED_READ_EVENTS
+            if any(type(event) in SEED_READ_EVENTS for event in before.graph_context_execution.events):
+                raise ApplicationStateConflictError('A ranked Build turn needs its settled Jev decision before Graph preparation')
             try:
                 work = pending_source_work(before.graph_context_execution)
             except ValueError as exc:
@@ -3881,6 +3884,24 @@ class AgentConversationService:
         if calls != observed:
             raise ValueError('Pending retrieval cannot finish with an unresolved Rules read')
 
+    def _authorize_pending_build_ranked_sources(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, event_id, authority, authorize_current_access):
+        from .build_pending_ranked_sources import authorize_build_ranked_sources
+
+        return self._pending_native_read_operation(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            producer=authorize_build_ranked_sources, authorize_current_access=authorize_current_access,
+            event_id=event_id, authority=authority)
+
+    def _settle_pending_build_ranked_sources(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, event_id, capture, passages, authorize_current_access):
+        from .build_pending_ranked_sources import settle_build_ranked_sources
+
+        return self._pending_native_read_operation(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            producer=settle_build_ranked_sources, authorize_current_access=authorize_current_access,
+            event_id=event_id, capture=capture, passages=passages)
+
     def _pending_native_read_operation(self, world_id, conversation_id, turn_id, *,
                                        expected_revision, expected_attempt, producer,
                                        authorize_current_access, **arguments):
@@ -3896,8 +3917,12 @@ class AgentConversationService:
         from .native_batch_completion import conclude_selected_batch
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
+        from .build_pending_ranked_sources import authorize_build_ranked_sources, settle_build_ranked_sources
+        from .build_source_free import validate_pending_execution_binding
+
         world_id = _world_id(world_id)
-        if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
+        ranked_preparation = (producer is authorize_build_ranked_sources or producer is settle_build_ranked_sources)
+        if (not ranked_preparation and not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
                              authorize_direct_sources_locked, observe_direct_sources_locked,
                              authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked, conclude_selected_batch))
                 or type(expected_revision) is not int or expected_revision < 1
@@ -3909,7 +3934,10 @@ class AgentConversationService:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             try:
-                pending_native_owner(turn)
+                if ranked_preparation:
+                    validate_pending_execution_binding(turn.graph_context_receipt, turn.graph_context_execution)
+                else:
+                    pending_native_owner(turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             pages = pending_writer_access_pages(turn)

@@ -103,6 +103,16 @@ opening separates corpus evidence from Rules-only work. Existing explicit
 source targets keep their direct route. Verify with controlled opening and
 Graph decisions before running a real-model route or the cohort.
 
+The next Build slice adds the shared ranked source checkpoint after
+acknowledged source-seeking work and saved-page coverage. It owns
+`build_pending_ranked_sources.py`, the Build pending reader join and
+event union, the pending App access and append owner and its closed
+producer allowlist, the shared settlement and capture, and focused Build
+checks. #5241 overlaps these files
+and stays parked. #5243, #5245, #5247, and #5249 have no paths in this
+slice. Native capture and ranking will run outside the App lock.
+An admitted ranked checkpoint cannot fall through to eager Graph discovery.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

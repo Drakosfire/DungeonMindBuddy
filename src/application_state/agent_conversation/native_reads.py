@@ -40,6 +40,7 @@ class _NativeReadOperation:
             observe_native_reference, observe_native_source_reference,
         )
         from .native_batch_completion import conclude_selected_batch
+        from .build_pending_ranked_sources import authorize_build_ranked_sources, settle_build_ranked_sources
         if self.producer not in {
             authorize_read, observe_read, observe_selected_read_locked, capture_native_input,
             authorize_native_reference, observe_native_reference, observe_native_source_reference,
@@ -47,7 +48,7 @@ class _NativeReadOperation:
             authorize_body_search_locked, observe_body_search_locked,
             authorize_initial_source_search_locked,
             authorize_request_source_search_locked,
-            conclude_selected_batch,
+            conclude_selected_batch, authorize_build_ranked_sources, settle_build_ranked_sources,
             authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked,
         }:
             raise ValueError('Native read requires its existing closed producer')

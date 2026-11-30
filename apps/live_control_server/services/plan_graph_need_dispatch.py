@@ -151,6 +151,7 @@ def prepare_plan_ranked_sources(adapter, intent, *, prepare_graph):
 
 def capture_ranked_sources(adapter, source, authority, paths):
     """Use the same claim, capture, ranking and settlement across surfaces."""
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
     from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
     from .agent_turn_service import _require_fresh_execution_append
     from .native_hybrid_seeds import native_hybrid_runtime
@@ -158,19 +159,29 @@ def capture_ranked_sources(adapter, source, authority, paths):
     execution = adapter.fence.turn.graph_context_execution
     trace = getattr(adapter, 'trace', None)
     measure = trace.phase if trace is not None else lambda *_args, **_kwargs: nullcontext()
+    pending_build = uses_build_source_observation(execution)
     with measure('native_hybrid_source_grant'):
-        adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
-            '_transition_plan_graph_need', action='authorize_seed_read', event_id=uuid4(),
-            source_authority=authority))
+        if pending_build:
+            granted = adapter.fence.commit('_authorize_pending_build_ranked_sources', event_id=uuid4(),
+                authority=authority, authorize_current_access=adapter.pending_build_access)
+        else:
+            granted = adapter.fence.commit('_transition_plan_graph_need', action='authorize_seed_read',
+                event_id=uuid4(), source_authority=authority)
+        adapter.turn = _require_fresh_execution_append(granted)
     with measure('native_hybrid_source_capture'):
         capture = capture_native_sources(managed_world_id=authority.managed_world_id,
             principal=source.principal, revision_id=authority.revision_id, prepared=source)
     ranking = native_hybrid_runtime.rank(capture, execution.policy.action.intent.message,
         model_paths=paths, trace=trace)
+    passages = ranking.passages()
     with measure('native_hybrid_source_settlement'):
-        adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
-            '_transition_plan_graph_need', action='settle_seed_read', event_id=uuid4(),
-            seed_capture=capture, ranked_passages=ranking.passages()))
+        if pending_build:
+            receipt = adapter.fence.commit('_settle_pending_build_ranked_sources', event_id=uuid4(),
+                capture=capture, passages=passages, authorize_current_access=adapter.pending_build_access)
+        else:
+            receipt = adapter.fence.commit('_transition_plan_graph_need', action='settle_seed_read',
+                event_id=uuid4(), seed_capture=capture, ranked_passages=passages)
+        adapter.turn = _require_fresh_execution_append(receipt)
 
 
 async def run_play_ranked_graph(adapter, *, transport=None, api_key=None, calls):

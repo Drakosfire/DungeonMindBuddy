@@ -700,6 +700,54 @@ def test_service_pending_settlement_never_prepares_for_anchored_or_unobserved_sc
     assert state.materialized == state.persisted == 0 and state.depth == 0
 
 
+def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph(monkeypatch):
+    from dataclasses import replace
+
+    from application_state.agent_conversation.native_corpus import NativeRankedPassageV1
+    from application_state.errors import ApplicationStateConflictError
+    from tests.test_build_source_free_routing import settled_source
+    from tests.test_native_corpus_source_access import lane, admit, capture
+
+    state, legacy_graph = settlement_harness(monkeypatch, with_source=True, scope='source_lookup')
+    turn = state.turn
+    authority = settled_source(managed_world_id=turn.world_id)
+    keys = dict(world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
+        expected_attempt=turn.attempt, authorize_current_access=state.authorize)
+    grant, fresh = state.service._authorize_pending_build_ranked_sources(
+        expected_revision=turn.revision, event_id=uuid4(), authority=authority, **keys)
+    assert fresh and state.persisted == 1 and state.depth == 0
+    with pytest.raises(ApplicationStateConflictError, match='decision before Graph preparation'):
+        legacy_graph(revision=grant.revision)
+    assert state.materialized == 0
+
+    memory = lane.__wrapped__()
+    text = 'Éphanna entered the orchard.\n'
+    admit(memory, body=text + 'The bell rang.\n')
+    captured = replace(capture(memory), authority=authority)
+    assert state.depth == 0
+    revision = captured.members[0].revision
+    passage = NativeRankedPassageV1(source_artifact_id=revision.source_artifact_id,
+        source_revision_id=revision.source_revision_id, content_sha256=revision.content_sha256,
+        byte_start=0, byte_end=len(text.encode()), text=text)
+    with pytest.raises(ApplicationStateConflictError, match='stale or expired claim'):
+        state.service._settle_pending_build_ranked_sources(expected_revision=turn.revision,
+            event_id=uuid4(), capture=captured, passages=(passage,), **keys)
+    state.denied = True
+    with pytest.raises(ApplicationStateConflictError, match='Current App access'):
+        state.service._settle_pending_build_ranked_sources(expected_revision=grant.revision,
+            event_id=uuid4(), capture=captured, passages=(passage,), **keys)
+    assert state.persisted == 1
+    state.denied = False
+    ranked, fresh = state.service._settle_pending_build_ranked_sources(expected_revision=grant.revision,
+        event_id=uuid4(), capture=captured, passages=(passage,), **keys)
+    assert fresh and state.persisted == 2
+    assert ranked.graph_context_execution.events[-1].passages == (passage,)
+    assert t.Turn.model_validate_json(ranked.model_dump_json(by_alias=True)) == ranked
+    with pytest.raises(ApplicationStateConflictError, match='decision before Graph preparation'):
+        legacy_graph(revision=ranked.revision)
+    assert state.materialized == 0 and state.depth == 0
+
+
 def test_service_pending_settlement_cannot_replace_an_admitted_source(monkeypatch):
     from application_state.errors import ApplicationStateConflictError
     state, run = settlement_harness(monkeypatch)

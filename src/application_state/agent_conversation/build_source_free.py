@@ -198,7 +198,10 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
     from . import types as t
     from .native_execution import NativeBuildSourceSettledV1, _validate_provider_accounting
 
+    from .build_pending_ranked_sources import validate_build_ranked_source_prefix
+
     policy, work = execution.policy, receipt.work_context
+    validate_build_ranked_source_prefix(receipt, execution, observed)
     _validate_provider_accounting(receipt.assembled_input, execution, verified_prefix_count)
     if observed.requested_revision_id != policy.action.intent.graph_request.revision_pin:
         raise ValueError("Pending observation differs from the explicitly requested revision")

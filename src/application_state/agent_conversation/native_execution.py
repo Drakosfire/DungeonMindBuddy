@@ -804,6 +804,7 @@ BuildPendingPrefixEventV1 = Annotated[
     t.ProviderAttemptAuthorizedEventV5 | BuildAppPageSelectionAuthorizedV1 | BuildAppCoverageAuthorizedV1 | BuildAppCoverageDecidedV1 | t.ProviderOutcomeEventV1
     | t.RelatedPagesSelection | t.RelatedPageRead | t.BuildDraftContextCapturedV1 | t.BuildRequestedWorkResolutionV1
     | NativeBuildSourceSettledV1 | BuildAppPageCatalogObservedV1 | t.BuildPriorBodyEvidenceAdmittedV3
+    | NativePlanSeedReadAuthorizedV1 | NativePlanSeedReadSettledV1
     | NativeRetrievalAuthorizedV1 | NativeRetrievalSelectedV1 | BuildSavedStatblockReadV1 | NativeRetrievalSelectedV2 | NativeReadBatchConcludedV1
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
     | t.NativeBodySearchAuthorizedV1 | t.NativeBodySearchObservedV1
