@@ -4517,11 +4517,14 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
         grant = state.turn.graph_context_execution.events[-1]
         callbacks = []
         def read(actual):
-            assert state.depth == 1 and actual == grant and type(actual) is type(grant)
+            assert state.depth == (0 if record_kind == 'direct' else 1)
+            assert actual == grant and type(actual) is type(grant)
             callbacks.append(actual)
             if failure == 'access_after': state.denied = True
             if failure == 'expiry_after': state.now += timedelta(hours=1)
             return None if record_kind == 'direct' else ((), ids)
+        if record_kind == 'direct' and failure in {None, 'access_after', 'expiry_after', 'cas'}:
+            read(grant)
         if failure == 'pointer': state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 1})
         elif failure == 'access': state.denied = True
         elif failure == 'expired': state.now += timedelta(hours=1)
@@ -4530,8 +4533,11 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
         before = state.persisted
         observation_id = uuid4()
         def observe():
-            return call('observe_pending_native_direct_source' if record_kind == 'direct' else 'observe_pending_native_read',
-                event_id=observation_id, authorization_event_id=uuid4() if failure == 'grant' else grant_id, read=read)
+            target_id = uuid4() if failure == 'grant' else grant_id
+            if record_kind == 'direct':
+                return call('observe_pending_native_direct_sources', reads=(
+                    dict(event_id=observation_id, authorization_event_id=target_id, result=None),))
+            return call('observe_pending_native_read', event_id=observation_id, authorization_event_id=target_id, read=read)
         if failure is None:
             assert observe()[1]
             assert observe()[1] is False and callbacks == [grant]
@@ -4546,9 +4552,9 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
                     monkeypatch.setattr(service_module, '_execution_append_transaction',
                         lambda measure, **options: state.uow())
                     if record_kind == 'direct':
-                        state.service.observe_native_direct_source(state.turn.world_id, state.turn.conversation_id,
+                        state.service.observe_native_direct_sources(state.turn.world_id, state.turn.conversation_id,
                             state.turn.turn_id, expected_revision=state.turn.revision, expected_attempt=1,
-                            event_id=observation_id, authorization_event_id=grant_id, read=read)
+                            reads=(dict(event_id=observation_id, authorization_event_id=grant_id, result=None),))
                     else:
                         state.service.observe_native_read(state.turn.world_id, state.turn.conversation_id,
                             state.turn.turn_id, expected_revision=state.turn.revision, expected_attempt=1,
@@ -4976,39 +4982,44 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
         if mode == 'later_head': admit(memory, 'later', body='# Elsewhere\nDifferent source.\n')
         elif mode.endswith('binding_changed'): memory.bound = SimpleNamespace(**(vars(memory.bound) | {'binding_version': 2}))
         elif mode == 'principal_lost': principal.role = 'player'
-        elif mode in {'app_access_lost', 'section_access_lost'}: state.denied = True
         before = state.persisted
         event_id = uuid4()
-        callbacks = []
-        def read(grant):
-            callbacks.append(grant)
-            assert state.depth == 1 and grant.authority == authority
-            return core.read_direct_native_source(context, authority=grant.authority,
-                source_artifact_id=grant.source_artifact_id, source_revision_id=grant.source_revision_id,
-                content_sha256=grant.content_sha256)
-        def read_member(actual_authority, member):
-            callbacks.append(member)
-            assert state.depth == 1 and actual_authority == authority
-            return core.read_native_corpus_member(authority=actual_authority, member=member,
-                principal=principal, prepared=context)
-        def observe():
+
+        def capture_selected_source():
+            assert state.depth == 0
             if section_mode:
-                return call('observe_pending_native_body_reads', reads=({'event_id': event_id,
-                    'authorization_event_id': grant_id},), read=read_member)
-            return call('observe_pending_native_direct_source', event_id=event_id,
-                authorization_event_id=grant_id, read=read)
-        if mode in {'binding_changed', 'principal_lost', 'app_access_lost', 'section_binding_changed', 'section_access_lost'}:
-            with pytest.raises(ApplicationStateError): observe()
+                from application_state.agent_conversation.native_reads import NativeBodyCapture
+                return NativeBodyCapture(authority, catalog.source, core.read_native_corpus_member(
+                    authority=authority, member=catalog.source, principal=principal, prepared=context))
+            return core.read_direct_native_source(context, authority=authority, **target)
+
+        def observe(material):
+            command = dict(event_id=event_id, authorization_event_id=grant_id)
+            if section_mode:
+                return call('observe_pending_native_body_reads', reads=(command,), capture=material)
+            return call('observe_pending_native_direct_sources', reads=(dict(command, result=material),))
+
+        if mode in {'binding_changed', 'principal_lost', 'section_binding_changed'}:
+            with pytest.raises(ValueError):
+                capture_selected_source()
             assert state.persisted == before and not opens
-            assert len(callbacks) == int(mode not in {'app_access_lost', 'section_access_lost'})
         else:
-            updated, fresh = observe()
-            observed = updated.graph_context_execution.events[-1]
-            assert fresh and observed.excerpt.text == expected_text and len(opens) == 1
-            result_catalog = catalog if section_mode else observed.catalog
-            assert result_catalog.authority.revision_id == observation.observed_head_revision_id
-            assert result_catalog.authority.acquisition_epoch >= authority.acquisition_epoch
-            assert observe()[1] is False and len(opens) == len(callbacks) == 1
+            material = capture_selected_source()
+            assert len(opens) == 1
+            if mode in {'app_access_lost', 'section_access_lost'}:
+                state.denied = True
+                with pytest.raises(ApplicationStateError):
+                    observe(material)
+                assert state.persisted == before
+            else:
+                updated, fresh = observe(material)
+                observed = updated.graph_context_execution.events[-1]
+                assert fresh and observed.excerpt.text == expected_text
+                result_catalog = catalog if section_mode else observed.catalog
+                assert result_catalog.authority.revision_id == observation.observed_head_revision_id
+                assert result_catalog.authority.acquisition_epoch >= authority.acquisition_epoch
+                assert observe(material)[1] is False
+            assert len(opens) == 1
         assert prepares == [observation.observed_head_revision_id] and len(searches) == 1
     finally:
         fence.stop()

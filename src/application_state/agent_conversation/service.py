@@ -3936,7 +3936,7 @@ class AgentConversationService:
         current public Core access checks. No generic Turn callback is accepted.
         """
         from .native_reads import (_NativeReadOperation, authorize_read,
-            observe_selected_read_locked, authorize_direct_sources_locked, observe_direct_source_locked,
+            observe_selected_read_locked, authorize_direct_sources_locked, observe_direct_sources_locked,
             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked)
         from .native_batch_completion import conclude_selected_batch
         from .native_execution import BuildPendingExecutionV1
@@ -3944,7 +3944,7 @@ class AgentConversationService:
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
-                             authorize_direct_sources_locked, observe_direct_source_locked,
+                             authorize_direct_sources_locked, observe_direct_sources_locked,
                              authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked,
                              conclude_selected_batch))
                 or type(expected_revision) is not int or expected_revision < 1
@@ -4027,14 +4027,13 @@ class AgentConversationService:
             producer=authorize_direct_sources_locked, grants=grants,
             authorize_current_access=authorize_current_access)
 
-    def observe_pending_native_direct_source(self, world_id, conversation_id, turn_id, *,
-                                             expected_revision, expected_attempt, event_id,
-                                             authorization_event_id, read, authorize_current_access):
-        from .native_reads import observe_direct_source_locked
+    def observe_pending_native_direct_sources(self, world_id, conversation_id, turn_id, *,
+                                              expected_revision, expected_attempt, reads,
+                                              authorize_current_access):
+        from .native_reads import observe_direct_sources_locked
         return self._pending_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            producer=observe_direct_source_locked, event_id=event_id,
-            authorization_event_id=authorization_event_id, read=read,
+            producer=observe_direct_sources_locked, reads=reads,
             authorize_current_access=authorize_current_access)
 
     def authorize_pending_native_body_search(self, world_id, conversation_id, turn_id, *,
@@ -4066,12 +4065,12 @@ class AgentConversationService:
             authorize_current_access=authorize_current_access)
 
     def observe_pending_native_body_reads(self, world_id, conversation_id, turn_id, *,
-                                          expected_revision, expected_attempt, reads, read,
+                                          expected_revision, expected_attempt, reads, capture,
                                           authorize_current_access):
         from .native_reads import observe_body_reads_locked
         return self._pending_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            producer=observe_body_reads_locked, reads=reads, read=read,
+            producer=observe_body_reads_locked, reads=reads, capture=capture,
             authorize_current_access=authorize_current_access)
 
     def conclude_pending_native_read_batch(self, world_id, conversation_id, turn_id, *,
