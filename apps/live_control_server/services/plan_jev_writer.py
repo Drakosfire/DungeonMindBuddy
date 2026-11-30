@@ -225,8 +225,8 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         compact_plan_graph_qualifications=compact_plan_graph_qualifications,
         deduplicate_plan_recap_prose=deduplicate_plan_recap_prose,
         alias_campaign_scope=alias_campaign_scope, **work_commitment)
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-    pending = type(adapter._broker_receipt()) is BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
+    pending = uses_build_source_observation(adapter._broker_execution())
     adapter.turn=_require_fresh_execution_append(adapter.fence.append(
         'authorize_pending_build_writer' if pending else 'authorize_native_writer','authorization',event,
         expected_rules_revision=rules.native.record.revision,prepared_request_json=prepared.body.decode(),work_proof=proof,

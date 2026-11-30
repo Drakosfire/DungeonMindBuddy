@@ -638,9 +638,12 @@ def validate_pending_app_page_selection_result(receipt, execution, selection, pr
 def pending_conversation_route_can_admit(receipt, execution):
     """A pending Build may reuse its conversation, never new acquisition."""
     from . import types as t
-    from .native_execution import NativeBuildSourceSettledV1
-    receipt, execution = _pending_components(receipt, execution)
-    _join_pending_source(receipt, execution)
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+    from .build_pending_native import observed_build_source
+
+    if not uses_build_source_observation(execution):
+        raise ValueError('Retained Build conversation requires its captured source observation')
+    observed_build_source(receipt, execution)
     return not any(type(event) in (NativeBuildSourceSettledV1, BuildAppPageCatalogObservedV1,
         t.RelatedPagesSelection, t.RelatedPageRead) for event in execution.events)
 
@@ -831,11 +834,9 @@ def validate_pending_empty_writer_selection(execution, event):
 def pending_turn_owner(turn):
     """Validate a current pending parent; this grants no selected source reads."""
     from . import types as t
-    from .native_context import BuildPendingContextReceiptV1
-    from .native_execution import BuildPendingExecutionV1
+    from .native_execution import uses_build_source_observation
     if (type(turn) is not t.Turn or turn.status != 'running'
-            or type(turn.graph_context_receipt) is not BuildPendingContextReceiptV1
-            or type(turn.graph_context_execution) is not BuildPendingExecutionV1):
+            or not uses_build_source_observation(turn.graph_context_execution)):
         raise ValueError('Pending runtime requires its actual running Build owner')
     current = t.Turn.model_validate_json(turn.model_dump_json(by_alias=True))
     return current.graph_context_receipt, current.graph_context_execution

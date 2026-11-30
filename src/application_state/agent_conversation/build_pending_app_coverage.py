@@ -233,12 +233,12 @@ def pending_writer_access_pages(turn):
 
 
 def pending_related_pages_project(execution):
-    from .native_execution import BuildPendingExecutionV1
+    from .native_execution import uses_build_source_observation
     from .build_source_free import BuildAppPageCatalogObservedV1
     from .build_related_pages import POLICY, ROLE
-    if type(execution) is not BuildPendingExecutionV1:
+    if not uses_build_source_observation(execution):
         raise ValueError('Pending related pages require their concrete execution')
-    execution = BuildPendingExecutionV1.model_validate_json(execution.model_dump_json(by_alias=True))
+    execution = type(execution).model_validate_json(execution.model_dump_json(by_alias=True))
     catalogs = [row for row in execution.events if type(row) is BuildAppPageCatalogObservedV1]
     if not catalogs:
         return None

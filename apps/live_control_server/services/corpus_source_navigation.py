@@ -240,8 +240,8 @@ def _navigation_source_authority(adapter):
     if adapter.fence is None:
         return adapter.native_source_authority
     turn = adapter.fence.turn
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-    if type(turn.graph_context_receipt) is BuildPendingContextReceiptV1:
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
+    if uses_build_source_observation(turn.graph_context_execution):
         from application_state.agent_conversation.build_pending_native import pending_native_owner, prepared_pending_source
         receipt, execution = pending_native_owner(turn)
         return prepared_pending_source(receipt, execution)[0]
@@ -250,8 +250,8 @@ def _navigation_source_authority(adapter):
 
 def _navigation_source_context_matches(adapter, context):
     authority = _navigation_source_authority(adapter)
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-    if adapter.fence is not None and type(adapter.fence.turn.graph_context_receipt) is BuildPendingContextReceiptV1:
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
+    if adapter.fence is not None and uses_build_source_observation(adapter.fence.turn.graph_context_execution):
         return (context.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
                 == authority.model_dump(mode='json', exclude={'acquisition_epoch'})
                 and context.authority.acquisition_epoch >= authority.acquisition_epoch)
@@ -259,10 +259,9 @@ def _navigation_source_context_matches(adapter, context):
 
 
 def _navigation_query(turn):
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-    if type(turn.graph_context_receipt) is BuildPendingContextReceiptV1:
-        from application_state.agent_conversation.build_pending_native import prepared_pending_source
-        return prepared_pending_source(turn.graph_context_receipt, turn.graph_context_execution)[1]
+    from application_state.agent_conversation.native_execution import effective_native_query, uses_build_source_observation
+    if uses_build_source_observation(turn.graph_context_execution):
+        return effective_native_query(turn.graph_context_receipt, turn.graph_context_execution)
     return turn.graph_context_receipt.native_query
 
 
@@ -725,7 +724,9 @@ class NativeBodyNavigation:
     def _commit(self, method, **fields):
         a = self.adapter
         trace = getattr(a, "trace", None)
-        pending = type(a.fence.turn.graph_context_receipt) is t.BuildPendingContextReceiptV1
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+
+        pending = uses_build_source_observation(a.fence.turn.graph_context_execution)
         with trace.measure_host_work("native_source_append") if trace is not None else nullcontext():
             if pending:
                 fields['authorize_current_access'] = a.pending_build_access

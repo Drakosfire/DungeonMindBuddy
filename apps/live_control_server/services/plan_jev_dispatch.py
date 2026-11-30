@@ -93,7 +93,10 @@ class PlanJevDispatch:
     def __init__(self, adapter, candidates, *, dialogue=(), examined_candidates=(), allowed_operations=("select_candidates", "discover_more", "finish_retrieval"), play_intent_opening=False):
         self.adapter = adapter
         receipt = adapter.fence.turn.graph_context_receipt if adapter.fence is not None else None
-        pending = type(receipt) is t.BuildPendingContextReceiptV1
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+
+        pending = adapter.fence is not None and uses_build_source_observation(
+            adapter.fence.turn.graph_context_execution)
         question = adapter.fence.turn.user_text if pending else adapter.request.message
         fields = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="0" * 64,
             question=question, dialogue=tuple(dialogue), candidates=tuple(candidates),

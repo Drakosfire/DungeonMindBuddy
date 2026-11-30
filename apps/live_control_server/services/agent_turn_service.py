@@ -3464,8 +3464,9 @@ class _PolicyExecutionAdapter:
             if (transition == "sdk_entered" and self._is_build_turn() and self.trace is not None
                     and type(self.fence.service) is AgentConversationService):
                 record_options["measure"] = self.trace.phase_before_first_jev
-            from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-            pending = type(self._broker_receipt()) is BuildPendingContextReceiptV1
+            from application_state.agent_conversation.native_execution import uses_build_source_observation
+
+            pending = uses_build_source_observation(self._broker_execution())
             if pending or record_options or checkpoint is None or not self.fence.commit_plan_provider_outcome(event):
                 if pending:
                     if not callable(self.pending_build_access):

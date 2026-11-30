@@ -554,6 +554,12 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 request_reference=evidence.lore_request_reference,
             ) if review_enabled and not plan_review else None
         )
+    from .native_execution import uses_build_source_observation
+    pending_lore = (uses_build_source_observation(execution)
+        and evidence.work_frame.get('response_contract', {}).get('requested_work') == 'review_lore_page_from_conversation')
+    gap_only = pending_lore and collaboration is None and not segments and bool(candidate.get('requested_detail_gaps') or candidate.get('limitations'))
+    if pending_lore and collaboration is None and not gap_only:
+        raise ValueError('Conversation page work requires a lore review or an explicit missing detail')
     explicit_source_gap = (evidence.typed_source_answer or evidence.generic_limitations) and bool(
         candidate.get('limitations') or candidate.get('requested_detail_gaps'))
     if review_enabled and not segments and collaboration is None and not explicit_source_gap:

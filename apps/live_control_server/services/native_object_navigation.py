@@ -63,12 +63,12 @@ def read_selected_objects(adapter, query, selected_handles):
 def authorize_graph_read(adapter, record_kind, identities):
     """Commit a selected Graph grant before any Core read can run."""
     from uuid import uuid4
-    from application_state.agent_conversation.native_execution import BuildPendingExecutionV1
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
     from .agent_turn_service import _require_fresh_execution_append
 
     event_id = uuid4()
     fields = dict(record_kind=record_kind, record_ids=tuple(identities))
-    if type(adapter.fence.turn.graph_context_execution) is BuildPendingExecutionV1:
+    if uses_build_source_observation(adapter.fence.turn.graph_context_execution):
         result = adapter.fence.commit("authorize_pending_native_read",
             event_id=event_id, authorize_current_access=adapter.pending_build_access, **fields)
     else:
@@ -80,7 +80,7 @@ def authorize_graph_read(adapter, record_kind, identities):
 def observe_graph_read(adapter, query, record_kind, grant):
     """Materialize the exact granted records and commit the observation separately."""
     from uuid import uuid4
-    from application_state.agent_conversation.native_execution import BuildPendingExecutionV1
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
     from .agent_turn_service import _require_fresh_execution_append
     from .native_graph_reads import read_selected
     from .native_retrieval_activity import observe_native_retrieval
@@ -94,7 +94,7 @@ def observe_graph_read(adapter, query, record_kind, grant):
     observe_native_retrieval(adapter, record_kind + "_read", target)
     reads, unavailable = read_selected(context, grant, context.principal)
     fields = dict(authorization_event_id=grant.event_id, reads=reads, unavailable_ids=unavailable)
-    if type(adapter.fence.turn.graph_context_execution) is BuildPendingExecutionV1:
+    if uses_build_source_observation(adapter.fence.turn.graph_context_execution):
         result = adapter.fence.commit("observe_pending_native_read",
             event_id=event_id, authorize_current_access=adapter.pending_build_access, **fields)
     else:

@@ -328,8 +328,8 @@ class BuildJevHarness:
                 driver.operation != "propose_build_insertion" or adapter.native_source_authority is None
             ):
                 raise ValueError("The image reference requires an edit to the selected passage.")
-            from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-            if type(adapter._broker_receipt()) is BuildPendingContextReceiptV1:
+            from application_state.agent_conversation.native_execution import uses_build_source_observation
+            if uses_build_source_observation(adapter._broker_execution()):
                 return self._native_completion(adapter, driver)
             from application_state.agent_conversation.native_corpus import conversation_route_can_admit, prior_conversation_work
             if (adapter.native_source_authority is not None
@@ -623,8 +623,8 @@ class BuildJevHarness:
             from .agent_turn_service import AgentTurnServiceError
             raise AgentTurnServiceError('The retained selected-source work is incomplete. Reopen the reference and send again.',
                 code='turn_receipt_unverifiable', status_code=409, provider_dispatched=False)
-        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-        pending = type(adapter._broker_receipt()) is BuildPendingContextReceiptV1
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+        pending = uses_build_source_observation(adapter._broker_execution())
         retrieval = None
         writer = None
         try:
@@ -1222,11 +1222,13 @@ class BuildJevHarness:
             proof=NativeRulesOutputProofV1.from_capture(reply_native,
                 prepared_request_json=prepared_native.body.decode(),rules_execution_id=native_rules.native.record.execution.scope.execution_id,
                 producing_provider_attempt_id=action.authorization.provider_attempt_id)
-            from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-            if type(adapter.turn.graph_context_receipt) is BuildPendingContextReceiptV1:
-                adapter.turn=adapter.service.complete_pending_native_base_turn(result,output_proof=proof,
-                    expected_rules_revision=native_rules.native.record.revision,work_proof=native_proof,
-                    authorize_current_access=adapter.pending_build_access)
+            from application_state.agent_conversation.native_execution import uses_build_source_observation
+
+            if uses_build_source_observation(adapter.turn.graph_context_execution):
+                adapter.turn = adapter.service.complete_pending_native_base_turn(
+                    result, output_proof=proof, expected_rules_revision=native_rules.native.record.revision,
+                    work_proof=native_proof, authorize_current_access=adapter.pending_build_access,
+                )
             else:
                 adapter.turn=adapter.service.complete_native_base_turn(result,output_proof=proof,
                     expected_rules_revision=native_rules.native.record.revision,work_proof=native_proof)
