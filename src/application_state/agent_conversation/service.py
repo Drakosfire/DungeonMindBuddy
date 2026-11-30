@@ -338,14 +338,14 @@ def _lock_completion_app_pointer(conn, world_id, conversation_id, authorize_curr
     return pointer
 
 
-def _validate_completion_app_access(conn, turn, pointer, authorize_current_access):
+def _validate_completion_app_access(conn, context, pointer, authorize_current_access, *, envelope=None):
     from .build_pending_app_coverage import pending_writer_access_pages
     from .build_source_free import build_observations
     from .native_execution import uses_build_source_observation
 
-    if uses_build_source_observation(turn.graph_context_execution):
-        if (pointer is None or pointer.revision != build_observations(turn.graph_context_receipt)[1].pointer_revision
-                or authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True):
+    if uses_build_source_observation(getattr(context, 'graph_context_execution', None)):
+        if (pointer is None or pointer.revision != build_observations(context.graph_context_receipt)[1].pointer_revision
+                or authorize_current_access(conn, envelope or context, pending_writer_access_pages(context)) is not True):
             raise ApplicationStateConflictError('Pending completion requires its current captured App pointer and access')
     elif authorize_current_access is not None:
         raise ApplicationStateValidationError('Pending completion owner cannot accept another receipt family')
@@ -5458,6 +5458,12 @@ class AgentConversationService:
                     raise ApplicationStateNotFoundError(
                         "turn not found in verified World conversation"
                     )
+                base = turn.base_projection
+                if base.kind == 'approved':
+                    _validate_completion_app_access(conn, base.turn, pending_pointer, pending_current_access)
+                else:
+                    _validate_completion_app_access(
+                        conn, base, pending_pointer, pending_current_access, envelope=turn.envelope)
                 # Read only frozen scope metadata, never source bodies on replay.
                 frozen = conn.execute(
                     """SELECT revision,CASE WHEN octet_length((payload->'scope')::text)<=4096
@@ -5500,7 +5506,6 @@ class AgentConversationService:
                     raise ApplicationStateIntegrityError(
                         "accepted Rules scope differs from its sealed binding"
                     )
-                base = turn.base_projection
                 base_matches = (
                     result.base_result is None
                     if base.kind != "approved"

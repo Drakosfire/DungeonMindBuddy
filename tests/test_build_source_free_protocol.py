@@ -3621,7 +3621,10 @@ def test_pending_writer_final_acceptance_refuses_changed_capture_or_current_owne
         assert not any(event.kind == 'completion_binding' for event in state.turn.graph_context_execution.events)
 
 
-@pytest.mark.parametrize('condition', ['current', 'pointer_changed', 'access_revoked', 'generic_owner'])
+@pytest.mark.parametrize('condition', [
+    'current', 'pointer_changed', 'access_revoked', 'generic_owner',
+    'approved_replay_revoked', 'unclaimed_replay_revoked',
+])
 def test_shared_build_mixed_writer_acceptance_requires_current_app_access(monkeypatch, condition):
     from hashlib import sha256
     from types import SimpleNamespace
@@ -3661,6 +3664,14 @@ def test_shared_build_mixed_writer_acceptance_requires_current_app_access(monkey
         if condition == 'pointer_changed':
             state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 1})
         elif condition == 'access_revoked':
+            state.denied = True
+        elif condition.endswith('_replay_revoked'):
+            from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
+            base = (SimpleNamespace(kind='approved', turn=state.turn) if condition.startswith('approved')
+                    else SimpleNamespace(kind='unclaimed', graph_context_receipt=state.turn.graph_context_receipt,
+                                         graph_context_execution=state.turn.graph_context_execution))
+            accepted = MixedCompletedTurnV1.model_construct(envelope=state.turn, base_projection=base)
+            monkeypatch.setattr(repository, 'lock_turn', lambda *args: accepted)
             state.denied = True
         elif condition == 'generic_owner':
             checked_complete = state.service.complete_mixed_turn
