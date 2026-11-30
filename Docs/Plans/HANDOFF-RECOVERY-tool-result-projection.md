@@ -42,9 +42,10 @@ Delivery remains serial: park this draft after its focused review, design and
 qualify the legacy writer proof and safe reader/producer sequence, reconcile and
 requalify this draft and #5253, then blank-page capture, automatic placement and
 the broader recovery objective. Pin each successor's actual base, lease and
-release order before implementation. No PR in this sequence may be
-activated until the mandatory production prompt-boundary and compatible rollback
-gates are resolved. The intended integration base is the configured serving
+release order before implementation. A successor may start once its own named
+start prerequisites and write lease are pinned. Do not merge or deploy a slice
+before its applicable review and release gates, including the mandatory
+production prompt-boundary and compatible rollback gates. The intended integration base is the configured serving
 branch, currently `5a5ff8f95ee195444f51fca7e959da481a193c4f`; the last successful
 deployment is `c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e`. The publisher requires
 the actual live source as first parent or an identical-tree ancestor. Re-anchor
