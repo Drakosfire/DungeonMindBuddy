@@ -94,6 +94,16 @@ class NativeCorpusMemberV1(Strict):
             raise ValueError("Native corpus original access interval differs")
 
 
+@dataclass(frozen=True, slots=True)
+class NativeCorpusCapture:
+    """Detached Core material used to settle one committed discovery grant."""
+
+    authority: NativeCorpusAuthorityV1
+    members: tuple[NativeCorpusMemberV1, ...]
+    bodies: dict[tuple[str, str], str]
+    unavailable_source_count: int
+
+
 class NativeCorpusSectionV1(Strict):
     section_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     label: str = Field(min_length=1)

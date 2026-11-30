@@ -5,7 +5,7 @@ from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
 from types import MappingProxyType
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
 from dungeonmind.application.vnext import (
@@ -20,6 +20,7 @@ from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledg
 from application_state.agent_conversation.native_statement_input import canonical
 from application_state.agent_conversation.native_corpus import (
     NativeCorpusAuthorityV1,
+    NativeCorpusCapture,
     NativeCorpusMemberV1,
 )
 from application_state.world_catalog.service import reuse_world_read_connection
@@ -54,14 +55,6 @@ class NativeCorpusContext:
     def source_presentation(self):
         from ...services.native_source_display import captured_source_presentation
         return MappingProxyType(captured_source_presentation(self.access, self.authority.managed_world_id))
-
-
-@dataclass(frozen=True)
-class NativeCorpusCapture:
-    authority: NativeCorpusAuthorityV1
-    members: tuple[NativeCorpusMemberV1, ...]
-    bodies: Mapping[tuple[str, str], str]
-    unavailable_source_count: int
 
 
 def _ref(ref, family):
@@ -321,7 +314,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         if prepared.resolve_identity(managed_world_id) != prepared.binding:
             raise ValueError("Native source ownership changed during capture")
         _guest_access(principal, managed_world_id)
-        return NativeCorpusCapture(authority, tuple(members), MappingProxyType(bodies), unavailable)
+        return NativeCorpusCapture(authority, tuple(members), bodies, unavailable)
 
 
 def verify_native_corpus_member_access(*, authority, member, principal, prepared):
