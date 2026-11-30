@@ -10,3 +10,15 @@ Work in two serial slices:
 2. Once that reader is live and rollback is verified, port the already reviewed [#4987](https://github.com/Drakosfire/DungeonMindBuddy/pull/4987) producer and opening-scope enforcement. Verify one ordinary creative turn with no acquisition, a source-required turn with an exact reopened citation, and a captured Plan placement and recovery control. Only then rerun the registered cohort with the writer off. Preserve the user's working conversation and keep Gold local.
 
 First-slice write scope is the Plan guidance and Graph-need reader, execution and completion codecs, history response and renderer, their focused tests, the action catalog if evidence changes, and one compatible App migration after `20261128_0220`. Use the shared read-only Core and a single owned disposable App clone for local database checks. No paid calls are needed for the reader. Independent review and the existing schema recovery and production rollback requirements apply.
+
+The local reader control reopens both the five-event pinned Graph-need
+clarification and the nine-event intent-first clarification with pending source
+authority. The same App storage test rejects a mismatched observation and
+invalid segment cardinality. The frontend accepts the pending receipt on Plan
+and rejects a foreign World or an acquired Graph pin on that receipt.
+
+Before merge, qualify the corresponding source-required completion. A pending
+receipt carries no Graph revision for citation reopening. Project that revision
+and citation membership from the exact stored settlement, and verify that the
+history reader and browser accept a matching citation and refuse substitutions.
+Run the compatibility and rollback checks on the finished reader head.

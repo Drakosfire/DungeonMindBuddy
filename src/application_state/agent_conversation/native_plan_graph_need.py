@@ -172,12 +172,18 @@ class NativePlanGraphQueryStartedV1(Strict):
     authorization_event_id: UUID
 
 
+from .native_corpus import NativeCorpusAuthorityV1
+from .types import NativeCorpusUnavailableV1
+
+
 class NativePlanGraphQueryClosedV1(Strict):
     kind: Literal['native_plan_graph_query_closed_without_graph_v1'] = 'native_plan_graph_query_closed_without_graph_v1'
     event_id: UUID
     sequence: int = Field(ge=0, strict=True)
     need_event_id: UUID
     pending_query_sha256: Digest
+    source_authority: NativeCorpusAuthorityV1 | NativeCorpusUnavailableV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None)
 
 
 class NativePlanGraphQueryFailedV1(Strict):
@@ -198,11 +204,48 @@ class NativePlanGraphQuerySettledV1(Strict):
     sequence: int = Field(ge=0, strict=True)
     started_event_id: UUID
     query: NativeGraphQueryV4 | NativeGraphQueryV3 | NativePlanQueryV2 | NativePlanQueryUnavailableV1
+    source_authority: NativeCorpusAuthorityV1 | NativeCorpusUnavailableV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None)
 
 
 _GRAPH_EVENTS = (NativePlanGraphNeedObservedV1, NativePlanGraphClarificationEventV1, NativePlanGraphQueryAuthorizedV1,
     NativePlanGraphQueryStartedV1, NativePlanGraphQueryClosedV1,
     NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1)
+
+
+def validate_graph_need_intent_prefix(execution, events, *, require_source_use=True, allow_clarify=False):
+    """Validate the optional acknowledged intent preceding Graph need."""
+    from . import types as t
+    from .native_retrieval import NativePlanAuthorScopeAuthorizedV1
+
+    attempts = [event for event in events if isinstance(event, t.ProviderAttemptAuthorizedEventV1)]
+    if attempts:
+        from .native_plan_opening import NativePlanAuthorScopeObservedV1
+
+        intent = attempts[0]
+        if len(attempts) != 1 or type(intent) is not NativePlanAuthorScopeAuthorizedV1 or not intent.intent_opening:
+            raise ValueError('Graph-need dispatch must be the first provider attempt or follow one settled Plan intent')
+        observations = [event for event in events if type(event) is NativePlanAuthorScopeObservedV1]
+        outcomes = [event for event in events if type(event) is t.ProviderOutcomeEventV1
+                    and event.provider_attempt_id == intent.provider_attempt_id]
+        if (len(observations) != 1 or len(outcomes) != 2
+                or [event.outcome for event in outcomes] != ['sdk_entered', 'response_received']):
+            raise ValueError('Graph-need dispatch requires a settled Plan intent')
+        observed = observations[0]
+        if (not intent.sequence < outcomes[0].sequence < outcomes[1].sequence < observed.sequence
+                or observed.controller_attempt_id != intent.provider_attempt_id
+                or observed.decision_request_id != intent.decision_request_id
+                or observed.controller_envelope_sha256 != intent.envelope_sha256
+                or observed.parent_request_sha256 != intent.parent_request_sha256
+                or observed.context_receipt_sha256 != execution.context_receipt_sha256
+                or observed.execution_policy_sha256 != execution.execution_policy_sha256
+                or observed.scope_observation.requested_work in (None, 'different_destination')
+                or (not allow_clarify and observed.scope_observation.requested_work == 'clarify')):
+            raise ValueError('Graph-need dispatch requires the exact eligible Plan intent')
+        if require_source_use and observed.scope_observation.source_use in ("conversation_only", "uncertain", "saved_page_only"):
+            raise ValueError("Plan intent did not authorize Graph-need dispatch")
+        return observed
+
 
 
 def validate_pending_graph(context, execution):
@@ -230,7 +273,8 @@ def validate_pending_graph(context, execution):
     if (type(action) not in (NativePlanActionV2, NativePlanActionV3)
             or type(admission) is not NativePlanRequestAdmissionV1
             or query.question != action.intent.message
-            or action.intent.graph_request.revision_pin not in (None, query.authority.revision_id)):
+            or (query.authority is not None
+                and action.intent.graph_request.revision_pin not in (None, query.authority.revision_id))):
         raise ValueError('Pending Plan Graph query differs from its admitted request')
     pending_sha = canonical_sha256(query)
     observations = [e for e in graph_events if type(e) is NativePlanGraphNeedObservedV1]
@@ -252,6 +296,9 @@ def validate_pending_graph(context, execution):
     settled = settlements[0] if settlements else None
     authorized_parent = None
     if need_auth:
+        opening = validate_graph_need_intent_prefix(execution, events[:need_auth.sequence])
+        if query.authority is None and opening is None:
+            raise ValueError('Unacquired Plan Graph need requires its settled opening intent')
         strict_json(need_auth.parent_json)
         authorized_parent = NativePlanGraphNeedInputV1.model_validate_json(need_auth.parent_json)
         if authorized_parent.model_dump_json(by_alias=True) != need_auth.parent_json:
@@ -287,12 +334,20 @@ def validate_pending_graph(context, execution):
                     expected_model=need_auth.model) != observed.choice):
             raise ValueError('Graph-need observation differs from its authorized SDK result')
     if clarification:
+        terminal_events = events
+        from .native_retrieval import NativePlanAuthorScopeAuthorizedV1
+        if need_auth is not None and events and type(events[0]) is NativePlanAuthorScopeAuthorizedV1:
+            prefix = events[:need_auth.sequence]
+            if len(prefix) != 4:
+                raise ValueError('Plan Graph clarification requires one settled intent before Graph need')
+            validate_graph_need_intent_prefix(execution, prefix)
+            terminal_events = events[need_auth.sequence:]
         if (observed is None or observed.choice != 'uncertain'
                 or clarification.observation_event_id != observed.event_id
                 or clarification.sequence != observed.sequence + 1
                 or len(events) != clarification.sequence + 1
                 or any(type(event) not in (NativePlanGraphNeedAuthorizedV1, t.ProviderOutcomeEventV1,
-                    NativePlanGraphNeedObservedV1, NativePlanGraphClarificationEventV1) for event in events)
+                    NativePlanGraphNeedObservedV1, NativePlanGraphClarificationEventV1) for event in terminal_events)
                 or grant is not None or started is not None or closed is not None or failed is not None or settled is not None):
             raise ValueError('Plan Graph clarification requires its unique uncertain decision without acquisitions')
     if grant and (observed is None or observed.choice != 'require_graph'
@@ -307,7 +362,27 @@ def validate_pending_graph(context, execution):
                 or settled.sequence <= started.sequence or failed is not None or closed is not None):
             raise ValueError('Plan Graph query settlement requires one open started query')
         resolved = settled.query
-        if type(resolved) is NativePlanQueryUnavailableV1:
+        if query.authority is None:
+            source = settled.source_authority
+            if (source is None or source.managed_world_id != context.source_authority.managed_world_id
+                    or (isinstance(source, NativeCorpusAuthorityV1)
+                        and action.intent.graph_request.revision_pin not in (None, source.revision_id))):
+                raise ValueError("Plan settlement requires matching acquired source authority")
+            if type(resolved) is NativePlanQueryUnavailableV1:
+                if resolved.managed_world_id != source.managed_world_id:
+                    raise ValueError("Unavailable Plan Graph query belongs to another World")
+            elif (not isinstance(source, NativeCorpusAuthorityV1)
+                    or resolved.question != query.question
+                    or resolved.authority.scope_mode != "world"
+                    or resolved.authority.campaign_id is not None
+                    or resolved.authority.session_id is not None
+                    or any(getattr(resolved.authority, key) != getattr(source, key) for key in (
+                        "managed_world_id", "native_world_id", "binding_version", "revision_id",
+                        "domain_ref", "profile_ref", "acquisition_epoch"))):
+                raise ValueError("Plan Graph settlement differs from the acquired source or request")
+        elif settled.source_authority is not None:
+            raise ValueError("Pinned Plan Graph query cannot replace its source authority")
+        elif type(resolved) is NativePlanQueryUnavailableV1:
             if resolved.managed_world_id != query.authority.managed_world_id:
                 raise ValueError('Unavailable Plan Graph query belongs to another World')
         elif resolved.authority != query.authority or resolved.question != query.question:
@@ -322,6 +397,30 @@ def validate_pending_graph(context, execution):
             or closed.sequence <= observed.sequence or grant is not None or started is not None
             or settled is not None or failed is not None or object_selections(native_references(execution))):
         raise ValueError('No-Graph closure requires its exact decision and no authored Graph references')
+    if closed is not None and closed.source_authority is not None:
+        source = closed.source_authority
+        from .native_plan_opening import NativePlanAuthorScopeObservedV1
+
+        if (query.authority is not None
+                or source.managed_world_id != context.source_authority.managed_world_id
+                or (isinstance(source, NativeCorpusAuthorityV1)
+                    and action.intent.graph_request.revision_pin not in (None, source.revision_id))
+                or not any(type(event) is NativePlanAuthorScopeObservedV1
+                           and event.scope_observation.source_use == 'source_needed'
+                           for event in events[:need_auth.sequence])):
+            raise ValueError("No-Graph source acquisition requires exact source-seeking Plan intent")
+    source_free_intent = None
+    if query.authority is None and not need_auths and not graph_events and len(events) >= 4:
+        from .native_plan_opening import NativePlanAuthorScopeObservedV1
+
+        candidate = events[3]
+        if (type(candidate) is NativePlanAuthorScopeObservedV1
+                and (candidate.scope_observation.requested_work == 'clarify'
+                     or candidate.scope_observation.source_use in {'conversation_only', 'uncertain', 'saved_page_only'})
+                and not object_selections(native_references(execution))):
+            source_free_intent = validate_graph_need_intent_prefix(
+                execution, events[:4], require_source_use=False, allow_clarify=True)
+
     graph_reads = (t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
                    t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
                    BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2, BuildAuthoredReferenceReadV3)
@@ -330,6 +429,21 @@ def validate_pending_graph(context, execution):
             raise ValueError('Plan Graph reads require prior exact query settlement')
         if isinstance(event, NATIVE_WRITER_TYPES) and not (
                 settled is not None and event.sequence > settled.sequence
-                or closed is not None and event.sequence > closed.sequence):
+                or closed is not None and event.sequence > closed.sequence
+                or source_free_intent is not None and event.sequence > source_free_intent.sequence):
             raise ValueError('Plan writer requires a settled query or explicit no-Graph closure')
-    return settled.query if settled is not None else None if closed is not None or clarification is not None else query
+    if settled is not None:
+        return settled.query
+    return None if closed is not None or clarification is not None or source_free_intent is not None else query
+
+
+def effective_plan_source_authority(receipt, events):
+    """Project source authority from an already validated execution prefix."""
+    from .native_context import NativePlanSourcePendingV1
+
+    authority = receipt.source_authority
+    if type(authority) is not NativePlanSourcePendingV1:
+        return authority
+    settled = next((event for event in events
+                    if type(event) in (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1)), None)
+    return settled.source_authority if settled is not None else None

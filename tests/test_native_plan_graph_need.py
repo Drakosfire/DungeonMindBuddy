@@ -460,7 +460,7 @@ def test_unobserved_authorization_must_already_match_original_work_and_wire():
 from tests.test_agent_native_corpus_sources import source_adapter, lane  # noqa: E402,F401
 
 
-def _admitted_pending_turn(source_adapter, monkeypatch):
+def _admitted_pending_turn(source_adapter, monkeypatch, *, intent_first=False):
     from uuid import uuid4
     from application_state.agent_conversation import types as t
     from application_state.agent_conversation.native_context import NativePlanGraphQueryPendingV1, PlanWorkContextV1
@@ -479,6 +479,11 @@ def _admitted_pending_turn(source_adapter, monkeypatch):
     graph_authority = NativePlanQueryAuthorityV1(**{k: getattr(authority, k) for k in (
         'managed_world_id', 'native_world_id', 'binding_version', 'revision_id', 'domain_ref', 'profile_ref',
         'acquisition_epoch')}, scope_mode='world', campaign_id=None)
+    if intent_first:
+        from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
+
+        authority = NativePlanSourcePendingV1(managed_world_id=a.world_id)
+        graph_authority = None
     pending = NativePlanGraphQueryPendingV1(authority=graph_authority, question=request.message)
     receipt, execution, _ = plan_source_turn.freeze_plan_request(request, a.work, None, a.budget,
         authority=authority, native_query=pending, provenance=provenance, submitted_intent=intent, dialogue=())
@@ -1012,7 +1017,9 @@ def test_uncertain_graph_clarification_is_exact_bound_terminal():
 
 
 @pytest.mark.parametrize('source_adapter', [{'unique_world': True, 'sources': [('first', '# Synthetic\n')]}], indirect=True)
-def test_reader_reopens_fixture_only_host_clarification_from_app(source_adapter, monkeypatch, application_state_dsn):
+@pytest.mark.parametrize("intent_first", [False, True], ids=["historical", "intent-first"])
+def test_reader_reopens_fixture_only_host_clarification_from_app(
+        source_adapter, monkeypatch, application_state_dsn, intent_first):
     import psycopg
     from uuid import uuid4
     from application_state.agent_conversation import repository as repo, types as t
@@ -1024,14 +1031,59 @@ def test_reader_reopens_fixture_only_host_clarification_from_app(source_adapter,
     from apps.live_control_server.services.agent_turn_service import project_plan_turn_context
     from apps.live_control_server.models.agent_turn import AgentSurfaceNativeContextResponseV1
     from tests.test_surface_native_execution import controller, execution, outcomes
-    service, created = _admitted_pending_turn(source_adapter, monkeypatch)
+    service, created = _admitted_pending_turn(source_adapter, monkeypatch, intent_first=intent_first)
     turn = service.claim_turn(created.world_id, created.conversation_id, created.turn_id,
         expected_revision=created.revision).turn
     context, policy = turn.graph_context_receipt, turn.graph_context_execution.policy
     parent = NativePlanGraphNeedInputV1(pending_query_sha256=t.canonical_sha256(context.native_query),
         admission_sha256=t.canonical_sha256(context.assembled_input), question=policy.action.intent.message,
         dialogue=(), current_work=source_adapter.work.plan_markdown)
-    base = controller('plan', policy, semantic=True)
+    events = []
+    if intent_first:
+        from application_state.agent_conversation.native_plan_opening import (
+            NativePlanAuthorScopeObservedV1, NativePlanAuthorScopeParentV1,
+            plan_intent_input, prepare_author_scope_decision, decode_author_scope_decision,
+            validate_author_scope_parent, validate_author_scope_wire,
+        )
+        from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
+
+        base = controller('plan', policy)
+        intent_parent = NativePlanAuthorScopeParentV1(
+            question=policy.action.intent.message, request_id=base.decision_request_id,
+            parent_attempt_id=base.provider_attempt_id, scope_sha256='a'*64,
+            request_manifest_sha256=context.assembled_input.manifest_sha256,
+            max_span_attempts=1, dialogue=(), quote_context=False,
+            intent_opening=plan_intent_input(policy.action, (), source_use_version="v2"),
+        )
+        decision = prepare_author_scope_decision(intent_parent)
+        wire_body = json.dumps({"model": base.model, "state": decision.state, "questions": {
+            item.name: {"type": "choice", "instructions": item.question, "criteria": item.option_descriptions}
+            for item in decision.questions
+        }}, ensure_ascii=False, separators=(',', ':')).encode()
+        validate_author_scope_wire(intent_parent, wire_body, expected_model=base.model)
+        assert set(decision.state) <= {'surface', 'user_utterance', 'page_title', 'selected_text',
+            'prior_dialogue', 'explicit_editor_operation'}
+        intent = NativePlanAuthorScopeAuthorizedV1.model_validate(base.model_dump(mode='json') | {
+            'kind': 'native_plan_author_scope_authorized_v1', 'intent_opening': True,
+            'parent_request_sha256': intent_parent.digest, 'envelope_sha256': sha256(wire_body).hexdigest(),
+            'input_estimator': context.assembled_input.tokenizer_name,
+            'output_token_reserve': context.assembled_input.output_token_reserve,
+        })
+        validate_author_scope_parent(context, turn.graph_context_execution, intent_parent, intent)
+        intent_result = result(answers={
+            'requested_work': ChoiceDecisionAnswer(selected='discuss'),
+            'source_use': ChoiceDecisionAnswer(selected='source_needed'),
+        })
+        scope = decode_author_scope_decision(intent_parent, intent_result)
+        intent_observed = NativePlanAuthorScopeObservedV1(event_id=uuid4(), sequence=3,
+            decision_request_id=intent.decision_request_id, controller_attempt_id=intent.provider_attempt_id,
+            controller_envelope_sha256=intent.envelope_sha256, controller_response_sha256='b'*64,
+            context_receipt_sha256=context.context_receipt_sha256,
+            execution_policy_sha256=turn.graph_context_execution.execution_policy_sha256,
+            parent_request_sha256=intent.parent_request_sha256, scope_observation=scope)
+        events = [intent, *outcomes(intent, 1), intent_observed]
+    offset = len(events)
+    base = controller('plan', policy, sequence=offset, semantic=True)
     auth = NativePlanGraphNeedAuthorizedV1.model_validate(base.model_dump(mode='json') | {
         'kind': 'native_plan_graph_need_authorized_v1', 'parent_request_sha256': parent.digest,
         'parent_json': parent.model_dump_json(by_alias=True),
@@ -1042,15 +1094,15 @@ def test_reader_reopens_fixture_only_host_clarification_from_app(source_adapter,
     typed = typed.model_copy(update={'observation': typed.observation.model_copy(update={
         'resolved_model': auth.model, 'response_model': auth.model})})
     raw = typed.model_dump_json()
-    prefix = execution(context.context_receipt_sha256, policy, [auth, *outcomes(auth, 1)])
-    observed = NativePlanGraphNeedObservedV1(event_id=uuid4(), sequence=3,
+    prefix = execution(context.context_receipt_sha256, policy, [*events, auth, *outcomes(auth, offset + 1)])
+    observed = NativePlanGraphNeedObservedV1(event_id=uuid4(), sequence=offset + 3,
         controller_attempt_id=auth.provider_attempt_id, decision_request_id=auth.decision_request_id,
         context_receipt_sha256=context.context_receipt_sha256, execution_policy_sha256=prefix.execution_policy_sha256,
         parent=parent, envelope_sha256=auth.envelope_sha256, result_json=raw,
         result_sha256=sha256(raw.encode()).hexdigest(), choice='uncertain')
     completion = NativePlanGraphClarificationCompletionV1(context_receipt_sha256=context.context_receipt_sha256,
         observation_event_id=observed.event_id)
-    terminal = NativePlanGraphClarificationEventV1(event_id=uuid4(), sequence=4,
+    terminal = NativePlanGraphClarificationEventV1(event_id=uuid4(), sequence=offset + 4,
         observation_event_id=observed.event_id, completion_sha256=t.canonical_sha256(completion))
     retained = execution(context.context_receipt_sha256, policy, [*prefix.events, observed, terminal])
     # Fixture-only persistence proves the reader; it does not enable a producer.

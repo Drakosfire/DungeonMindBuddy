@@ -69,6 +69,49 @@ _SELECTION_REFERENCE_GUIDANCE = (
 )
 
 
+class NativePlanIntentInputV1(Strict):
+    """Visible context for the intent question before placement or source work."""
+
+    question: str = Field(min_length=1)
+    page_title: str | None = None
+    selected_text: str | None = None
+    dialogue: tuple[RetrievalDialogue, ...] = ()
+    requested_operation: Literal["discuss", "write_current_page"] | None = None
+
+    source_use_version: Literal["v1", "v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    def prepare(self):
+        from .surface_action_catalog import prepare_opening_intent
+
+        state = {"surface": "plan", "user_utterance": self.question}
+        if self.page_title is not None:
+            state["page_title"] = self.page_title
+        if self.selected_text is not None:
+            state["selected_text"] = self.selected_text
+        if self.dialogue:
+            state["prior_dialogue"] = [row.model_dump() for row in self.dialogue]
+        if self.requested_operation is not None:
+            state["explicit_editor_operation"] = self.requested_operation
+        request = prepare_opening_intent("plan", state, plan_operation=self.requested_operation)
+        if self.source_use_version is None:
+            return request
+        from generationengine.types import ChoiceDecisionQuestion
+        descriptions = {
+            "conversation_only": "Use only the supplied conversation and current Plan, or draft original material without lookup. Respect an explicit request to avoid search.",
+            "source_needed": "The request needs facts from a saved source, World evidence or Rules beyond the supplied context.",
+            "uncertain": "The supplied request does not establish which context should be used.",
+        }
+        if self.source_use_version == "v2":
+            descriptions["saved_page_only"] = "Read a saved authored page. No recap, World Graph facts, or Rules are requested."
+        source_use = ChoiceDecisionQuestion(
+            name="source_use",
+            options=tuple(descriptions),
+            option_descriptions=descriptions,
+            question="Does satisfying this request require consulting sources outside the supplied conversation and current Plan?",
+        )
+        return request.model_copy(update={"questions": (*request.questions, source_use)})
+
+
 class NativePlanAuthorScopeInputV1(Strict):
     """Source-blind parent for one proposed interpretation of author text."""
 
@@ -90,6 +133,8 @@ class NativePlanAuthorScopeInputV1(Strict):
 class NativePlanAuthorScopeObservationV1(Strict):
     """Interpretation evidence alone, with no source or placement authority."""
 
+    requested_work: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_use: Literal["conversation_only", "source_needed", "uncertain", "saved_page_only"] | None = Field(default=None, exclude_if=lambda value: value is None)
     relation: str
     selected_alias: str
     scope: ScopeExpression
@@ -271,6 +316,7 @@ class NativePlanAuthorScopeParentV1(NativePlanAuthorScopeInputV1):
     parent_attempt_id: UUID
     scope_sha256: Digest
     request_manifest_sha256: Digest
+    intent_opening: NativePlanIntentInputV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     prior_scope_event_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     scope_review: tuple[NativePlanOpeningScopeBindingV1, NativePlanOpeningScopeBindingV1] | None = Field(
         default=None, exclude_if=lambda value: value is None)
@@ -279,6 +325,18 @@ class NativePlanAuthorScopeParentV1(NativePlanAuthorScopeInputV1):
     @property
     def digest(self) -> str:
         return t.canonical_sha256(self.model_dump(mode='json', by_alias=True))
+
+
+def plan_intent_input(action, dialogue, *, source_use_version=None):
+    capture = action.authoring_capture
+    selected = (getattr(capture, "selection_witness_text", None)
+                or (getattr(capture, "selected_text", None) if author_editor_focus(action) == "text_selection" else None))
+    return NativePlanIntentInputV1(
+        question=action.intent.message, page_title=getattr(action, "document_title", None),
+        selected_text=selected or None, dialogue=tuple(dialogue),
+        requested_operation=getattr(action.intent, "plan_requested_operation", None),
+        source_use_version=source_use_version,
+    )
 
 
 def author_editor_focus(action) -> AuthorEditorFocus | None:
@@ -330,6 +388,9 @@ def prepare_author_scope_decision(request: NativePlanAuthorScopeInputV1):
     from .jev_retrieval_contract import MODEL, PROVIDER
     if getattr(request, 'scope_review', None) is not None:
         return _prepare_author_scope_review(request)[0]
+    intent_input = getattr(request, "intent_opening", None)
+    if intent_input is not None:
+        return intent_input.prepare()
     relation_options = _author_relation_options(request)
     hypotheses = _author_scope_offers(request)
     state = author_scope_offer_view(request.question, request.dialogue, hypotheses,
@@ -489,12 +550,13 @@ def validate_author_scope_wire(request: NativePlanAuthorScopeInputV1, payload: b
 
 def validate_author_scope_parent(context, execution, parent, authorization):
     from .native_context import NativePlanRequestAdmissionV1
-    from .native_execution import NativePlanActionV3
+    from .native_execution import NativePlanActionV2, NativePlanActionV3
     from .native_retrieval import NativePlanAuthorScopeAuthorizedV1
 
     if (type(authorization) is not NativePlanAuthorScopeAuthorizedV1
             or type(parent) is not NativePlanAuthorScopeParentV1
-            or type(execution.policy.action) is not NativePlanActionV3
+            or (type(execution.policy.action) is not NativePlanActionV3
+                and not (type(execution.policy.action) is NativePlanActionV2 and parent.intent_opening is not None))
             or (parent.implicit_caret_version is not None
                 and opening_input_type(execution.policy.action) not in (NativePlanOpeningInputV2, NativePlanOpeningInputV3))
             or type(context.assembled_input) is not NativePlanRequestAdmissionV1
@@ -508,6 +570,16 @@ def validate_author_scope_parent(context, execution, parent, authorization):
             or opening_dialogue_sha256(parent.dialogue) != context.assembled_input.dialogue_sha256):
         raise ValueError('Author scope parent differs from its admitted Plan request or dialogue')
     prefix = execution.events[:authorization.sequence]
+    is_intent_opening = parent.intent_opening is not None
+    if bool(authorization.intent_opening) != is_intent_opening:
+        raise ValueError("Plan intent authorization differs from its exact producer")
+    if is_intent_opening and (
+        parent.intent_opening != plan_intent_input(
+            execution.policy.action, parent.dialogue, source_use_version=parent.intent_opening.source_use_version
+        )
+        or parent.prior_scope_event_id is not None or parent.scope_review is not None
+    ):
+        raise ValueError("Plan intent must be bound to the exact editor state")
     review_ids = tuple(row.observation_event_id for row in parent.scope_review) if parent.scope_review else None
     if authorization.scope_review_event_ids != review_ids or (review_ids is not None and parent.prior_scope_event_id):
         raise ValueError('Author scope review differs from its authorized prior observations')
@@ -516,7 +588,8 @@ def validate_author_scope_parent(context, execution, parent, authorization):
             row.observation_event_id, row.observation)
     validate_opening_prefix(context, prefix, execution=execution,
         author_scope_event_id=review_ids[-1] if review_ids else authorization.prior_scope_event_id,
-        author_scope_recheck=True, review_event_ids=review_ids, author_question=parent.question)
+        author_scope_recheck=True, review_event_ids=review_ids, author_question=parent.question,
+        intent_opening=is_intent_opening)
 
 
 def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result, *, expected_model=None):
@@ -532,6 +605,22 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result, 
         relation, scope, subject = bindings[alias]
         return NativePlanAuthorScopeObservationV1(
             relation=relation, selected_alias=alias, scope=scope, paragraph_subject=subject)
+    intent_input = getattr(request, "intent_opening", None)
+    if intent_input is not None:
+        from .surface_action_catalog import opening_action_menu
+
+        questions = {"requested_work"}
+        if intent_input.source_use_version is not None:
+            questions.add("source_use")
+        answers = validated_choice_answers(result, questions, **({"expected_model": expected_model} if expected_model else {}))
+        choice = answers["requested_work"]
+        if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation):
+            raise ValueError("Plan did not offer this requested work")
+        return NativePlanAuthorScopeObservationV1(
+            requested_work=choice, source_use=answers.get("source_use"),
+            relation="unresolved", selected_alias="none",
+            scope=UnscopedLocation(),
+        )
     expected = {'location_relation', 'existing_scope'}
     if request.assess_page_edit:
         expected.add('page_edit_intent')
@@ -780,7 +869,11 @@ def validate_opening_parent(context, execution, parent, authorization):
 
 
 def validate_opening_prefix(context, prefix, *, execution, author_scope_event_id=None, author_scope_recheck=False,
-                            review_event_ids=None, author_question=''):
+                            review_event_ids=None, author_question='', intent_opening=False):
+    if intent_opening:
+        if any(type(event) is not t.BuildAuthoredReferencesCapturedV1 for event in prefix):
+            raise ValueError("Plan intent must precede source reads and all provider calls")
+        return
     from .native_corpus import NativeCorpusAuthorityV1, NativePlanRequestSearchAuthorizedV1, NativeBodySearchObservedV1
     from .native_retrieval import NativePlanAuthorScopeAuthorizedV1, NativePlanGraphNeedAuthorizedV1
     attempts = [e for e in prefix if isinstance(e, t.ProviderAttemptAuthorizedEventV1)]
@@ -896,7 +989,8 @@ def validate_request_admission(context, execution):
             raise ValueError('Request-admitted Plan cannot borrow the historical work-owned search')
         from .native_retrieval import NativePlanOpeningAuthorizedV1
         from .native_retrieval import NativePlanAuthorScopeAuthorizedV1
-        if type(event) is NativePlanAuthorScopeAuthorizedV1 and type(action) is not NativePlanActionV3:
+        if (type(event) is NativePlanAuthorScopeAuthorizedV1 and type(action) is not NativePlanActionV3
+                and not event.intent_opening):
             raise ValueError('Author scope decisions require their actual contextual Plan action')
         if type(event) is NativePlanAuthorScopeAuthorizedV1:
             review_ids = event.scope_review_event_ids
@@ -904,7 +998,8 @@ def validate_request_admission(context, execution):
                 raise ValueError('Author scope recheck and review require different authorizations')
             validate_opening_prefix(context, execution.events[:event.sequence], execution=execution,
                 author_scope_event_id=review_ids[-1] if review_ids else event.prior_scope_event_id,
-                author_scope_recheck=True, review_event_ids=review_ids, author_question=action.intent.message)
+                author_scope_recheck=True, review_event_ids=review_ids, author_question=action.intent.message,
+                intent_opening=bool(event.intent_opening))
         elif type(event) is NativePlanOpeningAuthorizedV1:
             validate_opening_prefix(context, execution.events[:event.sequence], execution=execution,
                 author_scope_event_id=event.author_scope_event_id, author_question=action.intent.message)

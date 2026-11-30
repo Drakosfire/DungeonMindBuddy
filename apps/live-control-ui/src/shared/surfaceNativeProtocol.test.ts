@@ -552,7 +552,8 @@ it.each(['bound', 'equivalent-draft', 'foreign-page', 'malformed-draft', 'differ
   },
 );
 
-it.each(['valid','wrong-question','foreign-receipt','foreign-surface','wrong-query','extra','citation'])('validates host uncertainty clarification without claims: %s', mutation=>{
+it.each(['valid','wrong-question','foreign-receipt','foreign-surface','wrong-query','extra','citation',
+  'intent-first','pending-wrong-world','pending-with-pin','no-pin-with-acquired-source'])('validates host uncertainty clarification without claims: %s', mutation=>{
   const c=structuredClone(openingWire.context), q=c.receipt.native_query;
   const pending={schema:'dmb_native_plan_graph_query_pending_v1',authority:q.authority,question:q.question};
   const completion={schema:'dmb_plan_graph_need_clarification_v1',surface_id:'plan',
@@ -564,5 +565,11 @@ it.each(['valid','wrong-question','foreign-receipt','foreign-surface','wrong-que
   if(mutation==='wrong-query')Object.assign(pending,{schema:'dmb_native_build_query_pending_v1'});
   if(mutation==='extra')Object.assign(completion,{other:'untrusted'});
   if(mutation==='citation')Object.assign(completion,{native_assertion_citations:[{}]});
-  expect(isSurfaceNativeContext({...c,receipt:{...c.receipt,native_query:pending},completion},work,()=>true)).toBe(mutation==='valid');
+  const intentFirst=mutation==='intent-first'||mutation.startsWith('pending-')||mutation==='no-pin-with-acquired-source';
+  const nativeQuery=intentFirst&&mutation!=='pending-with-pin'?{schema:pending.schema,question:pending.question}:pending;
+  const sourceAuthority=intentFirst&&mutation!=='no-pin-with-acquired-source'
+    ? {schema:'dmb_native_plan_source_pending_v1',managed_world_id:mutation==='pending-wrong-world'?'foreign':q.authority.managed_world_id}
+    : c.receipt.source_authority;
+  expect(isSurfaceNativeContext({...c,receipt:{...c.receipt,native_query:nativeQuery,source_authority:sourceAuthority},completion},
+    work,()=>true)).toBe(mutation==='valid'||mutation==='intent-first');
 });

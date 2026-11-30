@@ -33,9 +33,18 @@ _CLARIFICATION = """
    AND graph_context_execution#>>'{events,-2,event_id}'=completion->>'observation_event_id'
    AND graph_context_execution#>>'{events,-2,choice}'='uncertain'
    AND (
-       NOT EXISTS (SELECT 1 FROM jsonb_array_elements(graph_context_execution->'events') AS event
-       WHERE event->>'kind' NOT IN ('native_plan_graph_need_authorized_v1', 'provider_outcome',
-           'native_plan_graph_need_observed_v1', 'native_plan_graph_clarification_v1'))
+       (
+           jsonb_typeof(graph_context_receipt#>'{native_query,authority}')='object'
+           AND jsonb_array_length(graph_context_execution->'events')=5
+           AND graph_context_execution#>>'{events,0,kind}'='native_plan_graph_need_authorized_v1'
+           AND graph_context_execution#>>'{events,1,kind}'='provider_outcome'
+           AND graph_context_execution#>>'{events,1,outcome}'='sdk_entered'
+           AND graph_context_execution#>>'{events,2,kind}'='provider_outcome'
+           AND graph_context_execution#>>'{events,2,outcome}'='response_received'
+           AND graph_context_execution#>>'{events,1,provider_attempt_id}'=graph_context_execution#>>'{events,0,provider_attempt_id}'
+           AND graph_context_execution#>>'{events,2,provider_attempt_id}'=graph_context_execution#>>'{events,0,provider_attempt_id}'
+           AND graph_context_execution#>>'{events,3,controller_attempt_id}'=graph_context_execution#>>'{events,0,provider_attempt_id}'
+       )
        OR (
            jsonb_array_length(graph_context_execution->'events')=9
            AND graph_context_execution#>>'{events,0,kind}'='native_plan_author_scope_authorized_v1'

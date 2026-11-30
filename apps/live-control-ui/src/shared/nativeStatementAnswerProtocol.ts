@@ -132,6 +132,7 @@ function isNativeQueryAuthority(a:unknown,worldId:string):a is import('../api/ty
   return true;
 }
 export function isNativePlanGraphQueryPending(q:unknown,worldId:string):q is import('../api/types').NativePlanGraphQueryPendingV1 {
+  if(exact(q,['schema','question'])&&q.schema==='dmb_native_plan_graph_query_pending_v1')return text(q.question);
   return exact(q,['schema','authority','question'])&&q.schema==='dmb_native_plan_graph_query_pending_v1'
     &&text(q.question)&&isNativeQueryAuthority(q.authority,worldId)
     &&q.authority.scope_mode==='world'&&q.authority.campaign_id===null&&q.authority.session_id===null;
