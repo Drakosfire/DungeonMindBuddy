@@ -93,16 +93,16 @@ def _references(execution):
 def _settled(conn, turn, *, lock=False):
     if turn.status not in {"failed", "interrupted"} or turn.completion is not None:
         return "not_terminal"
-    from .native_context import SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1
-    from .native_execution import BuildPendingExecutionV1
-    shared=(type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1
-        and _native_action(turn.graph_context_execution) is not None)
+    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_execution import uses_build_source_observation
+
     execution = turn.graph_context_execution
     native = _native_action(execution)
-    pending = (type(turn.graph_context_receipt) is BuildPendingContextReceiptV1
-        and type(execution) is BuildPendingExecutionV1
-        and execution.context_receipt_sha256 == turn.graph_context_receipt.context_receipt_sha256
+    observed_build = uses_build_source_observation(execution)
+    shared = (not observed_build and type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1
         and native is not None)
+    pending = (observed_build and native is not None and turn.graph_context_receipt is not None
+        and execution.context_receipt_sha256 == turn.graph_context_receipt.context_receipt_sha256)
     send_again = False
     if pending:
         # Only the initial decision, before any selected work or side effect, is

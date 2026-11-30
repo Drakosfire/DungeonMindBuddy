@@ -14,3 +14,7 @@ intent. Verify a retained-only draft across review and recovery, a real selected
 source with exact citation reopening, and rejection after a captured pointer,
 claim or permission changes. Reuse one disposable App clone. Hosted activation
 requires a serving rollback image that can read the new records.
+
+Before cutover, verify Details can reopen a shared Build receipt with an
+App-page selection and coverage trace on the rollback image. The parent
+revision's typed receipt reader alone does not cover those trace events.
