@@ -395,7 +395,9 @@ def test_decision_http_client_is_owned_once_per_turn_and_closes_on_failure(plan_
         client.aclose = close
         clients.append(entry)
         return client
-    monkeypatch.setattr(driver_module, 'decision_client', create)
+    from apps.live_control_server.services import plan_jev_dispatch
+
+    monkeypatch.setattr(plan_jev_dispatch, 'decision_client', create)
     transport = Decisions(sequential=True)
     driver = PlanJevDriver(plan_adapter)
     if fail:

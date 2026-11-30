@@ -792,14 +792,14 @@ def test_unavailable_action_harness_skips_native_retrieval(monkeypatch):
     from tests import test_build_source_free_protocol as owner
     from application_state.agent_conversation import types as t
     from apps.live_control_server.services import (build_jev_dispatch, build_jev_writer_selection,
-        build_pending_native_retrieval, plan_jev_rules_runtime, plan_jev_writer)
+        plan_jev_driver, plan_jev_rules_runtime, plan_jev_writer)
     from apps.live_control_server.services.build_jev_harness import BuildJevHarness
     monkeypatch.setattr(build_jev_dispatch, 'MODEL', 'jev-1.14.0')
     with owner.pending_writer_runtime_case(monkeypatch, source_free_work='other_creation', source_scope='anchored') as (state, adapter, selector, turns):
         work = next(row for row in state.turn.graph_context_execution.events if type(row) is t.BuildRequestedWorkResolutionV1)
         def forbidden(*args, **kwargs):
             raise AssertionError('An unavailable executor must not open native retrieval')
-        monkeypatch.setattr(build_pending_native_retrieval, 'run_pending_native_retrieval', forbidden)
+        monkeypatch.setattr(plan_jev_driver, 'PlanJevDriver', forbidden)
         class Rules:
             def __init__(self, *args): pass
             def restore_pending(self): pass

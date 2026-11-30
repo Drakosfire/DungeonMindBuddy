@@ -623,21 +623,18 @@ class BuildJevHarness:
             from .agent_turn_service import AgentTurnServiceError
             raise AgentTurnServiceError('The retained selected-source work is incomplete. Reopen the reference and send again.',
                 code='turn_receipt_unverifiable', status_code=409, provider_dispatched=False)
+        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+        pending = type(adapter._broker_receipt()) is BuildPendingContextReceiptV1
         retrieval = None
         writer = None
         try:
             proof = {}
-            from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-            pending = type(adapter._broker_receipt()) is BuildPendingContextReceiptV1
             if pending:
                 rules.restore_pending()
             if terminal is None:
-                if pending:
-                    from .build_pending_native_retrieval import run_pending_native_retrieval
-                    proof = asyncio.run(run_pending_native_retrieval(adapter, self, dialogue=dialogue, rules=rules))
-                else:
-                    retrieval = PlanJevDriver(adapter,dialogue=dialogue,rules=rules)
-                    proof = asyncio.run(retrieval.run(transport=self.decision_transport))
+                retrieval = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, settled_build=pending)
+                proof = asyncio.run(retrieval.run(transport=self.decision_transport,
+                    observe_round=self._observe_settled_retrieval_round if pending else None))
                 terminal = {'status':'ready','reason':'native_retrieval_finished'}
             from .build_jev_writer_selection import WriterSelectionDriver
             selector = WriterSelectionDriver(adapter,work_driver,terminal)
@@ -664,7 +661,10 @@ class BuildJevHarness:
             adapter.turn = completed.envelope if isinstance(completed,MixedCompletedTurnV1) else completed
             return completed
         finally:
-            self.calls += (retrieval.calls if retrieval is not None else []) + ([writer.call] if writer is not None and writer.call is not None else [])
+            if retrieval is not None and not pending:
+                self.calls.extend(retrieval.calls)
+            if writer is not None and writer.call is not None:
+                self.calls.append(writer.call)
             if writer is not None:
                 self.output_limit_exceeded = writer.output_limit_exceeded
                 self.failure_stage = {"prepare":"writer_prepare", "generation":"writer_generation", "capture":"writer_validation"}[writer.failure_stage]
@@ -838,6 +838,16 @@ class BuildJevHarness:
         finally:
             preparation.__exit__(*sys.exc_info())
             await client.aclose()
+
+    def _observe_settled_retrieval_round(self, dispatch, *, finished):
+        if not finished:
+            self.failure_stage = 'controller_dispatch'
+            return
+        if dispatch.call is not None:
+            self.calls.append(dispatch.call)
+            self.timings.append(dict(phase='controller', elapsed_ms=dispatch.call['duration_ms']))
+        if dispatch.response_received:
+            self.failure_stage = 'controller_validation'
 
     @staticmethod
     def _acquire(adapter, driver):

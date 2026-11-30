@@ -3711,14 +3711,14 @@ def test_missing_target_creative_warning_follows_actual_writer_output(monkeypatc
 def test_missing_page_target_harness_skips_native_retrieval(monkeypatch):
     from types import SimpleNamespace
     from apps.live_control_server.services import (build_jev_dispatch, build_jev_writer_selection,
-        build_pending_native_retrieval, plan_jev_rules_runtime, plan_jev_writer)
+        plan_jev_driver, plan_jev_rules_runtime, plan_jev_writer)
     from apps.live_control_server.services.build_jev_harness import BuildJevHarness
     monkeypatch.setattr(build_jev_dispatch, 'MODEL', 'jev-1.14.0')
     with pending_writer_runtime_case(monkeypatch, source_free_work='write_current_page', source_scope='anchored') as (state, adapter, selector, turns):
         work = next(row for row in state.turn.graph_context_execution.events if type(row) is t.BuildRequestedWorkResolutionV1)
         def forbidden(*args, **kwargs):
             raise AssertionError('A missing page target must not open native retrieval')
-        monkeypatch.setattr(build_pending_native_retrieval, 'run_pending_native_retrieval', forbidden)
+        monkeypatch.setattr(plan_jev_driver, 'PlanJevDriver', forbidden)
         class Rules:
             def __init__(self, *args): pass
             def restore_pending(self): pass
@@ -5162,6 +5162,8 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
         original_pair = pending_execution_pair
 
         def current_pair(**kwargs):
+            from tests.test_build_jev_estimated_continuations import counter
+
             receipt, policy = original_pair(**kwargs)
             values = receipt.model_dump(mode='json', by_alias=True)
             values.pop('context_receipt_sha256')
@@ -5169,7 +5171,9 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
             roles = policy.provider_roles
             roles = roles.model_copy(update={'controller': roles.controller.model_copy(update={'model': MODEL})})
             return seal_pending_receipt(values), type(policy).model_validate(
-                policy.model_copy(update={'provider_roles': roles}),
+                policy.model_copy(update={'provider_roles': roles,
+                    'controller_continuation_accounting': type(policy.controller_continuation_accounting).model_validate(
+                        counter().descriptor)}),
             )
 
         monkeypatch.setattr(__import__(__name__, fromlist=['pending_execution_pair']), 'pending_execution_pair', current_pair)
@@ -5281,7 +5285,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
             import asyncio
             import httpx2
             from generationengine import GenerationEngineError
-            from apps.live_control_server.services.build_pending_native_retrieval import run_pending_native_retrieval
+            from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
             from apps.live_control_server.services.build_jev_harness import BuildJevHarness
             monkeypatch.setenv('TYPESAFE_JEV_API_KEY', 'synthetic-only')
             calls = []
@@ -5309,6 +5313,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     answers = {}
                     for name, question in body['questions'].items():
                         chosen = ('include' if name == f'candidate_{pick}' else 'exclude') if name.startswith('candidate_') else 'finish_retrieval'
+                        if name == 'post_read_plan': chosen = 'review_after_reads'
                         if mode == 'loop_invalid': chosen = 'not_offered'
                         answers[name] = {'type': 'choice', 'choice': chosen, 'confidence': 1,
                             'probabilities': {key: float(key == chosen) for key in question['criteria']}}
@@ -5361,8 +5366,6 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                                 'id': 'msg_main_native', 'role': 'assistant', 'status': 'completed',
                                 'content': [{'type': 'output_text', 'text': json.dumps(candidate), 'annotations': []}]}]})
                     monkeypatch.setenv('OPENAI_API_KEY', 'synthetic-only')
-                    from apps.live_control_server.services import plan_jev_driver
-                    monkeypatch.setattr(plan_jev_driver, 'PlanJevDriver', lambda *a, **kw: pytest.fail('Pending cannot enter legacy driver'))
                     harness.rules_capability = rules_capability(graph=True)
                     harness.writer_transport = httpx.MockTransport(reply)
                     work = SimpleNamespace(operation='answer_from_sources', selection=SimpleNamespace(operation='answer_from_sources', paragraph_placement=None),
@@ -5449,6 +5452,9 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     assert exact.content == source_body
                     assert len(searches) == 1
                     return
+                def run():
+                    driver = PlanJevDriver(runtime_adapter, dialogue=dialogue, settled_build=True)
+                    return asyncio.run(driver.run(transport=harness.decision_transport))
                 if mode == 'loop_selection_statblock':
                     from application_state.world_mechanics.types import MechanicsLocator
                     from apps.live_control_server.services import build_pending_native_retrieval, statblock_saved_revision
@@ -5491,7 +5497,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     monkeypatch.setattr(statblock_saved_revision, "open_version", open_statblock)
                     monkeypatch.setattr(type(memory.repo), "get_native_pdf_source",
                         lambda *args: pytest.fail("Pending retrieval loaded a raw PDF"), raising=False)
-                    assert asyncio.run(run_pending_native_retrieval(runtime_adapter, harness, dialogue=dialogue)) == {}
+                    assert run() == {}
                     from application_state.agent_conversation.build_primary_context import native_work_frame
                     from apps.live_control_server.services.build_jev_writer_selection import WriterSelectionDriver
 
@@ -5525,7 +5531,6 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                         forged_rejections.append(True)
                         raise ValueError('Forged statblock selection rejected')
                     monkeypatch.setattr(state.service, 'record_pending_native_selection', forged_selection)
-                def run(): return asyncio.run(run_pending_native_retrieval(runtime_adapter, harness, dialogue=dialogue))
                 if mode == 'loop_forged_statblock':
                     with pytest.raises(ValueError, match='Forged statblock selection rejected'): run()
                     assert forged_rejections == [True] and len(calls) == 1 and not opens
@@ -6638,7 +6643,8 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
 
     from application_state.agent_conversation import build_pending_native, native_retrieval
     from apps.live_control_server.services import (
-        build_pending_native_retrieval as runtime, native_retrieval_runtime, native_source_navigation,
+        native_retrieval_runtime, native_source_navigation,
+        plan_jev_driver as runtime,
     )
 
     query, receipt, turn = object(), object(), object()
@@ -6647,9 +6653,10 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
     selection = native_retrieval.NativeRetrievalSelectedV2.model_construct(
         event_id=selection_id, controller_attempt_id=attempt, operation="select_candidates")
     execution = SimpleNamespace(events=[auth, selection])
-    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn), native_query=query)
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn), native_query=query, failure=None)
     opened = []
-    monkeypatch.setattr(runtime, "owner", lambda actual: (receipt, execution))
+    monkeypatch.setattr(native_retrieval, "owner", lambda actual: (receipt, execution))
+    monkeypatch.setattr(build_pending_native, "pending_native_owner", lambda _: (receipt, execution))
     monkeypatch.setattr(build_pending_native, "prepared_pending_source", lambda *_: (None, query))
     monkeypatch.setattr(native_retrieval, "current_selection", lambda _: selection)
 
@@ -6663,6 +6670,6 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
 
     monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", closed)
     monkeypatch.setattr(native_source_navigation, "navigator", forbidden)
-    harness = SimpleNamespace(_decide=forbidden)
-    assert asyncio.run(runtime.run_pending_native_retrieval(adapter, harness)) == {}
+    monkeypatch.setattr(runtime, "PlanJevDispatch", forbidden)
+    assert asyncio.run(runtime.PlanJevDriver(adapter, settled_build=True).run()) == {}
     assert opened == [selection_id]
