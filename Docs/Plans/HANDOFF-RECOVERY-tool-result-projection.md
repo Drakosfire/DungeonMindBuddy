@@ -62,9 +62,14 @@ passing evidence. Five offline real-agent cases passed for insertion ready,
 unknown and unavailable, and image ready and unavailable: each captured the
 second SDK request, checked the authorization input, and fed that continuation
 to the parent authorization seam. Providers, Worlds and content were synthetic.
-These are prior-head results; exact-head review and checks are still required.
+At `835aa69ecf3c1ed19e5dc3bb6cf2084547792c49`, 25 focused cases passed.
+Two further uncommitted two-conversation cases passed: each tool's identical
+sanitized result was rejected with the second context's empty permitted set,
+then accepted after its own dispatch, with distinct durable records and no
+page mutation. This checks host dispatch and result validation, not a complete
+two-turn production session. Exact-head review and checks are still required.
 
 The first disposable App clone was automatically cleaned before any test because
 its runner stdin closed. Its receipt confirms exact cleanup. A second owned clone
 was allocated and reused for the checks above. Cross-deployment continuation,
-old-pod draining, two-capability isolation and live behavior remain unproven.
+old-pod draining and live behavior remain unproven.

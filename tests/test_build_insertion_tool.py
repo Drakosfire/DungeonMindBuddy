@@ -145,6 +145,60 @@ def test_real_parent_gate_accepts_only_the_dispatched_insertion_result(request_c
     assert len(wire.calls) == 1
 
 
+@pytest.mark.parametrize('kind', ['insertion', 'image'])
+def test_identical_results_require_each_conversations_own_dispatch(request_case, monkeypatch, kind):
+    from application_state.agent_conversation.types import ConversationCommand
+    from apps.live_control_server.services.build_insertion_tool import arguments_digest, validate_included_results
+
+    request, source, root = request_case
+    original_compose = owner.compose
+    if kind == 'image':
+        from apps.live_control_server.services.build_image_tool import validate_included_results
+        from tests.test_build_image_tool import image_tool
+        create_tool = image_tool
+    else:
+        def create_tool(candidate, patch):
+            tool, message, wire, turn = setup_tool(candidate, patch)
+            return tool, message, wire, turn
+
+    first_tool, first_message, first_wire, _ = create_tool(request, monkeypatch)
+    first = first_tool.dispatch(first_message)['resultJson']
+    assert json.loads(first)['status'] == ('prepared' if kind == 'image' else 'awaiting_approval')
+    service = AgentConversationService()
+    pointer = service.get_world_pointer(request.basis.world_id)
+    second_conversation = service.new_conversation(ConversationCommand(
+        world_id=request.basis.world_id, command_id=uuid4(), expected_pointer_revision=pointer.revision,
+        expected_active_conversation_id=pointer.active_conversation_id))
+    second_request = request.model_copy(update={'conversation_id': second_conversation.conversation_id,
+        'expected_pointer_revision': second_conversation.pointer_revision, 'idempotency_key': uuid4()})
+    monkeypatch.setattr(owner, 'compose', original_compose)
+    second_tool, second_message, second_wire, _ = create_tool(second_request, monkeypatch)
+    assert second_message['arguments'] == first_message['arguments']
+    body = {'input': [dict(type='function_call', name=first_message['toolName'], call_id='call-1',
+                           arguments=json.dumps(first_message['arguments'])),
+                      dict(type='function_call_output', call_id='call-1', output=first)]}
+    # A new adapter begins with an empty permitted set, even if a previous
+    # conversation produced the same sanitized result bytes.
+    with pytest.raises(ValueError):
+        validate_included_results(body, set())
+    second = second_tool.dispatch(second_message)['resultJson']
+    assert second == first
+    validate_included_results(body, {(arguments_digest(second_message['arguments']), second)})
+    if kind == 'image':
+        from application_state.build_proposal.images import BuildImageService
+        first_record = BuildImageService().get(uuid5(request.idempotency_key, 'image'), 'local_operator')
+        second_record = BuildImageService().get(uuid5(second_request.idempotency_key, 'image'), 'local_operator')
+        assert first_wire.calls == second_wire.calls == []
+    else:
+        first_record = BuildProposalService().get(request.basis.world_id, request.idempotency_key)
+        second_record = BuildProposalService().get(second_request.basis.world_id, second_request.idempotency_key)
+        assert len(first_wire.calls) == len(second_wire.calls) == 1
+    assert first_record.action_id != second_record.action_id
+    assert first_record.reservation.conversation_id == request.conversation_id
+    assert second_record.reservation.conversation_id == second_request.conversation_id
+    assert page_text(root, source.record.document_id) == source.markdown
+
+
 @pytest.mark.parametrize(('kind', 'scenario'), [
     ('insertion', 'ready'), ('insertion', 'unknown'), ('insertion', 'unavailable'),
     ('image', 'ready'), ('image', 'unavailable'),
