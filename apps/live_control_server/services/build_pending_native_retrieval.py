@@ -118,7 +118,7 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
     from application_state.agent_conversation.native_corpus import native_corpus_search_handle
     from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE, rules_candidate
-    from .native_retrieval_runtime import conclude_final_batch, run_retrieval_loop
+    from .native_retrieval_runtime import conclude_final_batch, run_retrieval_loop, selected_corpus_batches
     from .native_source_navigation import navigator
     receipt, execution = owner(adapter.fence.turn)
     _, query = prepared_pending_source(receipt, execution)
@@ -160,9 +160,11 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
             if not set(selected.selected_handles) <= known:
                 raise ValueError('Pending native selection differs from its actual acquisition catalogue')
             read_selected_objects(adapter, query, selected.selected_handles)
-            needed = [h for h in selected.selected_handles if h in native_offers and h not in settled]
-            if needed:
-                sources.select(tuple(needed))
+            # Keywords and expansion are already reflected in the acknowledged
+            # selection. They change navigation without opening a source.
+            eligible_reads = native_offers - settled - metadata
+            for batch in selected_corpus_batches(selected.selected_handles, eligible_reads):
+                sources.select(batch)
             if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
                 if producing is None or producing.selection != selected:
                     raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')
