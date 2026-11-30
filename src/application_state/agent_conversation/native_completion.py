@@ -486,6 +486,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
             and row.get('kind') == 'discussion' and isinstance(row.get('text'), str)
             and row['text'].strip() in question_texts
         )]
+    pending_identity = None
     segments, body_cites, statement_cites, assertion_cites,saved_cites = [], [], [], [],[]
     blocks,selectors=authored_block_index(evidence.authored,str(evidence.idempotency_key),local=evidence.authored_local)
     selected_blocks=set()
@@ -527,8 +528,10 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         elif row.get('kind') == 'proposal':
             segments.append(t.PlanWorldGraphProposalSegmentV1.model_validate(row))
         else:
+            if pending_identity is None and row.get('kind') in {'native_assertion_claim', 'native_statement_report'}:
+                pending_identity = _pending_graph_identity(receipt, execution)
             segment, body, statement, assertion = native_fact_segment(row,policy=candidate['schema'],
-                receipt=receipt,auth=authorization,support=evidence,index=len(segments))
+                receipt=receipt,auth=authorization,support=evidence,index=len(segments),pending_identity=pending_identity)
             segments.append(segment)
             body_cites.extend(body)
             statement_cites.extend(statement)

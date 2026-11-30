@@ -294,15 +294,22 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
         read, closed = restored.graph_context_execution.events[-2:]
         assert closed.read_event_ids == (read.event_id,)
         assert read.excerpt.text == BODY
-    with pytest.raises(ValueError, match="actual running surface owner"):
-        owner(restored)
-    with pytest.raises(ValidationError, match="Shared Build request producer is not active"):
-        t.TurnSubmission.model_validate_json(json.dumps(sub.model_dump(mode="json", by_alias=True) | {
+    if mutation in {None, "opening"}:
+        with pytest.raises(ValueError, match="no admitted native source settlement"):
+            owner(restored)
+    else:
+        bound_receipt, bound_execution = owner(restored)
+        assert bound_receipt == restored.graph_context_receipt
+        assert bound_execution == restored.graph_context_execution
+    if mutation is None:
+        submission = t.TurnSubmission.model_validate_json(json.dumps(sub.model_dump(mode="json", by_alias=True) | {
             "graph_context_receipt": receipt, "graph_context_execution": execution,
         }))
+        assert submission.graph_context_receipt == restored.graph_context_receipt
+        assert not submission.graph_context_execution.events
 
 
-def test_rollback_reader_fences_shared_interrupted_recovery_and_retry(monkeypatch):
+def test_shared_interrupted_recovery_requires_current_app_access_and_settled_retry(monkeypatch):
     from contextlib import nullcontext
     from application_state.agent_conversation import retry, service
     from application_state.errors import ApplicationStateConflictError
@@ -322,7 +329,7 @@ def test_rollback_reader_fences_shared_interrupted_recovery_and_retry(monkeypatc
         world_id=turn.world_id, conversation_id=turn.conversation_id,
         turn_id=turn.turn_id, expected_revision=turn.revision,
         completion=t.BuildAuthoringCompletionV1.model_construct())
-    with pytest.raises(ApplicationStateConflictError, match='newer serving producer'):
+    with pytest.raises(ApplicationStateConflictError, match='requires its current captured App pointer and access'):
         app.recover_prepared_build_turn(result)
     assert retry._settled(conn, turn, lock=True) == 'unverified'
 

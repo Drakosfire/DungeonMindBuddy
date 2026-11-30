@@ -320,7 +320,7 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
         from .agent_turn_service import _turn_idempotency_key
         host = json.loads(projection.host_interaction_json)
         expected_state = semantic_routing_state(request.message, host, request.build_authored_references,
-                                                write_capability=request.build_write_capability)
+                                                write_capability=None if source_observation is not None else request.build_write_capability)
         if action.image_move_capture is not None:
             from application_state.build_proposal.image_move_decision import BuildImageMoveDecision, OPENING_STATE_KEY
 

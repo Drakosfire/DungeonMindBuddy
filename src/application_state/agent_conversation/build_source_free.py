@@ -573,8 +573,13 @@ def pending_required_current_page(receipt, execution):
     owners still perform their current access, claim and exact-body checks.
     """
     from . import types as t
-    receipt, execution = _pending_components(receipt, execution)
-    _join_pending_source(receipt, execution)
+    from .native_execution import SurfaceNativeExecutionV1, validate_context_binding
+
+    if type(execution) is SurfaceNativeExecutionV1:
+        execution = validate_context_binding(receipt, execution)
+    else:
+        receipt, execution = _pending_components(receipt, execution)
+        _join_pending_source(receipt, execution)
     work = [row for row in execution.events if type(row) is t.BuildRequestedWorkResolutionV1]
     catalogs = [row for row in execution.events if type(row) is BuildAppPageCatalogObservedV1]
     if (len(work) != 1 or work[0].resolution.get('source_scope') != 'current_saved_page'

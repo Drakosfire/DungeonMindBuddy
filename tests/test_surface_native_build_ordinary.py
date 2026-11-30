@@ -5027,7 +5027,9 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     read, = [read for event, read in selected_read_records(case.turn.graph_context_execution)
              if event.event_id == citation.read_event_id and read.assertion.assertion_id == citation.assertion_id]
     span, = [span for span in read.spans if span.evidence_ref_id == citation.evidence_ref_id]
-    assert opened.json()["content"] == span.text
+    content = opened.json()["content"]
+    assert len(content.encode()) == span.end_byte - span.start_byte
+    assert sha256(content.encode()).hexdigest() == span.span_sha256
     from apps.live_control_server.services import hosted_native_graph_access
     with monkeypatch.context() as denied:
         denied.setattr(hosted_native_graph_access, "conversation_graph_principal",
@@ -5040,7 +5042,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
                    f"/context-trace/{trace.trace_id}/native-steps/{step.sequence}/assertion")
     replay = case.client.get(replay_path, params={"assertion_id": citation.assertion_id})
     assert replay.status_code == 200, replay.text
-    assert span.model_dump(mode="json") in replay.json()["excerpts"]
+    assert span.model_dump(mode="json") | {"text": content} in replay.json()["excerpts"]
 
 
 def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_path, monkeypatch):

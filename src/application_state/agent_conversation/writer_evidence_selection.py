@@ -397,7 +397,8 @@ def native_conversation_terminal(turn):
 def native_work_terminal(turn):
     from .build_source_free import pending_source_free_terminal, pending_native_terminal, validate_pending_execution_binding
     from .build_pending_app_coverage import pending_app_writer_terminal, pending_app_partial_candidate
-    from .native_context import BuildPendingContextReceiptV1
+    from .native_execution import SurfaceNativeExecutionV1, uses_build_source_observation, validate_context_binding
+    from .build_source_free import build_observations
     execution = turn.graph_context_execution
     # An unobserved native scope or an exclusive current-page request permits
     # a bounded partial answer, not a claim about unsearched sources.
@@ -407,12 +408,15 @@ def native_work_terminal(turn):
     selected_terminal = selected_source_terminal(receipt, execution)
     if selected_terminal is not None:
         return selected_terminal
-    if (partial is not None and type(receipt) is BuildPendingContextReceiptV1
-            and (partial['reason'] == 'pending_current_page_partial'
-                 or receipt.source_observation.binding is None
-                 or receipt.source_observation.requested_or_observed_revision is None)):
-        validate_pending_execution_binding(turn.graph_context_receipt, execution)
-        return partial
+    if partial is not None and uses_build_source_observation(execution):
+        observed, _ = build_observations(receipt)
+        if (partial['reason'] == 'pending_current_page_partial'
+                or observed.binding is None or observed.requested_or_observed_revision is None):
+            if type(execution) is SurfaceNativeExecutionV1:
+                validate_context_binding(receipt, execution)
+            else:
+                validate_pending_execution_binding(receipt, execution)
+            return partial
     return (native_approval_terminal(turn) or native_conversation_terminal(turn)
         or pending_source_free_terminal(turn.graph_context_execution)
         or pending_app_writer_terminal(turn.graph_context_execution)

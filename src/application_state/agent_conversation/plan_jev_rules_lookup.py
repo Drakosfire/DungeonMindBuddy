@@ -47,7 +47,8 @@ def _selected_offer(turn, parent_request_json):
     else:
         parent_type = PlanSourceRetrievalDecisionInputV1 if source_owned else RetrievalDecisionInput
         parent = parent_type.model_validate(raw_parent)
-    if type(receipt) is BuildPendingContextReceiptV1:
+    from .native_execution import uses_build_source_observation
+    if uses_build_source_observation(graph):
         from .native_retrieval import source_pins
         pins = source_pins(receipt, graph)
     else:

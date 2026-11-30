@@ -252,9 +252,9 @@ def model_work_frame(receipt, execution, *, provenance, idempotency_key, work_pr
             raise ValueError('Native Build work must use its captured records, not supplied bodies')
         navigation = None
         if work_proof:
-            from .native_context import BuildPendingContextReceiptV1
+            from .native_execution import uses_build_source_observation
             from .build_intentional_response import selected_action
-            if (type(receipt) is not BuildPendingContextReceiptV1
+            if (not uses_build_source_observation(execution)
                     or set(work_proof) != {'initial_request_json'}
                     or getattr(selected_action(execution), 'requested_work', None) != 'clarify_request'):
                 raise ValueError('Native Build navigation requires its pending clarification')
