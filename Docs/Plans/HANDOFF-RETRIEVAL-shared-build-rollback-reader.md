@@ -25,3 +25,19 @@ are required for this reader release.
 An interrupted shared Build request remains viewable on rollback. Recovery,
 completion, and question-only Retry require the newer producer, so the old
 serving image must refuse those mutations without dispatch.
+
+## Follow-up for serving record compatibility
+
+ACTIVE on `codex/shared-build-rollback-records-serving` from serving revision
+`8b3a00da2dfb` (#5228). The producer candidate `dea33a9fdabb` adds serving's
+existing saved-statblock and retained-conversation presentation to the shared
+record. Release these reader changes before that producer emits either record.
+
+The write set is this handoff and the four shared-record readers in
+`application_state.agent_conversation`: `build_related_pages.py`,
+`build_source_free.py`, `native_execution.py`, and `native_replay.py`.
+Verify exact stored History and writer evidence readback from the ordinary
+statblock, conversation-draft, and Graph fixtures. Reject changed selection
+bindings. For Details, use the recorded Graph settlement and reconstructed
+checkpoint. Keep the existing refusal of shared Retry and completion in this
+reader release. No migrations, provider calls, or production content writes.
