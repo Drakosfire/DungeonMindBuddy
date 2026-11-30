@@ -3262,11 +3262,11 @@ class AgentConversationService:
             producer=authorize_body_reads_locked, grants=grants)
 
     def observe_native_body_reads(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, reads, read):
+            expected_revision, expected_attempt, reads, read=None, capture=None):
         from .native_reads import observe_body_reads_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            producer=observe_body_reads_locked, reads=reads, read=read)
+            producer=observe_body_reads_locked, reads=reads, read=read, capture=capture)
 
     def authorize_native_source_section(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *, expected_revision: int,

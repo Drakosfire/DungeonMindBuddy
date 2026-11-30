@@ -683,6 +683,41 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
                 'answer_segments': [{'kind': 'native_body_claim', 'text': 'The source says Éphanna heard the guard.', 'excerpt_handles': [handle]}]})
             return await super().handle_async_request(request)
     wire = SourceWriter(None, '')
+    physical_body_reads = []
+    if not (direct or creative or missing):
+        from concurrent.futures import ThreadPoolExecutor
+        import psycopg
+        from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+        from application_state.agent_conversation.native_corpus import NativeBodyReadAuthorizedV1
+
+        read_body = native_corpus_source.read_native_corpus_member
+
+        def check_body_read_locks(**kwargs):
+            renewer = wire.adapter.fence.renewer
+            turn = renewer._claim
+
+            def claim_lock_is_free():
+                if not renewer._lock.acquire(blocking=False):
+                    return False
+                renewer._lock.release()
+                return True
+
+            with ThreadPoolExecutor(max_workers=1) as probe:
+                assert probe.submit(claim_lock_is_free).result()
+            with psycopg.connect(application_state_dsn) as independent:
+                locked = independent.execute(
+                    'SELECT turn_id FROM agent.turn WHERE world_id=%s AND turn_id=%s FOR UPDATE NOWAIT',
+                    (turn.world_id, turn.turn_id),
+                ).fetchone()
+                assert locked == (turn.turn_id,)
+            durable = wire.adapter.service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
+            grant = durable.graph_context_execution.events[-1]
+            assert type(grant) is NativeBodyReadAuthorizedV1
+            physical_body_reads.append(grant.event_id)
+            return read_body(**kwargs)
+
+        monkeypatch.setattr(native_corpus_source, 'read_native_corpus_member', check_body_read_locks)
+
     class Harness(PlanJevHarness):
         def execute(self, adapter, **kwargs):
             wire.adapter = adapter
@@ -836,6 +871,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         catalog, = catalogs
         assert reads[0].excerpt.selector_policy == 'markdown_sections_v1'
         assert grants[0].catalog_sha256 == catalog.catalog_sha256
+        assert physical_body_reads == [grants[0].event_id]
     from application_state.agent_conversation.native_corpus import native_body_handle
     from application_state.agent_conversation.native_execution import NativePlanActionV2, NativeWriterAuthorizedV1
     from application_state.agent_conversation.native_retrieval import native_selection_types
@@ -861,6 +897,9 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         assert citation.section_id == section.section_id
     assert (citation.line_start, citation.line_end) == (section.line_start, section.line_end) == (1, 4)
     assert 0 < section.byte_end - section.byte_start < catalog.body_bytes
+    if physical_body_reads:
+        # The citation GET intentionally reopens the body through the same owner.
+        monkeypatch.setattr(native_corpus_source, 'read_native_corpus_member', read_body)
     admit(lane, name='head-after-http-answer', body='# Later\n\nAnother event.\n')
     opened = client.get(f'/api/live/agent/worlds/{a.world_id}/conversation/turns/{turn.turn_id}/native-body-excerpts/0')
     assert opened.status_code == 200, opened.text

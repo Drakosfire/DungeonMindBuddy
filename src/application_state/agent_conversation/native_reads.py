@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from .native_corpus import (
-    NativeCorpusAuthorityV1, NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1,
+    NativeCorpusAuthorityV1, NativeCorpusMemberV1, NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1,
     NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_enabled, validate_initial_source_search,
     NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled, validate_request_source_search,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySectionMatchV1,
@@ -470,8 +470,19 @@ def _body_observation(auth, catalog, text, *, event_id, sequence):
         authorization_event_id=auth.event_id, excerpt=excerpt, failure_code=failure)
 
 
-def observe_body_reads_locked(turn, *, reads, read):
-    """Capture one durable exact member once; commit all its selected extents."""
+@dataclass(frozen=True, slots=True)
+class NativeBodyCapture:
+    """In-process material from the existing Core reader for a committed group."""
+
+    authority: NativeCorpusAuthorityV1
+    member: NativeCorpusMemberV1
+    text: str | None
+
+
+def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
+    """Validate and atomically settle the selected extents of one exact member."""
+    if (read is None) == (capture is None):
+        raise ValueError('Native body observation requires exactly one capture owner')
     receipt, execution = _owner(turn, require_source=True)
     if (type(reads) is not tuple or not reads
             or any(type(r) is not dict or set(r) != {'event_id', 'authorization_event_id'} for r in reads)
@@ -506,10 +517,16 @@ def observe_body_reads_locked(turn, *, reads, read):
     group_ids = {g.event_id for g in grants}
     if any(type(e) is NativeBodyReadObservedV1 and e.authorization_event_id in group_ids for e in execution.events):
         raise ValueError('Native body group already has an observation; reuse its receipt')
-    # External code sees detached authority/member only, never the private Turn.
-    # Exceptions propagate. A failed physical capture is not unavailability.
     from .build_pending_native import read_source_authority
-    text = read(deepcopy(read_source_authority(receipt, execution)), deepcopy(catalog.source))
+    authority = read_source_authority(receipt, execution)
+    if capture is not None:
+        if (type(capture) is not NativeBodyCapture or capture.authority != authority
+                or capture.member != catalog.source):
+            raise ValueError('Native body capture differs from its exact authorized member')
+        text = capture.text
+    else:
+        # Pending acquisition retains its existing callback boundary.
+        text = read(deepcopy(authority), deepcopy(catalog.source))
     if reads != tuple(dict(event_id=eid, authorization_event_id=aid) for eid, aid in command):
         raise ValueError('Native body group command changed during physical capture')
     if text is not None and not isinstance(text, str):

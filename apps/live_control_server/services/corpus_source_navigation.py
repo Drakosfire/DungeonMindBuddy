@@ -791,6 +791,7 @@ class NativeBodyNavigation:
 
     def _select_with_read_session(self, handles, source_session):
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
+        from application_state.agent_conversation.native_reads import NativeBodyCapture
         from ..integrations.dungeonmind.native_corpus_source import (
             NativeCorpusContext, capture_native_sources, read_native_corpus_member, read_direct_native_source,
         )
@@ -803,7 +804,7 @@ class NativeBodyNavigation:
         def read_member(authority, member):
             nonlocal reuse_connection
             if reuse_connection is not None:
-                # This runs inside the existing authorized read callback.
+                # Reuse the Core transport after the APP grant is durable.
                 source_session.enter_context(reuse_connection())
                 reuse_connection = None
             return read_native_corpus_member(
@@ -880,10 +881,17 @@ class NativeBodyNavigation:
             if not is_direct and not is_search:
                 for h, g, label in body_group:
                     observe_native_retrieval(a, operation, h, label=label)
-                with a.fence.renewer._lock:
-                    results = self._commit('observe_native_body_reads', reads=tuple(dict(
-                        event_id=uuid4(), authorization_event_id=g.event_id) for _, g, _ in body_group),
-                        read=read_member)
+                reads = tuple(dict(event_id=uuid4(), authorization_event_id=g.event_id)
+                    for _, g, _ in body_group)
+                if turn is not None and type(turn.graph_context_receipt) is t.BuildPendingContextReceiptV1:
+                    with a.fence.renewer._lock:
+                        results = self._commit('observe_native_body_reads', reads=reads, read=read_member)
+                else:
+                    trace = getattr(a, "trace", None)
+                    with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
+                        text = read_member(context.authority, catalog.source)
+                    results = self._commit('observe_native_body_reads', reads=reads,
+                        capture=NativeBodyCapture(context.authority, catalog.source, text))
                 for (h, _, label), result in zip(body_group, results, strict=True):
                     observe_native_retrieval(a, operation, h, label=label, completed=True,
                         unavailable=result.excerpt is None)
