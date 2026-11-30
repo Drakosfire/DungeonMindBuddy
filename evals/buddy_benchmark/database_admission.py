@@ -144,6 +144,16 @@ def _verify_receipt_binding(record: dict, clusters: tuple[Cluster, ...]) -> None
         raise RuntimeError("Allocation receipt cluster binding differs from the registry")
 
 
+def _remove_receipt_temporaries(directory: Path, receipt_name: str) -> None:
+    # A terminated atomic writer may leave an incomplete private temp file.
+    for temp in directory.glob(".receipt-" + receipt_name + "-*"):
+        info = temp.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_nlink != 1 or info.st_mode & 0o077):
+            raise RuntimeError("Untrusted temporary allocation receipt")
+        temp.unlink()
+
+
 def _write_receipt(directory: Path, name: str, record: dict, *, replace: bool) -> None:
     """Synchronize the receipt and its directory before releasing DDL locks."""
     if replace:
@@ -274,14 +284,7 @@ def reconcile_reserved_database(
             record.update(stage="ready", oid=identity[0])
             _write_receipt(directory, receipt_name, record, replace=True)
             result = record
-        # A killed writer can leave an incomplete atomic-replacement file.
-        # Only this receipt's exact private temporary files belong to it.
-        for temp in directory.glob(".receipt-" + receipt_name + "-*"):
-            info = temp.lstat()
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                    or info.st_nlink != 1 or info.st_mode & 0o077):
-                raise RuntimeError("Untrusted temporary allocation receipt")
-            temp.unlink()
+        _remove_receipt_temporaries(directory, receipt_name)
         directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(directory_fd)
@@ -321,6 +324,7 @@ def drop_benchmark_database(
         _verify_receipt_binding(record, clusters)
         if verify_scope_closed(record.copy()) is not True:
             raise RuntimeError("Benchmark worker scope is still active or cannot be verified")
+        _remove_receipt_temporaries(directory, receipt.name)
         conn = connections[record["cluster"]]
         identity = conn.execute(
             "SELECT oid::text, datallowconn FROM pg_database WHERE datname = %s", (database,)

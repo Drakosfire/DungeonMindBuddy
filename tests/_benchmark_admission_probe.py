@@ -114,6 +114,8 @@ try:
     except RuntimeError as exc:
         assert "scope" in str(exc)
     worker_dsn = pins[0].admin_dsn.replace("dbname=postgres", "dbname=" + allocation["database"]).replace("user=postgres", "user=admitted_worker")
+    interrupted_temp = receipts / (".receipt-" + allocation["database"] + ".json-interrupted")
+    interrupted_temp.touch(mode=0o600)
     with psycopg.connect(worker_dsn, autocommit=True) as worker:
         try:
             worker.execute("CREATE DATABASE forbidden_worker_bypass")
@@ -125,6 +127,7 @@ try:
             raise AssertionError("live session accepted")
         except RuntimeError as exc:
             assert "active connections" in str(exc)
+    assert not interrupted_temp.exists()
     drop_benchmark_database(*args, database=allocation["database"], verify_scope_closed=lambda _: True)
     assert not list(receipts.iterdir())
     with locked_registry(pins, str(lock), lambda _: True) as conns:
