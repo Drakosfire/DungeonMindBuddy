@@ -104,23 +104,14 @@ def shared_build_read_events(prefix, receipt, execution, *, fault):
     return [event.model_dump(mode="json", by_alias=True) for event in events]
 
 
-def shared_build_storage_row(mutation):
-    from datetime import UTC, datetime, timedelta
-
+def shared_build_wire(row, *, mutation=None):
     from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
-    from application_state.agent_conversation.build_intentional_response import resolution_for
-    from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
-    from tests.test_build_source_free_routing import pending_settlement
-    from tests.test_surface_native_execution import build_resolution, controller, outcomes
 
-    sub = pending_submission(with_source=True)
-    running = retained(sub, status="running", attempt=1, claim_expires_at=datetime.now(UTC) + timedelta(minutes=1))
-    row, references = stored_row(running)
     receipt = row["graph_context_receipt"]
     receipt["schema"] = "dmb_surface_native_context_receipt_v1"
-    receipt["native_query"] = NativeBuildRequestQueryV1(
-        question=sub.user_text, conversation_observation=sub.graph_context_receipt.conversation_observation,
-    ).model_dump(mode="json", by_alias=True)
+    receipt["native_query"] = NativeBuildRequestQueryV1.model_validate_json(json.dumps({
+        "question": row["user_text"], "conversation_observation": receipt["conversation_observation"],
+    })).model_dump(mode="json", by_alias=True)
     receipt["source_authority"] = receipt.pop("source_observation")
     receipt.pop("conversation_observation")
     if mutation == "conversation":
@@ -148,6 +139,88 @@ def shared_build_storage_row(mutation):
     execution["execution_policy_sha256"] = t.canonical_sha256({
         k: execution[k] for k in ("schema", "context_receipt_sha256", "policy")
     })
+    binding = {
+        "context_receipt_sha256": receipt["context_receipt_sha256"],
+        "pending_context_receipt_sha256": receipt["context_receipt_sha256"],
+        "execution_policy_sha256": execution["execution_policy_sha256"],
+    }
+    for event in execution["events"]:
+        for key in event.keys() & binding.keys():
+            event[key] = binding[key]
+    if row["completion"] is not None:
+        completion = row["completion"]
+        completion["context_receipt_sha256"] = receipt["context_receipt_sha256"]
+        for field in ("native_clause_citations", "native_assertion_citations"):
+            for citation in completion.get(field, ()):
+                citation["context_receipt_sha256"] = receipt["context_receipt_sha256"]
+        digest = t.canonical_sha256(completion)
+        execution["events"][-1]["completion_sha256"] = digest
+    return receipt, execution
+
+
+def split_legacy_opening_fixture(events):
+    """Supply the shared opening on fixtures that still use a combined vote."""
+    from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
+    from tests.test_surface_native_execution import outcomes
+
+    work = next(e for e in events if e["kind"] == "build_requested_work_resolved_v1")
+    if any(e["kind"] == "build_opening_intent_selected_v1" for e in events) or work["requested_work"] in {
+            "clarify_request", "clarify_creation"}:
+        return
+    start = work["sequence"]
+    first = next(e for e in events[:start] if e["kind"] == "provider_attempt_authorized_v5")
+    intent = t.BuildOpeningIntentSelectedV1(
+        kind="build_opening_intent_selected_v1", event_id=uuid4(), sequence=start,
+        controller_attempt_id=UUID(first["provider_attempt_id"]), controller_envelope_sha256=first["envelope_sha256"],
+        controller_response_sha256=work["controller_response_sha256"], requested_work=work["requested_work"],
+    )
+    scope = BuildSourceScopeAuthorizedV1.model_validate_json(json.dumps(first | {
+        "kind": "build_source_scope_authorized_v1", "context_phase": "source_scope", "sequence": start + 1,
+        "event_id": str(uuid4()), "provider_attempt_id": str(uuid4()), "opening_intent_event_id": str(intent.event_id),
+    }))
+    work["controller_attempt_id"] = str(scope.provider_attempt_id)
+    for event in events[start + 1:]:
+        if event["kind"] == "build_writer_evidence_selection_v2" and event["controller_attempt_id"] == first["provider_attempt_id"]:
+            event["controller_attempt_id"] = str(scope.provider_attempt_id)
+    inserted = (intent, scope, *outcomes(scope, start + 2))
+    for event in events[start:]:
+        event["sequence"] += len(inserted)
+    events[start:start] = (event.model_dump(mode="json", by_alias=True) for event in inserted)
+
+
+def assert_shared_build_terminal_readback(completed):
+    from application_state.agent_conversation.native_writer import model_frame
+
+    row, references = stored_row(completed)
+    _, execution = shared_build_wire(row)
+    split_legacy_opening_fixture(execution["events"])
+    restored = repository._turn_from_row(None, row, references=references)
+    assert restored.assistant_text == completed.assistant_text
+    assert restored.completion.model_dump(mode="json", by_alias=True) == row["completion"]
+    old = completed.graph_context_execution
+    new = restored.graph_context_execution
+
+    def writer_prefix(record):
+        writer = next(e for e in record.events if e.kind == "native_build_writer_authorized_v2")
+        return record.model_copy(update={"events": record.events[:writer.sequence]})
+
+    assert model_frame(completed.graph_context_receipt, writer_prefix(old)) == model_frame(
+        restored.graph_context_receipt, writer_prefix(new))
+    return row, references
+
+
+def shared_build_storage_row(mutation):
+    from datetime import UTC, datetime, timedelta
+
+    from application_state.agent_conversation.build_intentional_response import resolution_for
+    from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
+    from tests.test_build_source_free_routing import pending_settlement
+    from tests.test_surface_native_execution import build_resolution, controller, outcomes
+
+    sub = pending_submission(with_source=True)
+    running = retained(sub, status="running", attempt=1, claim_expires_at=datetime.now(UTC) + timedelta(minutes=1))
+    row, references = stored_row(running)
+    receipt, execution = shared_build_wire(row, mutation=mutation)
     batches = {"interrupted_batch", "closed_batch", "false_closure", "foreign_grant", "wrong_closure_read"}
     if mutation in batches | {
             "opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement",
@@ -3403,6 +3476,9 @@ def test_pending_writer_real_sdk_reply_is_proved_completed_and_stored_readable_w
         candidate = {'answer_segments': [{'kind': 'discussion', 'text': text}], 'limitations': []}
         if 'collaboration' in calls[-1]['text']['format']['schema']['properties']:
             candidate['collaboration'] = None
+        schema = calls[-1]["text"]["format"]["schema"]
+        candidate["schema"] = schema["properties"]["schema"]["const"]
+        candidate["requested_detail_gaps"] = []
         output = json.dumps(candidate, indent=2 if pretty else None, ensure_ascii=False)
         return httpx.Response(200, request=request, json={'id': 'resp_pending', 'object': 'response',
             'created_at': 1, 'model': calls[-1]['model'], 'status': 'completed', 'output': [{
@@ -3417,8 +3493,11 @@ def test_pending_writer_real_sdk_reply_is_proved_completed_and_stored_readable_w
         assert completed.graph_context_execution.events[-1].kind == 'completion_binding'
         row, references = stored_row(completed)
         assert repository._turn_from_row(None, row, references=references) == completed
+        shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
+        shared_row["graph_context_execution"]["events"][-1]["completion_sha256"] = "b" * 64
+        with pytest.raises(ApplicationStateIntegrityError):
+            repository._turn_from_row(None, shared_row, references=shared_refs)
         from copy import deepcopy
-        from application_state.errors import ApplicationStateIntegrityError
         missing_timestamp = completed.model_dump(mode='json', by_alias=True)
         missing_timestamp['completed_at'] = None
         with pytest.raises(ValidationError, match='lifecycle'):
@@ -3771,6 +3850,7 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
         assert 'Do not search again' in rendered
         row, references = stored_row(completed)
         assert repository._turn_from_row(None, row, references=references) == completed
+        assert_shared_build_terminal_readback(completed)
         from apps.live_control_server.services.agent_turn_service import project_plan_turn_context, AgentTurnServiceError
         from apps.live_control_server.models.agent_turn import AgentBuildPendingContextResponseV1
         projected = project_plan_turn_context(completed, delivery_replay=True)
@@ -4299,7 +4379,15 @@ def test_pending_app_writer_real_sdk_reply_binds_saved_page_and_stored_citation_
         text='Ethel dreamed of Maelthor. The cult password is “Remember the rain”.'
         if failure=='access_after':state.denied=True
         candidate={'answer_segments':[{'kind':'related_page_claim','text':text,
-            'read_id':'invented-source' if failure=='alias' else 'source0'}],'limitations':[]}
+            'read_id':'invented-source' if failure=='alias' else 'source0', 'supporting_quotes': [text]}],'limitations':[]}
+        schema = calls[-1]["text"]["format"]["schema"]
+        candidate["schema"] = schema["properties"]["schema"]["const"]
+        candidate["requested_detail_gaps"] = []
+        if "collaboration" in schema["properties"]:
+            candidate["collaboration"] = None
+        from jsonschema import validate
+        if failure is None:
+            validate(candidate, schema)
         return httpx.Response(200,request=request,json={'id':'resp_app_page','object':'response','created_at':1,
             'model':calls[-1]['model'],'status':'completed','output':[{'type':'message','id':'msg_app_page',
                 'role':'assistant','status':'completed','content':[{'type':'output_text','text':json.dumps(candidate),'annotations':[]}]}]})
@@ -4325,8 +4413,13 @@ def test_pending_app_writer_real_sdk_reply_binds_saved_page_and_stored_citation_
             assert binding not in json.dumps(calls[0]['input'])
         row,references=stored_row(completed)
         assert repository._turn_from_row(None,row,references=references)==completed
+        shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
+        shared_row["completion"]["answer_segments"][0]["page"]["registry_revision"] += 1
+        shared_row["graph_context_execution"]["events"][-1]["completion_sha256"] = t.canonical_sha256(
+            shared_row["completion"])
+        with pytest.raises(ApplicationStateIntegrityError):
+            repository._turn_from_row(None, shared_row, references=shared_refs)
         from copy import deepcopy
-        from application_state.errors import ApplicationStateIntegrityError
         forged=deepcopy(row)
         forged['completion']['answer_segments'][0]['page']['registry_revision']+=1
         with pytest.raises(ApplicationStateIntegrityError):
@@ -5273,6 +5366,14 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                         assert projected.deferred_build_citations is None
                     row, references = stored_row(completed)
                     assert repository._turn_from_row(None, row, references=references) == completed
+                    shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
+                    if mode == 'loop_selection_main_object':
+                        shared_row["completion"]["native_assertion_citations"][0]["read_revision_id"] = "other-revision"
+                        shared_row["graph_context_execution"]["events"][-1]["completion_sha256"] = t.canonical_sha256(
+                            shared_row["completion"])
+                        with pytest.raises(ApplicationStateIntegrityError) as rejected:
+                            repository._turn_from_row(None, shared_row, references=shared_refs)
+                        assert "changed original source support" in str(rejected.value.__cause__)
                     assert len(calls) == (2 if mode == 'loop_selection_main_object' else 3)
                     assert len(opens) == (0 if mode == 'loop_selection_main_object' else 3)
                     assert len(writers) == len(searches) == 1

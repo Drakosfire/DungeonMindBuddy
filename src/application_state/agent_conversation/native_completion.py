@@ -129,6 +129,18 @@ def require_object_only_completion(completion):
     return checked
 
 
+def _pending_graph_identity(receipt, execution):
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+
+    if uses_build_source_observation(execution):
+        settlement = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
+        authority = getattr(settlement.native_query, 'authority', None) if settlement is not None else None
+        if authority is None:
+            raise ValueError('Build native citation has no admitted source identity')
+        return authority.managed_world_id, authority.native_world_id, authority.revision_id
+    return None
+
+
 def _validate_citations(completion, receipt, execution, auth, evidence):
     # Evidence is freshly reconstructed by this module's entry point, never an
     # arbitrary caller-supplied list or a second persisted inclusion manifest.

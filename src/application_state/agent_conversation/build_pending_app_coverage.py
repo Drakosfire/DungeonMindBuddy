@@ -170,8 +170,8 @@ def validate_coverage_result(receipt, execution, decision, proof, trace):
 
 def pending_app_writer_terminal(execution):
     """Read-only phase classification; actual claim/access/proof remains host-owned."""
-    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
-    if type(execution) is not BuildPendingExecutionV1:
+    from .native_execution import uses_build_source_observation, NativeBuildSourceSettledV1
+    if not uses_build_source_observation(execution):
         return None
     decisions = [row for row in execution.events if type(row) is BuildAppCoverageDecidedV1]
     if (len(decisions) != 1 or decisions[0].verdict != 'saved_pages_sufficient'
