@@ -74,7 +74,7 @@ def main():
     if os.geteuid() != 0 or not re.fullmatch(r"[0-9a-f]{64}", args.expected_helper_sha256):
         raise SystemExit("A root operator and exact installed helper fingerprint are required")
     os.umask(0o077)
-    for directory in (HERE, PROGRAM):
+    for directory in (HERE.parent, HERE, PROGRAM):
         verify_trusted(directory, directory=True)
     for name in ("operator.py", "dogfood_engine_transport.py"):
         verify_trusted(PROGRAM / name)

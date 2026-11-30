@@ -486,3 +486,28 @@ def test_one_operator_builds_recovery_proofs_for_two_schema_pairs(tmp_path, monk
     assert target in operator.RECOVERY_READER_PROOF
     for proof in (operator.MIGRATE, operator.RECOVERY_BOOT, operator.OLD_READER_PROOF, operator.RECOVERY_READER_PROOF):
         compile(proof, "app_fence_proof", "exec")
+
+
+@pytest.mark.parametrize("proof", ["matching", "changed", "missing"])
+def test_live_recovery_requires_pre_migration_row_parity(tmp_path, monkeypatch, proof):
+    program = Path(HELPER).parent / "app-fence-program"
+    for name in ("operator.py", "dogfood_engine_transport.py"):
+        (tmp_path / name).write_bytes((program / name).read_bytes())
+    (tmp_path / "release.json").write_text(json.dumps(dict(
+        app_fence_protocol="buddy_app_fence_packet_v2",
+        source_schema="20261128_0220", target_schema="20261130_0221",
+    )))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    loader = SourceFileLoader("released_operator", str(tmp_path / "operator.py"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    operator = importlib.util.module_from_spec(spec)
+    loader.exec_module(operator)
+    before = {str(index): index for index in range(12)}
+    current = before | ({"1": 100} if proof == "changed" else {})
+    monkeypatch.setattr(operator, "protected_snapshot", lambda *_: current)
+    expected = None if proof == "missing" else operator.digest(before)
+    if proof == "matching":
+        operator.require_preserved_rows("unused", "isolated", expected)
+    else:
+        with pytest.raises(AssertionError, match="pre-migration"):
+            operator.require_preserved_rows("unused", "isolated", expected)

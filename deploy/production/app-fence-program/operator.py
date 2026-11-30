@@ -565,6 +565,24 @@ print(json.dumps({'sha256': checksum, 'fingerprint': fingerprint['digest']}))
     return proof
 
 
+def protected_snapshot(admin, network):
+    snapshot = json.loads(
+        child(
+            CFG["candidate_image"], {KEY: admin},
+            code=SNAP + "print(json.dumps(snapshot()))", network=network,
+        ).strip().splitlines()[-1]
+    )
+    assert len(snapshot) == 12, "Incomplete protected App snapshot"
+    return snapshot
+
+
+def require_preserved_rows(admin, network, expected_digest):
+    assert expected_digest is not None, "Missing pre-migration App snapshot"
+    assert digest(protected_snapshot(admin, network)) == expected_digest, (
+        "Protected App rows differ from the pre-migration snapshot"
+    )
+
+
 def apply():
     qualification = json.loads((ROOT / "qualification.json").read_text())
     gate = CFG["preflight"]
@@ -844,17 +862,9 @@ def apply():
         drain(old)
         record["phase"] = "drained"
         save("journal.json", record)
-        before = json.loads(
-            child(
-                CFG["candidate_image"],
-                {KEY: admin},
-                code=SNAP + "print(json.dumps(snapshot()))",
-                network=plan["network"],
-            )
-            .strip()
-            .splitlines()[-1]
-        )
-        assert len(before) == 12
+        before = protected_snapshot(admin, plan["network"])
+        record["pre_migration_snapshot_sha256"] = digest(before)
+        save("journal.json", record)
         backup = "/srv/dungeonmindbuddy/backups/" + OWNER + "-final"
         mkdir = (
             "import os\np='/backup/"
@@ -902,19 +912,7 @@ def apply():
         assert proof["head"] == TARGET_SCHEMA
         record["fresh_restore"] = proof
         save("journal.json", record)
-        assert (
-            json.loads(
-                child(
-                    CFG["candidate_image"],
-                    {KEY: admin},
-                    code=SNAP + "print(json.dumps(snapshot()))",
-                    network=plan["network"],
-                )
-                .strip()
-                .splitlines()[-1]
-            )
-            == before
-        )
+        require_preserved_rows(admin, plan["network"], record["pre_migration_snapshot_sha256"])
         current = owned_service()
         assert (
             current["Id"] == old["Id"]
@@ -942,6 +940,7 @@ def apply():
         )
         assert migration["targeted_rows_unchanged"]
         assert heads() == [TARGET_SCHEMA]
+        require_preserved_rows(admin, plan["network"], record["pre_migration_snapshot_sha256"])
         child(
             CFG["candidate_image"],
             {KEY: env[KEY]},
@@ -1018,13 +1017,11 @@ def apply():
                         p["id"] for p in plan["prepared"].values()
                     }, "Unknown stopped replacement"
                 require_runtime_connections_closed()
-                child(
-                    CFG["recovery_image"],
-                    {KEY: admin},
-                    code=MIGRATE,
-                    network=plan["network"],
+                # The target head may already have committed when migration parity fails.
+                # Re-running a migration at head would compare changed rows to themselves.
+                require_preserved_rows(
+                    admin, plan["network"], record.get("pre_migration_snapshot_sha256")
                 )
-                assert heads() == [TARGET_SCHEMA]
                 actual = start("recovery")
                 record.update(recovery="forward_recovery_healthy", new_id=actual["Id"])
             else:
