@@ -730,3 +730,13 @@ A provider-free case 364 checked the deployed-source inventory owner against a
 single synthetic World on the retained read-only App clone, with a one-row
 limit. It classified one scoped page-inventory attempt and two unmatched calls.
 This is an owner check, not a model turn or complete benchmark.
+
+
+### Plan opening scope fence
+
+The Plan navigator and App initial corpus-search grant reject a new lexical
+search after an admitted clarification, conversation-only, saved-page-only,
+or unresolved opening. The source-needed contrast remains eligible at this
+boundary. [Focused owner cases](../../tests/test_native_plan_graph_need.py).
+These cases exercise the grant and navigator fence. Ordinary signed-in
+telemetry still owns the end-to-end acquisition count.

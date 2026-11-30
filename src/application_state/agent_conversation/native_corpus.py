@@ -326,6 +326,22 @@ def plan_intent_excludes_source_discovery(events):
                for event in events)
 
 
+def plan_opening_excludes_corpus_discovery(events):
+    """Fence fresh lexical discovery when Plan's opening already narrowed scope."""
+    from .native_plan_opening import NativePlanAuthorScopeObservedV1
+    from .native_retrieval import NativePlanAuthorScopeAuthorizedV1
+
+    opening_attempts = {event.provider_attempt_id for event in events
+                        if type(event) is NativePlanAuthorScopeAuthorizedV1 and event.intent_opening}
+    return any(
+        type(event) is NativePlanAuthorScopeObservedV1
+        and event.controller_attempt_id in opening_attempts
+        and (event.scope_observation.requested_work == "clarify"
+             or event.scope_observation.source_use in {"conversation_only", "saved_page_only", "uncertain"})
+        for event in events
+    )
+
+
 def request_source_discovery_enabled(context, execution):
     from .native_context import NativePlanRequestAdmissionV1, SurfaceNativeContextReceiptV1
     from .native_execution import NativePlanActionV2, NativePlanActionV3

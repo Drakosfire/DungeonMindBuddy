@@ -1693,3 +1693,40 @@ def test_uncertain_graph_decision_completes_and_reopens_under_claim(source_adapt
     with pytest.raises(ApplicationStateConflictError, match='stale claim'):
         service._complete_plan_graph_need_clarification(current.world_id, current.conversation_id, current.turn_id,
             expected_revision=current.revision, expected_attempt=current.attempt, event_id=uuid4())
+
+
+@pytest.mark.parametrize("work,scope,blocked", [
+    ("discuss", "conversation_only", True),
+    ("discuss", "saved_page_only", True),
+    ("discuss", "uncertain", True),
+    ("clarify", "source_needed", True),
+    ("discuss", "source_needed", False),
+])
+def test_plan_opening_fences_new_initial_corpus_search(monkeypatch, work, scope, blocked):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from application_state.agent_conversation import native_reads
+    from application_state.agent_conversation.native_corpus import plan_opening_excludes_corpus_discovery
+    from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+    from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    attempt = uuid4()
+    events = [
+        NativePlanAuthorScopeAuthorizedV1.model_construct(provider_attempt_id=attempt, intent_opening=True),
+        NativePlanAuthorScopeObservedV1.model_construct(controller_attempt_id=attempt,
+            scope_observation=SimpleNamespace(requested_work=work, source_use=scope)),
+    ]
+    assert plan_opening_excludes_corpus_discovery(events) is blocked
+    execution = SimpleNamespace(events=events)
+    receipt = SimpleNamespace(assembled_input=SimpleNamespace(manifest_sha256="a" * 64))
+    turn = SimpleNamespace(graph_context_execution=execution, graph_context_receipt=receipt)
+    monkeypatch.setattr(native_reads, "_owner", lambda *args, **kwargs: (receipt, execution))
+    monkeypatch.setattr(native_reads, "request_source_discovery_enabled", lambda *args: True)
+    monkeypatch.setattr(native_reads, "_prior_event", lambda *args, **kwargs: None)
+    if blocked:
+        with pytest.raises(ValueError, match="does not permit corpus discovery"):
+            native_reads.authorize_request_source_search_locked(turn, event_id=uuid4())
+        adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
+        NativeBodyNavigation.discover_initial(SimpleNamespace(adapter=adapter))
