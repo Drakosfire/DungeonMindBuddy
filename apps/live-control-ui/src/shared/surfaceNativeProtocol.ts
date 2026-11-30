@@ -52,14 +52,18 @@ export function isSurfaceNativeReceipt(v:unknown,validateWork:(work:unknown)=>wo
       &&isBuildConversationObservation(q.conversation_observation)
       &&isBuildSourceObservation(a,world)&&isNativeProviderInput(v.assembled_input,'native_build_pending_initial_v3');
   }
+  if(exact(a,['schema','managed_world_id'])&&a.schema==='dmb_native_plan_source_pending_v1')
+    return a.managed_world_id===world&&v.work_context.surface_id==='plan'
+      &&isNativePlanGraphQueryPending(q,world)&&q.authority===undefined&&isNativePlanRequestAdmission(v.assembled_input);
   if(!isNativeSourceAuthority(a,world))return false;
   if(isNativeBuildQueryPending(q,world)) {
     if(v.work_context.surface_id!=='build'||!('schema_version' in a)
       ||!isNativeProviderInput(v.assembled_input,'native_build_semantic_initial_v2'))return false;
   } else if(isNativePlanGraphQueryPending(q,world)) {
-    if(v.work_context.surface_id!=='plan'||!('schema_version' in a)||!isNativePlanRequestAdmission(v.assembled_input))return false;
+    if(v.work_context.surface_id!=='plan'||!q.authority||!('schema_version' in a)||!isNativePlanRequestAdmission(v.assembled_input))return false;
   } else if(!isNativeGraphQuery(q,world))return false;
-  if('authority' in q&&'schema_version' in a&&['native_world_id','binding_version','revision_id','domain_ref','profile_ref','acquisition_epoch'].some(k=>canonical(a[k as keyof typeof a])!==canonical(q.authority[k as keyof typeof q.authority])))return false;
+  const pin='authority' in q?q.authority:undefined;
+  if(pin&&'schema_version' in a&&['native_world_id','binding_version','revision_id','domain_ref','profile_ref','acquisition_epoch'].some(k=>canonical(a[k as keyof typeof a])!==canonical(pin[k as keyof typeof pin])))return false;
   return isNativeProviderInput(v.assembled_input,'surface_native_initial_v1')
     ||v.work_context.surface_id==='plan'&&isNativePlanRequestAdmission(v.assembled_input)
     ||v.work_context.surface_id==='build'&&isNativeProviderInput(v.assembled_input,'native_build_semantic_initial_v2')
@@ -93,14 +97,23 @@ export function isSurfaceNativeCompletion(
   const projected={statements:new Set<string>(),assertions:new Set<string>()};
   const deferredHead=observed?.deferred_head===true;
   let settledRevision:string|undefined;
+  let settledGraph:import('../api/nativeGraphInspection').InspectionPin|undefined;
+  const planNeedsPin=q?.schema==='dmb_native_plan_graph_query_pending_v1'&&q.authority===undefined;
   if(membership!==undefined) {
     if(!pending||!exact(membership,['context_receipt_sha256','producing_provider_attempt_id','statements','assertions',
-      ...(deferredHead?['settled_revision_id']:[])])
+      ...(deferredHead?['settled_revision_id']:[]),...(planNeedsPin?['settled_graph']:[])])
       ||membership.context_receipt_sha256!==r.context_receipt_sha256
       ||membership.producing_provider_attempt_id!==v.producing_provider_attempt_id)return false;
     if(deferredHead) {
       if(!('settled_revision_id' in membership)||!text(membership.settled_revision_id))return false;
       settledRevision=membership.settled_revision_id;
+    }
+    if(planNeedsPin) {
+      const pin='settled_graph' in membership?membership.settled_graph:undefined;
+      if(!exact(pin,['managed_world_id','native_world_id','binding_version','revision_id','scope_mode','campaign_id'])
+        ||pin.managed_world_id!==nativeWorkWorld(r.work_context)||!text(pin.native_world_id)
+        ||!integer(pin.binding_version,1)||!text(pin.revision_id)||pin.scope_mode!=='world'||pin.campaign_id!==null)return false;
+      settledGraph=pin as import('../api/nativeGraphInspection').InspectionPin;
     }
     for(const family of ['statements','assertions'] as const) {
       const rows=membership[family];
@@ -164,7 +177,12 @@ export function isSurfaceNativeCompletion(
         if(!observed?.binding||c.managed_world_id!==observed.managed_world_id
           ||c.native_world_id!==observed.binding.native_world_id
           ||c.read_revision_id!==(deferredHead?settledRevision:observed.requested_revision_id??observed.observed_head_revision_id))return false;
-      } else if(q.schema==='dmb_native_plan_query_unavailable_v1'||c.managed_world_id!==q.authority.managed_world_id||c.native_world_id!==q.authority.native_world_id||c.read_revision_id!==q.authority.revision_id)return false;
+      } else {
+        if(q.schema==='dmb_native_plan_query_unavailable_v1')return false;
+        const pin=q.authority??settledGraph;
+        if(!pin||c.managed_world_id!==pin.managed_world_id||c.native_world_id!==pin.native_world_id
+          ||c.read_revision_id!==pin.revision_id)return false;
+      }
       if(family==='native_clause_citations') {
         const key=canonical([c.statement_id,c.campaign_id]);
         const matches=q===null||q.schema==='dmb_native_build_query_pending_v1'||q.schema==='dmb_native_build_selected_source_query_pending_v1'||q.schema==='dmb_native_plan_graph_query_pending_v1'?projected.statements.has(key)
@@ -314,6 +332,17 @@ export function isGeneratedImageCompletion(value: unknown, receipt: Pick<Surface
     && integer(basis.caret) && integer(basis.draft_generation) && integer(basis.selection_generation);
 }
 
+/** Host-owned uncertainty asks only a fixed scope question, with no evidence claim. */
+export function isPlanGraphClarification(v:unknown,r:SurfaceNativeContextReceiptV1):v is import('../api/types').NativePlanGraphClarificationCompletionV1 {
+  return r.work_context.surface_id==='plan'&&r.native_query.schema==='dmb_native_plan_graph_query_pending_v1'
+    &&exact(v,['schema','surface_id','context_receipt_sha256','observation_event_id','answer_context_status','answer_segments'])
+    &&v.schema==='dmb_plan_graph_need_clarification_v1'&&v.surface_id==='plan'
+    &&v.context_receipt_sha256===r.context_receipt_sha256&&uuid(v.observation_event_id)&&v.answer_context_status==='discussion'
+    &&Array.isArray(v.answer_segments)&&v.answer_segments.length===1
+    &&exact(v.answer_segments[0],['kind','text'])&&v.answer_segments[0].kind==='clarification'
+    &&v.answer_segments[0].text==='What context would you like me to use for this request?';
+}
+
 /** The shared response envelope is independent of the surface-owned work shape. */
 export function isSurfaceNativeContext(
   v:unknown, validateWork:(work:unknown)=>work is SurfaceNativeWorkContextV1,
@@ -330,6 +359,7 @@ export function isSurfaceNativeContext(
     ||planMembership&&(v.receipt.work_context.surface_id!=='plan'||v.receipt.native_query.schema!=='dmb_native_plan_graph_query_pending_v1')
     ||v.execution!==null&&!validateExecution(v.execution)||typeof v.delivery_replay!=='boolean'
     ||(v.completion===null?membership:!(isSurfaceNativeCompletion(v.completion,v.receipt,planMembership?v.deferred_plan_citations:v.deferred_build_citations)
+      ||!membership&&isPlanGraphClarification(v.completion,v.receipt)
       ||!membership&&v.receipt.work_context.surface_id==='build'&&(isBuildAuthoringCompletion(v.completion,v.receipt.context_receipt_sha256)||isBuildImageCompletion(v.completion,v.receipt.context_receipt_sha256)
         ||isBuildGraphReferenceCompletion(v.completion,v.receipt.context_receipt_sha256)
         ||isBuildImageMoveCompletion(v.completion,v.receipt.context_receipt_sha256)

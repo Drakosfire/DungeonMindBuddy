@@ -163,16 +163,19 @@ def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, pas
         if not any(isinstance(event, t.BuildPriorBodyEvidenceAdmittedV1) for event in execution.events):
             raise ValueError("Native writer requires the settled Build Graph query or conversation evidence admission")
         query = None
-    partial = (isinstance(receipt.source_authority, t.NativeCorpusUnavailableV1)
+    from .native_plan_graph_need import effective_plan_source_authority
+
+    source_authority = effective_plan_source_authority(receipt, execution.events)
+    partial = (isinstance(source_authority, t.NativeCorpusUnavailableV1)
         or isinstance(query, statements.NativePlanQueryUnavailableV1)
         or bodies.body_input_partial(execution)
         or statements.input_partial_records(query, execution)
         or assertions.input_partial_records(query, execution))
-    body_frame = bodies.model_body_frame_records(receipt.source_authority, execution, body_handle,
+    body_frame = bodies.model_body_frame_records(source_authority, execution, body_handle,
         passages_only=passages_only)
     body_frame["excerpts"].extend(support.frame() for support in bodies.prior_body_writer_supports(execution))
     from .retained_conversation import native_frame_rows
-    body_frame["excerpts"].extend(native_frame_rows(execution, receipt.source_authority, body_handle))
+    body_frame["excerpts"].extend(native_frame_rows(execution, source_authority, body_handle))
     statement_frame = statements.model_frame_records(query, execution)
     if isinstance(receipt.native_query, NativePlanGraphQueryPendingV1) and query is None:
         # No Graph was requested; do not label an unqueried catalog complete.

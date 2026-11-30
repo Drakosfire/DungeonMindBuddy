@@ -50,6 +50,7 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
     """Source-blind interpretation input. It cannot settle opening work."""
 
     kind: Literal['native_plan_author_scope_authorized_v1'] = 'native_plan_author_scope_authorized_v1'
+    intent_opening: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     prior_scope_event_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     scope_review_event_ids: tuple[UUID, UUID] | None = Field(
         default=None, exclude_if=lambda value: value is None)
@@ -170,6 +171,13 @@ def source_pins(receipt, execution=None):
         authority, query = source
     else:
         authority, query = receipt.source_authority, receipt.native_query
+        from .native_context import NativePlanSourcePendingV1
+        if type(authority) is NativePlanSourcePendingV1 and execution is not None:
+            from .native_execution import effective_native_query
+            from .native_plan_graph_need import effective_plan_source_authority
+
+            authority = effective_plan_source_authority(receipt, execution.events)
+            query = effective_native_query(receipt, execution)
     available = isinstance(authority, NativeCorpusAuthorityV1)
     return dict(
         source_authority_status="available" if available else "unavailable",

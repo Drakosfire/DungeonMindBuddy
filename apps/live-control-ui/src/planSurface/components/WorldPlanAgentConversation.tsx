@@ -6932,7 +6932,7 @@ export function WorldPlanAgentConversation({
     const sourcedCompletion = completed?.schema === 'dmb_build_graph_reference_completion_v1'
       || completed?.schema === 'dmb_build_image_move_completion_v1'
       || completed?.schema === 'dmb_build_generated_image_completion_v1'
-      ? null : completed;
+      || completed?.schema === 'dmb_plan_graph_need_clarification_v1' ? null : completed;
     const collaboration=completed&&'collaboration' in completed?completed.collaboration:undefined;
     const loreTitle = collaboration?.kind === 'lore_page' ? collaboration.destination.title : null;
     const loreDraftSuperseded = loreTitle !== null && history?.turns.some((later) => {
@@ -6958,9 +6958,14 @@ export function WorldPlanAgentConversation({
           saved={buildCitedContext ? {targets:buildCitedContext.saved_source_sections??[],basis:buildCitedContext.receipt.source_basis,sourceName:buildCitedContext.saved_source_name??null} : undefined}/> : null;
     const hasSurfaceEvidence = !pageProposalAcknowledgment&&(graphContextForTurn(turn)?.completion?.schema === 'dmb_surface_native_completion_v1' || graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v1" || graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v2" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v3" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v4" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v5" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v6"||graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v7")))));
     const renderSurfaceEvidence = (citationsOnly = false) => <SurfaceEvidenceAnswer citationsOnly={citationsOnly} completion={graphContextForTurn(turn)!.completion as import("../../api/types").SurfaceEvidenceCompletion|import("../../api/types").SurfaceNativeCompletionV1} buildSourceBasis={buildSource??undefined} nativeScope={(() => {
-                  const receipt = graphContextForTurn(turn)?.receipt;
-                  if (!receipt || !("native_query" in receipt) || !("authority" in receipt.native_query)) return undefined;
-                  const {managed_world_id, native_world_id, binding_version, revision_id, scope_mode, campaign_id} = receipt.native_query.authority;
+                  const context = graphContextForTurn(turn);
+                  const receipt = context?.receipt;
+                  if (!receipt || !("native_query" in receipt)) return undefined;
+                  const pin = ("authority" in receipt.native_query ? receipt.native_query.authority : undefined)
+                    ?? (context && "deferred_plan_citations" in context
+                      ? context.deferred_plan_citations?.settled_graph : undefined);
+                  if (!pin) return undefined;
+                  const {managed_world_id, native_world_id, binding_version, revision_id, scope_mode, campaign_id} = pin;
                   return {managed_world_id, native_world_id, binding_version, revision_id, scope_mode, campaign_id};
                 })()}
                 worldId={verifiedWorldId} turnId={turn.turn_id} composition={rulesContextForTurn(turn) ? {text:replyText,ranges:rulesContextForTurn(turn)!.accepted_binding.segment_map} : undefined}/>;
