@@ -27,6 +27,14 @@ class PageReference(PagePointer):
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class PlanPageCatalogObservedV1(Frozen):
+    kind: Literal["plan_page_catalog_observed_v1"] = "plan_page_catalog_observed_v1"
+    event_id: UUID
+    sequence: int = Field(strict=True, ge=0)
+    source_decision_event_id: UUID
+    pages: tuple[PagePointer, ...]
+
+
 class RelatedPagesSelection(Frozen):
     kind: Literal["build_related_pages_selected_v1"] = "build_related_pages_selected_v1"
     event_id: UUID
@@ -111,6 +119,12 @@ def catalog(policy):
 def records(execution):
     return [e for e in execution.events if isinstance(e, RelatedPageRead)]
 
+def effective_catalog(execution, *, before_sequence=None):
+    events = execution.events if before_sequence is None else execution.events[:before_sequence]
+    observed = [event.pages for event in events if type(event) is PlanPageCatalogObservedV1]
+    if observed:
+        return observed[0]
+    return catalog(execution.policy)
 
 @dataclass(frozen=True)
 class RetainedSavedPageReference:
@@ -195,7 +209,7 @@ def project(execution):
         from .build_pending_app_coverage import pending_related_pages_project
         retained = retained_saved_page_project(execution)
         return retained if retained is not None else pending_related_pages_project(execution)
-    if catalog(execution.policy) is None:
+    if effective_catalog(execution) is None:
         return None
     if is_plan_catalog(execution):
         if not plan_read_enabled(execution):
@@ -206,7 +220,7 @@ def project(execution):
             "absence_authority": "not_proven_by_this_saved_page_catalog",
             "availability": [{"page": p.model_dump(mode="json"),
                 "acquisition": "read" if p.document_id in acquired else "not_read"}
-                for p in catalog(execution.policy)],
+                for p in effective_catalog(execution)],
             "pages": [{"read_id": str(e.read_id), "page": e.page.model_dump(mode="json"),
                 "markdown": e.markdown} for e in records(execution)]}
     choices = [e for e in execution.events if isinstance(e, RelatedPagesSelection)]
@@ -288,7 +302,6 @@ def _validate_plan_reads(execution):
     """Use the admitted native selection; never create a second vote ledger."""
     from .native_retrieval import NativeRetrievalSelectedV1
     from . import types as t
-    offered = {p.document_id: p for p in catalog(execution.policy)}
     seen, read_ids = set(), set()
     for event in execution.events:
         if isinstance(event, (RelatedPagesSelection, RelatedPageInclusion)):
@@ -300,8 +313,9 @@ def _validate_plan_reads(execution):
         prior = execution.events[:event.sequence]
         choices = [e for e in prior if isinstance(e, NativeRetrievalSelectedV1)]
         selection = choices[-1] if choices else None
-        pointer = offered.get(event.page.document_id)
         auths = [e for e in prior if isinstance(e, t.ProviderAttemptAuthorizedEventV1)]
+        offered = effective_catalog(execution, before_sequence=auths[-1].sequence) if auths else None
+        pointer = next((page for page in offered or () if page.document_id == event.page.document_id), None)
         if (pointer is None or event.page.model_dump(exclude={"content_sha256"}) != pointer.model_dump()
                 or selection is None or selection.event_id != event.selection_event_id
                 or selection.operation != 'select_candidates'

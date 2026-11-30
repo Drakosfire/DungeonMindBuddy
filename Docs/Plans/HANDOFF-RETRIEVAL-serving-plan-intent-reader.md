@@ -35,3 +35,19 @@ A compatible reader refuses to resume an unfinished pending-source Plan turn
 after exact request reconciliation and before work, Graph, or provider
 preparation. It leaves the saved attempt intact for the intent-first runtime.
 Completed history and Graph Details replay use the original settled revision.
+
+## Deferred catalog reader bridge
+
+The live #5232 reader is the base of this reader-only stage. Independent
+review of producer draft #5237 found three additional persisted shapes:
+explicitly deferred saved-page catalogs, settled catalog observations,
+and versioned opening and placement fields. Accept those shapes at the
+existing typed replay boundaries while retaining the production admission
+and dispatch path. Preserve serialized bytes for historical requests and
+keep the existing pre-acquisition rejection for incomplete producer turns.
+
+Use producer-captured completed caret and saved-page records to qualify
+history, placement, and the exact saved revision and citation bytes on this
+reader. Include conflicting catalog and opening inputs and App 0221
+compatibility. Publish and deploy this reader only once those cases and
+independent review pass. Reopen and rebase #5237 after that cutover.
