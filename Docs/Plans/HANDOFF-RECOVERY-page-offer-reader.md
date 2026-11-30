@@ -77,7 +77,7 @@ one completion was recorded, a second direct recovery was a no-op, and the
 proposal and saved page were unchanged. Parent-process scripted call counters
 did not change. A corrected rerun in the same clone made HTTPX sends and
 non-loopback Python socket connections fail inside the old-service subprocess;
-recovery still completed, with no such attempt, no page change, one completion,
+recovery still completed with those hooks configured, no page change, one completion,
 and a no-op second direct recovery. Static inspection also shows this path does
 not dispatch. This is a direct service experiment in the owned clone, not an
 HTTP or live rollback qualification. The first attempt supplied a pending-only
