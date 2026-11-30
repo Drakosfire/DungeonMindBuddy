@@ -415,20 +415,27 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
             (BuildPendingContextReceiptV1, BuildPendingExecutionV1)}
             or type(authorization) not in NATIVE_WRITER_TYPES):
         raise ValueError("Native writer proof requires its concrete shared owner records")
-    _validate_writer_binding(receipt, execution)
+    from .native_execution import NativePlanActionV2, NativePlanActionV3, _revalidate_context_binding
+    current_plan = (type(execution) is SurfaceNativeExecutionV1
+                    and type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3))
+    if current_plan:
+        receipt, execution = _revalidate_context_binding(receipt, execution)
+    else:
+        _validate_writer_binding(receipt, execution)
     writers = [event for event in execution.events if type(event) in NATIVE_WRITER_TYPES]
     if writers != [authorization] or execution.events[authorization.sequence] != authorization:
         raise ValueError("Native writer proof differs from its unique stored authorization")
-    # Reparse actual records, not a legacy policy/view. Later outcomes never add
-    # evidence to this producing frame; read owners refuse post-writer acquisition.
-    prefix = type(execution).model_validate_json(execution.model_copy(
-        update={"events": execution.events[:authorization.sequence]}).model_dump_json(by_alias=True))
+    prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
+    # Current Plan slices the exact decoded writer execution. Work projection
+    # still validates the prefix before using it. Historical callers keep
+    # their existing JSON normalization.
+    if not current_plan:
+        prefix = type(execution).model_validate_json(prefix.model_dump_json(by_alias=True))
     expected_work = model_work_frame(receipt,prefix,provenance=provenance,idempotency_key=idempotency_key,
         work_proof=work_proof,world_id=world_id,conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
         play_context_receipt=play_context_receipt)
     from .build_proposal_input import proposal_packet_text
     from .native_evidence_view import PLAN_EVIDENCE_HEADING, render_plan_evidence, semantic_frame
-    from .native_execution import NativePlanActionV2, NativePlanActionV3
     body = strict_json(raw)
     from .retained_conversation import validate_dialogue_request
     validate_dialogue_request(prefix, body)
