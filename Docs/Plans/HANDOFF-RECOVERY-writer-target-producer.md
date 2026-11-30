@@ -1,6 +1,6 @@
 # Recovery: semantic writer targets
 
-**ACTIVE for implementation, not merge or deployment.** The user authorized
+**ACTIVE.** The user authorized
 the broader recovery and production delivery. The page-offer reader
 [#5254](https://github.com/Drakosfire/DungeonMindBuddy/pull/5254) merged as
 `c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e` and is live via
@@ -138,3 +138,16 @@ the offer list is additional. Four further calls then chose all four intended
 targets. Nine calls used 20,438 input and 2,123 output tokens; cost unavailable.
 These are small, non-blind diagnostic samples, not general quality evidence or
 an ordinary live workflow. Exact-head tests and independent review remain open.
+
+At `36f0badfcb4c4883c0b20a0c51b507d0cf4d6464`, independent cumulative review
+passed; 31 focused native projection and authenticated HTTP cases and 10
+receiver, contextual and image controls passed on the isolated App clone,
+with 19 and 3 existing fixture serializer warnings respectively. The original
+implementation hold is lifted for this bounded native slice, subject to the
+normal exact-head review, checks, serving-parent and rollback gates. Its diff
+does not change or newly enable the separately reachable non-native routes;
+their existing metadata exposure remains a required successor, not evidence of
+global prompt-boundary compliance. Unknown-outcome retry refusal and writer
+dispatch have focused controls, but duplicate HTTP POST safety remains open
+for the broader recovery objective. Neither this decision nor these tests
+qualifies blank-page placement or signed-in production acceptance.
