@@ -124,9 +124,8 @@ def prepare_plan_ranked_sources(adapter, intent, *, prepare_graph):
     """Settle exact ranked passages before the ordinary Plan Graph decision."""
     from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
     from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
-    from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
-    from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
-    from .native_hybrid_seeds import configured_hybrid_models, native_hybrid_runtime
+    from .agent_turn_service import AgentTurnServiceError
+    from .native_hybrid_seeds import configured_hybrid_models
 
     execution = adapter.fence.turn.graph_context_execution
     events = execution.events
@@ -146,6 +145,16 @@ def prepare_plan_ranked_sources(adapter, intent, *, prepare_graph):
     if type(authority) is not NativeCorpusAuthorityV1:
         raise AgentTurnServiceError('No eligible native corpus is available for ranked retrieval.',
             code='native_hybrid_source_unavailable', status_code=503, provider_dispatched=False)
+    capture_ranked_sources(adapter, source, authority, paths)
+
+
+def capture_ranked_sources(adapter, source, authority, paths):
+    """Use the same claim, capture, ranking and settlement across surfaces."""
+    from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
+    from .agent_turn_service import _require_fresh_execution_append
+    from .native_hybrid_seeds import native_hybrid_runtime
+
+    execution = adapter.fence.turn.graph_context_execution
     trace = getattr(adapter, 'trace', None)
     measure = trace.phase if trace is not None else lambda *_args, **_kwargs: nullcontext()
     with measure('native_hybrid_source_grant'):

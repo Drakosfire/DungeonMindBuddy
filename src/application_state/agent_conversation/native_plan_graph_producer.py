@@ -91,8 +91,9 @@ def query_transition(context, execution, *, action, event_id, query=None, reason
                      seed_capture=None, ranked_passages=()):
     """Derive a single query transition from its already retained predecessor."""
     from . import types as t
-    from .native_context import NativePlanGraphQueryPendingV1
+    from .native_context import NativePlanGraphQueryPendingV1, NativePlayGraphQueryPendingV1
     from .native_execution import validate_context_binding
+    from .native_play_pending import play_source_intent
     from .native_plan_graph_need import (
         NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
         NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1, NativePlanGraphQueryFailedV1,
@@ -101,8 +102,10 @@ def query_transition(context, execution, *, action, event_id, query=None, reason
     from .native_corpus import NativeCorpusAuthorityV1, NativeCorpusCapture, rank_passage_extents, verify_ranked_passages
 
     validate_context_binding(context, execution)
-    if type(context.native_query) is not NativePlanGraphQueryPendingV1:
-        raise ValueError('Graph transition requires a pending Plan query')
+    play_seed = (type(context.native_query) is NativePlayGraphQueryPendingV1
+                 and action in {'authorize_seed_read', 'settle_seed_read'})
+    if not play_seed and type(context.native_query) is not NativePlanGraphQueryPendingV1:
+        raise ValueError('Graph transition requires a pending query owned by the selected action')
     events = execution.events
     needs = [e for e in events if type(e) is NativePlanGraphNeedObservedV1]
     grants = [e for e in events if type(e) is NativePlanGraphQueryAuthorizedV1]
@@ -115,7 +118,7 @@ def query_transition(context, execution, *, action, event_id, query=None, reason
     if (seed_capture is not None or ranked_passages) and action != 'settle_seed_read':
         raise ValueError('Ranked source material requires its exact source settlement')
     if action == 'authorize_seed_read' and type(source_authority) is NativeCorpusAuthorityV1:
-        opening = validate_graph_need_intent_prefix(execution, events)
+        opening = play_source_intent(events) if play_seed else validate_graph_need_intent_prefix(execution, events)
         if opening is None or query is not None or reason is not None:
             raise ValueError('Pre-Graph source acquisition requires its settled intent')
         event = NativePlanSeedReadAuthorizedV1(**common, intent_event_id=opening.event_id,

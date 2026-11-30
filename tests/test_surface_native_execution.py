@@ -318,7 +318,7 @@ def test_play_uses_actual_jev_and_writer_roles_without_application_limits():
         execution(context.context_receipt_sha256,wrong)
 
 
-def test_pending_play_waits_for_its_admitted_source_intent():
+def test_pending_play_waits_for_its_admitted_source_intent(source_lane):
     from application_state.agent_conversation.native_context import NativePlayGraphQueryPendingV1
     from application_state.agent_conversation.native_execution import effective_native_query
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
@@ -327,17 +327,34 @@ def test_pending_play_waits_for_its_admitted_source_intent():
     )
     from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
 
+    from dataclasses import replace
+    from application_state.agent_conversation.native_corpus import NativeRankedPassageV1
+    from application_state.agent_conversation.native_plan_graph_producer import query_transition
+    from tests.test_native_corpus_source_access import admit, capture
+
     old_context, record = component('play')
+    body = "Éphanna heard the guard.\nThen the party left.\n"
+    admit(source_lane, body=body)
+    captured = capture(source_lane)
+    authority = captured.authority.model_copy(update={'managed_world_id': old_context.source_authority.managed_world_id})
+    captured = replace(captured, authority=authority)
+    pin = old_context.native_query.authority.model_copy(update={
+        key: getattr(authority, key) for key in ('native_world_id', 'binding_version', 'revision_id',
+            'domain_ref', 'profile_ref', 'acquisition_epoch')
+    })
     catalog = NativeGraphQueryV4.model_validate_json(json.dumps(
         old_context.native_query.model_dump(mode='json', by_alias=True) | {
             'schema': 'dmb_native_graph_query_v4', 'object_matches': [], 'authored_targets': [],
+            'authority': pin.model_dump(mode='json', by_alias=True),
         }))
     pending = NativePlayGraphQueryPendingV1(authority=catalog.authority, question=catalog.question)
     data = old_context.model_dump(mode='json', by_alias=True)
     data['native_query'] = pending.model_dump(mode='json', by_alias=True)
+    data['source_authority'] = authority.model_dump(mode='json', by_alias=True)
     data['assembled_input']['tokenizer_name'] = record.policy.provider_input_accounting.estimator
     context = type(old_context).model_validate_json(json.dumps(seal(data)))
-    policy = record.policy.model_copy(update={'native_query_sha256': t.canonical_sha256(pending)})
+    policy = record.policy.model_copy(update={'native_query_sha256': t.canonical_sha256(pending),
+        'source_authority_sha256': t.canonical_sha256(authority)})
     empty = execution(context.context_receipt_sha256, policy)
     assert effective_native_query(context, validate_context_binding(context, empty)) == pending
     assembled = context.assembled_input
@@ -373,6 +390,30 @@ def test_pending_play_waits_for_its_admitted_source_intent():
                 expected_attempt=1, event=event, duplicate_key='event_id')
     retained = execution(context.context_receipt_sha256, policy, [*source, start, settle])
     assert effective_native_query(context, validate_context_binding(context, retained)) == catalog
+
+    source_record = execution(context.context_receipt_sha256, policy, source)
+    with pytest.raises(ValueError, match='settled intent'):
+        query_transition(context, direct, action='authorize_seed_read', event_id=uuid4(),
+            source_authority=authority)
+    _, granted = query_transition(context, source_record, action='authorize_seed_read', event_id=uuid4(),
+        source_authority=authority)
+    with pytest.raises(ValueError, match='unsettled ranked source grant'):
+        validate_context_binding(context, granted.model_copy(update={'events': [*granted.events,
+            start.model_copy(update={'sequence': 5}),
+        ]}))
+    revision = captured.members[0].revision
+    window = body.splitlines(keepends=True)[0]
+    passage = NativeRankedPassageV1(source_artifact_id=revision.source_artifact_id,
+        source_revision_id=revision.source_revision_id, content_sha256=revision.content_sha256,
+        byte_start=0, byte_end=len(window.encode()), text=window)
+    seed_settlement, seeded = query_transition(context, granted, action='settle_seed_read', event_id=uuid4(),
+        seed_capture=captured, ranked_passages=(passage,))
+    assert seed_settlement.passages == (passage,)
+    reloaded = type(seeded).model_validate_json(seeded.model_dump_json(by_alias=True))
+    assert effective_native_query(context, validate_context_binding(context, reloaded)) == pending
+    seeded_start = start.model_copy(update={'sequence': len(reloaded.events)})
+    with pytest.raises(ValueError, match='must reach Jev before Graph acquisition'):
+        validate_context_binding(context, execution(context.context_receipt_sha256, policy, [*reloaded.events, seeded_start]))
 
     forged_start = start.model_copy(update={'intent_event_id': conversation[-1].event_id})
     with pytest.raises(ValueError, match='acknowledged source intent'):

@@ -319,10 +319,12 @@ class NativePlanGraphQuerySettledV1(Strict):
         default=None, exclude_if=lambda value: value is None)
 
 
+SEED_READ_EVENTS = (NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1)
+
+
 _GRAPH_EVENTS = (NativePlanGraphNeedObservedV1, NativePlanGraphClarificationEventV1, NativePlanGraphQueryAuthorizedV1,
     NativePlanGraphQueryStartedV1, NativePlanGraphQueryClosedV1,
-    NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1,
-    NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1)
+    NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1, *SEED_READ_EVENTS)
 
 
 def validate_graph_need_intent_prefix(execution, events, *, require_source_use=True, allow_clarify=False):
@@ -360,6 +362,16 @@ def validate_graph_need_intent_prefix(execution, events, *, require_source_use=T
 
 
 
+def validate_seed_settlement(grant, settlement, *, next_sequence):
+    if (settlement.sequence != grant.sequence + 1
+            or settlement.authorization_event_id != grant.event_id
+            or any(catalog.authority != grant.authority for catalog in settlement.catalogs)
+            or len({passage.text for passage in settlement.passages}) != len(settlement.passages)
+            or next_sequence != settlement.sequence + 1):
+        raise ValueError('Ranked sources require the exact ordered grant and settlement')
+    return settlement.passages
+
+
 def _validate_seed_read(context, execution, graph_events, *, pending_sha, need_auth):
     from .native_context import NativePlanSourcePendingV1
     from .authored_graph_references import native_references
@@ -386,15 +398,8 @@ def _validate_seed_read(context, execution, graph_events, *, pending_sha, need_a
         if len(events) != grant.sequence + 1:
             raise ValueError('Plan cannot proceed past an unsettled pre-Graph source grant')
         return grant.authority, ()
-    settlement = settlements[0]
-    if (settlement.sequence != grant.sequence + 1
-            or settlement.authorization_event_id != grant.event_id
-            or any(catalog.authority != grant.authority for catalog in settlement.catalogs)
-            or len({passage.text for passage in settlement.passages}) != len(settlement.passages)
-            or (need_auth is not None and need_auth.sequence != settlement.sequence + 1)
-            or (need_auth is None and len(events) != settlement.sequence + 1)):
-        raise ValueError('Plan pre-Graph sources require the exact ordered grant and settlement')
-    return grant.authority, settlement.passages
+    next_sequence = need_auth.sequence if need_auth is not None else len(events)
+    return grant.authority, validate_seed_settlement(grant, settlements[0], next_sequence=next_sequence)
 
 
 def validate_pending_graph(context, execution):
@@ -404,7 +409,7 @@ def validate_pending_graph(context, execution):
     owner; this reader validates the retained proof and never dispatches work.
     """
     from . import types as t
-    from .native_context import NativePlanGraphQueryPendingV1, NativePlanRequestAdmissionV1
+    from .native_context import NativePlanGraphQueryPendingV1, NativePlanRequestAdmissionV1, NativePlayGraphQueryPendingV1
     from .native_execution import NativePlanActionV2, NativePlanActionV3, NATIVE_WRITER_TYPES
     from .native_retrieval import NativePlanGraphNeedAuthorizedV1
     from .authored_graph_references import (native_references, object_selections,
@@ -412,7 +417,9 @@ def validate_pending_graph(context, execution):
 
     query = context.native_query
     events = execution.events
-    graph_events = [e for e in events if isinstance(e, _GRAPH_EVENTS)]
+    event_types = _GRAPH_EVENTS if type(query) is not NativePlayGraphQueryPendingV1 else tuple(
+        kind for kind in _GRAPH_EVENTS if kind not in SEED_READ_EVENTS)
+    graph_events = [e for e in events if isinstance(e, event_types)]
     need_auths = [e for e in events if type(e) is NativePlanGraphNeedAuthorizedV1]
     if type(query) is not NativePlanGraphQueryPendingV1:
         if graph_events or need_auths:

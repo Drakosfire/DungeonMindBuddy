@@ -76,6 +76,17 @@ The reader must reject early or substituted settlements and retain source-free
 Play completion. The legacy Play path remains readable. This depends on the
 shared source integration above and does not activate a producer by itself.
 
+The following step shares the pre-Graph source transition and runtime
+capture across Plan and Play. It owns `native_play_pending.py`, the seed
+transition and validation in `native_plan_graph_need.py` and
+`native_plan_graph_producer.py`, the capture helper in
+`plan_graph_need_dispatch.py`, and focused tests. Play's existing opening
+must explicitly seek a source. Ranking settlement remains bound to the
+exact source revision; an unsettled grant blocks further acquisition.
+A seeded turn refuses Graph acquisition until the seed-aware decision is
+wired. The ordinary dispatch step must preserve the distinct Rules and
+particular-source paths within Play's existing source-seeking intent.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

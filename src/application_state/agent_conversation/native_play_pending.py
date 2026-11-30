@@ -27,6 +27,13 @@ class NativePlayGraphQuerySettledV1(Strict):
 PLAY_GRAPH_EVENTS = (NativePlayGraphQueryStartedV1, NativePlayGraphQuerySettledV1)
 
 
+def play_source_intent(events):
+    from .native_retrieval import NativePlayIntentSelectedV1
+
+    return next((event for event in events if type(event) is NativePlayIntentSelectedV1
+                 and event.requested_work == "read_source" and event.operation == "discover_more"), None)
+
+
 def effective_play_query(context, execution):
     """Accept only the opening SDK and its authorized Graph transition while pending."""
     from . import types as t
@@ -34,6 +41,7 @@ def effective_play_query(context, execution):
     from .native_execution import NATIVE_WRITER_TYPES, NativePlayActionV1
     from .native_retrieval import NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1
     from .surface_action_catalog import opening_action_menu
+    from .native_plan_graph_need import NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1, validate_seed_settlement
 
     query = context.native_query
     starts = [event for event in execution.events if type(event) is NativePlayGraphQueryStartedV1]
@@ -58,9 +66,27 @@ def effective_play_query(context, execution):
         or intent.selected_handles
     ):
         raise ValueError("Pending Play requires its exact opening action and operation")
+    seed_grants = [event for event in execution.events if type(event) is NativePlanSeedReadAuthorizedV1]
+    seed_reads = [event for event in execution.events if type(event) is NativePlanSeedReadSettledV1]
+    if len(seed_grants) > 1 or len(seed_reads) > 1 or (seed_reads and not seed_grants):
+        raise ValueError("Play ranked sources require one exact granted capture")
+    if seed_grants:
+        source_intent = play_source_intent(execution.events)
+        grant = seed_grants[0]
+        if (source_intent is None or grant.intent_event_id != source_intent.event_id
+                or grant.sequence != source_intent.sequence + 1
+                or grant.pending_query_sha256 != t.canonical_sha256(query)
+                or grant.authority != context.source_authority):
+            raise ValueError("Play ranked sources require the exact admitted source intent and pin")
+        if not seed_reads and len(execution.events) != grant.sequence + 1:
+            raise ValueError("Play cannot advance past an unsettled ranked source grant")
+        if seed_reads:
+            if start is not None:
+                raise ValueError("Play ranked sources must reach Jev before Graph acquisition")
+            validate_seed_settlement(grant, seed_reads[0], next_sequence=len(execution.events))
     if start is not None and (
-        intent is None or intent.requested_work != "read_source" or intent.operation != "discover_more"
-        or start.intent_event_id != intent.event_id or start.sequence != intent.sequence + 1
+        play_source_intent(execution.events) is None or start.intent_event_id != intent.event_id
+        or start.sequence != intent.sequence + 1
     ):
         raise ValueError("Play Graph start requires its acknowledged source intent")
     if settled is not None and (
@@ -76,7 +102,8 @@ def effective_play_query(context, execution):
     writer_attempts = {event.provider_attempt_id for event in before
                        if source_free and type(event) in NATIVE_WRITER_TYPES}
     for event in before:
-        if (event is start or type(event) is NativePlayIntentSelectedV1
+        if (event is start or type(event) in (
+                NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1, NativePlayIntentSelectedV1)
                 or type(event) is NativeRetrievalAuthorizedV1 and event.play_intent_opening
                 or type(event) is t.ProviderOutcomeEventV1
                     and event.provider_attempt_id in (opening_attempts | writer_attempts)
