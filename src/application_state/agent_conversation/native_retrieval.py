@@ -133,7 +133,8 @@ def owner(turn):
     from .native_context import BuildPendingContextReceiptV1
     if type(getattr(turn, 'graph_context_receipt', None)) is BuildPendingContextReceiptV1:
         from .build_pending_native import pending_native_owner
-        return pending_native_owner(turn)
+        receipt, execution, _ = pending_native_owner(turn)
+        return receipt, execution
     from .native_context import SurfaceNativeContextReceiptV1
     from .native_execution import (
         SurfaceNativeExecutionV1,

@@ -242,9 +242,9 @@ def _navigation_source_authority(adapter):
     turn = adapter.fence.turn
     from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
     if type(turn.graph_context_receipt) is BuildPendingContextReceiptV1:
-        from application_state.agent_conversation.build_pending_native import pending_native_owner, prepared_pending_source
-        receipt, execution = pending_native_owner(turn)
-        return prepared_pending_source(receipt, execution)[0]
+        from application_state.agent_conversation.build_pending_native import pending_native_owner
+        _, _, settlement = pending_native_owner(turn)
+        return settlement.source_authority
     from application_state.agent_conversation.native_plan_graph_need import effective_plan_source_authority
     return effective_plan_source_authority(turn.graph_context_receipt, turn.graph_context_execution.events)
 

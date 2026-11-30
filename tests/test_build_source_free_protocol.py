@@ -5300,7 +5300,8 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
     adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn), native_query=query)
     opened = []
     monkeypatch.setattr(runtime, "owner", lambda actual: (receipt, execution))
-    monkeypatch.setattr(build_pending_native, "prepared_pending_source", lambda *_: (None, query))
+    settlement = SimpleNamespace(native_query=query)
+    monkeypatch.setattr(build_pending_native, "pending_native_owner", lambda _: (receipt, execution, settlement))
     monkeypatch.setattr(native_retrieval, "current_selection", lambda _: selection)
 
     def closed(actual_adapter, actual_selection):

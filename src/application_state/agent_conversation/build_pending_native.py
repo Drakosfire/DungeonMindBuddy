@@ -18,8 +18,10 @@ def prepared_pending_source(receipt, execution):
 
 
 def pending_native_owner(turn):
-    """Reconstruct actual stored work before returning its prepared source owner."""
-    from .native_execution import BuildPendingExecutionV1, BuildPendingExecutionPolicyV1, NativeBuildActionV1
+    """Validate the stored turn and return its already-joined source settlement."""
+    from .native_execution import (
+        BuildPendingExecutionV1, BuildPendingExecutionPolicyV1, NativeBuildActionV1, NativeBuildSourceSettledV1,
+    )
     if (type(turn) is not ledger.Turn or turn.status != 'running'
             or type(turn.graph_context_receipt) is not BuildPendingContextReceiptV1
             or type(turn.graph_context_execution) is not BuildPendingExecutionV1
@@ -28,8 +30,11 @@ def pending_native_owner(turn):
         raise ValueError('Pending native retrieval requires its actual running Build owner')
     current = ledger.Turn.model_validate_json(turn.model_dump_json(by_alias=True))
     receipt, execution = current.graph_context_receipt, current.graph_context_execution
-    prepared_pending_source(receipt, execution)
-    return receipt, execution
+    # The Turn codec already joined the settlement to this receipt and query.
+    settlement = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
+    if settlement is None:
+        raise ValueError('Pending observation has no admitted native source settlement')
+    return receipt, execution, settlement
 
 
 def read_selection(turn):

@@ -20,15 +20,15 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
     bootstrap is performed. Interrupted source IO remains an unresolved grant;
     the navigator refuses to repeat it. Stored completed acquisitions are reused.
     """
-    from application_state.agent_conversation.build_pending_native import prepared_pending_source
+    from application_state.agent_conversation.build_pending_native import pending_native_owner
     from application_state.agent_conversation.native_retrieval import current_selection
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
     from application_state.agent_conversation.native_corpus import native_corpus_search_handle
     from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE, rules_candidate
     from .native_retrieval_runtime import conclude_final_batch, run_retrieval_loop, selected_corpus_batches
     from .native_source_navigation import navigator
-    receipt, execution = owner(adapter.fence.turn)
-    _, query = prepared_pending_source(receipt, execution)
+    _, _, settlement = pending_native_owner(adapter.fence.turn)
+    query = settlement.native_query
     if getattr(adapter, 'native_query', None) != query:
         raise ValueError('Pending retrieval cannot substitute its prepared query')
     sources = None
