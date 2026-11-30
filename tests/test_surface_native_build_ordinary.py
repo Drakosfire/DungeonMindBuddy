@@ -4118,8 +4118,8 @@ def test_ordinary_populated_lore_draft_reopens_its_exact_passages(lane, tmp_path
 
     producing = populated
     if carry:
-        from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
-        from application_state.agent_conversation.native_execution import NativeBuildQuerySettledV1
+        from application_state.agent_conversation.build_source_free import effective_pending_source
+        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
 
         from apps.live_control_server.services import native_graph_reads
 
@@ -4137,8 +4137,8 @@ def test_ordinary_populated_lore_draft_reopens_its_exact_passages(lane, tmp_path
         history = case.client.get(f"/api/live/agent/worlds/{case.world}/conversation")
         row = max(history.json()["turns"], key=lambda turn: turn["sequence"])
         populated = AgentConversationService().inspect_turn(world_id=case.world, turn_id=UUID(row["turn_id"]))
-        assert isinstance(populated.graph_context_receipt.native_query, NativeBuildQueryPendingV1)
-        assert not any(isinstance(e, NativeBuildQuerySettledV1) for e in populated.graph_context_execution.events)
+        assert isinstance(populated.graph_context_receipt, BuildPendingContextReceiptV1)
+        assert effective_pending_source(populated.graph_context_receipt, populated.graph_context_execution) is None
         from application_state.agent_conversation.writer_evidence_selection import native_conversation_terminal
         assert native_conversation_terminal(populated)["reason"] == (
             "native_lore_page_from_conversation_with_open_questions" if carry == "uncertain"
