@@ -39,6 +39,27 @@ def object_candidates(catalog, *, statement_attempts, assertion_attempts, examin
         candidates.append(RetrievalCandidate(handle=unit.handle, label=unit.label, kind=kind))
     return tuple(candidates)
 
+def read_selected_objects(adapter, query, selected_handles):
+    """Acquire each selected object's missing support from the durable read state."""
+    from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
+
+    if not isinstance(query, NativeGraphQueryV4):
+        return ()
+    state = object_read_state(adapter._broker_execution())
+    if any(grant.event_id not in observed for grants, observed, _, _ in state.values() for grant in grants):
+        raise ValueError('Native Graph read has an unresolved result')
+    if not any(handle.startswith("native-object:") for handle in selected_handles):
+        return ()
+    catalog = object_record_catalog(query)
+    results = []
+    for family, (_, _, attempted, _) in state.items():
+        ids = catalog.record_ids(selected_handles, assertion=family == 'assertion', attempted=attempted)
+        if ids:
+            grant = authorize_graph_read(adapter, family, ids)
+            results.append((family, ids, observe_graph_read(adapter, query, family, grant)))
+    return tuple(results)
+
+
 def authorize_graph_read(adapter, record_kind, identities):
     """Commit a selected Graph grant before any Core read can run."""
     from uuid import uuid4

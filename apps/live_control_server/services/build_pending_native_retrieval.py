@@ -22,7 +22,7 @@ from .build_pending_app_pages import PendingAppPageDriver, _commit
 from .build_jev_driver import canonical, sdk_answers
 from .build_jev_transitions import DecisionIntent, DecisionQuestion
 from .build_jev_dispatch import prepared_driver_view
-from .native_object_navigation import authorize_graph_read, object_candidates, object_read_state, observe_graph_read
+from .native_object_navigation import object_candidates, object_read_state, read_selected_objects
 
 
 class PendingNativeRetrievalDriver(PendingAppPageDriver):
@@ -106,21 +106,6 @@ class PendingNativeRetrievalDriver(PendingAppPageDriver):
         self.selection, self.proof = event, proof
 
 
-def _read_selected_objects(adapter, query, selection):
-    from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_ids
-    if type(query) is not NativeGraphQueryV4:
-        return
-    for family in ('statement', 'assertion'):
-        execution = adapter._broker_execution()
-        grants, observed, attempted, _ = object_read_state(execution)[family]
-        if any(grant.event_id not in observed for grant in grants):
-            raise ValueError('Pending native Graph read has an unresolved result')
-        ids = object_record_ids(query, selection.selected_handles, assertion=family == 'assertion', attempted=attempted)
-        if ids:
-            grant = authorize_graph_read(adapter, family, ids)
-            observe_graph_read(adapter, query, family, grant)
-
-
 async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=None):
     """Collect under actual pending owners until an acknowledged explicit finish.
 
@@ -174,7 +159,7 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
             known = object_handles | native_offers | settled | metadata | ({RULES_HANDLE} if rules is not None else set())
             if not set(selected.selected_handles) <= known:
                 raise ValueError('Pending native selection differs from its actual acquisition catalogue')
-            _read_selected_objects(adapter, query, selected)
+            read_selected_objects(adapter, query, selected.selected_handles)
             needed = [h for h in selected.selected_handles if h in native_offers and h not in settled]
             if needed:
                 sources.select(tuple(needed))
