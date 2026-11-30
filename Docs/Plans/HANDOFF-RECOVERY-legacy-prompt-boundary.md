@@ -27,10 +27,20 @@ the old packet's captured capability and basis to verify the selected capability
 digest, source, action identity and pointer. Removing those fields without an
 equivalent host-owned proof breaks completion and recovery. Investigate whether
 the existing durable reservation, receipt and execution retain enough material
-to reconstruct every check, including the original capability idempotency key;
-if not, design a minimal host-only evidence carrier with exact immutable binding.
+to reconstruct every check. The legacy image reservation stores
+`uuid5(original_key, "image")` and omits the draft; the writer request supplies
+both, so that reservation and digest alone do not establish reconstruction. If
+other durable owners lack them, design a minimal host-only evidence carrier.
 Do not weaken or infer a missing binding, add prompt metadata, or rewrite old
 records. Proposal and image writers may require different reader contracts.
+
+Both parent tool outputs can expose raw action IDs in the next provider request,
+including an unavailable insertion result. Design host-owned aliases or omission
+with exact resolution, permitted-result proof and association, preserving
+idempotency and visible proposal behavior. The final continuation envelope, not
+just the isolated writer packet, must be tested for both tools. An explicitly
+bounded successor may own this work; the #5250 lease must be respected, and the
+gate remains open while a reachable model input carries host metadata.
 
 Candidate sequence, subject to independent critique: (1) a reader that accepts
 historical records unchanged and verifies an explicitly discriminated future
@@ -51,7 +61,12 @@ interrupted records, future completion and recovery, forgery, stale/foreign
 principal, unavailable targets, unknown dispatch outcome and duplicate request,
 and verify no provider call or mutation during readback. Exercise both direct
 HTTP and harness callers at their owning boundaries, and preserve image-only
-behavior. Cross-version rollback evidence must run the actual older reader and
+behavior. Bind any new host evidence to the authorized attempt and complete
+serialized request before provider dispatch, with atomic/CAS semantics or an
+explicit recoverable interrupted state. Test before/after authorization and
+dispatch, concurrent duplicates, tampered evidence and mismatched request
+digests. Refusing redispatch for an unknown outcome is not successful recovery.
+Cross-version rollback evidence must run the actual older reader and
 state exactly which persisted record forms it accepts. Evidence from scripted
 providers does not establish live model quality or signed-in acceptance.
 
