@@ -186,13 +186,24 @@ def test_stafl_source_lookup_without_write_destination_returns_placement_guidanc
         assert retry["reason"] == "send_again"
         assert retry["eligible"] is False
         execution = case.turn.graph_context_execution
-        uncertain = execution.model_copy(update={"events": [
-            event.model_copy(update={"outcome": "outcome_unknown"})
-            if type(event) is t.ProviderOutcomeEventV1 and event.outcome == "response_received" else event
-            for event in execution.events
+        received = [event for event in execution.events
+                    if type(event) is t.ProviderOutcomeEventV1 and event.outcome == "response_received"]
+        assert len(received) == 2
+        for response in received:
+            uncertain = execution.model_copy(update={"events": [
+                event.model_copy(update={"outcome": "outcome_unknown"}) if event is response else event
+                for event in execution.events
+            ]})
+            assert context(conn, case.turn.model_copy(update={"graph_context_execution": uncertain}),
+                           active=True)["reason"] == "unknown_outcome"
+        from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
+
+        mismatched = execution.model_copy(update={"events": [
+            event.model_copy(update={"opening_intent_event_id": uuid4()})
+            if type(event) is BuildSourceScopeAuthorizedV1 else event for event in execution.events
         ]})
-        assert context(conn, case.turn.model_copy(update={"graph_context_execution": uncertain}),
-                       active=True)["reason"] == "unknown_outcome"
+        assert context(conn, case.turn.model_copy(update={"graph_context_execution": mismatched}),
+                       active=True)["reason"] == "unverified"
     assert not BuildProposalService().list(case.world, case.turn.conversation_id)
 
 
