@@ -135,3 +135,23 @@ The candidate must still handle an incorrect writing vote without inventing a
 write destination. No source, writer, App database or page mutation was used.
 Ten TypeSafe Jev calls used 21,329 input and 2,075 output tokens; provider cost
 was unavailable. Disposable input and runner files were removed.
+
+### Continuation decision probe
+
+A separate exposed development probe used the UI's continuation message shape
+with the proposed question, the reported utterance or a generic harbor request,
+and an explicit answer-in-chat or page-end answer. The same synthetic page
+context and options were used in baseline and candidate arms; each case/arm had
+one Jev call with zero transport retries and a 30-second deadline. Both arms
+selected discussion for both chat answers and current-page writing for both
+page answers. The page cases deliberately had no captured write target in the
+synthetic state; the votes grant no insertion or Save authority. The host-side
+input SHA-256 was `3e432f02c1c14df30fa90436c61227c11cd535d4668554dcd4dc87984f6f2860`;
+case/arm labels and expected judgments were not sent in model-visible input.
+
+This measures only one decision sample per arm, not the mounted UI, real
+continuation, retrieval, target capture, writer or saved page. Eight TypeSafe
+Jev calls used 17,560 input and 1,660 output tokens; provider cost was
+unavailable. No source or App data was read, and disposable input and runner
+files were removed. Reproduce through the ordinary app with fresh controls
+before claiming continuation works.
