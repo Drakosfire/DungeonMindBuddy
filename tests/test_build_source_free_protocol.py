@@ -712,12 +712,13 @@ def test_service_pending_settlement_never_prepares_for_anchored_or_unobserved_sc
     assert state.materialized == state.persisted == 0 and state.depth == 0
 
 
-def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph(monkeypatch):
+@pytest.mark.parametrize('outcome', ('no_graph', 'require_graph', 'uncertain_acquisition'))
+def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph(monkeypatch, outcome):
     from dataclasses import replace
 
     from application_state.agent_conversation.native_corpus import NativeRankedPassageV1
-    from application_state.errors import ApplicationStateConflictError
-    from tests.test_build_source_free_routing import settled_source
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
+    from tests.test_build_source_free_routing import prepared_query, settled_source
     from tests.test_native_corpus_source_access import lane, admit, capture
 
     from application_state.agent_conversation.jev_retrieval_contract import MODEL
@@ -779,7 +780,6 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
             assert method == '_advance_pending_build_ranked_decision'
             options.pop('authorize_current_access')
             if field == 'event' and value.kind == 'native_plan_graph_need_authorized_v1':
-                from application_state.errors import ApplicationStateValidationError
                 mismatched = value.model_copy(update={'input_estimator': 'different-accounting-policy'})
                 with pytest.raises(ApplicationStateValidationError, match='accounting differs'):
                     state.service._advance_pending_build_ranked_decision(
@@ -800,6 +800,7 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
         def _capture_prepared_prompt(self, *_args):
             pass
 
+    choice = 'no_graph' if outcome == 'no_graph' else 'require_graph'
     class Wire(httpx2.AsyncBaseTransport):
         async def handle_async_request(self, request):
             assert state.depth == 0
@@ -809,8 +810,9 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
             return httpx2.Response(200, request=request, json={
                 'model': body['model'], 'usage': {'input_tokens': 9, 'output_tokens': 3},
                 'answers': {
-                    'graph_need': {'type': 'choice', 'choice': 'no_graph', 'confidence': 1,
-                        'probabilities': {'require_graph': 0, 'no_graph': 1, 'uncertain': 0}},
+                    'graph_need': {'type': 'choice', 'choice': choice, 'confidence': 1,
+                        'probabilities': {option: int(option == choice)
+                            for option in ('require_graph', 'no_graph', 'uncertain')}},
                     'p1': {'type': 'choice', 'choice': 'keep', 'confidence': 1,
                         'probabilities': {'keep': 1, 'skip': 0}},
                 },
@@ -821,13 +823,43 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
     adapter._build_jev_accounting = ExperimentalAccounting('fixture', len)
     dispatch = PlanGraphNeedDispatch(adapter, dialogue=())
     observed = asyncio.run(dispatch.run(transport=Wire(), api_key='synthetic-not-secret'))
-    assert observed.choice == 'no_graph' and observed.kept_seed_aliases == ('p1',)
+    assert observed.choice == choice and observed.kept_seed_aliases == ('p1',)
     assert state.turn.graph_context_execution.events[-1] == observed
     assert t.Turn.model_validate_json(state.turn.model_dump_json(by_alias=True)) == state.turn
     assert state.persisted == 6 and state.materialized == 0
 
     from application_state.agent_conversation.native_writer import model_frame
     from application_state.agent_conversation.writer_evidence_selection import native_work_terminal
+
+    if choice == 'require_graph':
+        def transition(action, **fields):
+            return state.service._advance_pending_build_ranked_decision(expected_revision=state.turn.revision,
+                event_id=uuid4(), graph_transition=action, **keys, **fields)
+
+        query = prepared_query(authority).model_copy(update={'question': turn.user_text})
+        with pytest.raises(ApplicationStateValidationError, match='exact retained predecessor'):
+            transition('settle', query=query)
+        transition('authorize')
+        started, _ = transition('start')
+        assert t.Turn.model_validate_json(started.model_dump_json(by_alias=True)) == started
+        with pytest.raises(ApplicationStateValidationError, match='exact retained predecessor'):
+            transition('start')
+        with pytest.raises(ApplicationStateConflictError, match='decision before Graph preparation'):
+            legacy_graph(revision=started.revision)
+        assert state.persisted == 8 and state.materialized == 0
+        if outcome == 'uncertain_acquisition':
+            failed, _ = transition('fail')
+            assert t.Turn.model_validate_json(failed.model_dump_json(by_alias=True)) == failed
+            with pytest.raises(ApplicationStateValidationError, match='exact retained predecessor'):
+                transition('settle', query=query)
+            assert state.persisted == 9 and state.materialized == 0
+            return
+        settled, _ = transition('settle', query=query)
+        assert t.Turn.model_validate_json(settled.model_dump_json(by_alias=True)) == settled
+        assert settled.graph_context_execution.events[-1].native_query == query
+        assert native_work_terminal(settled) is None  # The retrieval loop still needs to crawl.
+        assert state.persisted == 9 and state.materialized == 0
+        return
 
     closure_id = uuid4()
     def close(revision):
@@ -849,7 +881,7 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
     from application_state.agent_conversation.build_source_free import validate_pending_execution_binding
     execution = closed.graph_context_execution
     forgery = execution.events[-1].model_copy(update={'sequence': execution.events[-2].sequence})
-    with pytest.raises(ValueError, match='closure requires the exact no-Graph decision'):
+    with pytest.raises(ValueError, match='closure requires the exact retained Jev decision'):
         validate_pending_execution_binding(closed.graph_context_receipt,
             execution.model_copy(update={'events': [*execution.events[:-2], forgery]}))
     frame = model_frame(closed.graph_context_receipt, closed.graph_context_execution, passages_only=True)

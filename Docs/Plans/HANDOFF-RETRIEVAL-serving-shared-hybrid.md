@@ -131,6 +131,13 @@ passage reaches the writer projection and stale or denied claims cannot
 close the decision. The Graph-required handoff is a separate checkpoint
 in this PR.
 
+The next serial checkpoint reuses the shared Graph authorization, start
+and uncertain-failure records for Build. It owns the ranked Build prefix,
+its event union, and the focused claim replay. Use the existing Build
+source settlement for the exact pin and query. Verify that a duplicate or
+failed start cannot reopen discovery. The ordinary dispatch consumes these
+records in the following checkpoint on the same branch.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

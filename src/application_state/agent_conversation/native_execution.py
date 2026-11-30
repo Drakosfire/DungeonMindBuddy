@@ -808,6 +808,7 @@ BuildPendingPrefixEventV1 = Annotated[
     | NativeBuildSourceSettledV1 | BuildAppPageCatalogObservedV1 | t.BuildPriorBodyEvidenceAdmittedV3
     | NativePlanSeedReadAuthorizedV1 | NativePlanSeedReadSettledV1
     | NativePlanGraphNeedAuthorizedV1 | NativePlanGraphNeedObservedV1
+    | NativePlanGraphQueryAuthorizedV1 | NativePlanGraphQueryStartedV1 | NativePlanGraphQueryFailedV1
     | NativeRetrievalAuthorizedV1 | NativeRetrievalSelectedV1 | BuildSavedStatblockReadV1 | NativeRetrievalSelectedV2 | NativeReadBatchConcludedV1
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
     | t.NativeBodySearchAuthorizedV1 | t.NativeBodySearchObservedV1
