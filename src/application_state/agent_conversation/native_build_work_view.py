@@ -122,6 +122,15 @@ def is_semantic_frame(value):
         and {'source_class', 'saved_sections'} <= set(value['build_work']))
 
 
+def has_semantic_edit_target(frame):
+    """Recognize the future semantic shape, not a user-authored string."""
+    if not is_semantic_frame(frame):
+        return False
+    target = frame['build_work'].get('edit_target')
+    return isinstance(target, dict) and target.get('kind') in {
+        'insert_at_caret', 'replace_selection', 'offered_page_targets'}
+
+
 VARIANT_WRITER_FORMAT = "surface_native_evidence_selectors_v3"
 VARIANT_EDITS_FORMAT = "surface_native_evidence_selectors_v4"
 VARIANT_VISIBLE_REPLY_FORMAT = "surface_native_evidence_selectors_v5"
@@ -155,7 +164,7 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
                    variant_passage_review=False, bind_lore_page=False,
                    retained_raw_markdown=False, supplied_source_references=False,
                    typed_source_answer=False, lore_page_limitations=False, lore_request_reference=False, lore_outcome=False,
-                   semantic_reply=False):
+                   semantic_reply=False, semantic_edit_target=None):
     from .build_primary_context import NATIVE_WORK_SCHEMA
     from .model_markdown import project_model_markdown, project_retained_source_markdown
 
@@ -240,6 +249,11 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
                 pass
             else:
                 work['lore_page_destination'] = witness.model_dump(mode='json')
+    if semantic_edit_target is None:
+        editor = host.get('captured_editor')
+        semantic_edit_target = editor is not None and 'boundary_editor_json' not in editor
+    if semantic_edit_target and 'captured_editor' not in host:
+        raise ValueError('Semantic edit target requires the captured editor')
     if 'captured_editor' in host:
         editor = host['captured_editor']
         if set(editor)-{'idempotency_key','conversation_id','expected_pointer_revision','basis',
@@ -250,7 +264,18 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
         if set(basis)-{'world_id','document_id','registry_revision','content_sha256','visibility',
                 'draft_sha256','editor_sha256','caret','draft_generation','selection_generation','selection'}:
             raise ValueError('Unclassified Build editor basis')
-        if 'boundary_editor_json' in editor:
+        if semantic_edit_target:
+            if 'boundary_editor_json' in editor:
+                raise ValueError('Semantic edit target requires an unambiguous captured insertion or selection')
+            selection = basis.get('selection')
+            if selection is None:
+                captured = {'kind': 'insert_at_caret'}
+            else:
+                captured = {'kind': 'replace_selection', 'text': selection['text']}
+            offers = [kind for kind in ('page_body', 'page_end') if editor.get(kind + '_offer') is not None]
+            work['edit_target'] = ({'kind': 'offered_page_targets', 'captured': captured, 'offers': offers}
+                                   if offers else captured)
+        elif 'boundary_editor_json' in editor:
             work['edit_target'] = {"kind": "contextual_paragraph"}
         else:
             work['edit_target'] = {key: deepcopy(basis[key]) for key in ('caret', 'selection') if key in basis}

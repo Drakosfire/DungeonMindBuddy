@@ -462,6 +462,11 @@ def _writer_request(request, snapshot, model, *, frozen_history=None, related_au
         if _native_context[1].policy.action.write_capability.boundary_editor_json is not None:
             body.pop("page_body_offer")
             body.pop("page_end_offer")
+        elif material['surface_work']['build_work'].get('edit_target', {}).get('kind') == 'offered_page_targets':
+            for name in ('page_body', 'page_end'):
+                body.pop(name + '_offer')
+                if getattr(reservation, name + '_offer') is not None:
+                    body[name + '_offer'] = True
         body.update(material)
         if _native_rules_frame is not None:
             body['rules_evidence']=_native_rules_frame.model_dump(mode='json',by_alias=True)
@@ -476,6 +481,12 @@ def _writer_request(request, snapshot, model, *, frozen_history=None, related_au
         expected.pop('max_output_tokens')
         expected.update(output_request_fields(_native_context[1].policy.writer_context_budget.output_reserve_tokens))
         expected['instructions']+=AUTHORING_GUIDANCE
+        if material['surface_work']['build_work'].get('edit_target', {}).get('kind') == 'offered_page_targets':
+            expected['instructions'] += (
+                "\nThe edit_target.captured entry is always available as target captured; "
+                "the offers list names additional page-wide choices, not the complete target list. "
+                "When captured.kind is replace_selection, its text is the selected passage."
+            )
     if contextual:
         expected["instructions"] += (
             "\nThe paragraph boundary is fixed by the host. Write ordinary paragraphs, semantic callouts, "

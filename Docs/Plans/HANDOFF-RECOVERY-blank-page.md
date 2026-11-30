@@ -1,6 +1,34 @@
 # Recovery: start writing on an empty current page
 
-**HOLD; do not merge or deploy; write leases released.** Independent review
+**ACTIVE for stacked implementation only; no merge or deployment.** Parent
+[#5253](https://github.com/Drakosfire/DungeonMindBuddy/pull/5253) is pinned at
+`2c9ee972327e8a1a2ecf6674c9d97077fadbe2ca`; this branch merges that exact
+parent without rewriting the prior draft. The user authorized the empty-page
+workflow and review of page-target choice. Extend the current capture to offer
+and apply captured, whole-page and page-end targets on genuinely empty pages,
+keeping numeric positions host-side and preserving no-op, stale and unsupported
+controls. The parent is independently source-reviewed but parked; it must be
+rebased and requalified after the legacy prompt-boundary prerequisite. Merge
+order is that prerequisite, #5253, then this PR after its own rebase and review;
+the serving parent, rollback and publisher constraints remain unresolved.
+Automatic placement and signed-in production acceptance follow separately.
+
+Exclusive expected writes: this handoff; `buildComposeBridge.ts` and its test;
+`BuildComposeProposal.tsx` and its test; the affected action/benchmark entry;
+and focused synthetic HTTP coverage in `test_native_build_work_view.py`, with
+the shared ordinary HTTP fixture only if its test-input seam needs extension.
+Reconcile the prior standalone HTTP test with the existing classified owner
+without dropping its coverage. Do not edit #5250-leased files or activate a new
+server contract. Use the frontend verification lock and one owned disposable App
+clone if DB checks are needed. Prove empty/whitespace, structured/nonempty,
+read-only and stale controls, each offered target's exact apply, reference
+preservation, replay, Save/reopen and no duplicate insertion at the real owning
+boundary. Record scripted and actual-provider evidence separately. Review the
+exact cumulative head independently. The broader production hold remains.
+
+## Historical hold and evidence
+
+The previous hold is superseded for bounded implementation, not release. Independent review
 of `9cfbeaf763f4` found that the captured-caret route itself projects the
 host-owned numeric caret into the native writer's model-visible `edit_target`.
 This violates the prompt-context boundary. A privacy-safe, historical-reader
