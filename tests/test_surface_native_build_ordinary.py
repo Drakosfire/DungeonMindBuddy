@@ -1443,9 +1443,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         service=AgentConversationService();failed=service.inspect_turn(world_id=world,turn_id=writer.adapter.turn.turn_id)
         assert failed.status=='interrupted'
         if failure == 'retry_controller_bad_request':
-            from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+            from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
             from application_state.agent_conversation.native_execution import BuildPendingExecutionV1
-            assert type(failed.graph_context_receipt) is BuildPendingContextReceiptV1
+            assert type(failed.graph_context_receipt.native_query) is NativeBuildRequestQueryV1
             assert type(failed.graph_context_execution) is BuildPendingExecutionV1
             from application_state.agent_conversation.retry import _settled
             from application_state.agent_conversation.service import _ready_dsn
@@ -2102,13 +2102,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
     assert not classic_calls and len(writer.calls) == 1
     payload = response.json()
     context = payload['knowledge_context']
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
 
     pending_statblock = saved_statblock == "by-name"
-    assert context['schema'] == (
-        'dmb_agent_build_pending_context_response_v1' if pending_statblock
-        else 'dmb_agent_surface_native_context_response_v1'
-    )
+    assert context['schema'] == 'dmb_agent_surface_native_context_response_v1'
     assert context['receipt']['work_context']['surface_id'] == 'build'
     service = AgentConversationService()
     turn = service.inspect_turn(world_id=world, turn_id=writer.adapter.turn.turn_id)
@@ -2116,7 +2113,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
     if pending_statblock:
         from application_state.agent_conversation.build_pending_native import prepared_pending_source
 
-        assert type(turn.graph_context_receipt) is BuildPendingContextReceiptV1
+        assert type(turn.graph_context_receipt.native_query) is NativeBuildRequestQueryV1
         authority, query = prepared_pending_source(turn.graph_context_receipt, turn.graph_context_execution)
         assert authority.managed_world_id == world and authority.revision_id == current_revision
         assert query.authority.revision_id == current_revision
@@ -3117,7 +3114,7 @@ def test_native_controller_bad_request_can_recover_with_fresh_authoring_capture(
 @pytest.mark.parametrize("mode", [True, "associated", "by-name"])
 def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode):
     from threading import Event
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
     from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
     from apps.live_control_server.services import native_graph_reads
 
@@ -3132,7 +3129,7 @@ def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode)
         assert phase_names.index("build_first_jev_request_preparation") < phase_names.index(
             "build_first_jev_authorization"
         )
-        assert isinstance(adapter.turn.graph_context_receipt, BuildPendingContextReceiptV1)
+        assert isinstance(adapter.turn.graph_context_receipt.native_query, NativeBuildRequestQueryV1)
         assert not any(isinstance(event, NativeBuildSourceSettledV1)
                        for event in adapter.turn.graph_context_execution.events)
         from application_state.agent_conversation.context_trace import TracePromptReference, TraceProviderCall
@@ -3304,7 +3301,7 @@ def test_benchmark_captures_consecutive_mounted_build_turns(lane, tmp_path, monk
         if isinstance(event, BuildSavedStatblockReadV1)] for turn in turns]
     assert all(len(events) == 1 for events in reads)
     from application_state.agent_conversation.build_pending_native import read_source_authority
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
 
     initial_pin = reads[0][0].pdf_support.scope.revision_id
     followups = turns[1:]
@@ -3316,7 +3313,7 @@ def test_benchmark_captures_consecutive_mounted_build_turns(lane, tmp_path, monk
     assert all(events[0].pdf_support.support == reads[0][0].pdf_support.support for events in reads[1:])
     assert reads[1][0].reused_from_turn_id is None
     assert type(turns[0].graph_context_receipt) is t.SurfaceNativeContextReceiptV1
-    assert all(type(turn.graph_context_receipt) is BuildPendingContextReceiptV1 for turn in followups)
+    assert all(type(turn.graph_context_receipt.native_query) is NativeBuildRequestQueryV1 for turn in followups)
     assert fresh_pdf_reads.call_count == len(followups)
     assert all(events[0].reused_from_turn_id is None for events in reads[1:])
     assert all(read_source_authority(turn.graph_context_receipt, turn.graph_context_execution).revision_id
@@ -3789,7 +3786,7 @@ def test_ordinary_populated_lore_draft_reopens_its_exact_passages(lane, tmp_path
     if carry:
         from types import SimpleNamespace
 
-        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+        from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
         from application_state.agent_conversation.native_execution import (
             NativeBuildQuerySettledV1,
             NativeBuildSourceSettledV1,
@@ -3819,11 +3816,11 @@ def test_ordinary_populated_lore_draft_reopens_its_exact_passages(lane, tmp_path
         row = max(history.json()["turns"], key=lambda turn: turn["sequence"])
         populated = AgentConversationService().inspect_turn(world_id=case.world, turn_id=UUID(row["turn_id"]))
         receipt = populated.graph_context_receipt
-        assert isinstance(receipt, BuildPendingContextReceiptV1)
-        assert receipt.source_observation.managed_world_id == case.world
+        assert isinstance(receipt.native_query, NativeBuildRequestQueryV1)
+        assert receipt.source_authority.managed_world_id == case.world
         if carry == "source_head_unavailable":
-            assert receipt.source_observation.binding is not None
-            assert receipt.source_observation.requested_or_observed_revision is None
+            assert receipt.source_authority.binding is not None
+            assert receipt.source_authority.requested_or_observed_revision is None
         assert not any(isinstance(event, (NativeBuildQuerySettledV1, NativeBuildSourceSettledV1))
                        for event in populated.graph_context_execution.events)
         from application_state.agent_conversation.writer_evidence_selection import native_conversation_terminal
@@ -5015,7 +5012,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation", False, False, False,
         message="Describe A and B.", dispatch=send, capture_pending=True, finish_after_reads=True)
     assert case.response.status_code == 200, case.response.text
-    assert case.turn.graph_context_receipt.schema_ == "dmb_build_pending_context_receipt_v1"
+    assert case.turn.graph_context_receipt.native_query.schema_ == "dmb_native_build_request_query_v1"
     events = case.turn.graph_context_execution.events
     conclusion, = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
     assert conclusion.read_event_ids

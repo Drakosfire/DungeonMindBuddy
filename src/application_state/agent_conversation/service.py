@@ -1229,8 +1229,8 @@ class AgentConversationService:
                 return matching_receipt(existing)
             if pointer.active_conversation_id != submission.conversation_id:
                 raise ApplicationStateConflictError("conversation is no longer active in this World")
-            from .native_context import BuildPendingContextReceiptV1
-            if type(submission.graph_context_receipt) is BuildPendingContextReceiptV1:
+            from .native_execution import uses_build_source_observation
+            if uses_build_source_observation(submission.graph_context_execution):
                 from .build_source_free import validate_pending_conversation_pointer
                 try:
                     validate_pending_conversation_pointer(submission.graph_context_receipt, pointer)
@@ -3451,7 +3451,6 @@ class AgentConversationService:
         authorized by admitting this metadata observation.
         """
         from . import types as t
-        from .native_execution import BuildPendingExecutionV1
         from .build_related_pages import PagePointer
         from .build_source_free import (BuildAppPageCatalogObservedV1,
             pending_source_work, effective_pending_app_catalog)
@@ -3492,7 +3491,7 @@ class AgentConversationService:
                 'event_id': str(event_id), 'sequence': sequence, 'work_event_id': str(work_event_id),
                 'pending_context_receipt_sha256': frozen[0], 'admitted_from_revision': expected_revision,
                 'pages': [page.model_dump(mode='json') if type(page) is PagePointer else page for page in pages]}))
-            prepared_execution = BuildPendingExecutionV1.model_validate_json(json.dumps(
+            prepared_execution = type(before.graph_context_execution).model_validate_json(json.dumps(
                 before.graph_context_execution.model_dump(mode='json', by_alias=True) | {
                     'events': [event.model_dump(mode='json', by_alias=True)
                                for event in [*before.graph_context_execution.events, observed]]}))
@@ -3513,7 +3512,7 @@ class AgentConversationService:
             if current.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending App catalog claim expired before admission')
             try:
-                execution = BuildPendingExecutionV1.model_validate_json(json.dumps(
+                execution = type(current.graph_context_execution).model_validate_json(json.dumps(
                     current.graph_context_execution.model_dump(mode='json', by_alias=True) | {
                         'events': [event.model_dump(mode='json', by_alias=True)
                                    for event in [*current.graph_context_execution.events, observed]]}))
@@ -3849,7 +3848,7 @@ class AgentConversationService:
         Core/network IO under these locks. The caller still captures the newly
         prepared prompt and obtains guarded SDK entry before invoking the model.
         """
-        from .native_execution import BuildPendingExecutionV1, BuildAppPageSelectionAuthorizedV1
+        from .native_execution import BuildAppPageSelectionAuthorizedV1
         from .build_source_free import (BuildAppPageCatalogObservedV1,
             validate_pending_app_page_selection_request, effective_pending_app_catalog)
         world_id = _world_id(world_id)
@@ -3888,7 +3887,7 @@ class AgentConversationService:
                     return turn, False
                 raise ApplicationStateConflictError('Pending page dispatch identity was reused with changed authorization')
             try:
-                execution = BuildPendingExecutionV1.model_validate_json(json.dumps(
+                execution = type(turn.graph_context_execution).model_validate_json(json.dumps(
                     turn.graph_context_execution.model_dump(mode='json', by_alias=True) | {
                         'events': [event.model_dump(mode='json', by_alias=True)
                                    for event in [*turn.graph_context_execution.events, authorization]]}))
@@ -4030,7 +4029,6 @@ class AgentConversationService:
                                           producer_proof, authorize_current_access):
         """Admit SDK page choices against the actual stored trace, never caller materials."""
         from .build_related_pages import RelatedPagesSelection
-        from .native_execution import BuildPendingExecutionV1
         from .build_source_free import BuildAppPageCatalogObservedV1, validate_pending_app_page_selection_result
         world_id = _world_id(world_id)
         if (type(selection) is not RelatedPagesSelection
@@ -4054,7 +4052,7 @@ class AgentConversationService:
             try:
                 execution = turn.graph_context_execution
                 if prior:
-                    execution = BuildPendingExecutionV1.model_validate_json(json.dumps(
+                    execution = type(execution).model_validate_json(json.dumps(
                         execution.model_dump(mode='json', by_alias=True) | {
                             'events': [event.model_dump(mode='json', by_alias=True)
                                        for event in execution.events[:selection.sequence]]}))
@@ -4909,9 +4907,9 @@ class AgentConversationService:
                 raise ApplicationStateIntegrityError('Completed Plan writing has no paired Plan proposal')
             return validate_stored_authoring_result(action, turn)
 
-    def recover_prepared_build_turn(self, result: TurnResult) -> Turn:
+    def recover_prepared_build_turn(self, result: TurnResult, *, authorize_current_access=None) -> Turn:
         """Recover an immutable acknowledged proposal, never a provider claim."""
-        return self._complete_turn(result, prepared_recovery=True)
+        return self._complete_turn(result, prepared_recovery=True, pending_current_access=authorize_current_access)
 
     def _complete_turn(self, result: TurnResult, *, prepared_recovery: bool,
                        native_output_proof=None, expected_rules_revision=None, authoring_proposal=None, native_work_proof=None,
