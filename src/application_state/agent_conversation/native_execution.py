@@ -550,11 +550,13 @@ class NativeBuildSourceSettledV1(Strict):
     admitted_from_revision: int = Field(ge=1, strict=True)
     work_event_id: UUID
     source_authority: t.NativeCorpusAuthorityV1
-    native_query: NativeGraphQueryV4 | t.NativePlanQueryUnavailableV1
+    native_query: NativeGraphQueryV4 | t.NativePlanQueryUnavailableV1 | None
 
     @model_validator(mode="after")
     def same_prepared_source(self):
         source, query = self.source_authority, self.native_query
+        if query is None:
+            return self  # The pending receipt join checks the actual no-Graph decision.
         if type(query) is t.NativePlanQueryUnavailableV1:
             if query.managed_world_id != source.managed_world_id:
                 raise ValueError("Settled Build query belongs to another managed World")

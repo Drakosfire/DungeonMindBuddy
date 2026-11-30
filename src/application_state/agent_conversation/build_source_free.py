@@ -767,8 +767,11 @@ def pending_native_terminal(execution):
     from .native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
     if not uses_build_source_observation(execution):
         return None
-    if not any(type(e) is NativeBuildSourceSettledV1 for e in execution.events):
+    source = next((e for e in execution.events if type(e) is NativeBuildSourceSettledV1), None)
+    if source is None:
         return None
+    if source.native_query is None:
+        return dict(status='ready', reason='native_retrieval_finished')
     choices = [e for e in execution.events if type(e) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, NativeReadBatchConcludedV1)]
     if not choices or (type(choices[-1]) is not NativeReadBatchConcludedV1
             and choices[-1].operation != 'finish_retrieval'):

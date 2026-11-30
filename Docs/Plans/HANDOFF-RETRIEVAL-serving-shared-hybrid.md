@@ -123,6 +123,14 @@ The scope includes the shared Graph-need authorization type and Build's
 existing capacity validation. Plan and Play retain their existing accounting.
 The parked #5241 and the active Build recovery drafts remain separate.
 
+The next serial Build change admits a source settlement without a Graph
+query only after the shared Jev decision has selected no Graph. Its
+scope is the Build ranked producer and settlement, the writer-terminal
+predicate and the existing pending Build replay. Verify the selected
+passage reaches the writer projection and stale or denied claims cannot
+close the decision. The Graph-required handoff is a separate checkpoint
+in this PR.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

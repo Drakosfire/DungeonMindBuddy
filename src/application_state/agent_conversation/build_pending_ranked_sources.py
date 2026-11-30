@@ -28,12 +28,16 @@ def _validate_grant(receipt, execution, observation, grant):
 
 
 def validate_build_ranked_source_prefix(receipt, execution, observation):
+    from .native_execution import NativeBuildSourceSettledV1
+
     grants = [e for e in execution.events if type(e) is NativePlanSeedReadAuthorizedV1]
     settlements = [e for e in execution.events if type(e) is NativePlanSeedReadSettledV1]
     decisions = (NativePlanGraphNeedAuthorizedV1, NativePlanGraphNeedObservedV1)
     if not grants and not settlements:
         if any(type(event) in decisions for event in execution.events):
             raise ValueError('Ranked Build decisions require their granted source capture')
+        if any(type(event) is NativeBuildSourceSettledV1 and event.native_query is None for event in execution.events):
+            raise ValueError('Build source settlement without Graph requires a ranked decision')
         return
     if len(grants) != 1 or len(settlements) > 1:
         raise ValueError('Build ranked capture requires one exact source grant')
@@ -53,6 +57,15 @@ def validate_build_ranked_source_prefix(receipt, execution, observation):
         raise ValueError('Build ranked sources must reach Jev before Graph acquisition')
     parent = _validate_decision_authorization(receipt, execution, settlement, authorization)
     lifecycle = tail[1:]
+    settlement_index = next((index for index, event in enumerate(lifecycle)
+        if type(event) is NativeBuildSourceSettledV1), None)
+    if settlement_index is not None:
+        final_source = lifecycle[settlement_index]
+        lifecycle = lifecycle[:settlement_index]
+        if (not lifecycle or type(lifecycle[-1]) is not NativePlanGraphNeedObservedV1
+                or lifecycle[-1].choice != 'no_graph' or final_source.native_query is not None
+                or final_source.source_authority != grant.authority):
+            raise ValueError('Ranked Build source closure requires the exact no-Graph decision and source')
     if lifecycle and type(lifecycle[-1]) is NativePlanGraphNeedObservedV1:
         observed, lifecycle = lifecycle[-1], lifecycle[:-1]
         if ([event.outcome for event in lifecycle if type(event) is t.ProviderOutcomeEventV1]
@@ -102,12 +115,25 @@ def _validate_decision_authorization(receipt, execution, settlement, authorizati
     return parent
 
 
-def advance_build_ranked_decision(turn, *, event=None, prepared_request=None, event_id=None, sdk_result=None):
+def advance_build_ranked_decision(turn, *, event=None, prepared_request=None, event_id=None, sdk_result=None,
+                                  close_without_graph=False):
     from generationengine.types import DecisionResult
     from .native_plan_graph_need import decode_graph_and_sources
 
     receipt, execution = turn.graph_context_receipt, turn.graph_context_execution
     events = execution.events
+    if close_without_graph:
+        from .native_execution import NativeBuildSourceSettledV1
+
+        if (event is not None or sdk_result is not None or prepared_request is not None or type(event_id) is not UUID
+                or not events or type(events[-1]) is not NativePlanGraphNeedObservedV1
+                or events[-1].choice != 'no_graph'):
+            raise ValueError('Ranked Build closure requires its acknowledged no-Graph decision')
+        grant, = [row for row in events if type(row) is NativePlanSeedReadAuthorizedV1]
+        work = pending_source_work(execution)
+        return NativeBuildSourceSettledV1(event_id=event_id, sequence=len(events),
+            pending_context_receipt_sha256=receipt.context_receipt_sha256, work_event_id=work.event_id,
+            admitted_from_revision=turn.revision, source_authority=grant.authority, native_query=None)
     if type(event) is NativePlanGraphNeedAuthorizedV1:
         if not events or type(events[-1]) is not NativePlanSeedReadSettledV1:
             raise ValueError('Ranked Build dispatch requires its exact settled capture')

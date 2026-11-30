@@ -826,6 +826,36 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
     assert t.Turn.model_validate_json(state.turn.model_dump_json(by_alias=True)) == state.turn
     assert state.persisted == 6 and state.materialized == 0
 
+    from application_state.agent_conversation.native_writer import model_frame
+    from application_state.agent_conversation.writer_evidence_selection import native_work_terminal
+
+    closure_id = uuid4()
+    def close(revision):
+        return state.service._advance_pending_build_ranked_decision(
+            expected_revision=revision, event_id=closure_id, close_without_graph=True, **keys)
+
+    with pytest.raises(ApplicationStateConflictError, match='stale or expired claim'):
+        close(ranked.revision)
+    state.denied = True
+    with pytest.raises(ApplicationStateConflictError, match='Current App access'):
+        close(state.turn.revision)
+    assert state.persisted == 6
+    state.denied = False
+    closed, fresh = close(state.turn.revision)
+    assert fresh and state.persisted == 7 and state.materialized == 0
+    assert t.Turn.model_validate_json(closed.model_dump_json(by_alias=True)) == closed
+    assert closed.graph_context_execution.events[-1].native_query is None
+    assert native_work_terminal(closed) == {'status': 'ready', 'reason': 'native_retrieval_finished'}
+    from application_state.agent_conversation.build_source_free import validate_pending_execution_binding
+    execution = closed.graph_context_execution
+    forgery = execution.events[-1].model_copy(update={'sequence': execution.events[-2].sequence})
+    with pytest.raises(ValueError, match='closure requires the exact no-Graph decision'):
+        validate_pending_execution_binding(closed.graph_context_receipt,
+            execution.model_copy(update={'events': [*execution.events[:-2], forgery]}))
+    frame = model_frame(closed.graph_context_receipt, closed.graph_context_execution, passages_only=True)
+    assert len(frame['native_body_evidence']['excerpts']) == 1
+    assert frame['native_body_evidence']['excerpts'][0]['text'] == text
+
 
 def test_service_pending_settlement_cannot_replace_an_admitted_source(monkeypatch):
     from application_state.errors import ApplicationStateConflictError
