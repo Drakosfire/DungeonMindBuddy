@@ -47,6 +47,12 @@ explains capture, offline reporting and independent assessment.
 Run local Buddy evaluations through the Projects storage check. Use a task slug
 you own and reuse it only for runs with compatible dependencies.
 
+The launcher shares the uv package cache at `$HOME/Projects/.cache/uv` across
+task slugs. Each task keeps its own environment and scratch directory, so
+resuming a task continues to use the same paths. Existing task-local caches
+are not moved or removed. Use uv's cache commands to manage the shared cache;
+do not delete cache entries directly while uv may be using them.
+
 ```bash
 scripts/run_local_lab.sh canon-baseline uv run python evals/canon_layering/run_benchmarks.py
 ```
