@@ -8,6 +8,21 @@ from .build_source_free import effective_pending_source
 from .native_context import BuildPendingContextReceiptV1
 
 
+def observed_build_source(receipt, execution):
+    """Recover settled observation-based Build authority without new reads."""
+    from .native_context import NativeBuildRequestQueryV1, SurfaceNativeContextReceiptV1
+    from .native_execution import NativeBuildSourceSettledV1, validate_context_binding
+
+    if type(receipt) is BuildPendingContextReceiptV1:
+        return effective_pending_source(receipt, execution)
+    if (type(receipt) is not SurfaceNativeContextReceiptV1
+            or type(receipt.native_query) is not NativeBuildRequestQueryV1):
+        raise ValueError('Observed Build source requires its actual Build receipt')
+    execution = validate_context_binding(receipt, execution)
+    settlement = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
+    return (settlement.source_authority, settlement.native_query) if settlement is not None else None
+
+
 def prepared_pending_source(receipt, execution):
     if type(receipt) is not BuildPendingContextReceiptV1:
         raise ValueError('Prepared pending source requires its actual Build receipt')

@@ -123,11 +123,9 @@ def _resolve_native_body_excerpt(*, world_id, turn_id, citation_index, principal
             raise SourcePassageOpenError('native_body_completion_unavailable', 404)
         turn = turn.base_projection.turn
     from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-    from application_state.agent_conversation.native_execution import BuildPendingExecutionV1
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
     authoring = type(turn.completion) is t.BuildAuthoringCompletionV1
-    pending = (type(turn.graph_context_receipt) is BuildPendingContextReceiptV1
-        and type(turn.graph_context_execution) is BuildPendingExecutionV1
+    pending = (uses_build_source_observation(turn.graph_context_execution)
         and (type(turn.completion) is SurfaceNativeCompletionV1 or authoring))
     shared = (type(turn.graph_context_receipt) is t.SurfaceNativeContextReceiptV1
         and (type(turn.completion) is SurfaceNativeCompletionV1 or authoring))
@@ -143,8 +141,8 @@ def _resolve_native_body_excerpt(*, world_id, turn_id, citation_index, principal
     pending_source = None
     if pending:
         try:
-            from application_state.agent_conversation.build_source_free import effective_pending_source
-            pending_source = effective_pending_source(turn.graph_context_receipt, turn.graph_context_execution)
+            from application_state.agent_conversation.build_pending_native import observed_build_source
+            pending_source = observed_build_source(turn.graph_context_receipt, turn.graph_context_execution)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise SourcePassageOpenError('native_body_access_unavailable', 409) from exc
     if authoring:

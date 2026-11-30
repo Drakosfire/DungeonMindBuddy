@@ -3648,7 +3648,8 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
         assert 'Do not search again' in rendered
         row, references = stored_row(completed)
         assert repository._turn_from_row(None, row, references=references) == completed
-        assert_shared_build_terminal_readback(completed)
+        shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
+        shared_turn = repository._turn_from_row(None, shared_row, references=shared_refs)
         from apps.live_control_server.services.agent_turn_service import project_plan_turn_context, AgentTurnServiceError
         from apps.live_control_server.models.agent_turn import AgentBuildPendingContextResponseV1
         projected = project_plan_turn_context(completed, delivery_replay=True)
@@ -3670,6 +3671,14 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
         assert type(replay.knowledge_context) is AgentBuildPendingContextResponseV1
         assert replay.answer.text==completed.assistant_text and replay.graph.status=='not_requested'
         assert all(value is None for key,value in replay.graph.model_dump().items() if key!='status')
+        shared_replay = _completed_turn_replay(request,
+            owner={'kind':'world','id':completed.world_id,'name':'Synthetic World'}, turn=shared_turn)
+        assert shared_replay.knowledge_context.receipt == shared_turn.graph_context_receipt
+        assert shared_replay.knowledge_context.completion == shared_turn.completion
+        assert shared_replay.answer.text == replay.answer.text and shared_replay.graph == replay.graph
+        with pytest.raises(AgentTurnServiceError, match='admitted request'):
+            _completed_turn_replay(request.model_copy(update={'message':'Different request'}),
+                owner={'kind':'world','id':completed.world_id}, turn=shared_turn)
         with pytest.raises(AgentTurnServiceError,match='admitted request'):
             _completed_turn_replay(request.model_copy(update={'message':'Different request'}),
                 owner={'kind':'world','id':completed.world_id},turn=completed)
@@ -3710,6 +3719,14 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
             assert body['turns'][0]['knowledge_context']['completion']['collaboration']['destination']['title']=='Maelthor'
             assert body['turns'][0]['conversation_draft_available'] is True
             assert order==['auth','pointer','pointer']
+            order.clear()
+            fake.list_turns = lambda *args, **kwargs: [shared_turn]
+            fresh = client.get(f'/agent/worlds/{completed.world_id}/conversation',
+                params={'include_turn_correlation':'true'})
+            assert fresh.status_code == 200, fresh.text
+            context = fresh.json()['turns'][0]['knowledge_context']
+            assert context == shared_replay.knowledge_context.model_dump(mode='json', by_alias=True)
+            assert order == ['auth', 'pointer', 'pointer']
             order.clear()
             def deny(*args,**kwargs):
                 order.append('denied')
@@ -5175,6 +5192,15 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     row, references = stored_row(completed)
                     assert repository._turn_from_row(None, row, references=references) == completed
                     shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
+                    reopened = repository._turn_from_row(None, shared_row, references=shared_refs)
+                    shared_delivery = project_plan_turn_context(reopened, delivery_replay=True)
+                    assert shared_delivery.receipt.native_query.schema_ == "dmb_native_build_request_query_v1"
+                    assert shared_delivery.delivery_replay
+                    if mode == 'loop_selection_main_object':
+                        assert shared_delivery.deferred_build_citations == projected.deferred_build_citations.model_copy(
+                            update={"context_receipt_sha256": reopened.graph_context_receipt.context_receipt_sha256})
+                    else:
+                        assert shared_delivery.deferred_build_citations is None
                     if mode == 'loop_selection_main_object':
                         shared_row["completion"]["native_assertion_citations"][0]["read_revision_id"] = "other-revision"
                         shared_row["graph_context_execution"]["events"][-1]["completion_sha256"] = t.canonical_sha256(
@@ -5187,6 +5213,24 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     assert len(writers) == len(searches) == 1
                     assert all(len(body['state'].get('dialogue_reference', body['state'].get('conversation', {}).get('history', []))) in {60, 120}
                         for body in calls)
+                    service = SimpleNamespace(inspect_turn=lambda **_: reopened)
+                    if mode == 'loop_selection_main_object':
+                        from apps.live_control_server.services.native_statement_clause_reads import open_assertion_source
+
+                        monkeypatch.setattr(native_graph_reads, 'resolve_managed_world_binding', lambda _: memory.bound)
+                        monkeypatch.setattr(native_graph_reads.statements.native, 'repository', lambda: memory.repo)
+                        exact = open_assertion_source(world_id=reopened.world_id, turn_id=reopened.turn_id,
+                            citation_index=0, principal=principal, service=service)
+                        assert exact.citation == reopened.completion.native_assertion_citations[0]
+                    else:
+                        from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
+
+                        exact = open_native_body_excerpt(world_id=reopened.world_id, turn_id=reopened.turn_id,
+                            citation_index=0, principal=principal, service=service,
+                            repository=memory.repo, resolve_identity=lambda _: memory.bound)
+                        assert exact.citation == reopened.completion.native_body_citations[0]
+                    assert exact.content == source_body
+                    assert len(searches) == 1
                     return
                 def run():
                     driver = PlanJevDriver(runtime_adapter, dialogue=dialogue, settled_build=True)
