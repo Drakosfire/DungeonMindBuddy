@@ -4536,9 +4536,14 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
             grants = ({'event_id': grant_id, **target},)
             if failure is None:
                 before = state.turn
-                with pytest.raises(ApplicationStateError, match='exact prepared-input admission owner'):
-                    state.service.authorize_native_direct_sources(before.world_id, before.conversation_id, before.turn_id,
-                        expected_revision=before.revision, expected_attempt=before.attempt, grants=grants)
+                from application_state.agent_conversation import service as app_service
+
+                with monkeypatch.context() as readonly:
+                    readonly.setattr(app_service, '_execution_append_transaction', state.uow)
+                    readonly.setattr(state.service, '_lock_execution_append_turn', lambda *_: before)
+                    with pytest.raises(ApplicationStateError, match='exact prepared-input admission owner'):
+                        state.service.authorize_native_direct_sources(before.world_id, before.conversation_id, before.turn_id,
+                            expected_revision=before.revision, expected_attempt=before.attempt, grants=grants)
                 assert state.turn == before
             assert call('authorize_native_direct_sources', grants=grants)[1]
         else:
@@ -4754,6 +4759,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     answers = {}
                     for name, question in body['questions'].items():
                         chosen = ('include' if name == f'candidate_{pick}' else 'exclude') if name.startswith('candidate_') else 'finish_retrieval'
+                        if name == 'post_read_plan': chosen = 'review_after_reads'
                         if mode == 'loop_invalid': chosen = 'not_offered'
                         answers[name] = {'type': 'choice', 'choice': chosen, 'confidence': 1,
                             'probabilities': {key: float(key == chosen) for key in question['criteria']}}
@@ -5046,6 +5052,15 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
             if section_mode:
                 return call('observe_native_body_reads', reads=(command,), capture=material)
             return call('observe_native_direct_sources', reads=(dict(command, result=material),))
+
+        if mode == 'section':
+            def forbidden_read(*args):
+                pytest.fail('Build must materialize the body before acquiring the App lock')
+
+            with pytest.raises(ApplicationStateError, match='detached source captures'):
+                call('observe_native_body_reads', reads=(dict(event_id=event_id, authorization_event_id=grant_id),),
+                    read=forbidden_read)
+            assert state.persisted == before
 
         if mode in {'binding_changed', 'principal_lost', 'section_binding_changed'}:
             with pytest.raises(ValueError):

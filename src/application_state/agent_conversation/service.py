@@ -3285,6 +3285,8 @@ class AgentConversationService:
     def observe_native_body_reads(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, reads, read=None, capture=None, authorize_current_access=None):
         from .native_reads import observe_body_reads_locked
+        if authorize_current_access is not None and read is not None:
+            raise ApplicationStateValidationError('Build body observations require detached source captures')
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             authorize_current_access=authorize_current_access,
