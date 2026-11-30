@@ -1,0 +1,56 @@
+# When Buddy may retrieve
+
+**Design authority for Build, Plan and Play.** This decision governs when a turn may acquire evidence, how acquisition finishes, and which work can be deleted. It describes the target architecture. The [action catalog](../../evals/plan-authoring-benchmark.md#action-catalog) owns action availability and fulfillment evidence. The [context compilation decision](DECISION-agent-context-compilation.md) owns model-facing context. A change to a decision below belongs in this document and its affected benchmark contrast before a handoff relies on it.
+
+## The ordinary path
+
+```mermaid
+flowchart TD
+    A[User sends a message or activates a control] --> B{Bound operator control?}
+    B -->|Yes| X[Existing action or recovery owner]
+    B -->|No| I[Choose intended action using only supplied context]
+    I -->|Clarification needed to proceed| Q[Ask and wait]
+    I -->|Capability unavailable| H[Explain or offer supported handoff]
+    I -->|Inputs sufficient| F[Fulfill the chosen action]
+    I -->|Needs external evidence| G[Identify missing support and allowed source scope]
+    G -->|Exact source known| R[Acquire selected passage or batch]
+    G -->|Discovery necessary| D[Discover within scope and select]
+    D --> R
+    R -->|Sufficient or useful partial answer| F
+    R -->|Specific unresolved gap and useful next step| G
+    R -->|Exhausted or unavailable| U[Report gap or ask for missing input]
+    F -->|Review required| V[Stage proposal and await operator decision]
+```
+
+1. **Bound controls dispatch to their owner.** Confirm, Apply, Save, recorded roll and explicit Generate each retain their own permission, target, revision, effect and replay contract. Confirming a reviewed page requires zero Jev calls, writer calls and fresh evidence acquisitions. Generate may use its image provider. Retry of a question starts a fresh attempt on the same entry. Recovery of a mutation with an uncertain outcome checks its receipt before considering another effect.
+2. **Intent selection has no acquisition capability.** Use the utterance and relevant admitted surface, selection, conversation and outstanding work available at Send. A short “do that” can require earlier dialogue. Resolving that reference grants neither search nor confirmation. An absent action capability yields a supported handoff. A missing preference may require a question. If the user asks for research or an answer in chat, paragraph placement is immaterial. When only an optional later write is ambiguous, complete the requested answer first. If they ask to insert at an ambiguous anchor and placement blocks the edit, clarify first.
+3. **Sufficient inputs go straight to fulfillment.** Discussion, a chat draft, a staged edit, an image direction or a supported direct action each has its own destination. Loading authorized retained dialogue or resolving an exact target may be necessary. Preserve the full conversation's usable evidence, including earlier passages outside the recent-turn window. Conversation claims can support a conversation-based draft; source-attributed claims need admitted evidence with reopenable citations. Drafting grants no permission to save, publish, generate or place. Opening a tool and completing its action are separately observable.
+4. **Only a concrete evidence need enables acquisition.** The decision to acquire is distinct from choosing the user's action. No combined intent-and-read ballot, catalog preload, Graph preparation, lexical inspection or speculative read before this boundary. This imposes no mandatory second model call: a bound explicit request to read a known saved source can go directly to its reader. A requested different source or current revision must be honored even when retained evidence is topically sufficient. Use the narrowest eligible owner, including the distinct public Rules and World owners when both are requested. Contradictory optional read votes cannot override anchored scope.
+5. **Each round has an exit.** Honor Jev's prospective finish when the selected batch settles successfully. A partial, unavailable or conflicting result cannot satisfy a required witness. Continue only for a specific outstanding need with a new eligible acquisition. A repeated selection without progress, exhausted scope or spent budget yields a qualified answer, a focused question or a reported gap as appropriate. No automatic widening of scope. This permits genuine second hops without rewarding repeated review of identical offers.
+
+The host enforces the chosen scope at the acquisition entry points, including calls made during request preparation. Mentioning a named entity, opening a surface or selecting an edit action supplies no read grant. Keep action, evidence scope and permission to mutate independent through retries. Use the same contracts across unseen subjects and surfaces.
+
+## One acquisition implementation
+
+Surface adapters bind the principal, World, conversation, target, revision and capability. Source owners continue to authorize and return exact passages. One committed retrieval coordinator serves every surface and returns admitted evidence to the chosen action owner. The writer receives relevant passages, dialogue and citation aliases once. Host identifiers, grants, timings and receipts stay outside serialized provider input.
+
+- Reuse retained evidence after verifying current access and the requested freshness. Deduplicate exact authorized source revisions and spans within the turn. A catalog match, a previous model assertion or a text mention cannot stand in for a passage.
+- Commit the selected batch grant before source I/O. Release App row locks during acquisition. Commit outcomes under the current principal, target, claim, revision and access fences; preserve exact per-source successes and failures. Revoked or stale results cannot reach the consumer. Each ordinary batch has one grant commit and one outcome commit. Independently governed external operations retain their own recovery contracts.
+- Validate the new events against their authorized predecessor and advance the ordered checkpoint atomically. Keep full reconstruction for recovery, historical inspection and integrity verification. Exact retries resolve once; a partially acknowledged batch cannot be silently replayed. Preserve citation revision, span, conflicts and gaps through review and reload.
+- Keep the existing readers, measured batch acquisition and explicit final-batch closure. Delete duplicate pending admissions, drivers, writers of retrieval state, fallback dispatch, repeated full-history validation on append and unused catalog construction. Introduce no replacement event ledger, global evidence cache, ranking service or surface-specific retrieval loop. Historical codecs remain readable while retained records require them. Retirement concerns App retrieval execution; Graph publication remains with its owner.
+
+## Evidence that can falsify the design
+
+| Decision under test | Owning benchmark and required observation |
+| --- | --- |
+| Choose an action before acquiring anything | [Right Action](../../evals/right-action-decision-benchmarks.md) separates utterance-only choice, context effects and anchored enforcement. Keep paired short continuations, supplied edits with contradictory optional votes, and an edit requiring an exact external lookup. These three protocols are registered and unrun at adoption. |
+| Skip unnecessary reads without suppressing necessary ones | [Negative retrieval](../../evals/negative_retrieval/README.md) covers Shepherd, early-context reuse, partial answers and different-source controls. From Send count attempts, including speculative, failed and cancelled work, at every acquisition owner. An observed forbidden read fails. An incomplete journal leaves zero unproven. Report retained-context loading, target validation, and evaluator citation reopening separately. |
+| Fulfill the action with exactly the requested effects | [LONG-CHAT-PAGE-1](../../evals/README.md#long-chat-page-creation) and [AW10](../../evals/plan-authoring-benchmark.md#aw10--maelthor-from-the-conversation) check draft, review, confirm, reload and retained citations. Long-chat probes currently cover part of acquisition. [Conversation to image](../../evals/README.md#conversation-to-image) distinguishes direction, generation and placement. Use the catalog's operator controls for receipt replay, stale targets, unavailable actions and absence of premature effects. |
+| Preserve multi-hop speed and evidence | The [ordinary retrieval cohort](../../evals/README.md#ordinary-retrieval-benchmarks) measured **6.541 s median dispatch to writer-ready, 15/15 contexts, 72/72 evidence items**. Use it as the reference, with six seconds the optimization target. Keep the case requiring round two. Report median, slowest case, per-case timing, calls, package size and exact reopened support. The historical [combined opening ballot](../Plans/HANDOFF-RETRIEVAL-opening-batch.md) performed lexical discovery even on writing requests. Its timing qualifies the reference; its eager admission is retired by this design. |
+| Detect host cost and user-visible regressions | Replay identical selected reads at short and long execution prefixes. Separate connection, lock wait, row transfer, validation, materialization, write/readback and commit using the [latency waterfall](../../evals/README.md#latency-waterfall). Report uncovered wall time and overlapping spans. Exercise the [Stafl trace](../Experiments/FIXTURE-Stafl-retrieval-continuation.md) and unseen contrasts with ordinary Jev and real source owners. Capture writer-ready and visible completion separately. |
+
+## Delivery and deletion
+
+Deliver serially. First qualify fenced batch acquisition on one existing committed owner with matched evidence, crash/retry, revoked access and short/long-prefix timings. Then adopt it on ordinary Build, Plan and Play with the no-retrieval exits above, removing each superseded producer as its callers move. Verify current, concurrent and rollback readers against retained records. Account for outstanding grants before disabling the last pending producer. Retain only compatibility justified by stored or in-flight state.
+
+A routing or speed claim requires ordinary, unscripted evidence and the affected held-out contrasts. A controlled replay isolates costs. A signed-in smoke on the deployed candidate establishes what the user can do. For this migration, verify a no-retrieval action, a long-chat reviewed creation and an actual multi-hop request through the app. Preserve the one-clone evaluation protocol. Record measured regressions and missing owner observations against the existing benchmark. Any exception to the acquisition boundary requires a reviewed change to this decision with a counterexample and an acceptance case.
