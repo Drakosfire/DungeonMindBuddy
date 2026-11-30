@@ -32,6 +32,8 @@ from .jev_retrieval_contract import Digest, NativePlanBatchDecisionInputV3, Retr
 class NativePlanOpeningInputV1(PlanRequestedWorkInputV8, NativePlanBatchDecisionInputV3):
     schema_: Literal['dmb_native_plan_opening_input_v1'] = Field(
         default='dmb_native_plan_opening_input_v1', alias='schema')
+    source_requirement_guidance_version: Literal["v1"] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     work_choice_guidance_version: Literal['v1'] | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
@@ -168,6 +170,8 @@ class NativePlanOpeningInputV2(PlanRequestedWorkInputV9, NativePlanOpeningInputV
     schema_: Literal['dmb_native_plan_opening_input_v2'] = Field(
         default='dmb_native_plan_opening_input_v2', alias='schema')
     author_scope_binding: NativePlanOpeningScopeBindingV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+    captured_selection_version: Literal["v1"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     implicit_caret_version: Literal['v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     evidence_relevance_version: Literal['v1'] | None = Field(
@@ -677,6 +681,30 @@ def bind_opening_author_scope(execution, observation_event_id, observation):
         observation=observation, page_edit_intent=intent)
 
 
+def can_skip_author_scope_recheck(request, observation, capture):
+    from .plan_author_location import UnscopedLocation, explicit_direction_options
+    from .plan_contextual_targets import UNSTATED_INSERTION_LOCATION
+
+    # A bare caret supplies no location for an explicit discussion decision.
+    # Keep the provider observation intact and preserve the direction veto.
+    unscoped_relation = observation.relation == 'unresolved' or (
+        observation.relation == UNSTATED_INSERTION_LOCATION
+        and observation.page_edit_intent == 'discussion'
+        and not explicit_direction_options(request.question, allow_plain_prose=True)
+    )
+    return (
+        not request.dialogue
+        and request.requested_operation is None
+        and (capture is None or not capture.selected_text)
+        and observation.page_edit_intent in ('discussion', 'unresolved')
+        and unscoped_relation
+        and observation.selected_alias == 'none'
+        and isinstance(observation.scope, UnscopedLocation)
+        and not _author_scope_offers(request)
+        and not author_scope_review_required(request.question, observation, observation)
+    )
+
+
 def author_scope_review_required(question, first, second):
     from .plan_author_location import explicit_direction_options, explicit_scope_conflict, nominal_scope_needs_review
 
@@ -792,6 +820,14 @@ def prepare_opening_decision(request):
         )
         questions = tuple(q.model_copy(update={'question': q.question + guidance})
             if q.name in graph_votes else q for q in questions)
+    if request.source_requirement_guidance_version == "v1":
+        state["required_source_policy"] = (
+            "The author needs evidence outside the supplied conversation and current Plan. "
+            "If the request identifies a source to read or cite, include the offered candidate that "
+            "matches it. A familiar answer or overlapping Plan text does not replace the requested "
+            "source. Exclude adjacent sources unless they support another requested detail. "
+            "If the requested source is absent, keep that as an evidence gap."
+        )
     return DecisionRequest(provider=work.provider, model=work.model,
         state=state, questions=(*work_questions, *questions), max_transport_retries=0)
 
@@ -880,6 +916,7 @@ def validate_opening_prefix(context, prefix, *, execution, author_scope_event_id
         if any(type(event) is not t.BuildAuthoredReferencesCapturedV1 for event in prefix):
             raise ValueError("Plan intent must precede source reads and all provider calls")
         return
+    original_prefix = prefix
     from .native_corpus import NativeCorpusAuthorityV1, NativePlanRequestSearchAuthorizedV1, NativeBodySearchObservedV1
     from .native_retrieval import NativePlanAuthorScopeAuthorizedV1, NativePlanGraphNeedAuthorizedV1
     attempts = [e for e in prefix if isinstance(e, t.ProviderAttemptAuthorizedEventV1)]
@@ -929,11 +966,24 @@ def validate_opening_prefix(context, prefix, *, execution, author_scope_event_id
     elif attempts:
         raise ValueError('Opening SDK must be the first actual provider attempt')
     grants = [e for e in prefix if isinstance(e, NativePlanRequestSearchAuthorizedV1)]
+    from .native_corpus import plan_intent_excludes_source_discovery
+
+    if plan_intent_excludes_source_discovery(original_prefix):
+        if grants:
+            raise ValueError("Conversation-only Plan intent cannot carry a source discovery grant")
+        return
     from .native_corpus import controller_selected_source_discovery
     if controller_selected_source_discovery(execution):
         if grants:
             raise ValueError('Controller-selected discovery cannot use an automatic request grant')
-    elif isinstance(context.source_authority, NativeCorpusAuthorityV1):
+        return
+    from .native_plan_graph_need import effective_plan_source_authority
+
+    if isinstance(effective_plan_source_authority(context, prefix), NativeCorpusAuthorityV1):
+        # Source-blind interpretation can precede discovery. Historical turns
+        # with discovery already in the prefix still require exact settlement.
+        if author_scope_recheck and not grants:
+            return
         if (len(grants) != 1 or len([e for e in prefix if isinstance(e, NativeBodySearchObservedV1)
                 and e.authorization_event_id == grants[0].event_id]) != 1):
             raise ValueError('Opening SDK requires actual settled request-owned discovery')
@@ -947,10 +997,12 @@ def validate_opening_sdk_entry(execution, outcome, expected_authorization):
     This is the same real authorization already proven against prepared bytes,
     not a new receipt or permission to replay an interrupted provider.
     """
-    from .native_retrieval import NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1
+    from .native_retrieval import (NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1,
+        NativePlanGraphNeedAuthorizedV1)
     authorizations = [e for e in execution.events if isinstance(e, t.ProviderAttemptAuthorizedEventV1)]
     current = authorizations[-1] if authorizations else None
-    opening_entry = (type(current) in (NativePlanOpeningAuthorizedV1, NativePlanAuthorScopeAuthorizedV1)
+    opening_entry = (type(current) in (NativePlanOpeningAuthorizedV1, NativePlanAuthorScopeAuthorizedV1,
+        NativePlanGraphNeedAuthorizedV1)
         and outcome.outcome == 'sdk_entered' and outcome.provider_attempt_id == current.provider_attempt_id)
     if opening_entry:
         if type(expected_authorization) is not type(current) or expected_authorization != current:
@@ -966,8 +1018,8 @@ def request_manifest(*, action, work_context, source_authority_sha256, native_qu
         intent=action.intent.model_dump(mode='json', by_alias=True),
         work_capabilities=dict(authoring_capture_sha256=action.authoring_capture.sha256 if action.authoring_capture is not None else None,
             placement_catalog_sha256=action.placement_catalog.sha256 if action.placement_catalog is not None else None,
-            related_page_catalog_sha256=t.canonical_sha256([p.model_dump(mode='json', by_alias=True)
-                for p in action.related_page_catalog]),
+            related_page_catalog_sha256=(None if action.related_page_catalog is None else
+                t.canonical_sha256([p.model_dump(mode='json', by_alias=True) for p in action.related_page_catalog])),
             **({'document_title': action.document_title} if type(action) is NativePlanActionV3 else {})),
         work_context=work_context.model_dump(mode='json', by_alias=True),
         provenance_sha256=provenance_sha256,

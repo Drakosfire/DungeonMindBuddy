@@ -35,3 +35,19 @@ A compatible reader refuses to resume an unfinished pending-source Plan turn
 after exact request reconciliation and before work, Graph, or provider
 preparation. It leaves the saved attempt intact for the intent-first runtime.
 Completed history and Graph Details replay use the original settled revision.
+
+## Intent producer on the live reader
+
+The compatible reader shipped as `3961fa1807c87814925398349e5fe5169e632962`.
+[Actions cutover 46468457806](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46468457806)
+verified the exact live image, protected-row preservation and final-archive
+restore. This commit is the serving parent for the serial producer port.
+
+The port owns the Plan opening, native Plan source decisions, and their App
+admission and replay boundaries. Preserve existing Build selected-source and
+saved-statblock reads and the serving schema `20261130_0221`. Do not carry the
+earlier main migration into this port. Compare the ordinary Plan opening,
+saved-source citation reopening, and captured caret recovery on the isolated
+App evaluator with the existing read-only Core. Keep provider transport
+simulated for these controls. Use ordinary Jev with the writer off for the
+registered cohort only after the producer controls pass.

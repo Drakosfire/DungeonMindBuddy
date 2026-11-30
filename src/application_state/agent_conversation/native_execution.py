@@ -142,7 +142,7 @@ class NativePlayActionV1(Strict):
 class NativePlanActionV2(NativePlanActionV1):
     """Current Plan freezes the same saved-page capability used by Build."""
     action_version: Literal['plan_saved_authored_pages_v2'] = 'plan_saved_authored_pages_v2'
-    related_page_catalog: tuple[PagePointer, ...]
+    related_page_catalog: tuple[PagePointer, ...] | None
     # Absent for every historical action; omitted from its canonical commitment.
     source_discovery_mode: Literal['controller_selection_v1'] | None = Field(
         default=None, exclude_if=lambda value: value is None)
@@ -154,7 +154,7 @@ class NativePlanActionV2(NativePlanActionV1):
 
     @model_validator(mode="after")
     def saved_pages(self):
-        rows = self.related_page_catalog
+        rows = self.related_page_catalog or ()
         if (len({p.document_id for p in rows}) != len(rows)
                 or any(p.world_id != self.intent.world_id
                     or str(p.document_id) == str(self.intent.primary_work.object_id) for p in rows)):
@@ -394,6 +394,8 @@ class NativePlanOpeningSelectedV2(NativePlanOpeningSelectedV1):
     author_scope_binding: NativePlanOpeningScopeBindingV1 | None = Field(
         default=None, exclude_if=lambda value: value is None)
     scope_document_title: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    captured_selection_version: Literal["v1"] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     source_placement_relation: str | None = Field(default=None, exclude_if=lambda value: value is None)
     scope_description_matches: dict[int, tuple[str, ...]] | None = Field(
         default=None, exclude_if=lambda value: value is None)
@@ -439,11 +441,13 @@ class NativePlanOpeningSelectedV2(NativePlanOpeningSelectedV1):
                 document_title=self.scope_document_title, description_matches=self.scope_description_matches,
                 excluded_description_matches=self.excluded_scope_description_matches,
                 locator_passages=self.locator_passage_selectors, literal_excerpt=self.literal_paragraph_excerpt,
-                scope_refused=self.scope_refused is True, page_edit_intent=self.author_scope_binding.page_edit_intent)
+                scope_refused=self.scope_refused is True, page_edit_intent=self.author_scope_binding.page_edit_intent,
+                captured_selection_version=self.captured_selection_version)
         else:
             if any(value is not None for value in (self.source_placement_relation, self.scope_document_title,
                     self.scope_description_matches, self.excluded_scope_description_matches,
-                    self.locator_passage_selectors, self.literal_paragraph_excerpt, self.scope_refused)):
+                    self.locator_passage_selectors, self.literal_paragraph_excerpt, self.scope_refused,
+                    self.captured_selection_version)):
                 raise ValueError('Source relation, title and description matches require retained author scope')
             fields = resolve_component_targets(capture, catalog, self.requested_intent,
                 self.requested_placement_relation, self.requested_paragraph_scope,
@@ -743,6 +747,8 @@ def selected_source_terminal(context, execution):
 from .build_pending_app_coverage import (BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1,
     validate_coverage_authorization, validate_coverage_decision)
 
+from .build_related_pages import PlanPageCatalogObservedV1
+
 
 SurfaceNativeEvent = Annotated[
     t.ProviderAttemptAuthorizedEventV3 | t.ProviderAttemptAuthorizedEventV5
@@ -766,7 +772,7 @@ SurfaceNativeEvent = Annotated[
     | t.BuildOpeningIntentSelectedV1 | BuildSourceScopeAuthorizedV1
     | t.BuildRequestedWorkResolutionV1 | t.BuildReviewedActionSelectionV2 | t.BuildReviewedActionSelectionV1
     | t.BuildWriterEvidenceSelectionV1 | t.BuildWriterEvidenceSelectionV2 | t.BuildPlanOutputContractV2
-    | t.RelatedPagesSelection | t.RelatedPageRead | BuildSavedStatblockReadV1
+    | t.RelatedPagesSelection | t.RelatedPageRead | PlanPageCatalogObservedV1 | BuildSavedStatblockReadV1
     | BuildAppPageCatalogObservedV1 | BuildAppPageSelectionAuthorizedV1
     | BuildAppCoverageAuthorizedV1 | BuildAppCoverageDecidedV1
     | t.BuildAuthoredReferencesCapturedV1 | BuildAuthoredReferenceAuthorizedV2
@@ -1254,6 +1260,28 @@ class SurfaceNativeExecutionV1(Strict):
                     raise ValueError("Prior body evidence requires the unique producing Build work decision")
             if isinstance(event, BuildSavedStatblockReadV1):
                 validate_saved_statblock_read(event, self)
+            if type(event) is PlanPageCatalogObservedV1:
+                prefix = self.events[:event.sequence]
+                from .native_plan_graph_need import NativePlanGraphQueryClosedV1
+                from .native_plan_opening import NativePlanAuthorScopeObservedV1
+
+                source_needed = any(type(row) is NativePlanAuthorScopeObservedV1
+                                    and row.scope_observation.source_use == "source_needed" for row in prefix)
+                saved_page_intents = [row for row in prefix if type(row) is NativePlanAuthorScopeObservedV1
+                                      and row.scope_observation.source_use == "saved_page_only"
+                                      and row.scope_observation.requested_work != "clarify"]
+                settlements = [row for row in prefix if type(row) is NativePlanGraphQuerySettledV1
+                               or (source_needed and type(row) is NativePlanGraphQueryClosedV1)]
+                authority = [*saved_page_intents, *settlements]
+                if (type(action) not in (NativePlanActionV2, NativePlanActionV3)
+                        or action.related_page_catalog is not None
+                        or len(authority) != 1 or authority[0].event_id != event.source_decision_event_id
+                        or any(type(row) is PlanPageCatalogObservedV1 for row in prefix)
+                        or len({page.document_id for page in event.pages}) != len(event.pages)
+                        or any(page.world_id != action.intent.world_id
+                               or str(page.document_id) == str(action.intent.primary_work.object_id)
+                               for page in event.pages)):
+                    raise ValueError("Plan page catalog differs from the settled source-seeking work")
             if isinstance(event, t.RelatedPageRead) and type(self.policy.action) not in (NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3):
                 raise ValueError("Saved-page read lacks its actual surface capability")
             if isinstance(event, _PLAN_WORK_EVENTS) and not isinstance(self.policy.action, NativePlanActionV1):
