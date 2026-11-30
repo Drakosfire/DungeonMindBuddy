@@ -110,10 +110,16 @@ def validate_pending_source_settlement(receipt, settlement):
         raise ValueError("Source settlement requires the distinct pending Build codec")
     # Do not trust model_copy/model_construct values to have run validators.
     BuildPendingContextReceiptV1.model_validate_json(receipt.model_dump_json(by_alias=True))
+    _join_source_settlement(receipt.context_receipt_sha256, receipt.source_observation, settlement)
+
+
+def _join_source_settlement(receipt_sha256, observed, settlement):
+    from .native_execution import NativeBuildSourceSettledV1
+
     NativeBuildSourceSettledV1.model_validate_json(settlement.model_dump_json(by_alias=True))
-    if settlement.pending_context_receipt_sha256 != receipt.context_receipt_sha256:
+    if settlement.pending_context_receipt_sha256 != receipt_sha256:
         raise ValueError("Source settlement differs from its pending receipt")
-    observed, source = receipt.source_observation, settlement.source_authority
+    source = settlement.source_authority
     binding = observed.binding
     revision = observed.requested_or_observed_revision
     if binding is None or revision is None:
@@ -156,7 +162,7 @@ def _join_pending_source(receipt, execution):
     """Join components already freshly decoded by their owning boundary."""
     from . import types as t
     from .native_context import work_world_id
-    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
+    from .native_execution import BuildPendingExecutionV1
     from .native_context import BuildPendingContextReceiptV1
     from .build_world_context import validate_work_intent
     if type(receipt) is not BuildPendingContextReceiptV1 or type(execution) is not BuildPendingExecutionV1:
@@ -167,17 +173,23 @@ def _join_pending_source(receipt, execution):
             or policy.action.intent.world_id != work_world_id(work)):
         raise ValueError("Pending action, work and observation commitments differ")
     validate_work_intent(work.source_basis, policy.action.intent)
-    for index, event in enumerate(execution.events):
-        if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
-            t.validate_provider_envelope_accounting(receipt.assembled_input,
-                execution.model_copy(update={'events': execution.events[:index]}), event)
-    if receipt.source_observation.requested_revision_id != policy.action.intent.graph_request.revision_pin:
+    return _join_build_source_observation(receipt, execution, receipt.source_observation,
+        receipt.conversation_observation, verified_prefix_count=verified_prefix_count)
+
+
+def _join_build_source_observation(receipt, execution, observed, captured, *, verified_prefix_count=0):
+    """Bind the original source and pointer observations to an acknowledged opening."""
+    from . import types as t
+    from .native_execution import NativeBuildSourceSettledV1, _validate_provider_accounting
+
+    policy, work = execution.policy, receipt.work_context
+    _validate_provider_accounting(receipt.assembled_input, execution, verified_prefix_count)
+    if observed.requested_revision_id != policy.action.intent.graph_request.revision_pin:
         raise ValueError("Pending observation differs from the explicitly requested revision")
     for event in execution.events:
         if type(event) is t.BuildDraftContextCapturedV1:
             if event.record.snapshot.saved_basis() != work.source_basis.model_dump(mode="json", by_alias=True):
                 raise ValueError("Pending working draft differs from its frozen source basis")
-            captured = receipt.conversation_observation
             if (event.record.conversation_id != captured.conversation_id
                     or event.record.expected_pointer_revision != captured.pointer_revision):
                 raise ValueError("Pending draft differs from its captured conversation pointer")
@@ -212,7 +224,7 @@ def _join_pending_source(receipt, execution):
     if not settlements:
         return None
     settlement, = settlements
-    validate_pending_source_settlement(receipt, settlement)
+    _join_source_settlement(receipt.context_receipt_sha256, observed, settlement)
     from .native_batch_completion import selected_read_closure
     from .native_retrieval import NativeReadBatchConcludedV1
 
@@ -382,8 +394,9 @@ def pending_work_requests_evidence(work, policy):
 def _pending_evidence_work(execution):
     """Pre-coverage work shape only; never permission for source preparation."""
     from . import types as t
-    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
-    if type(execution) is not BuildPendingExecutionV1:
+    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1, SurfaceNativeExecutionV1
+    if (type(execution) is not BuildPendingExecutionV1
+            and not (type(execution) is SurfaceNativeExecutionV1 and execution.policy.build_request_opening)):
         raise ValueError("Pending settlement requires its concrete execution")
     rows = [event for event in execution.events if type(event) is t.BuildRequestedWorkResolutionV1]
     if len(rows) != 1 or any(type(event) is NativeBuildSourceSettledV1 for event in execution.events):

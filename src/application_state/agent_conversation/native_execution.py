@@ -239,10 +239,16 @@ class SurfaceNativeExecutionPolicyV1(Strict):
     max_total_provider_output_tokens: int | None = Field(ge=1, strict=True)
     controller_continuation_accounting: t.BuildControllerContinuationAccountingV4 | t.BuildControllerContinuationAccountingV3 | None
     writer_context_budget: t.BuildWriterContextBudgetV1 | NativeWriterEstimatedBudgetV1 | None
+    build_request_opening: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def exact_roles(self):
         roles, action = self.provider_roles, self.action
+        if self.build_request_opening and (type(action) is not NativeBuildActionV1
+                or action.intent.reviewed_step is not None
+                or getattr(action.intent, "authored_references", None) is not None
+                or action.related_page_catalog is not None):
+            raise ValueError("Request-owned opening requires unresolved Build work")
         if not isinstance(roles,t.GraphControllerWriterRolesV1):
             raise ValueError('Native surfaces require their actual controller/writer roles')
         if isinstance(action,NativePlayActionV1):
@@ -742,7 +748,7 @@ SurfaceNativeEvent = Annotated[
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
     | t.NativePlanStatementReadAuthorizedV1 | t.NativePlanStatementReadObservedV1
     | t.NativePlanAssertionReadAuthorizedV1 | t.NativePlanAssertionReadObservedV1
-    | t.BuildDraftContextCapturedV1 | NativeBuildQuerySettledV1 | t.BuildPriorBodyEvidenceAdmittedV1 | t.BuildPriorBodyEvidenceAdmittedV2 | t.BuildPriorBodyEvidenceAdmittedV3
+    | t.BuildDraftContextCapturedV1 | NativeBuildQuerySettledV1 | NativeBuildSourceSettledV1 | t.BuildPriorBodyEvidenceAdmittedV1 | t.BuildPriorBodyEvidenceAdmittedV2 | t.BuildPriorBodyEvidenceAdmittedV3
     | t.BuildSectionReadAuthorizationV1 | t.ValidatedBuildSectionReadV1
     | t.BuildOpeningIntentSelectedV1 | BuildSourceScopeAuthorizedV1
     | t.BuildRequestedWorkResolutionV1 | t.BuildReviewedActionSelectionV2 | t.BuildReviewedActionSelectionV1
@@ -968,6 +974,157 @@ class BuildPendingExecutionV1(Strict):
         return self
 
 
+def _validate_build_request_events(execution):
+    """Prove the existing Build action sequence independently of its storage root."""
+    t.validate_provider_execution(execution)
+    from .build_intentional_response import validate_native_action_events
+    validate_native_action_events(execution)
+    from .build_source_free import validate_pending_work_records
+    validate_pending_work_records(execution)
+    settled = False
+    app_catalog_observed = False
+    work_selected = False
+    intent_selected = False
+    app_catalog = page_controller = page_outcome = page_selection = None
+    page_reads = set()
+    writer = None
+    image_work = None
+    for event in execution.events:
+        if image_work is not None and (
+                type(event) is not _image_review_binding(image_work)
+                or event.opening_event_id != image_work.event_id
+                or event.sequence != image_work.sequence + 1
+                or event.provider_attempt_id != image_work.controller_attempt_id):
+            raise ValueError("Local image review closes further acquisition and dispatch")
+        if type(event) in (t.BuildImageMoveCompletionBindingV1, t.BuildGeneratedImageCompletionBindingV1) and image_work is None:
+            raise ValueError("Local image review requires its acknowledged image decision")
+        if type(event) in (BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,
+                t.RelatedPagesSelection, t.RelatedPageRead) and any(
+                type(prior) is BuildAppCoverageAuthorizedV1 for prior in execution.events[:event.sequence]):
+            raise ValueError('App coverage freezes its exact saved-page acquisition')
+        if writer is not None and not (type(event) in (t.ProviderOutcomeEventV1, t.CompletionBindingEventV1)
+                and event.provider_attempt_id == writer.provider_attempt_id):
+            raise ValueError('Pending writer closes all further acquisition and dispatch')
+        if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
+            if type(event) is NativeBuildWriterAuthorizedV2:
+                from .build_source_free import validate_pending_writer_authorization
+                validate_pending_writer_authorization(execution, event)
+                writer = event
+                continue
+            elif type(event) is t.ProviderAttemptAuthorizedEventV5 and event.context_phase == 'writer_selection':
+                from .build_source_free import validate_pending_writer_selection_authorization
+                validate_pending_writer_selection_authorization(execution, event)
+            elif type(event) is NativeRetrievalAuthorizedV1:
+                if (not settled or event.build_context is None
+                        or (event.provider, event.model, event.api_mode)
+                        != execution.policy.provider_roles.controller.identity()):
+                    raise ValueError('Pending retrieval requires its settled source and actual Build controller')
+            elif type(event) is BuildSourceScopeAuthorizedV1:
+                if settled:
+                    raise ValueError("Build source scope cannot follow source preparation")
+            elif type(event) is BuildAppCoverageAuthorizedV1:
+                if settled:
+                    raise ValueError('App coverage cannot follow native source preparation')
+                validate_coverage_authorization(execution, event)
+            elif type(event) is BuildAppPageSelectionAuthorizedV1:
+                if (settled or app_catalog is None or page_selection is not None
+                        or event.catalog_event_id != app_catalog.event_id
+                        or page_controller is not None and page_outcome != "known_not_sent"
+                        or (event.provider, event.model, event.api_mode)
+                        != execution.policy.provider_roles.controller.identity()):
+                    raise ValueError("App page controller requires its unique unresolved captured catalog phase")
+                page_controller, page_outcome = event, None
+            elif (settled or work_selected or intent_selected or event.context_phase == "source_scope"
+                    or (event.provider, event.model, event.api_mode)
+                    != execution.policy.provider_roles.controller.identity()):
+                raise ValueError("Pending controller authorization must precede work selection")
+            if (event.included_assertion_ids or event.included_relationship_ids
+                    or event.included_evidence_ref_ids or event.included_graph_event_ids
+                    or event.included_source_read_event_ids
+                    or getattr(event, "included_source_reuse_event_ids", ())):
+                raise ValueError("Pending controller cannot include unacquired source evidence")
+        elif type(event) is BuildAppCoverageDecidedV1:
+            validate_coverage_decision(execution, event)
+        elif type(event) is t.BuildOpeningIntentSelectedV1:
+            intent_selected = True
+        elif type(event) is t.BuildRequestedWorkResolutionV1:
+            work_selected = True
+            if event.typed_image_move in {"move_existing", "unresolved"} or event.requested_work == "place_generated_image":
+                image_work = event
+        elif type(event) is t.CompletionBindingEventV1:
+            from .build_source_free import validate_pending_completion_binding
+            validate_pending_completion_binding(execution, event)
+        elif type(event) is t.BuildWriterEvidenceSelectionV2:
+            from .build_source_free import validate_pending_writer_selection
+            validate_pending_writer_selection(execution, event)
+        elif type(event) is t.BuildPriorBodyEvidenceAdmittedV3:
+            from .build_source_free import validate_pending_retained_admission
+            validate_pending_retained_admission(execution, event)
+        elif type(event) is BuildAppPageCatalogObservedV1:
+            from .build_source_free import pending_source_work
+            if app_catalog_observed or settled:
+                raise ValueError("Pending App catalog may be observed once before native settlement")
+            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}))
+            if (event.work_event_id != work.event_id
+                    or event.pending_context_receipt_sha256 != execution.context_receipt_sha256):
+                raise ValueError("Pending App catalog differs from its evidence-seeking work")
+            app_catalog_observed = True
+            app_catalog = event
+        elif type(event) is t.ProviderOutcomeEventV1:
+            if page_controller is not None and event.provider_attempt_id == page_controller.provider_attempt_id:
+                page_outcome = event.outcome
+        elif type(event) is t.RelatedPagesSelection:
+            if (page_selection is not None or page_controller is None or page_outcome != "response_received"
+                    or event.controller_attempt_id != page_controller.provider_attempt_id
+                    or event.controller_envelope_sha256 != page_controller.envelope_sha256
+                    or not set(event.document_ids).issubset({page.document_id for page in app_catalog.pages})):
+                raise ValueError("App page selection requires its acknowledged catalog controller and exact choices")
+            page_selection = event
+        elif type(event) is t.RelatedPageRead:
+            offered = {page.document_id: page for page in app_catalog.pages} if app_catalog else {}
+            if (page_selection is None or event.selection_event_id != page_selection.event_id
+                    or event.page.document_id not in page_selection.document_ids
+                    or event.page.document_id in page_reads
+                    or event.page.document_id not in offered
+                    or any(getattr(event.page, key) != getattr(offered[event.page.document_id], key)
+                           for key in PagePointer.model_fields)):
+                raise ValueError("App page read differs from its exact selected saved pointer")
+            page_reads.add(event.page.document_id)
+        elif type(event) is NativeBuildSourceSettledV1:
+            from .build_source_free import pending_source_work
+            pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}))
+            work = [e for e in execution.events[:event.sequence]
+                    if type(e) is t.BuildRequestedWorkResolutionV1]
+            if (settled or len(work) != 1
+                    or event.pending_context_receipt_sha256 != execution.context_receipt_sha256
+                    or event.work_event_id != work[0].event_id
+                    or work[0].resolution.get("barrier") is not None
+                    or work[0].resolution.get("source_scope") not in {"source_lookup", "uncertain"}
+                    or work[0].requested_work in {"review_blank_lore_page", "clarify_request", "clarify_creation"}):
+                raise ValueError("Source settlement requires its unique evidence-seeking work decision")
+            if (isinstance(event.native_query, NativeGraphQueryV4)
+                    and event.native_query.question != execution.policy.action.intent.message):
+                raise ValueError("Settled query changed the pending author request")
+            settled = True
+        elif type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
+                t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
+                t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
+                t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
+                t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
+                t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1):
+            if not settled:
+                raise ValueError('Pending native acquisition cannot precede its source settlement')
+    if settled and type(execution) is BuildPendingExecutionV1:
+        from .native_retrieval import validate_decision_phases
+        validate_decision_phases(execution)
+        settlement = next(e for e in execution.events if type(e) is NativeBuildSourceSettledV1)
+        from .native_plan_statements import validate_selected_record_events
+        validate_selected_record_events(settlement.native_query, execution)
+        from .native_corpus import validate_native_body_events
+        validate_native_body_events(execution)
+    return execution
+
+
 class SurfaceNativeExecutionV1(Strict):
     schema_: Literal["dmb_surface_native_execution_v1"] = Field(default="dmb_surface_native_execution_v1", alias="schema")
     context_receipt_sha256: Digest
@@ -984,6 +1141,27 @@ class SurfaceNativeExecutionV1(Strict):
             policy=self.policy.model_dump(mode="json", by_alias=True)))
         if self.execution_policy_sha256 != expected:
             raise ValueError("Native execution policy differs from its frozen commitment")
+        if self.policy.build_request_opening:
+            if any(type(event) not in (
+                    t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
+                    t.BuildOpeningIntentSelectedV1, BuildSourceScopeAuthorizedV1, t.BuildRequestedWorkResolutionV1,
+                    NativeBuildSourceSettledV1,
+            ) or (type(event) is t.ProviderAttemptAuthorizedEventV5 and event.context_phase != "select")
+                or (type(event) is NativeBuildSourceSettledV1 and event.sequence != len(self.events) - 1)
+                for event in self.events):
+                raise ValueError("Shared Build reader cannot admit events beyond source settlement")
+            _validate_build_request_events(self)
+            work = next((event for event in self.events if type(event) is t.BuildRequestedWorkResolutionV1), None)
+            if work is not None:
+                from .build_intentional_response import split_build_clarification
+
+                scope = [event for event in self.events[:work.sequence] if type(event) is BuildSourceScopeAuthorizedV1]
+                if split_build_clarification(self) != work and (
+                        len(scope) != 1 or scope[0].provider_attempt_id != work.controller_attempt_id):
+                    raise ValueError("Shared Build work requires its acknowledged separate source scope")
+            return self
+        if any(type(event) is NativeBuildSourceSettledV1 for event in self.events):
+            raise ValueError("Build source settlement requires its request-owned opening")
         t.validate_provider_execution(self)
         roles = self.policy.provider_roles
         action = self.policy.action
@@ -1157,17 +1335,18 @@ def _join_context_binding(context, execution):
         raise ValueError("Native action, work and authority commitments differ")
     from .native_context import NativeBuildRequestQueryV1
 
+    if bool(execution.policy.build_request_opening) != (type(context.native_query) is NativeBuildRequestQueryV1):
+        raise ValueError("Shared Build opening policy differs from its receipt")
     if isinstance(work, BuildWorkContextV1):
         from .build_world_context import validate_work_intent
         validate_work_intent(work.source_basis, action.intent)
         if type(context.native_query) is NativeBuildRequestQueryV1:
-            if (type(action) is not NativeBuildActionV1 or action.intent.reviewed_step is not None
-                    or getattr(action.intent, "authored_references", None) is not None
-                    or action.related_page_catalog is not None
-                    or context.native_query.question != action.intent.message
-                    or context.source_authority.requested_revision_id != action.intent.graph_request.revision_pin
-                    or execution.events):
-                raise ValueError("Shared Build request reader requires its unchanged unacquired opening")
+            if context.native_query.question != action.intent.message:
+                raise ValueError("Shared Build request reader requires its unchanged opening")
+            from .build_source_free import _join_build_source_observation
+
+            _join_build_source_observation(context, execution, context.source_authority,
+                context.native_query.conversation_observation, verified_prefix_count=verified_prefix_count)
             return execution
         for event in execution.events:
             if isinstance(event, BuildSavedStatblockReadV1) and event.pdf_support is not None:
