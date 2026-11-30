@@ -284,6 +284,37 @@ report as non-shared and reclaimable. It verifies each ID is gone afterward.
 An absent list disables cache removal. Cache failure leaves the healthy
 release serving and can be retried through the same activation.
 
+## Reusable App reader-fence operator
+
+The v2 packet uses the same Actions deployment workflow and shared host lock.
+The release operator installs the versioned host program once, from a root-owned
+staging copy of the reviewed source. Use
+[install-reusable-app-fence](../../deploy/production/install-reusable-app-fence)
+with the current trusted helper SHA-256 and a root-owned JSON host policy.
+The policy has exactly `postgres_image`, `postgres_server_version`, and
+`production_postgres_container`. Confirm those values against the current
+official App database runtime. Capture `BUDDY_APP_FENCE_PROGRAM_INSTALLED`
+and verify the reported program hash matches the manifest. The installer
+preserves already installed v1 programs.
+
+Run **Publish Buddy App backup utility** from main with the healthy
+predecessor revision, registry digest, and image ID. Use the resulting
+`BUDDY_APP_BACKUP` receipt to add `backup_registry_digest` and `backup_id`
+to the v2 manifest. Put the same tool ID in `release.json` as `backup_tool`,
+and include the exact `source_schema` and `target_schema`. Other fixed
+fields come from the installed program policy. Set recovery revision and
+image to the candidate. The host applies the program's fixed recovery
+entry point, which pauses Buddy turn dispatch and preserves history and
+citation routes. Qualify that recovery configuration against an isolated
+restored archive before sealing the release packet.
+
+The v2 contract covers reader-fence migrations that preserve the protected
+data domains. The host pulls the backup utility by digest, verifies its
+purpose and predecessor identity, and checks actual App revisions before
+and after migration. App data, paths, commands, and recovery code stay with
+their existing host owners. Changes to the installed recovery behavior or
+PostgreSQL policy require a separately reviewed bootstrap.
+
 ## App reader-fence releases
 
 Use **Deploy Buddy (App reader fence)** for an approved incompatible App reader

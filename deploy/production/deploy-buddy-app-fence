@@ -20,6 +20,9 @@ FILES = PROGRAMS | (DATA_FILES - {'manifest.json'})
 MAX_REQUEST_BYTES = 128 * 1024
 RELEASE_PINS = {'candidate_source', 'candidate_image', 'old_source', 'old_image',
                 'recovery_source', 'recovery_image', 'preflight'}
+REUSABLE_SCHEMA = 'buddy_app_fence_packet_v2'
+REUSABLE_PINS = {'source_schema', 'target_schema', 'backup_tool'}
+BACKUP_FIELDS = {'backup_registry_digest', 'backup_id'}
 SHA = r'[0-9a-f]{40}'
 DIGEST = r'sha256:[0-9a-f]{64}'
 HEX = r'[0-9a-f]{64}'
@@ -108,8 +111,21 @@ def validate_packet(directory, args, *, uid):
     expected_keys = {'schema', 'candidate_revision', 'registry_digest', 'candidate_id',
                      'rollback_revision', 'rollback_id', 'recovery_revision', 'recovery_id',
                      'source_schema', 'target_schema', 'guest_build', 'files'}
-    require(set(manifest) == expected_keys and manifest['schema'] == 'buddy_app_fence_packet_v1',
+    version = manifest.get('schema')
+    reusable = version == REUSABLE_SCHEMA
+    require(version in {'buddy_app_fence_packet_v1', REUSABLE_SCHEMA}
+            and set(manifest) == expected_keys | (BACKUP_FIELDS if reusable else set()),
             'unknown packet manifest shape')
+    if reusable:
+        for field in BACKUP_FIELDS:
+            require(type(manifest[field]) is str and re.fullmatch(DIGEST, manifest[field]),
+                    'invalid backup image pin')
+        require(manifest['backup_id'] not in {manifest['candidate_id'], manifest['rollback_id'],
+                                             manifest['recovery_id']},
+                'backup image must be the dedicated tool')
+        require((manifest['recovery_id'], manifest['recovery_revision'])
+                == (manifest['candidate_id'], manifest['candidate_revision']),
+                'reusable recovery must use the candidate with the fixed recovery configuration')
     expected = dict(zip(['candidate_revision', 'registry_digest', 'candidate_id',
                          'rollback_revision', 'rollback_id'], args[:5]))
     require(all(manifest[key] == value for key, value in expected.items()), 'packet release pins differ')
@@ -133,6 +149,10 @@ def validate_packet(directory, args, *, uid):
                        ('old_source', 'rollback_revision'), ('old_image', 'rollback_id'),
                        ('recovery_source', 'recovery_revision'), ('recovery_image', 'recovery_id')]:
         require(release.get(key) == manifest[field], 'operator release configuration differs')
+    if reusable:
+        for key, field in [('backup_tool', 'backup_id'), ('source_schema', 'source_schema'),
+                           ('target_schema', 'target_schema')]:
+            require(release.get(key) == manifest[field], 'reusable operator release pin differs')
     qualification = object_json(contents['qualification.json'])
     qualification_fields = ['candidate_revision', 'candidate_id', 'recovery_revision',
                             'recovery_id', 'source_schema', 'target_schema']
@@ -167,8 +187,11 @@ def stage_release_data(args, request, *, root=CONFIG_ROOT, uid=0):
     trusted(program, uid=uid, directory=True)
     policy = object_json(read_bytes(program / 'policy.json', uid=uid))
     release = object_json(payload['release.json'])
-    require(not RELEASE_PINS.intersection(policy)
-            and {key: value for key, value in release.items() if key not in RELEASE_PINS} == policy,
+    reusable = manifest.get('schema') == REUSABLE_SCHEMA
+    release_pins = RELEASE_PINS | (REUSABLE_PINS if reusable else set())
+    require((policy.get('app_fence_protocol') == REUSABLE_SCHEMA) == reusable
+            and not release_pins.intersection(policy)
+            and {key: value for key, value in release.items() if key not in release_pins} == policy,
             'release changes the installed program policy')
     payload.update({name: read_bytes(program / name, uid=uid) for name in PROGRAMS})
 
@@ -229,6 +252,20 @@ def identity():
     return raw
 
 
+def pull_backup_tool(manifest):
+    ref = 'ghcr.io/drakosfire/dungeonmindbuddy@' + manifest['backup_registry_digest']
+    run(['/usr/bin/docker', '--context', 'default', 'pull', '--platform', 'linux/amd64', ref])
+    image = object_json(run(['/usr/bin/docker', '--context', 'default', 'image', 'inspect',
+                             '--format', '{{json .}}', ref]).encode())
+    labels = image.get('Config', {}).get('Labels', {})
+    require(image.get('Id') == manifest['backup_id'] and image.get('Os') == 'linux'
+            and image.get('Architecture') == 'amd64'
+            and labels.get('org.dungeonmindbuddy.image-purpose') == 'app-fence-backup'
+            and labels.get('org.opencontainers.image.revision') == manifest['rollback_revision']
+            and labels.get('org.dungeonmindbuddy.backup-parent-id') == manifest['rollback_id'],
+            'published backup tool differs from approved predecessor')
+
+
 def deploy(args, request=b''):
     require_lock()
     validate_pins(args)
@@ -237,6 +274,8 @@ def deploy(args, request=b''):
     if request:
         stage_release_data(args, request)
     directory, manifest = load_packet(args)
+    if manifest['schema'] == REUSABLE_SCHEMA:
+        pull_backup_tool(manifest)
     ref = 'ghcr.io/drakosfire/dungeonmindbuddy@' + manifest['registry_digest']
     run(['/usr/bin/docker', '--context', 'default', 'pull', '--platform', 'linux/amd64', ref])
     image = object_json(run(['/usr/bin/docker', '--context', 'default', 'image', 'inspect',

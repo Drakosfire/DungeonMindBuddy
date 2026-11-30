@@ -379,3 +379,135 @@ def test_workflow_checks_private_payload_against_reviewed_fingerprint(tmp_path, 
     assert not result.stdout
     if not matches:
         assert 'does not match the reviewed manifest fingerprint' in result.stderr
+
+
+@pytest.mark.parametrize("change", [None, "schema-pair", "backup", "policy", "recovery"])
+def test_reusable_staging_binds_release_pins_to_the_fixed_operator(helper, packet, change):
+    root, directory, manifest, seal = packet
+    backup = "sha256:" + "7" * 64
+    manifest.update(schema=helper.REUSABLE_SCHEMA, backup_registry_digest="sha256:" + "8" * 64,
+                    backup_id=backup, recovery_id=IMAGE, recovery_revision=REV)
+    fixed = {"app_fence_protocol": helper.REUSABLE_SCHEMA, "postgres_server_version": "160014"}
+    release = dict(candidate_source=REV, candidate_image=IMAGE, old_source=OLD, old_image=OLD_IMAGE,
+                   recovery_source=REV, recovery_image=IMAGE, backup_tool=backup,
+                   source_schema=manifest["source_schema"], target_schema=manifest["target_schema"], **fixed)
+    qualification_path = directory / "qualification.json"
+    qualification = json.loads(qualification_path.read_text()) | {"recovery_id": IMAGE, "recovery_revision": REV}
+    qualification_path.write_text(json.dumps(qualification))
+    if change == "schema-pair":
+        release["target_schema"] = "20261125_0213"
+    elif change == "backup":
+        release["backup_tool"] = "sha256:" + "9" * 64
+    elif change == "policy":
+        release["postgres_server_version"] = "160001"
+    elif change == "recovery":
+        manifest.update(recovery_id=REC_IMAGE, recovery_revision=REC)
+    (directory / "release.json").write_text(json.dumps(release))
+    args = seal()
+    program = root / "app-fence-programs" / manifest["files"]["operator.py"]
+    program.mkdir(parents=True, mode=0o700)
+    program.parent.chmod(0o700)
+    policy = program / "policy.json"
+    policy.write_text(json.dumps(fixed))
+    policy.chmod(0o600)
+    for name in helper.PROGRAMS:
+        (directory / name).rename(program / name)
+    request = {}
+    for name in helper.DATA_FILES:
+        data = directory / name
+        request[name] = data.read_text()
+        data.unlink()
+    directory.rmdir()
+    kwargs = {"root": root, "uid": os.getuid()}
+    encoded = json.dumps(request).encode()
+    if change:
+        expected = {
+            "schema-pair": "reusable operator release pin differs",
+            "backup": "reusable operator release pin differs",
+            "policy": "installed program policy",
+            "recovery": "fixed recovery configuration",
+        }[change]
+        with pytest.raises(ValueError, match=expected):
+            helper.stage_release_data(args, encoded, **kwargs)
+        assert not directory.exists()
+    else:
+        helper.stage_release_data(args, encoded, **kwargs)
+        assert helper.load_packet(args, **kwargs) == (directory, manifest)
+
+
+@pytest.mark.parametrize("bad_pin", [None, "id", "purpose", "predecessor"])
+def test_reusable_backup_is_pulled_only_by_digest_and_joined_to_exact_predecessor(helper, monkeypatch, bad_pin):
+    manifest = dict(backup_registry_digest=REGISTRY, backup_id=IMAGE, rollback_revision=OLD, rollback_id=OLD_IMAGE)
+    image = {"Id": IMAGE, "Os": "linux", "Architecture": "amd64", "Config": {"Labels": {
+        "org.dungeonmindbuddy.image-purpose": "app-fence-backup",
+        "org.opencontainers.image.revision": OLD,
+        "org.dungeonmindbuddy.backup-parent-id": OLD_IMAGE,
+    }}}
+    if bad_pin == "id":
+        image["Id"] = REC_IMAGE
+    elif bad_pin == "purpose":
+        image["Config"]["Labels"]["org.dungeonmindbuddy.image-purpose"] = "other"
+    elif bad_pin == "predecessor":
+        image["Config"]["Labels"]["org.dungeonmindbuddy.backup-parent-id"] = REC_IMAGE
+    commands = []
+
+    def run(args):
+        commands.append(args)
+        return json.dumps(image) if "inspect" in args else ""
+
+    monkeypatch.setattr(helper, "run", run)
+    if bad_pin:
+        with pytest.raises(ValueError, match="approved predecessor"):
+            helper.pull_backup_tool(manifest)
+    else:
+        helper.pull_backup_tool(manifest)
+    assert len(commands) == 2
+    assert all(command[-1] == "ghcr.io/drakosfire/dungeonmindbuddy@" + REGISTRY for command in commands)
+
+
+@pytest.mark.parametrize("source,target", [
+    ("20261128_0220", "20261130_0221"),
+    ("20261130_0221", "20261201_0222"),
+])
+def test_one_operator_builds_recovery_proofs_for_two_schema_pairs(tmp_path, monkeypatch, source, target):
+    program = Path(HELPER).parent / "app-fence-program"
+    for name in ("operator.py", "dogfood_engine_transport.py"):
+        (tmp_path / name).write_bytes((program / name).read_bytes())
+    (tmp_path / "release.json").write_text(json.dumps(dict(
+        app_fence_protocol="buddy_app_fence_packet_v2", source_schema=source, target_schema=target)))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    loader = SourceFileLoader("released_operator", str(tmp_path / "operator.py"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    operator = importlib.util.module_from_spec(spec)
+    loader.exec_module(operator)
+    assert (operator.SOURCE_SCHEMA, operator.TARGET_SCHEMA) == (source, target)
+    assert source in operator.OLD_READER_PROOF and target in operator.OLD_READER_PROOF
+    assert source in operator.MIGRATE and target in operator.MIGRATE
+    assert target in operator.RECOVERY_READER_PROOF
+    for proof in (operator.MIGRATE, operator.RECOVERY_BOOT, operator.OLD_READER_PROOF, operator.RECOVERY_READER_PROOF):
+        compile(proof, "app_fence_proof", "exec")
+
+
+@pytest.mark.parametrize("proof", ["matching", "changed", "missing"])
+def test_live_recovery_requires_pre_migration_row_parity(tmp_path, monkeypatch, proof):
+    program = Path(HELPER).parent / "app-fence-program"
+    for name in ("operator.py", "dogfood_engine_transport.py"):
+        (tmp_path / name).write_bytes((program / name).read_bytes())
+    (tmp_path / "release.json").write_text(json.dumps(dict(
+        app_fence_protocol="buddy_app_fence_packet_v2",
+        source_schema="20261128_0220", target_schema="20261130_0221",
+    )))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    loader = SourceFileLoader("released_operator", str(tmp_path / "operator.py"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    operator = importlib.util.module_from_spec(spec)
+    loader.exec_module(operator)
+    before = {str(index): index for index in range(12)}
+    current = before | ({"1": 100} if proof == "changed" else {})
+    monkeypatch.setattr(operator, "protected_snapshot", lambda *_: current)
+    expected = None if proof == "missing" else operator.digest(before)
+    if proof == "matching":
+        operator.require_preserved_rows("unused", "isolated", expected)
+    else:
+        with pytest.raises(AssertionError, match="pre-migration"):
+            operator.require_preserved_rows("unused", "isolated", expected)
