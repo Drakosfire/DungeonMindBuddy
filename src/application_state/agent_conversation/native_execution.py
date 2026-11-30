@@ -716,24 +716,30 @@ BuildPendingPrefixEventV1 = Annotated[
 
 
 _PENDING_READ_SUFFIX = TypeAdapter(list[BuildPendingPrefixEventV1])
+_SHARED_READ_SUFFIX = TypeAdapter(list[SurfaceNativeEvent])
 
 
 def _append_owned_pending_read_events(turn, events):
     """Join a closed read suffix to the freshly decoded, locked storage Turn."""
-    from .build_source_free import _join_pending_source
-    from .native_context import BuildPendingContextReceiptV1
+    from .build_source_free import _join_pending_source, build_observations
 
     receipt, prior = turn.graph_context_receipt, turn.graph_context_execution
-    if type(receipt) is not BuildPendingContextReceiptV1 or type(prior) is not BuildPendingExecutionV1:
-        raise ValueError('Pending read append requires its locked Build receipt and execution')
+    if not uses_build_source_observation(prior):
+        raise ValueError('Build read append requires its locked source observation')
+    build_observations(receipt)
     prefix_count = len(prior.events)
     if len(events) + prefix_count > NATIVE_EXECUTION_EVENT_LIMIT:
-        raise ValueError('Pending Build execution exceeds its event bound')
-    suffix = _PENDING_READ_SUFFIX.validate_json('[' + ','.join(
-        event.model_dump_json(by_alias=True) for event in events) + ']')
+        raise ValueError('Build execution exceeds its event bound')
+    shared = type(prior) is SurfaceNativeExecutionV1
+    codec = _SHARED_READ_SUFFIX if shared else _PENDING_READ_SUFFIX
+    suffix = codec.validate_json('[' + ','.join(event.model_dump_json(by_alias=True) for event in events) + ']')
     candidate = prior.model_copy(update={'events': [*prior.events, *suffix]})
-    candidate.observed_prefix()
-    _join_pending_source(receipt, candidate, verified_prefix_count=prefix_count)
+    if shared:
+        candidate.actual_records()
+        _join_context_binding(receipt, candidate, verified_prefix_count=prefix_count)
+    else:
+        candidate.observed_prefix()
+        _join_pending_source(receipt, candidate, verified_prefix_count=prefix_count)
     return candidate
 
 
