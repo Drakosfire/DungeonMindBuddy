@@ -89,3 +89,11 @@ forms verify against the exact stored host commitment and are refused by the
 simulated old proof reader. This is scripted SDK/HTTP and readback evidence,
 not a deployed or interrupted-turn claim. The owned container and scratch were
 removed.
+
+The three-case HTTP check was then repeated with each future writer execution
+truncated after its actual authorized event and reparsed as an in-flight prefix.
+Both new projections and completed records verify; the simulated old verifier
+rejects both. The three cases passed with three serializer warnings on one
+disposable App clone, which was removed. This is a valid synthetic execution
+prefix derived from a completed test turn, not a separately persisted
+interrupted production turn or a live rollback qualification.

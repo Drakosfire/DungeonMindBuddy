@@ -63,8 +63,15 @@ def test_captured_target_writer_admission_and_readback(lane, tmp_path, monkeypat
         receipt, _, work = contexts[-1]
         raw = run.writer.calls[-1].content.decode()
         native_writer.verify_input_records(receipt, execution, authorization, raw, **work, retained_build_proof=True)
+        interrupted_prefix = type(execution).model_validate_json(execution.model_copy(
+            update={'events': execution.events[:authorization.sequence + 1]}).model_dump_json(by_alias=True))
+        native_writer.verify_input_records(receipt, interrupted_prefix, authorization, raw, **work,
+                                           retained_build_proof=True)
 
         with monkeypatch.context() as old_reader:
             old_reader.setattr(native_build_work_view, 'has_semantic_edit_target', lambda _frame: False)
             with pytest.raises(ValueError):
                 native_writer.verify_input_records(receipt, execution, authorization, raw, **work, retained_build_proof=True)
+            with pytest.raises(ValueError):
+                native_writer.verify_input_records(receipt, interrupted_prefix, authorization, raw, **work,
+                                                   retained_build_proof=True)
