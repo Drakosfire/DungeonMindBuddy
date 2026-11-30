@@ -7,10 +7,11 @@ from hashlib import sha256
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
 
 from .jev_retrieval_contract import MODEL, PROVIDER, RetrievalDialogue, validated_choice_answers
+from .native_corpus import NativeRankedPassageV1
 from .native_statement_input import Strict
 from .rules_authority_types import canonical_sha256
 from .plan_authoring import strict_json
@@ -23,6 +24,15 @@ DESCRIPTIONS = {
     'no_graph': 'The supplied conversation and current work are sufficient without World Graph facts',
     'uncertain': 'It is unclear whether World Graph facts are needed',
 }
+SEEDED_QUESTION = (
+    'Does the request need a World Graph read beyond the supplied conversation, current work, and ranked source passages?'
+)
+SEEDED_DESCRIPTIONS = {
+    'require_graph': 'The user permits a Graph read and the supplied context needs additional facts or relationships.',
+    'no_graph': 'The supplied context is sufficient, or the user excludes Graph reads. Respect that exclusion even when information is missing.',
+    'uncertain': 'The intended context or permission to use Graph facts is genuinely unclear.',
+}
+
 EXCLUSION_DESCRIPTIONS_V1 = {
     'require_graph': 'World Graph facts are needed to satisfy the request and the author permits consulting them.',
     'no_graph': 'The request can be answered from supplied context, or the author explicitly excludes searching or consulting World sources; respect that exclusion even when information is missing.',
@@ -41,6 +51,16 @@ class NativePlanGraphNeedInputV1(Strict):
     exclusion_guidance_version: Literal['v1'] | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
+    ranked_passages: tuple[NativeRankedPassageV1, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
+
+    @field_validator('ranked_passages')
+    @classmethod
+    def unique_passages(cls, passages):
+        if len({passage.text for passage in passages}) != len(passages):
+            raise ValueError('Ranked Plan passages must have unique exact text')
+        return passages
+
     @property
     def digest(self):
         return canonical_sha256(self.model_dump(mode='json', by_alias=True))
@@ -56,6 +76,9 @@ def validate_input_binding(parent, *, pending_sha256, admission_sha256, question
             or opening_dialogue_sha256(parent.dialogue) != dialogue_sha256
             or sha256(parent.current_work.encode('utf-8')).hexdigest() != work_sha256):
         raise ValueError('Plan Graph-need input differs from its committed request, dialogue or work')
+    # This producer version has no settled pre-Graph source read to bind.
+    if parent.ranked_passages:
+        raise ValueError('Ranked Plan passages require a settled pre-Graph source grant')
 
 
 def prepare_decision(parent):
@@ -63,13 +86,23 @@ def prepare_decision(parent):
         raise ValueError('Plan Graph-need decision requires its exact versioned input')
     if parent.exclusion_guidance_version not in (None, 'v1'):
         raise ValueError('Unsupported Plan Graph-need guidance version')
-    return DecisionRequest(provider=PROVIDER, model=MODEL, state={
+    state = {
         'user_request': parent.question,
         'dialogue_reference': [row.model_dump() for row in parent.dialogue],
         'current_work': parent.current_work,
-    }, questions=(ChoiceDecisionQuestion(name='graph_need', question=QUESTION,
-        options=OPTIONS, option_descriptions=(EXCLUSION_DESCRIPTIONS_V1
-            if parent.exclusion_guidance_version == 'v1' else DESCRIPTIONS)),), max_transport_retries=0)
+    }
+    question = QUESTION
+    descriptions = EXCLUSION_DESCRIPTIONS_V1 if parent.exclusion_guidance_version == 'v1' else DESCRIPTIONS
+    if parent.ranked_passages:
+        state['ranked_source_passages'] = [
+            {'handle': f'p{number}', 'text': passage.text}
+            for number, passage in enumerate(parent.ranked_passages, start=1)
+        ]
+        question = SEEDED_QUESTION
+        descriptions = SEEDED_DESCRIPTIONS
+    return DecisionRequest(provider=PROVIDER, model=MODEL, state=state,
+        questions=(ChoiceDecisionQuestion(name='graph_need', question=question,
+            options=OPTIONS, option_descriptions=descriptions),), max_transport_retries=0)
 
 
 def canonical_wire(parent, *, expected_model=MODEL):

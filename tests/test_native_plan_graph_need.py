@@ -73,11 +73,28 @@ def test_tied_or_invalid_probabilities_cannot_produce_decision(distribution):
         decode_decision(parent(), result(answers={'graph_need': answer}))
 
 
-def test_actual_sdk_prepared_wire_matches_reader_without_network():
+
+def ranked_parent(value):
+    from application_state.agent_conversation.native_corpus import NativeRankedPassageV1
+
+    passages = tuple(
+        NativeRankedPassageV1(
+            source_artifact_id=f'host-artifact-{number}', source_revision_id=f'host-revision-{number}',
+            content_sha256='d' * 64, byte_start=12, byte_end=12 + len(text.encode()), text=text,
+        )
+        for number, text in enumerate(('Éphanna entered the orchard.', 'The party returned.'), start=1)
+    )
+    return value.model_copy(update={'ranked_passages': passages})
+
+
+@pytest.mark.parametrize('with_passages', [False, True])
+def test_actual_sdk_prepared_wire_matches_reader_without_network(with_passages):
     import asyncio
     import httpx2
     from apps.live_control_server.services.plan_jev_dispatch import decision_client
-    value = parent(); seen = []
+    value = ranked_parent(parent()) if with_passages else parent()
+    value = NativePlanGraphNeedInputV1.model_validate_json(value.model_dump_json(by_alias=True))
+    seen = []
     async def authorize(prepared):
         validate_wire(value, prepared.body)
         seen.append(prepared.body)
@@ -87,6 +104,17 @@ def test_actual_sdk_prepared_wire_matches_reader_without_network():
     class Wire(httpx2.AsyncBaseTransport):
         async def handle_async_request(self, request):
             assert request.content == seen[0]
+            payload = json.loads(request.content)
+            if with_passages:
+                assert payload['state']['ranked_source_passages'] == [
+                    {'handle': 'p1', 'text': 'Éphanna entered the orchard.'},
+                    {'handle': 'p2', 'text': 'The party returned.'},
+                ]
+                assert 'ranked source passages' in payload['questions']['graph_need']['instructions']
+                assert b'host-artifact' not in request.content and b'host-revision' not in request.content
+                assert b'd' * 64 not in request.content
+            else:
+                assert 'ranked_source_passages' not in payload['state']
             return httpx2.Response(200, request=request, json={'model': 'typesafe-ai/jev-1.14.0',
                 'answers': {'graph_need': {'type': 'choice', 'choice': 'no_graph', 'confidence': 1,
                     'probabilities': {'require_graph': 0, 'no_graph': 1, 'uncertain': 0}}},
@@ -423,6 +451,28 @@ def _graph_need_records(context, record, current_work, choice):
         parent=value, envelope_sha256=auth.envelope_sha256, result_json=raw,
         result_sha256=sha256(raw.encode()).hexdigest(), choice=choice)
     return auth, outcomes(auth, offset+1), observed
+
+
+def test_ranked_wire_cannot_authorize_or_replay_without_settled_source_grant():
+    from application_state.agent_conversation.native_plan_graph_need import validate_pending_graph
+    from application_state.agent_conversation.native_plan_graph_producer import validate_prepared_authorization
+    from application_state.agent_conversation.native_writer import json_container_count
+
+    context, record, auth, _, observed = actual_need_execution(intent_first=True)
+    seeded = ranked_parent(observed.parent)
+    raw = canonical_wire(seeded, expected_model=auth.model)
+    unbound = auth.model_copy(update={
+        'parent_json': seeded.model_dump_json(by_alias=True),
+        'parent_request_sha256': seeded.digest,
+        'envelope_sha256': sha256(raw).hexdigest(),
+        'input_accounting_kind': 'conservative_upper_bound',
+        'input_tokens': len(raw) + 64 * (1 + json_container_count(json.loads(raw))),
+    })
+    with pytest.raises(ValueError, match='settled pre-Graph source grant'):
+        validate_prepared_authorization(context, record, unbound, raw)
+    retained = record.model_copy(update={'events': [*record.events, unbound]})
+    with pytest.raises(ValueError, match='settled pre-Graph source grant'):
+        validate_pending_graph(context, retained)
 
 
 def actual_closed_execution():

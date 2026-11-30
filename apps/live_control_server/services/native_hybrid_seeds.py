@@ -8,6 +8,7 @@ from application_state.agent_conversation.native_corpus import (
     NativeCorpusCapture,
     NativeCorpusCatalogV1,
     NativeCorpusSectionV1,
+    NativeRankedPassageV1,
     build_native_body_catalog,
 )
 from src.corpus.hybrid_retrieval import HybridRetriever, Passage, Retrieval
@@ -32,6 +33,20 @@ class RankedSourceWindow:
 class NativeSeedRanking:
     ranked_seeds: tuple[RankedSourceWindow, ...]
     ranking: Retrieval = field(repr=False)
+
+    def passages(self) -> tuple[NativeRankedPassageV1, ...]:
+        passages = []
+        for window in self.ranked_seeds:
+            revision = window.catalog.source.revision
+            passages.append(NativeRankedPassageV1(
+                source_artifact_id=revision.source_artifact_id,
+                source_revision_id=revision.source_revision_id,
+                content_sha256=revision.content_sha256,
+                byte_start=window.byte_start,
+                byte_end=window.byte_end,
+                text=window.passage.text,
+            ))
+        return tuple(passages)
 
 
 class NativeHybridSeedIndex:
@@ -72,13 +87,15 @@ class NativeHybridSeedIndex:
         # Adjacent windows may both find the same exact selectable section.
         # Admit the highest ranked window once and keep rank order.
         selected = []
-        seen = set()
+        seen_sections = set()
+        seen_text = set()
         for identity in ranking.reranked:
             window = self._windows[identity]
             key = (window.catalog.catalog_sha256, window.section.section_id)
-            if key in seen:
+            if key in seen_sections or window.passage.text in seen_text:
                 continue
-            seen.add(key)
+            seen_sections.add(key)
+            seen_text.add(window.passage.text)
             selected.append(window)
             if len(selected) == seeds:
                 break

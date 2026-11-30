@@ -27,9 +27,11 @@ def test_ranked_native_seeds_preserve_exact_utf8_ranges_and_deduplicate_sections
     assert result.ranked_seeds[0].section.label == "Orchard"
     assert len({window.section.section_id for window in result.ranked_seeds}) == 2
     assert all(hit.depth == 0 for hit in result.ranking.hits)
-    for window in result.ranked_seeds:
+    for window, passage in zip(result.ranked_seeds, result.passages(), strict=True):
         assert window.section.byte_start <= window.byte_start < window.byte_end <= window.section.byte_end
-        assert body.encode()[window.byte_start:window.byte_end] == window.passage.text.encode()
+        assert body.encode()[window.byte_start:window.byte_end] == passage.text.encode()
+        assert (passage.byte_start, passage.byte_end) == (window.byte_start, window.byte_end)
+        assert passage.source_revision_id == window.catalog.source.revision.source_revision_id
 
 
 def test_hybrid_index_rejects_body_outside_pinned_revision(lane):
@@ -38,3 +40,23 @@ def test_hybrid_index_rejects_body_outside_pinned_revision(lane):
     changed = replace(captured, bodies={key: body + "altered" for key, body in captured.bodies.items()})
     with pytest.raises(ValueError, match="body differs"):
         NativeHybridSeedIndex(changed, lambda *_args: pytest.fail("must validate source before indexing"))
+
+
+def test_hybrid_index_keeps_one_ranked_copy_of_identical_source_text(lane):
+    admit(lane, name="first")
+    admit(lane, name="second")
+
+    def build_ranker(passages, links):
+        return HybridRetriever(
+            passages, links,
+            lambda _query, _limit: [passage.id for passage in passages],
+            lambda _query, texts: [0] * len(texts),
+        )
+
+    captured = capture(lane)
+    assert len(captured.members) == 2
+    ranking = NativeHybridSeedIndex(captured, build_ranker).rank("orchard", candidates=8, seeds=8)
+    passages = ranking.passages()
+    assert len(passages) > 0
+    assert len({passage.text for passage in passages}) == len(passages)
+    assert len(passages) < len(ranking.ranking.reranked)

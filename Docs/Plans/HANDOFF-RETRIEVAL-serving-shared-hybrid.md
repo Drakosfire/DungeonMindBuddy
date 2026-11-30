@@ -18,6 +18,15 @@ Coordinate with the active Build recovery lanes before changing their files.
 Keep the draft unqualified until actual route evidence exists on all three
 surfaces. No production activation follows from this first commit.
 
+The next serial step owns `native_hybrid_seeds.py`, `native_corpus.py`,
+`native_plan_graph_need.py`, and their two
+focused wire and seed tests. The retained request can express exact ranked
+passages, with source addresses kept on the host and local aliases sent to
+Jev. The producer rejects this shape until a settled pre-Graph source grant
+can bind it. Qualify the SDK wire, historical bytes, and refusal at the
+producer before wiring source authority in this same PR. The reviewed files
+in #5243, #5245, #5247, and #5249 do not overlap this step.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

@@ -104,6 +104,23 @@ class NativeCorpusCapture:
     unavailable_source_count: int
 
 
+class NativeRankedPassageV1(Strict):
+    """Exact ranked text and its host-only source address in the pinned corpus."""
+
+    source_artifact_id: str = Field(min_length=1, strict=True)
+    source_revision_id: str = Field(min_length=1, strict=True)
+    content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$", strict=True)
+    byte_start: int = Field(ge=0, strict=True)
+    byte_end: int = Field(gt=0, strict=True)
+    text: str = Field(min_length=1, strict=True)
+
+    @model_validator(mode="after")
+    def exact_text_extent(self):
+        if not self.text.strip() or self.byte_end - self.byte_start != len(self.text.encode("utf-8")):
+            raise ValueError("Ranked passage text must match its exact UTF-8 extent")
+        return self
+
+
 class NativeCorpusSectionV1(Strict):
     section_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     label: str = Field(min_length=1)
