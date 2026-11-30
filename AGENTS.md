@@ -306,6 +306,15 @@ destructive-command risks.
 Fetch and compare exact remote refs when state matters. Obtain explicit approval
 for destructive actions unless already authorized by the user.
 
+## Standing model-call authority
+
+Agents may run paid model calls for any authorized task, experiment, control, or
+retry without per-call approval. TypeSafe Jev and Buddy’s configured OpenAI
+writer may receive the request and the Elderwyld context Buddy selects. Keep the
+writer off for retrieval benchmarks, Gold and evaluator notes local, and
+benchmark data isolated. Record provider usage and available costs. This
+authority stands until the user changes it.
+
 ## Model prompt context boundary
 
 Host-side metadata is not context and must never be sent in product model prompts.
