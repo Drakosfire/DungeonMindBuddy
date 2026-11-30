@@ -561,6 +561,15 @@ it.each(['bound', 'equivalent-draft', 'foreign-page', 'malformed-draft', 'differ
     expect(isBuildPendingContext(input, buildWork, () => true)).toBe(mode === 'bound' || mode === 'equivalent-draft');
   },
 );
+it('accepts a pending Plan no-Graph proposal without invented citation membership',()=>{
+  const c=structuredClone(openingWire.context);
+  const pending={schema:'dmb_native_plan_graph_query_pending_v1',authority:c.receipt.native_query.authority,question:c.receipt.native_query.question};
+  const answer={...c.completion!,answer_context_status:'creative_proposal',
+    answer_segments:[{kind:'proposal',label:'invented_idea',text:'A quiet harbor.'}],
+    native_clause_citations:[],native_assertion_citations:[],native_body_citations:[]};
+  expect(isSurfaceNativeContext({...c,receipt:{...c.receipt,native_query:pending},completion:answer},work,()=>true)).toBe(true);
+});
+
 
 it.each(['valid','wrong-question','foreign-receipt','foreign-surface','wrong-query','extra','citation',
   'intent-first','pending-wrong-world','pending-with-pin','no-pin-with-acquired-source'])('validates host uncertainty clarification without claims: %s', mutation=>{

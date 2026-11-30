@@ -246,7 +246,9 @@ class SourceChoices(httpx2.AsyncBaseTransport):
         answers = {}
         selected_kinds = []
         for name, entry in body['questions'].items():
-            choice = ('discuss' if name == 'requested_work' else
+            choice = (('require_graph' if self.graph_required else 'no_graph') if name == 'graph_need' else
+                      'discuss' if name == 'requested_work' else
+                      ('conversation_only' if self.no_source and not self.graph_required else 'source_needed') if name == 'source_use' else
                       'finish_retrieval' if name == 'operation' else
                       'review_after_reads' if name == 'post_read_plan' else 'exclude')
             if name.startswith('candidate_'):
@@ -573,12 +575,14 @@ HTTP_BODY = HTTP_PASSAGE + '# Other scene\n\nUnselected unrelated private contex
     indirect=True, ids=['current-plan-source', 'controller-source', 'controller-creative', 'controller-multi-source', 'controller-long-context', 'controller-missing-source'])
 @pytest.mark.parametrize("graph_available", [False, True])
 @pytest.mark.parametrize('direct',[False,True])
-def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_adapter, lane, monkeypatch, tmp_path, graph_available,direct):
+def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_adapter, lane, monkeypatch, tmp_path, graph_available,direct, application_state_dsn):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import plan_jev_harness
     from apps.live_control_server.services.plan_jev_harness import PlanJevHarness
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+    from application_state.agent_conversation.native_plan_opening import NativePlanOpeningInputV1
     from apps.live_control_server.services import managed_world_graph_projection as managed
     from apps.live_control_server.integrations.dungeonmind import native_registry_source
     from tests.test_plan_jev_writer import WriterWire
@@ -617,6 +621,10 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         return prepare_query(a.world_id, _args[0].message, native_principal,
             source_context=native_source_context, repository=lane.repo, resolve_binding=lambda _:lane.bound)
     monkeypatch.setattr(agent, "_plan_context_resolver", published_graph)
+    from apps.live_control_server.services import native_graph_reads
+    monkeypatch.setattr(native_graph_reads, 'resolve_managed_world_binding', lambda _: lane.bound)
+    if not graph_available:
+        monkeypatch.setattr(native_graph_reads, 'pending_plan_query', lambda *_args: None)
     monkeypatch.setattr('apps.live_control_server.integrations.dungeonmind.world_graph_reads.direct_services_from_config',
         lambda *_: pytest.fail('Classic fallback in source-only Plan'))
     monkeypatch.setattr(managed, 'resolve_managed_source_identity', lambda _: lane.bound)
@@ -662,7 +670,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
                 assert 'Éphanna heard the bell.' in prose, prose
             assert 'Unselected unrelated private context.' not in prose
             assert 'native_body_evidence' not in prose and 'source_artifact_id' not in prose
-            authority = self.adapter.turn.graph_context_receipt.source_authority
+            authority = self.adapter.native_source_authority
             assert authority.revision_id not in prose and sha256(HTTP_BODY.encode()).hexdigest() not in prose
             self.excerpt_handle = handle
             from application_state.agent_conversation.native_plan_assertions import POLICY
@@ -687,17 +695,59 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     monkeypatch.setattr(plan_jev_harness, 'default_plan_jev_runtime', factory)
     app = FastAPI(); app.include_router(agent.router, prefix='/api/live')
     client = TestClient(app, client=('127.0.0.1', 42000), headers={'Authorization': 'Bearer ' + token})
+    if graph_recovery:
+        from apps.live_control_server.services import plan_graph_need_dispatch, agent_turn_service
+        from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+        import psycopg
+        def historical(_body, _owner, provenance, **_kwargs):
+            reference = provenance.primary_work
+            assert reference.object_id == a.work.object_id
+            assert reference.content_sha256 == a.work.content_basis.content_sha256
+            assert str(reference.work_revision_id) == str(a.work.content_basis.work_revision_id)
+            return a.work
+        monkeypatch.setattr(agent, '_historical_work_resolver', historical)
+        original = plan_graph_need_dispatch.settle_graph_need
+        interrupted = []
+        def stop_after_closure(adapter, observed, **kwargs):
+            original(adapter, observed, **kwargs)
+            if not interrupted:
+                interrupted.append(True)
+                raise AgentTurnServiceError('Synthetic worker interruption', code='synthetic_interruption', status_code=503)
+        monkeypatch.setattr(plan_graph_need_dispatch, 'settle_graph_need', stop_after_closure)
+        monkeypatch.setattr(agent_turn_service, '_interrupt_policy_delivery', lambda *_args, **_kwargs: None)
+        first = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
+        assert first.status_code == 503 and interrupted == [True]
+        turn = wire.adapter.turn
+        assert turn.graph_context_execution.events[-1].kind == ('native_plan_graph_query_settled_v1' if graph_required
+            else 'native_plan_graph_query_closed_without_graph_v1')
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute("UPDATE agent.turn SET claim_expires_at = clock_timestamp() - interval '1 second' WHERE world_id=%s AND turn_id=%s", (turn.world_id, turn.turn_id))
     response = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
     assert response.status_code == 200, response.text + getattr(wire,"failure","")
+    if graph_recovery:
+        assert sum('graph_need' in call['questions'] for call in choices.calls) == 1
     data = response.json()
     assert data['plan_context']['schema'] == 'dmb_agent_surface_native_context_response_v1'
     receipt = data['plan_context']['receipt']
-    assert receipt['work_context']['surface_id'] == 'plan' and graph_calls == [True]
+    assert receipt['work_context']['surface_id'] == 'plan'
     assert 'graph_capability' not in receipt
     if graph_available:
-        assert receipt['native_query']['authority']['revision_id'] == receipt['source_authority']['revision_id']
+        decisions = [event for event in wire.adapter.turn.graph_context_execution.events
+            if event.kind == 'native_plan_graph_need_observed_v1']
+        assert len(decisions) == 1
+        if creative and not graph_required:
+            assert decisions[0].choice == 'no_graph'
+        if graph_required:
+            assert decisions[0].choice == 'require_graph'
+        expected_graph_calls = [True] if decisions[0].choice == 'require_graph' else []
+        assert graph_calls == expected_graph_calls
+        assert receipt['native_query']['schema'] == 'dmb_native_plan_graph_query_pending_v1'
+        assert 'authority' not in receipt['native_query']
+        assert receipt['source_authority']['schema'] == 'dmb_native_plan_source_pending_v1'
         assert receipt['native_query']['question'] == request.message
     else:
+        expected_graph_calls = [True]
+        assert graph_calls == expected_graph_calls
         assert receipt['native_query']['schema'] == 'dmb_native_plan_query_unavailable_v1'
     assert data['answer']['status'] == 'ok' and not data['answer']['graph_grounded']
     assert len(wire.calls) == len(constructions) == 1
@@ -840,7 +890,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     assert replay.json()['plan_context']['completion'] == data['plan_context']['completion']
     assert replay.json()['plan_context']['delivery_replay']
     assert len(wire.calls) == len(constructions) == 1 and len(choices.calls) == selection_count
-    assert graph_calls == [True]  # Original completion reopens without reacquiring current Graph authority.
+    assert graph_calls == expected_graph_calls  # Replay does not reacquire Graph.
     history = client.get(f'/api/live/agent/worlds/{a.world_id}/conversation?include_turn_correlation=true')
     assert history.status_code == 200, history.text
     assert history.json()['turns'][0]['plan_context']['completion'] == data['plan_context']['completion']
