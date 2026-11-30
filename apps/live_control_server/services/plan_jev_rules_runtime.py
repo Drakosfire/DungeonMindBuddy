@@ -28,8 +28,9 @@ class PlanRulesRuntime:
         if self.native is None:
             if self.adapter.fence is None:
                 raise ValueError("Plan Rules must wait for its actual Plan claim")
-            from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1
-            if type(self.adapter.fence.turn.graph_context_receipt) is BuildPendingContextReceiptV1:
+            from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+            from application_state.agent_conversation.native_execution import uses_build_source_observation
+            if uses_build_source_observation(self.adapter.fence.turn.graph_context_execution):
                 from application_state.agent_conversation.build_source_free import pending_turn_owner
                 pending_turn_owner(self.adapter.fence.turn)
             elif type(self.adapter.fence.turn.graph_context_receipt) is SurfaceNativeContextReceiptV1:
@@ -43,9 +44,9 @@ class PlanRulesRuntime:
 
     def restore_pending(self):
         """Reuse completed pending Rules work; never resend an unresolved lookup."""
-        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
         from application_state.agent_conversation.rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
-        if type(self.adapter.fence.turn.graph_context_receipt) is not BuildPendingContextReceiptV1:
+        if not uses_build_source_observation(self.adapter.fence.turn.graph_context_execution):
             return
         native = self._initialize()
         def restore():

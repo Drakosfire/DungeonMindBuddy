@@ -328,8 +328,8 @@ class BuildJevHarness:
                 driver.operation != "propose_build_insertion" or adapter.native_source_authority is None
             ):
                 raise ValueError("The image reference requires an edit to the selected passage.")
-            from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-            if type(adapter._broker_receipt()) is BuildPendingContextReceiptV1:
+            from application_state.agent_conversation.native_execution import uses_build_source_observation
+            if uses_build_source_observation(adapter._broker_execution()):
                 return self._native_completion(adapter, driver)
             from application_state.agent_conversation.native_corpus import conversation_route_can_admit, prior_conversation_work
             if (adapter.native_source_authority is not None
@@ -623,21 +623,18 @@ class BuildJevHarness:
             from .agent_turn_service import AgentTurnServiceError
             raise AgentTurnServiceError('The retained selected-source work is incomplete. Reopen the reference and send again.',
                 code='turn_receipt_unverifiable', status_code=409, provider_dispatched=False)
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+        pending = uses_build_source_observation(adapter._broker_execution())
         retrieval = None
         writer = None
         try:
             proof = {}
-            from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-            pending = type(adapter._broker_receipt()) is BuildPendingContextReceiptV1
             if pending:
                 rules.restore_pending()
             if terminal is None:
-                if pending:
-                    from .build_pending_native_retrieval import run_pending_native_retrieval
-                    proof = asyncio.run(run_pending_native_retrieval(adapter, self, dialogue=dialogue, rules=rules))
-                else:
-                    retrieval = PlanJevDriver(adapter,dialogue=dialogue,rules=rules)
-                    proof = asyncio.run(retrieval.run(transport=self.decision_transport))
+                retrieval = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, settled_build=pending)
+                proof = asyncio.run(retrieval.run(transport=self.decision_transport,
+                    observe_round=self._observe_settled_retrieval_round if pending else None))
                 terminal = {'status':'ready','reason':'native_retrieval_finished'}
             from .build_jev_writer_selection import WriterSelectionDriver
             selector = WriterSelectionDriver(adapter,work_driver,terminal)
@@ -664,7 +661,10 @@ class BuildJevHarness:
             adapter.turn = completed.envelope if isinstance(completed,MixedCompletedTurnV1) else completed
             return completed
         finally:
-            self.calls += (retrieval.calls if retrieval is not None else []) + ([writer.call] if writer is not None and writer.call is not None else [])
+            if retrieval is not None and not pending:
+                self.calls.extend(retrieval.calls)
+            if writer is not None and writer.call is not None:
+                self.calls.append(writer.call)
             if writer is not None:
                 self.output_limit_exceeded = writer.output_limit_exceeded
                 self.failure_stage = {"prepare":"writer_prepare", "generation":"writer_generation", "capture":"writer_validation"}[writer.failure_stage]
@@ -713,9 +713,8 @@ class BuildJevHarness:
             body = json.loads(prepared.body)
             return DecisionContextMode(accounting.context_mode(body, host_phase=getattr(plan,"host_phase",None)))
 
-        prepare_deferred_query = (None if getattr(plan, "host_phase", None) == "graph_reference"
+        prepare_deferred_query = (None if getattr(plan, "host_phase", None) in {"graph_reference", "source_scope"}
                                   else getattr(adapter, "prepare_deferred_build_query", None))
-        pending_query = None
         opening_dispatched = False
         wait_for_work = False
         if prepare_deferred_query is not None:
@@ -731,16 +730,16 @@ class BuildJevHarness:
             # Starting Graph while that decision is in flight violates anchored
             # discussion even when its writer later chooses retained context.
             wait_for_work = wait_for_work or any(q.name == "source_need" for q in intent.questions)
+            # Pending intent-only Build cannot start Graph preparation while
+            # the opening ballot is still deciding what the user wants.
+            if getattr(adapter, "pending_build_source_observation", None) is not None:
+                wait_for_work = wait_for_work or any(q.name == "requested_work" for q in intent.questions)
 
         def dispatch_started():
-            nonlocal pending_query, opening_dispatched
+            nonlocal opening_dispatched
             opening_dispatched = True
             if trace is not None:
                 trace.mark_first_jev_dispatch()
-            if prepare_deferred_query is not None and not wait_for_work and pending_query is None:
-                pending_query = asyncio.get_running_loop().run_in_executor(
-                    _BUILD_GRAPH_PREPARATION, prepare_deferred_query,
-                )
 
         client = decision_client(
             authorize=authorize, record=record, select_context=select_context,
@@ -771,10 +770,20 @@ class BuildJevHarness:
             # Retain actual received bytes before a host gate can reject them.
             # This protected, unvalidated Debug channel grants no answer authority.
             if isinstance(adapter._broker_execution().policy, (ledger.BuildSelectedSourceActionControllerWriterPolicyV1, SurfaceNativeExecutionPolicyV1, BuildPendingExecutionPolicyV1)):
-                adapter.context_capture.controller_decision_response(
-                    canonical(result.model_dump(mode="json")),
-                    producing_provider_attempt_id=adapter.last_provider_attempt_id,
-                )
+                self._capture_controller_decision(adapter, plan, result)
+            split_proof = None
+            if getattr(driver, "split_opening", False):
+                from .build_pending_source_scope import PendingBuildSourceScopeDriver
+
+                intent = adapter._broker_execution().events[-1]
+                if type(intent) is not ledger.BuildOpeningIntentSelectedV1:
+                    raise ValueError("Build source handling requires its saved intent")
+                request = adapter._prepared_build_decision.body.decode()
+                split_proof = {"intent": intent.requested_work, "opening_request": request, "scope": "anchored"}
+                if intent.requested_work not in {"clarify_request", "clarify_creation"}:
+                    followup = PendingBuildSourceScopeDriver(adapter, request, result.model_dump(mode="json"))
+                    await self._decide(adapter, followup)
+                    split_proof.update(scope=followup.result, response=followup.response)
             if prepare_deferred_query is not None:
                 if not opening_dispatched:
                     raise ValueError("Deferred Build query requires witnessed opening transport")
@@ -807,12 +816,11 @@ class BuildJevHarness:
                             # The driver emits the checked clarification without admitting work.
                             conversation_only = True
                 if not conversation_only:
-                    if pending_query is None:
-                        pending_query = asyncio.get_running_loop().run_in_executor(
+                    with measure("build_deferred_graph_settlement"):
+                        prepared = await asyncio.get_running_loop().run_in_executor(
                             _BUILD_GRAPH_PREPARATION, prepare_deferred_query,
                         )
-                    with measure("build_deferred_graph_settlement"):
-                        adapter.settle_deferred_build_query(*await pending_query)
+                        adapter.settle_deferred_build_query(*prepared)
                 else:
                     adapter.prepare_deferred_build_query = None
             from .build_jev_writer_selection import WriterSelectionDriver
@@ -821,7 +829,8 @@ class BuildJevHarness:
                 if isinstance(driver, WriterSelectionDriver):
                     driver.accept_response(result)
                 else:
-                    driver.accept_decision(decision_policy.MODEL, sdk_answers(result), actual_response=result)
+                    options = {"split_proof": split_proof} if split_proof is not None else {}
+                    driver.accept_decision(decision_policy.MODEL, sdk_answers(result), actual_response=result, **options)
             except Exception:
                 if adapter.context_capture:
                     adapter.context_capture.observe({"kind": "failure", "phase": "delivery",
@@ -843,12 +852,49 @@ class BuildJevHarness:
             raise
         finally:
             preparation.__exit__(*sys.exc_info())
-            if pending_query is not None:
-                if pending_query.done() and not pending_query.cancelled():
-                    pending_query.exception()
-                else:
-                    pending_query.cancel()
             await client.aclose()
+
+    def _observe_settled_retrieval_round(self, dispatch, *, finished):
+        if not finished:
+            self.failure_stage = 'controller_dispatch'
+            return
+        if dispatch.call is not None:
+            self.calls.append(dispatch.call)
+            self.timings.append(dict(phase='controller', elapsed_ms=dispatch.call['duration_ms']))
+        if dispatch.response_received:
+            self.failure_stage = 'controller_validation'
+
+    @staticmethod
+    def _capture_controller_decision(adapter, projection, result):
+        from hashlib import sha256
+        from uuid import UUID, uuid4
+        from application_state.agent_conversation.build_intentional_response import verify_build_intent_opening
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+        from application_state.agent_conversation.types import BuildOpeningIntentSelectedV1
+        from .agent_turn_service import _require_fresh_execution_append
+
+        response = result.model_dump(mode="json")
+        raw = canonical(response)
+        adapter.context_capture.controller_decision_response(
+            raw, producing_provider_attempt_id=adapter.last_provider_attempt_id,
+        )
+        if (projection.host_phase != "select" or set(projection.questions()) != {"requested_work"}
+                or not uses_build_source_observation(adapter._broker_execution())):
+            return
+        prepared = adapter._prepared_build_decision
+        execution = adapter._broker_execution()
+        request = prepared.body.decode()
+        choice = verify_build_intent_opening(json.loads(request), response,
+            menu_digest=execution.policy.action.requested_work_menu_sha256)
+        event = BuildOpeningIntentSelectedV1(
+            kind="build_opening_intent_selected_v1", event_id=uuid4(), sequence=len(execution.events),
+            controller_attempt_id=UUID(prepared.attempt_id), controller_envelope_sha256=prepared.body_sha256,
+            controller_response_sha256=sha256(raw.encode()).hexdigest(), requested_work=choice,
+        )
+        adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
+            "record_pending_build_opening_intent", decision=event, request_json=request,
+            response_json=raw, authorize_current_access=adapter.pending_build_access,
+        ))
 
     @staticmethod
     def _acquire(adapter, driver):
@@ -1223,11 +1269,13 @@ class BuildJevHarness:
             proof=NativeRulesOutputProofV1.from_capture(reply_native,
                 prepared_request_json=prepared_native.body.decode(),rules_execution_id=native_rules.native.record.execution.scope.execution_id,
                 producing_provider_attempt_id=action.authorization.provider_attempt_id)
-            from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-            if type(adapter.turn.graph_context_receipt) is BuildPendingContextReceiptV1:
-                adapter.turn=adapter.service.complete_pending_native_base_turn(result,output_proof=proof,
-                    expected_rules_revision=native_rules.native.record.revision,work_proof=native_proof,
-                    authorize_current_access=adapter.pending_build_access)
+            from application_state.agent_conversation.native_execution import uses_build_source_observation
+
+            if uses_build_source_observation(adapter.turn.graph_context_execution):
+                adapter.turn = adapter.service.complete_pending_native_base_turn(
+                    result, output_proof=proof, expected_rules_revision=native_rules.native.record.revision,
+                    work_proof=native_proof, authorize_current_access=adapter.pending_build_access,
+                )
             else:
                 adapter.turn=adapter.service.complete_native_base_turn(result,output_proof=proof,
                     expected_rules_revision=native_rules.native.record.revision,work_proof=native_proof)

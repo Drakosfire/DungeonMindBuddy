@@ -119,7 +119,7 @@ def test_stafl_source_lookup_without_write_destination_returns_placement_guidanc
     from application_state.build_proposal.service import BuildProposalService
     from apps.live_control_server.services import build_pending_app_pages, build_pending_source
 
-    # The hosted opening ballot, normalized to the SDK transport's wire names.
+    # Replay the hosted intent and source votes across their separate calls.
     ballot = {'requested_work': {'type': 'choice',
                         'choice': 'write_current_page',
                         'confidence': 0.91,
@@ -171,7 +171,9 @@ def test_stafl_source_lookup_without_write_destination_returns_placement_guidanc
         "message": "Choose a writing destination in the current page editor, then send again.",
     }
     assert not case.writer.calls
-    assert len(case.decisions.calls) == 1
+    assert [set(json.loads(call.content)["questions"]) for call in case.decisions.calls] == [
+        {"requested_work"}, {"source_need"},
+    ]
     resolution, = [e for e in case.turn.graph_context_execution.events
                    if type(e) is t.BuildRequestedWorkResolutionV1]
     assert resolution.resolution["barrier"] == "current_page_target_absent"
@@ -184,13 +186,24 @@ def test_stafl_source_lookup_without_write_destination_returns_placement_guidanc
         assert retry["reason"] == "send_again"
         assert retry["eligible"] is False
         execution = case.turn.graph_context_execution
-        uncertain = execution.model_copy(update={"events": [
-            event.model_copy(update={"outcome": "outcome_unknown"})
-            if type(event) is t.ProviderOutcomeEventV1 and event.outcome == "response_received" else event
-            for event in execution.events
+        received = [event for event in execution.events
+                    if type(event) is t.ProviderOutcomeEventV1 and event.outcome == "response_received"]
+        assert len(received) == 2
+        for response in received:
+            uncertain = execution.model_copy(update={"events": [
+                event.model_copy(update={"outcome": "outcome_unknown"}) if event is response else event
+                for event in execution.events
+            ]})
+            assert context(conn, case.turn.model_copy(update={"graph_context_execution": uncertain}),
+                           active=True)["reason"] == "unknown_outcome"
+        from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
+
+        mismatched = execution.model_copy(update={"events": [
+            event.model_copy(update={"opening_intent_event_id": uuid4()})
+            if type(event) is BuildSourceScopeAuthorizedV1 else event for event in execution.events
         ]})
-        assert context(conn, case.turn.model_copy(update={"graph_context_execution": uncertain}),
-                       active=True)["reason"] == "unknown_outcome"
+        assert context(conn, case.turn.model_copy(update={"graph_context_execution": mismatched}),
+                       active=True)["reason"] == "unverified"
     assert not BuildProposalService().list(case.world, case.turn.conversation_id)
 
 
@@ -849,8 +862,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 answers[name] = dict(type='choice', choice=chosen, confidence=1,
                     probabilities=(selection_probabilities if name=='requested_work' and selection_probabilities is not None else {key: float(key == chosen) for key in choices}))
             if captured_ballot is not None:
-                assert set(answers) == set(captured_ballot)
-                answers = captured_ballot
+                assert answers and set(answers) <= set(captured_ballot)
+                answers = {name: captured_ballot[name] for name in answers}
             assert body['model'] == 'typesafe-ai/jev-1.14.0'
             return httpx2.Response(200, request=req, json=dict(model='typesafe-ai/jev-1.14.0', answers=answers,
                 usage=dict(input_tokens=37, output_tokens=9)))
@@ -1443,9 +1456,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         service=AgentConversationService();failed=service.inspect_turn(world_id=world,turn_id=writer.adapter.turn.turn_id)
         assert failed.status=='interrupted'
         if failure == 'retry_controller_bad_request':
-            from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+            from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
             from application_state.agent_conversation.native_execution import BuildPendingExecutionV1
-            assert type(failed.graph_context_receipt) is BuildPendingContextReceiptV1
+            assert type(failed.graph_context_receipt.native_query) is NativeBuildRequestQueryV1
             assert type(failed.graph_context_execution) is BuildPendingExecutionV1
             from application_state.agent_conversation.retry import _settled
             from application_state.agent_conversation.service import _ready_dsn
@@ -2102,13 +2115,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
     assert not classic_calls and len(writer.calls) == 1
     payload = response.json()
     context = payload['knowledge_context']
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
 
     pending_statblock = saved_statblock == "by-name"
-    assert context['schema'] == (
-        'dmb_agent_build_pending_context_response_v1' if pending_statblock
-        else 'dmb_agent_surface_native_context_response_v1'
-    )
+    assert context['schema'] == 'dmb_agent_surface_native_context_response_v1'
     assert context['receipt']['work_context']['surface_id'] == 'build'
     service = AgentConversationService()
     turn = service.inspect_turn(world_id=world, turn_id=writer.adapter.turn.turn_id)
@@ -2116,7 +2126,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
     if pending_statblock:
         from application_state.agent_conversation.build_pending_native import prepared_pending_source
 
-        assert type(turn.graph_context_receipt) is BuildPendingContextReceiptV1
+        assert type(turn.graph_context_receipt.native_query) is NativeBuildRequestQueryV1
         authority, query = prepared_pending_source(turn.graph_context_receipt, turn.graph_context_execution)
         assert authority.managed_world_id == world and authority.revision_id == current_revision
         assert query.authority.revision_id == current_revision
@@ -3117,7 +3127,7 @@ def test_native_controller_bad_request_can_recover_with_fresh_authoring_capture(
 @pytest.mark.parametrize("mode", [True, "associated", "by-name"])
 def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode):
     from threading import Event
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
     from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
     from apps.live_control_server.services import native_graph_reads
 
@@ -3132,7 +3142,7 @@ def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode)
         assert phase_names.index("build_first_jev_request_preparation") < phase_names.index(
             "build_first_jev_authorization"
         )
-        assert isinstance(adapter.turn.graph_context_receipt, BuildPendingContextReceiptV1)
+        assert isinstance(adapter.turn.graph_context_receipt.native_query, NativeBuildRequestQueryV1)
         assert not any(isinstance(event, NativeBuildSourceSettledV1)
                        for event in adapter.turn.graph_context_execution.events)
         from application_state.agent_conversation.context_trace import TracePromptReference, TraceProviderCall
@@ -3304,7 +3314,7 @@ def test_benchmark_captures_consecutive_mounted_build_turns(lane, tmp_path, monk
         if isinstance(event, BuildSavedStatblockReadV1)] for turn in turns]
     assert all(len(events) == 1 for events in reads)
     from application_state.agent_conversation.build_pending_native import read_source_authority
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
 
     initial_pin = reads[0][0].pdf_support.scope.revision_id
     followups = turns[1:]
@@ -3316,7 +3326,7 @@ def test_benchmark_captures_consecutive_mounted_build_turns(lane, tmp_path, monk
     assert all(events[0].pdf_support.support == reads[0][0].pdf_support.support for events in reads[1:])
     assert reads[1][0].reused_from_turn_id is None
     assert type(turns[0].graph_context_receipt) is t.SurfaceNativeContextReceiptV1
-    assert all(type(turn.graph_context_receipt) is BuildPendingContextReceiptV1 for turn in followups)
+    assert all(type(turn.graph_context_receipt.native_query) is NativeBuildRequestQueryV1 for turn in followups)
     assert fresh_pdf_reads.call_count == len(followups)
     assert all(events[0].reused_from_turn_id is None for events in reads[1:])
     assert all(read_source_authority(turn.graph_context_receipt, turn.graph_context_execution).revision_id
@@ -3789,7 +3799,7 @@ def test_ordinary_populated_lore_draft_reopens_its_exact_passages(lane, tmp_path
     if carry:
         from types import SimpleNamespace
 
-        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+        from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
         from application_state.agent_conversation.native_execution import (
             NativeBuildQuerySettledV1,
             NativeBuildSourceSettledV1,
@@ -3819,11 +3829,11 @@ def test_ordinary_populated_lore_draft_reopens_its_exact_passages(lane, tmp_path
         row = max(history.json()["turns"], key=lambda turn: turn["sequence"])
         populated = AgentConversationService().inspect_turn(world_id=case.world, turn_id=UUID(row["turn_id"]))
         receipt = populated.graph_context_receipt
-        assert isinstance(receipt, BuildPendingContextReceiptV1)
-        assert receipt.source_observation.managed_world_id == case.world
+        assert isinstance(receipt.native_query, NativeBuildRequestQueryV1)
+        assert receipt.source_authority.managed_world_id == case.world
         if carry == "source_head_unavailable":
-            assert receipt.source_observation.binding is not None
-            assert receipt.source_observation.requested_or_observed_revision is None
+            assert receipt.source_authority.binding is not None
+            assert receipt.source_authority.requested_or_observed_revision is None
         assert not any(isinstance(event, (NativeBuildQuerySettledV1, NativeBuildSourceSettledV1))
                        for event in populated.graph_context_execution.events)
         from application_state.agent_conversation.writer_evidence_selection import native_conversation_terminal
@@ -3999,8 +4009,17 @@ def test_followup_rejects_inadmissible_fresh_stored_statblock_support(lane, tmp_
     assert lane.repo.get_head(case.world) == head
 
 
+@pytest.fixture
+def committed_build_startup(monkeypatch):
+    from apps.live_control_server.services import agent_turn_service
+
+    # Explicitly exercise the committed driver. Ordinary unbound GM requests
+    # otherwise enter the separate pending Build producer.
+    monkeypatch.setattr(agent_turn_service, "_pending_build_startup_eligible", lambda *args, **kwargs: False)
+
+
 @pytest.mark.parametrize("drift", ["source_epoch", "graph_binding"])
-def test_deferred_build_rejects_drift_after_graph_preparation(lane, tmp_path, monkeypatch, drift):
+def test_deferred_build_rejects_drift_after_graph_preparation(lane, tmp_path, monkeypatch, committed_build_startup, drift):
     from dataclasses import replace
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services.agent_turn_service import _PolicyExecutionAdapter
@@ -4028,7 +4047,7 @@ def test_deferred_build_rejects_drift_after_graph_preparation(lane, tmp_path, mo
                 False, False, False, saved_statblock="by-name")
 
 
-def test_deferred_build_recovers_same_id_after_accept_before_claim(lane, tmp_path, monkeypatch):
+def test_deferred_build_recovers_same_id_after_accept_before_claim(lane, tmp_path, monkeypatch, committed_build_startup):
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
     from application_state.agent_conversation.native_execution import NativeBuildQuerySettledV1
 
@@ -4078,36 +4097,31 @@ def test_deferred_build_opening_prompt_failure_rolls_back_authorization(lane, tm
                    for trace in traces for item in trace.observations)
 
 
-def test_deferred_build_provider_failure_never_starts_unselected_graph(lane, tmp_path, monkeypatch):
-    from threading import Event
-    from apps.live_control_server.services import native_graph_reads
+def test_deferred_build_provider_failure_never_reads_graph(lane, tmp_path, monkeypatch, committed_build_startup):
+    from apps.live_control_server.services import build_jev_harness, native_graph_reads
 
-    started, release, finished = Event(), Event(), Event()
+    graph_reads = []
 
-    def blocked(*_args, **_kwargs):
-        started.set()
-        try:
-            assert release.wait(timeout=15)
-            raise RuntimeError("unused speculative Graph read")
-        finally:
-            finished.set()
+    def unexpected_read(*_args, **_kwargs):
+        graph_reads.append("prepare_query")
+        raise AssertionError("failed opening cannot authorize Graph preparation")
+
+    def unexpected_submission(*_args, **_kwargs):
+        graph_reads.append("submit")
+        raise AssertionError("failed opening cannot schedule Graph preparation")
 
     def fail_at_transport(_adapter, provider):
-        assert provider == "typesafe" and not started.is_set()
+        assert provider == "typesafe"
         raise RuntimeError("opening transport failed")
 
-    monkeypatch.setattr(native_graph_reads, "prepare_query", blocked)
-    try:
-        _fresh_case(lane, tmp_path, monkeypatch, "deferred_provider_failure",
-                    False, False, False, saved_statblock="by-name", before_provider=fail_at_transport)
-        assert not started.is_set() and not finished.is_set()
-    finally:
-        release.set()
-        if started.is_set():
-            assert finished.wait(timeout=5)
+    monkeypatch.setattr(build_jev_harness._BUILD_GRAPH_PREPARATION, "submit", unexpected_submission)
+    monkeypatch.setattr(native_graph_reads, "prepare_query", unexpected_read)
+    _fresh_case(lane, tmp_path, monkeypatch, "deferred_provider_failure",
+                False, False, False, saved_statblock="by-name", before_provider=fail_at_transport)
+    assert graph_reads == []
 
 
-def test_deferred_build_display_keeps_admission_and_exact_native_citations(lane, tmp_path, monkeypatch):
+def test_deferred_build_display_keeps_admission_and_exact_native_citations(lane, tmp_path, monkeypatch, committed_build_startup):
     from apps.live_control_server.services.agent_turn_service import project_plan_turn_context
 
     case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation",
@@ -5011,7 +5025,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation", False, False, False,
         message="Describe A and B.", dispatch=send, capture_pending=True, finish_after_reads=True)
     assert case.response.status_code == 200, case.response.text
-    assert case.turn.graph_context_receipt.schema_ == "dmb_build_pending_context_receipt_v1"
+    assert case.turn.graph_context_receipt.native_query.schema_ == "dmb_native_build_request_query_v1"
     events = case.turn.graph_context_execution.events
     conclusion, = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
     assert conclusion.read_event_ids
@@ -5026,7 +5040,9 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     read, = [read for event, read in selected_read_records(case.turn.graph_context_execution)
              if event.event_id == citation.read_event_id and read.assertion.assertion_id == citation.assertion_id]
     span, = [span for span in read.spans if span.evidence_ref_id == citation.evidence_ref_id]
-    assert opened.json()["content"] == span.text
+    content = opened.json()["content"]
+    assert len(content.encode()) == span.end_byte - span.start_byte
+    assert sha256(content.encode()).hexdigest() == span.span_sha256
     from apps.live_control_server.services import hosted_native_graph_access
     with monkeypatch.context() as denied:
         denied.setattr(hosted_native_graph_access, "conversation_graph_principal",
@@ -5039,4 +5055,66 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
                    f"/context-trace/{trace.trace_id}/native-steps/{step.sequence}/assertion")
     replay = case.client.get(replay_path, params={"assertion_id": citation.assertion_id})
     assert replay.status_code == 200, replay.text
-    assert span.model_dump(mode="json") in replay.json()["excerpts"]
+    assert span.model_dump(mode="json") | {"text": content} in replay.json()["excerpts"]
+
+
+def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_path, monkeypatch):
+    from application_state.agent_conversation.native_batch_completion import selected_read_closure
+    from apps.live_control_server.services import (
+        native_retrieval_runtime, native_source_navigation,
+        plan_jev_driver,
+    )
+    from apps.live_control_server.services.agent_turn_service import _ClaimFence
+
+    class RestartWorker(Exception):
+        pass
+
+    run = plan_jev_driver.PlanJevDriver.run
+    conclude = native_retrieval_runtime.conclude_final_batch
+    recovered = []
+
+    def stop_after_observation(adapter, selection_id):
+        turn = adapter.fence.turn
+        if not recovered and selected_read_closure(
+                turn.graph_context_receipt, turn.graph_context_execution, selection_id):
+            raise RestartWorker
+        return conclude(adapter, selection_id)
+
+    async def run_and_resume(driver, **arguments):
+        adapter = driver.adapter
+        assert driver.settled_build
+        try:
+            return await run(driver, **arguments)
+        except RestartWorker:
+            current, error = adapter.fence.stop()
+            assert error is None
+            service = AgentConversationService()
+            durable = service.inspect_turn(world_id=current.world_id, turn_id=current.turn_id)
+            assert durable.graph_context_execution == current.graph_context_execution
+            last_sequence = len(durable.graph_context_execution.events) - 1
+            assert durable.graph_context_execution.events[-1].kind.endswith("_observed_v1")
+            adapter.fence = _ClaimFence(service, durable, trace=adapter.trace,
+                pending_build_access=adapter.pending_build_access)
+            adapter.context_capture.fence = adapter.fence
+            recovered.append((durable.turn_id, last_sequence))
+
+            def forbidden(*args, **kwargs):
+                pytest.fail("A settled recovery reopened sources or called Jev")
+
+            with monkeypatch.context() as resumed:
+                resumed.setattr(native_source_navigation, "navigator", forbidden)
+                resumed.setattr(plan_jev_driver, "PlanJevDispatch", forbidden)
+                fresh_driver = plan_jev_driver.PlanJevDriver(
+                    adapter, dialogue=driver.dialogue, rules=driver.rules, settled_build=True,
+                )
+                result = await run(fresh_driver, **arguments)
+            events = adapter.fence.turn.graph_context_execution.events
+            assert events[:-1] == durable.graph_context_execution.events
+            assert events[-1].kind == "native_read_batch_concluded_v1"
+            assert events[-1].sequence == last_sequence + 1
+            return result
+
+    monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", stop_after_observation)
+    monkeypatch.setattr(plan_jev_driver.PlanJevDriver, "run", run_and_resume)
+    test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, monkeypatch, "page_body")
+    assert len(recovered) == 1

@@ -232,7 +232,8 @@ def selection_state(turn, catalog, terminal, historical_initial, *, policy=None)
     """Exact final-controller input; this does not claim catalog completeness."""
     receipt, execution = turn.graph_context_receipt, turn.graph_context_execution
     from .native_context import SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1
-    pending = type(receipt) is BuildPendingContextReceiptV1
+    from .native_execution import uses_build_source_observation
+    pending = uses_build_source_observation(execution)
     native = type(receipt) in (SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1)
     if not native:
         authority, scope = receipt.graph_authority, execution.policy.source_read_scope
@@ -313,9 +314,9 @@ def semantic_state(turn, catalog, *, retained_raw_markdown=False):
 
 def pending_semantic_state(turn, catalog, initial_request_json):
     from .build_source_free import pending_semantic_context
-    from .native_context import BuildPendingContextReceiptV1
-    if type(turn.graph_context_receipt) is not BuildPendingContextReceiptV1:
-        raise ValueError('Pending selection conversation requires its actual pending receipt')
+    from .native_execution import uses_build_source_observation
+    if not uses_build_source_observation(turn.graph_context_execution):
+        raise ValueError('Pending selection conversation requires its actual captured observation')
     context = pending_semantic_context(turn.graph_context_receipt, turn.graph_context_execution, initial_request_json)
     return semantic_state(turn, catalog) | {'conversation': {
         'history': context['history'], 'current_page': context['current_page']}}
@@ -376,10 +377,10 @@ def native_conversation_terminal(turn):
         return None
     events = turn.graph_context_execution.events
     admissions = [event for event in events if isinstance(event, BuildPriorBodyEvidenceAdmittedV1)]
-    from .native_context import BuildPendingContextReceiptV1
+    from .native_execution import uses_build_source_observation
     from .build_source_free import pending_retained_work
     work = (pending_retained_work(turn.graph_context_execution)
-            if type(turn.graph_context_receipt) is BuildPendingContextReceiptV1
+            if uses_build_source_observation(turn.graph_context_execution)
             else prior_conversation_work(events, allow_discussion=any(
                 isinstance(event, BuildPriorBodyEvidenceAdmittedV3) for event in admissions)))
     if work is None or len(admissions) != 1 or admissions[0].work_event_id != work.event_id:
@@ -396,7 +397,8 @@ def native_conversation_terminal(turn):
 def native_work_terminal(turn):
     from .build_source_free import pending_source_free_terminal, pending_native_terminal, validate_pending_execution_binding
     from .build_pending_app_coverage import pending_app_writer_terminal, pending_app_partial_candidate
-    from .native_context import BuildPendingContextReceiptV1
+    from .native_execution import SurfaceNativeExecutionV1, uses_build_source_observation, validate_context_binding
+    from .build_source_free import build_observations
     execution = turn.graph_context_execution
     # An unobserved native scope or an exclusive current-page request permits
     # a bounded partial answer, not a claim about unsearched sources.
@@ -406,12 +408,15 @@ def native_work_terminal(turn):
     selected_terminal = selected_source_terminal(receipt, execution)
     if selected_terminal is not None:
         return selected_terminal
-    if (partial is not None and type(receipt) is BuildPendingContextReceiptV1
-            and (partial['reason'] == 'pending_current_page_partial'
-                 or receipt.source_observation.binding is None
-                 or receipt.source_observation.requested_or_observed_revision is None)):
-        validate_pending_execution_binding(turn.graph_context_receipt, execution)
-        return partial
+    if partial is not None and uses_build_source_observation(execution):
+        observed, _ = build_observations(receipt)
+        if (partial['reason'] == 'pending_current_page_partial'
+                or observed.binding is None or observed.requested_or_observed_revision is None):
+            if type(execution) is SurfaceNativeExecutionV1:
+                validate_context_binding(receipt, execution)
+            else:
+                validate_pending_execution_binding(receipt, execution)
+            return partial
     return (native_approval_terminal(turn) or native_conversation_terminal(turn)
         or pending_source_free_terminal(turn.graph_context_execution)
         or pending_app_writer_terminal(turn.graph_context_execution)
@@ -452,8 +457,8 @@ def validate_prepared_selection(turn,auth,request_text,trace,terminal=None, *, p
         expected_terminal = native_terminal(turn,before_sequence=auth.sequence)
         if terminal is not None and canonical(terminal) != canonical(expected_terminal):
             raise ValueError('Selection terminal differs from acknowledged native finish')
-        from .native_context import BuildPendingContextReceiptV1
-        pending = type(turn.graph_context_receipt) is BuildPendingContextReceiptV1
+        from .native_execution import uses_build_source_observation
+        pending = uses_build_source_observation(turn.graph_context_execution)
         expected_state = (pending_semantic_state(turn, catalog, pending_initial_request_json) if pending
                           else semantic_state(turn,catalog))
         if retained_proof and not pending and canonical(request['state']) != canonical(expected_state):
@@ -511,8 +516,8 @@ def validate_selection_proof(turn, selection, trace, proof):
             raise ValueError("Empty scoped catalog must bind to the acknowledged work decision")
         judgments, historical, semantic = {}, {}, False
     else:
-        from .native_context import BuildPendingContextReceiptV1
-        pending = type(receipt) is BuildPendingContextReceiptV1
+        from .native_execution import uses_build_source_observation
+        pending = uses_build_source_observation(execution)
         proof_keys = {'request_json', 'response_json', 'initial_request_json'} if pending else {'request_json', 'response_json'}
         if not catalog or not isinstance(proof, dict) or set(proof) != proof_keys:
             raise ValueError("Nonempty selection requires exact producer proof")

@@ -39,15 +39,36 @@ def object_candidates(catalog, *, statement_attempts, assertion_attempts, examin
         candidates.append(RetrievalCandidate(handle=unit.handle, label=unit.label, kind=kind))
     return tuple(candidates)
 
+def read_selected_objects(adapter, query, selected_handles):
+    """Acquire each selected object's missing support from the durable read state."""
+    from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
+
+    if not isinstance(query, NativeGraphQueryV4):
+        return ()
+    state = object_read_state(adapter._broker_execution())
+    if any(grant.event_id not in observed for grants, observed, _, _ in state.values() for grant in grants):
+        raise ValueError('Native Graph read has an unresolved result')
+    if not any(handle.startswith("native-object:") for handle in selected_handles):
+        return ()
+    catalog = object_record_catalog(query)
+    results = []
+    for family, (_, _, attempted, _) in state.items():
+        ids = catalog.record_ids(selected_handles, assertion=family == 'assertion', attempted=attempted)
+        if ids:
+            grant = authorize_graph_read(adapter, family, ids)
+            results.append((family, ids, observe_graph_read(adapter, query, family, grant)))
+    return tuple(results)
+
+
 def authorize_graph_read(adapter, record_kind, identities):
     """Commit a selected Graph grant before any Core read can run."""
     from uuid import uuid4
-    from application_state.agent_conversation.native_execution import BuildPendingExecutionV1
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
     from .agent_turn_service import _require_fresh_execution_append
 
     event_id = uuid4()
     fields = dict(record_kind=record_kind, record_ids=tuple(identities))
-    if type(adapter.fence.turn.graph_context_execution) is BuildPendingExecutionV1:
+    if uses_build_source_observation(adapter.fence.turn.graph_context_execution):
         result = adapter.fence.commit("authorize_pending_native_read",
             event_id=event_id, authorize_current_access=adapter.pending_build_access, **fields)
     else:
@@ -59,7 +80,7 @@ def authorize_graph_read(adapter, record_kind, identities):
 def observe_graph_read(adapter, query, record_kind, grant):
     """Materialize the exact granted records and commit the observation separately."""
     from uuid import uuid4
-    from application_state.agent_conversation.native_execution import BuildPendingExecutionV1
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
     from .agent_turn_service import _require_fresh_execution_append
     from .native_graph_reads import read_selected
     from .native_retrieval_activity import observe_native_retrieval
@@ -71,15 +92,13 @@ def observe_graph_read(adapter, query, record_kind, grant):
     event_id = uuid4()
     target = f"native-{record_kind}-read:{grant.event_id}"
     observe_native_retrieval(adapter, record_kind + "_read", target)
-    fields = dict(authorization_event_id=grant.event_id)
-    if type(adapter.fence.turn.graph_context_execution) is BuildPendingExecutionV1:
+    reads, unavailable = read_selected(context, grant, context.principal)
+    fields = dict(authorization_event_id=grant.event_id, reads=reads, unavailable_ids=unavailable)
+    if uses_build_source_observation(adapter.fence.turn.graph_context_execution):
         result = adapter.fence.commit("observe_pending_native_read",
-            event_id=event_id, read=lambda actual: read_selected(context, actual, context.principal),
-            authorize_current_access=adapter.pending_build_access, **fields)
+            event_id=event_id, authorize_current_access=adapter.pending_build_access, **fields)
     else:
-        reads, unavailable = read_selected(context, grant, context.principal)
-        result = adapter.fence.append("observe_native_read", "event_id", event_id,
-            reads=reads, unavailable_ids=unavailable, **fields)
+        result = adapter.fence.append("observe_native_read", "event_id", event_id, **fields)
     adapter.turn = _require_fresh_execution_append(result)
     observed = next(event for event in adapter.fence.turn.graph_context_execution.events if event.event_id == event_id)
     unavailable = observed.status != "complete"

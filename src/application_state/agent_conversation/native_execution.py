@@ -1488,8 +1488,6 @@ def validate_submission(submission):
     receipt, execution = submission.graph_context_receipt, submission.graph_context_execution
     from .native_context import NativeBuildRequestQueryV1
 
-    if type(getattr(receipt, "native_query", None)) is NativeBuildRequestQueryV1:
-        raise ValueError("Shared Build request producer is not active")
     validate_context_binding(receipt, execution)
     from .native_context import validate_work_context
     validate_work_context(receipt, submission.provenance,
@@ -1500,6 +1498,9 @@ def validate_submission(submission):
             or intent.world_id != submission.world_id or intent.message != submission.user_text
             or intent.surface_instance_id != submission.provenance.surface_instance_id):
         raise ValueError("Shared native admission requires its exact request and empty execution")
+    if (type(receipt.native_query) is NativeBuildRequestQueryV1
+            and receipt.native_query.conversation_observation.conversation_id != submission.conversation_id):
+        raise ValueError("Shared Build admission belongs to a different conversation")
     binding = getattr(intent, 'reviewed_step', None)
     if binding is not None and binding.reference.conversation_id != submission.conversation_id:
         raise ValueError("Reviewed native action belongs to a different conversation")

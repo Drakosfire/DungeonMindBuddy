@@ -190,8 +190,8 @@ def is_anchored_conversation_draft(execution, selection):
 
 
 def project(execution):
-    from .native_execution import BuildPendingExecutionV1
-    if type(execution) is BuildPendingExecutionV1:
+    from .native_execution import uses_build_source_observation
+    if uses_build_source_observation(execution):
         from .build_pending_app_coverage import pending_related_pages_project
         retained = retained_saved_page_project(execution)
         return retained if retained is not None else pending_related_pages_project(execution)

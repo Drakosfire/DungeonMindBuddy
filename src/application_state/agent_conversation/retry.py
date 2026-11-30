@@ -90,23 +90,50 @@ def _references(execution):
     return capture(execution).references if execution is not None and policy_enabled(execution.policy) else None
 
 
+def _placement_refusal_attempts(events, opening, decision, controller_identity, allowed):
+    """Recognize the exact decision-only paths to a missing destination."""
+    from .native_execution import BuildSourceScopeAuthorizedV1
+    from .types import BuildOpeningIntentSelectedV1
+
+    prefix = events[:-1]
+    if all(type(event) in allowed for event in prefix):
+        return (opening.provider_attempt_id,) if decision.controller_attempt_id == opening.provider_attempt_id else ()
+
+    split_allowed = (*allowed, BuildOpeningIntentSelectedV1, BuildSourceScopeAuthorizedV1)
+    if any(type(event) not in split_allowed for event in prefix):
+        return ()
+    intents = [event for event in prefix if type(event) is BuildOpeningIntentSelectedV1]
+    scopes = [event for event in prefix if type(event) is BuildSourceScopeAuthorizedV1]
+    if len(intents) != 1 or len(scopes) != 1:
+        return ()
+    intent, scope = intents[0], scopes[0]
+    if (not opening.sequence < intent.sequence < scope.sequence < decision.sequence
+            or intent.controller_attempt_id != opening.provider_attempt_id
+            or intent.controller_envelope_sha256 != opening.envelope_sha256
+            or intent.requested_work != decision.requested_work
+            or scope.opening_intent_event_id != intent.event_id
+            or scope.provider_attempt_id == opening.provider_attempt_id
+            or (scope.provider, scope.model, scope.api_mode) != controller_identity
+            or decision.controller_attempt_id != scope.provider_attempt_id
+            or decision.controller_envelope_sha256 != scope.envelope_sha256):
+        return ()
+    return opening.provider_attempt_id, scope.provider_attempt_id
+
+
 def _settled(conn, turn, *, lock=False):
     if turn.status not in {"failed", "interrupted"} or turn.completion is not None:
         return "not_terminal"
-    from .native_context import BuildPendingContextReceiptV1, NativeBuildRequestQueryV1, SurfaceNativeContextReceiptV1
+    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_execution import uses_build_source_observation
 
-    if type(getattr(turn.graph_context_receipt, 'native_query', None)) is NativeBuildRequestQueryV1:
-        return 'unverified'
-    from .native_execution import BuildPendingExecutionV1
-    shared=(type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1
-        and _native_action(turn.graph_context_execution) is not None)
     execution = turn.graph_context_execution
     native = _native_action(execution)
-    pending = (type(turn.graph_context_receipt) is BuildPendingContextReceiptV1
-        and type(execution) is BuildPendingExecutionV1
-        and execution.context_receipt_sha256 == turn.graph_context_receipt.context_receipt_sha256
+    observed_build = uses_build_source_observation(execution)
+    shared = (not observed_build and type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1
         and native is not None)
-    send_again = False
+    pending = (observed_build and native is not None and turn.graph_context_receipt is not None
+        and execution.context_receipt_sha256 == turn.graph_context_receipt.context_receipt_sha256)
+    placement_attempts = ()
     if pending:
         # Only the initial decision, before any selected work or side effect, is
         # covered here. Later pending executions must remain independently proven.
@@ -114,28 +141,31 @@ def _settled(conn, turn, *, lock=False):
         from .build_draft_context import context_record, validate_record
         allowed = (BuildDraftContextCapturedV1, ProviderAttemptAuthorizedEventV5, ProviderOutcomeEventV1)
         authorizations = [event for event in execution.events if type(event) is ProviderAttemptAuthorizedEventV5]
+        controller_identity = execution.policy.provider_roles.controller.identity()
         initial_controller = bool(authorizations) and all(
             event.context_phase == 'select'
-            and (event.provider, event.model, event.api_mode) == execution.policy.provider_roles.controller.identity()
+            and (event.provider, event.model, event.api_mode) == controller_identity
             for event in authorizations)
         pending = initial_controller and all(type(event) in allowed for event in execution.events)
         decision = execution.events[-1] if execution.events else None
         if (initial_controller and len(authorizations) == 1
                 and type(decision) is BuildRequestedWorkResolutionV1
-                and all(type(event) in allowed for event in execution.events[:-1])
-                and decision.controller_attempt_id == authorizations[0].provider_attempt_id
                 and decision.requested_work == "write_current_page"
                 and decision.operation == "answer_from_sources"
                 and decision.resolution.get("barrier") == "current_page_target_absent"
                 and native.write_capability is None
                 and native.intent.build_reference_image_id is None
                 and _references(execution) is None):
-            send_again = True
-        if pending or send_again:
+            placement_attempts = _placement_refusal_attempts(
+                execution.events, authorizations[0], decision, controller_identity, allowed,
+            )
+        if pending or placement_attempts:
             try:
                 validate_record(context_record(execution).record, turn)
             except (ValueError, AttributeError):
-                pending = send_again = False
+                pending = False
+                placement_attempts = ()
+    send_again = bool(placement_attempts)
     if (not isinstance(turn.graph_context_receipt,BuildGraphContextReceiptV1) and not shared and not pending and not send_again
             or turn.graph_context_execution is None):
         return 'unverified'
@@ -156,7 +186,7 @@ def _settled(conn, turn, *, lock=False):
         if isinstance(e, ProviderAttemptAuthorizedEventV1)
     ):
         return "unknown_outcome"
-    if send_again and outcomes.get(decision.controller_attempt_id) != "response_received":
+    if any(outcomes.get(attempt) != "response_received" for attempt in placement_attempts):
         return "unverified"
     from .rules_authority_events import (
         RulesExecutionV1,

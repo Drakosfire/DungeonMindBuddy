@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from uuid import uuid4
 from application_state.agent_conversation import types as ledger
-from application_state.agent_conversation.build_source_free import effective_pending_source, pending_source_work
-from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+from application_state.agent_conversation.build_source_free import build_observations, pending_source_work
+from application_state.agent_conversation.build_pending_native import observed_build_source
+from application_state.agent_conversation.native_execution import uses_build_source_observation
 from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
 from application_state.agent_conversation.native_plan_statements import NativePlanQueryUnavailableV1
 
@@ -27,7 +28,8 @@ class PendingBuildSourcePreparation:
         self.resolve_identity, self.reopen_query = resolve_identity, reopen_query
 
     def _captured_identity(self, turn, world_id):
-        binding = turn.graph_context_receipt.source_observation.binding
+        observed, _ = build_observations(turn.graph_context_receipt)
+        binding = observed.binding
         if world_id != self.world_id or binding is None:
             raise ValueError('Pending source identity differs from its captured World')
         current = self.resolve_identity(world_id)
@@ -37,12 +39,12 @@ class PendingBuildSourcePreparation:
         return current
 
     def _authorize(self, conn, turn, prepared):
-        if (type(turn.graph_context_receipt) is not BuildPendingContextReceiptV1
+        if (not uses_build_source_observation(turn.graph_context_execution)
                 or turn.world_id != self.world_id or self.principal.role != 'gm'
                 or getattr(self.principal, 'managed_world_id', self.world_id) != self.world_id
                 or self.app_access(conn, turn, None) is not True):
             return False
-        observed = turn.graph_context_receipt.source_observation
+        observed, _ = build_observations(turn.graph_context_receipt)
         binding = observed.binding
         if binding is None or observed.requested_or_observed_revision is None:
             return False
@@ -59,7 +61,7 @@ class PendingBuildSourcePreparation:
         return True
 
     def _source(self, turn, stored=None):
-        observed = turn.graph_context_receipt.source_observation
+        observed, _ = build_observations(turn.graph_context_receipt)
         revision = observed.requested_or_observed_revision
         if observed.binding is None or revision is None:
             raise ValueError('Pending source has no captured scope to prepare')
@@ -80,17 +82,17 @@ class PendingBuildSourcePreparation:
 
     def prepare(self, adapter):
         """Publish host contexts only after the transactional access owner returns."""
-        if type(adapter._broker_receipt()) is not BuildPendingContextReceiptV1:
+        if not uses_build_source_observation(adapter._broker_execution()):
             raise ValueError('Pending source owner cannot prepare another action family')
         receipt = adapter._broker_receipt()
-        if receipt.source_observation.managed_world_id != self.world_id:
+        observed, _ = build_observations(receipt)
+        if observed.managed_world_id != self.world_id:
             raise ValueError('Pending source preparation belongs to another World')
-        stored = effective_pending_source(receipt, adapter._broker_execution())
+        stored = observed_build_source(receipt, adapter._broker_execution())
         prepared = []
         if stored is None:
             pending_source_work(adapter._broker_execution())
-            if (receipt.source_observation.binding is None
-                    or receipt.source_observation.requested_or_observed_revision is None):
+            if observed.binding is None or observed.requested_or_observed_revision is None:
                 return False  # No later World/head may substitute for an unobserved scope.
             def materialize(turn):
                 context, authority = self._source(turn)
@@ -123,7 +125,7 @@ class PendingBuildSourcePreparation:
         if len(prepared) != 1:
             raise ValueError('Pending source requires its one checked preparation result')
         context, authority, query_context, query = prepared[0]
-        if effective_pending_source(adapter._broker_receipt(), adapter._broker_execution()) != (authority, query):
+        if observed_build_source(adapter._broker_receipt(), adapter._broker_execution()) != (authority, query):
             raise ValueError('Pending host contexts differ from the admitted authority and query')
         adapter.native_corpus_context, adapter.native_source_authority = context, authority
         adapter.native_query_context, adapter.native_query = query_context, query
@@ -136,7 +138,7 @@ def prepare_pending_native_source(adapter):
     Read App pages must first pass their coverage owner; their presence alone
     cannot authorize a second search or prove sufficient factual coverage.
     """
-    if type(adapter._broker_receipt()) is not BuildPendingContextReceiptV1:
+    if not uses_build_source_observation(adapter._broker_execution()):
         return False
     execution = adapter._broker_execution()
     work_rows = [event for event in execution.events if type(event) is ledger.BuildRequestedWorkResolutionV1]
@@ -152,7 +154,7 @@ def prepare_pending_native_source(adapter):
         if terminal == {'status': 'ready', 'reason': 'pending_current_page_partial'}:
             return False
         raise ValueError('The requested current saved page is unavailable or insufficient')
-    stored = effective_pending_source(adapter._broker_receipt(), execution)
+    stored = observed_build_source(adapter._broker_receipt(), execution)
     if stored is None:
         if any(type(event) is ledger.BuildPriorBodyEvidenceAdmittedV3 for event in execution.events):
             return False

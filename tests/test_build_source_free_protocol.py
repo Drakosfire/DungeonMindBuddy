@@ -294,15 +294,22 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
         read, closed = restored.graph_context_execution.events[-2:]
         assert closed.read_event_ids == (read.event_id,)
         assert read.excerpt.text == BODY
-    with pytest.raises(ValueError, match="actual running surface owner"):
-        owner(restored)
-    with pytest.raises(ValidationError, match="Shared Build request producer is not active"):
-        t.TurnSubmission.model_validate_json(json.dumps(sub.model_dump(mode="json", by_alias=True) | {
+    if mutation in {None, "opening"}:
+        with pytest.raises(ValueError, match="no admitted native source settlement"):
+            owner(restored)
+    else:
+        bound_receipt, bound_execution = owner(restored)
+        assert bound_receipt == restored.graph_context_receipt
+        assert bound_execution == restored.graph_context_execution
+    if mutation is None:
+        submission = t.TurnSubmission.model_validate_json(json.dumps(sub.model_dump(mode="json", by_alias=True) | {
             "graph_context_receipt": receipt, "graph_context_execution": execution,
         }))
+        assert submission.graph_context_receipt == restored.graph_context_receipt
+        assert not submission.graph_context_execution.events
 
 
-def test_rollback_reader_fences_shared_interrupted_recovery_and_retry(monkeypatch):
+def test_shared_interrupted_recovery_requires_current_app_access_and_settled_retry(monkeypatch):
     from contextlib import nullcontext
     from application_state.agent_conversation import retry, service
     from application_state.errors import ApplicationStateConflictError
@@ -322,7 +329,7 @@ def test_rollback_reader_fences_shared_interrupted_recovery_and_retry(monkeypatc
         world_id=turn.world_id, conversation_id=turn.conversation_id,
         turn_id=turn.turn_id, expected_revision=turn.revision,
         completion=t.BuildAuthoringCompletionV1.model_construct())
-    with pytest.raises(ApplicationStateConflictError, match='newer serving producer'):
+    with pytest.raises(ApplicationStateConflictError, match='requires its current captured App pointer and access'):
         app.recover_prepared_build_turn(result)
     assert retry._settled(conn, turn, lock=True) == 'unverified'
 
@@ -3711,14 +3718,14 @@ def test_missing_target_creative_warning_follows_actual_writer_output(monkeypatc
 def test_missing_page_target_harness_skips_native_retrieval(monkeypatch):
     from types import SimpleNamespace
     from apps.live_control_server.services import (build_jev_dispatch, build_jev_writer_selection,
-        build_pending_native_retrieval, plan_jev_rules_runtime, plan_jev_writer)
+        plan_jev_driver, plan_jev_rules_runtime, plan_jev_writer)
     from apps.live_control_server.services.build_jev_harness import BuildJevHarness
     monkeypatch.setattr(build_jev_dispatch, 'MODEL', 'jev-1.14.0')
     with pending_writer_runtime_case(monkeypatch, source_free_work='write_current_page', source_scope='anchored') as (state, adapter, selector, turns):
         work = next(row for row in state.turn.graph_context_execution.events if type(row) is t.BuildRequestedWorkResolutionV1)
         def forbidden(*args, **kwargs):
             raise AssertionError('A missing page target must not open native retrieval')
-        monkeypatch.setattr(build_pending_native_retrieval, 'run_pending_native_retrieval', forbidden)
+        monkeypatch.setattr(plan_jev_driver, 'PlanJevDriver', forbidden)
         class Rules:
             def __init__(self, *args): pass
             def restore_pending(self): pass
@@ -4769,6 +4776,8 @@ def pending_native_dispatch_case(monkeypatch, *, select_rules=False):
     from application_state.agent_conversation.jev_retrieval_contract import NativeBuildRetrievalDecisionInputV3, prepare_decision
     from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
     from tests.test_surface_native_execution import controller
+    if select_rules:
+        use_current_pending_controller_fixture(monkeypatch)
     with pending_source_runtime_case(monkeypatch) as (state, adapter, _):
         assert prepare_pending_native_source(adapter)
         receipt, execution = native_retrieval.owner(state.turn)
@@ -4795,7 +4804,8 @@ def pending_native_dispatch_case(monkeypatch, *, select_rules=False):
             selected='include' if row.name.startswith('candidate_') else 'finish_retrieval',
             probabilities={key: .9 if key == ('include' if row.name.startswith('candidate_') else 'finish_retrieval') else .1 for key in row.options})
             for row in prepared.questions}, observation=InferenceObservation(provider='typesafe',
-                resolved_model='jev-1.14.0', response_model='jev-1.14.0', latency_ms=1,
+                resolved_model=prepared.model if select_rules else 'jev-1.14.0',
+                response_model=prepared.model if select_rules else 'jev-1.14.0', latency_ms=1,
                 retry_count=0, state='completed', provider_attempt_count=1))
         response = result.model_dump_json(by_alias=True)
         state.native_trace = {'world_id': state.turn.world_id, 'conversation_id': str(state.turn.conversation_id),
@@ -4939,8 +4949,8 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
     from application_state.agent_conversation.native_retrieval import current_selection
     from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
-    from apps.live_control_server.services.build_pending_native_retrieval import PendingNativeRetrievalDriver
-    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+    use_current_pending_controller_fixture(monkeypatch)
     monkeypatch.setenv('TYPESAFE_JEV_API_KEY', 'synthetic-only')
     calls = []
     class Transport(httpx2.AsyncBaseTransport):
@@ -4966,33 +4976,32 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
                 for i in range(60) for role in ('user', 'assistant'))
             candidates = (RetrievalCandidate(handle='native-object:host-only-choice', label='Maelthor',
                 kind='Native Graph object; open its complete admitted support'),)
-            driver = PendingNativeRetrievalDriver(adapter, candidates, dialogue=dialogue,
+            driver = PlanJevDispatch(adapter, candidates, dialogue=dialogue,
                 allowed_operations=('select_candidates', 'finish_retrieval'))
-            harness = BuildJevHarness(decision_transport=Transport(), accounting=adapter._build_jev_accounting)
-            harness.adapter, harness.calls, harness.timings, harness._inflight = adapter, [], [], {}
             if failure:
                 from generationengine import GenerationEngineError
                 from application_state.errors import ApplicationStateError
                 with pytest.raises((GenerationEngineError, ApplicationStateError)):
-                    asyncio.run(harness._decide(adapter, driver))
-                assert driver.selection is None and len(calls) == 1
-                replacement = PendingNativeRetrievalDriver(adapter, candidates, dialogue=dialogue,
+                    asyncio.run(driver.run(transport=Transport(), api_key='synthetic-only'))
+                assert driver.selection_event is None and len(calls) == 1
+                replacement = PlanJevDispatch(adapter, candidates, dialogue=dialogue,
                     allowed_operations=('select_candidates', 'finish_retrieval'))
                 with pytest.raises((GenerationEngineError, ApplicationStateError, ValueError)):
-                    asyncio.run(harness._decide(adapter, replacement))
-                assert replacement.selection is None and len(calls) == 1
+                    asyncio.run(replacement.run(transport=Transport(), api_key='synthetic-only'))
+                assert replacement.selection_event is None and len(calls) == 1
                 assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
                 return
-            asyncio.run(harness._decide(adapter, driver))
+            asyncio.run(driver.run(transport=Transport(), api_key='synthetic-only'))
             assert len(calls) == 1
             assert calls[0]['state']['dialogue_reference'] == list(dialogue)
             raw = json.dumps(calls[0])
-            for host in (driver.receipt.context_receipt_sha256, driver.before.execution_policy_sha256,
+            for host in (adapter.fence.turn.graph_context_receipt.context_receipt_sha256,
+                         adapter.fence.turn.graph_context_execution.execution_policy_sha256,
                          str(driver.parent.request_id), str(driver.parent.parent_attempt_id),
                          driver.parent.scope_sha256, driver.parent.source_revision, candidates[0].handle):
                 assert host not in raw
             selected = current_selection(adapter.fence.turn)
-            assert selected == driver.selection and selected.operation == operation
+            assert selected == driver.selection_event and selected.operation == operation
             assert selected.selected_handles == ([candidates[0].handle] if operation == 'select_candidates' else [])
             assert selected.actual_input_tokens == 23 and selected.actual_output_tokens == 4
             assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
@@ -5092,18 +5101,19 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
         ids = ('ent:shared', 'ent:a') if record_kind == 'statement' else ('assertion:shared', 'assertion:a')
         if record_kind == 'direct':
             grant_id = uuid4()
-            assert call('authorize_pending_native_direct_sources', grants=({'event_id': grant_id, **target},))[1]
+            assert call('authorize_native_direct_sources', grants=({'event_id': grant_id, **target},))[1]
         else:
             grant_id = uuid4()
             assert call('authorize_pending_native_read', event_id=grant_id, record_kind=record_kind, record_ids=ids)[1]
         grant = state.turn.graph_context_execution.events[-1]
         callbacks = []
         def read(actual):
-            assert state.depth == 1 and actual == grant and type(actual) is type(grant)
+            assert state.depth == 0 and actual == grant and type(actual) is type(grant)
             callbacks.append(actual)
             if failure == 'access_after': state.denied = True
             if failure == 'expiry_after': state.now += timedelta(hours=1)
             return None if record_kind == 'direct' else ((), ids)
+        captured = read(grant) if failure in {None, 'access_after', 'expiry_after', 'cas'} else None
         if failure == 'pointer': state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 1})
         elif failure == 'access': state.denied = True
         elif failure == 'expired': state.now += timedelta(hours=1)
@@ -5112,12 +5122,20 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
         before = state.persisted
         observation_id = uuid4()
         def observe():
-            return call('observe_pending_native_direct_source' if record_kind == 'direct' else 'observe_pending_native_read',
-                event_id=observation_id, authorization_event_id=uuid4() if failure == 'grant' else grant_id, read=read)
+            target_id = uuid4() if failure == 'grant' else grant_id
+            if record_kind == 'direct':
+                return call('observe_native_direct_sources', reads=(
+                    dict(event_id=observation_id, authorization_event_id=target_id, result=captured),))
+            return call('observe_pending_native_read', event_id=observation_id, authorization_event_id=target_id,
+                reads=(), unavailable_ids=ids)
         if failure is None:
             assert observe()[1]
             assert observe()[1] is False and callbacks == [grant]
             assert state.persisted == before + 1
+            if record_kind != 'direct':
+                with pytest.raises(ApplicationStateError, match='changed the recorded outcome'):
+                    call('observe_pending_native_read', event_id=observation_id, authorization_event_id=grant_id,
+                        reads=(), unavailable_ids=())
             observation_id = uuid4()
             with pytest.raises(ApplicationStateError): observe()
             assert callbacks == [grant]
@@ -5128,9 +5146,9 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
                     monkeypatch.setattr(service_module, '_execution_append_transaction',
                         lambda measure, **options: state.uow())
                     if record_kind == 'direct':
-                        state.service.observe_native_direct_source(state.turn.world_id, state.turn.conversation_id,
+                        state.service.observe_native_direct_sources(state.turn.world_id, state.turn.conversation_id,
                             state.turn.turn_id, expected_revision=state.turn.revision, expected_attempt=1,
-                            event_id=observation_id, authorization_event_id=grant_id, read=read)
+                            reads=(dict(event_id=observation_id, authorization_event_id=grant_id, result=None),))
                     else:
                         state.service.observe_native_read(state.turn.world_id, state.turn.conversation_id,
                             state.turn.turn_id, expected_revision=state.turn.revision, expected_attempt=1,
@@ -5141,6 +5159,29 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
             assert state.persisted == before
             assert len(callbacks) == int(failure in {'access_after', 'expiry_after', 'cas'})
         assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
+
+
+def use_current_pending_controller_fixture(monkeypatch):
+    from application_state.agent_conversation.jev_retrieval_contract import MODEL
+
+    original_pair = pending_execution_pair
+
+    def current_pair(**kwargs):
+        from tests.test_build_jev_estimated_continuations import counter
+
+        receipt, policy = original_pair(**kwargs)
+        values = receipt.model_dump(mode='json', by_alias=True)
+        values.pop('context_receipt_sha256')
+        values['assembled_input']['provider_model_name'] = MODEL
+        roles = policy.provider_roles
+        roles = roles.model_copy(update={'controller': roles.controller.model_copy(update={'model': MODEL})})
+        return seal_pending_receipt(values), type(policy).model_validate(
+            policy.model_copy(update={'provider_roles': roles,
+                'controller_continuation_accounting': type(policy.controller_continuation_accounting).model_validate(
+                    counter().descriptor)}),
+        )
+
+    monkeypatch.setattr(__import__(__name__, fromlist=['pending_execution_pair']), 'pending_execution_pair', current_pair)
 
 
 @pytest.mark.parametrize('mode', ['complete', 'later_head', 'binding_changed', 'principal_lost', 'app_access_lost', 'section', 'section_binding_changed', 'section_access_lost', 'navigation_direct', 'navigation_denied', 'section_navigation', 'section_navigation_epoch', 'section_capture_scope', 'section_capture_epoch', 'loop_direct', 'loop_selection_statblock', 'section_loop', 'loop_invalid', 'loop_forged_statblock', 'loop_objects', 'loop_objects_context', 'loop_selection', 'loop_selection_history', 'loop_selection_access', 'loop_selection_unknown', 'loop_selection_main', 'loop_selection_main_object'])
@@ -5156,23 +5197,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
     from tests.test_native_corpus_source_access import lane, admit, BODY
     from tests.test_surface_native_execution import controller, outcomes, choice
     if mode.startswith('loop_') or mode == 'section_loop':
-        # These fixtures dispatch the installed controller rather than replaying a legacy request.
-        from application_state.agent_conversation.jev_retrieval_contract import MODEL
-
-        original_pair = pending_execution_pair
-
-        def current_pair(**kwargs):
-            receipt, policy = original_pair(**kwargs)
-            values = receipt.model_dump(mode='json', by_alias=True)
-            values.pop('context_receipt_sha256')
-            values['assembled_input']['provider_model_name'] = MODEL
-            roles = policy.provider_roles
-            roles = roles.model_copy(update={'controller': roles.controller.model_copy(update={'model': MODEL})})
-            return seal_pending_receipt(values), type(policy).model_validate(
-                policy.model_copy(update={'provider_roles': roles}),
-            )
-
-        monkeypatch.setattr(__import__(__name__, fromlist=['pending_execution_pair']), 'pending_execution_pair', current_pair)
+        use_current_pending_controller_fixture(monkeypatch)
     if mode in {'loop_invalid', 'loop_forged_statblock'}:
         from apps.live_control_server.services import statblock_saved_revision, native_graph_inspection
         from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
@@ -5257,6 +5282,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
         _broker_execution=lambda: fence.turn.graph_context_execution)
     actual_open = core.open_admitted_native_text
     def opened(*args, **kwargs):
+        assert state.depth == 0
         opens.append(1)
         return actual_open(*args, **kwargs)
     monkeypatch.setattr(core, 'open_admitted_native_text', opened)
@@ -5281,7 +5307,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
             import asyncio
             import httpx2
             from generationengine import GenerationEngineError
-            from apps.live_control_server.services.build_pending_native_retrieval import run_pending_native_retrieval
+            from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
             from apps.live_control_server.services.build_jev_harness import BuildJevHarness
             monkeypatch.setenv('TYPESAFE_JEV_API_KEY', 'synthetic-only')
             calls = []
@@ -5309,6 +5335,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     answers = {}
                     for name, question in body['questions'].items():
                         chosen = ('include' if name == f'candidate_{pick}' else 'exclude') if name.startswith('candidate_') else 'finish_retrieval'
+                        if name == 'post_read_plan': chosen = 'review_after_reads'
                         if mode == 'loop_invalid': chosen = 'not_offered'
                         answers[name] = {'type': 'choice', 'choice': chosen, 'confidence': 1,
                             'probabilities': {key: float(key == chosen) for key in question['criteria']}}
@@ -5361,8 +5388,6 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                                 'id': 'msg_main_native', 'role': 'assistant', 'status': 'completed',
                                 'content': [{'type': 'output_text', 'text': json.dumps(candidate), 'annotations': []}]}]})
                     monkeypatch.setenv('OPENAI_API_KEY', 'synthetic-only')
-                    from apps.live_control_server.services import plan_jev_driver
-                    monkeypatch.setattr(plan_jev_driver, 'PlanJevDriver', lambda *a, **kw: pytest.fail('Pending cannot enter legacy driver'))
                     harness.rules_capability = rules_capability(graph=True)
                     harness.writer_transport = httpx.MockTransport(reply)
                     work = SimpleNamespace(operation='answer_from_sources', selection=SimpleNamespace(operation='answer_from_sources', paragraph_placement=None),
@@ -5449,6 +5474,9 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     assert exact.content == source_body
                     assert len(searches) == 1
                     return
+                def run():
+                    driver = PlanJevDriver(runtime_adapter, dialogue=dialogue, settled_build=True)
+                    return asyncio.run(driver.run(transport=harness.decision_transport))
                 if mode == 'loop_selection_statblock':
                     from application_state.world_mechanics.types import MechanicsLocator
                     from apps.live_control_server.services import build_pending_native_retrieval, statblock_saved_revision
@@ -5491,7 +5519,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     monkeypatch.setattr(statblock_saved_revision, "open_version", open_statblock)
                     monkeypatch.setattr(type(memory.repo), "get_native_pdf_source",
                         lambda *args: pytest.fail("Pending retrieval loaded a raw PDF"), raising=False)
-                    assert asyncio.run(run_pending_native_retrieval(runtime_adapter, harness, dialogue=dialogue)) == {}
+                    assert run() == {}
                     from application_state.agent_conversation.build_primary_context import native_work_frame
                     from apps.live_control_server.services.build_jev_writer_selection import WriterSelectionDriver
 
@@ -5525,7 +5553,6 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                         forged_rejections.append(True)
                         raise ValueError('Forged statblock selection rejected')
                     monkeypatch.setattr(state.service, 'record_pending_native_selection', forged_selection)
-                def run(): return asyncio.run(run_pending_native_retrieval(runtime_adapter, harness, dialogue=dialogue))
                 if mode == 'loop_forged_statblock':
                     with pytest.raises(ValueError, match='Forged statblock selection rejected'): run()
                     assert forged_rejections == [True] and len(calls) == 1 and not opens
@@ -5667,32 +5694,32 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
             assert prepares == [observation.observed_head_revision_id] and len(searches) == 1
             return
         grant_id = uuid4()
+        from application_state.agent_conversation.native_reads import NativeBodyCapture
+
         if section_mode:
             from hashlib import sha256
             choose(bodies.native_corpus_search_handle(sha256(state.turn.user_text.encode()).hexdigest()))
-            call('authorize_pending_native_body_search', event_id=grant_id)
+            call('authorize_native_body_search', event_id=grant_id)
             search_id = uuid4()
-            capture_calls, captured_results = [], []
             def capture():
-                capture_calls.append(1)
-                assert state.depth == 1
+                assert state.depth == 0
                 result = core.capture_native_sources(managed_world_id=state.turn.world_id, principal=principal, prepared=context)
-                captured_results.append(result)
                 if mode in {'section_capture_scope', 'section_capture_epoch'}:
                     from dataclasses import replace
                     changed = ({'revision_id': 'foreign'} if mode == 'section_capture_scope'
                                else {'acquisition_epoch': authority.acquisition_epoch - 1})
                     return replace(result, authority=result.authority.model_copy(update=changed))
                 return result
+            captured = capture()
             if mode in {'section_capture_scope', 'section_capture_epoch'}:
                 before = state.persisted
                 with pytest.raises(ApplicationStateError):
-                    call('observe_pending_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=capture)
-                assert state.persisted == before and capture_calls == [1]
+                    call('observe_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)
+                assert state.persisted == before
                 changed = ({'revision_id': 'foreign'} if mode == 'section_capture_scope'
                            else {'acquisition_epoch': authority.acquisition_epoch - 1})
                 altered_authority = authority.model_copy(update=changed)
-                member = captured_results[0].members[0].model_copy(update={'proof_epoch': 0})
+                member = captured.members[0].model_copy(update={'proof_epoch': 0})
                 altered_catalog = bodies.build_native_body_catalog(altered_authority, member, source_body)
                 observed = bodies.NativeBodySearchObservedV1(event_id=search_id,
                     sequence=len(state.turn.graph_context_execution.events), authorization_event_id=grant_id,
@@ -5702,22 +5729,21 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                 with pytest.raises(ValueError, match='changed its source authority'):
                     type(candidate).model_validate_json(candidate.model_dump_json(by_alias=True))
                 return
-            call('observe_pending_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=capture)
-            assert call('observe_pending_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=capture)[1] is False
-            assert capture_calls == [1]
+            call('observe_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)
+            assert call('observe_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)[1] is False
             search = state.turn.graph_context_execution.events[-1]
             hit = search.matches[0]
             catalog = next(c for c in search.catalogs if c.catalog_sha256 == hit.catalog_sha256)
             section = next(s for s in catalog.sections if s.section_id == hit.section_id)
             choose(bodies.native_body_handle(catalog.catalog_sha256, section.section_id))
             grant_id = uuid4()
-            call('authorize_pending_native_body_reads', grants=({'event_id': grant_id, 'search_event_id': search_id,
+            call('authorize_native_body_reads', grants=({'event_id': grant_id, 'search_event_id': search_id,
                 'catalog_sha256': catalog.catalog_sha256, 'retrieval_kind': 'section', 'section_id': section.section_id},))
             expected_text = source_body[section.char_start:section.char_end]
             opens.clear()
         else:
             choose(bodies.native_direct_source_handle(authority, **target))
-            call('authorize_pending_native_direct_sources', grants=({'event_id': grant_id, **target},))
+            call('authorize_native_direct_sources', grants=({'event_id': grant_id, **target},))
             expected_text = BODY
         if mode == 'later_head': admit(memory, 'later', body='# Elsewhere\nDifferent source.\n')
         elif mode.endswith('binding_changed'): memory.bound = SimpleNamespace(**(vars(memory.bound) | {'binding_version': 2}))
@@ -5728,25 +5754,44 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
         callbacks = []
         def read(grant):
             callbacks.append(grant)
-            assert state.depth == 1 and grant.authority == authority
+            assert state.depth == 0 and grant.authority == authority
             return core.read_direct_native_source(context, authority=grant.authority,
                 source_artifact_id=grant.source_artifact_id, source_revision_id=grant.source_revision_id,
                 content_sha256=grant.content_sha256)
         def read_member(actual_authority, member):
             callbacks.append(member)
-            assert state.depth == 1 and actual_authority == authority
+            assert state.depth == 0 and actual_authority == authority
             return core.read_native_corpus_member(authority=actual_authority, member=member,
                 principal=principal, prepared=context)
+        grant = state.turn.graph_context_execution.events[-1]
+        result = None
+        app_denied = mode in {'app_access_lost', 'section_access_lost'}
+        core_denied = mode in {'binding_changed', 'principal_lost', 'section_binding_changed'}
+        if not app_denied:
+            if section_mode:
+                known = catalog.source
+                read_source = lambda: NativeBodyCapture(authority, known, read_member(authority, known))
+            else:
+                read_source = lambda: read(grant)
+            if core_denied:
+                with pytest.raises((ApplicationStateError, ValueError)):
+                    read_source()
+            else:
+                result = read_source()
+
         def observe():
             if section_mode:
-                return call('observe_pending_native_body_reads', reads=({'event_id': event_id,
-                    'authorization_event_id': grant_id},), read=read_member)
-            return call('observe_pending_native_direct_source', event_id=event_id,
-                authorization_event_id=grant_id, read=read)
-        if mode in {'binding_changed', 'principal_lost', 'app_access_lost', 'section_binding_changed', 'section_access_lost'}:
-            with pytest.raises(ApplicationStateError): observe()
+                return call('observe_native_body_reads', reads=({'event_id': event_id,
+                    'authorization_event_id': grant_id},), capture=(result,) if result is not None else ())
+            return call('observe_native_direct_sources', reads=({'event_id': event_id,
+                'authorization_event_id': grant_id, 'result': result},))
+
+        if app_denied or core_denied:
+            if app_denied:
+                with pytest.raises(ApplicationStateError):
+                    observe()
             assert state.persisted == before and not opens
-            assert len(callbacks) == int(mode not in {'app_access_lost', 'section_access_lost'})
+            assert len(callbacks) == int(core_denied)
         else:
             updated, fresh = observe()
             observed = updated.graph_context_execution.events[-1]
@@ -5798,8 +5843,7 @@ def test_pending_native_finish_requires_real_owned_rules_ledger_closure(monkeypa
     from application_state.agent_conversation.rules_authority_policy import rules_capability, rules_submission_authorization_id
     from application_state.agent_conversation.rules_authority_types import RulesScopeV1
     from application_state.agent_conversation.rules_authority_events import empty_execution, RulesExecutionV1, RulesQueryObservedV1
-    from apps.live_control_server.services.build_pending_native_retrieval import PendingNativeRetrievalDriver
-    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
     from tests.test_surface_native_execution import outcomes, choice
     monkeypatch.setenv('TYPESAFE_JEV_API_KEY', 'synthetic-only')
     with pending_native_dispatch_case(monkeypatch, select_rules=True) as (state, auth, proof, response, call):
@@ -5833,7 +5877,7 @@ def test_pending_native_finish_requires_real_owned_rules_ledger_closure(monkeypa
         state.rules_payload = ledger.model_dump(mode='json', by_alias=True)
         expected_error = 'no proven prospective completion' if settled else 'unresolved Rules read'
         with pytest.raises(ApplicationStateError, match=expected_error):
-            call('conclude_pending_native_read_batch', event_id=uuid4(), selection_event_id=selected.event_id)
+            call('conclude_native_read_batch', event_id=uuid4(), selection_event_id=selected.event_id)
         class Transport(httpx2.AsyncBaseTransport):
             async def handle_async_request(self, request):
                 body = json.loads(request.content)
@@ -5844,16 +5888,14 @@ def test_pending_native_finish_requires_real_owned_rules_ledger_closure(monkeypa
                     'post_read_plan': {'type': 'choice', 'choice': 'review_after_reads', 'confidence': 1,
                         'probabilities': {'review_after_reads': 1, 'finish_if_selected_reads_succeed': 0}}}})
         with pending_app_runtime_case(monkeypatch, seed=state) as (_, adapter):
-            harness = BuildJevHarness(decision_transport=Transport(), accounting=adapter._build_jev_accounting)
-            harness.adapter, harness.calls, harness.timings, harness._inflight = adapter, [], [], {}
-            driver = PendingNativeRetrievalDriver(adapter, (), allowed_operations=('select_candidates', 'finish_retrieval'))
+            driver = PlanJevDispatch(adapter, (), allowed_operations=('select_candidates', 'finish_retrieval'))
             if settled:
-                asyncio.run(harness._decide(adapter, driver))
-                assert driver.selection.operation == 'finish_retrieval'
+                asyncio.run(driver.run(transport=Transport(), api_key='synthetic-only'))
+                assert driver.selection_event.operation == 'finish_retrieval'
             else:
                 with pytest.raises(ApplicationStateError, match='unresolved Rules read'):
-                    asyncio.run(harness._decide(adapter, driver))
-                assert driver.selection is None
+                    asyncio.run(driver.run(transport=Transport(), api_key='synthetic-only'))
+                assert driver.selection_event is None
                 assert not any(getattr(e, 'operation', None) == 'finish_retrieval' for e in state.turn.graph_context_execution.events)
 
 @pytest.mark.parametrize('mode', ['fresh', 'reuse', 'scope_changed', 'access_lost', 'access_changes', 'expired', 'expires_during', 'bool_revision'])
@@ -6638,7 +6680,8 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
 
     from application_state.agent_conversation import build_pending_native, native_retrieval
     from apps.live_control_server.services import (
-        build_pending_native_retrieval as runtime, native_retrieval_runtime, native_source_navigation,
+        native_retrieval_runtime, native_source_navigation,
+        plan_jev_driver as runtime,
     )
 
     query, receipt, turn = object(), object(), object()
@@ -6647,9 +6690,10 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
     selection = native_retrieval.NativeRetrievalSelectedV2.model_construct(
         event_id=selection_id, controller_attempt_id=attempt, operation="select_candidates")
     execution = SimpleNamespace(events=[auth, selection])
-    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn), native_query=query)
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn), native_query=query, failure=None)
     opened = []
-    monkeypatch.setattr(runtime, "owner", lambda actual: (receipt, execution))
+    monkeypatch.setattr(native_retrieval, "owner", lambda actual: (receipt, execution))
+    monkeypatch.setattr(build_pending_native, "pending_native_owner", lambda _: (receipt, execution))
     monkeypatch.setattr(build_pending_native, "prepared_pending_source", lambda *_: (None, query))
     monkeypatch.setattr(native_retrieval, "current_selection", lambda _: selection)
 
@@ -6663,6 +6707,6 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
 
     monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", closed)
     monkeypatch.setattr(native_source_navigation, "navigator", forbidden)
-    harness = SimpleNamespace(_decide=forbidden)
-    assert asyncio.run(runtime.run_pending_native_retrieval(adapter, harness)) == {}
+    monkeypatch.setattr(runtime, "PlanJevDispatch", forbidden)
+    assert asyncio.run(runtime.PlanJevDriver(adapter, settled_build=True).run()) == {}
     assert opened == [selection_id]

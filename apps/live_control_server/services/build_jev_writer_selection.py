@@ -34,8 +34,8 @@ class WriterSelectionDriver:
             raise ValueError("Selection terminal differs from actual finished retrieval")
         self._host_state = selection.selection_state(adapter.turn, self.catalog, terminal, continuation_binding(adapter))
         self._pending_initial = None
-        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-        if type(adapter._broker_receipt()) is BuildPendingContextReceiptV1 and self.catalog:
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+        if uses_build_source_observation(adapter._broker_execution()) and self.catalog:
             from .build_pending_app_pages import _initial_request
             self._pending_initial = _initial_request(adapter)
             self.state = selection.pending_semantic_state(adapter.turn, self.catalog, self._pending_initial)
@@ -89,8 +89,8 @@ class WriterSelectionDriver:
         a._active_build_driver_projection = plan
         from application_state.agent_conversation.native_execution import SurfaceNativeExecutionPolicyV1
         try:
-            from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-            if type(a._broker_receipt()) is BuildPendingContextReceiptV1:
+            from application_state.agent_conversation.native_execution import uses_build_source_observation
+            if uses_build_source_observation(a._broker_execution()):
                 from uuid import UUID
                 import json
                 auth = ledger.ProviderAttemptAuthorizedEventV5(kind='provider_attempt_authorized_v5',
@@ -161,8 +161,8 @@ class WriterSelectionDriver:
                  if response_json is not None else None)
         if proof is not None and self._pending_initial is not None:
             proof['initial_request_json'] = self._pending_initial
-        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-        pending = type(a._broker_receipt()) is BuildPendingContextReceiptV1
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+        pending = uses_build_source_observation(a._broker_execution())
         a.turn = _require_fresh_execution_append(a.fence.append(
             "record_pending_build_writer_selection" if pending else "record_build_writer_evidence_selection",
             "selection", event, producer_proof=proof,

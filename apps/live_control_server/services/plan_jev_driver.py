@@ -7,17 +7,27 @@ from application_state.agent_conversation import types as t
 from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
 from application_state.agent_conversation.plan_jev_rules_lookup import rules_candidate
 from application_state.agent_conversation.plan_jev_decision import current_selection
-from .plan_jev_dispatch import PlanJevDispatch, decision_client
+from .plan_jev_dispatch import PlanJevDispatch
 
 _RUNTIME_GRAPH_FIELDS = {"retrievalSessionId", "addedClaimIds", "claimLedger"}
 
 
 class PlanJevDriver:
-    def __init__(self, adapter, *, dialogue=(), rules=None, retained_navigation=()):
+    def __init__(self, adapter, *, dialogue=(), rules=None, retained_navigation=(), settled_build=False):
         self.adapter, self.rules = adapter, rules
+        self.dialogue = [{"role": item["role"], "content": item["content"]} for item in dialogue]
+        self.finished = False
+        self.calls = []
+        self.current = None
+        self.settled_build = settled_build
+        if settled_build:
+            self.pending_statblocks = None
+            # Recovery must be able to close an observed batch before opening a
+            # navigator or reoffering anything to the controller.
+            self.native_sources = None
+            return
         from .native_source_navigation import navigator
         self.native_sources = navigator(adapter)
-        self.dialogue = [{"role": item["role"], "content": item["content"]} for item in dialogue]
         self.catalog = {}
         self.native_statement_attempts = set()
         self.native_assertion_attempts = set()
@@ -62,10 +72,7 @@ class PlanJevDriver:
             self.saved_statblocks = {
                 f"saved-statblock:{index}": entry for index, entry in enumerate(entries)
             }
-        self.finished = False
-        self.calls = []
         self.gaps = []
-        self.current = None
         if self.graph_available:
             self._collect_candidates(adapter.bootstrap.retrieval_session.project_for_hermes())
             self._collect_candidates({"candidates": [{"kind": "node", "id": node, "label": label}
@@ -734,10 +741,120 @@ class PlanJevDriver:
         return dict(candidates=candidates, dialogue=self.dialogue,
             examined_candidates=examined, allowed_operations=operations)
 
-    async def run(self, *, transport=None, api_key=None):
+    def _settled_build_arguments(self, previous):
+        """Apply a settled Build decision under its existing APP claim and offer the next round."""
+        from application_state.agent_conversation.build_pending_native import prepared_pending_source
+        from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
+        from application_state.agent_conversation.native_corpus import native_corpus_search_handle
+        from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
+        from application_state.agent_conversation.native_retrieval import (
+            NativeReadBatchConcludedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
+            NativeRetrievalSelectedV2, current_selection as build_selection, owner,
+        )
+        from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
+        from .build_pending_app_pages import _commit
+        from .build_pending_native_retrieval import _read_selected_objects, _read_statblock, _statblock_catalog
+        from .native_object_navigation import object_candidates, object_read_state
+        from .native_retrieval_runtime import conclude_final_batch, selected_corpus_batches
+        from .native_source_navigation import navigator
+
+        adapter, rules, query = self.adapter, self.rules, self.adapter.native_query
+        receipt, execution = owner(adapter.fence.turn)
+        if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
+            return None
+        auths = [e for e in execution.events if type(e) is NativeRetrievalAuthorizedV1]
+        selected = None
+        if auths:
+            choices = [e for e in execution.events if type(e) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
+                       and e.controller_attempt_id == auths[-1].provider_attempt_id]
+            if len(choices) != 1:
+                raise ValueError('Pending native dispatch is unresolved and cannot be resent')
+            selected = build_selection(adapter.fence.turn)
+            if selected.operation == 'finish_retrieval':
+                return None
+            if selected.operation != 'select_candidates':
+                raise ValueError('Pending native discovery was already prepared once')
+            if previous is None and conclude_final_batch(adapter, selected.event_id):
+                return None
+        if self.native_sources is None:
+            authority, _ = prepared_pending_source(receipt, execution)
+            self.native_sources = navigator(adapter)
+            self.pending_statblocks = _statblock_catalog(adapter, authority)
+        sources = self.native_sources
+        acquired_statblocks = {
+            event.handle for event in execution.events if type(event) is BuildSavedStatblockReadV1
+        }
+        if selected is not None:
+            object_handles = ({u.handle for u in object_record_catalog(query).units}
+                              if type(query) is NativeGraphQueryV4 else set())
+            grant, search, auths_read, reads = sources._events()
+            settled = {sources._handle(g) for g in auths_read if g.event_id in reads}
+            if grant is not None and search is not None:
+                settled.add(native_corpus_search_handle(grant.query_sha256))
+            native_offers = {row.handle for row in sources.offered()}
+            metadata = set(sources._keyword_catalog()) | {sources.expansion_handle()}
+            known = object_handles | native_offers | settled | metadata | ({RULES_HANDLE} if rules is not None else set())
+            known |= self.pending_statblocks.keys() | acquired_statblocks
+            if not set(selected.selected_handles) <= known:
+                raise ValueError('Pending native selection differs from its actual acquisition catalogue')
+            _read_selected_objects(adapter, query, selected)
+            # Keywords and expansion are already reflected in the acknowledged
+            # selection. They change navigation without opening a source.
+            eligible_reads = native_offers - settled - metadata
+            for batch in selected_corpus_batches(selected.selected_handles, eligible_reads):
+                sources.select(batch)
+            if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
+                if previous is None or previous.selection_event != selected:
+                    raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')
+                rules.lookup_selected(previous.proof['parent_request_json'])
+            for handle in selected.selected_handles:
+                if handle in self.pending_statblocks and handle not in acquired_statblocks:
+                    if previous is None or previous.selection_event != selected:
+                        raise ValueError('Pending statblock selection requires its original frozen catalogue')
+                    _, draft_id, locator = self.pending_statblocks[handle]
+                    _commit(adapter, 'observe_pending_saved_statblock', selection_event_id=selected.event_id,
+                        handle=handle, draft_id=draft_id, locator=locator,
+                        read=lambda *args: _read_statblock(adapter, *args),
+                        authorize_current_access=adapter.pending_build_access)
+                    acquired_statblocks.add(handle)
+            if conclude_final_batch(adapter, selected.event_id):
+                return None
+        offers, examined = (), ()
+        if type(query) is NativeGraphQueryV4:
+            state = object_read_state(adapter._broker_execution())
+            catalog = object_record_catalog(query)
+            attempts = dict(statement_attempts=state['statement'][2], assertion_attempts=state['assertion'][2])
+            opened = {(family == 'assertion', identity) for family, (_, _, _, records) in state.items()
+                      for identity in records}
+            offers = object_candidates(catalog, **attempts)
+            examined = object_candidates(catalog, examined=True, opened=opened, **attempts)
+        candidates = [*offers, *sources.offered()]
+        reviewed = [*examined, *sources.examined()]
+        for handle, (label, _, _) in self.pending_statblocks.items():
+            if handle in acquired_statblocks:
+                reviewed.append(RetrievalCandidate(
+                    handle=handle, label=label, kind='Saved statblock: acquired exact mechanics in this turn',
+                ))
+            else:
+                candidates.append(RetrievalCandidate(
+                    handle=handle, label=label, kind='Saved statblock; open its exact stored mechanics revision',
+                ))
+        if rules is not None:
+            (reviewed if rules.selected else candidates).append(rules_candidate())
+        return dict(candidates=candidates, dialogue=self.dialogue,
+            examined_candidates=reviewed, allowed_operations=('select_candidates', 'finish_retrieval'))
+
+    async def run(self, *, transport=None, api_key=None, observe_round=None):
         from application_state.agent_conversation.plan_contextual_targets import is_question
         fence = getattr(self.adapter, 'fence', None)
-        if fence is not None and is_question(fence.turn.graph_context_execution):
+        if self.settled_build:
+            from application_state.agent_conversation.build_pending_native import pending_native_owner, prepared_pending_source
+
+            receipt, execution = pending_native_owner(fence.turn)
+            _, query = prepared_pending_source(receipt, execution)
+            if self.adapter.native_query != query:
+                raise ValueError("Pending retrieval cannot substitute its prepared query")
+        elif fence is not None and is_question(fence.turn.graph_context_execution):
             if self.current is not None:
                 raise ValueError('Question-only work cannot carry an active retrieval dispatch')
             self.finished = True
@@ -747,48 +864,47 @@ class PlanJevDriver:
         trace = getattr(self.adapter, "trace", None)
         measure = getattr(trace, "phase_before_first_jev", nullcontext)
 
-        async def authorize(prepared):
-            with measure("native_first_jev_authorization"):
-                return self.current.authorize(prepared) if self.current is not None else False
-
-        async def record(event):
-            with (measure("native_first_jev_sending_acknowledgement")
-                  if event.outcome == "sending" else nullcontext()):
-                return self.current.record(event) if self.current is not None else False
-        async def select_context(prepared):
-            return await self.current.select_context(prepared)
-        client = decision_client(authorize=authorize, record=record, transport=transport, api_key=api_key,
-            select_context=select_context, on_dispatch=getattr(trace, "mark_first_jev_dispatch", None))
         from .native_retrieval_runtime import run_retrieval_loop
 
         def advance(previous):
-            if previous is not None:
-                with trace.measure_host_work("retrieval_selection_apply") if trace is not None else nullcontext():
-                    self.apply(previous)
-            if self.finished:
-                return None
+            if self.settled_build:
+                arguments = self._settled_build_arguments(previous)
+                if arguments is None:
+                    self.finished = True
+                    return None
+            else:
+                if previous is not None:
+                    with trace.measure_host_work("retrieval_selection_apply") if trace is not None else nullcontext():
+                        self.apply(previous)
+                if self.finished:
+                    return None
             with trace.measure_host_work("retrieval_candidate_preparation") if trace is not None else nullcontext():
                 with measure("native_first_jev_candidate_preparation"):
-                    self.current = PlanJevDispatch(self.adapter, **self.decision_arguments())
+                    if not self.settled_build:
+                        arguments = self.decision_arguments()
+                    self.current = PlanJevDispatch(self.adapter, **arguments)
             return self.current
 
-        async def dispatch(current):
+        async def dispatch(current, client):
+            if observe_round is not None:
+                observe_round(current, finished=False)
             try:
                 with trace.measure_host_work("retrieval_decision") if trace is not None else nullcontext():
                     await current.run(client=client)
             finally:
                 if current.call is not None:
                     self.calls.append(current.call)
+                if observe_round is not None:
+                    observe_round(current, finished=True)
 
-        try:
-            await run_retrieval_loop(advance, dispatch)
-            return self.proof()
-        finally:
-            await client.aclose()
+        await run_retrieval_loop(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key)
+        return self.proof()
 
     def proof(self):
         if not self.finished or self.adapter.failure is not None:
             raise ValueError("Plan writer cannot use unfinished acquisition")
+        if self.settled_build:
+            return {}  # Build work is reconstructed from the captured APP records.
         a = self.adapter
         if type(a.fence.turn.graph_context_receipt) is t.SurfaceNativeContextReceiptV1:
             if a.fence.turn.graph_context_execution.policy.action.surface_id == "build":

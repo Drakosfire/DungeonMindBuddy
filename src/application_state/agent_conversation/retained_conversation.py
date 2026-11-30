@@ -136,8 +136,8 @@ def capture(current, turns, *, event_id, work_event_id, pointer_revision, seed=N
             if key not in authored:
                 authored[key] = dict(source_basis=basis, role=role, title=title, text=text, occurrences=[])
             authored[key]["occurrences"].append(occurrence)
-    from .native_execution import BuildPendingExecutionV1
-    citable_saved_pages = discussion and type(current.graph_context_execution) is BuildPendingExecutionV1
+    from .native_execution import uses_build_source_observation
+    citable_saved_pages = discussion and uses_build_source_observation(current.graph_context_execution)
     admission_type = t.BuildPriorBodyEvidenceAdmittedV3 if discussion else t.BuildPriorBodyEvidenceAdmittedV2
     return admission_type(
         event_id=event_id, sequence=len(current.graph_context_execution.events),

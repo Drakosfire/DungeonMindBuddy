@@ -296,6 +296,118 @@ def source_need(request, response, *, tie_fallback=None, clarify_uncertain_tie=F
     )
 
 
+def opening_work_question(menu_digest):
+    """Exact provider-facing choice for the frozen Build menu."""
+    return {
+        "type": "choice",
+        "instructions": decision_instructions(menu_digest),
+        "criteria": dict.fromkeys(_menu_work(menu_digest)),
+    }
+
+
+def build_source_followup_wire(state, requested_work, *, menu_digest, write_capability=None, graph_reference=False, related_pages=None, image_move=None):
+    """Offer source scope for an already selected action, without offering reads."""
+    from .jev_retrieval_contract import MODEL
+
+    if requested_work not in _menu_work(menu_digest):
+        raise ValueError("Build source scope requires an offered action")
+    if requested_work in {"clarify_request", "clarify_creation"}:
+        raise ValueError("Build clarification requires no source-scope decision")
+    if set(state) != {"user_question", "interaction"}:
+        raise ValueError("Build source scope requires the opening semantic state")
+    from application_state.build_proposal.prose_catalog import catalog_for_build_capability
+    from application_state.build_proposal.prose_decision import OPENING_STATE_KEY, build_boundary_opening
+
+    followup_state = deepcopy(state) | {"selected_work": requested_work}
+    questions = {"source_need": {"type": "choice", "instructions": FUTURE_RETAINED_CITATION_SOURCE_NEED_GUIDANCE,
+                                  "criteria": dict.fromkeys(FUTURE_CURRENT_PAGE_SOURCE_NEED_OPTIONS)}}
+    catalog = catalog_for_build_capability(write_capability)
+    if requested_work in PARAGRAPH_TARGET_WORK and catalog is not None:
+        placement_state, placement = build_boundary_opening(
+            state["user_question"], state["interaction"]["current_page_title"], catalog,
+            caret=write_capability.basis.caret,
+            generated_image=PLACE_GENERATED_IMAGE in _menu_work(menu_digest),
+        )
+        followup_state["interaction"][OPENING_STATE_KEY] = placement_state
+        followup_state["interaction"]["page_target"] = {"kind": "contextual_paragraph"}
+        questions.update({
+            choice.name: {"type": "choice", "instructions": choice.question,
+                          "criteria": dict.fromkeys(choice.options)}
+            for choice in placement
+        })
+        if requested_work == "write_current_page" and graph_reference and write_capability.basis.visibility == "internal":
+            from application_state.build_proposal.graph_reference_decision import GRAPH_REFERENCE_OPENING
+
+            choice = GRAPH_REFERENCE_OPENING
+            questions[choice.name] = {
+                "type": "choice", "instructions": choice.question, "criteria": dict.fromkeys(choice.options),
+            }
+    if image_move is not None and requested_work == "write_current_page":
+        from application_state.build_proposal.image_move_decision import OPENING_STATE_KEY as IMAGE_STATE_KEY
+
+        if image_move.question != state["user_question"]:
+            raise ValueError("Build image follow-up differs from the opening utterance")
+        followup_state["interaction"][IMAGE_STATE_KEY] = image_move.semantic_state()
+        questions.update(image_move.wire_questions())
+    if related_pages is not None and requested_work != PLACE_GENERATED_IMAGE:
+        from .build_related_pages import question_name, question_text
+
+        followup_state["interaction"]["related_page_labels"] = [page.title for page in related_pages]
+        questions.update({
+            question_name(index): {"type": "choice", "instructions": question_text(page, semantic=True),
+                                   "criteria": {"read": None, "skip": None}}
+            for index, page in enumerate(related_pages)
+        })
+    return {
+        "model": MODEL,
+        "state": followup_state,
+        "questions": questions,
+    }
+
+
+def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
+    """Validate the intent ballot before any downstream decision is needed."""
+    from generationengine.types import DecisionResult
+    from .jev_retrieval_contract import MODEL, validated_choice_answers
+
+    question = opening_wire.get("questions", {}).get("requested_work")
+    if (
+        set(opening_wire) != {"model", "state", "questions"}
+        or opening_wire["model"] != MODEL
+        or set(opening_wire["questions"]) != {"requested_work"}
+        or question != opening_work_question(menu_digest)
+        or tuple(question["criteria"]) != tuple(_menu_work(menu_digest))
+    ):
+        raise ValueError("Build opening request differs from the intent-only ballot")
+
+    state = opening_wire["state"]
+    if not isinstance(state, dict) or set(state) != {"user_question", "interaction"}:
+        raise ValueError("Build opening request requires the semantic routing state")
+    validated_choice_answers(DecisionResult.model_validate(opening_response), {"requested_work"})
+    return selected(opening_response, menu=menu_digest)
+
+
+def verify_build_source_followup(opening_wire, opening_response, *, menu_digest, wire, response, write_capability=None, graph_reference=False, related_pages=None, image_move=None):
+    from generationengine.types import DecisionResult
+    from .jev_retrieval_contract import validated_choice_answers
+
+    requested_work = verify_build_intent_opening(opening_wire, opening_response, menu_digest=menu_digest)
+    expected = build_source_followup_wire(opening_wire["state"], requested_work, menu_digest=menu_digest,
+        write_capability=write_capability, graph_reference=graph_reference, related_pages=related_pages, image_move=image_move)
+    if wire != expected or tuple(wire["questions"]["source_need"]["criteria"]) != FUTURE_CURRENT_PAGE_SOURCE_NEED_OPTIONS:
+        raise ValueError("Build source-scope request differs from the verified intent context")
+    result = DecisionResult.model_validate(response)
+    validated_choice_answers(result, set(expected["questions"]))
+    if requested_work == PLACE_GENERATED_IMAGE:
+        return "anchored"
+    if image_move is not None and requested_work == "write_current_page":
+        from application_state.build_proposal.image_move_decision import admitted_image_move_choice
+
+        if admitted_image_move_choice(image_move.opening_answers(wire, result), image_move.question) in {"move_existing", "unresolved"}:
+            return "anchored"
+    return source_need(wire, response, clarify_uncertain_tie=requested_work == "discuss")
+
+
 def selected(response, *, menu=None, tie_fallback=None):
     options = WORK if menu is None else _menu_work(menu)
     return _selected_choice(response["answers"]["requested_work"], options, tie_fallback=tie_fallback)
@@ -1043,14 +1155,41 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
 
     policy = execution.policy
     caps,capability,menu,resolver=_captured_semantics(policy)
-    if (
-        not isinstance(proof, dict)
-        or set(proof) != {"request_json", "response_json"}
-    ):
+    openings = [row for row in execution.events[:event.sequence] if type(row) is t.BuildOpeningIntentSelectedV1]
+    split = openings[0] if len(openings) == 1 else None
+    followup = split is not None and split.controller_attempt_id != event.controller_attempt_id
+    fields = {"request_json", "response_json"}
+    if followup:
+        fields |= {"opening_request_json", "opening_response_json"}
+    if not isinstance(proof, dict) or set(proof) != fields:
         raise ValueError("Semantic selection requires its exact producing proof")
-    request = strict_json(proof["request_json"])
-    raw_response = strict_json(proof["response_json"])
+    produced_request = strict_json(proof["request_json"])
+    produced_response = strict_json(proof["response_json"])
+    request = strict_json(proof["opening_request_json"]) if followup else produced_request
+    raw_response = strict_json(proof["opening_response_json"]) if followup else produced_response
     response = DecisionResult.model_validate(raw_response)
+    if split is not None:
+        if (hashlib.sha256(proof["opening_request_json" if followup else "request_json"].encode()).hexdigest()
+                != split.controller_envelope_sha256
+                or hashlib.sha256(proof["opening_response_json" if followup else "response_json"].encode()).hexdigest()
+                != split.controller_response_sha256):
+            raise ValueError("Build resolution differs from its saved opening proof")
+        label = verify_build_intent_opening(request, raw_response, menu_digest=menu)
+        if label != split.requested_work:
+            raise ValueError("Build resolution differs from its saved opening action")
+        if followup:
+            from .native_execution import BuildSourceScopeAuthorizedV1
+            source_auth = [row for row in execution.events[:event.sequence]
+                if type(row) is BuildSourceScopeAuthorizedV1
+                and row.provider_attempt_id == event.controller_attempt_id]
+            if len(source_auth) != 1 or source_auth[0].opening_intent_event_id != split.event_id:
+                raise ValueError("Build resolution requires its authorized source ballot")
+            source_scope = verify_build_source_followup(request, raw_response, menu_digest=menu,
+                wire=produced_request, response=produced_response, write_capability=policy.action.write_capability)
+        elif label in {"clarify_request", "clarify_creation"}:
+            source_scope = "anchored"
+        else:
+            raise ValueError("Build resolution requires the separate source ballot")
     capture = getattr(getattr(policy, "action", None), "image_move_capture", None)
     from application_state.build_proposal.image_move_decision import (
         CONTEXTUAL_IDENTITY, IMAGE_MOVE_AFFIRMATION, OPENING_STATE_KEY,
@@ -1106,9 +1245,14 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
         or policy.action.write_capability.basis.visibility != "internal"
     )):
         raise ValueError("Build Graph reference opening differs from its actual native selection")
-    label, source_scope = opening_work(policy, request, raw_response, event.typed_image_move)
+    if split is None:
+        label, source_scope = opening_work(policy, request, raw_response, event.typed_image_move)
     resolution = resolution_for(policy, label, source_scope=source_scope)
-    if event.paragraph_placement != paragraph_placement_for(policy, request, response, user_text, label):
+    placement_request = produced_request if followup else request
+    placement_response = DecisionResult.model_validate(produced_response) if followup else response
+    placement = (None if split is not None and not followup else paragraph_placement_for(
+        policy, placement_request, placement_response, user_text, label))
+    if event.paragraph_placement != placement:
         raise ValueError("Build paragraph placement differs from its actual opening selection")
     prior = [
         e
@@ -1144,7 +1288,7 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
             raise ValueError('Semantic Build routing differs from its locked submission')
     if (
         len(prior) != 1
-        or request.get("model") != prior[0].model
+        or produced_request.get("model") != prior[0].model
         or hashlib.sha256(proof["request_json"].encode()).hexdigest()
         != event.controller_envelope_sha256
         or event.controller_envelope_sha256 != prior[0].envelope_sha256

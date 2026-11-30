@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from .native_corpus import (
-    NativeCorpusAuthorityV1, NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1,
+    NativeCorpusAuthorityV1, NativeCorpusCapture, NativeCorpusMemberV1, NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1,
     NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_required, validate_initial_source_search,
     NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled, validate_request_source_search,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySectionMatchV1,
@@ -43,7 +43,7 @@ class _NativeReadOperation:
         if self.producer not in {
             authorize_read, observe_read, observe_selected_read_locked, capture_native_input,
             authorize_native_reference, observe_native_reference, observe_native_source_reference,
-            authorize_direct_sources_locked, observe_direct_source_locked,
+            authorize_direct_sources_locked, observe_direct_source_locked, observe_direct_sources_locked,
             authorize_body_search_locked, observe_body_search_locked,
             authorize_initial_source_search_locked,
             authorize_request_source_search_locked,
@@ -102,8 +102,9 @@ def _owner(turn, *, require_source=False):
     from .plan_jev_decision import _owner as plan_owner
     from .plan_source_context import validate_source_provenance
 
-    from .native_context import BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1
-    if type(turn.graph_context_receipt) is BuildPendingContextReceiptV1:
+    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_execution import uses_build_source_observation
+    if uses_build_source_observation(turn.graph_context_execution):
         from .build_pending_native import pending_native_owner, prepared_pending_source
         receipt, execution = pending_native_owner(turn)
         authority, _ = prepared_pending_source(receipt, execution)
@@ -190,18 +191,25 @@ def observe_read(turn, *, event_id, authorization_event_id, reads, unavailable_i
     return event
 
 
-def observe_selected_read_locked(turn, *, event_id, authorization_event_id, read):
-    """Open only the actual current grant; never expose a Turn to a reader."""
+def observe_selected_read_locked(turn, *, event_id, authorization_event_id, reads, unavailable_ids):
+    """Settle detached Core results against the exact current pending grant."""
     from .native_plan_assertions import NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1
     from .build_pending_native import read_selection
-    from .native_context import BuildPendingContextReceiptV1
-    if type(turn.graph_context_receipt) is not BuildPendingContextReceiptV1:
-        raise ValueError('Guarded selected-record materialization requires its actual pending Build owner')
+    from .native_execution import uses_build_source_observation
+    if not uses_build_source_observation(turn.graph_context_execution):
+        raise ValueError('Guarded selected-record observation requires its actual pending Build owner')
     _, execution = _owner(turn)
     prior = _prior_event(execution, event_id,
         (NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1),
         authorization_event_id=authorization_event_id)
     if prior is not None:
+        from .native_plan_assertions import NativePlanAssertionReadObservedV2, compact_assertion_read
+
+        previous_unavailable = (prior.unavailable_assertion_ids if isinstance(prior, NativePlanAssertionReadObservedV1)
+            else prior.unavailable_statement_ids)
+        replayed = tuple(compact_assertion_read(read) for read in reads) if type(prior) is NativePlanAssertionReadObservedV2 else tuple(reads)
+        if prior.reads != replayed or previous_unavailable != tuple(unavailable_ids):
+            raise ValueError('Selected native read replay changed the recorded outcome')
         return prior
     grants = [e for e in execution.events
         if type(e) in (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1)
@@ -212,9 +220,8 @@ def observe_selected_read_locked(turn, *, event_id, authorization_event_id, read
             or any(isinstance(e, (NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1))
                    and e.authorization_event_id == authorization_event_id for e in execution.events)):
         raise ValueError('Selected native read requires its unique current unobserved grant')
-    reads, unavailable = read(deepcopy(grants[0]))
     return observe_read(turn, event_id=event_id, authorization_event_id=authorization_event_id,
-        reads=reads, unavailable_ids=unavailable)
+        reads=reads, unavailable_ids=unavailable_ids)
 
 
 def _prior_event(execution, event_id, model, **identity):
@@ -287,44 +294,44 @@ def authorize_request_source_search_locked(turn, *, event_id):
 
 
 def observe_body_search_locked(turn, *, event_id, authorization_event_id, capture):
-    """The trusted Core capture runs only after a durable discovery grant."""
+    """Settle detached Core discovery against its original committed grant."""
     from .corpus_source_search import terms
     receipt, execution = _owner(turn, require_source=True)
     from .build_pending_native import read_source_authority
     authority = read_source_authority(receipt, execution)
     prior = _prior_event(execution, event_id, NativeBodySearchObservedV1,
         authorization_event_id=authorization_event_id)
-    if prior is not None:
-        return prior
     grant = next((event for event in execution.events if isinstance(event,
         (NativeBodySearchAuthorizedV1, NativeInitialSourceSearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1))
         and event.event_id == authorization_event_id), None)
     if grant is None:
         raise ValueError("Native source search lacks its current durable authorization")
-    if type(grant) is NativePlanRequestSearchAuthorizedV1:
-        validate_request_source_search(execution, grant)
-        from . import types as t
-        if any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in execution.events[grant.sequence + 1:]):
-            raise ValueError('Request source discovery cannot resume after provider dispatch')
-    elif type(grant) is NativeInitialSourceSearchAuthorizedV1:
-        from .native_retrieval import NativeRetrievalAuthorizedV1
-        validate_initial_source_search(execution, grant)
-        if any(isinstance(event, NativeRetrievalAuthorizedV1) for event in execution.events[grant.sequence + 1:]):
-            raise ValueError("Initial source discovery cannot resume after retrieval started")
-    elif _selected_controller(turn, native_corpus_search_handle(grant.query_sha256)) != grant.provider_attempt_id:
-        raise ValueError("Native source search lacks its current durable authorization")
-    if any(isinstance(event, NativeBodySearchObservedV1) and event.authorization_event_id == grant.event_id
-            for event in execution.events):
-        raise ValueError("Native source search already has an observation; reuse its receipt")
-    captured = capture()
-    from .native_context import BuildPendingContextReceiptV1
-    pending = type(receipt) is BuildPendingContextReceiptV1
-    if captured.authority != authority and (not pending
-            or captured.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
+    if prior is None:
+        if type(grant) is NativePlanRequestSearchAuthorizedV1:
+            validate_request_source_search(execution, grant)
+            from . import types as t
+            if any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in execution.events[grant.sequence + 1:]):
+                raise ValueError('Request source discovery cannot resume after provider dispatch')
+        elif type(grant) is NativeInitialSourceSearchAuthorizedV1:
+            from .native_retrieval import NativeRetrievalAuthorizedV1
+            validate_initial_source_search(execution, grant)
+            if any(isinstance(event, NativeRetrievalAuthorizedV1) for event in execution.events[grant.sequence + 1:]):
+                raise ValueError("Initial source discovery cannot resume after retrieval started")
+        elif _selected_controller(turn, native_corpus_search_handle(grant.query_sha256)) != grant.provider_attempt_id:
+            raise ValueError("Native source search lacks its current durable authorization")
+        if any(isinstance(event, NativeBodySearchObservedV1) and event.authorization_event_id == grant.event_id
+                for event in execution.events):
+            raise ValueError("Native source search already has an observation; reuse its receipt")
+    if type(capture) is not NativeCorpusCapture:
+        raise ValueError("Native source observation requires its detached Core capture")
+    from .native_execution import uses_build_source_observation
+    pending = uses_build_source_observation(execution)
+    if capture.authority != authority and (not pending
+            or capture.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
                 != authority.model_dump(mode='json', exclude={'acquisition_epoch'})
-            or captured.authority.acquisition_epoch < authority.acquisition_epoch):
+            or capture.authority.acquisition_epoch < authority.acquisition_epoch):
         raise ValueError("Native source capture differs from its frozen authority")
-    catalog_authority = captured.authority if pending else authority
+    catalog_authority = capture.authority if pending else authority
     from collections import Counter
     from math import log1p
     import re
@@ -333,9 +340,9 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
     query = set(terms(turn.user_text))
     frequency = Counter()
     eligible_count = 0
-    for member in captured.members:
+    for member in capture.members:
         key = (member.artifact.source_artifact_id, member.revision.source_revision_id)
-        body = captured.bodies[key]
+        body = capture.bodies[key]
         catalog = build_native_body_catalog(catalog_authority, member, body)
         catalogs.append(catalog)
         for section in catalog.sections:
@@ -358,9 +365,13 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
     matches = [NativeBodySectionMatchV1(catalog_sha256=catalog, section_id=section,
         matched_terms=matched, distinctiveness_rank=ranks.get((catalog, section)))
         for catalog, section, matched, _, _ in candidates]
-    return NativeBodySearchObservedV1(event_id=event_id, sequence=len(execution.events),
+    result = NativeBodySearchObservedV1(event_id=event_id,
+        sequence=len(execution.events) if prior is None else prior.sequence,
         authorization_event_id=grant.event_id, catalogs=tuple(catalogs), matches=tuple(matches),
-        unavailable_source_count=captured.unavailable_source_count)
+        unavailable_source_count=capture.unavailable_source_count)
+    if prior is not None and result != prior:
+        raise ValueError("Native source search replay changed its recorded outcome")
+    return result
 
 
 def _body_catalog(execution, search_event_id, catalog_sha256):
@@ -389,16 +400,16 @@ def _body_handle(catalog, retrieval_kind, section_id):
 
 
 def _body_group(turn, execution, grants, *, settled=False):
-    """One exact catalog binds the complete immutable member/access span."""
+    """Bind consecutive extents to one selection and their exact catalogs."""
     from . import types as t
     if not grants or len({g.event_id for g in grants}) != len(grants):
         raise ValueError('Native body group repeats a grant')
     first = grants[0]
-    if any((g.search_event_id, g.catalog_sha256, g.provider_attempt_id)
-            != (first.search_event_id, first.catalog_sha256, first.provider_attempt_id) for g in grants):
-        raise ValueError('Native body group requires the same exact catalog and source member')
-    catalog = _body_catalog(execution, first.search_event_id, first.catalog_sha256)
-    handles = [_body_handle(catalog, g.retrieval_kind, g.section_id) for g in grants]
+    if any((g.search_event_id, g.provider_attempt_id)
+            != (first.search_event_id, first.provider_attempt_id) for g in grants):
+        raise ValueError('Native body group requires the same search and controller')
+    catalogs = tuple(_body_catalog(execution, g.search_event_id, g.catalog_sha256) for g in grants)
+    handles = [_body_handle(c, g.retrieval_kind, g.section_id) for c, g in zip(catalogs, grants, strict=True)]
     if len(set(handles)) != len(handles):
         raise ValueError('Native body group repeats a selected extent')
     choices = [e for e in execution.events if isinstance(e, t.PlanJevRetrievalSelectionV1)
@@ -421,13 +432,13 @@ def _body_group(turn, execution, grants, *, settled=False):
     if positions != list(range(positions[0], positions[0] + len(positions))):
         raise ValueError('Native body group must follow consecutive selected order')
     if len(grants) > 1 and (any(g.retrieval_kind != 'section' for g in grants)
-            or native_full_document_handle(first.catalog_sha256) in selection.selected_handles):
+            or any(native_full_document_handle(g.catalog_sha256) in selection.selected_handles for g in grants)):
         raise ValueError('Full-document coverage is a native body group boundary')
-    return catalog, selection
+    return catalogs, selection
 
 
 def authorize_body_reads_locked(turn, *, grants):
-    """Commit every extent grant before the group's single physical capture."""
+    """Commit every extent grant before physical capture."""
     _, execution = _owner(turn, require_source=True)
     fields = {'event_id', 'search_event_id', 'catalog_sha256', 'retrieval_kind', 'section_id'}
     if type(grants) is not tuple or not grants or any(type(g) is not dict or set(g) != fields for g in grants):
@@ -462,8 +473,19 @@ def _body_observation(auth, catalog, text, *, event_id, sequence):
         authorization_event_id=auth.event_id, excerpt=excerpt, failure_code=failure)
 
 
-def observe_body_reads_locked(turn, *, reads, read):
-    """Capture one durable exact member once; commit all its selected extents."""
+@dataclass(frozen=True, slots=True)
+class NativeBodyCapture:
+    """In-process material from the existing Core reader for a committed group."""
+
+    authority: NativeCorpusAuthorityV1
+    member: NativeCorpusMemberV1
+    text: str | None
+
+
+def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
+    """Settle a batch of exact extents, or its known prefix after interrupted I/O."""
+    if (read is None) == (capture is None):
+        raise ValueError('Native body observation requires exactly one capture owner')
     receipt, execution = _owner(turn, require_source=True)
     if (type(reads) is not tuple or not reads
             or any(type(r) is not dict or set(r) != {'event_id', 'authorization_event_id'} for r in reads)
@@ -485,44 +507,71 @@ def observe_body_reads_locked(turn, *, reads, read):
         start -= 1
     while end < len(execution.events) and type(execution.events[end]) is NativeBodyReadAuthorizedV1:
         end += 1
-    if [e.event_id for e in execution.events[start:end]] != [g.event_id for g in grants]:
+    issued = tuple(execution.events[start:end])
+    grouped_capture = type(capture) is tuple
+    if grants != issued[:len(grants)] or (not grouped_capture and grants != issued):
         raise ValueError('Native body observations must settle the complete issued group')
-    if any(priors):
-        if not all(priors) or [p.sequence for p in priors] != list(range(priors[0].sequence, priors[0].sequence + len(priors))):
-            raise ValueError('Native body observation replay is partial or reordered')
-        _body_group(turn, execution, grants, settled=True)
-        return priors
-    catalog, selection = _body_group(turn, execution, grants)
-    if any(g.provider_attempt_id != selection.controller_attempt_id for g in grants):
-        raise ValueError('Native body authorization is no longer current')
-    group_ids = {g.event_id for g in grants}
-    if any(type(e) is NativeBodyReadObservedV1 and e.authorization_event_id in group_ids for e in execution.events):
-        raise ValueError('Native body group already has an observation; reuse its receipt')
-    # External code sees detached authority/member only, never the private Turn.
-    # Exceptions propagate. A failed physical capture is not unavailability.
+    catalogs, _ = _body_group(turn, execution, issued, settled=any(priors))
     from .build_pending_native import read_source_authority
-    text = read(deepcopy(read_source_authority(receipt, execution)), deepcopy(catalog.source))
+    authority = read_source_authority(receipt, execution)
+    members = {catalog.catalog_sha256: catalog.source for catalog in catalogs}
+    if grouped_capture:
+        known = tuple(members)[:len(capture)]
+        if (not capture or len(capture) != len(known) or any(
+                type(material) is not NativeBodyCapture or material.authority != authority
+                or material.member != members[key] for key, material in zip(known, capture, strict=True))):
+            raise ValueError('Native body capture differs from its exact authorized members')
+        text_by_catalog = dict(zip(known, (material.text for material in capture), strict=True))
+        prefix = next((i for i, g in enumerate(issued) if g.catalog_sha256 not in text_by_catalog), len(issued))
+        if len(reads) != prefix:
+            raise ValueError('Native body observations must settle the complete captured prefix')
+        texts = tuple(text_by_catalog[g.catalog_sha256] for g in grants)
+        if any(text is not None and not isinstance(text, str) for text in texts):
+            raise ValueError('Native body owner must return verified text or explicit unavailability')
+    elif len(members) != 1:
+        raise ValueError('Native body group requires detached captures for multiple members')
+    group_ids = {g.event_id for g in issued}
+    observations = tuple(e for e in execution.events
+        if type(e) is NativeBodyReadObservedV1 and e.authorization_event_id in group_ids)
+    if any(priors):
+        if priors != observations:
+            raise ValueError('Native body observation replay is partial or reordered')
+        if grouped_capture and any(
+                _body_observation(grant, catalog, text, event_id=prior.event_id, sequence=prior.sequence) != prior
+                for grant, catalog, text, prior in zip(grants, catalogs[:len(grants)], texts, priors, strict=True)):
+            raise ValueError('Native body observation replay changed a stored outcome')
+        return priors
+    if observations:
+        raise ValueError('Native body group already has an observation; reuse its receipt')
+    if not grouped_capture:
+        member = catalogs[0].source
+        if capture is not None:
+            if (type(capture) is not NativeBodyCapture or capture.authority != authority
+                    or capture.member != member):
+                raise ValueError('Native body capture differs from its exact authorized member')
+            text = capture.text
+        else:
+            text = read(deepcopy(authority), deepcopy(member))
+        if text is not None and not isinstance(text, str):
+            raise ValueError('Native body owner must return verified text or explicit unavailability')
+        texts = (text,) * len(grants)
     if reads != tuple(dict(event_id=eid, authorization_event_id=aid) for eid, aid in command):
         raise ValueError('Native body group command changed during physical capture')
-    if text is not None and not isinstance(text, str):
-        raise ValueError('Native body owner must return verified text or explicit unavailability')
-    return tuple(_body_observation(g, catalog, text, event_id=eid,
-        sequence=len(execution.events) + i) for i, (g, (eid, _)) in enumerate(zip(grants, command, strict=True)))
+    return tuple(_body_observation(g, catalog, text, event_id=eid, sequence=len(execution.events) + i)
+        for i, (g, catalog, text, (eid, _)) in enumerate(zip(grants, catalogs[:len(grants)], texts, command, strict=True)))
 
 
 def authorize_direct_sources_locked(turn, *, grants):
     """Authorize one consecutive batch under the same acknowledged selection."""
     from .native_corpus import NativeDirectSourceAuthorizedV1, native_direct_source_handle
-    from .native_context import BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1
+    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_execution import uses_build_source_observation
+    from .build_pending_native import read_source_authority
     from .build_pending_native import read_selection as current_selection
     receipt, execution = _owner(turn, require_source=True)
-    if type(receipt) is BuildPendingContextReceiptV1:
-        from .build_pending_native import prepared_pending_source
-        authority, _ = prepared_pending_source(receipt, execution)
-    elif type(receipt) is SurfaceNativeContextReceiptV1:
-        authority = receipt.source_authority
-    else:
+    if type(receipt) is not SurfaceNativeContextReceiptV1 and not uses_build_source_observation(execution):
         raise ValueError("Direct source selection requires its actual native owner")
+    authority = read_source_authority(receipt, execution)
     fields = {"event_id", "source_artifact_id", "source_revision_id", "content_sha256"}
     if not isinstance(grants, tuple) or not grants or any(type(row) is not dict or set(row) != fields for row in grants):
         raise ValueError("Direct source grants require a nonempty closed batch")
@@ -550,15 +599,13 @@ def authorize_direct_sources_locked(turn, *, grants):
 
 def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read):
     from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, native_direct_source_handle
-    from .native_context import BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1
+    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_execution import uses_build_source_observation
+    from .build_pending_native import read_source_authority
     receipt, execution = _owner(turn, require_source=True)
-    if type(receipt) is BuildPendingContextReceiptV1:
-        from .build_pending_native import prepared_pending_source
-        authority, _ = prepared_pending_source(receipt, execution)
-    elif type(receipt) is SurfaceNativeContextReceiptV1:
-        authority = receipt.source_authority
-    else:
+    if type(receipt) is not SurfaceNativeContextReceiptV1 and not uses_build_source_observation(execution):
         raise ValueError("Direct source selection requires its actual native owner")
+    authority = read_source_authority(receipt, execution)
     prior = _prior_event(execution, event_id, NativeDirectSourceObservedV1,
         authorization_event_id=authorization_event_id)
     if prior is not None:
@@ -601,3 +648,53 @@ def observe_saved_statblock_locked(turn, *, selection_event_id, handle, draft_id
         handle=handle, world_id=turn.world_id, draft_id=draft_id, locator=locator,
         definition=definition, pdf_support=support,
     )
+
+
+def observe_direct_sources_locked(turn, *, reads):
+    """Settle a committed direct group, or its known prefix after a read error."""
+    from .build_pending_native import read_selection, read_source_authority
+    from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, native_direct_source_handle
+
+    fields = {'event_id', 'authorization_event_id', 'result'}
+    if type(reads) is not tuple or not reads or any(type(row) is not dict or set(row) != fields for row in reads):
+        raise ValueError('Direct source outcomes require a nonempty closed group')
+    event_ids = [row['event_id'] for row in reads]
+    auth_ids = [row['authorization_event_id'] for row in reads]
+    if any(type(value) is not UUID for value in event_ids + auth_ids) or (
+            len(set(event_ids)) != len(reads) or len(set(auth_ids)) != len(reads)):
+        raise ValueError('Direct source outcomes repeat or change an event identity')
+    receipt, execution = _owner(turn, require_source=True)
+    selection = read_selection(turn)
+    authority = read_source_authority(receipt, execution)
+    events = {event.event_id: event for event in execution.events}
+    grants = tuple(events.get(auth_id) for auth_id in auth_ids)
+    if selection.operation != 'select_candidates' or any(
+            type(grant) is not NativeDirectSourceAuthorizedV1
+            or grant.authority != authority
+            or grant.provider_attempt_id != selection.controller_attempt_id
+            or native_direct_source_handle(authority, grant.source_artifact_id,
+                grant.source_revision_id, grant.content_sha256) not in selection.selected_handles for grant in grants):
+        raise ValueError('Direct source outcomes differ from their current durable selection')
+
+    start = grants[0].sequence
+    if ([grant.sequence for grant in grants] != list(range(start, start + len(grants)))
+            or (start and type(execution.events[start - 1]) is NativeDirectSourceAuthorizedV1)):
+        raise ValueError('Direct source outcomes must follow their issued group in order')
+    previous = {event.authorization_event_id: event for event in execution.events
+                if type(event) is NativeDirectSourceObservedV1}
+    first_sequence = (previous[auth_ids[0]].sequence if auth_ids[0] in previous else len(execution.events))
+    outcomes = []
+    for index, (row, auth_id) in enumerate(zip(reads, auth_ids, strict=True)):
+        result = row['result']
+        catalog, excerpt = result if result is not None else (None, None)
+        event_id = row['event_id']
+        outcome = NativeDirectSourceObservedV1(event_id=event_id, sequence=first_sequence + index,
+            authorization_event_id=auth_id, catalog=catalog, excerpt=excerpt,
+            failure_code=None if result is not None else 'native_body_unavailable')
+        if (auth_id in previous and previous[auth_id] != outcome
+                or event_id in events and events[event_id] != outcome):
+            raise ValueError('Direct source outcome differs from its original receipt')
+        outcomes.append(outcome)
+    if any(auth_id in previous for auth_id in auth_ids) and not all(auth_id in previous for auth_id in auth_ids):
+        raise ValueError('Direct source outcome replay is only valid for the settled prefix')
+    return tuple(outcomes)

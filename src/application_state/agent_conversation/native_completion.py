@@ -486,6 +486,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
             and row.get('kind') == 'discussion' and isinstance(row.get('text'), str)
             and row['text'].strip() in question_texts
         )]
+    pending_identity = None
     segments, body_cites, statement_cites, assertion_cites,saved_cites = [], [], [], [],[]
     blocks,selectors=authored_block_index(evidence.authored,str(evidence.idempotency_key),local=evidence.authored_local)
     selected_blocks=set()
@@ -527,8 +528,10 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         elif row.get('kind') == 'proposal':
             segments.append(t.PlanWorldGraphProposalSegmentV1.model_validate(row))
         else:
+            if pending_identity is None and row.get('kind') in {'native_assertion_claim', 'native_statement_report'}:
+                pending_identity = _pending_graph_identity(receipt, execution)
             segment, body, statement, assertion = native_fact_segment(row,policy=candidate['schema'],
-                receipt=receipt,auth=authorization,support=evidence,index=len(segments))
+                receipt=receipt,auth=authorization,support=evidence,index=len(segments),pending_identity=pending_identity)
             segments.append(segment)
             body_cites.extend(body)
             statement_cites.extend(statement)
@@ -554,6 +557,12 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 request_reference=evidence.lore_request_reference,
             ) if review_enabled and not plan_review else None
         )
+    from .native_execution import uses_build_source_observation
+    pending_lore = (uses_build_source_observation(execution)
+        and evidence.work_frame.get('response_contract', {}).get('requested_work') == 'review_lore_page_from_conversation')
+    gap_only = pending_lore and collaboration is None and not segments and bool(candidate.get('requested_detail_gaps') or candidate.get('limitations'))
+    if pending_lore and collaboration is None and not gap_only:
+        raise ValueError('Conversation page work requires a lore review or an explicit missing detail')
     explicit_source_gap = (evidence.typed_source_answer or evidence.generic_limitations) and bool(
         candidate.get('limitations') or candidate.get('requested_detail_gaps'))
     if review_enabled and not segments and collaboration is None and not explicit_source_gap:

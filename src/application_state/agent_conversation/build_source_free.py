@@ -35,11 +35,22 @@ def capture_pending_conversation(pointer, *, world_id, conversation_id):
     return BuildConversationObservationV1(conversation_id=conversation_id, pointer_revision=pointer.revision)
 
 
+def build_observations(receipt):
+    from .native_context import BuildPendingContextReceiptV1, NativeBuildRequestQueryV1, SurfaceNativeContextReceiptV1
+
+    if type(receipt) is BuildPendingContextReceiptV1:
+        return receipt.source_observation, receipt.conversation_observation
+    if (type(receipt) is SurfaceNativeContextReceiptV1
+            and type(receipt.native_query) is NativeBuildRequestQueryV1):
+        return receipt.source_authority, receipt.native_query.conversation_observation
+    raise ValueError("Build acquisition requires its captured source and conversation observations")
+
+
 def validate_pending_conversation_pointer(receipt, pointer):
     """Compare the captured pointer without refreshing or replacing it."""
-    captured = receipt.conversation_observation
+    source, captured = build_observations(receipt)
     actual = capture_pending_conversation(pointer,
-        world_id=receipt.source_observation.managed_world_id,
+        world_id=source.managed_world_id,
         conversation_id=captured.conversation_id)
     if actual != captured:
         raise ValueError("Pending conversation pointer changed after capture")
@@ -107,14 +118,15 @@ def validate_pending_source_settlement(receipt, settlement):
     Current principal/request/pointer and one-way prefix checks remain with the
     transactional APP owner. This function never prepares or reopens a source.
     """
-    from .native_context import BuildPendingContextReceiptV1
     from .native_execution import NativeBuildSourceSettledV1
 
-    if type(receipt) is not BuildPendingContextReceiptV1 or type(settlement) is not NativeBuildSourceSettledV1:
-        raise ValueError("Source settlement requires the distinct pending Build codec")
+    if type(settlement) is not NativeBuildSourceSettledV1:
+        raise ValueError("Source preparation requires its typed settlement")
     # Do not trust model_copy/model_construct values to have run validators.
-    BuildPendingContextReceiptV1.model_validate_json(receipt.model_dump_json(by_alias=True))
-    _join_source_settlement(receipt.context_receipt_sha256, receipt.source_observation, settlement)
+    build_observations(receipt)
+    receipt = type(receipt).model_validate_json(receipt.model_dump_json(by_alias=True))
+    observed, _ = build_observations(receipt)
+    _join_source_settlement(receipt.context_receipt_sha256, observed, settlement)
 
 
 def _join_source_settlement(receipt_sha256, observed, settlement):
@@ -433,14 +445,27 @@ def _pending_evidence_work(execution):
     return work
 
 
+def _validated_app_navigation(receipt, execution):
+    from .native_execution import (
+        BuildPendingExecutionV1, _revalidate_context_binding, uses_build_source_observation,
+    )
+
+    if not uses_build_source_observation(execution):
+        raise ValueError('App navigation requires its observed Build execution')
+    if type(execution) is BuildPendingExecutionV1:
+        receipt, execution = _pending_components(receipt, execution)
+        _join_pending_source(receipt, execution)
+        return receipt, execution
+    return _revalidate_context_binding(receipt, execution)
+
+
 def effective_pending_app_catalog(receipt, execution):
     """Return exact observed App pointers, not evidence or an access grant.
 
     None means discovery did not occur; an empty tuple means it ran and found
     no eligible pages. Neither supports claims about World/source completeness.
     """
-    receipt, execution = _pending_components(receipt, execution)
-    _join_pending_source(receipt, execution)
+    receipt, execution = _validated_app_navigation(receipt, execution)
     rows = [event for event in execution.events if type(event) is BuildAppPageCatalogObservedV1]
     return rows[0].pages if rows else None
 
@@ -452,8 +477,7 @@ def pending_app_page_selection_input(receipt, execution, initial_request_json, *
     from today's history. No pointer, page UUID, revision or execution metadata
     is copied into the model request. Titles remain untrusted navigation data.
     """
-    receipt, execution = _pending_components(receipt, execution)
-    _join_pending_source(receipt, execution)
+    receipt, execution = _validated_app_navigation(receipt, execution)
     catalogs = [event for event in execution.events if type(event) is BuildAppPageCatalogObservedV1]
     pages = catalogs[0].pages if catalogs else None
     return _compile_pending_app_page_selection_input(receipt, execution, initial_request_json, pages, current_variant=current_variant)
@@ -528,11 +552,10 @@ def validate_pending_app_page_selection_request(receipt, execution, authorizatio
     from .build_decision_context import validate_prepared
     if type(authorization) is not BuildAppPageSelectionAuthorizedV1:
         raise ValueError('App page selection requires its distinct phase authorization')
-    receipt, execution = _pending_components(receipt, execution)
+    receipt, execution = _validated_app_navigation(receipt, execution)
     catalogs = [event for event in execution.events if type(event) is BuildAppPageCatalogObservedV1]
     if len(catalogs) != 1 or authorization.catalog_event_id != catalogs[0].event_id:
         raise ValueError('App page selection authorization differs from its captured catalog')
-    _join_pending_source(receipt, execution)
     expected = _compile_pending_app_page_selection_input(receipt, execution, initial_request_json, catalogs[0].pages)
     current_expected = _compile_pending_app_page_selection_input(receipt, execution, initial_request_json,
         catalogs[0].pages, current_variant=True)
@@ -550,8 +573,13 @@ def pending_required_current_page(receipt, execution):
     owners still perform their current access, claim and exact-body checks.
     """
     from . import types as t
-    receipt, execution = _pending_components(receipt, execution)
-    _join_pending_source(receipt, execution)
+    from .native_execution import SurfaceNativeExecutionV1, validate_context_binding
+
+    if type(execution) is SurfaceNativeExecutionV1:
+        execution = validate_context_binding(receipt, execution)
+    else:
+        receipt, execution = _pending_components(receipt, execution)
+        _join_pending_source(receipt, execution)
     work = [row for row in execution.events if type(row) is t.BuildRequestedWorkResolutionV1]
     catalogs = [row for row in execution.events if type(row) is BuildAppPageCatalogObservedV1]
     if (len(work) != 1 or work[0].resolution.get('source_scope') != 'current_saved_page'
@@ -574,7 +602,7 @@ def validate_pending_app_page_selection_result(receipt, execution, selection, pr
     from .build_related_pages import RelatedPagesSelection, should_read_page
     from .jev_retrieval_contract import validated_choice_answers
     from .source_writer_output import strict_json
-    receipt, execution = _pending_components(receipt, execution)
+    receipt, execution = _validated_app_navigation(receipt, execution)
     if type(selection) is not RelatedPagesSelection:
         raise ValueError('Pending App choices require their actual selection record')
     selection = RelatedPagesSelection.model_validate_json(selection.model_dump_json())
@@ -626,9 +654,12 @@ def validate_pending_app_page_selection_result(receipt, execution, selection, pr
 def pending_conversation_route_can_admit(receipt, execution):
     """A pending Build may reuse its conversation, never new acquisition."""
     from . import types as t
-    from .native_execution import NativeBuildSourceSettledV1
-    receipt, execution = _pending_components(receipt, execution)
-    _join_pending_source(receipt, execution)
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+    from .build_pending_native import observed_build_source
+
+    if not uses_build_source_observation(execution):
+        raise ValueError('Retained Build conversation requires its captured source observation')
+    observed_build_source(receipt, execution)
     return not any(type(event) in (NativeBuildSourceSettledV1, BuildAppPageCatalogObservedV1,
         t.RelatedPagesSelection, t.RelatedPageRead) for event in execution.events)
 
@@ -815,11 +846,9 @@ def validate_pending_empty_writer_selection(execution, event):
 def pending_turn_owner(turn):
     """Validate a current pending parent; this grants no selected source reads."""
     from . import types as t
-    from .native_context import BuildPendingContextReceiptV1
-    from .native_execution import BuildPendingExecutionV1
+    from .native_execution import uses_build_source_observation
     if (type(turn) is not t.Turn or turn.status != 'running'
-            or type(turn.graph_context_receipt) is not BuildPendingContextReceiptV1
-            or type(turn.graph_context_execution) is not BuildPendingExecutionV1):
+            or not uses_build_source_observation(turn.graph_context_execution)):
         raise ValueError('Pending runtime requires its actual running Build owner')
     current = t.Turn.model_validate_json(turn.model_dump_json(by_alias=True))
     return current.graph_context_receipt, current.graph_context_execution
