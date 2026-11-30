@@ -646,6 +646,40 @@ def test_future_missing_target_menu_is_not_selected_by_current_producer():
     assert fields["requested_work_menu_sha256"] != c.RECOVERY_MENU_DIGEST
 
 
+@pytest.mark.parametrize("work", ["discuss", "write_current_page"])
+def test_future_missing_target_split_decisions_verify_exact_offers(work):
+    from copy import deepcopy
+    from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
+    from application_state.agent_conversation.jev_retrieval_contract import MODEL
+
+    state = {"user_question": "Summarize the sources for this page.", "interaction": {
+        "current_page_title": "A page", "page_target": None, "allowed_operations": ["answer_from_sources"]}}
+    opening = {"model": MODEL, "state": state,
+               "questions": {"requested_work": c.opening_work_question(c.RECOVERY_MENU_DIGEST)}}
+    observation = InferenceObservation(provider="typesafe", resolved_model=MODEL, response_model=MODEL,
+        latency_ms=1, retry_count=0, state="completed", provider_attempt_count=1)
+    def answer(name, selected, choices):
+        return DecisionResult(answers={name: ChoiceDecisionAnswer(selected=selected,
+            probabilities={value: float(value == selected) for value in choices})},
+            observation=observation).model_dump(mode="json")
+
+    opening_response = answer("requested_work", work, opening["questions"]["requested_work"]["criteria"])
+    assert c.verify_build_intent_opening(opening, opening_response, menu_digest=c.RECOVERY_MENU_DIGEST) == work
+    followup = c.build_source_followup_wire(state, work, menu_digest=c.RECOVERY_MENU_DIGEST)
+    source_response = answer("source_need", "source_lookup", followup["questions"]["source_need"]["criteria"])
+    assert c.verify_build_source_followup(opening, opening_response, menu_digest=c.RECOVERY_MENU_DIGEST,
+                                           wire=followup, response=source_response) == "source_lookup"
+    altered = deepcopy(opening)
+    altered["questions"]["requested_work"]["instructions"] += " changed"
+    with pytest.raises(ValueError, match="intent-only ballot"):
+        c.verify_build_intent_opening(altered, opening_response, menu_digest=c.RECOVERY_MENU_DIGEST)
+    altered = deepcopy(followup)
+    altered["state"]["selected_work"] = "plan"
+    with pytest.raises(ValueError, match="differs from the verified intent context"):
+        c.verify_build_source_followup(opening, opening_response, menu_digest=c.RECOVERY_MENU_DIGEST,
+                                       wire=altered, response=source_response)
+
+
 def test_future_missing_target_shared_record_reconstructs_clarification():
     from dataclasses import asdict
     from application_state.agent_conversation import repository
