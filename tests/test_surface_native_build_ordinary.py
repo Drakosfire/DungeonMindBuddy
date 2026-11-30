@@ -1307,9 +1307,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 and 'barrier' in event.resolution and event.resolution['barrier'] is None
                 for event in self.adapter._broker_execution().events
             )
-            expected_effort = 'medium' if (using_prior_citations and current_work == 'review_lore_page_from_conversation'
-                or admitted_discussion
-                or current_work == 'draft_in_conversation' and saved_statblock == 'associated') else 'low'
+            if using_prior_citations and current_work == 'review_lore_page_from_conversation':
+                expected_effort = 'none'
+            else:
+                expected_effort = 'medium' if (admitted_discussion or
+                    current_work == 'draft_in_conversation' and saved_statblock == 'associated') else 'low'
             if body.get('reasoning', {}).get('effort') != expected_effort:
                 return httpx.Response(400, request=req, json={'error': {
                     'message': 'Unsupported reasoning effort for configured writer',
@@ -2601,7 +2603,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         assert (len(decisions.calls), len(writer.calls)) == calls_before_replay
         assert get_workspace_document_snapshot(tmp_path, page.document_id) == source
         assert lane.repo.get_head(world).head_revision_id == current_revision
-        return SimpleNamespace(client=client, world=world, turn=turn, decisions=decisions)
+        return SimpleNamespace(client=client, world=world, turn=turn, decisions=decisions, writer=writer)
     citations = context['completion']['native_assertion_citations']
     assert citations and all(c['read_revision_id'] == current_revision for c in citations)
     opened = client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-assertion-sources/0')
