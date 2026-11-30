@@ -949,6 +949,10 @@ def test_selected_body_batch_settles_exact_members_in_order(application_state_ds
     ]
     _, fresh = append_native(fixture, 'observe_native_body_reads', reads=settled_rows, capture=settled_materials)
     assert not fresh
+    lost_body = NativeBodyCapture(settled_materials[0].authority, settled_materials[0].member, None)
+    with pytest.raises(ApplicationStateValidationError, match='changed a stored outcome'):
+        append_native(fixture, 'observe_native_body_reads', reads=settled_rows,
+            capture=(lost_body, *settled_materials[1:]))
     if interrupted:
         with pytest.raises(ApplicationStateValidationError, match='partial'):
             append_native(fixture, 'observe_native_body_reads', reads=rows, capture=materials)
