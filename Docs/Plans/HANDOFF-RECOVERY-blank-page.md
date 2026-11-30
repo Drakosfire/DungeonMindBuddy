@@ -15,7 +15,8 @@ serving parent and publisher constraints remain unresolved.
 Automatic placement and signed-in production acceptance follow separately.
 
 Exclusive expected writes: this handoff; `buildComposeBridge.ts` and its test;
-`BuildComposeProposal.tsx` and its test; the affected action/benchmark entry;
+`BuildComposeProposal.tsx` and its test; focused review/save coverage in
+`BuildPageProposal.test.tsx`; the affected action/benchmark entry;
 and focused synthetic HTTP coverage in `test_native_build_work_view.py`, with
 the shared ordinary HTTP fixture only if its test-input seam needs extension.
 Reconcile the prior standalone HTTP test with the existing classified owner
@@ -26,6 +27,9 @@ read-only and stale controls, each offered target's exact apply, reference
 preservation, replay, Save/reopen and no duplicate insertion at the real owning
 boundary. Record scripted and actual-provider evidence separately. Review the
 exact cumulative head independently. The production workflow remains incomplete.
+The review/save test file is added to verify this same page-placement outcome;
+the changed-file lists of #5243, #5244, #5245, #5241, #5250, #3824 and #3867
+show no overlap at the time of this extension. Recheck before integration.
 
 The user's one-shot question about current `main`, the governing `AGENTS.md`,
 lessons and shipped work was answered after fetching `ea7cd997fa55`; do not
