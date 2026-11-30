@@ -156,11 +156,11 @@ def _pending_components(receipt, execution):
             BuildPendingExecutionV1.model_validate_json(execution.model_dump_json(by_alias=True)))
 
 
-def _join_pending_source(receipt, execution):
+def _join_pending_source(receipt, execution, *, verified_prefix_count=0):
     """Join components already freshly decoded by their owning boundary."""
     from . import types as t
     from .native_context import work_world_id
-    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
+    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1, _validate_provider_accounting
     from .native_context import BuildPendingContextReceiptV1
     from .build_world_context import validate_work_intent
     if type(receipt) is not BuildPendingContextReceiptV1 or type(execution) is not BuildPendingExecutionV1:
@@ -171,10 +171,7 @@ def _join_pending_source(receipt, execution):
             or policy.action.intent.world_id != work_world_id(work)):
         raise ValueError("Pending action, work and observation commitments differ")
     validate_work_intent(work.source_basis, policy.action.intent)
-    for index, event in enumerate(execution.events):
-        if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
-            t.validate_provider_envelope_accounting(receipt.assembled_input,
-                execution.model_copy(update={'events': execution.events[:index]}), event)
+    _validate_provider_accounting(receipt.assembled_input, execution, verified_prefix_count)
     if receipt.source_observation.requested_revision_id != policy.action.intent.graph_request.revision_pin:
         raise ValueError("Pending observation differs from the explicitly requested revision")
     for event in execution.events:

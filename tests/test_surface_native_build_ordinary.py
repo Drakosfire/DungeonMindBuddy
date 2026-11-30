@@ -2939,6 +2939,27 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         return reader(*args, **kwargs)
 
     monkeypatch.setattr(native_corpus_source, reader_name, read_without_app_lock)
+    from application_state.agent_conversation import native_execution
+    from application_state.agent_conversation.build_source_free import validate_pending_execution_binding
+
+    validate_suffix = native_execution._append_owned_pending_read_events
+    compared_suffixes = []
+
+    def compare_with_original_codec(turn, events):
+        candidate = validate_suffix(turn, events)
+        prior = turn.graph_context_execution
+        assert all(a is b for a, b in zip(prior.events, candidate.events))
+        assert candidate.events[len(prior.events):] == list(events)
+        complete = type(prior).model_validate_json(candidate.model_dump_json(by_alias=True))
+        assert validate_pending_execution_binding(turn.graph_context_receipt, complete) == candidate
+        changed = events[0].model_copy(update={"sequence": len(prior.events) - 1})
+        with pytest.raises(ValueError):
+            validate_suffix(turn, (changed, *events[1:]))
+        compared_suffixes.extend(event.kind for event in events)
+        return candidate
+
+    monkeypatch.setattr(native_execution, "_append_owned_pending_read_events", compare_with_original_codec)
+
     appended = []
     append = repository._append_plan_session_events
 
@@ -3024,6 +3045,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         assert bool(physical_reads) == (interrupt_after == "observation")
         assert case.response.status_code >= 400, case.response.text
         events, = committed
+        assert compared_suffixes[-1].endswith(
+            ("_authorized_v1",) if interrupt_after == "grant" else ("_observed_v1",))
         assert tuple(case.turn.graph_context_execution.events[:len(events)]) == tuple(events)
         assert len({event.event_id for event in events}) == len(events)
         assert not case.writer.calls
@@ -3059,6 +3082,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert sha256(sent.content).hexdigest() == writer_event.envelope_sha256
     assert any("read_authorized" in kind or "source_authorized" in kind for kind in appended)
     assert any("read_observed" in kind or "source_observed" in kind for kind in appended)
+    assert compared_suffixes
+    assert all(kind in appended for kind in compared_suffixes)
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute(
             "SELECT count(*) FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (case.turn.turn_id,),
