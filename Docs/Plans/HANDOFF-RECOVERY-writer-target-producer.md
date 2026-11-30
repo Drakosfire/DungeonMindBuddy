@@ -1,6 +1,6 @@
 # Recovery: semantic writer targets
 
-**ACTIVE for implementation; production activation HOLD.** The user authorized
+**PARKED; production activation HOLD.** The user authorized
 the broader recovery and production delivery. The page-offer reader
 [#5254](https://github.com/Drakosfire/DungeonMindBuddy/pull/5254) merged as
 `c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e` and is live via
@@ -11,7 +11,8 @@ Use this serving reader as the rollback for this candidate.
 
 Branch `codex/recovery-writer-target-producer`, base the deployed
 revision above, checkout `/home/drakosfire/Projects/.codex/70b8/DungeonMindBuddy`.
-Exclusive expanded write set: this handoff, `native_build_work_view.py`,
+Former exclusive write set, now released for prerequisite planning and any
+subsequently pinned lane: this handoff, `native_build_work_view.py`,
 `apps/live_control_server/services/build_document_proposal.py`, and focused
 tests in `tests/test_native_build_work_view.py` and existing document, image,
 discussion and citation writer test owners, plus the affected action and
@@ -52,13 +53,18 @@ its existing bytes. Captured image and discussion paths are coupled to the same
 work-view default; they must be qualified rather than silently left on a newly
 reachable offset-bearing path.
 
-Serial delivery: qualify and release this native producer, rebase and qualify
-blank-page capture #5249, then deliver automatic placement. The separately
-bounded non-native exposure and remaining recovery work follow before the
-broader goal can be complete. The blank-page workflow and broader goal
-remain incomplete until signed-in production acceptance. Concurrent #5250
-owns `native_writer.py`; this proposed slice does not edit that file. Re-anchor
-and reconcile serving revisions before release.
+Serial delivery is replanned: park #5253 without merging or activating it;
+design and independently critique the non-native prompt-boundary prerequisite,
+including its reader-first rollback and any safe intermediate release; pin its
+exact base, write lease, PR order and serving topology before implementation.
+The last successful deployment is `c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e`,
+while the configured serving branch has advanced to `5a5ff8f95ee1`. The owner
+must reconcile that pending change and the publisher's live-parent constraint;
+no release order is presumed. After the prerequisite's applicable gates resolve,
+rebase and requalify #5253, then qualify blank-page capture #5249 and automatic
+placement. Remaining recovery work and signed-in production acceptance are
+still required. Concurrent #5250 owns `native_writer.py`; no new lane may edit
+that file without a lease transfer.
 
 The previous hold for the page-offer reader is resolved. Independent critique
 conditionally approved the expanded native scope, with non-native proposal and
