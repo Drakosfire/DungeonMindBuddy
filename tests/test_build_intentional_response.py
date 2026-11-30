@@ -705,17 +705,11 @@ def test_future_missing_target_shared_record_reconstructs_clarification():
     assert str(restored.conversation_id) not in rendered
 
 
-@pytest.mark.parametrize("outcome", ["question", "unbound_source", "empty"])
-def test_future_missing_target_writer_projects_question_without_source_reads(monkeypatch, outcome):
-    import asyncio
-    import httpx
+def enable_future_missing_target_fixture(monkeypatch):
     from dataclasses import replace
-    from apps.live_control_server.services import build_jev_dispatch
-    from generationengine import GenerationEngineError
     from tests import test_build_source_free_protocol as owner
     from tests import test_surface_native_execution as fixture
 
-    monkeypatch.setattr(build_jev_dispatch, "MODEL", "jev-1.14.0")
     original_pair = owner.pending_execution_pair
     original_resolution = fixture.build_resolution
 
@@ -731,6 +725,18 @@ def test_future_missing_target_writer_projects_question_without_source_reads(mon
 
     monkeypatch.setattr(owner, "pending_execution_pair", future_pair)
     monkeypatch.setattr(fixture, "build_resolution", future_resolution)
+    return owner
+
+
+@pytest.mark.parametrize("outcome", ["question", "unbound_source", "empty"])
+def test_future_missing_target_writer_projects_question_without_source_reads(monkeypatch, outcome):
+    import asyncio
+    import httpx
+    from apps.live_control_server.services import build_jev_dispatch
+    from generationengine import GenerationEngineError
+
+    monkeypatch.setattr(build_jev_dispatch, "MODEL", "jev-1.14.0")
+    owner = enable_future_missing_target_fixture(monkeypatch)
     with owner.pending_writer_completion_case(monkeypatch, source_free_work="write_current_page",
             source_scope="source_lookup", native_json=True) as (state, adapter, rules, writer, prepared):
         assert writer.provider_work["build_work"]["requested_work"]["requested_work"] == "clarify_request"
@@ -760,4 +766,47 @@ def test_future_missing_target_writer_projects_question_without_source_reads(mon
             with pytest.raises(GenerationEngineError):
                 asyncio.run(writer.run(transport=httpx.MockTransport(respond), api_key="synthetic"))
             assert state.completions == 0
+        assert state.retained_reads == 0 and state.materialized == 0
+
+
+def test_future_missing_target_completion_harness_asks_without_retrieval(monkeypatch):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import (build_jev_dispatch, build_jev_writer_selection,
+        plan_jev_driver, plan_jev_rules_runtime, plan_jev_writer)
+    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+
+    monkeypatch.setattr(build_jev_dispatch, "MODEL", "jev-1.14.0")
+    owner = enable_future_missing_target_fixture(monkeypatch)
+    with owner.pending_writer_runtime_case(monkeypatch, source_free_work="write_current_page",
+                                           source_scope="source_lookup") as (state, adapter, _, _):
+        work = next(event for event in state.turn.graph_context_execution.events
+                    if type(event) is t.BuildRequestedWorkResolutionV1)
+        def forbidden(*args, **kwargs):
+            pytest.fail("Clarification attempted a source read")
+        monkeypatch.setattr(plan_jev_driver, "PlanJevDriver", forbidden)
+        class Rules:
+            def __init__(self, *args): pass
+            def restore_pending(self): pass
+        monkeypatch.setattr(plan_jev_rules_runtime, "PlanRulesRuntime", Rules)
+        class Selection:
+            catalog = ()
+            def __init__(self, actual_adapter, driver, terminal):
+                assert terminal == {"status": "ready", "reason": "pending_source_free_write_current_page"}
+            def settle_empty(self): pass
+        monkeypatch.setattr(build_jev_writer_selection, "WriterSelectionDriver", Selection)
+        result = object()
+        class Writer:
+            call = None
+            output_limit_exceeded = False
+            failure_stage = "capture"
+            def __init__(self, *args, **kwargs): self.instructions = ""
+            async def run(self, **kwargs):
+                assert "answer in conversation, or choose a destination" in self.instructions
+                return result
+        monkeypatch.setattr(plan_jev_writer, "PlanJevWriter", Writer)
+        adapter.build_frozen_history = ()
+        adapter.stop = lambda: None
+        harness = BuildJevHarness()
+        harness.calls, harness.rules_capability, harness.writer_transport = [], None, None
+        assert harness._native_completion(adapter, SimpleNamespace(operation=work.operation, selection=work)) is result
         assert state.retained_reads == 0 and state.materialized == 0
