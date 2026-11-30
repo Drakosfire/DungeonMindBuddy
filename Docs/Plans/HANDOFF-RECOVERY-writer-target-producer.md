@@ -1,17 +1,17 @@
 # Recovery: semantic writer targets
 
-**HOLD; all write leases released. Do not merge or deploy.** The user authorized the broader
-recovery and production delivery. This proposed serial slice follows reader
-[#5251](https://github.com/Drakosfire/DungeonMindBuddy/pull/5251), merged as
-`80030f3bb454f2918af2f6ff9ee74cbd5469b264` and deployed by
-[run 142](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46509140899).
-The serving image is `sha256:44f3402fd1f0fab39c44615760ad167e7a91396d6705b1b244846a7c11e0f519`;
-the registry digest is `sha256:2fb5271a21c2c8bc89e3268401534a921ab28c41c89666736ae718055240ca27`.
-This reader is the minimum rollback after new-format records are emitted.
+**ACTIVE for requalification, not merge or deployment.** The user authorized
+the broader recovery and production delivery. The page-offer reader
+[#5254](https://github.com/Drakosfire/DungeonMindBuddy/pull/5254) merged as
+`c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e` and is live via
+[run 143](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46520424616).
+Its healthy serving image is `sha256:124b941deed48f3a22d3c703fd4fdd3b341fd1f30b460de2b95b52fbe6452155`;
+its registry digest is `sha256:3497f6bff7b7c5aefcfcc84dea4887ffb21501106e2cb1cecf52f21c39f3b967`.
+Use this serving reader as the rollback for this candidate.
 
 Branch `codex/recovery-writer-target-producer`, base the deployed
 revision above, checkout `/home/drakosfire/Projects/.codex/70b8/DungeonMindBuddy`.
-Former exclusive write set, now released: this handoff, `native_build_work_view.py`, and focused
+Exclusive write set: this handoff, `native_build_work_view.py`, and focused
 tests in `tests/test_native_build_work_view.py` and existing document, image,
 discussion and citation writer test owners, excluding paths leased by #5250. No schema or
 database change. No live provider or database is used as a fixture.
@@ -40,20 +40,18 @@ its existing bytes. Captured image and discussion paths are coupled to the same
 work-view default; they must be qualified rather than silently left on a newly
 reachable offset-bearing path.
 
-Serial delivery: review and release this independently useful producer, then
-rebase and qualify blank-page capture #5249, followed by automatic placement
-and other recovery work. The user-visible blank-page workflow and broader goal
+Serial delivery: requalify and release this producer, then deliver the separate
+page-wide offer producer, rebase and qualify blank-page capture #5249, and
+deliver automatic placement and other recovery work. The blank-page workflow and broader goal
 remain incomplete until signed-in production acceptance. Concurrent #5250
 owns `native_writer.py`; this proposed slice does not edit that file. Re-anchor
 and reconcile serving revisions before release.
 
-The serial plan is revised: first qualify and deploy a separate reader for
-semantic page-body and page-end offers from the current live reader revision.
-Then re-anchor and requalify this offer-free producer, followed by a separate
-offer producer, blank-page capture, and automatic placement. The current
-producer has passed focused checks, but its unknown-outcome duplicate-dispatch
-boundary remains unverified. The held branch and PR are evidence, not an
-active write lease.
+The previous hold for the page-offer reader is resolved. This branch is rebased
+onto its deployed merge; its earlier tests and review are prior-head evidence
+until re-established. Unknown-outcome duplicate-dispatch remains unverified.
+The page-wide producer must prevent legacy offset-bearing offers before its
+activation; this slice does not claim to solve that existing exposure.
 
 The user's one-shot question about whether the original Stafl request is
 resolved was answered: it is not yet reliable. Do not repeat that answer on
