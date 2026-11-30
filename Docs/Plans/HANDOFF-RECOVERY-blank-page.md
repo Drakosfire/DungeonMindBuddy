@@ -1,6 +1,14 @@
 # Recovery: start writing on an empty current page
 
-**ACTIVE, serial, one bounded implementation slice.** The user authorized the
+**HOLD; do not merge or deploy; write leases released.** Independent review
+of `9cfbeaf763f4` found that the captured-caret route itself projects the
+host-owned numeric caret into the native writer's model-visible `edit_target`.
+This violates the prompt-context boundary. A privacy-safe, historical-reader
+and rollback-compatible writer projection must be designed and qualified before
+this producer can activate. Retain the work and evidence; re-anchor and repin
+any successor. The production recovery goal remains active.
+
+The former serial bounded assignment was: the user authorized the
 general recovery objective through production and clarified that a blank active
 page is a usable writing destination without another placement question. This
 lane is `codex/recovery-blank-page-serving`, based on observed serving source
@@ -44,6 +52,13 @@ reader/rollback and receiver contracts. This split preserves, rather than
 completes or waives, the broader user outcome. Re-review the revised head and
 the narrowed boundary before merging this prerequisite.
 
+The subsequent `9cfbeaf763f4` review found the captured-caret alternative also
+leaks `basis.caret` through `native_build_work_view.semantic_frame`, even without
+page-wide offers. The previous proposal to deliver this producer first is not
+safe. Replan the serial chain around a compatible model projection reader and
+writer prerequisite before any producer activation; include exact serialized
+requests, nested state, historical replay and rollback in its proof.
+
 ## Ownership and sequence
 
 Own the non-image empty-page eligibility and capture transport in
@@ -80,7 +95,9 @@ One serial PR is intended; no unmerged parent is assumed. If the exact serving
 parent changes, reconcile it before delivery. This slice is not completion of
 the broader recovery-loop goal.
 
-The automatic-placement successor is serial after #5249 has been reviewed,
+The following proposed successor sequence is superseded by the writer-projection
+prerequisite above and is retained only as a review map. The automatic-placement
+successor was proposed as serial after #5249 has been reviewed,
 merged and qualified at its actual serving revision. Base its eventual branch
 on that serving revision, not the unmerged PR head. The existing review `keep`
 path prepares a receipt, applies the editor transaction and then saves and
