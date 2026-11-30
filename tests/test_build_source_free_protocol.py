@@ -4250,8 +4250,19 @@ def test_pending_native_dispatch_selection_join_exact_bytes_capture_and_one_shot
     from hashlib import sha256
     from tests.test_surface_native_execution import outcomes, choice
     with pending_native_dispatch_case(monkeypatch) as (state, auth, proof, response, call):
+        from application_state.agent_conversation import native_retrieval
+
+        owner_checks = []
+        original_owner = native_retrieval.owner
+
+        def record_owner(turn):
+            owner_checks.append(turn.revision)
+            return original_owner(turn)
+
+        monkeypatch.setattr(native_retrieval, 'owner', record_owner)
         before = state.persisted
         assert call('authorize_pending_native_retrieval', authorization=auth, prepared_input_proof=proof)[1]
+        assert len(owner_checks) == 1
         assert call('authorize_pending_native_retrieval', authorization=auth, prepared_input_proof=proof)[1] is False
         entry, outcome = outcomes(auth, len(state.turn.graph_context_execution.events))
         outcome = outcome.model_copy(update={'response_sha256': sha256(response.encode()).hexdigest()})
@@ -4262,7 +4273,9 @@ def test_pending_native_dispatch_selection_join_exact_bytes_capture_and_one_shot
             len(state.turn.graph_context_execution.events), 'finish_retrieval').model_copy(update={
                 'controller_response_sha256': sha256(response.encode()).hexdigest()})
         evidence = proof | {'response_json': response}
+        owner_checks.clear()
         assert call('record_pending_native_selection', selection=selected, producer_proof=evidence)[1]
+        assert len(owner_checks) == 1
         assert call('record_pending_native_selection', selection=selected, producer_proof=evidence)[1] is False
         assert state.persisted == before + 4
         assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
