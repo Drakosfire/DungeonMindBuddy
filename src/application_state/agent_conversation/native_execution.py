@@ -555,7 +555,7 @@ class NativeBuildSourceSettledV1(Strict):
 
 def effective_native_query(context, execution):
     """Return the query admitted by this prefix, or the typed pending commitment."""
-    from .native_context import BuildPendingContextReceiptV1
+    from .native_context import BuildPendingContextReceiptV1, NativeBuildRequestQueryV1
 
     if type(context) is BuildPendingContextReceiptV1:
         from .build_pending_native import prepared_pending_source
@@ -563,6 +563,11 @@ def effective_native_query(context, execution):
         _, query = prepared_pending_source(context, execution)
         return query
     query = context.native_query
+    if type(query) is NativeBuildRequestQueryV1:
+        from .build_pending_native import observed_build_source
+
+        source = observed_build_source(context, execution)
+        return source[1] if source is not None else query
     from .native_plan_graph_need import validate_pending_graph
     plan_effective = validate_pending_graph(context, execution)
     if type(query) is NativePlanGraphQueryPendingV1:

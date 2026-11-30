@@ -1240,12 +1240,23 @@ export interface DeferredBuildCitationMembership {
   statements:[string,string][];
   assertions:[string,string][];
 }
+export interface BuildSourceObservationV1 {
+  schema:'dmb_build_source_observation_v1';managed_world_id:string;
+  binding:{managed_world_id:string;native_world_id:string;binding_version:number;provisioning_id:string|null}|null;
+  requested_revision_id:string|null;observed_head_revision_id:string|null;deferred_head?:true;
+}
+export interface BuildConversationObservationV1 {
+  conversation_id:string;pointer_revision:number;
+}
+export interface NativeBuildRequestQueryV1 {
+  schema:'dmb_native_build_request_query_v1';question:string;conversation_observation:BuildConversationObservationV1;
+}
 export interface SurfaceNativeContextReceiptV1 {
   schema:'dmb_surface_native_context_receipt_v1';receipt_serializer_version:'canonical-json-utf8-v1';
   context_receipt_sha256:string;provenance_sha256:string;work_context:SurfaceNativeWorkContextV1;
-  source_authority:PlanSourceContextReceiptV1['source_authority'];
-  native_query:NativeBuildQueryPendingV1|NativePlanGraphQueryPendingV1|NativeGraphQueryV4|NativeGraphQueryV3|NativePlanQueryV2|Extract<PlanNativeContextReceiptV1['native_query'],{schema:'dmb_native_plan_query_unavailable_v1'}>;
-  assembled_input:(Omit<PlanSourceContextReceiptV1['assembled_input'],'assembler_version'> & {assembler_version:'surface_native_initial_v1'|'native_build_semantic_initial_v2'})
+  source_authority:PlanSourceContextReceiptV1['source_authority']|BuildSourceObservationV1;
+  native_query:NativeBuildRequestQueryV1|NativeBuildQueryPendingV1|NativePlanGraphQueryPendingV1|NativeGraphQueryV4|NativeGraphQueryV3|NativePlanQueryV2|Extract<PlanNativeContextReceiptV1['native_query'],{schema:'dmb_native_plan_query_unavailable_v1'}>;
+  assembled_input:(Omit<PlanSourceContextReceiptV1['assembled_input'],'assembler_version'> & {assembler_version:'surface_native_initial_v1'|'native_build_semantic_initial_v2'|'native_build_pending_initial_v3'})
     | {assembler_version:'reviewed_author_admission_v1';submitted_intent_sha256:string;assembled_input_sha256:string}
     | NativePlanRequestAdmissionV1;
 }
@@ -1253,10 +1264,8 @@ export interface BuildPendingContextReceiptV1 {
   schema:'dmb_build_pending_context_receipt_v1';receipt_serializer_version:'canonical-json-utf8-v1';
   context_receipt_sha256:string;provenance_sha256:string;
   work_context:Extract<SurfaceNativeWorkContextV1,{surface_id:'build'}>;
-  source_observation:{schema:'dmb_build_source_observation_v1';managed_world_id:string;
-    binding:{managed_world_id:string;native_world_id:string;binding_version:number;provisioning_id:string|null}|null;
-    requested_revision_id:string|null;observed_head_revision_id:string|null;deferred_head?:true};
-  conversation_observation:{conversation_id:string;pointer_revision:number};
+  source_observation:BuildSourceObservationV1;
+  conversation_observation:BuildConversationObservationV1;
   assembled_input:Omit<PlanSourceContextReceiptV1['assembled_input'],'assembler_version'> & {
     assembler_version:'native_build_pending_initial_v3'};
 }

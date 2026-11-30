@@ -27,7 +27,8 @@ def open_clause(*, world_id, turn_id, citation_index, principal, service=None):
         if turn.base_projection.kind != 'approved':
             raise SourcePassageOpenError('native_clause_completion_unavailable',404)
         turn=turn.base_projection.turn
-    if isinstance(turn.graph_context_receipt, (t.PlanNativeContextReceiptV1,t.SurfaceNativeContextReceiptV1)):
+    if isinstance(turn.graph_context_receipt, (t.PlanNativeContextReceiptV1, t.SurfaceNativeContextReceiptV1,
+            t.BuildPendingContextReceiptV1)):
         return _open_plan_clause(turn, world_id, turn_id, citation_index, principal)
     if (
         turn.world_id != world_id
