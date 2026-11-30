@@ -41,9 +41,14 @@ old and new readers; complete authorization, in-flight and stored records;
 and the standalone Build message and Rules paths or their verified exclusions. Use the
 locked environment, an owned disposable App clone, exact-head independent
 review, and reader-first deployment with the currently compatible rollback.
-Demonstrate old-reader refusal at proof/admission and interrupted-recovery entry
-points before provider redispatch or page mutation; a generic stored-turn load
-alone does not revalidate writer proof and cannot qualify rollback.
+Demonstrate old-reader refusal at writer proof/admission. Prepared-object
+recovery is a separate entry point: the old service can complete an intact
+persisted proposal without revalidating its input, as observed below. Do not
+claim it refuses new records. Before a future producer emits them, establish
+a compatible-reader rollback floor or a separately reviewed fence; qualify
+recovery effects and stale/tampered-owner controls at the owning boundary.
+A generic stored-turn load does not revalidate writer proof and cannot qualify
+rollback. This reader-only release emits no new records.
 The proposed serial successors are requalified #5253, a separate offer producer,
 blank-page capture, and automatic placement. The user-visible workflow and the
 general recovery goal remain incomplete until signed-in production acceptance.
@@ -68,9 +73,13 @@ rejected a synthetic interrupted offer proof with `Native writer changed or
 omitted its exact surface work`; this reader accepted the same proof. A generic
 stored-turn load is not this verification. In a separate synthetic interrupted
 case, the actual old service completed an already persisted proposed action;
-one completion was recorded, a second direct recovery was a no-op, the proposal
-and saved page were unchanged, and no additional scripted decision or writer
-calls occurred. This is a direct service experiment in the owned clone, not an
+one completion was recorded, a second direct recovery was a no-op, and the
+proposal and saved page were unchanged. Parent-process scripted call counters
+did not change. A corrected rerun in the same clone made HTTPX sends and
+non-loopback Python socket connections fail inside the old-service subprocess;
+recovery still completed, with no such attempt, no page change, one completion,
+and a no-op second direct recovery. Static inspection also shows this path does
+not dispatch. This is a direct service experiment in the owned clone, not an
 HTTP or live rollback qualification. The first attempt supplied a pending-only
 authorization callback to a non-pending receipt and failed safely; the corrected
 receipt-specific retry passed. Stale principal/pointer and altered-owner controls,
@@ -84,6 +93,7 @@ direct recovery result above is not proof of HTTP behavior or stale/tampered
 owner handling. Those controls are needed before relying on rollback after the
 future producer emits records. A reader-only release emits no new format.
 
-Two broader focused unit invocations stalled without output after partial
+On code head `428c2e1a54ca`, 17 selected projection and authenticated HTTP
+cases passed with seven existing serializer warnings. Two broader focused unit invocations stalled without output after partial
 progress and were terminated; their results are incomplete and not counted.
 Use narrowly selected known-fast entry points for further verification.
