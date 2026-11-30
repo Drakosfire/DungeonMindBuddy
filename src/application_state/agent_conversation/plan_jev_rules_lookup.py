@@ -6,7 +6,7 @@ operation identity and all database authority remain host-owned.
 from uuid import uuid4
 
 from .jev_retrieval_contract import RetrievalCandidate, RetrievalDecisionInput, PlanSourceRetrievalDecisionInputV1
-from .plan_jev_decision import _owner, strict_json
+from .plan_jev_decision import _owner, _source_pins, scope_digest as plan_scope_digest, strict_json
 from .rules_authority_events import (
     RulesPlanJevToolAuthorizedV1, normalized_question, query_identity, plan_jev_rules_operation_id,
 )
@@ -22,19 +22,13 @@ def rules_candidate():
 def _selected_offer(turn, parent_request_json):
     from .types import PlanJevRetrievalSelectionV1, PlanJevProviderAuthorizedV1, ProviderAttemptAuthorizedEventV1
     from .native_context import SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1
-    if type(turn.graph_context_receipt) in (SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1):
-        from .native_retrieval import owner, scope_digest
-        receipt, graph = owner(turn)
-    else:
-        from .plan_jev_decision import scope_digest
-        receipt, graph = _owner(turn)
+    from .native_retrieval import NativePlanOpeningAuthorizedV1, native_selection_types, owner, scope_digest, source_pins
+    native_owner = type(turn.graph_context_receipt) in (SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1)
+    receipt, graph = owner(turn) if native_owner else _owner(turn)
     if not isinstance(parent_request_json, str):
         raise ValueError("Plan Rules read requires its exact serialized parent request")
     from .types import PlanSourceContextReceiptV1
-    from .plan_jev_decision import _source_pins
-    from .native_context import SurfaceNativeContextReceiptV1
     source_owned = isinstance(receipt, (PlanSourceContextReceiptV1, SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1))
-    from .native_retrieval import native_selection_types
     from .jev_retrieval_contract import parse_native_retrieval_input
     choices = [e for e in graph.events if isinstance(e, PlanJevRetrievalSelectionV1)]
     providers = [e for e in graph.events if isinstance(e, ProviderAttemptAuthorizedEventV1)]
@@ -47,11 +41,14 @@ def _selected_offer(turn, parent_request_json):
     else:
         parent_type = PlanSourceRetrievalDecisionInputV1 if source_owned else RetrievalDecisionInput
         parent = parent_type.model_validate(raw_parent)
-    if type(receipt) is BuildPendingContextReceiptV1:
-        from .native_retrieval import source_pins
+    # Plan's opening codec commits the original request scope, even when
+    # source and Graph authority have since been settled for actual reads.
+    if native_owner and type(provider) is not NativePlanOpeningAuthorizedV1:
         pins = source_pins(receipt, graph)
+        expected_scope = scope_digest(turn)
     else:
         pins = _source_pins(receipt) if source_owned else None
+        expected_scope = plan_scope_digest(turn)
     pins_match = (all(getattr(parent, key) == value for key, value in pins.items())
         if source_owned else parent.revision == receipt.graph_authority.graph_revision)
     if (not isinstance(provider, PlanJevProviderAuthorizedV1)
@@ -60,7 +57,7 @@ def _selected_offer(turn, parent_request_json):
             or choice.parent_request_sha256 != parent.digest or provider.parent_request_sha256 != parent.digest
             or choice.decision_request_id != parent.request_id or provider.decision_request_id != parent.request_id
             or parent.parent_attempt_id != provider.provider_attempt_id
-            or parent.scope_sha256 != scope_digest(turn) or not pins_match
+            or parent.scope_sha256 != expected_scope or not pins_match
             or parent.question != turn.user_text or rules_candidate() not in parent.candidates):
         raise ValueError("Plan Rules read differs from its actual selected Jev offer")
     return choice
