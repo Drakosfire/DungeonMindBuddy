@@ -822,10 +822,11 @@ def selected_body_group(lane, dsn, *, two_members=False, full=False):
     return fixture, search, specifications
 
 
-@pytest.mark.parametrize('outcome', ['actual', 'unavailable', 'corrupt', 'access_changed', 'command_mutated', 'projection_raised', 'sql_raised'])
+@pytest.mark.parametrize('outcome', ['actual', 'unavailable', 'corrupt', 'access_changed', 'command_mutated', 'projection_raised', 'sql_raised', 'detached_actual', 'detached_sql_raised'])
 def test_same_member_group_has_one_real_capture_and_atomic_exact_observations(
         application_state_dsn, lane, monkeypatch, outcome):
     from application_state.agent_conversation import AgentConversationService, native_reads
+    from application_state.agent_conversation.native_reads import NativeBodyCapture
     from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1, select_native_body_excerpt
     from application_state.errors import ApplicationStateValidationError
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import (
@@ -868,30 +869,34 @@ def test_same_member_group_has_one_real_capture_and_atomic_exact_observations(
             projected.append(True)
             return projection(*args, **kwargs)
         monkeypatch.setattr(native_reads, '_body_observation', fail_second)
-    if outcome == 'sql_raised':
+    if outcome in {'sql_raised', 'detached_sql_raised'}:
         import psycopg
         def fail_sql(service, conn, **kwargs):
             conn.execute('SELECT 1/0')  # Actual late SQL failure, after capture/projection.
         monkeypatch.setattr(AgentConversationService, '_persist_execution_append', fail_sql)
-    failed = outcome in {'access_changed', 'command_mutated', 'projection_raised', 'sql_raised'}
+    failed = outcome in {'access_changed', 'command_mutated', 'projection_raised', 'sql_raised', 'detached_sql_raised'}
     with pytest.raises(ApplicationStateValidationError, match='complete issued group'):
         append_native(fixture, 'observe_native_body_reads', reads=rows[:1], read=read)
     assert calls == []
+    observed_input = {'read': read}
+    if outcome.startswith('detached_'):
+        authority = granted.graph_context_receipt.source_authority
+        observed_input = {'capture': NativeBodyCapture(authority, catalog.source, read(authority, catalog.source))}
     if failed:
         import psycopg
         with pytest.raises((ApplicationStateValidationError, RuntimeError, psycopg.errors.DivisionByZero)):
-            append_native(fixture, 'observe_native_body_reads', reads=rows, read=read)
+            append_native(fixture, 'observe_native_body_reads', reads=rows, **observed_input)
         assert AgentConversationService().inspect_turn(world_id='managed', turn_id=granted.turn_id) == granted
     else:
-        append_native(fixture, 'observe_native_body_reads', reads=rows, read=read)
+        append_native(fixture, 'observe_native_body_reads', reads=rows, **observed_input)
         observations = fixture.current.graph_context_execution.events[-len(rows):]
         assert all(type(e) is NativeBodyReadObservedV1 for e in observations)
         assert [e.authorization_event_id for e in observations] == [g.event_id for g in grants]
-        if outcome == 'actual':
+        if outcome in {'actual', 'detached_actual'}:
             assert [e.excerpt for e in observations] == [select_native_body_excerpt(catalog, actual_bodies[0], g.section_id) for g in grants]
         else:
             assert all(e.excerpt is None and e.failure_code == ('native_body_unavailable' if outcome == 'unavailable' else 'native_body_integrity_error') for e in observations)
-        _, fresh = append_native(fixture, 'observe_native_body_reads', reads=rows, read=read)
+        _, fresh = append_native(fixture, 'observe_native_body_reads', reads=rows, **observed_input)
         assert not fresh
         for changed in (rows[:1], tuple(reversed(rows)),
                 (rows[0], *(dict(event_id=uuid4(), authorization_event_id=r['authorization_event_id']) for r in rows[1:]))):
@@ -916,6 +921,38 @@ def test_native_body_observation_rejects_stale_claim_before_capture(application_
         fixture.service.observe_native_body_reads(granted.world_id, granted.conversation_id, granted.turn_id,
             expected_revision=granted.revision - 1, expected_attempt=granted.attempt,
             reads=reads, read=unexpected_source_read)
+    assert fixture.service.inspect_turn(world_id=granted.world_id, turn_id=granted.turn_id) == granted
+
+
+@pytest.mark.parametrize('fault', ['stale_revision', 'stale_attempt', 'foreign_member', 'wrong_authority'])
+def test_detached_body_result_requires_current_exact_group(application_state_dsn, lane, fault):
+    from dataclasses import replace
+    from application_state.agent_conversation.native_reads import NativeBodyCapture
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
+
+    fixture, search, specifications = selected_body_group(lane, application_state_dsn)
+    catalog = search.catalogs[0]
+    specs = specifications(catalog)
+    append_native(fixture, 'authorize_native_body_reads', grants=specs)
+    granted = fixture.current
+    reads = tuple(dict(event_id=uuid4(), authorization_event_id=spec['event_id']) for spec in specs)
+    member = catalog.source
+    text = capture(lane).bodies[(member.artifact.source_artifact_id, member.revision.source_revision_id)]
+    material = NativeBodyCapture(granted.graph_context_receipt.source_authority, member, text)
+    revision, attempt = granted.revision, granted.attempt
+    if fault == 'stale_revision':
+        revision -= 1
+    elif fault == 'stale_attempt':
+        attempt += 1
+    elif fault == 'foreign_member':
+        material = replace(material, member=member.model_copy(update={'evidence_ref_id': 'foreign'}))
+    else:
+        material = replace(material, authority=material.authority.model_copy(update={'binding_version': 99}))
+    expected = ApplicationStateConflictError if fault.startswith('stale') else ApplicationStateValidationError
+
+    with pytest.raises(expected):
+        fixture.service.observe_native_body_reads(granted.world_id, granted.conversation_id, granted.turn_id,
+            expected_revision=revision, expected_attempt=attempt, reads=reads, capture=material)
     assert fixture.service.inspect_turn(world_id=granted.world_id, turn_id=granted.turn_id) == granted
 
 
