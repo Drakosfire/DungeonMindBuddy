@@ -272,3 +272,14 @@ frontend scratch remain owned until final exact-head checks. Actual joined Send,
 cold browser/session replay, retained-sidecar
 behavior, automatic placement, real providers and signed-in production
 acceptance remain unproven. No current-head or release claim follows yet.
+
+Three additional development cases passed on the same owned clone with a
+test-only jsdom witness using the real editor bridge. The witness's captured
+basis and offers entered authenticated synthetic HTTP; after the scripted
+target result, its actual editor postimage hashes and Markdown entered the
+real review and page commit owners. A fresh witness process reopened committed
+Markdown and recognized the retained postimage before idempotent confirmation.
+Python coordinates the seams; this is not the ordinary browser Send, actual
+review UI recovery or real-model choice. The joined test explicitly skips when
+locked frontend dependencies or `flock` are unavailable; a skip is missing
+evidence, not a pass. Final exact-head checks and independent review remain.

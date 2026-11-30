@@ -1089,3 +1089,87 @@ def test_blank_draft_offers_reach_native_writer_and_persist_target(lane, tmp_pat
     assert BuildProposalReviewService().execute(run.world, record.action_id, confirm) == applied
     assert page_text(tmp_path, record.reservation.basis.document_id) == saved_markdown
     assert len(run.writer.calls) == 1
+
+
+@pytest.mark.parametrize('target', ['captured', 'page_body', 'page_end'])
+def test_blank_editor_postimage_survives_real_app_save_and_recovery(lane, tmp_path, monkeypatch, target):
+    import os
+    import shutil
+    import subprocess
+    from pathlib import Path
+    from application_state.build_proposal.review import BuildProposalReviewService, BuildReviewCommand
+    from tests.page_fixtures import page_text, save_page
+
+    ui = Path(__file__).resolve().parents[1] / 'apps/live-control-ui'
+    runner = ui / 'node_modules/vite-node/vite-node.mjs'
+    if not runner.is_file() or not shutil.which('node') or not shutil.which('flock'):
+        pytest.skip('joined editor/App witness requires the locked frontend dependencies and flock')
+
+    def witness(value):
+        result = subprocess.run(['flock', '-n', f'/tmp/dungeonmind-frontend-verification-{os.getuid()}.lock',
+            'node', str(runner), 'tests/fixtures/blankBridgeWitness.ts'], cwd=ui,
+            input=json.dumps(value), text=True, capture_output=True, check=False)
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    source = inspect.getsource(ordinary._fresh_case)
+    draft = "text = image_markdown + 'An unsaved orchid possibility. Never a played fact. 🌸'"
+    assert source.count(draft) == 1
+    source = source.replace(draft, "text = '\\n'")
+    count = ("if mode:\n                    assert body['input'].count("
+             "json.dumps(expected_draft, ensure_ascii=False)[1:-1]) == 1")
+    assert source.count(count) == 1
+    source = source.replace(count, "if mode:\n                    if expected_draft.strip():\n"
+                            "                        assert body['input'].count("
+                            "json.dumps(expected_draft, ensure_ascii=False)[1:-1]) == 1")
+    namespace = {}
+    exec(compile(source, '<joined-blank-build-http-fixture>', 'exec'), ordinary.__dict__, namespace)
+    captures = []
+
+    def send(client, _world, body, _decisions):
+        capability = body['build_write_capability']
+        capture = witness({'mode': 'capture', 'basis': capability['basis']})
+        assert capture['draft'] == capability['draft_markdown'] == '\n'
+        capability['basis'] = capture['basis']
+        capability['page_body_offer'] = capture['pageBodyOffer']
+        capability['page_end_offer'] = capture['pageEndOffer']
+        body['build_draft_context']['snapshot']['editor_sha256'] = capture['basis']['editor_sha256']
+        captures.append(capture)
+        return client.post('/api/live/agent/turn', json=body)
+
+    run = namespace['_fresh_case'](lane, tmp_path, monkeypatch, None, True, False, True,
+        requested_work='write_current_page', message='Write a short timeline on this page.',
+        native_target_override=target, capture_pending=True, dispatch=send)
+    assert run.response.status_code == 200, run.response.text
+    record, = BuildProposalService().list(run.world, run.turn.conversation_id)
+    assert record.proposal.target == target and record.reservation.basis.model_dump(mode='json') == captures[0]['basis']
+    applied_editor = witness({'mode': 'apply', 'basis': captures[0]['basis'], 'target': target,
+                              'replacement': record.proposal.replacement_markdown})
+    service = BuildProposalReviewService()
+    opened = service.execute(run.world, record.action_id, BuildReviewCommand(operation='open', expected_revision=0))
+    apply_id = uuid4()
+    fields = {'apply_id': apply_id, 'after_editor_sha256': applied_editor['afterEditorSha256'],
+              'after_draft_sha256': applied_editor['afterDraftSha256']}
+    if target == 'page_body':
+        fields['page_body_target'] = record.reservation.page_body_offer
+    elif target == 'page_end':
+        fields['page_end_target'] = record.reservation.page_end_offer
+    pending = service.execute(run.world, record.action_id,
+        BuildReviewCommand(operation='prepare', expected_revision=opened.revision, **fields))
+    committed = save_page(tmp_path, record.reservation.basis.document_id, applied_editor['markdown'])
+    saved_markdown = page_text(tmp_path, record.reservation.basis.document_id)
+    assert saved_markdown == applied_editor['markdown']
+    inspection = witness({'mode': 'inspect', 'basis': captures[0]['basis'],
+        'savedMarkdown': saved_markdown, 'savedRevision': committed.revision,
+        'savedDigest': sha256(saved_markdown.encode()).hexdigest(),
+        'afterEditorSha256': pending.apply.after_editor_sha256,
+        'afterDraftSha256': pending.apply.after_draft_sha256})
+    assert inspection['state'] == 'after' and inspection['markdown'] == saved_markdown
+    reopened = BuildProposalReviewService().get(run.world, record.action_id)
+    assert reopened == pending and reopened.state == 'applying'
+    confirm = BuildReviewCommand(operation='confirm', expected_revision=reopened.revision, apply_id=apply_id)
+    done = BuildProposalReviewService().execute(run.world, record.action_id, confirm)
+    assert done.state == 'applied'
+    assert BuildProposalReviewService().execute(run.world, record.action_id, confirm) == done
+    assert page_text(tmp_path, record.reservation.basis.document_id) == saved_markdown
+    assert saved_markdown.count(record.proposal.replacement_markdown) == 1 and len(run.writer.calls) == 1
