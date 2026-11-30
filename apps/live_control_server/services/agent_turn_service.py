@@ -6885,7 +6885,8 @@ def _pending_plan_citation_membership(receipt, execution, completion):
     from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
     from application_state.agent_conversation.native_execution import effective_native_query
     from application_state.agent_conversation.native_plan_assertions import NativePlanQueryV2
-    from apps.live_control_server.models.agent_turn import DeferredBuildCitationMembership
+    from apps.live_control_server.models.agent_turn import DeferredPlanCitationMembership
+    from apps.live_control_server.models.native_graph_inspection import InspectionPin
     if (type(receipt.native_query) is not NativePlanGraphQueryPendingV1
             or type(completion) is not SurfaceNativeCompletionV1
             or not (completion.native_clause_citations or completion.native_assertion_citations)):
@@ -6903,9 +6904,16 @@ def _pending_plan_citation_membership(receipt, execution, completion):
         allowed_assertions.update((match.assertion_id, match.assertion_sha256) for match in target.assertion_matches)
     if statements - allowed_statements or assertions - allowed_assertions:
         raise ValueError('Stored Plan citations differ from their durable Graph settlement')
-    return DeferredBuildCitationMembership(context_receipt_sha256=receipt.context_receipt_sha256,
+    authority = settled.authority
+    if receipt.native_query.authority is None:
+        pin = InspectionPin(managed_world_id=authority.managed_world_id, native_world_id=authority.native_world_id,
+            binding_version=authority.binding_version, revision_id=authority.revision_id,
+            scope_mode=authority.scope_mode, campaign_id=authority.campaign_id)
+    else:
+        pin = None
+    return DeferredPlanCitationMembership(context_receipt_sha256=receipt.context_receipt_sha256,
         producing_provider_attempt_id=completion.producing_provider_attempt_id,
-        statements=sorted(statements), assertions=sorted(assertions))
+        statements=sorted(statements), assertions=sorted(assertions), settled_graph=pin)
 
 
 def _observed_build_citation_membership(turn, observation):

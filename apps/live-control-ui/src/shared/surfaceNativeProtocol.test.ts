@@ -466,7 +466,8 @@ it('recognizes the exact selected-source deferred Graph codec without accepting 
   expect(isSurfaceNativeCompletion(answer,pending as any,{...membership,assertions:[['wrong','f'.repeat(64)]]})).toBe(false);
 });
 
-it.each(['valid','missing','foreign-world','foreign-revision','wrong-assertion','extra-assertion','wrong-owner','extra-field'])(
+it.each(['valid','missing','foreign-world','foreign-revision','wrong-assertion','extra-assertion','wrong-owner','extra-field',
+  'intent-first-valid','intent-first-no-pin','intent-first-other-world','intent-first-other-native-world','intent-first-other-revision'])(
   'validates a pending Plan receipt and settled Graph citation projection: %s', mutation=>{
     const c=structuredClone(openingWire.context);
     const previous=c.receipt.native_query;
@@ -481,9 +482,18 @@ it.each(['valid','missing','foreign-world','foreign-revision','wrong-assertion',
     if(mutation==='extra-assertion')membership.assertions.push(['extra','f'.repeat(64)]);
     if(mutation==='wrong-owner')membership.producing_provider_attempt_id='00000000-0000-4000-8000-000000000001';
     if(mutation==='extra-field')Object.assign(pending,{unexpected:true});
-    const candidate={...c,receipt:{...c.receipt,native_query:pending},
-      ...(mutation==='missing'?{}:{deferred_plan_citations:membership})};
-    expect(isSurfaceNativeContext(candidate,work,()=>true)).toBe(mutation==='valid');
+    const intentFirst=mutation.startsWith('intent-first');
+    const {managed_world_id,native_world_id,binding_version,revision_id,scope_mode,campaign_id}=pending.authority;
+    const settledGraph={managed_world_id,native_world_id,binding_version,revision_id,scope_mode,campaign_id};
+    if(mutation==='intent-first-other-world')settledGraph.managed_world_id='foreign';
+    if(mutation==='intent-first-other-native-world')settledGraph.native_world_id='foreign';
+    if(mutation==='intent-first-other-revision')settledGraph.revision_id='foreign';
+    const nativeQuery=intentFirst?{schema:pending.schema,question:pending.question}:pending;
+    const sourceAuthority=intentFirst?{schema:'dmb_native_plan_source_pending_v1',managed_world_id}:c.receipt.source_authority;
+    const citationProjection=intentFirst&&mutation!=='intent-first-no-pin'?{...membership,settled_graph:settledGraph}:membership;
+    const candidate={...c,receipt:{...c.receipt,native_query:nativeQuery,source_authority:sourceAuthority},
+      ...(mutation==='missing'?{}:{deferred_plan_citations:citationProjection})};
+    expect(isSurfaceNativeContext(candidate,work,()=>true)).toBe(mutation==='valid'||mutation==='intent-first-valid');
   },
 );
 

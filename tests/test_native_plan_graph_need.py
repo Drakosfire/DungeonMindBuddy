@@ -215,7 +215,7 @@ def test_pending_or_uncertain_graph_cannot_authorize_writer():
         validate_pending_graph(context, execution)
 
 
-def current_pending_context():
+def current_pending_context(*, intent_first=False):
     from application_state.agent_conversation import types as t
     from application_state.agent_conversation.native_context import NativePlanGraphQueryPendingV1, SurfaceNativeContextReceiptV1
     from application_state.agent_conversation.native_plan_opening import request_manifest
@@ -223,9 +223,14 @@ def current_pending_context():
     from tests.test_surface_native_context import seal
     from tests.test_surface_native_execution import execution
     context, record = request_context(source_discovery_mode='controller_selection_v1')
-    pending = NativePlanGraphQueryPendingV1(authority=context.native_query.authority,
+    from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
+
+    source = (NativePlanSourcePendingV1(managed_world_id=context.source_authority.managed_world_id)
+        if intent_first else context.source_authority)
+    pending = NativePlanGraphQueryPendingV1(authority=None if intent_first else context.native_query.authority,
         question=record.policy.action.intent.message)
-    policy = record.policy.model_copy(update={'native_query_sha256': t.canonical_sha256(pending)})
+    policy = record.policy.model_copy(update={'native_query_sha256': t.canonical_sha256(pending),
+        'source_authority_sha256': t.canonical_sha256(source)})
     admission = context.assembled_input
     manifest = request_manifest(action=policy.action, work_context=context.work_context,
         source_authority_sha256=policy.source_authority_sha256, native_query_sha256=policy.native_query_sha256,
@@ -234,6 +239,7 @@ def current_pending_context():
     admission = admission.model_copy(update={'manifest_sha256': t.canonical_sha256(manifest)})
     data = context.model_dump(mode='json', by_alias=True)
     data['native_query'] = pending.model_dump(mode='json', by_alias=True)
+    data['source_authority'] = source.model_dump(mode='json', by_alias=True)
     data['assembled_input'] = admission.model_dump(mode='json', by_alias=True)
     context = SurfaceNativeContextReceiptV1.model_validate(seal(data))
     return context, execution(context.context_receipt_sha256, policy)
@@ -330,7 +336,56 @@ def test_marked_decision_reopens_through_actual_execution_binding():
         validate_context_binding(context, forged)
 
 
-def actual_need_execution(choice='no_graph'):
+def _plan_intent_prefix(context, record):
+    from uuid import uuid4
+    from tests.test_surface_native_execution import controller, outcomes
+
+    policy = record.policy
+    from application_state.agent_conversation.native_plan_opening import (
+        NativePlanAuthorScopeObservedV1, NativePlanAuthorScopeParentV1,
+        plan_intent_input, prepare_author_scope_decision, decode_author_scope_decision,
+        validate_author_scope_parent, validate_author_scope_wire,
+    )
+    from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
+
+    base = controller('plan', policy)
+    intent_parent = NativePlanAuthorScopeParentV1(
+        question=policy.action.intent.message, request_id=base.decision_request_id,
+        parent_attempt_id=base.provider_attempt_id, scope_sha256='a'*64,
+        request_manifest_sha256=context.assembled_input.manifest_sha256,
+        max_span_attempts=1, dialogue=(), quote_context=False,
+        intent_opening=plan_intent_input(policy.action, (), source_use_version="v2"),
+    )
+    decision = prepare_author_scope_decision(intent_parent)
+    wire_body = json.dumps({"model": base.model, "state": decision.state, "questions": {
+        item.name: {"type": "choice", "instructions": item.question, "criteria": item.option_descriptions}
+        for item in decision.questions
+    }}, ensure_ascii=False, separators=(',', ':')).encode()
+    validate_author_scope_wire(intent_parent, wire_body, expected_model=base.model)
+    assert set(decision.state) <= {'surface', 'user_utterance', 'page_title', 'selected_text',
+        'prior_dialogue', 'explicit_editor_operation'}
+    intent = NativePlanAuthorScopeAuthorizedV1.model_validate(base.model_dump(mode='json') | {
+        'kind': 'native_plan_author_scope_authorized_v1', 'intent_opening': True,
+        'parent_request_sha256': intent_parent.digest, 'envelope_sha256': sha256(wire_body).hexdigest(),
+        'input_estimator': context.assembled_input.tokenizer_name,
+        'output_token_reserve': context.assembled_input.output_token_reserve,
+    })
+    validate_author_scope_parent(context, record, intent_parent, intent)
+    intent_result = result(answers={
+        'requested_work': ChoiceDecisionAnswer(selected='discuss'),
+        'source_use': ChoiceDecisionAnswer(selected='source_needed'),
+    })
+    scope = decode_author_scope_decision(intent_parent, intent_result)
+    intent_observed = NativePlanAuthorScopeObservedV1(event_id=uuid4(), sequence=3,
+        decision_request_id=intent.decision_request_id, controller_attempt_id=intent.provider_attempt_id,
+        controller_envelope_sha256=intent.envelope_sha256, controller_response_sha256='b'*64,
+        context_receipt_sha256=context.context_receipt_sha256,
+        execution_policy_sha256=record.execution_policy_sha256,
+        parent_request_sha256=intent.parent_request_sha256, scope_observation=scope)
+    return [intent, *outcomes(intent, 1), intent_observed]
+
+
+def actual_need_execution(choice='no_graph', *, intent_first=False):
     from uuid import uuid4
     from application_state.agent_conversation import types as t
     from application_state.agent_conversation.native_execution import validate_context_binding
@@ -341,11 +396,14 @@ def actual_need_execution(choice='no_graph'):
     from application_state.agent_conversation.rules_authority_types import canonical_sha256
     from tests.test_surface_native_context import WORK_MARKDOWN
     from tests.test_surface_native_execution import controller, execution, outcomes
-    context, record = current_pending_context()
+    context, record = current_pending_context(intent_first=intent_first)
+    if intent_first:
+        record = execution(context.context_receipt_sha256, record.policy, _plan_intent_prefix(context, record))
+    offset = len(record.events)
     value = NativePlanGraphNeedInputV1(pending_query_sha256=canonical_sha256(context.native_query),
         admission_sha256=canonical_sha256(context.assembled_input), question=record.policy.action.intent.message,
         dialogue=(), current_work=WORK_MARKDOWN)
-    base = controller('plan', record.policy, semantic=True)
+    base = controller('plan', record.policy, sequence=offset, semantic=True)
     auth = NativePlanGraphNeedAuthorizedV1.model_validate(base.model_dump(mode='json') | {
         'kind': 'native_plan_graph_need_authorized_v1', 'parent_request_sha256': value.digest,
         'parent_json': value.model_dump_json(by_alias=True),
@@ -354,12 +412,12 @@ def actual_need_execution(choice='no_graph'):
     typed = typed.model_copy(update={'observation': typed.observation.model_copy(update={
         'resolved_model': auth.model, 'response_model': auth.model})})
     raw = typed.model_dump_json()
-    observed = NativePlanGraphNeedObservedV1(event_id=uuid4(), sequence=3,
+    observed = NativePlanGraphNeedObservedV1(event_id=uuid4(), sequence=offset+3,
         controller_attempt_id=auth.provider_attempt_id, decision_request_id=auth.decision_request_id,
         context_receipt_sha256=context.context_receipt_sha256, execution_policy_sha256=record.execution_policy_sha256,
         parent=value, envelope_sha256=auth.envelope_sha256, result_json=raw,
         result_sha256=sha256(raw.encode()).hexdigest(), choice=choice)
-    return context, record, auth, outcomes(auth, 1), observed
+    return context, record, auth, outcomes(auth, offset+1), observed
 
 
 def actual_closed_execution():
@@ -943,7 +1001,8 @@ def test_settled_authored_core_read_keeps_nonempty_support_and_rejects_substitut
         validate_native_context(query, provisional)
 
 
-def test_pending_plan_citation_projection_uses_only_exact_settled_query():
+@pytest.mark.parametrize("intent_first", [False, True], ids=["historical", "intent-first"])
+def test_pending_plan_citation_projection_uses_only_exact_settled_query(intent_first):
     from types import SimpleNamespace
     from uuid import uuid4
     from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
@@ -954,17 +1013,22 @@ def test_pending_plan_citation_projection_uses_only_exact_settled_query():
     from apps.live_control_server.services.agent_turn_service import _pending_plan_citation_membership
     from tests.test_surface_native_context import wire
     from tests.test_surface_native_execution import execution
-    context, record, auth, lifecycle, observed = actual_need_execution('require_graph')
-    grant = NativePlanGraphQueryAuthorizedV1(event_id=uuid4(), sequence=4, need_event_id=observed.event_id,
+    context, record, auth, lifecycle, observed = actual_need_execution('require_graph', intent_first=intent_first)
+    offset = len(record.events)
+    grant = NativePlanGraphQueryAuthorizedV1(event_id=uuid4(), sequence=offset+4, need_event_id=observed.event_id,
         pending_query_sha256=observed.parent.pending_query_sha256)
-    started = NativePlanGraphQueryStartedV1(event_id=uuid4(), sequence=5, authorization_event_id=grant.event_id)
+    started = NativePlanGraphQueryStartedV1(event_id=uuid4(), sequence=offset+5, authorization_event_id=grant.event_id)
     data = wire('plan')['native_query']; data['authority']['scope_mode'] = 'world'; data['authority']['campaign_id'] = None
     data['discovered_entity_ids'] = ['subject']
     data['assertion_matches'] = [dict(assertion_id='synthetic-assertion', subject_entity_id='subject',
         discovered_entity_ids=['subject'], assertion_sha256='a'*64, label='Synthetic supported assertion')]
+    from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
+
+    authority = NativeCorpusAuthorityV1.model_validate(wire('plan')['source_authority']) if intent_first else None
+    data['question'] = context.native_query.question
     query = NativePlanQueryV2.model_validate(data)
-    settled = NativePlanGraphQuerySettledV1(event_id=uuid4(), sequence=6, started_event_id=started.event_id, query=query)
-    prefix = execution(context.context_receipt_sha256, record.policy, [auth, *lifecycle, observed, grant, started])
+    settled = NativePlanGraphQuerySettledV1(event_id=uuid4(), sequence=offset+6, started_event_id=started.event_id, query=query, source_authority=authority)
+    prefix = execution(context.context_receipt_sha256, record.policy, [*record.events, auth, *lifecycle, observed, grant, started])
     completed = SurfaceNativeCompletionV1.model_construct(producing_provider_attempt_id=uuid4(),
         native_clause_citations=[], native_assertion_citations=[SimpleNamespace(assertion_id='synthetic-assertion', assertion_sha256='a'*64)])
     with pytest.raises(ValueError, match='durable Graph settlement'):
@@ -973,6 +1037,22 @@ def test_pending_plan_citation_projection_uses_only_exact_settled_query():
     projection = _pending_plan_citation_membership(context, retained, completed)
     assert projection.context_receipt_sha256 == context.context_receipt_sha256
     assert projection.assertions == [('synthetic-assertion', 'a'*64)]
+    if intent_first:
+        from application_state.agent_conversation.native_completion import _pending_graph_identity
+
+        assert projection.settled_graph.revision_id == query.authority.revision_id
+        assert projection.settled_graph.native_world_id == query.authority.native_world_id
+        assert _pending_graph_identity(context, retained) == (
+            query.authority.managed_world_id, query.authority.native_world_id, query.authority.revision_id)
+        wrong_source = authority.model_copy(update={'revision_id': 'different'})
+        changed = settled.model_copy(update={'source_authority': wrong_source})
+        wrong_settlement = retained.model_copy(update={'events': [*prefix.events, changed]})
+        with pytest.raises(ValueError, match='differs from the acquired source'):
+            _pending_plan_citation_membership(context, wrong_settlement, completed)
+        with pytest.raises(ValueError, match='no admitted Graph settlement'):
+            _pending_graph_identity(context, prefix)
+    else:
+        assert projection.settled_graph is None
     forged = completed.model_copy(update={'native_assertion_citations': [SimpleNamespace(assertion_id='foreign', assertion_sha256='a'*64)]})
     with pytest.raises(ValueError, match='differ from their durable Graph settlement'):
         _pending_plan_citation_membership(context, retained, forged)
@@ -1038,50 +1118,7 @@ def test_reader_reopens_fixture_only_host_clarification_from_app(
     parent = NativePlanGraphNeedInputV1(pending_query_sha256=t.canonical_sha256(context.native_query),
         admission_sha256=t.canonical_sha256(context.assembled_input), question=policy.action.intent.message,
         dialogue=(), current_work=source_adapter.work.plan_markdown)
-    events = []
-    if intent_first:
-        from application_state.agent_conversation.native_plan_opening import (
-            NativePlanAuthorScopeObservedV1, NativePlanAuthorScopeParentV1,
-            plan_intent_input, prepare_author_scope_decision, decode_author_scope_decision,
-            validate_author_scope_parent, validate_author_scope_wire,
-        )
-        from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
-
-        base = controller('plan', policy)
-        intent_parent = NativePlanAuthorScopeParentV1(
-            question=policy.action.intent.message, request_id=base.decision_request_id,
-            parent_attempt_id=base.provider_attempt_id, scope_sha256='a'*64,
-            request_manifest_sha256=context.assembled_input.manifest_sha256,
-            max_span_attempts=1, dialogue=(), quote_context=False,
-            intent_opening=plan_intent_input(policy.action, (), source_use_version="v2"),
-        )
-        decision = prepare_author_scope_decision(intent_parent)
-        wire_body = json.dumps({"model": base.model, "state": decision.state, "questions": {
-            item.name: {"type": "choice", "instructions": item.question, "criteria": item.option_descriptions}
-            for item in decision.questions
-        }}, ensure_ascii=False, separators=(',', ':')).encode()
-        validate_author_scope_wire(intent_parent, wire_body, expected_model=base.model)
-        assert set(decision.state) <= {'surface', 'user_utterance', 'page_title', 'selected_text',
-            'prior_dialogue', 'explicit_editor_operation'}
-        intent = NativePlanAuthorScopeAuthorizedV1.model_validate(base.model_dump(mode='json') | {
-            'kind': 'native_plan_author_scope_authorized_v1', 'intent_opening': True,
-            'parent_request_sha256': intent_parent.digest, 'envelope_sha256': sha256(wire_body).hexdigest(),
-            'input_estimator': context.assembled_input.tokenizer_name,
-            'output_token_reserve': context.assembled_input.output_token_reserve,
-        })
-        validate_author_scope_parent(context, turn.graph_context_execution, intent_parent, intent)
-        intent_result = result(answers={
-            'requested_work': ChoiceDecisionAnswer(selected='discuss'),
-            'source_use': ChoiceDecisionAnswer(selected='source_needed'),
-        })
-        scope = decode_author_scope_decision(intent_parent, intent_result)
-        intent_observed = NativePlanAuthorScopeObservedV1(event_id=uuid4(), sequence=3,
-            decision_request_id=intent.decision_request_id, controller_attempt_id=intent.provider_attempt_id,
-            controller_envelope_sha256=intent.envelope_sha256, controller_response_sha256='b'*64,
-            context_receipt_sha256=context.context_receipt_sha256,
-            execution_policy_sha256=turn.graph_context_execution.execution_policy_sha256,
-            parent_request_sha256=intent.parent_request_sha256, scope_observation=scope)
-        events = [intent, *outcomes(intent, 1), intent_observed]
+    events = _plan_intent_prefix(context, turn.graph_context_execution) if intent_first else []
     offset = len(events)
     base = controller('plan', policy, sequence=offset, semantic=True)
     auth = NativePlanGraphNeedAuthorizedV1.model_validate(base.model_dump(mode='json') | {

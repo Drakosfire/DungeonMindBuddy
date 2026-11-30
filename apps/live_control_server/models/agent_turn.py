@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from application_state.agent_conversation.context_trace import TurnContextTraceV1, TraceHistoricalSourceReferenceV1, TraceSourcePassage
 from graph_memory.ingestion.selection_context import AgentKnowledgeSelection
 from .build_document_proposal import BuildWriteCapability
+from .native_graph_inspection import InspectionPin
 from application_state.build_proposal.image_move_capture import BuildImageMoveCapture
 from application_state.agent_conversation.build_draft_context import BuildDraftContextRequestV1
 
@@ -856,6 +857,10 @@ class DeferredBuildCitationMembership(BaseModel):
         default=None, min_length=1, exclude_if=lambda value: value is None)
 
 
+class DeferredPlanCitationMembership(DeferredBuildCitationMembership):
+    settled_graph: InspectionPin | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class AgentSurfaceNativeContextResponseV1(BaseModel):
     model_config = ConfigDict(extra='forbid')
     schema_: Literal['dmb_agent_surface_native_context_response_v1'] = Field(
@@ -867,7 +872,7 @@ class AgentSurfaceNativeContextResponseV1(BaseModel):
     deferred_build_citations: DeferredBuildCitationMembership | None = Field(
         default=None, exclude_if=lambda value: value is None,
     )
-    deferred_plan_citations: DeferredBuildCitationMembership | None = Field(
+    deferred_plan_citations: DeferredPlanCitationMembership | None = Field(
         default=None, exclude_if=lambda value: value is None,
     )
 

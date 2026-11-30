@@ -1319,7 +1319,7 @@ export interface AgentSurfaceNativeContextResponseV1 {
   schema:'dmb_agent_surface_native_context_response_v1';receipt:SurfaceNativeContextReceiptV1;
   completion:SurfaceNativeCompletionV1|NativePlanGraphClarificationCompletionV1|WorldBuildAuthoringCompletionV1|WorldBuildImagePreparationCompletionV1|WorldBuildGraphReferenceCompletionV1|WorldBuildImageMoveCompletionV1|WorldBuildGeneratedImageCompletionV1|null;execution:WorldPlanGraphExecutionProjectionV1|null;delivery_replay:boolean;
   deferred_build_citations?:DeferredBuildCitationMembership;
-  deferred_plan_citations?:DeferredBuildCitationMembership;
+  deferred_plan_citations?:DeferredBuildCitationMembership & {settled_graph?:import('./nativeGraphInspection').InspectionPin};
 }
 export type PlanSurfaceNativeContextResponseV1 = AgentSurfaceNativeContextResponseV1 & {
   completion:SurfaceNativeCompletionV1|NativePlanGraphClarificationCompletionV1|null;

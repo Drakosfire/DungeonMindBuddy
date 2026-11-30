@@ -657,8 +657,10 @@ def require_retained_author_scope(execution, observation_event_id: UUID,
 
 def bind_opening_author_scope(execution, observation_event_id, observation):
     selected = require_retained_author_scope(execution, observation_event_id, observation)
-    prior = [event.scope_observation.page_edit_intent for event in execution.events[:selected.sequence + 1]
-             if type(event) is NativePlanAuthorScopeObservedV1][:2]
+    observations = [event.scope_observation for event in execution.events[:selected.sequence + 1]
+                    if type(event) is NativePlanAuthorScopeObservedV1]
+    opening_work = next((item.requested_work for item in observations if item.requested_work is not None), None)
+    prior = [item.page_edit_intent for item in observations if item.requested_work is None][:2]
     if not any(prior):
         intent = None  # Historical openings have no retained edit-intent observations.
     elif prior == ['page_edit', 'page_edit']:
@@ -667,6 +669,10 @@ def bind_opening_author_scope(execution, observation_event_id, observation):
         intent = 'discussion'
     else:
         intent = 'unresolved'
+    if opening_work == "discuss":
+        intent = "discussion"
+    elif opening_work == "clarify" or (opening_work is not None and opening_work != "write_current_page" and intent == "page_edit"):
+        intent = "unresolved"
     return NativePlanOpeningScopeBindingV1(observation_event_id=observation_event_id,
         observation=observation, page_edit_intent=intent)
 
@@ -878,12 +884,26 @@ def validate_opening_prefix(context, prefix, *, execution, author_scope_event_id
     from .native_retrieval import NativePlanAuthorScopeAuthorizedV1, NativePlanGraphNeedAuthorizedV1
     attempts = [e for e in prefix if isinstance(e, t.ProviderAttemptAuthorizedEventV1)]
     from .native_context import NativePlanGraphQueryPendingV1
+    opening = attempts[0] if attempts and type(attempts[0]) is NativePlanAuthorScopeAuthorizedV1 and attempts[0].intent_opening else None
+    if opening is not None:
+        observed = next((event for event in prefix if type(event) is NativePlanAuthorScopeObservedV1
+                         and event.controller_attempt_id == opening.provider_attempt_id), None)
+        if observed is None or observed.scope_observation.requested_work is None:
+            raise ValueError('Plan intent requires its settled first response')
     if type(context.native_query) is NativePlanGraphQueryPendingV1:
         from .native_plan_graph_need import validate_pending_graph
         effective = validate_pending_graph(context, execution.model_copy(update={'events': prefix}))
         if type(effective) is NativePlanGraphQueryPendingV1:
             raise ValueError('Opening requires settled or explicitly closed Plan Graph need')
         attempts = [e for e in attempts if type(e) is not NativePlanGraphNeedAuthorizedV1]
+    if opening is not None:
+        if author_scope_event_id == observed.event_id:
+            if (author_scope_recheck or review_event_ids is not None or len(attempts) != 1
+                    or observed.scope_observation.requested_work not in {'discuss', 'clarify'}):
+                raise ValueError('Only discussion or clarification may reuse the intent as a work binding')
+        else:
+            attempts = attempts[1:]
+            prefix = tuple(event for event in prefix if event is not observed)
     if author_scope_event_id is not None:
         observations = [e for e in prefix if type(e) is NativePlanAuthorScopeObservedV1]
         allowed_counts = (2,) if review_event_ids is not None else (1,) if author_scope_recheck else (1, 2, 3)

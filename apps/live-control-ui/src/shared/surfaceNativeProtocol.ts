@@ -97,14 +97,23 @@ export function isSurfaceNativeCompletion(
   const projected={statements:new Set<string>(),assertions:new Set<string>()};
   const deferredHead=observed?.deferred_head===true;
   let settledRevision:string|undefined;
+  let settledGraph:import('../api/nativeGraphInspection').InspectionPin|undefined;
+  const planNeedsPin=q?.schema==='dmb_native_plan_graph_query_pending_v1'&&q.authority===undefined;
   if(membership!==undefined) {
     if(!pending||!exact(membership,['context_receipt_sha256','producing_provider_attempt_id','statements','assertions',
-      ...(deferredHead?['settled_revision_id']:[])])
+      ...(deferredHead?['settled_revision_id']:[]),...(planNeedsPin?['settled_graph']:[])])
       ||membership.context_receipt_sha256!==r.context_receipt_sha256
       ||membership.producing_provider_attempt_id!==v.producing_provider_attempt_id)return false;
     if(deferredHead) {
       if(!('settled_revision_id' in membership)||!text(membership.settled_revision_id))return false;
       settledRevision=membership.settled_revision_id;
+    }
+    if(planNeedsPin) {
+      const pin='settled_graph' in membership?membership.settled_graph:undefined;
+      if(!exact(pin,['managed_world_id','native_world_id','binding_version','revision_id','scope_mode','campaign_id'])
+        ||pin.managed_world_id!==nativeWorkWorld(r.work_context)||!text(pin.native_world_id)
+        ||!integer(pin.binding_version,1)||!text(pin.revision_id)||pin.scope_mode!=='world'||pin.campaign_id!==null)return false;
+      settledGraph=pin as import('../api/nativeGraphInspection').InspectionPin;
     }
     for(const family of ['statements','assertions'] as const) {
       const rows=membership[family];
@@ -168,7 +177,12 @@ export function isSurfaceNativeCompletion(
         if(!observed?.binding||c.managed_world_id!==observed.managed_world_id
           ||c.native_world_id!==observed.binding.native_world_id
           ||c.read_revision_id!==(deferredHead?settledRevision:observed.requested_revision_id??observed.observed_head_revision_id))return false;
-      } else if(q.schema==='dmb_native_plan_query_unavailable_v1'||!q.authority||c.managed_world_id!==q.authority.managed_world_id||c.native_world_id!==q.authority.native_world_id||c.read_revision_id!==q.authority.revision_id)return false;
+      } else {
+        if(q.schema==='dmb_native_plan_query_unavailable_v1')return false;
+        const pin=q.authority??settledGraph;
+        if(!pin||c.managed_world_id!==pin.managed_world_id||c.native_world_id!==pin.native_world_id
+          ||c.read_revision_id!==pin.revision_id)return false;
+      }
       if(family==='native_clause_citations') {
         const key=canonical([c.statement_id,c.campaign_id]);
         const matches=q===null||q.schema==='dmb_native_build_query_pending_v1'||q.schema==='dmb_native_build_selected_source_query_pending_v1'||q.schema==='dmb_native_plan_graph_query_pending_v1'?projected.statements.has(key)
