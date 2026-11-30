@@ -97,3 +97,22 @@ rejects both. The three cases passed with three serializer warnings on one
 disposable App clone, which was removed. This is a valid synthetic execution
 prefix derived from a completed test turn, not a separately persisted
 interrupted production turn or a live rollback qualification.
+
+The HTTP regression then added a real persisted synthetic interruption after
+the writer response and before completion. All four cases passed (historical,
+future insertion, future selection and future interrupted; four serializer
+warnings) on one disposable App clone. The current reader verified the stored
+interrupted writer proof, and the simulated old verifier rejected it. The
+clone, container and scratch were removed. This does not qualify live rollback
+or an actual provider.
+
+The HTTP cases were moved into the existing classified
+`tests/test_native_build_work_view.py` owner so this slice does not change the
+shared classification registry. The short inventory remains red on three
+unclassified generated-image test files and a duplicate
+`tests/test_build_source_free_routing.py`; all four conditions were verified in
+the serving base. This is inherited inventory failure, not a green check.
+After the move, 24 selected proof and HTTP cases passed (98 filtered, four
+serializer warnings) on one owned App clone with the locked Python sources.
+The clone, container and scratch were removed. The test-only producer and
+simulated old-reader limitations remain unchanged.
