@@ -16,7 +16,9 @@ Automatic placement and signed-in production acceptance follow separately.
 
 Exclusive expected writes: this handoff; `buildComposeBridge.ts` and its test;
 `BuildComposeProposal.tsx` and its test; focused review/save coverage in
-`BuildPageProposal.test.tsx`; the affected action/benchmark entry;
+`BuildPageProposal.test.tsx`; a test-only
+`apps/live-control-ui/tests/fixtures/blankBridgeWitness.ts` for the joined
+editor/App ownership check; the affected action/benchmark entry;
 and focused synthetic HTTP coverage in `test_native_build_work_view.py`, with
 the shared ordinary HTTP fixture only if its test-input seam needs extension.
 Reconcile the prior standalone HTTP test with the existing classified owner
@@ -30,6 +32,8 @@ exact cumulative head independently. The production workflow remains incomplete.
 The review/save test file is added to verify this same page-placement outcome;
 the changed-file lists of #5243, #5244, #5245, #5241, #5250, #3824 and #3867
 show no overlap at the time of this extension. Recheck before integration.
+The uniquely named fixture may only receive synthetic data; run it under the
+frontend lock and the same owned App clone, and remove its scratch output.
 
 The user's one-shot question about current `main`, the governing `AGENTS.md`,
 lessons and shipped work was answered after fetching `ea7cd997fa55`; do not
