@@ -222,7 +222,15 @@ class ContextCapture:
         async def run(writer, *, transport=None, api_key=None):
             # Below GE's real prepared-request gate, not responses.create: the
             # actual SDK bytes and ordinary authorization must still be built.
-            return await original_run(writer, transport=guard, api_key=api_key)
+            try:
+                return await original_run(writer, transport=guard, api_key=api_key)
+            except (ContextReadyStop, WriterIODenied) as exc:
+                # Build executes the writer in its own event loop and settles
+                # ordinary exceptions. Keep the non-retryable stop within the
+                # SDK, then let Build finalize the interrupted claim normally.
+                if owner.surface_id == "build":
+                    raise RuntimeError("Writer stopped by local context capture") from exc
+                raise
 
         with patch.object(PlanJevWriter, "authorize", authorize), patch.object(PlanJevWriter, "run", run):
             token = host_work_observer.set(self.record_host_interval) if self.detailed_trace else None

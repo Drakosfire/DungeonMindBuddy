@@ -1155,7 +1155,8 @@ def test_context_network_guard_is_below_sdk_preparation_and_restored(tmp_path, m
     assert PlanJevWriter.run is direct_run and PlanJevWriter.authorize is original
 
 
-def test_transport_capture_intercepts_exact_bytes_and_never_delegates(tmp_path, monkeypatch):
+@pytest.mark.parametrize("surface", ["plan", "build"])
+def test_transport_capture_intercepts_exact_bytes_and_never_delegates(tmp_path, monkeypatch, surface):
     import asyncio
     import httpx
     from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
@@ -1167,12 +1168,15 @@ def test_transport_capture_intercepts_exact_bytes_and_never_delegates(tmp_path, 
         await transport.handle_async_request(httpx.Request('POST', url, content=body))
 
     monkeypatch.setattr(PlanJevWriter, 'run', direct_run)
-    stop = ContextCapture(tmp_path, writer_transport=True)
+    stop = ContextCapture(tmp_path, writer_transport=True, surface_id=surface)
     stop.request = {'body_hex': body.hex()}
     delegated = []
     supplied = httpx.MockTransport(lambda request: delegated.append(request))
-    with stop.install(), pytest.raises(ContextReadyStop):
+    expected_error = RuntimeError if surface == "build" else ContextReadyStop
+    with stop.install(), pytest.raises(expected_error) as raised:
         asyncio.run(PlanJevWriter.run(SimpleNamespace(), transport=supplied))
+    if surface == "build":
+        assert isinstance(raised.value.__cause__, ContextReadyStop)
     assert stop.guard_hits == 1 and stop.stop_issued and not delegated
     assert stop.transport_sink['url'] == url
     assert stop.transport_sink['body_hex'] == body.hex()
