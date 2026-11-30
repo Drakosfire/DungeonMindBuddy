@@ -4360,8 +4360,17 @@ def test_followup_rejects_inadmissible_fresh_stored_statblock_support(lane, tmp_
     assert lane.repo.get_head(case.world) == head
 
 
+@pytest.fixture
+def committed_build_startup(monkeypatch):
+    from apps.live_control_server.services import agent_turn_service
+
+    # Explicitly exercise the committed driver. Ordinary unbound GM requests
+    # otherwise enter the separate pending Build producer.
+    monkeypatch.setattr(agent_turn_service, "_pending_build_startup_eligible", lambda *args, **kwargs: False)
+
+
 @pytest.mark.parametrize("drift", ["source_epoch", "graph_binding"])
-def test_deferred_build_rejects_drift_after_graph_preparation(lane, tmp_path, monkeypatch, drift):
+def test_deferred_build_rejects_drift_after_graph_preparation(lane, tmp_path, monkeypatch, committed_build_startup, drift):
     from dataclasses import replace
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services.agent_turn_service import _PolicyExecutionAdapter
@@ -4389,7 +4398,7 @@ def test_deferred_build_rejects_drift_after_graph_preparation(lane, tmp_path, mo
                 False, False, False, saved_statblock="by-name")
 
 
-def test_deferred_build_recovers_same_id_after_accept_before_claim(lane, tmp_path, monkeypatch):
+def test_deferred_build_recovers_same_id_after_accept_before_claim(lane, tmp_path, monkeypatch, committed_build_startup):
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
     from application_state.agent_conversation.native_execution import NativeBuildQuerySettledV1
 
@@ -4439,8 +4448,8 @@ def test_deferred_build_opening_prompt_failure_rolls_back_authorization(lane, tm
                    for trace in traces for item in trace.observations)
 
 
-def test_deferred_build_provider_failure_never_reads_graph(lane, tmp_path, monkeypatch):
-    from apps.live_control_server.services import native_graph_reads
+def test_deferred_build_provider_failure_never_reads_graph(lane, tmp_path, monkeypatch, committed_build_startup):
+    from apps.live_control_server.services import build_jev_harness, native_graph_reads
 
     graph_reads = []
 
@@ -4448,17 +4457,22 @@ def test_deferred_build_provider_failure_never_reads_graph(lane, tmp_path, monke
         graph_reads.append("prepare_query")
         raise AssertionError("failed opening cannot authorize Graph preparation")
 
+    def unexpected_submission(*_args, **_kwargs):
+        graph_reads.append("submit")
+        raise AssertionError("failed opening cannot schedule Graph preparation")
+
     def fail_at_transport(_adapter, provider):
         assert provider == "typesafe"
         raise RuntimeError("opening transport failed")
 
+    monkeypatch.setattr(build_jev_harness._BUILD_GRAPH_PREPARATION, "submit", unexpected_submission)
     monkeypatch.setattr(native_graph_reads, "prepare_query", unexpected_read)
     _fresh_case(lane, tmp_path, monkeypatch, "deferred_provider_failure",
                 False, False, False, saved_statblock="by-name", before_provider=fail_at_transport)
     assert graph_reads == []
 
 
-def test_deferred_build_display_keeps_admission_and_exact_native_citations(lane, tmp_path, monkeypatch):
+def test_deferred_build_display_keeps_admission_and_exact_native_citations(lane, tmp_path, monkeypatch, committed_build_startup):
     from apps.live_control_server.services.agent_turn_service import project_plan_turn_context
 
     case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation",
