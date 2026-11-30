@@ -1,0 +1,59 @@
+# Recovery: read privacy-safe Build edit targets
+
+**ACTIVE reader-only serial prerequisite.** The user authorized the recovery
+goal through production. Independent review of held #5249 at `9cfbeaf763f4`
+found that the current native Build writer projects the host-owned `caret` into
+model-visible `edit_target`; page-wide offers also contain numeric extents.
+Do not activate the held blank-page producer until the writer projection and
+its readers are compatible. The observed serving source is
+`ebf542fa23a71a537d7c3b8b45fba56302669722`, image
+`sha256:1b0d3252da9e8c875f058329ce79936e9d657e260e01dd84be89a77f531e7e54`.
+This branch is `codex/recovery-writer-target-reader` in the current isolated
+checkout, based on that source. Recheck serving and active ownership before
+merge and deployment.
+
+## Outcome and scope
+
+Teach the existing exact-work proof readers to validate a future semantic
+captured edit target without exposing host coordinates. Preserve author-selected
+text when a selection exists; expose only meaningful insertion/selection kind
+and text. Host editor identity, offsets, receipts and hashes stay with their
+existing owners. Historical serialized requests must reconstruct byte-for-byte
+as before. Unknown or forged shapes, selection text, or host bindings fail
+closed. A structurally distinct, closed semantic target shape must let the
+reader distinguish future and historical records without a model-visible
+version or a second provenance authority. Do not infer a new form from source
+text or scrub arbitrary model input.
+
+This reader slice must not change the producer or emit the future shape. It is
+limited to `src/application_state/agent_conversation/native_build_work_view.py`,
+`build_primary_context.py`, `native_writer.py`, focused tests for those owners,
+and this handoff. Page-wide offers are explicitly outside this initial contract
+unless an owning-boundary proof shows they can be admitted without expanding
+the slice; the subsequent design must retain their host-only offsets. Check
+open PRs and applicable leases before any other path or schema change. #5241
+owns source append; #4973 and #4979 concern retrieval; their current base-to-head
+diffs do not touch these files. #4975/#4976 and #4723 are merged predecessor
+work, not active leases. Preserve their exact evidence and citation joins.
+
+## Delivery order and proof
+
+Serial, no unmerged parent: (1) this reader PR, reviewed and qualified live with
+a compatible rollback; (2) a separately pinned producer based on the reader's
+actual deployed revision, with final serialized-request audit and ordinary
+workflow proof; (3) reconsider and rebase #5249's blank-page producer onto the
+actual producer release; (4) the automatic-placement successor and any separate
+page-wide offer work. Re-anchor each serving parent and pin rollback readers
+that understand every record the candidate may emit. No new emitter or release
+is authorized by this reader alone.
+
+Verify both current historical and future semantic forms at the real native
+writer authorization/reconstruction and Build work reader boundaries, including
+completed and interrupted records, selection text, wrong or modified kind,
+forged offers, changed host snapshot, wrong owner and exact stored bytes. Audit
+the complete serialized future packet and nested tool/state material for host
+metadata. Use focused tests in the locked environment, one disposable App clone
+when needed, and independent exact-head review. Distinguish packet tests from
+ordinary SDK/HTTP and signed-in production acceptance. Never weaken source
+access, receipt, CAS, replay or citation checks. The broader recovery goal is
+not complete until the reviewed behavior is live and the user workflow passes.
