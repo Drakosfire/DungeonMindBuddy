@@ -259,8 +259,8 @@ def model_work_frame(receipt, execution, *, provenance, idempotency_key, work_pr
         authored = native_writer_context(execution)
         return frame if authored is None else frame | {'authored_references': authored}
     if isinstance(receipt.work_context,PlanWorkContextV1):
-        from .plan_jev_graph_packet import project_native_plan_work, NATIVE_WORK_SCHEMA
-        frame = dict(schema=NATIVE_WORK_SCHEMA,**project_native_plan_work(receipt,execution,provenance,
+        from .plan_jev_graph_packet import _project_validated_native_plan_work, NATIVE_WORK_SCHEMA
+        frame = dict(schema=NATIVE_WORK_SCHEMA,**_project_validated_native_plan_work(receipt,execution,provenance,
             idempotency_key,work_proof,conversation_id=conversation_id))
         from .authored_graph_references import native_writer_context
         authored = native_writer_context(execution)
