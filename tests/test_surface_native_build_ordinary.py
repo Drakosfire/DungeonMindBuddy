@@ -4505,6 +4505,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation", False, False, False,
         message="Describe A and B.", dispatch=send, capture_pending=True, finish_after_reads=True,
         before_provider=lambda adapter, _: adapters.append(adapter))
+    monkeypatch.setattr(native_graph_reads, "read_selected", read_selected)
     assert case.response.status_code == 200, case.response.text
     assert case.turn.graph_context_receipt.schema_ == "dmb_build_pending_context_receipt_v1"
     events = case.turn.graph_context_execution.events
