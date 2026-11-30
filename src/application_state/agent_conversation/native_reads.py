@@ -16,6 +16,7 @@ from .native_corpus import (
     NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled, validate_request_source_search,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySectionMatchV1,
     build_native_body_catalog, native_corpus_search_handle, native_body_handle,
+    plan_opening_excludes_corpus_discovery,
     native_full_document_handle, select_native_full_document, select_native_body_excerpt,
 )
 from .native_plan_statements import (
@@ -264,6 +265,8 @@ def authorize_initial_source_search_locked(turn, *, event_id):
         work_selection_event_id=work.event_id)
     if prior is not None:
         return prior
+    if plan_opening_excludes_corpus_discovery(execution.events):
+        raise ValueError("The admitted Plan opening does not permit corpus discovery")
     grant = NativeInitialSourceSearchAuthorizedV1(event_id=event_id, sequence=len(execution.events),
         work_selection_event_id=work.event_id, context_receipt_sha256=receipt.context_receipt_sha256,
         execution_policy_sha256=execution.execution_policy_sha256, authority=effective_plan_source_authority(receipt, execution.events),
@@ -281,6 +284,8 @@ def authorize_request_source_search_locked(turn, *, event_id):
         request_manifest_sha256=manifest)
     if prior is not None:
         return prior
+    if plan_opening_excludes_corpus_discovery(execution.events):
+        raise ValueError("The admitted Plan opening does not permit corpus discovery")
     grant = NativePlanRequestSearchAuthorizedV1(event_id=event_id, sequence=len(execution.events),
         request_manifest_sha256=manifest, context_receipt_sha256=receipt.context_receipt_sha256,
         execution_policy_sha256=execution.execution_policy_sha256, authority=effective_plan_source_authority(receipt, execution.events),
