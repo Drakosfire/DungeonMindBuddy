@@ -4471,7 +4471,9 @@ def test_deferred_build_display_keeps_admission_and_exact_native_citations(lane,
 def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch, application_state_dsn):
     import psycopg
     from application_state.agent_conversation import repository
+    from application_state.agent_conversation.native_retrieval import current_selection
     from apps.live_control_server.services import native_graph_reads, plan_source_turn
+    from apps.live_control_server.services.build_pending_native_retrieval import _read_selected_objects
 
     adapters, opened_grants = [], []
     read_selected = native_graph_reads.read_selected
@@ -4485,6 +4487,11 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
             ).fetchone() == (claim.turn_id,)
             stored = repository.get_turn(conn, claim.world_id, claim.turn_id)
             assert stored.graph_context_execution.events[-1] == grant
+        with monkeypatch.context() as resumed:
+            resumed.setattr(native_graph_reads, "read_selected",
+                lambda *_args: pytest.fail("An unresolved grant reopened Core"))
+            with pytest.raises(ValueError, match="Graph read has an unresolved result"):
+                _read_selected_objects(adapters[-1], context.query, current_selection(stored))
         opened_grants.append(grant.event_id)
         return read_selected(context, grant, principal)
 
