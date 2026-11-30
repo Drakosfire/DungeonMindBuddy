@@ -80,6 +80,55 @@ def test_unknown_work_fields_require_classification():
         semantic_frame(host | {'future_owner_field': 'unexpected'}, execution)
 
 
+@pytest.mark.parametrize('selection', [None, {'end': 987654, 'text': 'Keep this passage.'}])
+def test_reader_reconstructs_historical_and_semantic_edit_targets(monkeypatch, selection):
+    from hashlib import sha256
+    from application_state.agent_conversation import build_primary_context as primary
+    from application_state.agent_conversation.native_build_work_view import has_semantic_edit_target
+
+    host, execution = example()
+    host['captured_editor'] = {'basis': {'caret': 987650, **({'selection': selection} if selection else {})}}
+    execution.policy.provider_roles = SimpleNamespace(writer=SimpleNamespace(model='fixture-writer'))
+    monkeypatch.setattr(primary, 'native_work_frame', lambda *_: host)
+    historical = semantic_frame(host, execution)
+    future = semantic_frame(host, execution, semantic_edit_target=True)
+    assert historical['build_work']['edit_target']['caret'] == 987650
+    expected = {'kind': 'replace_selection', 'text': selection['text']} if selection else {'kind': 'insert_at_caret'}
+    assert future['build_work']['edit_target'] == expected
+    assert has_semantic_edit_target(future) and not has_semantic_edit_target(historical)
+    assert '987650' not in json.dumps(future) and '987654' not in json.dumps(future)
+
+    def raw(frame):
+        return json.dumps({'model': 'fixture-writer', 'input': [{'role': 'user', 'content': json.dumps(frame)}],
+                           'text': {'format': {'name': 'historical-format'}}})
+
+    for frame in (historical, future):
+        wire = raw(frame)
+        assert primary.verify_native_work_input(execution, None, wire) == sha256(wire.encode()).hexdigest()
+    altered = json.loads(json.dumps(future))
+    altered['build_work']['edit_target']['text'] = 'fabricated'
+    with pytest.raises(ValueError, match='exact saved-work'):
+        primary.verify_native_work_input(execution, None, raw(altered))
+    if selection:
+        altered = json.loads(json.dumps(future))
+        altered['build_work']['edit_target']['kind'] = 'insert_at_caret'
+        altered['build_work']['edit_target'].pop('text')
+        with pytest.raises(ValueError, match='exact saved-work'):
+            primary.verify_native_work_input(execution, None, raw(altered))
+
+
+def test_future_edit_target_refuses_missing_or_competing_authority():
+    host, execution = example()
+    with pytest.raises(ValueError, match='captured editor'):
+        semantic_frame(host, execution, semantic_edit_target=True)
+    host['captured_editor'] = {'basis': {'caret': 1}, 'page_end_offer': {'end': 2}}
+    with pytest.raises(ValueError, match='unambiguous'):
+        semantic_frame(host, execution, semantic_edit_target=True)
+    host['captured_editor'] = {'basis': {'caret': 1}, 'boundary_editor_json': '{}'}
+    with pytest.raises(ValueError, match='unambiguous'):
+        semantic_frame(host, execution, semantic_edit_target=True)
+
+
 @pytest.mark.parametrize('digest', [None, '', 'not-a-digest'])
 def test_build_authorization_requires_a_valid_complete_work_commitment(digest):
     from pydantic import ValidationError
@@ -544,3 +593,82 @@ def test_scope_reader_validates_explicit_question_in_actual_selection_proof():
     with pytest.raises(ValueError):
         semantic.validate_selection_records(prefix, event, proof | {'request_json': proof['request_json'] + ' '}, trace,
             user_text=policy.action.intent.message, turn_id=work['turn_id'], attempt=1)
+
+
+from application_state.agent_conversation import native_writer
+from tests.test_native_plan_assertions import lane as lane
+from tests.test_surface_native_build_ordinary import _fresh_case
+
+@pytest.mark.parametrize('semantic,selection,interrupted', [(False, False, False), (True, False, False),
+                                                              (True, True, False), (True, False, True)],
+                         ids=['historical', 'future-insertion', 'future-selection', 'future-interrupted'])
+def test_captured_target_writer_admission_and_readback(lane, tmp_path, monkeypatch, semantic, selection, interrupted):
+    original = native_writer.authoring_input
+    contexts = []
+
+    def test_only_producer(native_context, capability, instruction, operation):
+        contexts.append(native_context)
+        material = original(native_context, capability, instruction, operation)
+        if semantic:
+            receipt, execution, work = native_context
+            host = native_writer.model_work_frame(receipt, execution, **work)
+            material['surface_work'] = semantic_frame(host, execution, semantic_edit_target=True)
+        return material
+
+    monkeypatch.setattr(native_writer, 'authoring_input', test_only_producer)
+    if interrupted:
+        from application_state.agent_conversation import AgentConversationService
+
+        def interrupt_delivery(*_args, **_kwargs):
+            raise RuntimeError('synthetic delivery interruption')
+
+        monkeypatch.setattr(AgentConversationService, 'complete_native_base_turn', interrupt_delivery)
+
+    def send(client, _world, body, _decisions):
+        if selection:
+            body['build_write_capability']['basis']['selection'] = {'end': 3, 'text': 'An'}
+        return client.post('/api/live/agent/turn', json=body)
+
+    run = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
+        requested_work='write_current_page', message='Add a short entry to this page.', capture_pending=True,
+        dispatch=send)
+    assert run.response.status_code == (503 if interrupted else 200), run.response.text
+    assert run.turn.status == ('interrupted' if interrupted else 'completed')
+    packet = json.loads(json.loads(run.writer.calls[-1].content)['input'])
+    target = packet['surface_work']['build_work']['edit_target']
+    expected = ({'kind': 'replace_selection', 'text': 'An'} if selection else
+                {'kind': 'insert_at_caret'} if semantic else {'caret': 1})
+    assert target == expected
+    assert packet.get('page_body_offer') is None and packet.get('page_end_offer') is None
+    if semantic:
+        def keys(value):
+            if isinstance(value, dict):
+                return set(value) | set().union(*(keys(item) for item in value.values()))
+            if isinstance(value, list):
+                return set().union(*(keys(item) for item in value))
+            return set()
+
+        assert not {'caret', 'world_id', 'document_id', 'content_sha256', 'draft_sha256',
+                    'editor_sha256', 'idempotency_key', 'conversation_id'} & keys(packet)
+        # A rollback reader with only the old projection must not silently
+        # accept this stored future record.
+        from application_state.agent_conversation import native_build_work_view
+        from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
+
+        execution = run.turn.graph_context_execution
+        authorization, = [event for event in execution.events if type(event) in NATIVE_WRITER_TYPES]
+        receipt, _, work = contexts[-1]
+        raw = run.writer.calls[-1].content.decode()
+        native_writer.verify_input_records(receipt, execution, authorization, raw, **work, retained_build_proof=True)
+        interrupted_prefix = type(execution).model_validate_json(execution.model_copy(
+            update={'events': execution.events[:authorization.sequence + 1]}).model_dump_json(by_alias=True))
+        native_writer.verify_input_records(receipt, interrupted_prefix, authorization, raw, **work,
+                                           retained_build_proof=True)
+
+        with monkeypatch.context() as old_reader:
+            old_reader.setattr(native_build_work_view, 'has_semantic_edit_target', lambda _frame: False)
+            with pytest.raises(ValueError):
+                native_writer.verify_input_records(receipt, execution, authorization, raw, **work, retained_build_proof=True)
+            with pytest.raises(ValueError):
+                native_writer.verify_input_records(receipt, interrupted_prefix, authorization, raw, **work,
+                                                   retained_build_proof=True)

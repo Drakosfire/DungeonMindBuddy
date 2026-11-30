@@ -536,7 +536,7 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
     from .native_play_work import is_semantic_frame as semantic_play, semantic_frame as play_work_view
     play_local = semantic_play(work_frame)
     authored_local = semantic_work(work_frame) or play_local
-    from .native_build_work_view import is_semantic_frame as semantic_build, semantic_frame as build_work_view
+    from .native_build_work_view import has_semantic_edit_target, is_semantic_frame as semantic_build, semantic_frame as build_work_view
     from .native_build_work_view import VARIANT_CARRIED_CONDITION_FORMAT, VARIANT_EDITS_FORMAT, VARIANT_VISIBLE_REPLY_FORMAT, VARIANT_WITNESS_FORMAT, VARIANT_WRITER_FORMAT, VARIANT_PASSAGE_FORMATS, VARIANT_TRIGGER_RETENTION_FORMAT, VARIANT_PASSAGE_WITNESS_FORMAT
     build_local = semantic_build(work_frame)
     format_name = body.get("text", {}).get("format", {}).get("name")
@@ -574,7 +574,7 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
         supplied_source_references=supplied_source_references,
         typed_source_answer=typed_source_answer or semantic_reply, lore_page_limitations=lore_page_limitations or semantic_reply,
         lore_request_reference=lore_request_reference or semantic_reply, lore_outcome=lore_outcome,
-        semantic_reply=semantic_reply) if build_local
+        semantic_reply=semantic_reply, semantic_edit_target=has_semantic_edit_target(work_frame)) if build_local
         else play_work_view(expected_work) if play_local
         else prose_work if prose_work is not None
         else plan_work_view(expected_work,prefix,supplied_source_references=plan_source_references) if authored_local else expected_work)
@@ -588,7 +588,7 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
             supplied_source_references=supplied_source_references,
             typed_source_answer=typed_source_answer or semantic_reply, lore_page_limitations=lore_page_limitations or semantic_reply,
             lore_request_reference=lore_request_reference or semantic_reply, lore_outcome=lore_outcome,
-            semantic_reply=semantic_reply,
+            semantic_reply=semantic_reply, semantic_edit_target=has_semantic_edit_target(work_frame),
         )
         if t.canonical_sha256(work_frame) != t.canonical_sha256(retained_work):
             raise ValueError('Native writer changed or omitted its exact surface work')
