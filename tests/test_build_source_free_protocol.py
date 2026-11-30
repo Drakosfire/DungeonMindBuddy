@@ -5743,18 +5743,19 @@ def test_pending_rules_open_reuses_only_exact_frozen_scope_under_current_claim(m
         assert state.rules_inserts == int(mode == 'fresh')
 
 @pytest.mark.parametrize('settled', [False, True])
-def test_pending_rules_runtime_restores_completed_calls_without_lookup_or_resend(settled):
+@pytest.mark.parametrize('shared', [False, True])
+def test_pending_rules_runtime_restores_completed_calls_without_lookup_or_resend(monkeypatch, settled, shared):
     from types import SimpleNamespace
     from application_state.agent_conversation.rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
     from apps.live_control_server.services.plan_jev_rules_runtime import PlanRulesRuntime
     from application_state.agent_conversation.rules_authority_policy import rules_capability
-    receipt = pending_submission().graph_context_receipt
+    state, _ = settlement_harness(monkeypatch, shared=shared)
     grant = RulesToolAuthorizedV1.model_construct(call_id='stored-call')
     observation = RulesQueryObservedV1.model_construct(call_id='stored-call')
     record = SimpleNamespace(execution=SimpleNamespace(events=[grant, *([observation] if settled else [])]))
     bindings = []
     native = SimpleNamespace(record=record, _bind=lambda: bindings.append('bind'))
-    fence = SimpleNamespace(turn=SimpleNamespace(graph_context_receipt=receipt),
+    fence = SimpleNamespace(turn=state.turn,
         rules_checkpoint=lambda action, read: action())
     runtime = object.__new__(PlanRulesRuntime)
     runtime.adapter, runtime.selected, runtime.call_ids = SimpleNamespace(fence=fence), False, ()
@@ -5767,6 +5768,41 @@ def test_pending_rules_runtime_restores_completed_calls_without_lookup_or_resend
         with pytest.raises(ValueError, match='cannot resend'): runtime.restore_pending()
         assert not runtime.selected and runtime.call_ids == ()
     assert bindings == ['bind']
+
+@pytest.mark.parametrize('denied', [False, True])
+def test_shared_build_rules_bind_uses_current_app_access(monkeypatch, denied):
+    from types import SimpleNamespace
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.agent_conversation.rules_authority_policy import rules_capability
+    from apps.live_control_server.services.agent_turn_service import _turn_idempotency_key
+    from apps.live_control_server.services.native_rules_runtime import NativeRulesRuntime
+
+    state, settle = settlement_harness(monkeypatch, shared=True)
+    settle()
+    nonce = str(uuid4())
+    state.turn = state.turn.model_copy(update={"idempotency_key": _turn_idempotency_key(state.turn.world_id, nonce)})
+    configure_pending_rules_storage(state)
+    turn = state.turn
+    adapter = SimpleNamespace(turn=turn, world_id=turn.world_id, expected_conversation_id=turn.conversation_id,
+        _is_build_turn=lambda: True, request=SimpleNamespace(turn_id=nonce), rules_runtime=None,
+        submitted_intent=turn.graph_context_execution.policy.action.intent,
+        fence=SimpleNamespace(renewer=SimpleNamespace(_turn=turn)), service=state.service,
+        pending_build_access=state.authorize)
+    runtime = NativeRulesRuntime(adapter, rules_capability(graph=True))
+    state.denied = denied
+    before = state.access_calls
+    if denied:
+        with pytest.raises(ApplicationStateConflictError, match='does not authorize pending Rules'):
+            runtime._bind()
+        assert state.rules_inserts == 0 and state.access_calls == before + 1
+    else:
+        assert runtime._bind() == turn
+        original = runtime.record.execution.scope
+        assert state.rules_inserts == 1 and state.access_calls == before + 2
+        resumed = NativeRulesRuntime(adapter, rules_capability(graph=True))
+        assert resumed._bind() == turn and resumed.record.execution.scope == original
+        assert state.rules_inserts == 1 and state.access_calls == before + 4
+
 
 @pytest.mark.parametrize('kind', ['build_app_page_selection_authorized_v1', 'build_app_coverage_authorized_v1'])
 @pytest.mark.parametrize('mutation', [None, 'schema', 'payload', 'duplicate', 'sequence'])
