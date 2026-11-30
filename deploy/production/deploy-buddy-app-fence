@@ -330,7 +330,6 @@ def retire_superseded_recovery(directory, manifest, protected_ids):
             and inspected['Image'] == manifest['recovery_id']
             and inspected['State']['Status'] == 'created'
             and inspected['State']['StartedAt'].startswith('0001-')
-            and inspected['HostConfig']['RestartPolicy']['Name'] in ('', 'no')
             and canonical_digest(inspected['Config']) == prepared['config_hash']
             and canonical_digest(inspected['HostConfig']) == prepared['host_hash'],
             'prepared recovery container is no longer disposable')

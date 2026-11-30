@@ -548,11 +548,11 @@ def test_app_fence_cleanup_removes_only_unreferenced_exact_backup_download(helpe
     assert (('image', 'rm', '--no-prune', ref) in calls) == (reference == 'none')
 
 
-@pytest.mark.parametrize('state', ['disposable', 'pinned', 'ran', 'unexpected_write', 'anonymous_volume'])
+@pytest.mark.parametrize('state', ['disposable', 'pinned', 'ran', 'changed_restart', 'unexpected_write', 'anonymous_volume'])
 def test_app_fence_cleanup_preserves_used_or_unproven_recovery_containers(helper, monkeypatch, tmp_path, state):
     cid = 'd' * 64
     manifest = {'target_schema': '20261130_0221', 'recovery_id': REC_IMAGE}
-    host = {'RestartPolicy': {'Name': 'no'}}
+    host = {'RestartPolicy': {'Name': 'unless-stopped'}}
     config = {'Labels': {}}
 
     def digest(value):
@@ -574,7 +574,8 @@ def test_app_fence_cleanup_preserves_used_or_unproven_recovery_containers(helper
                 'Id': cid, 'Name': '/buddy-dogfood0221-recovery-' + REC_IMAGE[7:19],
                 'Image': REC_IMAGE, 'State': {'Status': 'created',
                                               'StartedAt': '2026-11-30T00:00:00' if state == 'ran' else '0001-01-01'},
-                'HostConfig': host, 'Config': config,
+                'HostConfig': ({'RestartPolicy': {'Name': 'always'}} if state == 'changed_restart' else host),
+                'Config': config,
                 'Mounts': [{'Type': 'volume' if state == 'anonymous_volume' else 'bind', 'Destination': '/state'}],
             })
         if args[:2] == ('container', 'diff'):
