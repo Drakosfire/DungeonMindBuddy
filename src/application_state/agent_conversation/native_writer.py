@@ -657,6 +657,8 @@ def read_evidence_records(prefix, frame, *, passages_only=False):
     supports = (bodies.writer_passage_supports(prefix, body_handle) if passages_only else tuple(
         bodies.NativeBodySupport(body_handle(read), read, catalogs[read.excerpt.catalog_sha256])
         for read in bodies.selected_body_reads(prefix)))
+    if not passages_only:
+        supports = bodies.append_ranked_writer_supports(prefix, body_handle, supports)
     supports += bodies.prior_body_writer_supports(prefix)
     from .retained_conversation import writer_native_supports
     supports += writer_native_supports(prefix)

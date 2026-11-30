@@ -1,11 +1,12 @@
 """Native source inspection pins, distinct from Graph and assertion support."""
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 
 from hashlib import sha256
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from dungeonmind.contracts.vnext.source import SourceArtifactV3, SourceRevisionV2
@@ -283,6 +284,52 @@ def _recap_planning_ranges(catalog, markdown, section):
             else:
                 ranges.append((line, line))
     return NativeCorpusPlanningRangesV1(lines=tuple(ranges))
+
+
+class NativeRankedExtentV1(Strict):
+    catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    section: NativeCorpusSectionV1
+    planning_ranges: NativeCorpusPlanningRangesV1 | None = Field(default=None)
+
+
+def ranked_extent_id(catalog, start, end):
+    return sha256(canonical({"catalog": catalog.catalog_sha256, "start": start, "end": end}).encode()).hexdigest()
+
+
+def rank_passage_extents(capture, passages, sources):
+    """Freeze exact partial-line extents before dropping the captured bodies."""
+    catalogs = {}
+    bodies = {}
+    for source in sources:
+        revision = source.revision
+        key = (revision.source_artifact_id, revision.source_revision_id)
+        body = capture.bodies[key]
+        catalogs[key] = build_native_body_catalog(capture.authority, source, body)
+        starts = [0]
+        for line in body.splitlines(keepends=True):
+            starts.append(starts[-1] + len(line.encode("utf-8")))
+        bodies[key] = body.encode("utf-8"), starts
+    extents = []
+    for passage in passages:
+        key = (passage.source_artifact_id, passage.source_revision_id)
+        catalog = catalogs[key]
+        start, end = passage.byte_start, passage.byte_end
+        if (start, end) == (0, catalog.body_bytes):
+            extents.append(None)
+            continue
+        body, starts = bodies[key]
+        parent = next((row for row in catalog.sections if row.byte_start <= start < end <= row.byte_end), None)
+        if parent is None:
+            raise ValueError("Ranked window crosses its exact source section")
+        char_start = len(body[:start].decode("utf-8"))
+        section = NativeCorpusSectionV1(
+            section_id=ranked_extent_id(catalog, start, end), label=parent.label,
+            line_start=bisect_right(starts, start), line_end=bisect_right(starts, end - 1),
+            char_start=char_start, char_end=char_start + len(passage.text), byte_start=start, byte_end=end,
+        )
+        extents.append(NativeRankedExtentV1(catalog_sha256=catalog.catalog_sha256, section=section,
+            planning_ranges=_recap_planning_ranges(catalog, body.decode("utf-8"), section)))
+    return tuple(catalogs.values()), tuple(extents)
 
 
 def select_native_body_excerpt(catalog, markdown, section_id):
@@ -785,18 +832,46 @@ def acquired_body_catalogs(execution):
     return catalogs
 
 
+def ranked_writer_supports(execution, selector):
+    """Project the kept windows from the producer receipt into native body evidence."""
+    from .native_plan_graph_need import NativePlanGraphNeedObservedV1, NativePlanSeedReadSettledV1, ranked_aliases
+
+    decision = next((e for e in execution.events if type(e) is NativePlanGraphNeedObservedV1), None)
+    if decision is None or not decision.kept_seed_aliases:
+        return ()
+    settlement, = [e for e in execution.events if type(e) is NativePlanSeedReadSettledV1]
+    catalogs = {catalog.catalog_sha256: catalog for catalog in settlement.catalogs}
+    selected = []
+    for alias, passage, extent in zip(ranked_aliases(settlement.passages), settlement.passages,
+            settlement.extents, strict=True):
+        if alias not in decision.kept_seed_aliases or extent is None:
+            continue
+        excerpt = NativeCorpusExcerptV1(catalog_sha256=extent.catalog_sha256,
+            selector_policy="markdown_sections_v1", section=extent.section, text=passage.text,
+            excerpt_sha256=sha256(passage.text.encode("utf-8")).hexdigest(), planning_ranges=extent.planning_ranges)
+        # The read owner is the durable settlement. One stable identity per
+        # window lets the existing body citation distinguish multiple extents.
+        read = NativeBodyReadObservedV1(event_id=uuid5(settlement.event_id, alias), sequence=decision.sequence,
+            authorization_event_id=settlement.authorization_event_id, excerpt=excerpt, failure_code=None)
+        selected.append(NativeBodySupport(selector(read), read, catalogs[extent.catalog_sha256]))
+    return tuple(selected)
+
+
 def resolve_retained_body_citation(execution, citation):
     """Resolve a typed citation against its own already validated execution."""
     from .retained_conversation import native_supports
     retained = native_supports(execution)
     reads = [event for event in acquired_body_reads(execution) if event.event_id == citation.read_event_id]
     reads += [support.read for support in retained if support.read.event_id == citation.read_event_id]
+    ranked = [support for support in ranked_writer_supports(execution, lambda _: "")
+              if support.read.event_id == citation.read_event_id]
+    reads += [support.read for support in ranked]
     if len(reads) != 1:
         raise ValueError("Native body citation lacks its unique retained read")
     excerpt = reads[0].excerpt
     catalog = acquired_body_catalogs(execution).get(excerpt.catalog_sha256)
     if catalog is None:
-        catalog = next((support.catalog for support in retained
+        catalog = next((support.catalog for support in (*retained, *ranked)
                         if support.read.event_id == citation.read_event_id), None)
     if catalog is None:
         raise ValueError("Native body citation lacks its retained catalog")
@@ -1021,7 +1096,15 @@ def writer_passage_supports(execution, selector):
                 raise ValueError("Covering source read changed its selected passage extent")
             supports.append(support)
             exact.add(handle)
-    return tuple(supports)
+    return append_ranked_writer_supports(execution, selector, tuple(supports))
+
+
+def append_ranked_writer_supports(execution, selector, supports):
+    ranked = ranked_writer_supports(execution, selector)
+    if not ranked:
+        return supports
+    present = {support.passage()[1] for support in supports}
+    return supports + tuple(support for support in ranked if support.read.excerpt.text not in present)
 
 
 def body_selector(turn, read):
@@ -1054,9 +1137,13 @@ def model_body_frame_records(source_authority, execution, selector, *, passages_
         if catalog is None:
             raise ValueError('Native body writer read lacks its exact observed catalog')
         pairs.append((read, catalog))
+    if passages_only:
+        supports = writer_passage_supports(execution, selector)
+    else:
+        supports = append_ranked_writer_supports(execution, selector, tuple(
+            NativeBodySupport(selector(read), read, catalog) for read, catalog in pairs))
     return model_body_frame_rows(source_authority, pairs, selector,
-        search=search, catalog_count=len(catalogs),
-        passage_supports=writer_passage_supports(execution, selector) if passages_only else None)
+        search=search, catalog_count=len(catalogs), passage_supports=supports)
 
 
 def body_source_name(catalog):

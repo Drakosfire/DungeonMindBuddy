@@ -11,7 +11,9 @@ from pydantic import Field, field_validator, model_validator
 from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
 
 from .jev_retrieval_contract import MODEL, PROVIDER, RetrievalDialogue, validated_choice_answers
-from .native_corpus import NativeCorpusMemberV1, NativeRankedPassageV1
+from .native_corpus import (
+    NativeCorpusCatalogV1, NativeRankedExtentV1, NativeRankedPassageV1, ranked_extent_id,
+)
 from .native_statement_input import Strict
 from .rules_authority_types import canonical_sha256
 from .plan_authoring import strict_json
@@ -249,7 +251,8 @@ class NativePlanSeedReadSettledV1(Strict):
     sequence: int = Field(ge=0, strict=True)
     authorization_event_id: UUID
     passages: tuple[NativeRankedPassageV1, ...] = Field(min_length=1)
-    sources: tuple[NativeCorpusMemberV1, ...] = Field(min_length=1)
+    catalogs: tuple[NativeCorpusCatalogV1, ...] = Field(min_length=1)
+    extents: tuple[NativeRankedExtentV1 | None, ...]
 
     @model_validator(mode='after')
     def exact_ranked_sources(self):
@@ -257,11 +260,30 @@ class NativePlanSeedReadSettledV1(Strict):
             (passage.source_artifact_id, passage.source_revision_id, passage.content_sha256)
             for passage in self.passages
         ))
-        revisions = (source.revision for source in self.sources)
+        revisions = (catalog.source.revision for catalog in self.catalogs)
         actual = tuple((revision.source_artifact_id, revision.source_revision_id, revision.content_sha256)
                        for revision in revisions)
         if actual != expected:
             raise ValueError('Plan ranked sources differ from the exact ordered passage revisions')
+        catalogs = dict(zip(expected, self.catalogs, strict=True))
+        for passage, extent in zip(self.passages, self.extents, strict=True):
+            catalog = catalogs[(passage.source_artifact_id, passage.source_revision_id, passage.content_sha256)]
+            start, end = passage.byte_start, passage.byte_end
+            if (start, end) == (0, catalog.body_bytes):
+                if extent is not None:
+                    raise ValueError('A ranked whole document cannot confer writer evidence authority')
+                continue
+            if extent is None or extent.catalog_sha256 != catalog.catalog_sha256:
+                raise ValueError('Plan ranked extent lacks its exact catalog')
+            section = extent.section
+            parent = next((row for row in catalog.sections if row.byte_start <= start < end <= row.byte_end), None)
+            if (parent is None or section.label != parent.label
+                    or (section.byte_start, section.byte_end) != (start, end)
+                    or section.section_id != ranked_extent_id(catalog, start, end)
+                    or not parent.line_start <= section.line_start <= section.line_end <= parent.line_end
+                    or not parent.char_start <= section.char_start < section.char_end <= parent.char_end
+                    or section.char_end - section.char_start != len(passage.text)):
+                raise ValueError('Plan ranked extent differs from its original section')
         return self
 
 
@@ -367,7 +389,7 @@ def _validate_seed_read(context, execution, graph_events, *, pending_sha, need_a
     settlement = settlements[0]
     if (settlement.sequence != grant.sequence + 1
             or settlement.authorization_event_id != grant.event_id
-            or any(source.proof_epoch > grant.authority.acquisition_epoch for source in settlement.sources)
+            or any(catalog.authority != grant.authority for catalog in settlement.catalogs)
             or len({passage.text for passage in settlement.passages}) != len(settlement.passages)
             or (need_auth is not None and need_auth.sequence != settlement.sequence + 1)
             or (need_auth is None and len(events) != settlement.sequence + 1)):

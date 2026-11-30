@@ -487,36 +487,45 @@ def test_ranked_wire_cannot_authorize_or_replay_without_settled_source_grant():
 
 
 def test_plan_seed_settlement_binds_exact_source_and_graph_request(lane):
-    from dataclasses import replace
     from types import SimpleNamespace
     from uuid import uuid4
 
-    from application_state.agent_conversation.native_corpus import NativeRankedPassageV1
+    from application_state.agent_conversation.native_corpus import NativeRankedPassageV1, body_citation, writer_passage_supports
     from application_state.agent_conversation.native_execution import validate_context_binding
     from application_state.agent_conversation.native_plan_graph_need import validate_pending_graph
     from application_state.agent_conversation.native_plan_graph_producer import (
-        query_transition, safe_reclaimable_graph_need_prefix, validate_prepared_authorization,
+        observed_from_sdk_result, query_transition, safe_reclaimable_graph_need_prefix, validate_prepared_authorization,
     )
-    from application_state.agent_conversation.native_writer import json_container_count
-    from tests.test_native_corpus_source_access import admit, capture
+    from application_state.agent_conversation.native_writer import body_handle, json_container_count, model_frame, read_evidence_records
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import capture_native_sources
+    from tests.test_native_corpus_source_access import GM, admit
+    from tests.test_surface_native_execution import outcomes
 
     context, record, _, _, _ = actual_need_execution(intent_first=True)
-    body = 'Éphanna entered the orchard.\n'
+    lead, kept, skipped = 'Élan watched as ', 'Éphanna entered the orchard.', 'Then the bell rang.\n'
+    body = lead + kept + '\n' + skipped
     admit(lane, body=body)
-    captured = capture(lane)
-    authority = captured.authority.model_copy(update={'managed_world_id': context.source_authority.managed_world_id})
-    captured = replace(captured, authority=authority)
+    world = context.source_authority.managed_world_id
+    lane.bound.managed_world_id = world
+    captured = capture_native_sources(managed_world_id=world, principal=GM, repository=lane.repo,
+        resolve_identity=lambda _: lane.bound)
+    authority = captured.authority
     revision = captured.members[0].revision
-    passage = NativeRankedPassageV1(
-        source_artifact_id=revision.source_artifact_id, source_revision_id=revision.source_revision_id,
-        content_sha256=revision.content_sha256, byte_start=0, byte_end=len(body.encode()), text=body,
-    )
+
+    def window(text, start):
+        return NativeRankedPassageV1(
+            source_artifact_id=revision.source_artifact_id, source_revision_id=revision.source_revision_id,
+            content_sha256=revision.content_sha256, byte_start=start, byte_end=start + len(text.encode()), text=text,
+        )
+
+    passage = window(kept, len(lead.encode()))
+    ranked_passages = (passage, window(skipped, len((lead + kept + '\n').encode())), window(body, 0))
     grant, granted = query_transition(context, record, action='authorize_seed_read',
         event_id=uuid4(), source_authority=authority)
     assert not safe_reclaimable_graph_need_prefix(SimpleNamespace(
         status='running', graph_context_receipt=context, graph_context_execution=granted))
     for changed_passage in (
-        passage.model_copy(update={'text': 'X' + body[1:]}),
+        passage.model_copy(update={'text': 'É' + kept[1:-1] + '!'}),
         passage.model_copy(update={'byte_end': passage.byte_end + 1}),
     ):
         with pytest.raises(ValueError, match='exact admitted source bytes'):
@@ -524,9 +533,9 @@ def test_plan_seed_settlement_binds_exact_source_and_graph_request(lane):
                 seed_capture=captured, ranked_passages=(changed_passage,))
 
     settlement, ranked = query_transition(context, granted, action='settle_seed_read',
-        event_id=uuid4(), seed_capture=captured, ranked_passages=(passage,))
+        event_id=uuid4(), seed_capture=captured, ranked_passages=ranked_passages)
     assert settlement.authorization_event_id == grant.event_id
-    assert settlement.sources == captured.members
+    assert tuple(catalog.source for catalog in settlement.catalogs) == captured.members
     from pydantic import ValidationError
     wrong_revision = settlement.model_dump(mode='json')
     wrong_revision['passages'][0]['content_sha256'] = 'c' * 64
@@ -551,7 +560,7 @@ def test_plan_seed_settlement_binds_exact_source_and_graph_request(lane):
     with pytest.raises(AgentTurnServiceError, match='ranked source read has an uncertain outcome'):
         PlanGraphNeedDispatch(adapter(granted), dialogue=())
     value = PlanGraphNeedDispatch(adapter(reopened), dialogue=()).parent
-    assert value.ranked_passages == (passage,)
+    assert value.ranked_passages == ranked_passages
     raw = canonical_wire(value, expected_model=auth.model)
     authorization = auth.model_copy(update={
         'parent_json': value.model_dump_json(by_alias=True),
@@ -567,6 +576,48 @@ def test_plan_seed_settlement_binds_exact_source_and_graph_request(lane):
     swapped = authorized.model_copy(update={'events': [*granted.events, changed, authorization]})
     with pytest.raises(ValueError, match='match the settled pre-Graph source grant'):
         validate_pending_graph(context, swapped)
+
+
+    controller_result = result(answers={name: ChoiceDecisionAnswer(selected=selected)
+        for name, selected in {'graph_need': 'no_graph', 'p1': 'keep', 'p2': 'skip', 'p3': 'keep'}.items()})
+    controller_result = controller_result.model_copy(update={
+        'observation': controller_result.observation.model_copy(update={
+            'resolved_model': authorization.model, 'response_model': authorization.model,
+        }),
+    })
+    accepted = authorized.model_copy(update={
+        'events': [*authorized.events, *outcomes(authorization, authorization.sequence + 1)],
+    })
+    selection = observed_from_sdk_result(context, accepted, event_id=uuid4(), result=controller_result)
+    observed = accepted.model_copy(update={'events': [*accepted.events, selection]})
+    _, closed = query_transition(context, observed, action='close', event_id=uuid4(), source_authority=authority)
+    prefix = type(closed).model_validate_json(closed.model_dump_json(by_alias=True))
+    frame = model_frame(context, prefix, passages_only=True)
+    assert [row['text'] for row in frame['native_body_evidence']['excerpts']] == [kept]
+    assert model_frame(context, prefix)['native_body_evidence']['excerpts'] == frame['native_body_evidence']['excerpts']
+    support, = read_evidence_records(prefix, frame, passages_only=True)['body_excerpts']
+    original, = writer_passage_supports(prefix, body_handle)
+    assert support.passage() == original.passage()
+    assert support.passage()[0].byte_start == len(lead.encode())
+
+    from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
+    from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt, SourcePassageOpenError
+
+    producer, turn_id = uuid4(), uuid4()
+    citation = body_citation(support, index=0, text=kept, producer=producer, envelope_sha256='a' * 64)
+    completion = SurfaceNativeCompletionV1.model_construct(native_body_citations=[citation])
+    turn = SimpleNamespace(world_id=world, turn_id=turn_id, status='completed', completion=completion,
+        graph_context_receipt=context, graph_context_execution=prefix)
+    repository_options = dict(repository=lane.repo, resolve_identity=lambda _: lane.bound)
+    reader_options = dict(world_id=world, turn_id=turn_id, principal=GM, service=SimpleNamespace(inspect_turn=lambda **_: turn),
+        **repository_options)
+    opened = open_native_body_excerpt(citation_index=0, **reader_options)
+    assert opened.content.encode() == body.encode()[passage.byte_start:passage.byte_end]
+    turn.completion = completion.model_copy(update={'native_body_citations': [
+        citation.model_copy(update={'section_id': 'c' * 64})
+    ]})
+    with pytest.raises(SourcePassageOpenError):
+        open_native_body_excerpt(citation_index=0, **reader_options)
 
 
 @pytest.mark.parametrize('source_use', ['source_needed', 'conversation_only'])
@@ -1197,6 +1248,7 @@ def test_no_graph_current_plan_prose_reconstructs_from_actual_sdk_request():
     'NativePlanGraphNeedAuthorizedV1', 'NativePlanGraphNeedObservedV1', 'NativePlanGraphQueryAuthorizedV1',
     'NativePlanGraphQueryStartedV1', 'NativePlanGraphQueryClosedV1', 'NativePlanGraphQueryFailedV1',
     'NativePlanGraphQuerySettledV1', 'NativePlanGraphClarificationEventV1',
+    'NativePlanSeedReadAuthorizedV1', 'NativePlanSeedReadSettledV1',
 ])
 def test_reader_only_generic_append_refuses_new_graph_events_before_database(event_class):
     from uuid import uuid4

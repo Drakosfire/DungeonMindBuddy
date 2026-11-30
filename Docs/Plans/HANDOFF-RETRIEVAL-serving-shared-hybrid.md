@@ -59,6 +59,14 @@ producer, and focused tests. Unseeded requests retain their exact wire. This
 step preserves #5247's separate navigator changes. Selection projection into
 writer evidence and exact delivered citation acceptance follow.
 
+The next serial slice projects kept ranked windows into the existing Plan
+prose writer and native body citation path. It owns the bounded evidence
+projection in `native_corpus.py` and `native_writer.py`, the Plan seed checkpoint
+and producer, the generic append guard in `service.py`, and focused tests. It depends on the retained seed membership and SDK
+choice commits in this draft. The existing writer, citation schema, and
+Core source reader keep their authority. Whole documents stay out of the
+writer and skipped windows cannot acquire citations.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

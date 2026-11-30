@@ -98,7 +98,7 @@ def query_transition(context, execution, *, action, event_id, query=None, reason
         NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1, NativePlanGraphQueryFailedV1,
         NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1, validate_graph_need_intent_prefix,
     )
-    from .native_corpus import NativeCorpusAuthorityV1, NativeCorpusCapture, verify_ranked_passages
+    from .native_corpus import NativeCorpusAuthorityV1, NativeCorpusCapture, rank_passage_extents, verify_ranked_passages
 
     validate_context_binding(context, execution)
     if type(context.native_query) is not NativePlanGraphQueryPendingV1:
@@ -126,8 +126,9 @@ def query_transition(context, execution, *, action, event_id, query=None, reason
                 or query is not None or reason is not None):
             raise ValueError('Pre-Graph source settlement requires its exact open grant and authority')
         sources = verify_ranked_passages(seed_capture, ranked_passages)
+        catalogs, extents = rank_passage_extents(seed_capture, ranked_passages, sources)
         event = NativePlanSeedReadSettledV1(**common, authorization_event_id=grant.event_id,
-            passages=ranked_passages, sources=sources)
+            passages=ranked_passages, catalogs=catalogs, extents=extents)
     elif action == 'authorize' and len(needs) == 1 and query is None and reason is None:
         event = NativePlanGraphQueryAuthorizedV1(**common, need_event_id=needs[0].event_id,
             pending_query_sha256=pending_sha)

@@ -2050,10 +2050,12 @@ class AgentConversationService:
             NativePlanGraphNeedObservedV1, NativePlanGraphClarificationEventV1, NativePlanGraphQueryAuthorizedV1,
             NativePlanGraphQueryStartedV1, NativePlanGraphQueryClosedV1,
             NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1,
+            NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1,
         )
         reader_only_events = (NativePlanGraphNeedAuthorizedV1, NativePlanGraphNeedObservedV1, NativePlanGraphClarificationEventV1,
             NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
-            NativePlanGraphQueryClosedV1, NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1)
+            NativePlanGraphQueryClosedV1, NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1,
+            NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1)
         if type(event) in reader_only_events:
             raise ApplicationStateValidationError('Plan Graph-need producer is not active')
         world_id = _world_id(world_id)
