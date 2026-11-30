@@ -5,7 +5,7 @@ from itertools import groupby
 from uuid import uuid4
 
 from application_state.agent_conversation.native_batch_completion import selected_read_closure
-from application_state.agent_conversation.native_execution import BuildPendingExecutionV1
+from application_state.agent_conversation.native_execution import uses_build_source_observation
 
 
 def selected_corpus_batches(handles, offered):
@@ -28,7 +28,7 @@ def conclude_final_batch(adapter, selection_event_id):
     """Commit the shared closure proof using the surface's existing claim owner."""
     turn = adapter.fence.turn
     execution, receipt = turn.graph_context_execution, turn.graph_context_receipt
-    pending_build = type(execution) is BuildPendingExecutionV1
+    pending_build = uses_build_source_observation(execution)
     if pending_build:
         from application_state.agent_conversation.native_retrieval import owner
 
