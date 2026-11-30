@@ -127,7 +127,8 @@ def has_semantic_edit_target(frame):
     if not is_semantic_frame(frame):
         return False
     target = frame['build_work'].get('edit_target')
-    return isinstance(target, dict) and target.get('kind') in {'insert_at_caret', 'replace_selection'}
+    return isinstance(target, dict) and target.get('kind') in {
+        'insert_at_caret', 'replace_selection', 'offered_page_targets'}
 
 
 VARIANT_WRITER_FORMAT = "surface_native_evidence_selectors_v3"
@@ -261,14 +262,16 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
                 'draft_sha256','editor_sha256','caret','draft_generation','selection_generation','selection'}:
             raise ValueError('Unclassified Build editor basis')
         if semantic_edit_target:
-            if ('boundary_editor_json' in editor or editor.get('page_body_offer') is not None
-                    or editor.get('page_end_offer') is not None):
+            if 'boundary_editor_json' in editor:
                 raise ValueError('Semantic edit target requires an unambiguous captured insertion or selection')
             selection = basis.get('selection')
             if selection is None:
-                work['edit_target'] = {'kind': 'insert_at_caret'}
+                captured = {'kind': 'insert_at_caret'}
             else:
-                work['edit_target'] = {'kind': 'replace_selection', 'text': selection['text']}
+                captured = {'kind': 'replace_selection', 'text': selection['text']}
+            offers = [kind for kind in ('page_body', 'page_end') if editor.get(kind + '_offer') is not None]
+            work['edit_target'] = ({'kind': 'offered_page_targets', 'captured': captured, 'offers': offers}
+                                   if offers else captured)
         elif 'boundary_editor_json' in editor:
             work['edit_target'] = {"kind": "contextual_paragraph"}
         else:

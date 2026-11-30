@@ -47,3 +47,43 @@ alone does not revalidate writer proof and cannot qualify rollback.
 The proposed serial successors are requalified #5253, a separate offer producer,
 blank-page capture, and automatic placement. The user-visible workflow and the
 general recovery goal remain incomplete until signed-in production acceptance.
+
+## Development evidence and open gates
+
+On the uncommitted reader after `ef4ad6bf35de`, ten focused projection and
+packet controls passed with locked Core `85d8835`, WorldKeeper `1eeb283`, and
+GenerationEngine `bd4abcd`. Three authenticated synthetic HTTP cases then
+passed with one disposable App clone and scripted providers (three existing
+Pydantic serializer warnings): body, end with selection, and paired offers
+with a persisted interruption. They verify exact writer proof, reject forged
+top-level availability, and reject changed caret, offer extent and World in
+the complete host commitment. A first three-case run failed before dispatch
+because the temporary future producer wrapped the public helper rather than the
+lower-level helper used by the route; the corrected retry used the same clone.
+One unit attempt also used the wrong image content type; its corrected retry
+passed. These are synthetic tests, not a production emitter or live acceptance.
+
+An exported copy of the actual previously deployed source at `80030f3bb454`
+rejected a synthetic interrupted offer proof with `Native writer changed or
+omitted its exact surface work`; this reader accepted the same proof. A generic
+stored-turn load is not this verification. In a separate synthetic interrupted
+case, the actual old service completed an already persisted proposed action;
+one completion was recorded, a second direct recovery was a no-op, the proposal
+and saved page were unchanged, and no additional scripted decision or writer
+calls occurred. This is a direct service experiment in the owned clone, not an
+HTTP or live rollback qualification. The first attempt supplied a pending-only
+authorization callback to a non-pending receipt and failed safely; the corrected
+receipt-specific retry passed. Stale principal/pointer and altered-owner controls,
+exact-head independent review and release qualification remain open. The export
+and one owned clone are retained only until these checks finish, then removed.
+
+Independent static tracing found old prepared-proposal recovery validates the
+retained proposal, host action, acknowledged writer and output, but does not
+reconstruct the stored writer request against the work commitment. The single
+direct recovery result above is not proof of HTTP behavior or stale/tampered
+owner handling. Those controls are needed before relying on rollback after the
+future producer emits records. A reader-only release emits no new format.
+
+Two broader focused unit invocations stalled without output after partial
+progress and were terminated; their results are incomplete and not counted.
+Use narrowly selected known-fast entry points for further verification.
