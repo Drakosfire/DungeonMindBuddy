@@ -940,7 +940,7 @@ def test_captured_proposal_retains_recap_citation(lane, tmp_path, monkeypatch, h
     assert citation.supports == 'Stafl offers to identify the party’s items.'
 
 
-def test_unknown_captured_writer_outcome_does_not_replay(lane, tmp_path, monkeypatch):
+def test_unknown_captured_writer_outcome_refuses_retry_input(lane, tmp_path, monkeypatch):
     _fresh_case(lane, tmp_path, monkeypatch, 'retry_unknown', True, False, True,
         requested_work='write_current_page', message='Add a short entry to this page.',
         capture_pending=True)

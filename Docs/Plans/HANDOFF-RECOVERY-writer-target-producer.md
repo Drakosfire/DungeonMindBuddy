@@ -84,7 +84,13 @@ claim general compliance; resolve the applicable release gate and reader-first
 successor before exposing any newly reachable unsafe packet. Exact-head
 independent review and release qualification remain open. Subsequent
 focused checks passed two synthetic cited-recap proposal cases (historical and
-new target) and one unknown-writer-outcome case that refuses duplicate replay,
-each with one serializer warning. Earlier recap attempts reached only source
+new target) and one unknown-writer-outcome case that refuses retry input,
+each with one serializer warning. Independent review found this does not prove
+duplicate POST safety. A synthetic replay was refused due to an unverifiable
+fixture Graph binding and a retry was refused as a discussion, so neither
+establishes the desired boundary; duplicate dispatch remains unverified.
+Earlier recap attempts reached only source
 metadata and failed their citation assertions; selecting the fixture's admitted
-source section corrected the test. All database checks reused the same clone.
+source section corrected the test. Checks initially reused one clone; an
+interrupted exact-head run inadvertently stopped its runner and abandoned that
+clone. Its exact teardown was verified before a replacement was allocated.
