@@ -3955,7 +3955,7 @@ class AgentConversationService:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             try:
-                validated_receipt, validated_execution = pending_native_owner(turn)
+                validated_receipt, validated_execution, _ = pending_native_owner(turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             pages = pending_writer_access_pages(turn)

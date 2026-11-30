@@ -108,10 +108,9 @@ def _owner(turn, *, require_source=False):
 
     from .native_context import BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1
     if type(turn.graph_context_receipt) is BuildPendingContextReceiptV1:
-        from .build_pending_native import pending_native_owner, prepared_pending_source
-        receipt, execution = pending_native_owner(turn)
-        authority, _ = prepared_pending_source(receipt, execution)
-        if require_source and not isinstance(authority, NativeCorpusAuthorityV1):
+        from .build_pending_native import pending_native_owner
+        receipt, execution, settlement = pending_native_owner(turn)
+        if require_source and not isinstance(settlement.source_authority, NativeCorpusAuthorityV1):
             raise ValueError("Native body acquisition requires its available frozen source authority")
         return receipt, execution
     if type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1:
