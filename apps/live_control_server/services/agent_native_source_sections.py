@@ -227,7 +227,5 @@ def _resolve_native_body_excerpt(*, world_id, turn_id, citation_index, principal
     except Exception as exc:
         raise SourcePassageOpenError('native_body_access_unavailable', 409) from exc
     from .native_source_display import opened_source_display_label
-    from apps.live_control_server.models.agent_turn import AgentNativeBodyExcerptReadResponseV2
-    return AgentNativeBodyExcerptReadResponseV2(world_id=world_id, turn_id=turn_id,
-        citation_index=citation_index, citation=citation, content=text,
-        display_label=opened_source_display_label(prepared, catalog.source))
+
+    return citation, text, opened_source_display_label(prepared, catalog.source)
