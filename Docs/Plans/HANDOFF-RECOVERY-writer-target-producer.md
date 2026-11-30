@@ -1,6 +1,7 @@
 # Recovery: semantic writer targets
 
-**PARKED pending serving-parent reconciliation.** The user authorized
+**ACTIVE for serving-tree integration and requalification; no merge or
+activation.** The user authorized
 the broader recovery and production delivery. The page-offer reader
 [#5254](https://github.com/Drakosfire/DungeonMindBuddy/pull/5254) merged as
 `c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e` and is live via
@@ -9,15 +10,32 @@ Its healthy serving image is `sha256:124b941deed48f3a22d3c703fd4fdd3b341fd1f30b4
 its registry digest is `sha256:3497f6bff7b7c5aefcfcc84dea4887ffb21501106e2cb1cecf52f21c39f3b967`.
 Use this serving reader as the rollback for this candidate.
 
-Branch `codex/recovery-writer-target-producer`, base the deployed
-revision above, checkout `/home/drakosfire/Projects/.codex/70b8/DungeonMindBuddy`.
-Former exclusive write set, now released for prerequisite planning and any
-subsequently pinned lane: this handoff, `native_build_work_view.py`,
+Branch `codex/recovery-writer-target-producer`, checkout
+`/home/drakosfire/Projects/.codex/70b8/DungeonMindBuddy`. The integration
+parent is current serving branch `5a5ff8f95ee195444f51fca7e959da481a193c4f`,
+which contains the independently reviewed #5247 but is not the live revision.
+The existing PR head `1932538e1834d479b63bc7e043063d3646fd682a` was merged
+with that exact parent without a conflict. This step owns only this handoff;
+all runtime and test paths are read-only for integration and verification.
+The former exclusive implementation write set remains released:
+`native_build_work_view.py`,
 `apps/live_control_server/services/build_document_proposal.py`, and focused
 tests in `tests/test_native_build_work_view.py` and existing document, image,
 discussion and citation writer test owners, plus the affected action and
 benchmark entry in `evals/plan-authoring-benchmark.md`, excluding paths leased by #5250.
 No schema or database change. No live provider or database is used as a fixture.
+
+Integration evidence: the intervening #5247 changes source-navigation offer
+filtering and its focused tests, plus its handoff and benchmark note. It does
+not change this PR's six candidate paths. The conflict-free tree is not itself
+proof of behavioral compatibility: review the exact cumulative serving-base
+diff, compare the navigation and writer assumptions, and repeat focused checks
+at the integrated head. Existing synthetic App and reader evidence may be
+reused only where the relevant source, configuration and runtime assumptions
+match. The predecessor's unpublished serving revision is still an activation
+gate. Do not advance the serving branch or deploy #5247 merely to clear it.
+The #5249 child remains pinned to the original parent until deliberately
+integrated and independently requalified after this candidate settles.
 
 The ordinary Build writer should receive the kind of captured insertion or
 the author's selected text without host-owned numeric offsets. Design:

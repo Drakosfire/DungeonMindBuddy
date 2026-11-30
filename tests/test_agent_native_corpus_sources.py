@@ -231,6 +231,7 @@ class SourceChoices(httpx2.AsyncBaseTransport):
     def __init__(self, *, sections=False, direct=False, writer_passages=False, controller_source=False, no_source=False):
         self.controller_source = controller_source
         self.no_source = no_source
+        self.graph_required = False
         self.calls = []
         self.direct = direct
         self.writer_passages = writer_passages
@@ -591,6 +592,8 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     multi = a._test_multi
     long_context = a._test_long
     missing = a._test_missing
+    graph_required = getattr(a, "_test_graph_required", False)
+    graph_recovery = getattr(a, "_test_graph_recovery", False)
     if missing and direct:
         pytest.skip('Missing-source control covers lexical search')
     if long_context and direct:
@@ -634,6 +637,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         return lane.repo
     monkeypatch.setattr(native_registry_source, 'repository', read_repository)
     choices = SourceChoices(direct=direct, writer_passages=True, controller_source=True, no_source=creative)
+    choices.graph_required = graph_required
     if creative:
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         monkeypatch.setattr(native_corpus_source, 'capture_native_sources',
@@ -933,7 +937,8 @@ def test_actual_controller_full_document_offers_keep_distinctive_query_matches(s
 @pytest.mark.parametrize("family", ["plan-v1", "plan-v2", "build"])
 @pytest.mark.parametrize("covered", [False, True])
 def test_batch_coverage_preserves_exact_native_plan_passage_requirement(monkeypatch, family, covered):
-    from application_state.agent_conversation import native_corpus, plan_jev_decision
+    from contextlib import nullcontext
+    from application_state.agent_conversation import build_pending_native, native_corpus
     from application_state.agent_conversation.native_execution import NativePlanActionV2
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
     from tests.test_surface_native_execution import component
@@ -948,7 +953,7 @@ def test_batch_coverage_preserves_exact_native_plan_passage_requirement(monkeypa
     execution = SimpleNamespace(policy=policy)
     turn = SimpleNamespace(graph_context_execution=execution)
     selection = object()
-    monkeypatch.setattr(plan_jev_decision, "current_selection", lambda actual: selection if actual is turn else None)
+    monkeypatch.setattr(build_pending_native, "read_selection", lambda actual: selection if actual is turn else None)
     calls = []
     def covering(actual_execution, actual_selection, handle, *, require_passage):
         assert actual_execution is execution and actual_selection is selection
@@ -957,7 +962,8 @@ def test_batch_coverage_preserves_exact_native_plan_passage_requirement(monkeypa
         return (uuid4(),) if covered else ()
     monkeypatch.setattr(native_corpus, "selected_batch_covering_reads", covering)
     navigator = object.__new__(NativeBodyNavigation)
-    navigator.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
+    renewer = SimpleNamespace(_session=None, _lock=nullcontext())
+    navigator.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn, renewer=renewer))
     assert navigator._fulfilled_in_current_selection("native-body:exact") is covered
     assert calls == [family == "plan-v2"]
 
