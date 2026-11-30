@@ -87,6 +87,15 @@ A seeded turn refuses Graph acquisition until the seed-aware decision is
 wired. The ordinary dispatch step must preserve the distinct Rules and
 particular-source paths within Play's existing source-seeking intent.
 
+The next serial slice reuses Plan's Graph decision SDK request, receipt,
+and query transition in Play. It owns the Play and Plan pending readers,
+the shared execution and retrieval joins, the existing Graph-need producer
+and dispatch, the generic append guard, and focused tests. Retire the
+draft-only Play Graph start and settlement codecs. Require a settled
+ranked receipt and real Jev decision before a Play Graph grant. The
+ordinary Play startup and the Rules or exact-source controls are the
+next dependency in this same draft.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

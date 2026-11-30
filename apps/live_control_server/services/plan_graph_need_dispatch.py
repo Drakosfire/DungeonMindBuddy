@@ -19,14 +19,15 @@ from .plan_jev_dispatch import decision_client
 class PlanGraphNeedDispatch:
     """Dispatch once; actual SDK callbacks own authorization and result admission."""
     def __init__(self, adapter, *, dialogue):
-        from application_state.agent_conversation.native_context import NativePlanGraphQueryPendingV1
+        from application_state.agent_conversation.native_context import NativePlanGraphQueryPendingV1, NativePlayGraphQueryPendingV1
         self.adapter = adapter
         if adapter.fence is None:
             raise ValueError('Graph-need dispatch requires the actual claimed Plan turn')
         turn = adapter.fence.turn
         context = turn.graph_context_receipt
-        if type(context.native_query) is not NativePlanGraphQueryPendingV1:
-            raise ValueError('Graph-need dispatch requires its pending Plan receipt')
+        play = type(context.native_query) is NativePlayGraphQueryPendingV1
+        if not play and type(context.native_query) is not NativePlanGraphQueryPendingV1:
+            raise ValueError('Graph-need dispatch requires its exact pending receipt')
         execution = turn.graph_context_execution
         last = execution.events[-1] if execution.events else None
         if type(last) is NativePlanSeedReadAuthorizedV1:
@@ -37,7 +38,7 @@ class PlanGraphNeedDispatch:
             pending_query_sha256=t.canonical_sha256(context.native_query),
             admission_sha256=t.canonical_sha256(context.assembled_input),
             question=turn.graph_context_execution.policy.action.intent.message,
-            dialogue=tuple(dialogue), current_work=adapter.work.plan_markdown,
+            dialogue=() if play else tuple(dialogue), current_work='' if play else adapter.work.plan_markdown,
             exclusion_guidance_version='v1',
             ranked_passages=last.passages if type(last) is NativePlanSeedReadSettledV1 else ())
         self.prepared = self.authorization = self.selection = None
@@ -179,7 +180,12 @@ def settle_graph_need(adapter, observed, *, prepare_graph, graph_resolver_availa
     Once a start is durable, an uncertain result is never silently repeated.
     """
     from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
+    from application_state.agent_conversation.native_context import NativePlayGraphQueryPendingV1
+    play = type(adapter.fence.turn.graph_context_receipt.native_query) is NativePlayGraphQueryPendingV1
     if observed.choice == 'uncertain':
+        if play:
+            raise AgentTurnServiceError('The saved context decision needs clarification before opening the Graph.',
+                code='play_graph_scope_uncertain', status_code=409, provider_dispatched=False)
         adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
             '_complete_plan_graph_need_clarification', event_id=uuid4()))
         return adapter.turn
@@ -201,7 +207,7 @@ def settle_graph_need(adapter, observed, *, prepare_graph, graph_resolver_availa
             if authority is not None:
                 source = prepare_graph(authority)
         else:
-            if seed_authority is not None:
+            if seed_authority is not None and not play:
                 authority = seed_authority
                 source = prepare_graph(authority)
             elif prepare_corpus:
@@ -249,7 +255,10 @@ def settle_graph_need(adapter, observed, *, prepare_graph, graph_resolver_availa
             else:
                 context, query, source, authority = prepare_graph(seed_authority, resolve_graph=True)
         else:
-            context, query = prepare_graph()
+            if play:
+                context, query, _, _ = prepare_graph(seed_authority, resolve_graph=True)
+            else:
+                context, query = prepare_graph()
             source = authority = None
         if context is not None and context.query != query:
             raise ValueError('Graph owner returned a different context and query')

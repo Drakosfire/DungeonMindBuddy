@@ -598,6 +598,15 @@ def validate_decision_phases(execution):
             pending_sources.remove(pending)
             continue
         if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
+            if type(event) is NativePlanGraphNeedAuthorizedV1 and getattr(native_action, 'surface_id', None) == 'play':
+                if (type(selected) is not NativePlayIntentSelectedV1 or selected.requested_work != 'read_source'
+                        or outcome is None or outcome.outcome != 'response_received'
+                        or writer is not None or retrieval_finished
+                        or event.decision_request_id in request_ids):
+                    raise ValueError('Play Graph-need dispatch requires its own settled source-seeking intent')
+                request_ids.add(event.decision_request_id)
+                auth, outcome, selected = event, None, None
+                continue
             if type(event) is NativePlanGraphNeedAuthorizedV1 and (
                     not native_plan or intent is not None or writer is not None
                     or any(type(prior) is NativePlanGraphNeedAuthorizedV1

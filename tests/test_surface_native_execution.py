@@ -322,14 +322,20 @@ def test_pending_play_waits_for_its_admitted_source_intent(source_lane):
     from application_state.agent_conversation.native_context import NativePlayGraphQueryPendingV1
     from application_state.agent_conversation.native_execution import effective_native_query
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
-    from application_state.agent_conversation.native_play_pending import (
-        NativePlayGraphQueryStartedV1, NativePlayGraphQuerySettledV1,
-    )
-    from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
+    from application_state.agent_conversation.native_plan_graph_need import canonical_wire
+    from application_state.agent_conversation.native_retrieval import NativePlanGraphNeedAuthorizedV1, NativePlayIntentSelectedV1
+    from application_state.agent_conversation.native_writer import json_container_count
+    from generationengine.types import ChoiceDecisionAnswer
+    from hashlib import sha256
+    from types import SimpleNamespace
+    from apps.live_control_server.services.plan_graph_need_dispatch import PlanGraphNeedDispatch
+    from tests.test_jev_retrieval_contract import result
 
     from dataclasses import replace
     from application_state.agent_conversation.native_corpus import NativeRankedPassageV1
-    from application_state.agent_conversation.native_plan_graph_producer import query_transition
+    from application_state.agent_conversation.native_plan_graph_producer import (
+        observed_from_sdk_result, query_transition, validate_prepared_authorization,
+    )
     from tests.test_native_corpus_source_access import admit, capture
 
     old_context, record = component('play')
@@ -378,29 +384,15 @@ def test_pending_play_waits_for_its_admitted_source_intent(source_lane):
     assert effective_native_query(context, validate_context_binding(context, direct)) is None
 
     source = opening('read_source', 'discover_more')
-    start = NativePlayGraphQueryStartedV1(event_id=uuid4(), sequence=4, intent_event_id=source[-1].event_id)
-    settle = NativePlayGraphQuerySettledV1(event_id=uuid4(), sequence=5, started_event_id=start.event_id, query=catalog)
-    from application_state.agent_conversation import AgentConversationService
-    from application_state.errors import ApplicationStateValidationError
-
-    service = AgentConversationService()
-    for event in (start, settle):
-        with pytest.raises(ApplicationStateValidationError, match='producer is not active'):
-            service._append_graph_execution_event('world-one', uuid4(), uuid4(), expected_revision=1,
-                expected_attempt=1, event=event, duplicate_key='event_id')
-    retained = execution(context.context_receipt_sha256, policy, [*source, start, settle])
-    assert effective_native_query(context, validate_context_binding(context, retained)) == catalog
-
     source_record = execution(context.context_receipt_sha256, policy, source)
     with pytest.raises(ValueError, match='settled intent'):
         query_transition(context, direct, action='authorize_seed_read', event_id=uuid4(),
             source_authority=authority)
     _, granted = query_transition(context, source_record, action='authorize_seed_read', event_id=uuid4(),
         source_authority=authority)
-    with pytest.raises(ValueError, match='unsettled ranked source grant'):
-        validate_context_binding(context, granted.model_copy(update={'events': [*granted.events,
-            start.model_copy(update={'sequence': 5}),
-        ]}))
+    later = controller('play', policy, sequence=len(granted.events))
+    with pytest.raises(ValueError, match='unsettled pre-Graph source grant'):
+        validate_context_binding(context, granted.model_copy(update={'events': [*granted.events, later]}))
     revision = captured.members[0].revision
     window = body.splitlines(keepends=True)[0]
     passage = NativeRankedPassageV1(source_artifact_id=revision.source_artifact_id,
@@ -411,21 +403,46 @@ def test_pending_play_waits_for_its_admitted_source_intent(source_lane):
     assert seed_settlement.passages == (passage,)
     reloaded = type(seeded).model_validate_json(seeded.model_dump_json(by_alias=True))
     assert effective_native_query(context, validate_context_binding(context, reloaded)) == pending
-    seeded_start = start.model_copy(update={'sequence': len(reloaded.events)})
-    with pytest.raises(ValueError, match='must reach Jev before Graph acquisition'):
-        validate_context_binding(context, execution(context.context_receipt_sha256, policy, [*reloaded.events, seeded_start]))
+    with pytest.raises(ValueError, match='exact retained predecessor'):
+        query_transition(context, reloaded, action='authorize', event_id=uuid4())
 
-    forged_start = start.model_copy(update={'intent_event_id': conversation[-1].event_id})
-    with pytest.raises(ValueError, match='acknowledged source intent'):
-        validate_context_binding(context, execution(context.context_receipt_sha256, policy, [*conversation, forged_start]))
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=SimpleNamespace(graph_context_receipt=context,
+        graph_context_execution=reloaded)))
+    parent = PlanGraphNeedDispatch(adapter, dialogue=()).parent
+    assert parent.ranked_passages == (passage,) and parent.current_work == ''
+    raw = canonical_wire(parent, expected_model=auth.model)
+    graph_auth = NativePlanGraphNeedAuthorizedV1.model_validate(
+        controller('play', policy, sequence=len(reloaded.events)).model_dump(mode='json', exclude_none=True) | {
+            'kind': 'native_plan_graph_need_authorized_v1',
+            'parent_request_sha256': parent.digest, 'parent_json': parent.model_dump_json(by_alias=True),
+            'envelope_sha256': sha256(raw).hexdigest(),
+            'input_tokens': len(raw) + 64 * (1 + json_container_count(json.loads(raw))),
+            'output_token_reserve': assembled.output_token_reserve,
+        })
+    authorized = validate_prepared_authorization(context, reloaded, graph_auth, raw)
+    delivered = authorized.model_copy(update={'events': [
+        *authorized.events, *outcomes(graph_auth, graph_auth.sequence + 1),
+    ]})
 
-    altered = settle.model_copy(update={'query': catalog.model_copy(update={'question': 'Different question'})})
-    with pytest.raises(ValueError, match='exact pending query'):
-        validate_context_binding(context, execution(context.context_receipt_sha256, policy, [*source, start, altered]))
-
-    later = controller('play', policy, sequence=5)
-    with pytest.raises(ValueError, match='before Graph settlement'):
-        validate_context_binding(context, execution(context.context_receipt_sha256, policy, [*source, start, later]))
+    for answer in ('no_graph', 'require_graph'):
+        typed = result(answers={'graph_need': ChoiceDecisionAnswer(selected=answer),
+            'p1': ChoiceDecisionAnswer(selected='keep')})
+        typed = typed.model_copy(update={'observation': typed.observation.model_copy(update={
+            'resolved_model': graph_auth.model, 'response_model': graph_auth.model,
+        })})
+        observed = observed_from_sdk_result(context, delivered, event_id=uuid4(), result=typed)
+        decided = delivered.model_copy(update={'events': [*delivered.events, observed]})
+        if answer == 'no_graph':
+            _, closed = query_transition(context, decided, action='close', event_id=uuid4())
+            assert effective_native_query(context, closed) is None
+            continue
+        _, granted_graph = query_transition(context, decided, action='authorize', event_id=uuid4())
+        _, started = query_transition(context, granted_graph, action='start', event_id=uuid4())
+        with pytest.raises(ValueError, match='differs from its pinned authority or question'):
+            query_transition(context, started, action='settle', event_id=uuid4(),
+                query=catalog.model_copy(update={'question': 'Different question'}))
+        _, settled = query_transition(context, started, action='settle', event_id=uuid4(), query=catalog)
+        assert effective_native_query(context, settled) == catalog
 
 
 def test_rehashed_query_cannot_narrow_world_request_to_a_campaign():

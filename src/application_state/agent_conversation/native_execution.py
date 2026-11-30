@@ -44,7 +44,6 @@ from .native_plan_graph_need import (
 )
 from .authored_graph_references import BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2, BuildAuthoredReferenceReadV3
 from .native_plan_assertions import NativeGraphQueryV4, NativePlanAssertionReadObservedV2
-from .native_play_pending import NativePlayGraphQueryStartedV1, NativePlayGraphQuerySettledV1
 
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$", strict=True)]
 
@@ -587,12 +586,9 @@ def effective_native_query(context, execution):
         return source[1] if source is not None else query
     from .native_plan_graph_need import validate_pending_graph
     plan_effective = validate_pending_graph(context, execution)
-    if type(query) is NativePlanGraphQueryPendingV1:
-        return plan_effective
     from .native_context import NativePlayGraphQueryPendingV1
-    from .native_play_pending import PLAY_GRAPH_EVENTS, effective_play_query
-    if type(query) is NativePlayGraphQueryPendingV1 or any(type(e) in PLAY_GRAPH_EVENTS for e in execution.events):
-        return effective_play_query(context, execution)
+    if type(query) in (NativePlanGraphQueryPendingV1, NativePlayGraphQueryPendingV1):
+        return plan_effective
     if type(query) is NativeBuildSelectedSourceQueryPendingV1:
         return _effective_selected_source_query(context, execution, query)
     settlements = [e for e in execution.events if type(e) is NativeBuildQuerySettledV1]
@@ -762,7 +758,6 @@ SurfaceNativeEvent = Annotated[
     | NativePlanAuthorScopeAuthorizedV1 | NativePlanAuthorScopeObservedV1 | NativePlanGraphNeedAuthorizedV1
     | NativePlanGraphNeedObservedV1 | NativePlanGraphClarificationEventV1
     | NativePlanSeedReadAuthorizedV1 | NativePlanSeedReadSettledV1
-    | NativePlayGraphQueryStartedV1 | NativePlayGraphQuerySettledV1
     | NativePlanGraphQueryAuthorizedV1 | NativePlanGraphQueryStartedV1
     | NativePlanGraphQueryClosedV1 | NativePlanGraphQueryFailedV1 | NativePlanGraphQuerySettledV1 | t.PlanRequestedWorkAuthorizedV2
     | NativeWriterAuthorizedV1 | NativeBuildWriterAuthorizedV2 | t.ProviderOutcomeEventV1 | t.CompletionBindingEventV1
@@ -1292,7 +1287,9 @@ class SurfaceNativeExecutionV1(Strict):
                     raise ValueError("Plan page catalog differs from the settled source-seeking work")
             if isinstance(event, t.RelatedPageRead) and type(self.policy.action) not in (NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3):
                 raise ValueError("Saved-page read lacks its actual surface capability")
-            if isinstance(event, _PLAN_WORK_EVENTS) and not isinstance(self.policy.action, NativePlanActionV1):
+            if (isinstance(event, _PLAN_WORK_EVENTS) and not isinstance(self.policy.action, NativePlanActionV1)
+                    and not (type(event) is NativePlanGraphNeedAuthorizedV1
+                             and type(self.policy.action) is NativePlayActionV1)):
                 raise ValueError("Plan work event cannot acquire another action family")
             if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
                 identity = event.provider, event.model, event.api_mode

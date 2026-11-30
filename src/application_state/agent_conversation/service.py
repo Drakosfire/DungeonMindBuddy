@@ -2056,8 +2056,7 @@ class AgentConversationService:
             NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
             NativePlanGraphQueryClosedV1, NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1,
             NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1)
-        from .native_play_pending import PLAY_GRAPH_EVENTS
-        if type(event) in (*reader_only_events, *PLAY_GRAPH_EVENTS):
+        if type(event) in reader_only_events:
             raise ApplicationStateValidationError('Plan Graph-need producer is not active')
         world_id = _world_id(world_id)
         from .plan_authoring import lock_authoring_writer,validate_authoring_writer
