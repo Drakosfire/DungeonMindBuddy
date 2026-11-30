@@ -762,7 +762,7 @@ def enable_future_missing_target_fixture(monkeypatch):
     return owner
 
 
-@pytest.mark.parametrize("outcome", ["question", "unbound_source", "empty"])
+@pytest.mark.parametrize("outcome", ["question", "unbound_source", "empty", "no_question"])
 def test_future_missing_target_writer_projects_question_without_source_reads(monkeypatch, outcome):
     import asyncio
     import httpx
@@ -784,6 +784,9 @@ def test_future_missing_target_writer_projects_question_without_source_reads(mon
                                                  "passage_handles": ["invented"]}]
             elif outcome == "empty":
                 candidate["collaboration"] = None
+            elif outcome == "no_question":
+                candidate["collaboration"] = None
+                candidate["answer_segments"] = [{"kind": "discussion", "text": "I cannot proceed."}]
             if "schema" in schema["properties"]:
                 candidate["schema"] = schema["properties"]["schema"]["const"]
             if "requested_detail_gaps" in schema["properties"]:
