@@ -1,6 +1,6 @@
 # Recovery: semantic writer targets
 
-**BLOCKED pending independent critique of revised scope; no expanded write lease yet.** The user authorized
+**ACTIVE for implementation, not merge or deployment.** The user authorized
 the broader recovery and production delivery. The page-offer reader
 [#5254](https://github.com/Drakosfire/DungeonMindBuddy/pull/5254) merged as
 `c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e` and is live via
@@ -11,7 +11,7 @@ Use this serving reader as the rollback for this candidate.
 
 Branch `codex/recovery-writer-target-producer`, base the deployed
 revision above, checkout `/home/drakosfire/Projects/.codex/70b8/DungeonMindBuddy`.
-Proposed expanded write set: this handoff, `native_build_work_view.py`,
+Exclusive expanded write set: this handoff, `native_build_work_view.py`,
 `apps/live_control_server/services/build_document_proposal.py`, and focused
 tests in `tests/test_native_build_work_view.py` and existing document, image,
 discussion and citation writer test owners, excluding paths leased by #5250.
@@ -33,10 +33,14 @@ requests, prove the task and host authorization remain image-direction only,
 with no insertion, save or generation, and run focused paired model probes
 for direction quality. The semantic `replace_selection` label is action-bearing
 in an image request; these probes bound evidence, not all model behavior.
-The page-wide and offer-free producer parts are kept together because releasing
-only one would leave a known offset-bearing path in this same writer under the
-mandatory prompt-context boundary. Review the nested projection, top-level
-packet and proof/host checks as one map; retain the reviewed reader-first order.
+The page-wide and offer-free native producer parts are kept together because
+they implement the same native writer projection and must agree with its
+top-level packet. Review that projection, packet and proof/host checks as one
+map; retain the reviewed reader-first order. Independent scope critique also
+found a reachable non-native proposal route and a non-native image writer that
+still serialize editor metadata. They are distinct legacy owners outside this
+slice; retain them as required successors and do not claim general prompt
+boundary compliance until their reachability and safe behavior are resolved.
 
 Independent pre-implementation critique conditionally approved this bounded
 design: the stored-proof readers select the form from the recorded frame, and
@@ -47,18 +51,23 @@ its existing bytes. Captured image and discussion paths are coupled to the same
 work-view default; they must be qualified rather than silently left on a newly
 reachable offset-bearing path.
 
-Serial delivery: qualify and release this producer, then rebase and qualify
-blank-page capture #5249, and
-deliver automatic placement and other recovery work. The blank-page workflow and broader goal
+Serial delivery: qualify and release this native producer, then handle the
+separately bounded non-native exposure, rebase and qualify blank-page capture
+#5249, and deliver automatic placement and other recovery work. The blank-page workflow and broader goal
 remain incomplete until signed-in production acceptance. Concurrent #5250
 owns `native_writer.py`; this proposed slice does not edit that file. Re-anchor
 and reconcile serving revisions before release.
 
-The previous hold for the page-offer reader is resolved. Scope is now expanded
-to remove the existing page-wide exposure in the same producer; independent
-critique is required before editing the expanded paths. Prior tests and review
-are prior-head evidence. Unknown-outcome duplicate HTTP POST safety remains
-unverified; store and writer-dispatch controls passed separately.
+The previous hold for the page-offer reader is resolved. Independent critique
+conditionally approved the expanded native scope, with non-native proposal and
+image exposure retained as separate successors. Derive boolean offers from the
+host-bound capability, preserve contextual and image-direction behavior, and
+verify full packets, tampering, exact proof, historical and interrupted replay,
+selection and page-body/end outputs, reference preservation, stale/foreign and
+read-only cases, unknown outcomes, citation readback, and compatible rollback.
+Use focused model cases to assess choice of insertion versus page body or end.
+Prior tests and review are prior-head evidence. Unknown-outcome duplicate HTTP
+POST safety remains unverified; store and writer-dispatch controls passed.
 
 The user's one-shot question about whether the original Stafl request is
 resolved was answered: it is not yet reliable. Do not repeat that answer on
