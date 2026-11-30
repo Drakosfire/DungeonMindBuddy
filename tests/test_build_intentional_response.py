@@ -560,3 +560,39 @@ def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(mo
     ).model_dump()
     with pytest.raises(ValueError, match="requires a question-only retry"):
         RetryTurnReference(turn_id=uuid4(), revision=1, answer_in_conversation=True)
+
+
+@pytest.mark.parametrize("retry_mode,opening,resolved,allowed", [
+    ({}, "discuss", "discuss", True),
+    ({"question_only": True, "answer_in_conversation": True}, "write_current_page", "write_current_page", True),
+    ({"question_only": True, "answer_in_conversation": True}, "write_current_page", "discuss", True),
+    ({"question_only": True}, "write_current_page", "discuss", False),
+    ({"question_only": True, "answer_in_conversation": True}, "prepare_image", "discuss", False),
+])
+def test_split_retry_reader_preserves_opening_and_rejects_unadmitted_mapping(retry_mode, opening, resolved, allowed):
+    from application_state.agent_conversation import repository
+    from tests.test_build_source_free_protocol import shared_build_storage_row
+
+    _, row, references = shared_build_storage_row("settled")
+    turn = repository._turn_from_row(None, row, references=references)
+    execution = turn.graph_context_execution
+    action = execution.policy.action
+    retry = t.RetryTurnReference(turn_id=uuid4(), revision=1, **retry_mode)
+    action = action.model_copy(update={"intent": action.intent.model_copy(update={"retry_of": retry})})
+    policy = execution.policy.model_copy(update={"action": action})
+    events = []
+    for event in execution.events:
+        if type(event) is t.BuildOpeningIntentSelectedV1:
+            event = event.model_copy(update={"requested_work": opening})
+        elif type(event) is t.BuildRequestedWorkResolutionV1:
+            resolution = c.resolution_for(policy, resolved, source_scope="source_lookup")
+            event = event.model_copy(update={"requested_work": resolved,
+                "intent_family": resolution["intent_family"], "operation": resolution["operation"],
+                "resolution": resolution})
+        events.append(event)
+    candidate = execution.model_copy(update={"policy": policy, "events": events})
+    if allowed:
+        c.validate_native_action_events(candidate)
+    else:
+        with pytest.raises(ValueError, match="cannot replace the retained opening intent"):
+            c.validate_native_action_events(candidate)
