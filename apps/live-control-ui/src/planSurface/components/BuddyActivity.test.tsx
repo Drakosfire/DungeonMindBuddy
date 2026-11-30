@@ -51,6 +51,13 @@ describe('live activity entrance',()=>{
     await waitFor(()=>expect(load).toHaveBeenCalledTimes(1))
     await screen.findByText(/Observable execution · attempt 1/)
   })
+  it('keeps live progress when a running turn still shows a failed attempt in Trace', async () => {
+    mount({...trace([{kind:'failure', sequence:0, elapsed_ms:150, phase:'delivery', code:'earlier_attempt_failed'}]),
+      terminal_status:'interrupted', closed_at:'2026-10-24T00:00:01Z', capture_status:'complete'})
+    fireEvent.click(screen.getByText('Trace', {selector:'summary'}))
+    await screen.findAllByText('earlier_attempt_failed')
+    expect(screen.getByRole('button', {name:'Getting the notes together…'})).toHaveAttribute('data-running','true')
+  })
   it('leaves terminal failure diagnostics in the reply trace',async()=>{
     mount({...trace([{kind:'failure',sequence:0,elapsed_ms:23700,phase:'delivery',code:'build_source_name_missing',stage:'context_acquisition'}]),terminal_status:'interrupted'},'interrupted')
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
