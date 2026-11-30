@@ -145,6 +145,15 @@ class NativePlanGraphQueryPendingV1(Strict):
     question: str = Field(min_length=1)
 
 
+class NativePlayGraphQueryPendingV1(Strict):
+    """Pin the ordinary Play request without acquiring Graph evidence."""
+
+    schema_: Literal["dmb_native_play_graph_query_pending_v1"] = Field(
+        default="dmb_native_play_graph_query_pending_v1", alias="schema")
+    authority: NativePlanQueryAuthorityV1
+    question: str = Field(min_length=1)
+
+
 class NativeBuildQueryPendingV1(Strict):
     """Pinned Graph inputs for a fresh Build decision before catalog assembly."""
     schema_: Literal["dmb_native_build_query_pending_v1"] = Field(
@@ -186,7 +195,7 @@ class SurfaceNativeContextReceiptV1(Strict):
     source_authority: NativeCorpusAuthorityV1 | NativeCorpusUnavailableV1 | NativePlanSourcePendingV1 | BuildSourceObservationV1
     native_query: (NativeGraphQueryV4 | NativeGraphQueryV3 | NativePlanQueryV2 | NativePlanQueryUnavailableV1
                    | NativeBuildQueryPendingV1 | NativeBuildSelectedSourceQueryPendingV1
-                   | NativePlanGraphQueryPendingV1 | NativeBuildRequestQueryV1)
+                   | NativePlanGraphQueryPendingV1 | NativePlayGraphQueryPendingV1 | NativeBuildRequestQueryV1)
     assembled_input: NativeInitialInput
 
     @model_validator(mode="after")
@@ -233,9 +242,19 @@ class SurfaceNativeContextReceiptV1(Strict):
             )
         ):
             raise ValueError("Pending Plan Graph query requires request-owned Plan context")
+        if type(query) is NativePlayGraphQueryPendingV1 and (
+            type(self.work_context) is not PlayWorkContextV1
+            or type(self.source_authority) is not NativeCorpusAuthorityV1
+            or type(self.assembled_input) is not NativeProviderInputV1
+            or query.authority.scope_mode != "world"
+            or query.authority.campaign_id is not None
+            or query.authority.session_id is not None
+        ):
+            raise ValueError("Pending Play query requires pinned ordinary Play authority")
         has_query_pin = not pending_source and isinstance(
             query, (NativePlanQueryV2, NativeBuildQueryPendingV1,
-                    NativeBuildSelectedSourceQueryPendingV1, NativePlanGraphQueryPendingV1))
+                    NativeBuildSelectedSourceQueryPendingV1, NativePlanGraphQueryPendingV1,
+                    NativePlayGraphQueryPendingV1))
         authority = query.authority if has_query_pin else query
         if self.source_authority.managed_world_id != world or (
                 not pending_source and authority.managed_world_id != world):

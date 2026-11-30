@@ -318,6 +318,75 @@ def test_play_uses_actual_jev_and_writer_roles_without_application_limits():
         execution(context.context_receipt_sha256,wrong)
 
 
+def test_pending_play_waits_for_its_admitted_source_intent():
+    from application_state.agent_conversation.native_context import NativePlayGraphQueryPendingV1
+    from application_state.agent_conversation.native_execution import effective_native_query
+    from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
+    from application_state.agent_conversation.native_play_pending import (
+        NativePlayGraphQueryStartedV1, NativePlayGraphQuerySettledV1,
+    )
+    from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
+
+    old_context, record = component('play')
+    catalog = NativeGraphQueryV4.model_validate_json(json.dumps(
+        old_context.native_query.model_dump(mode='json', by_alias=True) | {
+            'schema': 'dmb_native_graph_query_v4', 'object_matches': [], 'authored_targets': [],
+        }))
+    pending = NativePlayGraphQueryPendingV1(authority=catalog.authority, question=catalog.question)
+    data = old_context.model_dump(mode='json', by_alias=True)
+    data['native_query'] = pending.model_dump(mode='json', by_alias=True)
+    data['assembled_input']['tokenizer_name'] = record.policy.provider_input_accounting.estimator
+    context = type(old_context).model_validate_json(json.dumps(seal(data)))
+    policy = record.policy.model_copy(update={'native_query_sha256': t.canonical_sha256(pending)})
+    empty = execution(context.context_receipt_sha256, policy)
+    assert effective_native_query(context, validate_context_binding(context, empty)) == pending
+    assembled = context.assembled_input
+    auth = controller('play', policy).model_copy(update={
+        'play_intent_opening': True,
+        'envelope_sha256': assembled.assembled_input_sha256,
+        'input_tokens': assembled.provider_envelope_input_tokens,
+        'output_token_reserve': assembled.output_token_reserve,
+        'input_estimator': assembled.tokenizer_name,
+    })
+
+    def opening(requested_work, operation):
+        selected = choice(context, empty, auth, 3, operation).model_dump(mode='json', by_alias=True)
+        intent = NativePlayIntentSelectedV1.model_validate(selected | {
+            'kind': 'native_play_intent_selected_v1', 'requested_work': requested_work,
+        })
+        return [auth, *outcomes(auth, 1), intent]
+
+    conversation = opening('discuss', 'finish_retrieval')
+    direct = execution(context.context_receipt_sha256, policy, conversation)
+    assert effective_native_query(context, validate_context_binding(context, direct)) is None
+
+    source = opening('read_source', 'discover_more')
+    start = NativePlayGraphQueryStartedV1(event_id=uuid4(), sequence=4, intent_event_id=source[-1].event_id)
+    settle = NativePlayGraphQuerySettledV1(event_id=uuid4(), sequence=5, started_event_id=start.event_id, query=catalog)
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.errors import ApplicationStateValidationError
+
+    service = AgentConversationService()
+    for event in (start, settle):
+        with pytest.raises(ApplicationStateValidationError, match='producer is not active'):
+            service._append_graph_execution_event('world-one', uuid4(), uuid4(), expected_revision=1,
+                expected_attempt=1, event=event, duplicate_key='event_id')
+    retained = execution(context.context_receipt_sha256, policy, [*source, start, settle])
+    assert effective_native_query(context, validate_context_binding(context, retained)) == catalog
+
+    forged_start = start.model_copy(update={'intent_event_id': conversation[-1].event_id})
+    with pytest.raises(ValueError, match='acknowledged source intent'):
+        validate_context_binding(context, execution(context.context_receipt_sha256, policy, [*conversation, forged_start]))
+
+    altered = settle.model_copy(update={'query': catalog.model_copy(update={'question': 'Different question'})})
+    with pytest.raises(ValueError, match='exact pending query'):
+        validate_context_binding(context, execution(context.context_receipt_sha256, policy, [*source, start, altered]))
+
+    later = controller('play', policy, sequence=5)
+    with pytest.raises(ValueError, match='before Graph settlement'):
+        validate_context_binding(context, execution(context.context_receipt_sha256, policy, [*source, start, later]))
+
+
 def test_rehashed_query_cannot_narrow_world_request_to_a_campaign():
     context, record = component()
     data = context.model_dump(mode="json", by_alias=True)

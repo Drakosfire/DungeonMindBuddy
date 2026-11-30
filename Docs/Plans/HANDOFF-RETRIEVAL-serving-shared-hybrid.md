@@ -67,6 +67,15 @@ choice commits in this draft. The existing writer, citation schema, and
 Core source reader keep their authority. Whole documents stay out of the
 writer and skipped windows cannot acquire citations.
 
+The Play slice first owns `native_context.py`, `native_play_pending.py`,
+the Play query join in `native_execution.py`, its generic-append guard in
+`service.py`, and focused execution tests. Play currently acquires its
+catalog before intent. Preserve the existing opening action menu and add
+an exact pending query so post-intent ranking can precede Graph acquisition.
+The reader must reject early or substituted settlements and retain source-free
+Play completion. The legacy Play path remains readable. This depends on the
+shared source integration above and does not activate a producer by itself.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

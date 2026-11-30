@@ -44,6 +44,7 @@ from .native_plan_graph_need import (
 )
 from .authored_graph_references import BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2, BuildAuthoredReferenceReadV3
 from .native_plan_assertions import NativeGraphQueryV4, NativePlanAssertionReadObservedV2
+from .native_play_pending import NativePlayGraphQueryStartedV1, NativePlayGraphQuerySettledV1
 
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$", strict=True)]
 
@@ -588,6 +589,10 @@ def effective_native_query(context, execution):
     plan_effective = validate_pending_graph(context, execution)
     if type(query) is NativePlanGraphQueryPendingV1:
         return plan_effective
+    from .native_context import NativePlayGraphQueryPendingV1
+    from .native_play_pending import PLAY_GRAPH_EVENTS, effective_play_query
+    if type(query) is NativePlayGraphQueryPendingV1 or any(type(e) in PLAY_GRAPH_EVENTS for e in execution.events):
+        return effective_play_query(context, execution)
     if type(query) is NativeBuildSelectedSourceQueryPendingV1:
         return _effective_selected_source_query(context, execution, query)
     settlements = [e for e in execution.events if type(e) is NativeBuildQuerySettledV1]
@@ -757,6 +762,7 @@ SurfaceNativeEvent = Annotated[
     | NativePlanAuthorScopeAuthorizedV1 | NativePlanAuthorScopeObservedV1 | NativePlanGraphNeedAuthorizedV1
     | NativePlanGraphNeedObservedV1 | NativePlanGraphClarificationEventV1
     | NativePlanSeedReadAuthorizedV1 | NativePlanSeedReadSettledV1
+    | NativePlayGraphQueryStartedV1 | NativePlayGraphQuerySettledV1
     | NativePlanGraphQueryAuthorizedV1 | NativePlanGraphQueryStartedV1
     | NativePlanGraphQueryClosedV1 | NativePlanGraphQueryFailedV1 | NativePlanGraphQuerySettledV1 | t.PlanRequestedWorkAuthorizedV2
     | NativeWriterAuthorizedV1 | NativeBuildWriterAuthorizedV2 | t.ProviderOutcomeEventV1 | t.CompletionBindingEventV1
