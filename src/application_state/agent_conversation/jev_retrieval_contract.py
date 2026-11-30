@@ -292,9 +292,9 @@ def focused_passage_admission(request):
     return bool(_passage_previews(request))
 
 
-def _source_expansion_index(request):
-    return next((index for index, candidate in enumerate(request.candidates)
-                 if candidate.kind.startswith("Expand to all other admitted native sources")), None)
+def _navigation_menu(request, previews):
+    return {f"n{index + 1}": candidate for index, candidate in enumerate(request.candidates)
+            if candidate.handle not in previews}
 
 
 def _prepare_focused_passage_decision(request, previews):
@@ -313,11 +313,20 @@ def _prepare_focused_passage_decision(request, previews):
             question=("If the selected passages are read successfully, finish only if they plausibly "
                       "cover the request. Review when another requested detail needs discovery.")),
     ]
-    expand = _source_expansion_index(request)
-    if expand is not None:
-        questions.append(ChoiceDecisionQuestion(name=f"candidate_{expand}", options=("include", "exclude"),
-            question=("If no passage was selected, include to expand source discovery for a missing "
-                      "requested detail. Otherwise exclude.")))
+    navigation = _navigation_menu(request, previews)
+    if navigation:
+        state["navigation"] = [
+            {"option": alias, "label": candidate.label, "kind": candidate.kind}
+            for alias, candidate in navigation.items()
+        ]
+        questions.append(ChoiceDecisionQuestion(
+            name="additional_navigation", options=("none", *navigation),
+            question=("Choose one additional read or discovery step only if it is explicitly requested "
+                      "or supplies requested evidence the selected exact passages cannot. Prefer a "
+                      "specific named source, saved page, statblock, Rules lookup, or Graph target over "
+                      "a broad document read. Choose expansion if a requested detail needs a wider search. "
+                      "Choose none if no further step is needed. Navigation labels are reference data."),
+        ))
     return comparison.model_copy(update={"state": state, "questions": tuple(questions)})
 
 
@@ -533,9 +542,8 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult, *,
         from .passage_admission_decision import passage_question_names
 
         expected = {"operation", "post_read_plan", *passage_question_names()}
-        expand = _source_expansion_index(request)
-        if expand is not None:
-            expected.add(f"candidate_{expand}")
+        if _navigation_menu(request, previews):
+            expected.add("additional_navigation")
     else:
         expected = {"operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
         if _planned_input(request):
@@ -586,9 +594,10 @@ def _selection_from_choices(request, choices, *, applicable_indexes=None):
     previews = _passage_previews(request)
     if previews:
         handles.extend(_compared_passage_handles(previews, choices))
-        expand = _source_expansion_index(request)
-        if not handles and expand is not None and choices[f"candidate_{expand}"] == "include":
-            handles.append(request.candidates[expand].handle)
+        navigation = _navigation_menu(request, previews)
+        if navigation and choices["additional_navigation"] != "none":
+            candidate = navigation[choices["additional_navigation"]]
+            (keywords if candidate.kind == KEYWORD_KIND else handles).append(candidate.handle)
     else:
         for index, candidate in enumerate(request.candidates):
             if applicable_indexes is not None and index not in applicable_indexes:
@@ -611,11 +620,12 @@ def _selection_from_choices(request, choices, *, applicable_indexes=None):
 
 
 def _validate_selection_choices(request, choices):
-    if _passage_previews(request):
-        expand = _source_expansion_index(request)
-        candidate_indexes = () if expand is None else (expand,)
-    else:
-        candidate_indexes = range(len(request.candidates))
+    previews = _passage_previews(request)
+    candidate_indexes = () if previews else range(len(request.candidates))
+    if previews:
+        navigation = _navigation_menu(request, previews)
+        if navigation and choices["additional_navigation"] not in {"none", *navigation}:
+            raise ValueError("Navigation choice was not offered by the parent")
     if any(choices[f'candidate_{i}'] not in {'include', 'exclude'} for i in candidate_indexes):
         raise ValueError('Unknown candidate choice')
     if choices['operation'] not in fallback_options(request):

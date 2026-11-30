@@ -683,3 +683,45 @@ def test_continued_plan_graph_relevance_changes_only_graph_votes():
             assert changed.options == original.options
         else:
             assert changed == original
+
+
+@pytest.mark.parametrize("schema", ["build", "plan"])
+def test_focused_passages_keep_other_authorized_navigation(schema):
+    from application_state.agent_conversation.jev_retrieval_contract import (
+        NativeBuildBatchDecisionInputV2, NativePlanBatchDecisionInputV3,
+    )
+
+    family = NativeBuildBatchDecisionInputV2 if schema == "build" else NativePlanBatchDecisionInputV3
+    metadata = (
+        ("native-direct-source:opaque", "Explicit admitted full-source read; metadata choice, not evidence"),
+        ("saved-authored-page:opaque", "Saved page"),
+        ("statblock:opaque", "Saved statblock"),
+        ("rules:opaque", "public_rules_lookup"),
+        ("native-object:opaque", "Native Graph object"),
+        ("expand:opaque", "Expand to all other admitted native sources"),
+    )
+    candidates = (RetrievalCandidate(handle="native-body:opaque", label="Witness",
+        kind="Exact source section", passage_preview=("The guard heard the bell.",)), *(
+        RetrievalCandidate(handle=handle, label=kind, kind=kind) for handle, kind in metadata))
+    parent = family(**(request().model_dump(exclude={"schema_", "revision", "candidates"}) | {
+        "source_authority_status": "available", "source_revision": "source:1",
+        "graph_revision": "graph:1", "candidates": candidates,
+    }))
+    prepared = prepare_decision(parent)
+    assert "opaque" not in json.dumps(prepared.state)
+    menu, = [q for q in prepared.questions if q.name == "additional_navigation"]
+    assert len(prepared.questions) == 8
+    assert menu.options == ("none", "n2", "n3", "n4", "n5", "n6", "n7")
+
+    choices = dict.fromkeys(("direct", "earliest", "later", "consequence", "qualification"), "none")
+    choices.update(direct="p1", operation="finish_retrieval", post_read_plan="review_after_reads")
+    for alias, (handle, _) in zip(menu.options[1:], metadata, strict=True):
+        answers = {k: ChoiceDecisionAnswer(selected=value)
+                   for k, value in (choices | {"additional_navigation": alias}).items()}
+        selected = decode_selection(parent, result(answers=answers))
+        assert selected.selected_handles == ("native-body:opaque", handle)
+        assert selected.post_read_plan == "review_after_reads"
+
+    with pytest.raises(ValueError, match="not offered"):
+        decode_selection(parent, result(answers={k: ChoiceDecisionAnswer(selected=value)
+            for k, value in (choices | {"additional_navigation": "n999"}).items()}))
