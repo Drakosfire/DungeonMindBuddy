@@ -373,6 +373,20 @@ def read_native_corpus_member(*, authority, member, principal, prepared):
         return opened.body_text
 
 
+def reopen_native_ranked_passage(*, authority, member, passage, principal, prepared):
+    """Open the original source under current access and return only its ranked span."""
+    from application_state.agent_conversation.native_corpus import exact_ranked_passage_text
+
+    revision = member.revision
+    if (revision.source_artifact_id, revision.source_revision_id, revision.content_sha256) != (
+            passage.source_artifact_id, passage.source_revision_id, passage.content_sha256):
+        raise ValueError("Ranked passage does not belong to the retained source member")
+    body = read_native_corpus_member(authority=authority, member=member, principal=principal, prepared=prepared)
+    if body is None:
+        raise ValueError("Historical ranked source is unavailable")
+    return exact_ranked_passage_text(passage, body.encode("utf-8"))
+
+
 def _refresh_native_context(prepared, *, authority, principal, scope: ExitStack | None = None):
     """One freshness boundary for selected native source reads."""
     if principal is None or principal.role != "gm":

@@ -62,6 +62,33 @@ def capture(lane, **options):
         repository=lane.repo, resolve_identity=lambda _: lane.bound, **options)
 
 
+def test_ranked_window_reopens_at_its_exact_old_core_revision(lane):
+    from application_state.agent_conversation.native_corpus import NativeRankedPassageV1, verify_ranked_passages
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import reopen_native_ranked_passage
+
+    before, text, after = "Élan.\n\n", "Éphanna heard the guard.\n", "\nThe party later reunited.\n"
+    admit(lane, body=before + text + after)
+    captured = capture(lane)
+    revision = captured.members[0].revision
+    start = len(before.encode())
+    window = NativeRankedPassageV1(
+        source_artifact_id=revision.source_artifact_id, source_revision_id=revision.source_revision_id,
+        content_sha256=revision.content_sha256, byte_start=start, byte_end=start + len(text.encode()), text=text,
+    )
+    member, = verify_ranked_passages(captured, (window,))
+    admit(lane, name="later", body="A different source with the same name mentioned.\n")
+    prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
+        revision_id=captured.authority.revision_id, repository=lane.repo, resolve_identity=lambda _: lane.bound)
+    kwargs = dict(authority=captured.authority, member=member, principal=GM, prepared=prepared)
+    assert reopen_native_ranked_passage(passage=window, **kwargs) == text
+    with pytest.raises(ValueError, match="exact admitted source bytes"):
+        reopen_native_ranked_passage(passage=window.model_copy(update={"byte_start": start + 1}), **kwargs)
+    with pytest.raises(ValueError, match="retained source member"):
+        reopen_native_ranked_passage(passage=window.model_copy(update={"source_revision_id": "another"}), **kwargs)
+    with pytest.raises(ValueError, match="GM authority"):
+        reopen_native_ranked_passage(passage=window, **(kwargs | {"principal": SimpleNamespace(role="player")}))
+
+
 def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkeypatch):
     from apps.live_control_server.services import native_source_display as display
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import open_native_corpus_member

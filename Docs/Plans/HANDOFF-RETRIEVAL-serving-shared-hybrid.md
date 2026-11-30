@@ -46,6 +46,13 @@ The first route proof stops at Jev dispatch and measures capture and index
 startup separately from ranking. Build, Play, and downstream evidence
 admission remain independent steps in this same draft.
 
+The next serial change retains selected source membership with the ranked
+windows and reopens those windows through the existing Core member reader.
+It owns the ranked passage verification in `native_corpus.py`, the Plan
+source settlement codec and producer, `native_corpus_source.py`, and
+focused tests. This keeps the ranking window exact at the source boundary
+without changing the overlapping #5247 source offer implementation.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

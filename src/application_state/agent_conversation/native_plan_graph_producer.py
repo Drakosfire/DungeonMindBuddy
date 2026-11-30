@@ -125,8 +125,9 @@ def query_transition(context, execution, *, action, event_id, query=None, reason
         if (type(grant) is not NativePlanSeedReadAuthorizedV1 or grant.authority != seed_capture.authority
                 or query is not None or reason is not None):
             raise ValueError('Pre-Graph source settlement requires its exact open grant and authority')
-        verify_ranked_passages(seed_capture, ranked_passages)
-        event = NativePlanSeedReadSettledV1(**common, authorization_event_id=grant.event_id, passages=ranked_passages)
+        sources = verify_ranked_passages(seed_capture, ranked_passages)
+        event = NativePlanSeedReadSettledV1(**common, authorization_event_id=grant.event_id,
+            passages=ranked_passages, sources=sources)
     elif action == 'authorize' and len(needs) == 1 and query is None and reason is None:
         event = NativePlanGraphQueryAuthorizedV1(**common, need_event_id=needs[0].event_id,
             pending_query_sha256=pending_sha)

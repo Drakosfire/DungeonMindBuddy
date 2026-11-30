@@ -519,6 +519,12 @@ def test_plan_seed_settlement_binds_exact_source_and_graph_request(lane):
     settlement, ranked = query_transition(context, granted, action='settle_seed_read',
         event_id=uuid4(), seed_capture=captured, ranked_passages=(passage,))
     assert settlement.authorization_event_id == grant.event_id
+    assert settlement.sources == captured.members
+    from pydantic import ValidationError
+    wrong_revision = settlement.model_dump(mode='json')
+    wrong_revision['passages'][0]['content_sha256'] = 'c' * 64
+    with pytest.raises(ValidationError, match='exact ordered passage revisions'):
+        type(settlement).model_validate(wrong_revision)
     reopened = type(ranked).model_validate_json(ranked.model_dump_json(by_alias=True))
     assert validate_context_binding(context, reopened) == ranked
     assert safe_reclaimable_graph_need_prefix(SimpleNamespace(

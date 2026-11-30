@@ -121,6 +121,13 @@ class NativeRankedPassageV1(Strict):
         return self
 
 
+def exact_ranked_passage_text(passage, body_bytes):
+    start, end = passage.byte_start, passage.byte_end
+    if not 0 <= start < end <= len(body_bytes) or body_bytes[start:end] != passage.text.encode("utf-8"):
+        raise ValueError("Ranked passage differs from its exact admitted source bytes")
+    return passage.text
+
+
 def verify_ranked_passages(capture, passages):
     """Bind each ranked window to its exact admitted revision and bytes."""
     if type(capture) is not NativeCorpusCapture or not passages:
@@ -135,6 +142,7 @@ def verify_ranked_passages(capture, passages):
             raise ValueError("Ranked source capture contains duplicate revision membership")
         revisions[key] = member, revision.content_sha256
     bodies = {}
+    selected_members = []
     for passage in passages:
         key = passage.source_artifact_id, passage.source_revision_id
         if key not in revisions or key not in capture.bodies:
@@ -144,11 +152,11 @@ def verify_ranked_passages(capture, passages):
             body = capture.bodies[key]
             member.verify_body(body)
             bodies[key] = body.encode("utf-8")
-        body_bytes = bodies[key]
-        if (passage.content_sha256 != digest
-                or not 0 <= passage.byte_start < passage.byte_end <= len(body_bytes)
-                or body_bytes[passage.byte_start:passage.byte_end] != passage.text.encode("utf-8")):
-            raise ValueError("Ranked passage differs from its exact admitted source bytes")
+            selected_members.append(member)
+        if passage.content_sha256 != digest:
+            raise ValueError("Ranked passage differs from its exact admitted source revision")
+        exact_ranked_passage_text(passage, bodies[key])
+    return tuple(selected_members)
 
 
 class NativeCorpusSectionV1(Strict):
