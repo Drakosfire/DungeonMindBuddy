@@ -463,6 +463,34 @@ def test_native_batch_materializer_has_closed_event_family(application_state_dsn
     assert grant_snapshot(case) == before
 
 
+def test_direct_outcomes_settle_once_and_reject_a_partial_replay(application_state_dsn):
+    from application_state.errors import ApplicationStateValidationError
+
+    case = direct_grant_case(application_state_dsn, count=7)
+    granted, _ = commit_grants(case)
+    reads = tuple(dict(event_id=uuid4(), authorization_event_id=row['event_id'], result=None)
+                  for row in case.grants)
+
+    def settle(predecessor, outcomes):
+        return case.service.observe_native_direct_sources(
+            predecessor.world_id, predecessor.conversation_id, predecessor.turn_id,
+            expected_revision=predecessor.revision, expected_attempt=predecessor.attempt,
+            reads=outcomes,
+        )
+
+    updated, fresh = settle(granted, reads[:2])
+    assert fresh and updated.revision == granted.revision + 1
+    assert [event.authorization_event_id for event in updated.graph_context_execution.events[-2:]] == [
+        row['authorization_event_id'] for row in reads[:2]]
+    assert all(event.failure_code == 'native_body_unavailable'
+               for event in updated.graph_context_execution.events[-2:])
+    assert settle(updated, reads[:2]) == (updated, False)
+    for changed in (reads, reads[2:], tuple(reversed(reads[:2]))):
+        with pytest.raises(ApplicationStateValidationError):
+            settle(updated, changed)
+    assert case.service.inspect_turn(world_id=updated.world_id, turn_id=updated.turn_id) == updated
+
+
 def test_native_read_operation_rejects_generic_callback():
     from application_state.agent_conversation.native_reads import _NativeReadOperation
     with pytest.raises(ValueError, match='existing closed producer'):

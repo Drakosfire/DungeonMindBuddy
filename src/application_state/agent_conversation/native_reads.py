@@ -44,7 +44,7 @@ class _NativeReadOperation:
         if self.producer not in {
             authorize_read, observe_read, observe_selected_read_locked, capture_native_input,
             authorize_native_reference, observe_native_reference, observe_native_source_reference,
-            authorize_direct_sources_locked, observe_direct_source_locked,
+            authorize_direct_sources_locked, observe_direct_source_locked, observe_direct_sources_locked,
             authorize_body_search_locked, observe_body_search_locked,
             authorize_initial_source_search_locked,
             authorize_request_source_search_locked,
@@ -601,3 +601,53 @@ def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read
     return NativeDirectSourceObservedV1(event_id=event_id, sequence=len(execution.events),
         authorization_event_id=auth.event_id, catalog=catalog, excerpt=excerpt,
         failure_code=None if result is not None else "native_body_unavailable")
+
+
+def observe_direct_sources_locked(turn, *, reads):
+    """Settle a committed direct group, or its known prefix after a read error."""
+    from .build_pending_native import read_selection, read_source_authority
+    from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, native_direct_source_handle
+
+    fields = {'event_id', 'authorization_event_id', 'result'}
+    if type(reads) is not tuple or not reads or any(type(row) is not dict or set(row) != fields for row in reads):
+        raise ValueError('Direct source outcomes require a nonempty closed group')
+    event_ids = [row['event_id'] for row in reads]
+    auth_ids = [row['authorization_event_id'] for row in reads]
+    if any(type(value) is not UUID for value in event_ids + auth_ids) or (
+            len(set(event_ids)) != len(reads) or len(set(auth_ids)) != len(reads)):
+        raise ValueError('Direct source outcomes repeat or change an event identity')
+    receipt, execution = _owner(turn, require_source=True)
+    selection = read_selection(turn)
+    authority = read_source_authority(receipt, execution)
+    events = {event.event_id: event for event in execution.events}
+    grants = tuple(events.get(auth_id) for auth_id in auth_ids)
+    if selection.operation != 'select_candidates' or any(
+            type(grant) is not NativeDirectSourceAuthorizedV1
+            or grant.authority != authority
+            or grant.provider_attempt_id != selection.controller_attempt_id
+            or native_direct_source_handle(authority, grant.source_artifact_id,
+                grant.source_revision_id, grant.content_sha256) not in selection.selected_handles for grant in grants):
+        raise ValueError('Direct source outcomes differ from their current durable selection')
+
+    start = grants[0].sequence
+    if ([grant.sequence for grant in grants] != list(range(start, start + len(grants)))
+            or (start and type(execution.events[start - 1]) is NativeDirectSourceAuthorizedV1)):
+        raise ValueError('Direct source outcomes must follow their issued group in order')
+    previous = {event.authorization_event_id: event for event in execution.events
+                if type(event) is NativeDirectSourceObservedV1}
+    first_sequence = (previous[auth_ids[0]].sequence if auth_ids[0] in previous else len(execution.events))
+    outcomes = []
+    for index, (row, auth_id) in enumerate(zip(reads, auth_ids, strict=True)):
+        result = row['result']
+        catalog, excerpt = result if result is not None else (None, None)
+        event_id = row['event_id']
+        outcome = NativeDirectSourceObservedV1(event_id=event_id, sequence=first_sequence + index,
+            authorization_event_id=auth_id, catalog=catalog, excerpt=excerpt,
+            failure_code=None if result is not None else 'native_body_unavailable')
+        if (auth_id in previous and previous[auth_id] != outcome
+                or event_id in events and events[event_id] != outcome):
+            raise ValueError('Direct source outcome differs from its original receipt')
+        outcomes.append(outcome)
+    if any(auth_id in previous for auth_id in auth_ids) and not all(auth_id in previous for auth_id in auth_ids):
+        raise ValueError('Direct source outcome replay is only valid for the settled prefix')
+    return tuple(outcomes)
