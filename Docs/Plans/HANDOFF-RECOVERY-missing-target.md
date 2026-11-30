@@ -111,3 +111,27 @@ future-menu question is the terminal action; changing the later terminal alone
 does not prove zero acquisition. Verify actual dispatch attempts, including
 failed and cancelled attempts, and preserve lookup when the author continues
 with a research answer. This is a producer requirement, not reader evidence.
+
+## Decision-only development probe
+
+On reader head `eea7f6864219`, one paired Jev call per arm was made for each
+of five frozen development requests: the reported utterance, explicit chat
+research, explicit page edit, a generic future-page research request, and an
+explicit ask-first request. Both arms had identical synthetic page context,
+options, model, zero transport retries and a 30-second deadline; only the menu
+guidance differed. The reported utterance used a generic page title, not the
+exact original application context. The frozen host-side input file SHA-256 was
+`4bc26119463b523bec68e48c32661fe095415440f5ffc6debec9639862c1a233`;
+case/arm labels and expected judgments were not sent in the model request.
+
+Both arms chose page writing for the reported utterance, discussion for the
+explicit chat research, and page writing for the explicit edit. The generic
+future-page research control changed from page writing to discussion. Both
+chose discussion for the explicit ask-first control, rather than clarification.
+Thus the guidance alone did not fix the reported vote, and the ask-first control
+is an unresolved routing miss. These are one-sample exposed development probes,
+not held-out accuracy, ordinary workflow, or production acceptance evidence.
+The candidate must still handle an incorrect writing vote without inventing a
+write destination. No source, writer, App database or page mutation was used.
+Ten TypeSafe Jev calls used 21,329 input and 2,075 output tokens; provider cost
+was unavailable. Disposable input and runner files were removed.
