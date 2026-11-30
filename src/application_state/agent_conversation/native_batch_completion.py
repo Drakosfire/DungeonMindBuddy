@@ -110,7 +110,11 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
         selection_prefix = execution.model_copy(update={"events": before})
         if not plan_read_enabled(selection_prefix):
             return None
-        offered = {plan_handle(page): page for page in (effective_catalog(selection_prefix) or ())}
+        authorizations = [event for event in before if isinstance(event, t.ProviderAttemptAuthorizedEventV1)]
+        if not authorizations or authorizations[-1].provider_attempt_id != selection.controller_attempt_id:
+            return None
+        offered = {plan_handle(page): page for page in
+                   (effective_catalog(execution, before_sequence=authorizations[-1].sequence) or ())}
         fulfilled = set()
         for read in after:
             if not isinstance(read, RelatedPageRead):
