@@ -258,8 +258,13 @@ fixture serializer warnings: the original blank/populated comparison and
 captured, body and end target results. These inject offers into the request and
 script decisions; their actual nested and top-level writer packets contain
 semantic choices rather than host positions. They do not join the frontend to
-HTTP, establish real-model target choice or prove source citations. The App
-clone and frontend scratch remain owned until final exact-head checks. Actual
-joined Send, backend Save/cold reopen, cross-reload replay, retained-sidecar
+HTTP, establish real-model target choice or prove source citations. A later
+development run extended the three target cases through the real page commit
+and review owners: all three passed, reopening the committed page and review
+through fresh calls and replaying the same prepare/confirmation without a second
+writer call. The editor postimage digest is synthetic, so this does not prove a
+joined editor transaction or cold browser/session recovery. The App clone and
+frontend scratch remain owned until final exact-head checks. Actual joined Send,
+cold browser/session replay, retained-sidecar
 behavior, automatic placement, real providers and signed-in production
 acceptance remain unproven. No current-head or release claim follows yet.

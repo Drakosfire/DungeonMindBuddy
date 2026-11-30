@@ -1061,3 +1061,31 @@ def test_blank_draft_offers_reach_native_writer_and_persist_target(lane, tmp_pat
         return set()
     assert not {'caret', 'world_id', 'document_id', 'content_sha256', 'draft_sha256',
                 'editor_sha256', 'idempotency_key', 'conversation_id', 'end'} & keys(packet)
+    # Exercise the real durable review and page owners after the scripted HTTP
+    # turn. Editor hashes are synthetic here; the mounted UI test owns the real
+    # editor transaction and this does not claim a joined browser flow.
+    from application_state.build_proposal.review import BuildProposalReviewService, BuildReviewCommand
+    from tests.page_fixtures import page_text, save_page
+    review_service = BuildProposalReviewService()
+    opened = review_service.execute(run.world, record.action_id,
+        BuildReviewCommand(operation='open', expected_revision=0))
+    apply_id = uuid4()
+    saved_markdown = record.proposal.replacement_markdown + '\n'
+    fields = {'apply_id': apply_id, 'after_editor_sha256': 'a' * 64,
+              'after_draft_sha256': sha256(saved_markdown.encode()).hexdigest()}
+    if target == 'page_body':
+        fields['page_body_target'] = record.reservation.page_body_offer
+    elif target == 'page_end':
+        fields['page_end_target'] = record.reservation.page_end_offer
+    command = BuildReviewCommand(operation='prepare', expected_revision=opened.revision, **fields)
+    pending = review_service.execute(run.world, record.action_id, command)
+    assert review_service.execute(run.world, record.action_id, command) == pending
+    save_page(tmp_path, record.reservation.basis.document_id, saved_markdown)
+    assert page_text(tmp_path, record.reservation.basis.document_id) == saved_markdown
+    confirm = BuildReviewCommand(operation='confirm', expected_revision=pending.revision, apply_id=apply_id)
+    applied = review_service.execute(run.world, record.action_id, confirm)
+    reopened = BuildProposalReviewService().get(run.world, record.action_id)
+    assert reopened == applied and applied.state == 'applied'
+    assert BuildProposalReviewService().execute(run.world, record.action_id, confirm) == applied
+    assert page_text(tmp_path, record.reservation.basis.document_id) == saved_markdown
+    assert len(run.writer.calls) == 1
