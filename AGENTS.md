@@ -184,8 +184,21 @@ Honor `/tmp/dungeonmind-frontend-verification-<uid>.lock` for focused local
 frontend tools. For browser, build, or database checks needing substantial scratch,
 verify the Projects filesystem before allocating a task directory. Use
 `mktemp -d "$HOME/Projects/.codex/buddy-check.XXXXXX"` and keep that task's scratch
-and caches there. Remove disposable outputs when finished and retain evidence
-referenced by the handoff. An exact-head check establishes only the revision tested.
+and caches there. Before allocating substantial storage, identify its owner, purpose,
+expected size, and cleanup point. Remove disposable outputs, dependency installs,
+caches, and task directories when their work ends, including after failed or
+abandoned work. Close owned processes, database connections, and mounts first;
+verify identity and active use before deleting. After interruption, recover and
+clean only allocations whose ownership and inactivity can be established.
+
+Retain evidence only while it has a concrete current use. Record its owner, reason,
+and expiry or review event in the handoff; keep compact results where they prove
+the required boundary. At that event, remove it unless a current use justifies a
+new bounded retention period. Do not create an archive merely to avoid deciding.
+Git history is the default for committed work. Preserve active work, live data,
+necessary recovery material, and material the user explicitly asked to keep.
+Report unresolved ownership or cleanup failures instead of silently retaining them.
+An exact-head check establishes only the revision tested.
 For evidence carried into a serving revision, follow [Delivery and deployment](#delivery-and-deployment).
 Record incomplete, stale, and failed checks accurately.
 
