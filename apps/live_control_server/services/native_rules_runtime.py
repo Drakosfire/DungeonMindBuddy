@@ -462,7 +462,9 @@ class NativeRulesRuntime:
             )
             if accept_base is not None:
                 return accept_base(result,proof,self.record.revision)
-            pending = type(turn.graph_context_execution) is BuildPendingExecutionV1
+            from application_state.agent_conversation.native_execution import uses_build_source_observation
+
+            pending = uses_build_source_observation(turn.graph_context_execution)
             complete = (self.adapter.service.complete_pending_native_base_turn if pending
                 else self.adapter.service.complete_native_base_turn)
             return complete(result, output_proof=proof, expected_rules_revision=self.record.revision,

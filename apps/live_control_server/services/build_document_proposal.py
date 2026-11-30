@@ -488,9 +488,9 @@ def _writer_request(request, snapshot, model, *, frozen_history=None, related_au
             "and destination current_page. If that is unsuitable, return unavailable with empty Markdown."
         )
     elif _native_context is not None and request.basis.selection is not None:
-        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
 
-        if type(_native_context[0]) is BuildPendingContextReceiptV1:
+        if uses_build_source_observation(_native_context[1]):
             expected["instructions"] += (
                 "\nThe author-selected passage in surface_work.build_work.edit_target is an offered "
                 "captured edit target. For a request to insert immediately before or after it, "
