@@ -1,6 +1,12 @@
 # Recovery: read marked split question retries
 
-**ACTIVE serial prerequisite** to producer #5243. User authorized the recovery
+**HOLD; write lease released.** Read-only inspection of the reported Stafl turn
+confirmed that it has no `retry_of` marker and no incoming retry edge. This reader
+and producer #5243 address a separate marked-retry case, not that incident.
+Preserve both drafts and their evidence while the owning lane investigates the
+ordinary unmarked path. Re-anchor and explicitly reacquire a lease before resuming.
+
+Original ACTIVE serial prerequisite to producer #5243. User authorized the recovery
 goal through production. Owner: this Buddy lane, branch
 `codex/recovery-split-retry-reader`, base serving
 `ebf542fa23a71a537d7c3b8b45fba56302669722`. The producer transfers the two
