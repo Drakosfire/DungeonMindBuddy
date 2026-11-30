@@ -683,6 +683,41 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
                 'answer_segments': [{'kind': 'native_body_claim', 'text': 'The source says Éphanna heard the guard.', 'excerpt_handles': [handle]}]})
             return await super().handle_async_request(request)
     wire = SourceWriter(None, '')
+    physical_searches = []
+    if not creative:
+        from concurrent.futures import ThreadPoolExecutor
+        import psycopg
+        from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+        from application_state.agent_conversation.native_corpus import NativePlanRequestSearchAuthorizedV1
+
+        capture_sources = native_corpus_source.capture_native_sources
+
+        def capture_without_app_lock(**kwargs):
+            renewer = wire.adapter.fence.renewer
+            claim = renewer._claim
+
+            def take_claim_lock():
+                if not renewer._lock.acquire(blocking=False):
+                    return False
+                renewer._lock.release()
+                return True
+
+            with ThreadPoolExecutor(max_workers=1) as probe:
+                assert probe.submit(take_claim_lock).result()
+            with psycopg.connect(application_state_dsn) as conn:
+                assert conn.execute(
+                    'SELECT turn_id FROM agent.turn WHERE world_id=%s AND turn_id=%s FOR UPDATE NOWAIT',
+                    (claim.world_id, claim.turn_id),
+                ).fetchone() == (claim.turn_id,)
+                from application_state.agent_conversation.repository import get_turn
+                stored = get_turn(conn, claim.world_id, claim.turn_id)
+                grant = stored.graph_context_execution.events[-1]
+                assert type(grant) is NativePlanRequestSearchAuthorizedV1
+            physical_searches.append(grant.event_id)
+            return capture_sources(**kwargs)
+
+        monkeypatch.setattr(native_corpus_source, 'capture_native_sources', capture_without_app_lock)
+
     physical_body_reads = []
     if not (direct or creative or missing):
         from concurrent.futures import ThreadPoolExecutor
@@ -875,6 +910,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     )
     events = turn.graph_context_execution.events
     # Request-owned discovery replaced the extra model search/finish rounds.
+    assert physical_searches == [e.event_id for e in events if type(e) is NativePlanRequestSearchAuthorizedV1]
     assert sum(type(e) is NativePlanRequestSearchAuthorizedV1 for e in events) == 1
     assert not any(type(e) is NativeBodySearchAuthorizedV1 for e in events)
     read_type = NativeDirectSourceObservedV1 if direct else NativeBodyReadObservedV1

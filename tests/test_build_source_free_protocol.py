@@ -4952,27 +4952,26 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
             choose(bodies.native_corpus_search_handle(sha256(state.turn.user_text.encode()).hexdigest()))
             call('authorize_pending_native_body_search', event_id=grant_id)
             search_id = uuid4()
-            capture_calls, captured_results = [], []
+
             def capture():
-                capture_calls.append(1)
-                assert state.depth == 1
+                assert state.depth == 0
                 result = core.capture_native_sources(managed_world_id=state.turn.world_id, principal=principal, prepared=context)
-                captured_results.append(result)
                 if mode in {'section_capture_scope', 'section_capture_epoch'}:
                     from dataclasses import replace
                     changed = ({'revision_id': 'foreign'} if mode == 'section_capture_scope'
                                else {'acquisition_epoch': authority.acquisition_epoch - 1})
                     return replace(result, authority=result.authority.model_copy(update=changed))
                 return result
+            captured = capture()
             if mode in {'section_capture_scope', 'section_capture_epoch'}:
                 before = state.persisted
                 with pytest.raises(ApplicationStateError):
-                    call('observe_pending_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=capture)
-                assert state.persisted == before and capture_calls == [1]
+                    call('observe_pending_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)
+                assert state.persisted == before
                 changed = ({'revision_id': 'foreign'} if mode == 'section_capture_scope'
                            else {'acquisition_epoch': authority.acquisition_epoch - 1})
                 altered_authority = authority.model_copy(update=changed)
-                member = captured_results[0].members[0].model_copy(update={'proof_epoch': 0})
+                member = captured.members[0].model_copy(update={'proof_epoch': 0})
                 altered_catalog = bodies.build_native_body_catalog(altered_authority, member, source_body)
                 observed = bodies.NativeBodySearchObservedV1(event_id=search_id,
                     sequence=len(state.turn.graph_context_execution.events), authorization_event_id=grant_id,
@@ -4982,9 +4981,8 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                 with pytest.raises(ValueError, match='changed its source authority'):
                     type(candidate).model_validate_json(candidate.model_dump_json(by_alias=True))
                 return
-            call('observe_pending_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=capture)
-            assert call('observe_pending_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=capture)[1] is False
-            assert capture_calls == [1]
+            call('observe_pending_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)
+            assert call('observe_pending_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)[1] is False
             search = state.turn.graph_context_execution.events[-1]
             hit = search.matches[0]
             catalog = next(c for c in search.catalogs if c.catalog_sha256 == hit.catalog_sha256)

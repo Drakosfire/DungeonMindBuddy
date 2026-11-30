@@ -535,7 +535,6 @@ class NativeBodyNavigation:
             NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled,
             plan_intent_excludes_source_discovery, plan_opening_excludes_corpus_discovery,
         )
-        from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
         a = self.adapter
         turn = a.fence.turn
         if (plan_intent_excludes_source_discovery(turn.graph_context_execution.events)
@@ -561,9 +560,17 @@ class NativeBodyNavigation:
                 return
             context = a.native_corpus_context
             grant = self._commit(method, event_id=uuid4())
-            self._commit('observe_native_body_search', event_id=uuid4(), authorization_event_id=grant.event_id,
-                capture=lambda: capture_native_sources(managed_world_id=turn.world_id,
-                    principal=context.principal, prepared=context))
+        self._capture_search(grant, turn.world_id, context)
+
+    def _capture_search(self, grant, world_id, context):
+        from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
+
+        trace = getattr(self.adapter, "trace", None)
+        with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
+            capture = capture_native_sources(managed_world_id=world_id,
+                principal=context.principal, prepared=context)
+        self._commit('observe_native_body_search', event_id=uuid4(),
+            authorization_event_id=grant.event_id, capture=capture)
 
     def offered(self):
         from application_state.agent_conversation.native_corpus import (
@@ -723,14 +730,6 @@ class NativeBodyNavigation:
     def _commit(self, method, **fields):
         a = self.adapter
         trace = getattr(a, "trace", None)
-        if trace is not None:
-            for name in ("read", "capture"):
-                materialize = fields.get(name)
-                if callable(materialize):
-                    def measured(*args, _materialize=materialize, **kwargs):
-                        with trace.measure_host_work("native_source_materialization"):
-                            return _materialize(*args, **kwargs)
-                    fields[name] = measured
         pending = type(a.fence.turn.graph_context_receipt) is t.BuildPendingContextReceiptV1
         with trace.measure_host_work("native_source_append") if trace is not None else nullcontext():
             if pending:
@@ -794,7 +793,7 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
         from application_state.agent_conversation.native_reads import NativeBodyCapture
         from ..integrations.dungeonmind.native_corpus_source import (
-            NativeCorpusContext, capture_native_sources, read_native_corpus_member, read_direct_native_source,
+            NativeCorpusContext, read_native_corpus_member, read_direct_native_source,
         )
         a = self.adapter
         context = getattr(a, "native_corpus_context", None)
@@ -933,13 +932,8 @@ class NativeBodyNavigation:
                                 unavailable=result.excerpt is None)
                             completed_handles.add(h)
                 continue
-            # Capture owns the same claim lock. Persist the issued request before
-            # I/O, outside that lock; each materialization uses the latest turn.
             observe_native_retrieval(a, operation, handle, label=label)
-            with a.fence.renewer._lock:
-                self._commit("observe_native_body_search", event_id=uuid4(), authorization_event_id=auth.event_id,
-                    capture=lambda: capture_native_sources(managed_world_id=world_id,
-                        principal=context.principal, prepared=context))
+            self._capture_search(auth, world_id, context)
             observe_native_retrieval(a, operation, handle, label=label, completed=True)
         return {"schema": "dmb_native_body_navigation_result_v1", "body_text_exposed": False}
 

@@ -805,7 +805,7 @@ def selected_body_group(lane, dsn, *, two_members=False, full=False):
         second_body='# Other source\nOther context.\n## More\nMore context.\n' if two_members else None)
     grant, _ = append_native(fixture, 'authorize_native_body_search', event_id=uuid4())
     search, _ = append_native(fixture, 'observe_native_body_search', event_id=uuid4(),
-        authorization_event_id=grant.event_id, capture=lambda: capture(lane, revision_id=grant.authority.revision_id))
+        authorization_event_id=grant.event_id, capture=capture(lane, revision_id=grant.authority.revision_id))
     old_search = next(e for e in fixture.ledger.events if isinstance(e, NativeBodySearchObservedV1))
     old_grant = next(e for e in fixture.ledger.events if isinstance(e, NativeBodyReadAuthorizedV1))
     prefix = [*fixture.current.graph_context_execution.events,
@@ -1084,16 +1084,22 @@ def test_native_body_acquisition_uses_durable_grants_and_actual_core_bytes(appli
         durable = AgentConversationService().list_turns("managed", fixture.current.conversation_id)[0]
         assert durable.graph_context_execution.events[-1] == grant
         return capture(lane, revision_id=grant.authority.revision_id)
+    detached = acquire()
     search, _ = append_native(fixture, "observe_native_body_search", event_id=uuid4(),
-        authorization_event_id=grant.event_id, capture=acquire)
+        authorization_event_id=grant.event_id, capture=detached)
     assert search.matches and calls["capture"] == 1
     # Retrying the same observation never rescans the corpus.
     _, fresh = append_native(fixture, "observe_native_body_search", event_id=search.event_id,
-        authorization_event_id=grant.event_id, capture=acquire)
+        authorization_event_id=grant.event_id, capture=detached)
     assert not fresh and calls["capture"] == 1
+    from dataclasses import replace
+    with pytest.raises(ApplicationStateValidationError, match="changed its recorded outcome"):
+        append_native(fixture, "observe_native_body_search", event_id=search.event_id,
+            authorization_event_id=grant.event_id,
+            capture=replace(detached, unavailable_source_count=detached.unavailable_source_count + 1))
     with pytest.raises(ApplicationStateValidationError, match="already has an observation"):
         append_native(fixture, "observe_native_body_search", event_id=uuid4(),
-            authorization_event_id=grant.event_id, capture=acquire)
+            authorization_event_id=grant.event_id, capture=detached)
     assert calls["capture"] == 1
     original_search = next(e for e in fixture.ledger.events if isinstance(e, NativeBodySearchObservedV1))
     original_read = next(e for e in fixture.ledger.events if isinstance(e, NativeBodyReadAuthorizedV1))
@@ -1145,18 +1151,18 @@ def test_native_body_acquisition_uses_durable_grants_and_actual_core_bytes(appli
         assert calls["read"] == 1
 
 
-def test_native_search_refuses_stale_claim_before_core_capture(application_state_dsn, lane):
+def test_native_search_refuses_detached_capture_for_stale_claim(application_state_dsn, lane):
     from application_state.errors import ApplicationStateConflictError
     fixture = native_acquisition_fixture(lane, application_state_dsn)
     grant, _ = append_native(fixture, "authorize_native_body_search", event_id=uuid4())
     stale = fixture.current
-    fixture.service.fail_turn(t.TurnFailure(world_id=stale.world_id, conversation_id=stale.conversation_id,
+    detached = capture(lane, revision_id=grant.authority.revision_id)
+    failed = fixture.service.fail_turn(t.TurnFailure(world_id=stale.world_id, conversation_id=stale.conversation_id,
         turn_id=stale.turn_id, expected_revision=stale.revision, failure_code="synthetic_interruption"))
-    calls = []
     with pytest.raises(ApplicationStateConflictError):
         append_native(fixture, "observe_native_body_search", event_id=uuid4(),
-            authorization_event_id=grant.event_id, capture=lambda: calls.append("unexpected source IO"))
-    assert calls == []
+            authorization_event_id=grant.event_id, capture=detached)
+    assert fixture.service.inspect_turn(world_id=stale.world_id, turn_id=stale.turn_id) == failed
 
 
 @pytest.mark.parametrize("whole_document", [False, True])
@@ -1257,11 +1263,9 @@ def test_native_navigator_uses_ordinary_app_controls_without_classic_registry(
 def test_native_acquisition_refuses_ungranted_or_unselected_io_and_foreign_append(application_state_dsn, lane):
     from application_state.errors import ApplicationStateValidationError
     fixture = native_acquisition_fixture(lane, application_state_dsn)
-    calls = []
     with pytest.raises(ApplicationStateValidationError, match="durable authorization"):
         append_native(fixture, "observe_native_body_search", event_id=uuid4(),
-            authorization_event_id=uuid4(), capture=lambda: calls.append("unexpected body access"))
-    assert not calls
+            authorization_event_id=uuid4(), capture=None)
     events = fixture.current.graph_context_execution.events
     changed = events[-1].model_copy(update={"selected_handles": ["unrelated:selection"]})
     fixture.current = fixture.seed([*events[:-1], changed])

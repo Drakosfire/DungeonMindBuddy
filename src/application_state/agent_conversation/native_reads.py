@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from .native_corpus import (
-    NativeCorpusAuthorityV1, NativeCorpusMemberV1, NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1,
+    NativeCorpusAuthorityV1, NativeCorpusCapture, NativeCorpusMemberV1, NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1,
     NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_enabled, validate_initial_source_search,
     NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled, validate_request_source_search,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySectionMatchV1,
@@ -298,44 +298,44 @@ def authorize_request_source_search_locked(turn, *, event_id):
 
 
 def observe_body_search_locked(turn, *, event_id, authorization_event_id, capture):
-    """The trusted Core capture runs only after a durable discovery grant."""
+    """Settle detached Core discovery against its original committed grant."""
     from .corpus_source_search import terms
     receipt, execution = _owner(turn, require_source=True)
     from .build_pending_native import read_source_authority
     authority = read_source_authority(receipt, execution)
     prior = _prior_event(execution, event_id, NativeBodySearchObservedV1,
         authorization_event_id=authorization_event_id)
-    if prior is not None:
-        return prior
     grant = next((event for event in execution.events if isinstance(event,
         (NativeBodySearchAuthorizedV1, NativeInitialSourceSearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1))
         and event.event_id == authorization_event_id), None)
     if grant is None:
         raise ValueError("Native source search lacks its current durable authorization")
-    if type(grant) is NativePlanRequestSearchAuthorizedV1:
-        validate_request_source_search(execution, grant)
-        from . import types as t
-        if any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in execution.events[grant.sequence + 1:]):
-            raise ValueError('Request source discovery cannot resume after provider dispatch')
-    elif type(grant) is NativeInitialSourceSearchAuthorizedV1:
-        from .native_retrieval import NativeRetrievalAuthorizedV1
-        validate_initial_source_search(execution, grant)
-        if any(isinstance(event, NativeRetrievalAuthorizedV1) for event in execution.events[grant.sequence + 1:]):
-            raise ValueError("Initial source discovery cannot resume after retrieval started")
-    elif _selected_controller(turn, native_corpus_search_handle(grant.query_sha256)) != grant.provider_attempt_id:
-        raise ValueError("Native source search lacks its current durable authorization")
-    if any(isinstance(event, NativeBodySearchObservedV1) and event.authorization_event_id == grant.event_id
-            for event in execution.events):
-        raise ValueError("Native source search already has an observation; reuse its receipt")
-    captured = capture()
+    if prior is None:
+        if type(grant) is NativePlanRequestSearchAuthorizedV1:
+            validate_request_source_search(execution, grant)
+            from . import types as t
+            if any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in execution.events[grant.sequence + 1:]):
+                raise ValueError('Request source discovery cannot resume after provider dispatch')
+        elif type(grant) is NativeInitialSourceSearchAuthorizedV1:
+            from .native_retrieval import NativeRetrievalAuthorizedV1
+            validate_initial_source_search(execution, grant)
+            if any(isinstance(event, NativeRetrievalAuthorizedV1) for event in execution.events[grant.sequence + 1:]):
+                raise ValueError("Initial source discovery cannot resume after retrieval started")
+        elif _selected_controller(turn, native_corpus_search_handle(grant.query_sha256)) != grant.provider_attempt_id:
+            raise ValueError("Native source search lacks its current durable authorization")
+        if any(isinstance(event, NativeBodySearchObservedV1) and event.authorization_event_id == grant.event_id
+                for event in execution.events):
+            raise ValueError("Native source search already has an observation; reuse its receipt")
+    if type(capture) is not NativeCorpusCapture:
+        raise ValueError("Native source observation requires its detached Core capture")
     from .native_context import BuildPendingContextReceiptV1
     pending = type(receipt) is BuildPendingContextReceiptV1
-    if captured.authority != authority and (not pending
-            or captured.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
+    if capture.authority != authority and (not pending
+            or capture.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
                 != authority.model_dump(mode='json', exclude={'acquisition_epoch'})
-            or captured.authority.acquisition_epoch < authority.acquisition_epoch):
+            or capture.authority.acquisition_epoch < authority.acquisition_epoch):
         raise ValueError("Native source capture differs from its frozen authority")
-    catalog_authority = captured.authority if pending else authority
+    catalog_authority = capture.authority if pending else authority
     from collections import Counter
     from math import log1p
     import re
@@ -344,9 +344,9 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
     query = set(terms(turn.user_text))
     frequency = Counter()
     eligible_count = 0
-    for member in captured.members:
+    for member in capture.members:
         key = (member.artifact.source_artifact_id, member.revision.source_revision_id)
-        body = captured.bodies[key]
+        body = capture.bodies[key]
         catalog = build_native_body_catalog(catalog_authority, member, body)
         catalogs.append(catalog)
         for section in catalog.sections:
@@ -369,9 +369,13 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
     matches = [NativeBodySectionMatchV1(catalog_sha256=catalog, section_id=section,
         matched_terms=matched, distinctiveness_rank=ranks.get((catalog, section)))
         for catalog, section, matched, _, _ in candidates]
-    return NativeBodySearchObservedV1(event_id=event_id, sequence=len(execution.events),
+    result = NativeBodySearchObservedV1(event_id=event_id,
+        sequence=len(execution.events) if prior is None else prior.sequence,
         authorization_event_id=grant.event_id, catalogs=tuple(catalogs), matches=tuple(matches),
-        unavailable_source_count=captured.unavailable_source_count)
+        unavailable_source_count=capture.unavailable_source_count)
+    if prior is not None and result != prior:
+        raise ValueError("Native source search replay changed its recorded outcome")
+    return result
 
 
 def _body_catalog(execution, search_event_id, catalog_sha256):
