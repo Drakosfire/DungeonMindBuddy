@@ -18,8 +18,8 @@ Build Review requires a separate action, so this first slice alone does not
 complete that outcome. A serial follow-on must assess automatic draft placement,
 including the existing Write/Propose backlog and receipt, Undo, stale-target and
 Save boundaries, and establish its own ownership and delivery plan. Explicit
-discussion remains discussion; a
-nonempty, structured, stale, read-only, foreign, or changed page must not gain
+discussion remains discussion; a nonempty, structured, stale, read-only,
+foreign, or changed page must not gain
 empty-page authority. Do not make a corpus-specific or utterance-specific rule.
 The failed turn's private retained snapshot contains one whitespace character;
 its write capability was absent. Capture eligibility rejects a root empty
@@ -53,6 +53,16 @@ One serial PR is intended; no unmerged parent is assumed. If the exact serving
 parent changes, reconcile it before delivery. This slice is not completion of
 the broader recovery-loop goal.
 
+The automatic-placement successor is serial after #5249 has been reviewed,
+merged and qualified at its actual serving revision. Base its eventual branch
+on that serving revision, not the unmerged PR head. The existing review `keep`
+path prepares a receipt, applies the editor transaction and then saves and
+confirms it; merely invoking that button automatically would also trigger a
+Save. The successor must decide and verify the intended draft/save lifecycle,
+reconcile an unknown apply or save result on reload, preserve Undo and other
+content, and fence changed pages and concurrent tabs. Do not dispatch it under
+this lane's current write lease.
+
 ## Initial component evidence
 
 On the initial uncommitted implementation, five selected Vitest cases passed
@@ -75,6 +85,12 @@ source export was removed. A prior attempt using an older installed Core failed
 to import `AssertionV2`; it is not counted as evidence. Schema validation does
 not prove the ordinary route, model decision, persistence, or application.
 
+The application TypeScript project passed at code-identical head `a979fb8ee282`
+with Node 24.22.3 and the matching-lock dependency tree. Its first invocation
+could not write a build-info symlink in the read-only shared dependencies; the
+successful retry used a separate temporary build-info path. The temporary links
+and build info were removed. The required Node 22 environment is not established.
+
 A synthetic ordinary-harness check at `f1658d12323f` used one freshly created
 disposable PostgreSQL 16 App clone and the locked Python source pins. It failed
 before provider dispatch with `Plan source inspection requires GM authority`:
@@ -86,9 +102,23 @@ actual authenticated HTTP fixture and preserve the GM/source authorization,
 not bypass the gate or treat this failure as a blank-page regression.
 
 An authenticated synthetic HTTP fixture then returned 503
-`build_jev_delivery_failure` before a proposal. Its wrapped internal cause was
-not captured, so the failure is not yet classified. This second disposable
+`build_jev_delivery_failure` before a proposal. This second disposable
 container and its scratch were removed. Allocating a second clone after tearing
 down the first did not follow the workstream's single-clone retry rule. Further
 database checks must retain one explicitly owned clone across cases and retries;
 do not silently treat either failed run as positive evidence.
+
+A one-clone comparison then showed the blank request failed in the synthetic
+writer while the populated control passed. The test had changed the request
+after the fixture froze its expected populated draft, so its fake writer
+assertion rejected the actual blank context. A corrected temporary adapter
+created the blank draft at fixture setup and adjusted only a nonempty substring
+count assertion; the writer still checked exact `current_draft.markdown`.
+Blank and populated cases then both passed through authenticated ordinary HTTP
+to a persisted proposal (2 passed, 2 Pydantic serializer warnings), using one
+disposable App clone, in-memory synthetic Core, locked source pins and scripted
+decision/writer transports. The captured blank digest reached the reservation;
+the proposal remained unapplied. The clone, container and temporary adapter were
+removed. This is not real-model, source citation, frontend-to-HTTP, automatic
+placement, Save/reopen, or production proof. The fixture comparison explains
+the synthetic 503 and does not explain any separate production failure.
