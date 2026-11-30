@@ -56,9 +56,9 @@ def mode_context(event):
     from . import types as t
     if type(event) is t.ProviderAttemptAuthorizedEventV5:
         return event
-    from .native_execution import BuildAppPageSelectionAuthorizedV1
+    from .native_execution import BuildAppPageSelectionAuthorizedV1, BuildSourceScopeAuthorizedV1
     from .build_pending_app_coverage import BuildAppCoverageAuthorizedV1
-    if type(event) in (BuildAppPageSelectionAuthorizedV1, BuildAppCoverageAuthorizedV1):
+    if type(event) in (BuildAppPageSelectionAuthorizedV1, BuildAppCoverageAuthorizedV1, BuildSourceScopeAuthorizedV1):
         return event
     from .native_retrieval import NativeRetrievalAuthorizedV1
     if type(event) is NativeRetrievalAuthorizedV1 and event.build_context is not None:

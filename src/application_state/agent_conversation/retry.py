@@ -93,7 +93,10 @@ def _references(execution):
 def _settled(conn, turn, *, lock=False):
     if turn.status not in {"failed", "interrupted"} or turn.completion is not None:
         return "not_terminal"
-    from .native_context import SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1
+    from .native_context import BuildPendingContextReceiptV1, NativeBuildRequestQueryV1, SurfaceNativeContextReceiptV1
+
+    if type(getattr(turn.graph_context_receipt, 'native_query', None)) is NativeBuildRequestQueryV1:
+        return 'unverified'
     from .native_execution import BuildPendingExecutionV1
     shared=(type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1
         and _native_action(turn.graph_context_execution) is not None)

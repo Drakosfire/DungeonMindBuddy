@@ -124,7 +124,8 @@ class NativePlanRequestAdmissionV1(Strict):
 
 
 NativeInitialInput = Annotated[
-    NativeProviderInputV1 | NativeBuildProviderInputV2 | NativeReviewedActionInputV1 | NativePlanRequestAdmissionV1,
+    NativeProviderInputV1 | NativeBuildProviderInputV2 | NativeBuildPendingProviderInputV3
+    | NativeReviewedActionInputV1 | NativePlanRequestAdmissionV1,
     Field(discriminator="assembler_version"),
 ]
 
@@ -159,6 +160,15 @@ class NativeBuildSelectedSourceQueryPendingV1(Strict):
     selected_references_sha256: Digest
 
 
+class NativeBuildRequestQueryV1(Strict):
+    """Frozen Build request before a source owner has been authorized."""
+
+    schema_: Literal["dmb_native_build_request_query_v1"] = Field(
+        default="dmb_native_build_request_query_v1", alias="schema")
+    question: str = Field(min_length=1)
+    conversation_observation: BuildConversationObservationV1
+
+
 class SurfaceNativeContextReceiptV1(Strict):
     schema_: Literal["dmb_surface_native_context_receipt_v1"] = Field(
         default="dmb_surface_native_context_receipt_v1", alias="schema")
@@ -166,8 +176,10 @@ class SurfaceNativeContextReceiptV1(Strict):
     context_receipt_sha256: Digest
     provenance_sha256: Digest
     work_context: SurfaceWorkContext
-    source_authority: NativeCorpusAuthorityV1 | NativeCorpusUnavailableV1
-    native_query: NativeGraphQueryV4 | NativeGraphQueryV3 | NativePlanQueryV2 | NativePlanQueryUnavailableV1 | NativeBuildQueryPendingV1 | NativeBuildSelectedSourceQueryPendingV1 | NativePlanGraphQueryPendingV1
+    source_authority: NativeCorpusAuthorityV1 | NativeCorpusUnavailableV1 | BuildSourceObservationV1
+    native_query: (NativeGraphQueryV4 | NativeGraphQueryV3 | NativePlanQueryV2 | NativePlanQueryUnavailableV1
+                   | NativeBuildQueryPendingV1 | NativeBuildSelectedSourceQueryPendingV1
+                   | NativePlanGraphQueryPendingV1 | NativeBuildRequestQueryV1)
     assembled_input: NativeInitialInput
 
     @model_validator(mode="after")
@@ -180,6 +192,16 @@ class SurfaceNativeContextReceiptV1(Strict):
         if isinstance(self.assembled_input, NativePlanRequestAdmissionV1) and not isinstance(self.work_context, PlanWorkContextV1):
             raise ValueError('Plan request admission requires actual Plan work')
         query = self.native_query
+        if (type(query) is NativeBuildRequestQueryV1
+                or type(self.source_authority) is BuildSourceObservationV1
+                or type(self.assembled_input) is NativeBuildPendingProviderInputV3):
+            if (type(query) is not NativeBuildRequestQueryV1
+                    or type(self.work_context) is not BuildWorkContextV1
+                    or type(self.source_authority) is not BuildSourceObservationV1
+                    or type(self.assembled_input) is not NativeBuildPendingProviderInputV3
+                    or self.source_authority.managed_world_id != world):
+                raise ValueError("Shared Build request requires its exact unacquired source and conversation observations")
+            return self._verify_digest()
         if isinstance(query, (NativeBuildQueryPendingV1, NativeBuildSelectedSourceQueryPendingV1)) and (
             type(self.work_context) is not BuildWorkContextV1
             or type(self.assembled_input) is not NativeBuildProviderInputV2
@@ -207,6 +229,9 @@ class SurfaceNativeContextReceiptV1(Strict):
                     "native_world_id", "binding_version", "revision_id", "domain_ref",
                     "profile_ref", "acquisition_epoch")):
                 raise ValueError("Native source and query commitments differ")
+        return self._verify_digest()
+
+    def _verify_digest(self):
         value = self.model_dump(mode="json", by_alias=True, exclude={"context_receipt_sha256"})
         if canonical_sha256(value) != self.context_receipt_sha256:
             raise ValueError("Native context digest differs from its contents")

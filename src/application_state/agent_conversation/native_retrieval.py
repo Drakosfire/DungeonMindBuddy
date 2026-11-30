@@ -131,7 +131,7 @@ def owner(turn):
     if type(getattr(turn, 'graph_context_receipt', None)) is BuildPendingContextReceiptV1:
         from .build_pending_native import pending_native_owner
         return pending_native_owner(turn)
-    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_context import NativeBuildRequestQueryV1, SurfaceNativeContextReceiptV1
     from .native_execution import (
         SurfaceNativeExecutionV1,
         NativeBuildActionV1,
@@ -144,6 +144,7 @@ def owner(turn):
         or turn.status != "running"
         or type(turn.graph_context_receipt) is not SurfaceNativeContextReceiptV1
         or type(turn.graph_context_execution) is not SurfaceNativeExecutionV1
+        or type(turn.graph_context_receipt.native_query) is NativeBuildRequestQueryV1
         or type(turn.graph_context_execution.policy.action)
         not in (NativeBuildActionV1, NativePlayActionV1, *NATIVE_PLAN_ACTION_TYPES)
         or turn.provenance.surface_resolution != "resolved"
@@ -535,8 +536,8 @@ def validate_decision_phases(execution):
     retrieval_finished = False
     initial_search = None
     events = execution.events
-    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
-    pending_source = type(execution) is BuildPendingExecutionV1
+    from .native_execution import NativeBuildSourceSettledV1, BuildSourceScopeAuthorizedV1, uses_build_source_observation
+    pending_source = uses_build_source_observation(execution)
     if pending_source:
         settlements = [e for e in events if type(e) is NativeBuildSourceSettledV1]
         if len(settlements) != 1:

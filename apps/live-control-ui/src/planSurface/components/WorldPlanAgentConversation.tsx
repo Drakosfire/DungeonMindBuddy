@@ -1580,20 +1580,29 @@ function isSharedBuildWork(work:unknown,worldId:string):work is Extract<import('
 function buildSourceBasis(receipt:WorldBuildGraphReceiptV1|import('../../api/types').BuildSurfaceNativeContextResponseV1['receipt']|import('../../api/types').BuildPendingContextReceiptV1) {
   return receipt.schema==='dmb_surface_native_context_receipt_v1'||receipt.schema==='dmb_build_pending_context_receipt_v1'?receipt.work_context.source_basis:receipt.source_basis;
 }
+function observedBuildConversation(receipt:unknown):unknown {
+  if(!isRecord(receipt))return undefined;
+  if(receipt.schema==='dmb_build_pending_context_receipt_v1')return receipt.conversation_observation;
+  if(receipt.schema==='dmb_surface_native_context_receipt_v1'&&isRecord(receipt.native_query)
+    &&receipt.native_query.schema==='dmb_native_build_request_query_v1')return receipt.native_query.conversation_observation;
+  return undefined;
+}
 function buildReceiptMatchesRequest(receipt:WorldBuildGraphReceiptV1|import('../../api/types').BuildSurfaceNativeContextResponseV1['receipt']|import('../../api/types').BuildPendingContextReceiptV1,request:WorldBuildAgentTurnRequestV1):boolean {
   const source=buildSourceBasis(receipt);
+  const observed=observedBuildConversation(receipt);
   return source.world_id===request.owner_scope.world_id&&source.document_id===request.primary_work.object_id
     &&source.registry_revision===request.primary_work.expected_revision&&source.content_sha256===request.primary_work.expected_content_sha256
-    &&(receipt.schema!=='dmb_build_pending_context_receipt_v1'||!request.build_draft_context
-      ||receipt.conversation_observation.conversation_id===request.build_draft_context.conversation_id
-        &&receipt.conversation_observation.pointer_revision===request.build_draft_context.expected_pointer_revision)
+    &&(observed===undefined||!request.build_draft_context
+      ||isRecord(observed)&&observed.conversation_id===request.build_draft_context.conversation_id
+        &&observed.pointer_revision===request.build_draft_context.expected_pointer_revision)
     &&(receipt.schema!=='dmb_surface_native_context_receipt_v1'||receipt.native_query.schema==='dmb_native_plan_query_unavailable_v1'||receipt.native_query.question===request.message);
 }
 function buildReceiptMatchesGraph(receipt:WorldBuildGraphReceiptV1|import('../../api/types').BuildSurfaceNativeContextResponseV1['receipt']|import('../../api/types').BuildPendingContextReceiptV1,graph:{status:unknown;world_id:unknown;revision_id:unknown}):boolean {
-  if(receipt.schema==='dmb_build_pending_context_receipt_v1')return isRecord(graph)&&graph.status==='not_requested'
+  if(observedBuildConversation(receipt)!==undefined)return isRecord(graph)&&graph.status==='not_requested'
     &&Object.entries(graph).every(([key,value])=>key==='status'||value===null);
-  if(receipt.schema==='dmb_surface_native_context_receipt_v1')return receipt.native_query.schema!=='dmb_native_plan_query_unavailable_v1'
-    &&receipt.native_query.authority.native_world_id===graph.world_id&&receipt.native_query.authority.revision_id===graph.revision_id;
+  if(receipt.schema==='dmb_surface_native_context_receipt_v1')return 'authority' in receipt.native_query
+    &&receipt.native_query.authority?.native_world_id===graph.world_id&&receipt.native_query.authority?.revision_id===graph.revision_id;
+  if(receipt.schema==='dmb_build_pending_context_receipt_v1')return false;
   return receipt.graph_authority.native_world_id===graph.world_id&&receipt.graph_authority.graph_revision===graph.revision_id;
 }
 function isSharedBuildReceipt(value:unknown,worldId:string):value is import('../../api/types').BuildSurfaceNativeContextResponseV1['receipt']|import('../../api/types').BuildPendingContextReceiptV1 {
@@ -1979,9 +1988,8 @@ function isWorldConversationHistory(value: unknown): value is WorldAgentConversa
       || turn.sequence === previousSequence || seenIds.has(turn.turn_id)) return false;
     const rules=isRecord(turn.rules_context)?turn.rules_context:null;
     const context=turn.knowledge_context??rules?.base_context??rules?.unclaimed_context;
-    if(isRecord(context)&&isRecord(context.receipt)&&context.receipt.schema==='dmb_build_pending_context_receipt_v1'
-      &&(!isRecord(context.receipt.conversation_observation)
-        ||context.receipt.conversation_observation.conversation_id!==value.conversation_id))return false;
+    const observed=isRecord(context)?observedBuildConversation(context.receipt):undefined;
+    if(observed!==undefined&&(!isRecord(observed)||observed.conversation_id!==value.conversation_id))return false;
     if (previousSequence !== 0) {
       const currentDirection = turn.sequence > previousSequence ? "ascending" : "descending";
       if (sequenceDirection !== null && currentDirection !== sequenceDirection) return false;
@@ -4565,10 +4573,10 @@ export function WorldPlanAgentConversation({
       const pendingBuildContext=request.primary_work.kind==='build'
         ? mixed?response.rules_context.base_context??response.rules_context.unclaimed_context
           :'knowledge_context' in response?response.knowledge_context:undefined : undefined;
-      const pendingBuild=isRecord(pendingBuildContext)&&isRecord(pendingBuildContext.receipt)
-        &&pendingBuildContext.receipt.schema==='dmb_build_pending_context_receipt_v1'
-        &&isSharedBuildReceipt(pendingBuildContext.receipt,request.owner_scope.world_id)
-        &&pendingBuildContext.receipt.conversation_observation.conversation_id===response.conversation.conversation_id
+      const pendingReceipt=isRecord(pendingBuildContext)?pendingBuildContext.receipt:undefined;
+      const observed=observedBuildConversation(pendingReceipt);
+      const pendingBuild=isRecord(observed)&&isSharedBuildReceipt(pendingReceipt,request.owner_scope.world_id)
+        &&observed.conversation_id===response.conversation.conversation_id
         &&matchesPlayGraphResponse(response.graph,{...request,graph_request:{mode:'none'}} as WorldBuildAgentTurnRequestV1);
       const contextKeys = [...(localLore ? ['lore_save_review'] : mixed ? ['rules_context'] : nativePlay ? ['play_context'] : request.graph_request.mode === 'world' ? ['knowledge_context'] : []),
         ...(sourcePlay ? ['play_source_context'] : [])];

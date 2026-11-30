@@ -80,9 +80,13 @@ class BuildSourceObservationV1(Strict):
     binding: BuildSourceBindingObservedV1 | None
     requested_revision_id: str | None = Field(min_length=1, strict=True)
     observed_head_revision_id: str | None = Field(min_length=1, strict=True)
+    deferred_head: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def observed_scope(self):
+        if self.deferred_head and (self.binding is None or self.requested_revision_id is not None
+                                   or self.observed_head_revision_id is not None):
+            raise ValueError("Deferred head requires an unpinned World binding")
         if self.binding is None:
             if self.observed_head_revision_id is not None:
                 raise ValueError("A head observation requires its observed World binding")
@@ -110,18 +114,24 @@ def validate_pending_source_settlement(receipt, settlement):
         raise ValueError("Source settlement requires the distinct pending Build codec")
     # Do not trust model_copy/model_construct values to have run validators.
     BuildPendingContextReceiptV1.model_validate_json(receipt.model_dump_json(by_alias=True))
+    _join_source_settlement(receipt.context_receipt_sha256, receipt.source_observation, settlement)
+
+
+def _join_source_settlement(receipt_sha256, observed, settlement):
+    from .native_execution import NativeBuildSourceSettledV1
+
     NativeBuildSourceSettledV1.model_validate_json(settlement.model_dump_json(by_alias=True))
-    if settlement.pending_context_receipt_sha256 != receipt.context_receipt_sha256:
+    if settlement.pending_context_receipt_sha256 != receipt_sha256:
         raise ValueError("Source settlement differs from its pending receipt")
-    observed, source = receipt.source_observation, settlement.source_authority
+    source = settlement.source_authority
     binding = observed.binding
     revision = observed.requested_or_observed_revision
-    if binding is None or revision is None:
+    if binding is None or (revision is None and not observed.deferred_head):
         raise ValueError("Unobserved source scope cannot be replaced during settlement")
     if any(getattr(source, key) != getattr(binding, key) for key in (
             "managed_world_id", "native_world_id", "binding_version", "provisioning_id")):
         raise ValueError("Source settlement differs from the observed binding")
-    if source.revision_id != revision:
+    if revision is not None and source.revision_id != revision:
         raise ValueError("Source settlement differs from the requested or observed revision")
 
 
@@ -156,7 +166,7 @@ def _join_pending_source(receipt, execution):
     """Join components already freshly decoded by their owning boundary."""
     from . import types as t
     from .native_context import work_world_id
-    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
+    from .native_execution import BuildPendingExecutionV1
     from .native_context import BuildPendingContextReceiptV1
     from .build_world_context import validate_work_intent
     if type(receipt) is not BuildPendingContextReceiptV1 or type(execution) is not BuildPendingExecutionV1:
@@ -167,17 +177,23 @@ def _join_pending_source(receipt, execution):
             or policy.action.intent.world_id != work_world_id(work)):
         raise ValueError("Pending action, work and observation commitments differ")
     validate_work_intent(work.source_basis, policy.action.intent)
-    for index, event in enumerate(execution.events):
-        if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
-            t.validate_provider_envelope_accounting(receipt.assembled_input,
-                execution.model_copy(update={'events': execution.events[:index]}), event)
-    if receipt.source_observation.requested_revision_id != policy.action.intent.graph_request.revision_pin:
+    return _join_build_source_observation(receipt, execution, receipt.source_observation,
+        receipt.conversation_observation)
+
+
+def _join_build_source_observation(receipt, execution, observed, captured, *, verified_prefix_count=0):
+    """Bind the original source and pointer observations to an acknowledged opening."""
+    from . import types as t
+    from .native_execution import NativeBuildSourceSettledV1, _validate_provider_accounting
+
+    policy, work = execution.policy, receipt.work_context
+    _validate_provider_accounting(receipt.assembled_input, execution, verified_prefix_count)
+    if observed.requested_revision_id != policy.action.intent.graph_request.revision_pin:
         raise ValueError("Pending observation differs from the explicitly requested revision")
     for event in execution.events:
         if type(event) is t.BuildDraftContextCapturedV1:
             if event.record.snapshot.saved_basis() != work.source_basis.model_dump(mode="json", by_alias=True):
                 raise ValueError("Pending working draft differs from its frozen source basis")
-            captured = receipt.conversation_observation
             if (event.record.conversation_id != captured.conversation_id
                     or event.record.expected_pointer_revision != captured.pointer_revision):
                 raise ValueError("Pending draft differs from its captured conversation pointer")
@@ -212,7 +228,7 @@ def _join_pending_source(receipt, execution):
     if not settlements:
         return None
     settlement, = settlements
-    validate_pending_source_settlement(receipt, settlement)
+    _join_source_settlement(receipt.context_receipt_sha256, observed, settlement)
     from .native_batch_completion import selected_read_closure
     from .native_retrieval import NativeReadBatchConcludedV1
 
@@ -264,31 +280,36 @@ def _join_pending_turn_fields(receipt, execution, provenance, intent_fingerprint
     _join_work_context(receipt, provenance)
     if t.submitted_turn_intent_fingerprint_v2(execution.policy.action.intent) != intent_fingerprint:
         raise ValueError("Pending stored request fingerprint differs from admission")
+    _join_build_turn_completion(receipt, execution, completion, assistant_text)
+
+
+def _join_build_turn_completion(receipt, execution, completion, assistant_text):
+    from . import types as t
+    from .native_completion import SurfaceNativeCompletionV1, _join_retained_completion
+
     if completion is None:
         if assistant_text is not None or any(type(event) in (t.CompletionBindingEventV1,
-                t.BuildGeneratedImageCompletionBindingV1) for event in execution.events):
+                t.BuildImageMoveCompletionBindingV1, t.BuildGeneratedImageCompletionBindingV1) for event in execution.events):
             raise ValueError("Pending prefix has no registered terminal output owner")
-    else:
-        from .native_completion import SurfaceNativeCompletionV1, validate_retained_completion
-        if type(completion) is SurfaceNativeCompletionV1:
-            validate_retained_completion(completion, receipt, execution, completion.producing_provider_attempt_id, {})
-        elif type(completion) is t.BuildGeneratedImageCompletionV1:
-            binding = execution.events[-1] if execution.events else None
-            if type(binding) is not t.BuildGeneratedImageCompletionBindingV1:
-                raise ValueError("Pending image review requires its typed completion binding")
-            validate_retained_completion(completion, receipt, execution, binding.provider_attempt_id, {})
-            if assistant_text != "\n".join(segment.text for segment in completion.answer_segments):
-                raise ValueError("Pending image review differs from its completion text")
-            return
-        elif type(completion) in (t.BuildAuthoringCompletionV1, t.BuildImagePreparationCompletionV1):
-            from .build_authoring import validate_native_authoring_binding
-            validate_native_authoring_binding(completion, receipt, execution, completion.provider_attempt_id, {})
-        else:
-            raise ValueError('Pending terminal requires its exact native completion')
+
+        return
+    if type(completion) in (t.BuildImageMoveCompletionV1, t.BuildGeneratedImageCompletionV1):
+        binding = execution.events[-1] if execution.events else None
+        binding_type = (t.BuildImageMoveCompletionBindingV1
+            if type(completion) is t.BuildImageMoveCompletionV1 else t.BuildGeneratedImageCompletionBindingV1)
+        if type(binding) is not binding_type:
+            raise ValueError("Build image review requires its typed completion binding")
+    elif type(completion) in (SurfaceNativeCompletionV1, t.BuildAuthoringCompletionV1, t.BuildImagePreparationCompletionV1):
         bindings = [event for event in execution.events if type(event) is t.CompletionBindingEventV1]
-        if (len(bindings) != 1 or bindings[0].completion_sha256 != t.canonical_sha256(completion)
-                or assistant_text != '\n'.join(segment.text for segment in completion.answer_segments)):
-            raise ValueError('Pending terminal differs from its final completion binding or text')
+        if len(bindings) != 1:
+            raise ValueError('Build terminal requires its unique final completion binding')
+        binding = bindings[0]
+    else:
+        raise ValueError('Build terminal requires its exact native completion')
+    if (binding.completion_sha256 != t.canonical_sha256(completion)
+            or assistant_text != '\n'.join(segment.text for segment in completion.answer_segments)):
+        raise ValueError('Build terminal differs from its final completion binding or text')
+    _join_retained_completion(completion, receipt, execution, binding.provider_attempt_id, {})
 
 
 def validate_pending_submission(submission):
@@ -316,15 +337,20 @@ def _join_pending_turn(turn):
 
 def validate_pending_request_identity(receipt, execution, turn):
     """Exact request join for ordinary and unclaimed mixed completed readers."""
-    from . import types as t
     from .native_context import BuildPendingContextReceiptV1, validate_work_context
     from .native_execution import BuildPendingExecutionV1
-    from .build_draft_context import validate_record_identity
-    from .build_intentional_response import validate_turn_arguments
-    from .retained_conversation import validate_binding
     if (type(receipt), type(execution)) != (BuildPendingContextReceiptV1, BuildPendingExecutionV1):
         raise ValueError('Pending request identity requires its exact receipt/execution pair')
     validate_work_context(receipt, turn.provenance, play_context_receipt=turn.play_context_receipt)
+    _join_build_request_identity(receipt, execution, turn, receipt.conversation_observation)
+
+
+def _join_build_request_identity(receipt, execution, turn, captured):
+    from . import types as t
+    from .build_draft_context import validate_record_identity
+    from .build_intentional_response import validate_turn_arguments
+    from .retained_conversation import validate_binding
+
     if t.submitted_turn_intent_fingerprint_v2(execution.policy.action.intent) != turn.submitted_intent_fingerprint_v2:
         raise ValueError('Pending request identity differs from its admitted intent')
     for event in execution.events:
@@ -332,12 +358,12 @@ def validate_pending_request_identity(receipt, execution, turn):
             validate_binding(event, world_id=turn.world_id, conversation_id=turn.conversation_id,
                 turn_id=turn.turn_id, attempt=turn.attempt)
             if (event.conversation_sequence != turn.sequence
-                    or event.pointer_revision != receipt.conversation_observation.pointer_revision):
+                    or event.pointer_revision != captured.pointer_revision):
                 raise ValueError('Pending retained context differs from its captured turn or pointer')
     intent = execution.policy.action.intent
     if (turn.submitted_intent_fingerprint_v1 is not None
             or turn.world_id != intent.world_id or turn.user_text != intent.message
-            or turn.conversation_id != receipt.conversation_observation.conversation_id
+            or turn.conversation_id != captured.conversation_id
             or turn.provenance.surface_instance_id != intent.surface_instance_id
             or turn.play_context_receipt is not None
             ):
@@ -382,8 +408,8 @@ def pending_work_requests_evidence(work, policy):
 def _pending_evidence_work(execution):
     """Pre-coverage work shape only; never permission for source preparation."""
     from . import types as t
-    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
-    if type(execution) is not BuildPendingExecutionV1:
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+    if not uses_build_source_observation(execution):
         raise ValueError("Pending settlement requires its concrete execution")
     rows = [event for event in execution.events if type(event) is t.BuildRequestedWorkResolutionV1]
     if len(rows) != 1 or any(type(event) is NativeBuildSourceSettledV1 for event in execution.events):
@@ -637,14 +663,22 @@ def pending_retained_work(execution):
 def validate_pending_retained_admission(execution, event):
     """Structural closure; only the locked capture owner can create this event."""
     from . import types as t
-    from .native_execution import NativeBuildSourceSettledV1
+    from .native_corpus import prior_conversation_work
+    from .native_execution import NativeBuildSourceSettledV1, SurfaceNativeExecutionV1
     if type(event) is not t.BuildPriorBodyEvidenceAdmittedV3:
         raise ValueError('Pending retained context requires its full current closure codec')
     prefix = execution.events[:event.sequence]
-    work = pending_retained_work(execution.model_copy(update={'events': prefix}))
+    shared = type(execution) is SurfaceNativeExecutionV1
+    work = (prior_conversation_work(prefix, allow_discussion=True) if shared
+            else pending_retained_work(execution.model_copy(update={'events': prefix})))
+    valid_presentation = (event.presentation_policy == 'retained_conversation_full_v1' if shared
+                          else event.presentation_policy in {
+                              'retained_conversation_semantic_v3', 'retained_conversation_semantic_v4',
+                              'retained_conversation_semantic_v5',
+                          })
     if (work is None or work.event_id != event.work_event_id
             or event.world_id != execution.policy.action.intent.world_id
-            or event.presentation_policy not in {'retained_conversation_semantic_v3', 'retained_conversation_semantic_v4', 'retained_conversation_semantic_v5'}
+            or not valid_presentation
             or any(isinstance(prior, t.BuildPriorBodyEvidenceAdmittedV1)
                 or type(prior) in (NativeBuildSourceSettledV1, BuildAppPageCatalogObservedV1,
                     t.RelatedPagesSelection, t.RelatedPageRead) for prior in prefix)):
@@ -654,10 +688,10 @@ def validate_pending_retained_admission(execution, event):
 def pending_source_free_terminal(execution):
     """Exact acknowledged non-evidence work; never a substitute for a lookup."""
     from . import types as t
-    from .native_execution import (BuildPendingExecutionV1, NativeBuildSourceSettledV1,
+    from .native_execution import (uses_build_source_observation, NativeBuildSourceSettledV1,
         BuildAppPageCatalogObservedV1, native_read_event_ids)
     from .build_intentional_response import UNAVAILABLE, placement_question, validate_resolution_metadata
-    if type(execution) is not BuildPendingExecutionV1:
+    if not uses_build_source_observation(execution):
         return None
     work = [row for row in execution.events if type(row) is t.BuildRequestedWorkResolutionV1]
     if len(work) != 1:
@@ -699,9 +733,9 @@ def pending_source_free_terminal(execution):
 
 def pending_native_terminal(execution):
     """Classify a stored native finish; never grant IO or writer dispatch."""
-    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
+    from .native_execution import uses_build_source_observation, NativeBuildSourceSettledV1
     from .native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
-    if type(execution) is not BuildPendingExecutionV1:
+    if not uses_build_source_observation(execution):
         return None
     if not any(type(e) is NativeBuildSourceSettledV1 for e in execution.events):
         return None

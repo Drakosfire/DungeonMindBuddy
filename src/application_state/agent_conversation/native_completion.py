@@ -129,13 +129,30 @@ def require_object_only_completion(completion):
     return checked
 
 
+def _pending_graph_identity(receipt, execution):
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+
+    if uses_build_source_observation(execution):
+        settlement = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
+        authority = getattr(settlement.native_query, 'authority', None) if settlement is not None else None
+        if authority is None:
+            raise ValueError('Build native citation has no admitted source identity')
+        return authority.managed_world_id, authority.native_world_id, authority.revision_id
+    return None
+
+
 def _validate_citations(completion, receipt, execution, auth, evidence):
     # Evidence is freshly reconstructed by this module's entry point, never an
     # arbitrary caller-supplied list or a second persisted inclusion manifest.
+    pending_identity = None
+    if completion.native_clause_citations or completion.native_assertion_citations:
+        pending_identity = _pending_graph_identity(receipt, execution)
     statements.validate_citation_records(completion, receipt, auth,
-        {read.support.statement_id:read for _,_,read in evidence.native_statements})
+        {read.support.statement_id:read for _,_,read in evidence.native_statements},
+        pending_identity=pending_identity)
     assertions.validate_citation_records(completion, receipt, auth,
-        {(event.event_id,read.assertion.assertion_id):(event,read) for _,event,read in evidence.native_assertions})
+        {(event.event_id,read.assertion.assertion_id):(event,read) for _,event,read in evidence.native_assertions},
+        pending_identity=pending_identity)
     bodies.validate_body_support_citations(completion, evidence.body_excerpts,
         producer=auth.provider_attempt_id,envelope_sha256=auth.envelope_sha256,before_sequence=auth.sequence)
     from .build_related_pages import validate_claims as validate_related_claims

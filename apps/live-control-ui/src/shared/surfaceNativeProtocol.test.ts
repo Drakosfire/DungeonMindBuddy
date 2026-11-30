@@ -387,8 +387,10 @@ it('accepts an inert pending proposal only for its completed receipt without cit
   expect(isBuildPendingContext({...response,completion:{...completion,context_receipt_sha256:'0'.repeat(64)}},buildWork,()=>true)).toBe(false);
 });
 
-it.each(['valid','missing','root','producer','assertion','extra','revision','native-world'])(
-  'binds pending Graph citations to the settled membership and captured scope: %s', mutation=>{
+const observedCitationCases = ['valid','missing','root','producer','assertion','extra','revision','native-world',
+  'deferred','deferred-missing-revision','deferred-foreign-revision'];
+it.each(observedCitationCases.flatMap(mutation => ([['historical',mutation],['shared',mutation]] as const)))(
+  'binds %s Build Graph citations to the settled membership and captured scope: %s', (format,mutation)=>{
     const original=authoredContext(), r=original.receipt, answer=original.completion;
     const c=structuredClone(pendingBuild) as any;
     c.receipt.context_receipt_sha256=r.context_receipt_sha256;
@@ -411,7 +413,36 @@ it.each(['valid','missing','root','producer','assertion','extra','revision','nat
     if(mutation==='extra')c.deferred_build_citations.assertions.push(['extra','f'.repeat(64)]);
     if(mutation==='revision')c.receipt.source_observation.requested_revision_id='foreign';
     if(mutation==='native-world')c.receipt.source_observation.binding.native_world_id='foreign';
-    expect(isBuildPendingContext(c,buildWork,()=>true)).toBe(mutation==='valid');
+    if (mutation.startsWith('deferred')) {
+      c.receipt.source_observation.requested_revision_id = null;
+      c.receipt.source_observation.observed_head_revision_id = null;
+      c.receipt.source_observation.deferred_head = true;
+      if (mutation !== 'deferred-missing-revision') {
+        c.deferred_build_citations.settled_revision_id =
+          mutation === 'deferred-foreign-revision' ? 'foreign-revision' : authority.revision_id;
+      }
+    }
+    const valid = ['valid', 'deferred'].includes(mutation);
+    if (format === 'historical') {
+      expect(isBuildPendingContext(c,buildWork,()=>true)).toBe(valid);
+    } else {
+      c.schema = 'dmb_agent_surface_native_context_response_v1';
+      c.receipt.schema = 'dmb_surface_native_context_receipt_v1';
+      c.receipt.source_authority = c.receipt.source_observation;
+      c.receipt.native_query = {schema:'dmb_native_build_request_query_v1', question:'What happened?',
+        conversation_observation:c.receipt.conversation_observation};
+      delete c.receipt.source_observation;
+      delete c.receipt.conversation_observation;
+      expect(isSurfaceNativeContext(c,buildWork,()=>true,true)).toBe(valid);
+      if (valid) {
+        c.completion = null;
+        c.execution = null;
+        delete c.deferred_build_citations;
+        expect(isSurfaceNativeContext(c,buildWork,()=>true,true)).toBe(true);
+        c.receipt.native_query.conversation_observation.pointer_revision = -1;
+        expect(isSurfaceNativeContext(c,buildWork,()=>true,true)).toBe(false);
+      }
+    }
   },
 );
 

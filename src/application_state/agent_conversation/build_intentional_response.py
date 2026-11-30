@@ -945,6 +945,24 @@ def selected_contract(execution):
     return {key: value for key, value in choice.resolution.items() if key != "source_scope"}
 
 
+def split_build_clarification(execution):
+    """Find question-only work bound to the acknowledged intent ballot itself."""
+    from . import types as t
+
+    openings = [event for event in execution.events if type(event) is t.BuildOpeningIntentSelectedV1]
+    resolutions = [event for event in execution.events if type(event) is t.BuildRequestedWorkResolutionV1]
+    if len(openings) != 1 or len(resolutions) != 1:
+        return None
+    opening, = openings
+    resolution, = resolutions
+    if (opening.requested_work in {"clarify_request", "clarify_creation"}
+            and resolution.requested_work == opening.requested_work
+            and resolution.controller_attempt_id == opening.controller_attempt_id
+            and resolution.resolution.get("source_scope") == "anchored"):
+        return resolution
+    return None
+
+
 def validate_native_action_events(execution):
     """Native Build action ordering through the existing semantic owner.
 
@@ -952,15 +970,32 @@ def validate_native_action_events(execution):
     steps additionally require their existing review/reservation admission.
     """
     from . import types as t
-    caps,capability,_,_=_captured_semantics(execution.policy)
-    latest=outcome=selection=None
+    from .native_execution import BuildSourceScopeAuthorizedV1
+
+    caps,capability,menu,_=_captured_semantics(execution.policy)
+    latest=outcome=selection=opening_intent=None
     for event in execution.events:
         if isinstance(event,t.BuildReviewedActionSelectionV1):
             if (selection is not None or latest is not None or event.capability_sha256!=capability
                     or event.operation not in caps.operations):
                 raise ValueError('Reviewed action lacks its unique pre-provider capability binding')
             selection=event
+        elif isinstance(event, t.BuildOpeningIntentSelectedV1):
+            if (
+                selection is not None or opening_intent is not None
+                or type(latest) is not t.ProviderAttemptAuthorizedEventV5
+                or latest.context_phase != "select" or outcome != "response_received"
+                or latest.provider_attempt_id != event.controller_attempt_id
+                or latest.envelope_sha256 != event.controller_envelope_sha256
+                or (latest.provider, latest.model, latest.api_mode)
+                != execution.policy.provider_roles.controller.identity()
+                or event.requested_work not in _menu_work(menu)
+            ):
+                raise ValueError("Build opening intent differs from its acknowledged controller")
+            opening_intent = event
         elif isinstance(event,t.BuildRequestedWorkResolutionV1):
+            if opening_intent is not None and event.requested_work != opening_intent.requested_work:
+                raise ValueError("Build resolution cannot replace the retained opening intent")
             if (selection is not None or latest is None or outcome!='response_received'
                     or latest.provider_attempt_id!=event.controller_attempt_id
                     or latest.envelope_sha256!=event.controller_envelope_sha256
@@ -969,6 +1004,16 @@ def validate_native_action_events(execution):
             validate_resolution_metadata(event,execution.policy)
             selection=event
         elif isinstance(event,t.ProviderAttemptAuthorizedEventV1):
+            if type(event) is BuildSourceScopeAuthorizedV1:
+                if (opening_intent is None or selection is not None
+                        or opening_intent.sequence + 1 != event.sequence
+                        or event.opening_intent_event_id != opening_intent.event_id
+                        or opening_intent.requested_work in {"clarify_request", "clarify_creation"}
+                        or (event.provider, event.model, event.api_mode)
+                        != execution.policy.provider_roles.controller.identity()):
+                    raise ValueError("Build source scope requires its unresolved opening intent")
+                if event.discovered_pages is not None:
+                    raise ValueError("Observed Build opening cannot include a deferred page inventory")
             if getattr(selection, "typed_image_move", None) in {"move_existing", "unresolved"}:
                 raise ValueError("Typed image movement cannot authorize another provider call")
             if (event.provider,event.model,event.api_mode)==execution.policy.provider_roles.writer.identity():

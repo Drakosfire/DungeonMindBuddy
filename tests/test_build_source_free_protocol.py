@@ -12,6 +12,7 @@ from application_state.errors import ApplicationStateIntegrityError
 from tests.test_build_source_free_routing import (
     pending_execution_pair, pending_execution, seal_pending_receipt,
 )
+from tests.test_native_assertion_source_locators import core_read as core_read
 from tests.test_surface_native_context import provenance_for
 from tests.test_surface_native_turn_records import retained, stored_row, submission
 
@@ -49,6 +50,345 @@ def test_pending_submission_and_actual_stored_row_roundtrip_without_core():
     assert restored.graph_context_receipt.source_observation.binding is None
     assert not hasattr(restored.graph_context_receipt, 'source_authority')
     assert restored.graph_context_execution.schema_ == 'dmb_build_pending_execution_v1'
+
+
+def shared_build_read_events(prefix, receipt, execution, *, fault):
+    from application_state.agent_conversation import native_corpus
+    from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1, SurfaceNativeExecutionPolicyV1
+    from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV2
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from tests.test_native_corpus_source_access import lane, admit, BODY, GM
+    from tests.test_surface_native_execution import controller, outcomes, choice
+    from types import SimpleNamespace
+
+    memory = lane.__wrapped__()
+    admit(memory)
+    context = native_corpus_source.prepare_native_source_context(managed_world_id=memory.bound.managed_world_id,
+        principal=GM, repository=memory.repo, resolve_identity=lambda _: memory.bound)
+    member, = native_corpus_source.capture_native_sources(managed_world_id=memory.bound.managed_world_id,
+        principal=GM, prepared=context).members
+    authority = NativeBuildSourceSettledV1.model_validate_json(json.dumps(prefix[-1])).source_authority
+    catalog = native_corpus.build_native_body_catalog(authority, member, BODY)
+    target = dict(source_artifact_id=member.artifact.source_artifact_id,
+        source_revision_id=member.revision.source_revision_id, content_sha256=member.revision.content_sha256)
+    handle = native_corpus.native_direct_source_handle(authority, **target)
+    policy = SurfaceNativeExecutionPolicyV1.model_validate_json(json.dumps(execution["policy"]))
+    authorization = controller("build", policy, sequence=len(prefix), semantic=False)
+    selection = choice(SimpleNamespace(context_receipt_sha256=receipt["context_receipt_sha256"]),
+        SimpleNamespace(execution_policy_sha256=execution["execution_policy_sha256"]), authorization,
+        authorization.sequence + 3, "select_candidates", (handle,))
+    selection = NativeRetrievalSelectedV2.model_validate(selection.model_dump() | {
+        "kind": "native_retrieval_selected_v2", "post_read_plan": "finish_if_selected_reads_succeed",
+    })
+    grant = native_corpus.NativeDirectSourceAuthorizedV1(
+        event_id=uuid4(), sequence=selection.sequence + 1, provider_attempt_id=authorization.provider_attempt_id,
+        authority=authority, **target,
+    )
+    if fault == "foreign_grant":
+        grant = grant.model_copy(update={"authority": authority.model_copy(update={"binding_version": 2})})
+    observed = native_corpus.NativeDirectSourceObservedV1(
+        event_id=uuid4(), sequence=grant.sequence + 1, authorization_event_id=grant.event_id,
+        catalog=catalog, excerpt=native_corpus.select_native_full_document(catalog, BODY), failure_code=None,
+    )
+    conclusion = NativeReadBatchConcludedV1(
+        event_id=uuid4(), sequence=observed.sequence + 1, selection_event_id=selection.event_id,
+        read_event_ids=(observed.event_id,),
+    )
+    events = [authorization, *outcomes(authorization, authorization.sequence + 1), selection, grant]
+    if fault in {"closed_batch", "foreign_grant", "wrong_closure_read"}:
+        if fault == "wrong_closure_read":
+            conclusion = conclusion.model_copy(update={"read_event_ids": (uuid4(),)})
+        events.extend((observed, conclusion))
+    elif fault == "false_closure":
+        events.append(conclusion.model_copy(update={"sequence": grant.sequence + 1}))
+    return [event.model_dump(mode="json", by_alias=True) for event in events]
+
+
+def shared_build_wire(row, *, mutation=None):
+    from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
+
+    receipt = row["graph_context_receipt"]
+    receipt["schema"] = "dmb_surface_native_context_receipt_v1"
+    receipt["native_query"] = NativeBuildRequestQueryV1.model_validate_json(json.dumps({
+        "question": row["user_text"], "conversation_observation": receipt["conversation_observation"],
+    })).model_dump(mode="json", by_alias=True)
+    receipt["source_authority"] = receipt.pop("source_observation")
+    receipt.pop("conversation_observation")
+    if mutation == "conversation":
+        receipt["native_query"]["conversation_observation"]["conversation_id"] = str(uuid4())
+    elif mutation == "question":
+        receipt["native_query"]["question"] = "Substituted request."
+    elif mutation == "world":
+        receipt["source_authority"]["managed_world_id"] = "other-world"
+    elif mutation == "authority":
+        receipt["source_authority"] = submission("build").graph_context_receipt.source_authority.model_dump(
+            mode="json", by_alias=True)
+    receipt.pop("context_receipt_sha256")
+    receipt["context_receipt_sha256"] = t.canonical_sha256(receipt)
+
+    execution = row["graph_context_execution"]
+    policy = execution["policy"]
+    policy.pop("source_observation_sha256")
+    policy.update(policy_version="surface_native_execution_v1",
+        source_authority_sha256=t.canonical_sha256(receipt["source_authority"]),
+        native_query_sha256=t.canonical_sha256(receipt["native_query"]))
+    if mutation != "missing_flag":
+        policy["build_request_opening"] = True
+    execution.update(schema="dmb_surface_native_execution_v1",
+        context_receipt_sha256=receipt["context_receipt_sha256"])
+    execution["execution_policy_sha256"] = t.canonical_sha256({
+        k: execution[k] for k in ("schema", "context_receipt_sha256", "policy")
+    })
+    binding = {
+        "context_receipt_sha256": receipt["context_receipt_sha256"],
+        "pending_context_receipt_sha256": receipt["context_receipt_sha256"],
+        "execution_policy_sha256": execution["execution_policy_sha256"],
+    }
+    for event in execution["events"]:
+        for key in event.keys() & binding.keys():
+            event[key] = binding[key]
+    if row["completion"] is not None:
+        completion = row["completion"]
+        completion["context_receipt_sha256"] = receipt["context_receipt_sha256"]
+        for field in ("native_clause_citations", "native_assertion_citations"):
+            for citation in completion.get(field, ()):
+                citation["context_receipt_sha256"] = receipt["context_receipt_sha256"]
+        digest = t.canonical_sha256(completion)
+        execution["events"][-1]["completion_sha256"] = digest
+    return receipt, execution
+
+
+def split_legacy_opening_fixture(events):
+    """Supply the shared opening on fixtures that still use a combined vote."""
+    from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
+    from tests.test_surface_native_execution import outcomes
+
+    work = next(e for e in events if e["kind"] == "build_requested_work_resolved_v1")
+    if any(e["kind"] == "build_opening_intent_selected_v1" for e in events) or work["requested_work"] in {
+            "clarify_request", "clarify_creation"}:
+        return
+    start = work["sequence"]
+    first = next(e for e in events[:start] if e["kind"] == "provider_attempt_authorized_v5")
+    intent = t.BuildOpeningIntentSelectedV1(
+        kind="build_opening_intent_selected_v1", event_id=uuid4(), sequence=start,
+        controller_attempt_id=UUID(first["provider_attempt_id"]), controller_envelope_sha256=first["envelope_sha256"],
+        controller_response_sha256=work["controller_response_sha256"], requested_work=work["requested_work"],
+    )
+    scope = BuildSourceScopeAuthorizedV1.model_validate_json(json.dumps(first | {
+        "kind": "build_source_scope_authorized_v1", "context_phase": "source_scope", "sequence": start + 1,
+        "event_id": str(uuid4()), "provider_attempt_id": str(uuid4()), "opening_intent_event_id": str(intent.event_id),
+    }))
+    work["controller_attempt_id"] = str(scope.provider_attempt_id)
+    for event in events[start + 1:]:
+        if event["kind"] == "build_writer_evidence_selection_v2" and event["controller_attempt_id"] == first["provider_attempt_id"]:
+            event["controller_attempt_id"] = str(scope.provider_attempt_id)
+    inserted = (intent, scope, *outcomes(scope, start + 2))
+    for event in events[start:]:
+        event["sequence"] += len(inserted)
+    events[start:start] = (event.model_dump(mode="json", by_alias=True) for event in inserted)
+
+
+def assert_shared_build_terminal_readback(completed):
+    from application_state.agent_conversation.native_writer import model_frame
+
+    row, references = stored_row(completed)
+    _, execution = shared_build_wire(row)
+    split_legacy_opening_fixture(execution["events"])
+    restored = repository._turn_from_row(None, row, references=references)
+    assert restored.assistant_text == completed.assistant_text
+    assert restored.completion.model_dump(mode="json", by_alias=True) == row["completion"]
+    old = completed.graph_context_execution
+    new = restored.graph_context_execution
+
+    def writer_prefix(record):
+        writer = next(e for e in record.events if e.kind == "native_build_writer_authorized_v2")
+        return record.model_copy(update={"events": record.events[:writer.sequence]})
+
+    assert model_frame(completed.graph_context_receipt, writer_prefix(old)) == model_frame(
+        restored.graph_context_receipt, writer_prefix(new))
+    return row, references
+
+
+def shared_build_storage_row(mutation):
+    from datetime import UTC, datetime, timedelta
+
+    from application_state.agent_conversation.build_intentional_response import resolution_for
+    from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
+    from tests.test_build_source_free_routing import pending_settlement
+    from tests.test_surface_native_execution import build_resolution, controller, outcomes
+
+    sub = pending_submission(with_source=True)
+    running = retained(sub, status="running", attempt=1, claim_expires_at=datetime.now(UTC) + timedelta(minutes=1))
+    row, references = stored_row(running)
+    receipt, execution = shared_build_wire(row, mutation=mutation)
+    batches = {"interrupted_batch", "closed_batch", "false_closure", "foreign_grant", "wrong_closure_read"}
+    if mutation in batches | {
+            "opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement",
+            "combined_opening", "missing_scope",
+    }:
+        first_policy = sub.graph_context_execution.policy
+        initial = controller("build", first_policy)
+        intent = t.BuildOpeningIntentSelectedV1(
+            kind="build_opening_intent_selected_v1", event_id=uuid4(), sequence=3,
+            controller_attempt_id=initial.provider_attempt_id, controller_envelope_sha256=initial.envelope_sha256,
+            controller_response_sha256="b" * 64, requested_work="discuss",
+        )
+        scope = BuildSourceScopeAuthorizedV1.model_validate(controller("build", first_policy, sequence=4).model_dump()
+            | {"kind": "build_source_scope_authorized_v1", "context_phase": "source_scope",
+               "opening_intent_event_id": intent.event_id})
+        work = build_resolution(first_policy, scope, 7, turn_id=running.turn_id)
+        work = work.model_copy(update={"resolution": resolution_for(first_policy, "discuss",
+            source_scope="anchored" if mutation == "anchored_settlement" else "source_lookup")})
+        if mutation == "combined_opening":
+            prefix = [initial, *outcomes(initial, 1), build_resolution(first_policy, initial, 3, turn_id=running.turn_id)]
+        elif mutation == "missing_scope":
+            prefix = [initial, *outcomes(initial, 1), intent,
+                      build_resolution(first_policy, initial, 4, turn_id=running.turn_id)]
+        else:
+            prefix = [initial, *outcomes(initial, 1), intent, scope, *outcomes(scope, 5), work]
+        events = [event.model_dump(mode="json", by_alias=True) for event in prefix]
+        if mutation not in {"opening", "combined_opening", "missing_scope"}:
+            settlement = pending_settlement(sub.graph_context_receipt, first_policy, prefix[-1]).model_dump(
+                mode="json", by_alias=True)
+            settlement.update(pending_context_receipt_sha256=receipt["context_receipt_sha256"], sequence=len(prefix))
+            if mutation == "unlinked_settlement":
+                settlement["work_event_id"] = str(uuid4())
+            if mutation == "foreign_settlement":
+                settlement["source_authority"]["revision_id"] = "foreign-revision"
+                settlement["native_query"]["authority"]["revision_id"] = "foreign-revision"
+            events.append(settlement)
+        if mutation in batches:
+            events.extend(shared_build_read_events(events, receipt, execution, fault=mutation))
+        execution["events"] = events
+
+    return sub, row, references
+
+
+@pytest.mark.parametrize("mutation", [
+    None, "conversation", "question", "world", "authority", "missing_flag",
+    "opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement",
+    "combined_opening", "missing_scope", "interrupted_batch", "closed_batch", "false_closure", "foreign_grant",
+    "wrong_closure_read",
+])
+def test_shared_unacquired_build_request_reader_reloads_without_granting_access(mutation):
+    from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
+    from application_state.agent_conversation.native_retrieval import owner
+
+    sub, row, references = shared_build_storage_row(mutation)
+    receipt = row["graph_context_receipt"]
+    execution = row["graph_context_execution"]
+    if mutation not in {None, "opening", "settled", "interrupted_batch", "closed_batch"}:
+        with pytest.raises((ApplicationStateIntegrityError, ValidationError)):
+            repository._turn_from_row(None, row, references=references)
+        return
+    restored = repository._turn_from_row(None, row, references=references)
+    assert type(restored.graph_context_execution) is SurfaceNativeExecutionV1
+    assert restored.status == "running"
+    assert restored.graph_context_receipt.native_query.question == sub.user_text
+    assert restored.graph_context_receipt.source_authority == sub.graph_context_receipt.source_observation
+    if mutation == "interrupted_batch":
+        assert restored.graph_context_execution.events[-1].kind == "native_direct_source_authorized_v1"
+    elif mutation == "closed_batch":
+        from tests.test_native_corpus_source_access import BODY
+
+        read, closed = restored.graph_context_execution.events[-2:]
+        assert closed.read_event_ids == (read.event_id,)
+        assert read.excerpt.text == BODY
+    with pytest.raises(ValueError, match="actual running surface owner"):
+        owner(restored)
+    with pytest.raises(ValidationError, match="Shared Build request producer is not active"):
+        t.TurnSubmission.model_validate_json(json.dumps(sub.model_dump(mode="json", by_alias=True) | {
+            "graph_context_receipt": receipt, "graph_context_execution": execution,
+        }))
+
+
+def test_rollback_reader_fences_shared_interrupted_recovery_and_retry(monkeypatch):
+    from contextlib import nullcontext
+    from application_state.agent_conversation import retry, service
+    from application_state.errors import ApplicationStateConflictError
+
+    _, row, references = shared_build_storage_row('closed_batch')
+    row['status'] = 'interrupted'
+    row['claim_expires_at'] = None
+    turn = repository._turn_from_row(None, row, references=references)
+    app = service.AgentConversationService()
+    conn = object()
+    monkeypatch.setattr(service, '_ready_dsn', lambda: 'unused-test-dsn')
+    monkeypatch.setattr(app, '_transaction', lambda _: nullcontext(conn))
+    monkeypatch.setattr(repository, 'lock_turn', lambda *_: turn)
+    monkeypatch.setattr(repository, 'complete_prepared_build_turn',
+                        lambda *args, **kwargs: pytest.fail('rollback writer was entered'))
+    result = t.TurnResult.model_construct(
+        world_id=turn.world_id, conversation_id=turn.conversation_id,
+        turn_id=turn.turn_id, expected_revision=turn.revision,
+        completion=t.BuildAuthoringCompletionV1.model_construct())
+    with pytest.raises(ApplicationStateConflictError, match='newer serving producer'):
+        app.recover_prepared_build_turn(result)
+    assert retry._settled(conn, turn, lock=True) == 'unverified'
+
+
+def test_shared_build_reader_reopens_a_current_graph_assertion_batch(core_read):
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation.native_execution import (
+        NativeBuildSourceSettledV1, SurfaceNativeExecutionPolicyV1,
+    )
+    from application_state.agent_conversation.native_plan_assertions import (
+        NativePlanAssertionReadObservedV2, compact_assertion_read, object_selection_handle,
+    )
+    from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV2
+    from tests.test_surface_native_execution import choice, controller, outcomes
+
+    _, row, references = shared_build_storage_row("settled")
+    receipt = row["graph_context_receipt"]
+    execution = row["graph_context_execution"]
+    events = execution["events"]
+    settlement = NativeBuildSourceSettledV1.model_validate_json(json.dumps(events[-1]))
+    assertion = core_read.assertion
+    subject = assertion.subject_entity_id
+    query = type(settlement.native_query).model_validate(settlement.native_query.model_dump(by_alias=True) | {
+        "discovered_entity_ids": (subject,),
+        "object_matches": ({"entity_id": subject, "label": "Selected object"},),
+        "assertion_matches": ({
+            "assertion_id": assertion.assertion_id, "subject_entity_id": subject,
+            "discovered_entity_ids": (subject,), "assertion_sha256": t.canonical_sha256(assertion),
+            "label": "Selected assertion",
+        },),
+    })
+    events[-1] = settlement.model_copy(update={"native_query": query}).model_dump(mode="json", by_alias=True)
+    policy = SurfaceNativeExecutionPolicyV1.model_validate_json(json.dumps(execution["policy"]))
+    controller_grant = controller("build", policy, sequence=len(events), semantic=False)
+    selection = choice(SimpleNamespace(context_receipt_sha256=receipt["context_receipt_sha256"]),
+        SimpleNamespace(execution_policy_sha256=execution["execution_policy_sha256"]), controller_grant,
+        controller_grant.sequence + 3, "select_candidates", (object_selection_handle(query, subject),))
+    selection = NativeRetrievalSelectedV2.model_validate(selection.model_dump() | {
+        "kind": "native_retrieval_selected_v2", "post_read_plan": "finish_if_selected_reads_succeed",
+    })
+    grant = t.NativePlanAssertionReadAuthorizedV1(
+        event_id=uuid4(), sequence=selection.sequence + 1, provider_attempt_id=controller_grant.provider_attempt_id,
+        query_sha256=query.sha256, assertion_ids=(assertion.assertion_id,),
+    )
+    compact = compact_assertion_read(core_read)
+    observation = NativePlanAssertionReadObservedV2(
+        event_id=uuid4(), sequence=grant.sequence + 1, authorization_event_id=grant.event_id,
+        reads=(compact,), unavailable_assertion_ids=(), status="complete",
+    )
+    conclusion = NativeReadBatchConcludedV1(
+        event_id=uuid4(), sequence=observation.sequence + 1, selection_event_id=selection.event_id,
+        read_event_ids=(observation.event_id,),
+    )
+    events.extend(event.model_dump(mode="json", by_alias=True) for event in (
+        controller_grant, *outcomes(controller_grant, controller_grant.sequence + 1), selection,
+        grant, observation, conclusion,
+    ))
+    restored = repository._turn_from_row(None, row, references=references)
+    assert restored.graph_context_execution.events[-2:] == [observation, conclusion]
+    assert compact.spans and compact.spans[0].span_sha256 == core_read.spans[0].span_sha256
+
+    execution["events"] = [observation.model_copy(update={"sequence": 0}).model_dump(mode="json", by_alias=True)]
+    with pytest.raises(ApplicationStateIntegrityError) as rejected:
+        repository._turn_from_row(None, row, references=references)
+    assert "cannot precede its source settlement" in str(rejected.value.__cause__)
 
 
 @pytest.mark.parametrize('side', ['receipt', 'execution'])
@@ -3161,6 +3501,9 @@ def test_pending_writer_real_sdk_reply_is_proved_completed_and_stored_readable_w
         candidate = {'answer_segments': [{'kind': 'discussion', 'text': text}], 'limitations': []}
         if 'collaboration' in calls[-1]['text']['format']['schema']['properties']:
             candidate['collaboration'] = None
+        schema = calls[-1]["text"]["format"]["schema"]
+        candidate["schema"] = schema["properties"]["schema"]["const"]
+        candidate["requested_detail_gaps"] = []
         output = json.dumps(candidate, indent=2 if pretty else None, ensure_ascii=False)
         return httpx.Response(200, request=request, json={'id': 'resp_pending', 'object': 'response',
             'created_at': 1, 'model': calls[-1]['model'], 'status': 'completed', 'output': [{
@@ -3175,8 +3518,11 @@ def test_pending_writer_real_sdk_reply_is_proved_completed_and_stored_readable_w
         assert completed.graph_context_execution.events[-1].kind == 'completion_binding'
         row, references = stored_row(completed)
         assert repository._turn_from_row(None, row, references=references) == completed
+        shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
+        shared_row["graph_context_execution"]["events"][-1]["completion_sha256"] = "b" * 64
+        with pytest.raises(ApplicationStateIntegrityError):
+            repository._turn_from_row(None, shared_row, references=shared_refs)
         from copy import deepcopy
-        from application_state.errors import ApplicationStateIntegrityError
         missing_timestamp = completed.model_dump(mode='json', by_alias=True)
         missing_timestamp['completed_at'] = None
         with pytest.raises(ValidationError, match='lifecycle'):
@@ -3529,6 +3875,8 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
         assert 'Do not search again' in rendered
         row, references = stored_row(completed)
         assert repository._turn_from_row(None, row, references=references) == completed
+        shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
+        shared_turn = repository._turn_from_row(None, shared_row, references=shared_refs)
         from apps.live_control_server.services.agent_turn_service import project_plan_turn_context, AgentTurnServiceError
         from apps.live_control_server.models.agent_turn import AgentBuildPendingContextResponseV1
         projected = project_plan_turn_context(completed, delivery_replay=True)
@@ -3550,6 +3898,14 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
         assert type(replay.knowledge_context) is AgentBuildPendingContextResponseV1
         assert replay.answer.text==completed.assistant_text and replay.graph.status=='not_requested'
         assert all(value is None for key,value in replay.graph.model_dump().items() if key!='status')
+        shared_replay = _completed_turn_replay(request,
+            owner={'kind':'world','id':completed.world_id,'name':'Synthetic World'}, turn=shared_turn)
+        assert shared_replay.knowledge_context.receipt == shared_turn.graph_context_receipt
+        assert shared_replay.knowledge_context.completion == shared_turn.completion
+        assert shared_replay.answer.text == replay.answer.text and shared_replay.graph == replay.graph
+        with pytest.raises(AgentTurnServiceError, match='admitted request'):
+            _completed_turn_replay(request.model_copy(update={'message':'Different request'}),
+                owner={'kind':'world','id':completed.world_id}, turn=shared_turn)
         with pytest.raises(AgentTurnServiceError,match='admitted request'):
             _completed_turn_replay(request.model_copy(update={'message':'Different request'}),
                 owner={'kind':'world','id':completed.world_id},turn=completed)
@@ -3590,6 +3946,14 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
             assert body['turns'][0]['knowledge_context']['completion']['collaboration']['destination']['title']=='Maelthor'
             assert body['turns'][0]['conversation_draft_available'] is True
             assert order==['auth','pointer','pointer']
+            order.clear()
+            fake.list_turns = lambda *args, **kwargs: [shared_turn]
+            fresh = client.get(f'/agent/worlds/{completed.world_id}/conversation',
+                params={'include_turn_correlation':'true'})
+            assert fresh.status_code == 200, fresh.text
+            context = fresh.json()['turns'][0]['knowledge_context']
+            assert context == shared_replay.knowledge_context.model_dump(mode='json', by_alias=True)
+            assert order == ['auth', 'pointer', 'pointer']
             order.clear()
             def deny(*args,**kwargs):
                 order.append('denied')
@@ -4057,7 +4421,15 @@ def test_pending_app_writer_real_sdk_reply_binds_saved_page_and_stored_citation_
         text='Ethel dreamed of Maelthor. The cult password is “Remember the rain”.'
         if failure=='access_after':state.denied=True
         candidate={'answer_segments':[{'kind':'related_page_claim','text':text,
-            'read_id':'invented-source' if failure=='alias' else 'source0'}],'limitations':[]}
+            'read_id':'invented-source' if failure=='alias' else 'source0', 'supporting_quotes': [text]}],'limitations':[]}
+        schema = calls[-1]["text"]["format"]["schema"]
+        candidate["schema"] = schema["properties"]["schema"]["const"]
+        candidate["requested_detail_gaps"] = []
+        if "collaboration" in schema["properties"]:
+            candidate["collaboration"] = None
+        from jsonschema import validate
+        if failure is None:
+            validate(candidate, schema)
         return httpx.Response(200,request=request,json={'id':'resp_app_page','object':'response','created_at':1,
             'model':calls[-1]['model'],'status':'completed','output':[{'type':'message','id':'msg_app_page',
                 'role':'assistant','status':'completed','content':[{'type':'output_text','text':json.dumps(candidate),'annotations':[]}]}]})
@@ -4083,8 +4455,13 @@ def test_pending_app_writer_real_sdk_reply_binds_saved_page_and_stored_citation_
             assert binding not in json.dumps(calls[0]['input'])
         row,references=stored_row(completed)
         assert repository._turn_from_row(None,row,references=references)==completed
+        shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
+        shared_row["completion"]["answer_segments"][0]["page"]["registry_revision"] += 1
+        shared_row["graph_context_execution"]["events"][-1]["completion_sha256"] = t.canonical_sha256(
+            shared_row["completion"])
+        with pytest.raises(ApplicationStateIntegrityError):
+            repository._turn_from_row(None, shared_row, references=shared_refs)
         from copy import deepcopy
-        from application_state.errors import ApplicationStateIntegrityError
         forged=deepcopy(row)
         forged['completion']['answer_segments'][0]['page']['registry_revision']+=1
         with pytest.raises(ApplicationStateIntegrityError):
@@ -5031,11 +5408,46 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                         assert projected.deferred_build_citations is None
                     row, references = stored_row(completed)
                     assert repository._turn_from_row(None, row, references=references) == completed
+                    shared_row, shared_refs = assert_shared_build_terminal_readback(completed)
+                    reopened = repository._turn_from_row(None, shared_row, references=shared_refs)
+                    shared_delivery = project_plan_turn_context(reopened, delivery_replay=True)
+                    assert shared_delivery.receipt.native_query.schema_ == "dmb_native_build_request_query_v1"
+                    assert shared_delivery.delivery_replay
+                    if mode == 'loop_selection_main_object':
+                        assert shared_delivery.deferred_build_citations == projected.deferred_build_citations.model_copy(
+                            update={"context_receipt_sha256": reopened.graph_context_receipt.context_receipt_sha256})
+                    else:
+                        assert shared_delivery.deferred_build_citations is None
+                    if mode == 'loop_selection_main_object':
+                        shared_row["completion"]["native_assertion_citations"][0]["read_revision_id"] = "other-revision"
+                        shared_row["graph_context_execution"]["events"][-1]["completion_sha256"] = t.canonical_sha256(
+                            shared_row["completion"])
+                        with pytest.raises(ApplicationStateIntegrityError) as rejected:
+                            repository._turn_from_row(None, shared_row, references=shared_refs)
+                        assert "changed original source support" in str(rejected.value.__cause__)
                     assert len(calls) == (2 if mode == 'loop_selection_main_object' else 3)
                     assert len(opens) == (0 if mode == 'loop_selection_main_object' else 3)
                     assert len(writers) == len(searches) == 1
                     assert all(len(body['state'].get('dialogue_reference', body['state'].get('conversation', {}).get('history', []))) in {60, 120}
                         for body in calls)
+                    service = SimpleNamespace(inspect_turn=lambda **_: reopened)
+                    if mode == 'loop_selection_main_object':
+                        from apps.live_control_server.services.native_statement_clause_reads import open_assertion_source
+
+                        monkeypatch.setattr(native_graph_reads, 'resolve_managed_world_binding', lambda _: memory.bound)
+                        monkeypatch.setattr(native_graph_reads.statements.native, 'repository', lambda: memory.repo)
+                        exact = open_assertion_source(world_id=reopened.world_id, turn_id=reopened.turn_id,
+                            citation_index=0, principal=principal, service=service)
+                        assert exact.citation == reopened.completion.native_assertion_citations[0]
+                    else:
+                        from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
+
+                        exact = open_native_body_excerpt(world_id=reopened.world_id, turn_id=reopened.turn_id,
+                            citation_index=0, principal=principal, service=service,
+                            repository=memory.repo, resolve_identity=lambda _: memory.bound)
+                        assert exact.citation == reopened.completion.native_body_citations[0]
+                    assert exact.content == source_body
+                    assert len(searches) == 1
                     return
                 if mode == 'loop_selection_statblock':
                     from application_state.world_mechanics.types import MechanicsLocator
@@ -5514,8 +5926,9 @@ def test_pending_rules_runtime_restores_completed_calls_without_lookup_or_resend
     assert bindings == ['bind']
 
 @pytest.mark.parametrize('kind', ['build_app_page_selection_authorized_v1', 'build_app_coverage_authorized_v1'])
+@pytest.mark.parametrize('shared', [False, True])
 @pytest.mark.parametrize('mutation', [None, 'schema', 'payload', 'duplicate', 'sequence'])
-def test_pending_app_prompt_capture_keeps_exact_authorization_and_family(monkeypatch, kind, mutation):
+def test_pending_app_prompt_capture_keeps_exact_authorization_and_family(monkeypatch, kind, mutation, shared):
     from application_state.agent_conversation.context_trace_store import validate_prompt_authorization
     from application_state.errors import ApplicationStateValidationError
     state, _, _, _ = pending_page_dispatch_harness(monkeypatch)
@@ -5525,7 +5938,12 @@ def test_pending_app_prompt_capture_keeps_exact_authorization_and_family(monkeyp
         provider=prompt.provider, model=prompt.model, api_mode=prompt.api_mode,
         serializer_version=prompt.serializer_version, envelope_sha256=prompt.payload_sha256)
     execution = dict(schema='dmb_build_pending_execution_v1', events=[event])
-    if mutation == 'schema': execution['schema'] = 'dmb_surface_native_execution_v1'
+    if shared:
+        execution['schema'] = 'dmb_surface_native_execution_v1'
+        execution['policy'] = {'build_request_opening': True}
+    if mutation == 'schema':
+        execution['schema'] = 'dmb_surface_native_execution_v1'
+        execution.pop('policy', None)
     if mutation == 'payload': event['envelope_sha256'] = 'f' * 64
     if mutation == 'duplicate': execution['events'].append(dict(event))
     if mutation is not None:

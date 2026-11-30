@@ -5986,9 +5986,10 @@ def _completed_turn_replay(
         turn.base_projection if turn.base_projection.kind=='unclaimed' else None) if mixed else turn
     stored_receipt = getattr(stored_context,'graph_context_receipt',None)
     shared_native = type(stored_receipt) is _app_state_graph_execution_types().SurfaceNativeContextReceiptV1
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1, NativeBuildRequestQueryV1
     pending_build = type(stored_receipt) is BuildPendingContextReceiptV1
-    if pending_build:
+    observed_build = pending_build or (shared_native and type(stored_receipt.native_query) is NativeBuildRequestQueryV1)
+    if observed_build:
         if not mixed:
             _validate_policy_turn_record(stored_context, require_completed=True)
         if (request.reviewed_step is not None or request.build_authored_references is not None
@@ -6039,7 +6040,7 @@ def _completed_turn_replay(
     primary = turn_meta.provenance.primary_work
     graph_reference = _stored_graph_reference(turn_meta.provenance)
     selected_reference = turn_meta.provenance.selected_object
-    graph_requested = request.graph_request.mode != "none" and lore_reference is None and not pending_build
+    graph_requested = request.graph_request.mode != "none" and lore_reference is None and not observed_build
     if not graph_requested and graph_reference is not None:
         raise AgentTurnServiceError(
             "The completed receipt contains Graph provenance for a non-Graph intent.",
@@ -6890,6 +6891,33 @@ def _pending_plan_citation_membership(receipt, execution, completion):
         statements=sorted(statements), assertions=sorted(assertions))
 
 
+def _observed_build_citation_membership(turn, observation):
+    from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
+    from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
+    from apps.live_control_server.models.agent_turn import DeferredBuildCitationMembership
+
+    completion = turn.completion
+    if type(completion) is not SurfaceNativeCompletionV1:
+        return None
+    citations = (*completion.native_clause_citations, *completion.native_assertion_citations)
+    if not citations:
+        return None
+    # Turn validation already checked the exact writer, read and source bindings.
+    settlement = next((event for event in turn.graph_context_execution.events
+                       if type(event) is NativeBuildSourceSettledV1), None)
+    authority = getattr(settlement.native_query, 'authority', None) if settlement else None
+    if authority is None or any((cite.managed_world_id, cite.native_world_id, cite.read_revision_id)
+            != (authority.managed_world_id, authority.native_world_id, authority.revision_id) for cite in citations):
+        raise ValueError('Build citation presentation differs from its actual settled scope')
+    return DeferredBuildCitationMembership(
+        context_receipt_sha256=turn.graph_context_receipt.context_receipt_sha256,
+        producing_provider_attempt_id=completion.producing_provider_attempt_id,
+        settled_revision_id=authority.revision_id if observation.deferred_head else None,
+        statements=sorted({(c.statement_id, c.campaign_id) for c in completion.native_clause_citations}),
+        assertions=sorted({(c.assertion_id, c.assertion_sha256) for c in completion.native_assertion_citations}),
+    )
+
+
 def project_plan_turn_context(
     turn: Turn,
     *,
@@ -6926,34 +6954,20 @@ def project_plan_turn_context(
             authorization_state,
             completed=turn.status == "completed",
         )
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1, NativeBuildRequestQueryV1
     if type(receipt) is BuildPendingContextReceiptV1:
-        from apps.live_control_server.models.agent_turn import AgentBuildPendingContextResponseV1, DeferredBuildCitationMembership
-        from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
-        completion, membership = turn.completion, None
-        if (type(completion) is SurfaceNativeCompletionV1
-                and (completion.native_clause_citations or completion.native_assertion_citations)):
-            # This is presentation of actual retained acquisition, not a query
-            # reconstructed from metadata or a new source grant.
-            from application_state.agent_conversation.build_pending_native import prepared_pending_source
-            _, query = prepared_pending_source(receipt, execution)
-            # _validate_policy_turn_record above already checks the complete
-            # retained producer/citation binding; do not validate it twice.
-            authority = getattr(query, 'authority', None)
-            if authority is None or any((cite.managed_world_id, cite.native_world_id, cite.read_revision_id)
-                    != (authority.managed_world_id, authority.native_world_id, authority.revision_id)
-                    for cite in [*completion.native_clause_citations, *completion.native_assertion_citations]):
-                raise ValueError('Pending citation presentation differs from its actual settled scope')
-            membership = DeferredBuildCitationMembership(context_receipt_sha256=receipt.context_receipt_sha256,
-                producing_provider_attempt_id=completion.producing_provider_attempt_id,
-                statements=sorted({(c.statement_id, c.campaign_id) for c in completion.native_clause_citations}),
-                assertions=sorted({(c.assertion_id, c.assertion_sha256) for c in completion.native_assertion_citations}))
-        return AgentBuildPendingContextResponseV1(receipt=receipt, completion=completion,
-            execution=execution_projection, delivery_replay=delivery_replay, deferred_build_citations=membership)
+        from apps.live_control_server.models.agent_turn import AgentBuildPendingContextResponseV1
+        return AgentBuildPendingContextResponseV1(receipt=receipt, completion=turn.completion,
+            execution=execution_projection, delivery_replay=delivery_replay,
+            deferred_build_citations=_observed_build_citation_membership(turn, receipt.source_observation))
     if type(receipt) is _app_state_graph_execution_types().SurfaceNativeContextReceiptV1:
         from apps.live_control_server.models.agent_turn import (
             AgentSurfaceNativeContextResponseV1, DeferredBuildCitationMembership,
         )
+        if type(receipt.native_query) is NativeBuildRequestQueryV1:
+            return AgentSurfaceNativeContextResponseV1(receipt=receipt, completion=turn.completion,
+                execution=execution_projection, delivery_replay=delivery_replay,
+                deferred_build_citations=_observed_build_citation_membership(turn, receipt.source_authority))
         from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1, NativeBuildSelectedSourceQueryPendingV1
         from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
         from application_state.agent_conversation.native_execution import effective_native_query
@@ -7397,6 +7411,13 @@ def execute_agent_turn(
                     request, owner=owner, turn=durable_turn, trace_builder=trace)
             if durable_turn is not None:
                 trace.bind_durable_turn(durable_turn)
+            from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
+            if (durable_turn is not None and durable_turn.status != 'completed'
+                    and type(getattr(durable_turn.graph_context_receipt, 'native_query', None))
+                        is NativeBuildRequestQueryV1):
+                raise AgentTurnServiceError(
+                    'This saved attempt needs the newer Build version to resume. You can inspect its history.',
+                    code='turn_receipt_unverifiable', status_code=409, provider_dispatched=False)
             if (durable_turn is not None and request.build_write_capability is not None
                     and _governed_build_turn(request)):
                 from application_state.agent_conversation.build_authoring import recover_prepared_proposal, recover_prepared_image
