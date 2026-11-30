@@ -8,7 +8,7 @@ branch `codex/serving-retire-admitted-passage-offers`. #5241 remains parked.
 The open recovery PRs do not modify this navigator.
 
 The write lease covers this handoff, the source navigator, and the ordinary
-retrieval benchmark note. After an ordinary Plan round promotes an exact
+retrieval benchmark note, and the focused coverage regression fixture. After an ordinary Plan round promotes an exact
 subsection of an inspected document, later Jev ballots must stop offering that
 already supported extent through lexical matches. A never-voted subsection
 remains selectable. A prior vote lacking its exact covered bytes cannot
