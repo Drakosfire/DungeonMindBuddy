@@ -229,3 +229,37 @@ offers remain absent. Six selected Vitest cases passed (114 filtered), including
 real insertion into a multi-paragraph empty draft. A short-lived attempt to add
 those offers passed focused editor tests but was removed before commit when the
 model-visible offset issue was found; that attempt is not delivery evidence.
+
+## Current stacked development evidence
+
+On the uncommitted stacked candidate, 16 focused UI cases passed (159 filtered)
+with Node 24.22.3 and the lockfile's dependencies. They cover blank, whitespace,
+multiple-paragraph and plain block-ID captures; body/end preparation and apply;
+sidecar arrival; concurrent edits; existing nonblank/reference controls; and
+real Send preparation. Three mounted review cases execute `saveBuildProposal`
+with mocked Save and committed readback, construct a fresh editor from the mocked
+saved Markdown, and check a second review does not save again. They do not prove
+a real backend commit, durable review receipt or duplicate prevention after a
+cold session. Presentation sidecars are excluded from blank-page authority.
+
+The UI app TypeScript project passed. An extra ad hoc test-file type check remains
+red with diagnostics throughout existing tests; new test-line diagnostics were
+corrected, but this custom check is not claimed green. Initial setup attempts
+failed because `npm` was absent from PATH, peer resolution needed the existing
+legacy mode, Vite's cache was outside sandbox write access, and the first TypeScript
+invocation disabled required incremental compilation. The successful locked
+run used disposable scratch. The CI inventory check remains red: three
+unclassified image tests and one duplicate classification were all present at
+the pinned parent. The blank HTTP regression was moved intact into the already
+classified `test_native_build_work_view.py`, avoiding a new inventory entry.
+
+Five focused synthetic authenticated HTTP cases passed, with five existing
+fixture serializer warnings: the original blank/populated comparison and
+captured, body and end target results. These inject offers into the request and
+script decisions; their actual nested and top-level writer packets contain
+semantic choices rather than host positions. They do not join the frontend to
+HTTP, establish real-model target choice or prove source citations. The App
+clone and frontend scratch remain owned until final exact-head checks. Actual
+joined Send, backend Save/cold reopen, cross-reload replay, retained-sidecar
+behavior, automatic placement, real providers and signed-in production
+acceptance remain unproven. No current-head or release claim follows yet.

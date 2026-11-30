@@ -263,17 +263,24 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
   function target(captured:CapturedBuildInsertion) {
     const {basis,pageBodyTarget,pageEndTarget}=captured;
     if(pageBodyTarget&&pageEndTarget)throw new Error('Conflicting page targets. Nothing was inserted.');
+    const blank = isEmptyPage(JSON.parse(captured.editorJson),captured.draftMarkdown);
+    if(blank && getCurrent()?.pagePresentation)
+      throw new Error('This empty page has a presentation layout. Nothing was inserted.');
     if(pageEndTarget){
       if(pageEndTarget.end!==captured.editor.state.doc.content.size)throw new Error('The captured page end changed. Nothing was inserted.');
-      admitMarkdownInsertion(captured.draftMarkdown);
-      if(!canonicalProjection(captured.editor,captured.draftMarkdown))throw new Error('This page contains unsupported formatting. Nothing was inserted.');
+      if(!blank){
+        admitMarkdownInsertion(captured.draftMarkdown);
+        if(!canonicalProjection(captured.editor,captured.draftMarkdown))throw new Error('This page contains unsupported formatting. Nothing was inserted.');
+      }
       pageBodyReferences(JSON.parse(captured.editorJson));
       return pageEndTarget.end;
     }
     if(pageBodyTarget){
       if(pageBodyTarget.end!==captured.editor.state.doc.content.size)throw new Error('The captured page body changed. Nothing was replaced.');
-      admitMarkdownInsertion(captured.draftMarkdown);
-      if(!canonicalProjection(captured.editor,captured.draftMarkdown))throw new Error('This page contains unsupported formatting. Nothing was replaced.');
+      if(!blank){
+        admitMarkdownInsertion(captured.draftMarkdown);
+        if(!canonicalProjection(captured.editor,captured.draftMarkdown))throw new Error('This page contains unsupported formatting. Nothing was replaced.');
+      }
       pageBodyReferences(JSON.parse(captured.editorJson));
       return {from:0,to:pageBodyTarget.end};
     }
@@ -396,18 +403,20 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
           ...(!selection.empty ? {selection:{end:selection.to,text:selectedText}} : {}) } };
       assertSame(captured);
       const document = now.editor.getJSON();
-      if (selection instanceof TextSelection && selection.empty && selection.$from.depth === 1
-          && selection.$from.parent.type.name === 'paragraph' && isEmptyPage(document,draftMarkdown)) {
+      const emptyDocument = isEmptyPage(document,draftMarkdown);
+      if (!now.pagePresentation && selection instanceof TextSelection && selection.empty && selection.$from.depth === 1
+          && selection.$from.parent.type.name === 'paragraph' && emptyDocument) {
         captured.emptyPage = true;
       }
-      if (selection.empty && supportsRootProse(now.editor.getJSON()) &&
+      if (selection.empty && !emptyDocument && supportsRootProse(now.editor.getJSON()) &&
           canonicalProjection(now.editor, draftMarkdown, true)) {
         captured.contextualProse = true;
       }
       try{
-        admitMarkdownInsertion(draftMarkdown);
         pageBodyReferences(JSON.parse(editorJson));
-        if(canonicalProjection(now.editor,draftMarkdown)){
+        const blank = captured.emptyPage && !now.pagePresentation;
+        if (!blank) admitMarkdownInsertion(draftMarkdown);
+        if(blank || canonicalProjection(now.editor,draftMarkdown)){
           captured.pageBodyOffer={end:now.editor.state.doc.content.size};
           captured.pageEndOffer={end:now.editor.state.doc.content.size};
         }

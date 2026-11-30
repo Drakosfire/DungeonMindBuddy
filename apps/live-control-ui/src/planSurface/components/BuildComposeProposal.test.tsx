@@ -504,6 +504,8 @@ it('prepares ordinary Send from the real empty editor bridge',async()=>{
   expect(prepared?.capability?.draft_markdown.trim()).toBe('');
   expect(prepared?.capability?.basis).toMatchObject({world_id:'world',document_id:'doc',caret:1});
   expect(prepared?.capability?.boundary_editor_json).toBeUndefined();
+  expect(prepared?.capability?.page_body_offer).toEqual({end:editor.state.doc.content.size});
+  expect(prepared?.capability?.page_end_offer).toEqual({end:editor.state.doc.content.size});
  } finally {editor.destroy();}
 });
 

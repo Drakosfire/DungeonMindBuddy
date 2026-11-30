@@ -963,3 +963,101 @@ def test_unknown_captured_writer_outcome_refuses_retry_input(lane, tmp_path, mon
     _fresh_case(lane, tmp_path, monkeypatch, 'retry_unknown', True, False, True,
         requested_work='write_current_page', message='Add a short entry to this page.',
         capture_pending=True)
+
+
+
+from hashlib import sha256
+import inspect
+
+import pytest
+
+from application_state.build_proposal.service import BuildProposalService
+from tests.test_native_plan_assertions import lane as lane
+import tests.test_surface_native_build_ordinary as ordinary
+
+
+class ProposalObserved(Exception):
+    """Stop the shared fixture after checking its actual HTTP result."""
+
+
+@pytest.mark.parametrize("blank", [True, False], ids=["blank-draft", "populated-control"])
+def test_captured_draft_reaches_persisted_proposal(lane, tmp_path, monkeypatch, blank):
+    # The shared fixture has active owners. Adapt only its synthetic input and
+    # a substring-count assertion that is ambiguous for a newline; its exact
+    # current_draft.markdown assertion and real authorization remain intact.
+    source = inspect.getsource(ordinary._fresh_case)
+    draft = "text = image_markdown + 'An unsaved orchid possibility. Never a played fact. 🌸'"
+    assert source.count(draft) == 1
+    if blank:
+        source = source.replace(draft, "text = '\\n'")
+        count = ("if mode:\n                    assert body['input'].count("
+                 "json.dumps(expected_draft, ensure_ascii=False)[1:-1]) == 1")
+        assert source.count(count) == 1
+        source = source.replace(count, "if mode:\n                    if expected_draft.strip():\n"
+                                "                        assert body['input'].count("
+                                "json.dumps(expected_draft, ensure_ascii=False)[1:-1]) == 1")
+    namespace = {}
+    exec(compile(source, "<blank-build-http-fixture>", "exec"), ordinary.__dict__, namespace)
+
+    def send(client, world, body):
+        if blank:
+            digest = sha256(b"\n").hexdigest()
+            assert body["build_draft_context"]["snapshot"]["draft_markdown"] == "\n"
+            assert body["build_write_capability"]["draft_markdown"] == "\n"
+            assert body["build_write_capability"]["basis"]["draft_sha256"] == digest
+        response = client.post("/api/live/agent/turn", json=body)
+        assert response.status_code == 200, response.text
+        action = BuildProposalService().get(world, response.json()["knowledge_context"]["completion"]["action_id"])
+        assert action.state == "proposed" and not action.inserted_in_draft
+        if blank:
+            assert action.reservation.basis.draft_sha256 == digest
+        raise ProposalObserved()
+
+    with pytest.raises(ProposalObserved):
+        namespace["_fresh_case"](
+            lane, tmp_path, monkeypatch, None, True, False, True,
+            requested_work="write_current_page", message="Write a short timeline on this page.", dispatch=send,
+        )
+
+
+@pytest.mark.parametrize('target', ['captured', 'page_body', 'page_end'])
+def test_blank_draft_offers_reach_native_writer_and_persist_target(lane, tmp_path, monkeypatch, target):
+    source = inspect.getsource(ordinary._fresh_case)
+    draft = "text = image_markdown + 'An unsaved orchid possibility. Never a played fact. 🌸'"
+    assert source.count(draft) == 1
+    source = source.replace(draft, "text = '\\n'")
+    count = ("if mode:\n                    assert body['input'].count("
+             "json.dumps(expected_draft, ensure_ascii=False)[1:-1]) == 1")
+    assert source.count(count) == 1
+    source = source.replace(count, "if mode:\n                    if expected_draft.strip():\n"
+                            "                        assert body['input'].count("
+                            "json.dumps(expected_draft, ensure_ascii=False)[1:-1]) == 1")
+    namespace = {}
+    exec(compile(source, '<blank-build-target-http-fixture>', 'exec'), ordinary.__dict__, namespace)
+
+    def send(client, _world, body, _decisions):
+        assert body['build_write_capability']['draft_markdown'] == '\n'
+        assert body['build_write_capability'].get('boundary_editor_json') is None
+        body['build_write_capability']['page_body_offer'] = {'end': 2}
+        body['build_write_capability']['page_end_offer'] = {'end': 2}
+        return client.post('/api/live/agent/turn', json=body)
+
+    run = namespace['_fresh_case'](lane, tmp_path, monkeypatch, None, True, False, True,
+        requested_work='write_current_page', message='Write a short timeline on this page.',
+        native_target_override=target, capture_pending=True, dispatch=send)
+    assert run.response.status_code == 200, run.response.text
+    record, = BuildProposalService().list(run.world, run.turn.conversation_id)
+    assert record.state == 'proposed' and record.proposal.target == target and not record.inserted_in_draft
+    packet = json.loads(json.loads(run.writer.calls[-1].content)['input'])
+    assert packet['surface_work']['build_work']['edit_target'] == {
+        'kind': 'offered_page_targets', 'captured': {'kind': 'insert_at_caret'},
+        'offers': ['page_body', 'page_end']}
+    assert packet['page_body_offer'] is True and packet['page_end_offer'] is True
+    def keys(value):
+        if isinstance(value, dict):
+            return set(value) | set().union(*(keys(item) for item in value.values()))
+        if isinstance(value, list):
+            return set().union(*(keys(item) for item in value))
+        return set()
+    assert not {'caret', 'world_id', 'document_id', 'content_sha256', 'draft_sha256',
+                'editor_sha256', 'idempotency_key', 'conversation_id', 'end'} & keys(packet)
