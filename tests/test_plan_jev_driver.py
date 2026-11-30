@@ -546,16 +546,19 @@ def test_mixed_selection_closes_objects_before_passages_native_and_rules(plan_ad
         outside('rules');rules.selected=True
     rules.lookup_selected=lookup
     driver=PlanJevDriver(a,rules=rules)
-    native=RetrievalCandidate(handle='source:synthetic',label='Synthetic source',kind='Source')
-    driver.native_sources=SimpleNamespace(offered=lambda:(native,),
-        select=lambda handles:outside('native'),unavailable=lambda _:pytest.fail('Unexpected unavailable'))
+    before_rules = ('native-body:first:section', 'native-body:second:section')
+    after_rules = ('native-body:third:section',)
+    native = tuple(RetrievalCandidate(handle=h, label=h, kind='Source') for h in (*before_rules, *after_rules))
+    driver.native_sources = SimpleNamespace(offered=lambda: native,
+        select=lambda handles: outside(tuple(handles)), unavailable=lambda _: pytest.fail('Unexpected unavailable'))
     driver._read_new_sources=lambda operations:outside('passages')
-    offered=(native,driver.catalog['node:pond'][1],rules_candidate(),driver.catalog['node:bridge'][1])
+    offered = (*native[:2], driver.catalog['node:pond'][1], rules_candidate(),
+        driver.catalog['node:bridge'][1], native[2])
     dispatch=PlanJevDispatch(a,offered)
     asyncio.run(dispatch.run(transport=Decisions(),api_key='synthetic-not-secret'))
     driver.current=dispatch
     driver.apply(dispatch)
-    assert events==['open','pond','bridge','close','passages','native','rules']
+    assert events == ['open', 'pond', 'bridge', 'close', 'passages', before_rules, 'rules', after_rules]
     assert rules.selected and driver.attempted_nodes=={'pond','bridge'}
 
 

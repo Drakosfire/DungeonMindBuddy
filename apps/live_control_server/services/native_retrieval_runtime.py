@@ -1,9 +1,26 @@
 """Advance retrieval only after the preceding result has been applied."""
 
+from itertools import groupby
 from uuid import uuid4
 
 from application_state.agent_conversation.native_batch_completion import selected_read_closure
 from application_state.agent_conversation.native_execution import BuildPendingExecutionV1
+
+
+def selected_corpus_batches(handles, offered):
+    """Keep corpus batches contiguous in the acknowledged selection."""
+    physical = ('native-direct-source:', 'native-body:', 'native-full-document:', 'native-corpus-search:')
+
+    def batchable(handle):
+        return handle in offered and handle.startswith(physical)
+
+    for contiguous, group in groupby(handles, key=batchable):
+        if contiguous:
+            yield tuple(group)
+        else:
+            for handle in group:
+                if handle in offered:
+                    yield (handle,)
 
 
 def conclude_final_batch(adapter, selection_event_id):
