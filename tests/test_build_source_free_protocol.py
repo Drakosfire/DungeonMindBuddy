@@ -51,16 +51,22 @@ def test_pending_submission_and_actual_stored_row_roundtrip_without_core():
     assert restored.graph_context_execution.schema_ == 'dmb_build_pending_execution_v1'
 
 
-@pytest.mark.parametrize("mutation", [None, "conversation", "question", "world", "authority", "event"])
+@pytest.mark.parametrize("mutation", [
+    None, "conversation", "question", "world", "authority", "missing_flag",
+    "opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement",
+    "combined_opening",
+])
 def test_shared_unacquired_build_request_reader_reloads_without_granting_access(mutation):
     from datetime import UTC, datetime, timedelta
 
     from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
-    from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
+    from application_state.agent_conversation.build_intentional_response import resolution_for
+    from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1, SurfaceNativeExecutionV1
     from application_state.agent_conversation.native_retrieval import owner
-    from tests.test_surface_native_execution import controller
+    from tests.test_build_source_free_routing import pending_settlement, pending_work_prefix
+    from tests.test_surface_native_execution import build_resolution, controller, outcomes
 
-    sub = pending_submission()
+    sub = pending_submission(with_source=True)
     running = retained(sub, status="running", attempt=1, claim_expires_at=datetime.now(UTC) + timedelta(minutes=1))
     row, references = stored_row(running)
     receipt = row["graph_context_receipt"]
@@ -88,16 +94,43 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
     policy.update(policy_version="surface_native_execution_v1",
         source_authority_sha256=t.canonical_sha256(receipt["source_authority"]),
         native_query_sha256=t.canonical_sha256(receipt["native_query"]))
+    if mutation != "missing_flag":
+        policy["build_request_opening"] = True
     execution.update(schema="dmb_surface_native_execution_v1",
         context_receipt_sha256=receipt["context_receipt_sha256"])
     execution["execution_policy_sha256"] = t.canonical_sha256({
         k: execution[k] for k in ("schema", "context_receipt_sha256", "policy")
     })
-    if mutation == "event":
-        execution["events"] = [controller("build", sub.graph_context_execution.policy).model_dump(
-            mode="json", by_alias=True)]
+    if mutation in {"opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement", "combined_opening"}:
+        first_policy = sub.graph_context_execution.policy
+        initial = controller("build", first_policy)
+        intent = t.BuildOpeningIntentSelectedV1(
+            kind="build_opening_intent_selected_v1", event_id=uuid4(), sequence=3,
+            controller_attempt_id=initial.provider_attempt_id, controller_envelope_sha256=initial.envelope_sha256,
+            controller_response_sha256="b" * 64, requested_work="discuss",
+        )
+        scope = BuildSourceScopeAuthorizedV1.model_validate(controller("build", first_policy, sequence=4).model_dump()
+            | {"kind": "build_source_scope_authorized_v1", "context_phase": "source_scope",
+               "opening_intent_event_id": intent.event_id})
+        work = build_resolution(first_policy, scope, 7, turn_id=running.turn_id)
+        work = work.model_copy(update={"resolution": resolution_for(first_policy, "discuss",
+            source_scope="anchored" if mutation == "anchored_settlement" else "source_lookup")})
+        prefix = ([initial, *outcomes(initial, 1), intent, scope, *outcomes(scope, 5), work]
+                  if mutation != "combined_opening" else pending_work_prefix(first_policy))
+        events = [event.model_dump(mode="json", by_alias=True) for event in prefix]
+        if mutation not in {"opening", "combined_opening"}:
+            settlement = pending_settlement(sub.graph_context_receipt, first_policy, prefix[-1]).model_dump(
+                mode="json", by_alias=True)
+            settlement.update(pending_context_receipt_sha256=receipt["context_receipt_sha256"], sequence=len(prefix))
+            if mutation == "unlinked_settlement":
+                settlement["work_event_id"] = str(uuid4())
+            if mutation == "foreign_settlement":
+                settlement["source_authority"]["revision_id"] = "foreign-revision"
+                settlement["native_query"]["authority"]["revision_id"] = "foreign-revision"
+            events.append(settlement)
+        execution["events"] = events
 
-    if mutation is not None:
+    if mutation not in {None, "opening", "settled"}:
         with pytest.raises((ApplicationStateIntegrityError, ValidationError)):
             repository._turn_from_row(None, row, references=references)
         return
