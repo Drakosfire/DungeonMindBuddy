@@ -2,15 +2,16 @@
 
 **ACTIVE for stacked implementation only; no merge or deployment.** Parent
 [#5253](https://github.com/Drakosfire/DungeonMindBuddy/pull/5253) is pinned at
-`2c9ee972327e8a1a2ecf6674c9d97077fadbe2ca`; this branch merges that exact
+`1932538e1834d479b63bc7e043063d3646fd682a`; this branch merges that exact
 parent without rewriting the prior draft. The user authorized the empty-page
 workflow and review of page-target choice. Extend the current capture to offer
 and apply captured, whole-page and page-end targets on genuinely empty pages,
 keeping numeric positions host-side and preserving no-op, stale and unsupported
-controls. The parent is independently source-reviewed but parked; it must be
-rebased and requalified after the legacy prompt-boundary prerequisite. Merge
-order is that prerequisite, #5253, then this PR after its own rebase and review;
-the serving parent, rollback and publisher constraints remain unresolved.
+controls. The parent is independently source-reviewed but parked pending serving
+parent reconciliation. Merge order is requalified #5253, then this PR after its
+own rebase and review. Verify candidate-specific prompt exposure and compatible
+rollback; inherited legacy exposure is a separate required successor. The
+serving parent and publisher constraints remain unresolved.
 Automatic placement and signed-in production acceptance follow separately.
 
 Exclusive expected writes: this handoff; `buildComposeBridge.ts` and its test;
@@ -24,7 +25,7 @@ clone if DB checks are needed. Prove empty/whitespace, structured/nonempty,
 read-only and stale controls, each offered target's exact apply, reference
 preservation, replay, Save/reopen and no duplicate insertion at the real owning
 boundary. Record scripted and actual-provider evidence separately. Review the
-exact cumulative head independently. The broader production hold remains.
+exact cumulative head independently. The production workflow remains incomplete.
 
 The user's one-shot question about current `main`, the governing `AGENTS.md`,
 lessons and shipped work was answered after fetching `ea7cd997fa55`; do not
