@@ -209,7 +209,7 @@ def confirm_lore_page(dsn: str, *, world_id: str, principal_subject: str,
             raise ApplicationStateConflictError("Open the exact lore save review before confirming")
         title = turn.completion.collaboration.destination.title
         for ordinal, citation in enumerate(turn.completion.native_body_citations):
-            if verify_source(turn.turn_id, ordinal).citation != citation:
+            if verify_source(turn, ordinal) != citation:
                 raise ApplicationStateConflictError("Lore review source differs from its exact citation")
         page, revision = pages.create_committed_lore_page(
             conn, world_id=world_id, title=title, markdown=_body(turn),
