@@ -4285,6 +4285,8 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == outcome:
                     return turn, False
                 raise ApplicationStateConflictError('Pending controller already has an observed SDK outcome')
+            if type(authorization) is NativeRetrievalAuthorizedV1:
+                return self._append_pending_retrieval_suffix(conn, turn, (outcome,))
             try:
                 execution = BuildPendingExecutionV1.model_validate_json(json.dumps(
                     turn.graph_context_execution.model_dump(mode='json', by_alias=True) | {
@@ -4372,6 +4374,8 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == outcome:
                     return turn, False
                 raise ApplicationStateConflictError('Pending outcome identity was reused with changed content')
+            if type(authorization) is NativeRetrievalAuthorizedV1:
+                return self._append_pending_retrieval_suffix(conn, turn, (outcome,))
             return self._append_pending_checked(conn, turn, outcome, expected_revision)
 
     def record_pending_app_page_selection(self, world_id, conversation_id, turn_id, *,
