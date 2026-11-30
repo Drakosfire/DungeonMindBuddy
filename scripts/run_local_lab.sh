@@ -29,7 +29,7 @@ verify_directory() {
 }
 
 export TMPDIR="$task_root/scratch"
-export UV_CACHE_DIR="$task_root/cache/uv"
+export UV_CACHE_DIR="$projects/.cache/uv"
 export UV_PROJECT_ENVIRONMENT="$task_root/cache/venv"
 for path in "$TMPDIR" "$UV_CACHE_DIR" "$UV_PROJECT_ENVIRONMENT"; do
   verify_directory "$path"
