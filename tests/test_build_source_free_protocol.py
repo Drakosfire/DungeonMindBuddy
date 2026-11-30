@@ -294,8 +294,11 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
         read, closed = restored.graph_context_execution.events[-2:]
         assert closed.read_event_ids == (read.event_id,)
         assert read.excerpt.text == BODY
-    with pytest.raises(ValueError, match="actual running surface owner"):
-        owner(restored)
+    if mutation in {"settled", "interrupted_batch", "closed_batch"}:
+        assert owner(restored) == (restored.graph_context_receipt, restored.graph_context_execution)
+    else:
+        with pytest.raises(ValueError, match="no admitted native source settlement"):
+            owner(restored)
     with pytest.raises(ValidationError, match="Shared Build request producer is not active"):
         t.TurnSubmission.model_validate_json(json.dumps(sub.model_dump(mode="json", by_alias=True) | {
             "graph_context_receipt": receipt, "graph_context_execution": execution,
@@ -360,10 +363,102 @@ def test_shared_build_reader_reopens_a_current_graph_assertion_batch(core_read):
     assert restored.graph_context_execution.events[-2:] == [observation, conclusion]
     assert compact.spans and compact.spans[0].span_sha256 == core_read.spans[0].span_sha256
 
+    from application_state.agent_conversation.native_reads import observe_selected_read_locked
+
+    execution["events"].pop()
+    before_closure = repository._turn_from_row(None, row, references=references)
+    replay = observe_selected_read_locked(before_closure, event_id=observation.event_id,
+        authorization_event_id=grant.event_id, reads=(core_read,), unavailable_ids=())
+    assert replay == observation
+    with pytest.raises(ValueError, match='changed the recorded outcome'):
+        observe_selected_read_locked(before_closure, event_id=observation.event_id,
+            authorization_event_id=grant.event_id, reads=(), unavailable_ids=())
+
     execution["events"] = [observation.model_copy(update={"sequence": 0}).model_dump(mode="json", by_alias=True)]
     with pytest.raises(ApplicationStateIntegrityError) as rejected:
         repository._turn_from_row(None, row, references=references)
     assert "cannot precede its source settlement" in str(rejected.value.__cause__)
+
+
+def test_shared_build_selected_batch_uses_real_app_checkpoint(application_state_dsn):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from application_state.agent_conversation.native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1
+    from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
+    from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
+    from application_state.unit_of_work import unit_of_work
+    from tests.application_state.test_agent_conversation_postgres import _new
+
+    sub, row, _ = shared_build_storage_row("settled")
+    service = AgentConversationService()
+    chat = _new(service, sub.world_id)
+    world, chat_id, turn_id = sub.world_id, chat.conversation_id, row["turn_id"]
+    receipt = row["graph_context_receipt"]
+    receipt["native_query"]["conversation_observation"] = {
+        "conversation_id": str(chat_id), "pointer_revision": service.get_world_pointer(world).revision,
+    }
+    receipt.pop("context_receipt_sha256")
+    receipt["context_receipt_sha256"] = t.canonical_sha256(receipt)
+    execution = row["graph_context_execution"]
+    execution["context_receipt_sha256"] = receipt["context_receipt_sha256"]
+    execution["policy"]["native_query_sha256"] = t.canonical_sha256(receipt["native_query"])
+    execution["execution_policy_sha256"] = t.canonical_sha256({
+        key: execution[key] for key in ("schema", "context_receipt_sha256", "policy")})
+    execution["events"][-1]["pending_context_receipt_sha256"] = receipt["context_receipt_sha256"]
+    suffix = shared_build_read_events(execution["events"], receipt, execution, fault="closed_batch")
+    execution["events"].extend(suffix[:-3])
+    context = SurfaceNativeContextReceiptV1.model_validate_json(json.dumps(receipt))
+    prepared = SurfaceNativeExecutionV1.model_validate_json(json.dumps(execution))
+    empty = prepared.model_copy(update={"events": []})
+
+    # Seed the shared storage shape without activating the ordinary producer.
+    submission = SimpleNamespace(**(vars(sub) | {
+        "conversation_id": chat_id, "graph_context_receipt": context, "graph_context_execution": empty}))
+    with unit_of_work(application_state_dsn) as conn:
+        accepted = repository.insert_turn(conn, turn_id=turn_id, request_fingerprint="a" * 64,
+            idempotency_fingerprint="b" * 64, submitted_intent_fingerprint_v2=row["submitted_intent_fingerprint_v2"],
+            submission=submission, sequence=1, now=repository.database_clock(conn))
+    running = service.claim_turn(world, chat_id, turn_id, expected_revision=accepted.revision).turn
+    with unit_of_work(application_state_dsn) as conn:
+        selected = repository.update_graph_execution(conn, world_id=world, turn_id=turn_id,
+            expected_revision=running.revision, execution=prepared)
+
+    grant, observed, closure = (
+        cls.model_validate_json(json.dumps(data))
+        for cls, data in zip((NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, NativeReadBatchConcludedV1),
+            suffix[-3:], strict=True)
+    )
+    command = (grant.model_dump(include={"event_id", "source_artifact_id", "source_revision_id", "content_sha256"}),)
+    def execute(method, turn, *, access=True, **data):
+        return getattr(service, method)(world, chat_id, turn_id, expected_revision=turn.revision,
+            expected_attempt=turn.attempt, authorize_current_access=lambda *_: access, **data)
+
+    with pytest.raises(ApplicationStateConflictError, match="Current App access"):
+        execute("authorize_native_direct_sources", selected, grants=command, access=False)
+    assert service.inspect_turn(world_id=world, turn_id=turn_id) == selected
+    granted, fresh = execute("authorize_native_direct_sources", selected, grants=command)
+    assert fresh and granted.graph_context_execution.events[-1] == grant
+    assert service.inspect_turn(world_id=world, turn_id=turn_id) == granted
+    with pytest.raises(ApplicationStateConflictError, match="stale"):
+        execute("authorize_native_direct_sources", selected, grants=command)
+    with pytest.raises(ApplicationStateValidationError):
+        execute("conclude_native_read_batch", granted, event_id=closure.event_id, selection_event_id=closure.selection_event_id)
+
+    outcomes = ({"event_id": observed.event_id, "authorization_event_id": grant.event_id,
+                 "result": (observed.catalog, observed.excerpt)},)
+    recorded, fresh = execute("observe_native_direct_sources", granted, reads=outcomes)
+    assert fresh and recorded.graph_context_execution.events[-1] == observed
+    replay, fresh = execute("observe_native_direct_sources", recorded, reads=outcomes)
+    assert not fresh and replay == recorded
+    concluded, fresh = execute("conclude_native_read_batch", recorded,
+        event_id=closure.event_id, selection_event_id=closure.selection_event_id)
+    assert fresh and concluded.graph_context_execution.events[-3:] == [grant, observed, closure]
+    assert service.inspect_turn(world_id=world, turn_id=turn_id) == concluded
+    with unit_of_work(application_state_dsn) as conn:
+        assert conn.execute("SELECT base_count,event_count FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+            (turn_id,)).fetchone() == (len(prepared.events), len(concluded.graph_context_execution.events))
 
 
 @pytest.mark.parametrize('side', ['receipt', 'execution'])
@@ -503,7 +598,7 @@ def test_pending_draft_cannot_replace_a_resealed_captured_pointer():
         effective_pending_source(changed, execution)
 
 
-def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', lore_page=False):
+def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', lore_page=False, shared=False):
     """Real service decisions, fake transaction/row owners; not SQL qualification."""
     from contextlib import contextmanager
     from datetime import UTC, datetime, timedelta
@@ -525,6 +620,11 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
     turn = retained(sub, turn_id=BUILD_TURN_ID, status='running', attempt=1, revision=2,
         claim_expires_at=now + timedelta(minutes=2), graph_context_execution=execution)
     observed = turn.graph_context_receipt.conversation_observation
+    if shared:
+        row, references = stored_row(turn)
+        _, shared_execution = shared_build_wire(row)
+        split_legacy_opening_fixture(shared_execution["events"])
+        turn = repository._turn_from_row(None, row, references=references)
     state = SimpleNamespace(turn=turn, now=now, depth=0, locks=[], access_calls=0,
         materialized=0, persisted=0, denied=False, on_prepare=None, access_delay=False,
         foreign_source=False, cas_failure=False, access_delay_before=False,
@@ -605,7 +705,6 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
             'revision': expected_revision + 1, 'graph_context_execution': execution}))
         return state.turn
     monkeypatch.setattr(service, '_persist_execution_append', persist)
-    from application_state.agent_conversation import repository
     monkeypatch.setattr(repository, '_activate_plan_checkpoint', lambda _conn, current: len(current.graph_context_execution.events))
     monkeypatch.setattr(repository, 'append_retrieval_checkpoint',
         lambda _conn, current, execution: persist(_conn, world_id=current.world_id,
@@ -619,8 +718,9 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
     return state, run
 
 
-def test_service_pending_settlement_rechecks_and_admits_once_without_holding_app_locks(monkeypatch):
-    state, run = settlement_harness(monkeypatch)
+@pytest.mark.parametrize("shared", [False, True])
+def test_service_pending_settlement_rechecks_and_admits_once_without_holding_app_locks(monkeypatch, shared):
+    state, run = settlement_harness(monkeypatch, shared=shared)
     updated, changed = run()
     assert changed and updated.revision == 3
     assert state.locks == ['world', 'conversation', 'turn'] * 2
@@ -632,10 +732,11 @@ def test_service_pending_settlement_rechecks_and_admits_once_without_holding_app
 
 @pytest.mark.parametrize('failure', ['pointer_before', 'claim_before', 'access_before', 'access_delay_before',
     'pointer_after', 'claim_after', 'expiry_after', 'access_after', 'access_delay', 'foreign_source', 'cas_failure'])
-def test_service_pending_settlement_discards_changed_scope_claim_or_access(monkeypatch, failure):
+@pytest.mark.parametrize("shared", [False, True])
+def test_service_pending_settlement_discards_changed_scope_claim_or_access(monkeypatch, failure, shared):
     from datetime import timedelta
     from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
-    state, run = settlement_harness(monkeypatch)
+    state, run = settlement_harness(monkeypatch, shared=shared)
     def changed():
         if failure.startswith('pointer'):
             state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 2})
