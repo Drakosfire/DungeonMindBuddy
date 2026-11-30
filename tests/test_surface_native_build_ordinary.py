@@ -4472,11 +4472,32 @@ def test_deferred_build_provider_failure_never_reads_graph(lane, tmp_path, monke
     assert graph_reads == []
 
 
-def test_deferred_build_display_keeps_admission_and_exact_native_citations(lane, tmp_path, monkeypatch, committed_build_startup):
+def test_deferred_build_display_keeps_admission_and_exact_native_citations(
+        lane, tmp_path, monkeypatch, committed_build_startup, application_state_dsn):
+    import psycopg
+    from application_state.agent_conversation import repository
     from apps.live_control_server.services.agent_turn_service import project_plan_turn_context
 
+    appended = []
+    append = repository._append_plan_session_events
+
+    def observe_append(conn, **fields):
+        result = append(conn, **fields)
+        if result is not None:
+            assert dict(result[0])["graph_context_execution"] == dict(fields["before"][0])["graph_context_execution"]
+            appended.extend(event.kind for event in fields["execution"].events[fields["prior_count"]:])
+        return result
+
+    monkeypatch.setattr(repository, "_append_plan_session_events", observe_append)
     case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation",
                        False, False, False, message="Describe A and B.")
+    assert appended[0] == "native_plan_assertion_read_authorized_v1"
+    assert "native_plan_assertion_read_observed_v2" in appended
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute(
+            "SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (case.turn.turn_id,),
+        ).fetchone() is None
+        assert repository.get_turn(conn, case.world, case.turn.turn_id).graph_context_execution == case.turn.graph_context_execution
     for replay in (False, True):
         context = project_plan_turn_context(case.turn, delivery_replay=replay).model_dump(mode="json", by_alias=True)
         receipt = context["receipt"]
