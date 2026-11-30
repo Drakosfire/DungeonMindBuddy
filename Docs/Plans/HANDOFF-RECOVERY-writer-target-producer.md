@@ -14,7 +14,8 @@ revision above, checkout `/home/drakosfire/Projects/.codex/70b8/DungeonMindBuddy
 Exclusive expanded write set: this handoff, `native_build_work_view.py`,
 `apps/live_control_server/services/build_document_proposal.py`, and focused
 tests in `tests/test_native_build_work_view.py` and existing document, image,
-discussion and citation writer test owners, excluding paths leased by #5250.
+discussion and citation writer test owners, plus the affected action and
+benchmark entry in `evals/plan-authoring-benchmark.md`, excluding paths leased by #5250.
 No schema or database change. No live provider or database is used as a fixture.
 
 The ordinary Build writer should receive the kind of captured insertion or
