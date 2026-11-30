@@ -659,14 +659,22 @@ def pending_retained_work(execution):
 def validate_pending_retained_admission(execution, event):
     """Structural closure; only the locked capture owner can create this event."""
     from . import types as t
-    from .native_execution import NativeBuildSourceSettledV1
+    from .native_corpus import prior_conversation_work
+    from .native_execution import NativeBuildSourceSettledV1, SurfaceNativeExecutionV1
     if type(event) is not t.BuildPriorBodyEvidenceAdmittedV3:
         raise ValueError('Pending retained context requires its full current closure codec')
     prefix = execution.events[:event.sequence]
-    work = pending_retained_work(execution.model_copy(update={'events': prefix}))
+    shared = type(execution) is SurfaceNativeExecutionV1
+    work = (prior_conversation_work(prefix, allow_discussion=True) if shared
+            else pending_retained_work(execution.model_copy(update={'events': prefix})))
+    valid_presentation = (event.presentation_policy == 'retained_conversation_full_v1' if shared
+                          else event.presentation_policy in {
+                              'retained_conversation_semantic_v3', 'retained_conversation_semantic_v4',
+                              'retained_conversation_semantic_v5',
+                          })
     if (work is None or work.event_id != event.work_event_id
             or event.world_id != execution.policy.action.intent.world_id
-            or event.presentation_policy not in {'retained_conversation_semantic_v3', 'retained_conversation_semantic_v4', 'retained_conversation_semantic_v5'}
+            or not valid_presentation
             or any(isinstance(prior, t.BuildPriorBodyEvidenceAdmittedV1)
                 or type(prior) in (NativeBuildSourceSettledV1, BuildAppPageCatalogObservedV1,
                     t.RelatedPagesSelection, t.RelatedPageRead) for prior in prefix)):
