@@ -1,6 +1,12 @@
 # Recovery: carry split question retry to serving
 
-**ACTIVE serial slice.** The user authorized the recovery goal through
+**HOLD; write lease released.** The reported Stafl turn has no stored retry
+marker or incoming retry edge, so this marked-retry producer cannot fix that
+incident. Preserve this draft as separate potential recovery work. The reader
+prerequisite in #5244 has also released its lease. Re-anchor and explicitly
+reacquire a lease before resuming either draft; the broader goal remains active.
+
+Original ACTIVE serial slice. The user authorized the recovery goal through
 production delivery. Owner: this Buddy lane. Base serving revision
 `ebf542fa23a71a537d7c3b8b45fba56302669722`; branch
 `codex/recovery-split-retry-serving`, checkout at this handoff. The design
