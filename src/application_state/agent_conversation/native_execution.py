@@ -893,7 +893,8 @@ def _validate_build_request_events(execution):
                 t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
                 t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
                 t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
-                t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1):
+                t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
+                NativePlanAssertionReadObservedV2):
             if not settled:
                 raise ValueError('Pending native acquisition cannot precede its source settlement')
     if settled:
@@ -934,6 +935,7 @@ class SurfaceNativeExecutionV1(Strict):
                     t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
                     t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
                     t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
+                    NativePlanAssertionReadObservedV2,
             ) or (type(event) is t.ProviderAttemptAuthorizedEventV5 and event.context_phase != "select")
                 for event in self.events):
                 raise ValueError("Shared Build reader cannot admit events beyond selected source retrieval")

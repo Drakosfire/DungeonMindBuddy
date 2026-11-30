@@ -12,6 +12,7 @@ from application_state.errors import ApplicationStateIntegrityError
 from tests.test_build_source_free_routing import (
     pending_execution_pair, pending_execution, seal_pending_receipt,
 )
+from tests.test_native_assertion_source_locators import core_read as core_read
 from tests.test_surface_native_context import provenance_for
 from tests.test_surface_native_turn_records import retained, stored_row, submission
 
@@ -103,19 +104,12 @@ def shared_build_read_events(prefix, receipt, execution, *, fault):
     return [event.model_dump(mode="json", by_alias=True) for event in events]
 
 
-@pytest.mark.parametrize("mutation", [
-    None, "conversation", "question", "world", "authority", "missing_flag",
-    "opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement",
-    "combined_opening", "missing_scope", "interrupted_batch", "closed_batch", "false_closure", "foreign_grant",
-    "wrong_closure_read",
-])
-def test_shared_unacquired_build_request_reader_reloads_without_granting_access(mutation):
+def shared_build_storage_row(mutation):
     from datetime import UTC, datetime, timedelta
 
     from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
     from application_state.agent_conversation.build_intentional_response import resolution_for
-    from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1, SurfaceNativeExecutionV1
-    from application_state.agent_conversation.native_retrieval import owner
+    from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
     from tests.test_build_source_free_routing import pending_settlement
     from tests.test_surface_native_execution import build_resolution, controller, outcomes
 
@@ -194,6 +188,22 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
             events.extend(shared_build_read_events(events, receipt, execution, fault=mutation))
         execution["events"] = events
 
+    return sub, row, references
+
+
+@pytest.mark.parametrize("mutation", [
+    None, "conversation", "question", "world", "authority", "missing_flag",
+    "opening", "settled", "anchored_settlement", "unlinked_settlement", "foreign_settlement",
+    "combined_opening", "missing_scope", "interrupted_batch", "closed_batch", "false_closure", "foreign_grant",
+    "wrong_closure_read",
+])
+def test_shared_unacquired_build_request_reader_reloads_without_granting_access(mutation):
+    from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
+    from application_state.agent_conversation.native_retrieval import owner
+
+    sub, row, references = shared_build_storage_row(mutation)
+    receipt = row["graph_context_receipt"]
+    execution = row["graph_context_execution"]
     if mutation not in {None, "opening", "settled", "interrupted_batch", "closed_batch"}:
         with pytest.raises((ApplicationStateIntegrityError, ValidationError)):
             repository._turn_from_row(None, row, references=references)
@@ -217,6 +227,70 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
         t.TurnSubmission.model_validate_json(json.dumps(sub.model_dump(mode="json", by_alias=True) | {
             "graph_context_receipt": receipt, "graph_context_execution": execution,
         }))
+
+
+def test_shared_build_reader_reopens_a_current_graph_assertion_batch(core_read):
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation.native_execution import (
+        NativeBuildSourceSettledV1, SurfaceNativeExecutionPolicyV1,
+    )
+    from application_state.agent_conversation.native_plan_assertions import (
+        NativePlanAssertionReadObservedV2, compact_assertion_read, object_selection_handle,
+    )
+    from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV2
+    from tests.test_surface_native_execution import choice, controller, outcomes
+
+    _, row, references = shared_build_storage_row("settled")
+    receipt = row["graph_context_receipt"]
+    execution = row["graph_context_execution"]
+    events = execution["events"]
+    settlement = NativeBuildSourceSettledV1.model_validate_json(json.dumps(events[-1]))
+    assertion = core_read.assertion
+    subject = assertion.subject_entity_id
+    query = type(settlement.native_query).model_validate(settlement.native_query.model_dump(by_alias=True) | {
+        "discovered_entity_ids": (subject,),
+        "object_matches": ({"entity_id": subject, "label": "Selected object"},),
+        "assertion_matches": ({
+            "assertion_id": assertion.assertion_id, "subject_entity_id": subject,
+            "discovered_entity_ids": (subject,), "assertion_sha256": t.canonical_sha256(assertion),
+            "label": "Selected assertion",
+        },),
+    })
+    events[-1] = settlement.model_copy(update={"native_query": query}).model_dump(mode="json", by_alias=True)
+    policy = SurfaceNativeExecutionPolicyV1.model_validate_json(json.dumps(execution["policy"]))
+    controller_grant = controller("build", policy, sequence=len(events), semantic=False)
+    selection = choice(SimpleNamespace(context_receipt_sha256=receipt["context_receipt_sha256"]),
+        SimpleNamespace(execution_policy_sha256=execution["execution_policy_sha256"]), controller_grant,
+        controller_grant.sequence + 3, "select_candidates", (object_selection_handle(query, subject),))
+    selection = NativeRetrievalSelectedV2.model_validate(selection.model_dump() | {
+        "kind": "native_retrieval_selected_v2", "post_read_plan": "finish_if_selected_reads_succeed",
+    })
+    grant = t.NativePlanAssertionReadAuthorizedV1(
+        event_id=uuid4(), sequence=selection.sequence + 1, provider_attempt_id=controller_grant.provider_attempt_id,
+        query_sha256=query.sha256, assertion_ids=(assertion.assertion_id,),
+    )
+    compact = compact_assertion_read(core_read)
+    observation = NativePlanAssertionReadObservedV2(
+        event_id=uuid4(), sequence=grant.sequence + 1, authorization_event_id=grant.event_id,
+        reads=(compact,), unavailable_assertion_ids=(), status="complete",
+    )
+    conclusion = NativeReadBatchConcludedV1(
+        event_id=uuid4(), sequence=observation.sequence + 1, selection_event_id=selection.event_id,
+        read_event_ids=(observation.event_id,),
+    )
+    events.extend(event.model_dump(mode="json", by_alias=True) for event in (
+        controller_grant, *outcomes(controller_grant, controller_grant.sequence + 1), selection,
+        grant, observation, conclusion,
+    ))
+    restored = repository._turn_from_row(None, row, references=references)
+    assert restored.graph_context_execution.events[-2:] == [observation, conclusion]
+    assert compact.spans and compact.spans[0].span_sha256 == core_read.spans[0].span_sha256
+
+    execution["events"] = [observation.model_copy(update={"sequence": 0}).model_dump(mode="json", by_alias=True)]
+    with pytest.raises(ApplicationStateIntegrityError) as rejected:
+        repository._turn_from_row(None, row, references=references)
+    assert "cannot precede its source settlement" in str(rejected.value.__cause__)
 
 
 @pytest.mark.parametrize('side', ['receipt', 'execution'])
