@@ -32,6 +32,7 @@ class RetrievalCandidate(_Frozen):
     label: StrictStr = Field(min_length=1)
     kind: StrictStr = Field(min_length=1)
     reviewed_passage: StrictStr | None = Field(default=None, exclude_if=lambda value: value is None)
+    passage_preview: tuple[StrictStr, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
 class RetrievalDialogue(_Frozen):
@@ -277,6 +278,49 @@ def fallback_options(request: RetrievalDecisionInput) -> tuple[str, str]:
             else ("finish_retrieval", "finish_with_gaps"))
 
 
+def _passage_previews(request):
+    if type(request) not in (
+        NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV2,
+        NativePlayBatchDecisionInputV1,
+    ):
+        return {}
+    return {candidate.handle: candidate.passage_preview for candidate in request.candidates
+            if candidate.kind == "Exact source section" and candidate.passage_preview}
+
+
+def focused_passage_admission(request):
+    return bool(_passage_previews(request))
+
+
+def _source_expansion_index(request):
+    return next((index for index, candidate in enumerate(request.candidates)
+                 if candidate.kind.startswith("Expand to all other admitted native sources")), None)
+
+
+def _prepare_focused_passage_decision(request, previews):
+    from .passage_admission_decision import prepare_passage_admission
+
+    comparison = prepare_passage_admission(request.question, previews)
+    state = comparison.state.copy()
+    if request.dialogue:
+        state["dialogue_reference"] = [row.model_dump() for row in request.dialogue]
+    questions = [
+        *comparison.questions,
+        ChoiceDecisionQuestion(name="operation", options=fallback_options(request),
+            question="If none of these passages applies, choose the available fallback for this request."),
+        ChoiceDecisionQuestion(name="post_read_plan",
+            options=("review_after_reads", "finish_if_selected_reads_succeed"),
+            question=("If the selected passages are read successfully, finish only if they plausibly "
+                      "cover the request. Review when another requested detail needs discovery.")),
+    ]
+    expand = _source_expansion_index(request)
+    if expand is not None:
+        questions.append(ChoiceDecisionQuestion(name=f"candidate_{expand}", options=("include", "exclude"),
+            question=("If no passage was selected, include to expand source discovery for a missing "
+                      "requested detail. Otherwise exclude.")))
+    return comparison.model_copy(update={"state": state, "questions": tuple(questions)})
+
+
 def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=None) -> DecisionRequest:
     """One typed batch, without Plan bodies, host metadata or writer instructions."""
     if type(request) is NativePlayIntentDecisionInputV1:
@@ -284,6 +328,9 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
 
         return prepare_play_opening(NativePlayOpeningInputV1(
             question=request.question, dialogue=request.dialogue))
+    previews = _passage_previews(request)
+    if previews:
+        return _prepare_focused_passage_decision(request, previews)
     shared_relevance = ((type(request) in _SHARED_RELEVANCE_TYPES or _planned_input(request))
         and any(c.kind != KEYWORD_KIND for c in request.candidates))
     questions = [ChoiceDecisionQuestion(
@@ -481,9 +528,18 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult, *,
             operation="discover_more" if work == "read_source" else "finish_retrieval",
             selected_handles=(),
         )
-    expected = {"operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
-    if _planned_input(request):
-        expected.add('post_read_plan')
+    previews = _passage_previews(request)
+    if previews:
+        from .passage_admission_decision import passage_question_names
+
+        expected = {"operation", "post_read_plan", *passage_question_names()}
+        expand = _source_expansion_index(request)
+        if expand is not None:
+            expected.add(f"candidate_{expand}")
+    else:
+        expected = {"operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
+        if _planned_input(request):
+            expected.add("post_read_plan")
     return _selection_from_choices(request, validated_choice_answers(result, expected, expected_model=expected_model))
 
 
@@ -499,11 +555,14 @@ def retrieval_exclusions_for_replay(request, result, *, requested_work=None):
         return None
     if requested_work is not None and requested_work not in {"discuss", "clarify"}:
         return None
+    previews = _passage_previews(request)
+    selected = _compared_passage_handles(previews, {name: answer.selected for name, answer in result.answers.items()}) if previews else ()
     excluded = [
         candidate for index, candidate in enumerate(request.candidates)
         if candidate.kind != KEYWORD_KIND
         and (requested_work != "clarify" or not candidate.handle.startswith("saved-authored-page:"))
-        and result.answers[f"candidate_{index}"].selected == "exclude"
+        and (candidate.handle in previews and candidate.handle not in selected if previews
+             else result.answers[f"candidate_{index}"].selected == "exclude")
     ]
     displayable = [
         candidate for candidate in excluded
@@ -514,16 +573,28 @@ def retrieval_exclusions_for_replay(request, result, *, requested_work=None):
         total=len(excluded),
     )
 
+def _compared_passage_handles(previews, choices):
+    from .passage_admission_decision import selected_passage_handles
+
+    return selected_passage_handles(previews, choices)
+
+
 def _selection_from_choices(request, choices, *, applicable_indexes=None):
     _validate_selection_choices(request, choices)
     planned = _planned_input(request)
     handles, keywords = [], []
-    for index, candidate in enumerate(request.candidates):
-        choice = choices[f"candidate_{index}"]
-        if applicable_indexes is not None and index not in applicable_indexes:
-            continue
-        if choice == "include":
-            (keywords if candidate.kind == KEYWORD_KIND else handles).append(candidate.handle)
+    previews = _passage_previews(request)
+    if previews:
+        handles.extend(_compared_passage_handles(previews, choices))
+        expand = _source_expansion_index(request)
+        if not handles and expand is not None and choices[f"candidate_{expand}"] == "include":
+            handles.append(request.candidates[expand].handle)
+    else:
+        for index, candidate in enumerate(request.candidates):
+            if applicable_indexes is not None and index not in applicable_indexes:
+                continue
+            if choices[f"candidate_{index}"] == "include":
+                (keywords if candidate.kind == KEYWORD_KIND else handles).append(candidate.handle)
     # Hints cannot create a read or keep retrieval alive by themselves. Preserve
     # their actual votes in the captured SDK response even when fallback ends.
     if handles:
@@ -540,8 +611,12 @@ def _selection_from_choices(request, choices, *, applicable_indexes=None):
 
 
 def _validate_selection_choices(request, choices):
-    if any(choices[f'candidate_{i}'] not in {'include', 'exclude'}
-            for i in range(len(request.candidates))):
+    if _passage_previews(request):
+        expand = _source_expansion_index(request)
+        candidate_indexes = () if expand is None else (expand,)
+    else:
+        candidate_indexes = range(len(request.candidates))
+    if any(choices[f'candidate_{i}'] not in {'include', 'exclude'} for i in candidate_indexes):
         raise ValueError('Unknown candidate choice')
     if choices['operation'] not in fallback_options(request):
         raise ValueError('Fallback operation not offered by parent')

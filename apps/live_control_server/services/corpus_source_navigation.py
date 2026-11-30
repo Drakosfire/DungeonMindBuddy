@@ -660,8 +660,9 @@ class NativeBodyNavigation:
                 kind="Source lexical navigation; not evidence or semantic completeness"))
             rows.extend(self._keyword_offers())
             return self._scoped_offers(rows, search)
-        hits = {(row.catalog_sha256, row.section_id): row.matched_terms for row in search.matches}
+        hits = {(row.catalog_sha256, row.section_id): row for row in search.matches}
         direct_pairs = {pair for pair, _, _ in direct.values()}
+        focused = not self._expanded()
         for catalog in search.catalogs:
             name = self._source_name(catalog)
             matched = [row for row in catalog.sections if (catalog.catalog_sha256, row.section_id) in hits]
@@ -671,14 +672,15 @@ class NativeBodyNavigation:
                     label = section.label
                     if plan:
                         label += f" · lines {section.line_start}–{section.line_end}"
+                    hit = hits[catalog.catalog_sha256, section.section_id]
                     rows.append(RetrievalCandidate(handle=handle,
-                        label=name + " · " + label + " · matched terms: " + ", ".join(hits[(catalog.catalog_sha256, section.section_id)]),
-                        kind="Exact source section"))
+                        label=name + " · " + label + " · matched terms: " + ", ".join(hit.matched_terms),
+                        kind="Exact source section", passage_preview=hit.passage_preview if focused else ()))
             handle = native_full_document_handle(catalog.catalog_sha256)
             pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
             if pair not in direct_pairs and matched and handle not in attempted and not opened(catalog, 0, catalog.body_bytes):
                 terms = sorted({term for section in matched
-                                for term in hits[(catalog.catalog_sha256, section.section_id)]})
+                                for term in hits[(catalog.catalog_sha256, section.section_id)].matched_terms})
                 rows.append(RetrievalCandidate(handle=handle,
                     label="Read full document: " + name + " · matched terms: " + ", ".join(terms),
                     kind="Explicit full-document read"))

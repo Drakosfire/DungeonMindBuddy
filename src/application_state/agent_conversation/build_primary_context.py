@@ -96,11 +96,23 @@ def selection(execution):
 
 
 def records(execution, basis=None):
-    from .types import ValidatedBuildSectionReadV1
+    from .types import BuildWriterEvidenceSelectionV1, ValidatedBuildSectionReadV1
 
     if not enabled(execution.policy):
         return ()
-    boundary = selection(execution).sequence
+    ballot_exists = any(isinstance(event, BuildWriterEvidenceSelectionV1) for event in execution.events)
+    from .native_execution import uses_build_source_observation
+    from .native_corpus import sealed_passage_read_ids
+
+    if (not ballot_exists and uses_build_source_observation(execution)
+            and sealed_passage_read_ids(execution) is not None):
+        from .native_retrieval import NativeReadBatchConcludedV1
+
+        selected = None
+        boundary, = [event.sequence for event in execution.events if type(event) is NativeReadBatchConcludedV1]
+    else:
+        selected = selection(execution)
+        boundary = selected.sequence
     rows = tuple(
         sorted(
             (
@@ -125,7 +137,7 @@ def records(execution, basis=None):
         if (captured_context_sha256(captures[0].record) != action.intent.build_draft_context_sha256 if action is not None
                 else captures[0].record.snapshot.snapshot_sha256 != execution.policy.working_draft_snapshot_sha256):
             raise ValueError("Selected primary work requires its complete captured draft")
-        chosen = selection(execution).section_read_ids
+        chosen = selected.section_read_ids if selected is not None else ()
         if len(set(chosen)) != len(chosen) or not set(chosen) <= {e.read_id for e in rows}:
             raise ValueError("Selected primary work requires unique acquired pre-selection reads")
         rows = tuple(e for e in rows if e.read_id in chosen)

@@ -65,6 +65,8 @@ class NativeRetrievalSelectedV2(NativeRetrievalSelectedV1):
     post_read_plan: Literal['review_after_reads', 'finish_if_selected_reads_succeed']
     exhausted_continuation_offer: Literal[True] | None = Field(
         default=None, exclude_if=lambda value: value is None)
+    focused_passage_admission: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
 
 
 class NativePlayIntentSelectedV1(NativeRetrievalSelectedV1):
@@ -241,6 +243,18 @@ def verify_input(turn, auth, proof):
         )
     parent = parse_native_retrieval_input(strict_json(proof["parent_request_json"]),
         surface_id=execution.policy.action.surface_id)
+    offered_previews = {candidate.handle: candidate.passage_preview
+                        for candidate in parent.candidates if candidate.passage_preview}
+    if offered_previews:
+        from .native_corpus import NativeBodySearchObservedV1, native_body_handle
+
+        retained = {
+            native_body_handle(match.catalog_sha256, match.section_id): match.passage_preview
+            for event in execution.events[:auth.sequence] if type(event) is NativeBodySearchObservedV1
+            for match in event.matches if match.passage_preview
+        }
+        if any(retained.get(handle) != preview for handle, preview in offered_previews.items()):
+            raise ValueError("Passage preview differs from its retained exact search section")
     from .jev_retrieval_contract import NativePlanBatchDecisionInputV3, NativePlayIntentDecisionInputV1
     from .jev_retrieval_contract import NativePlayBatchDecisionInputV1
 
@@ -417,6 +431,11 @@ def verify_selection(turn, event, proof, trace):
     if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(result):
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     selected = decode_selection(parent, result, expected_model=auth.model)
+    if type(event) is NativeRetrievalSelectedV2:
+        from .jev_retrieval_contract import focused_passage_admission
+
+        if bool(event.focused_passage_admission) != focused_passage_admission(parent):
+            raise ValueError("Native selection differs from the admitted passage decision mode")
     if (type(event) is NativeRetrievalSelectedV2
             and event.exhausted_continuation_offer != exhausts_continuation_offer(parent, selected)):
         raise ValueError("Native selection differs from the accepted bounded continuation offer")

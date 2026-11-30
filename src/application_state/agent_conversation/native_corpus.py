@@ -409,6 +409,9 @@ class NativeBodySectionMatchV1(Strict):
     section_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     matched_terms: tuple[str, ...] = Field(min_length=1)
     distinctiveness_rank: int | None = Field(default=None, gt=0)
+    passage_preview: tuple[Annotated[str, Field(strict=True, min_length=1, max_length=1200)], ...] = Field(
+        default=(), max_length=2, exclude_if=lambda value: not value,
+    )
 
 
 class NativeBodySearchObservedV1(NativeBodyEvent):
@@ -906,11 +909,57 @@ def validate_body_selection(execution, selection):
         raise ValueError("Native body selection differs from its complete acquired extent closure")
 
 
+def sealed_passage_read_ids(execution):
+    """Exact settled comparative reads, with no whole-document promotion."""
+    from .native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV2
+    from .types import ValidatedBuildSectionReadV1
+
+    if any(isinstance(event, ValidatedBuildSectionReadV1) for event in execution.events):
+        # Existing saved-work selection keeps its own authority until it is
+        # represented independently of the historical writer ballot.
+        return None
+    closures = [event for event in execution.events if type(event) is NativeReadBatchConcludedV1]
+    if len(closures) != 1:
+        return None
+    closure, = closures
+    selection = next((event for event in execution.events[:closure.sequence]
+                      if type(event) is NativeRetrievalSelectedV2
+                      and event.event_id == closure.selection_event_id), None)
+    if (selection is None or selection.focused_passage_admission is not True
+            or selection.post_read_plan != "finish_if_selected_reads_succeed"):
+        return None
+    previewed = {
+        native_body_handle(match.catalog_sha256, match.section_id)
+        for event in execution.events[:selection.sequence] if type(event) is NativeBodySearchObservedV1
+        for match in event.matches if match.passage_preview
+    }
+    handles = set(selection.selected_handles)
+    if not handles or not handles <= previewed:
+        return None
+    catalogs = acquired_body_catalogs(execution)
+    selected_reads = {
+        native_body_handle(read.excerpt.catalog_sha256, read.excerpt.section.section_id): read.event_id
+        for read in acquired_body_reads(execution)
+        if selection.sequence < read.sequence < closure.sequence and read.event_id in closure.read_event_ids
+        and _is_writer_passage(read, catalogs[read.excerpt.catalog_sha256])
+    }
+    read_ids = frozenset(selected_reads.values())
+    if selected_reads.keys() != handles or read_ids != set(closure.read_event_ids):
+        return None
+    return read_ids
+
+
 def selected_body_reads(execution):
     from .types import BuildWriterEvidenceSelectionV2
     reads = acquired_body_reads(execution)
     votes = [event for event in execution.events if isinstance(event, BuildWriterEvidenceSelectionV2)]
     if not votes:
+        from .native_execution import uses_build_source_observation
+
+        sealed = sealed_passage_read_ids(execution) if uses_build_source_observation(execution) else None
+        if sealed is not None:
+            return tuple(read for read in reads if read.event_id in sealed
+                         or isinstance(read, NativeAuthoredSourceReadV1))
         return reads  # Historical V1/Plan inputs retain their original meaning.
     if len(votes) != 1:
         raise ValueError("Native body writer requires its unique evidence selection")

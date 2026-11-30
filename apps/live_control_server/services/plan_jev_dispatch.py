@@ -536,6 +536,10 @@ class PlanJevDispatch:
                 selected_fields["requested_work"] = decode_play_opening(result)
                 event_type, kind = NativePlayIntentSelectedV1, 'native_play_intent_selected_v1'
             elif planned:
+                from application_state.agent_conversation.jev_retrieval_contract import focused_passage_admission
+
+                if focused_passage_admission(self.parent):
+                    selected_fields['focused_passage_admission'] = True
                 event_type, kind = NativeRetrievalSelectedV2, 'native_retrieval_selected_v2'
             elif native:
                 event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'

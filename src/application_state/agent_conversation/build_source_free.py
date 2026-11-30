@@ -860,7 +860,10 @@ def validate_pending_writer_authorization(execution, event):
     from .native_execution import NativeBuildWriterAuthorizedV2, native_read_event_ids
     prefix = execution.events[:event.sequence]
     selected = [row for row in prefix if type(row) is t.BuildWriterEvidenceSelectionV2]
-    if (type(event) is not NativeBuildWriterAuthorizedV2 or len(selected) != 1
+    from .native_corpus import sealed_passage_read_ids
+    before_writer = execution.model_copy(update={'events': prefix})
+    sealed = not selected and sealed_passage_read_ids(before_writer) is not None
+    if (type(event) is not NativeBuildWriterAuthorizedV2 or (not sealed and len(selected) != 1)
             or not (any(type(row) is t.BuildPriorBodyEvidenceAdmittedV3 for row in prefix)
                 or pending_source_free_terminal(execution.model_copy(update={'events': prefix}))
                 or pending_app_writer_terminal(execution.model_copy(update={'events': prefix}))

@@ -339,7 +339,11 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
     from math import log1p
     import re
 
+    from .passage_admission_decision import passage_preview, preview_term_weights
+
     catalogs, candidates = [], []
+    matched_bodies = {}
+    produce_previews = prior is None or any(match.passage_preview for match in prior.matches)
     query = set(terms(turn.user_text))
     frequency = Counter()
     eligible_count = 0
@@ -357,6 +361,8 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
                 frequency.update(matched)
             if matched:
                 candidates.append((catalog.catalog_sha256, section.section_id, matched, words, eligible))
+                if produce_previews and eligible:
+                    matched_bodies[catalog.catalog_sha256, section.section_id] = body[section.char_start:section.char_end]
 
     def score(candidate):
         _, _, matched, words, _ = candidate
@@ -365,8 +371,11 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
 
     scored = sorted((c for c in candidates if c[-1]), key=lambda c: (-score(c), c[0], c[1]))
     ranks = {(catalog, section): i for i, (catalog, section, *_) in enumerate(scored, 1)}
+    weights = preview_term_weights(frequency, eligible_count)
     matches = [NativeBodySectionMatchV1(catalog_sha256=catalog, section_id=section,
-        matched_terms=matched, distinctiveness_rank=ranks.get((catalog, section)))
+        matched_terms=matched, distinctiveness_rank=ranks.get((catalog, section)),
+        passage_preview=(passage_preview(matched_bodies[catalog, section], weights)
+                         if (catalog, section) in matched_bodies else ()))
         for catalog, section, matched, _, _ in candidates]
     result = NativeBodySearchObservedV1(event_id=event_id,
         sequence=len(execution.events) if prior is None else prior.sequence,
