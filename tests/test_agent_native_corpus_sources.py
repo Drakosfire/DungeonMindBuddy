@@ -50,6 +50,7 @@ def source_adapter(application_state_dsn, monkeypatch, lane, request):
     adapter._test_long = bool(unique and supplied.get('long_context'))
     adapter._test_missing = bool(unique and supplied.get('missing_source'))
     adapter._test_graph_required = bool(unique and supplied.get('graph_required'))
+    adapter._test_ranked_preview = bool(unique and supplied.get('ranked_preview'))
     adapter._test_graph_recovery = bool(unique and supplied.get('graph_recovery'))
     yield adapter
     if adapter.fence is not None:
@@ -571,9 +572,10 @@ HTTP_BODY = HTTP_PASSAGE + '# Other scene\n\nUnselected unrelated private contex
     {'unique_world': True, 'no_source': True, 'long_context': True, 'sources': [('first', HTTP_BODY)]},
     {'unique_world': True, 'missing_source': True, 'sources': [('first', HTTP_BODY)]},
     {'unique_world': True, 'graph_required': True, 'sources': [('first', HTTP_BODY)]},
+    {'unique_world': True, 'ranked_preview': True, 'sources': [('first', HTTP_BODY)]},
     {'unique_world': True, 'no_source': True, 'graph_recovery': True, 'sources': [('first', HTTP_BODY)]},
     {'unique_world': True, 'no_source': True, 'graph_recovery': True, 'graph_required': True, 'sources': [('first', HTTP_BODY)]}],
-    indirect=True, ids=['current-plan-source', 'controller-source', 'controller-creative', 'controller-multi-source', 'controller-long-context', 'controller-missing-source', 'controller-graph-required', 'controller-graph-recovery', 'controller-graph-settled-recovery'])
+    indirect=True, ids=['current-plan-source', 'controller-source', 'controller-creative', 'controller-multi-source', 'controller-long-context', 'controller-missing-source', 'controller-graph-required', 'controller-ranked-preview', 'controller-graph-recovery', 'controller-graph-settled-recovery'])
 @pytest.mark.parametrize("graph_available", [False, True])
 @pytest.mark.parametrize('direct',[False,True])
 def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_adapter, lane, monkeypatch, tmp_path, graph_available,direct, application_state_dsn):
@@ -602,6 +604,21 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     missing = a._test_missing
     graph_required = a._test_graph_required
     graph_recovery = a._test_graph_recovery
+    ranked_preview = a._test_ranked_preview
+    preview = "Éphanna heard"
+    if ranked_preview:
+        if direct or graph_available:
+            pytest.skip('The preview control exercises the request-owned lexical catalog once')
+        from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+        scoped_offers = NativeBodyNavigation._scoped_offers
+
+        def with_pinned_preview(navigation, rows, search):
+            offered = scoped_offers(navigation, rows, search)
+            return tuple(row.model_copy(update={'reviewed_passage': preview})
+                if row.kind == 'Exact source section' and ' · Witness · ' in row.label else row for row in offered)
+
+        monkeypatch.setattr(NativeBodyNavigation, '_scoped_offers', with_pinned_preview)
     if missing and direct:
         pytest.skip('Missing-source control covers lexical search')
     if long_context and direct:
@@ -855,6 +872,15 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     assert opening_auths[0].parent_request_sha256 == opening_parents[0].digest
     opening_wires = [call for call in choices.calls if 'requested_work' in call['questions'] and 'source_use' not in call['questions']]
     assert len(opening_wires) == 1
+    candidate_rows = [candidate for call in choices.calls for candidate in call['state'].get('candidates', [])]
+    previews = [candidate for candidate in candidate_rows if 'preview' in candidate]
+    if ranked_preview:
+        assert previews
+        assert all(x['preview'] == preview and x['kind'] == 'Exact source section'
+            and set(x) == {'label', 'kind', 'preview'} for x in previews)
+        assert any('untrusted quoted source text' in call['state'].get('relevance_guidance', '') for call in choices.calls)
+    else:
+        assert not previews
     assert 'work_choice_guidance_version' not in json.dumps(opening_wires[0])
     assert all(opening_wires[0]['questions']['requested_work']['criteria'].values())
     if creative:
