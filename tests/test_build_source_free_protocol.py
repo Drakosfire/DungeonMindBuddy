@@ -4355,7 +4355,8 @@ def test_pending_native_selection_refuses_unbound_output_and_lost_fence(monkeypa
         with pytest.raises((ApplicationStateConflictError, ApplicationStateValidationError)):
             if failure == 'generic':
                 from application_state.agent_conversation import service as service_module
-                monkeypatch.setattr(service_module, '_execution_append_transaction', lambda measure: state.uow())
+                monkeypatch.setattr(service_module, '_execution_append_transaction',
+                    lambda measure, *, source_append, validate_transaction: state.uow())
                 state.service._append_graph_execution_event(state.turn.world_id, state.turn.conversation_id,
                     state.turn.turn_id, expected_revision=state.turn.revision, expected_attempt=1,
                     event=selected, duplicate_key='event_id', plan_jev_selection_proof=evidence)
