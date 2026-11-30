@@ -26,15 +26,18 @@ preservation, replay, Save/reopen and no duplicate insertion at the real owning
 boundary. Record scripted and actual-provider evidence separately. Review the
 exact cumulative head independently. The broader production hold remains.
 
+The user's one-shot question about current `main`, the governing `AGENTS.md`,
+lessons and shipped work was answered after fetching `ea7cd997fa55`; do not
+repeat it on continuation without new evidence or another request.
+
 ## Historical hold and evidence
 
 The previous hold is superseded for bounded implementation, not release. Independent review
 of `9cfbeaf763f4` found that the captured-caret route itself projects the
 host-owned numeric caret into the native writer's model-visible `edit_target`.
 This violates the prompt-context boundary. A privacy-safe, historical-reader
-and rollback-compatible writer projection must be designed and qualified before
-this producer can activate. Retain the work and evidence; re-anchor and repin
-any successor. The production recovery goal remains active.
+and rollback-compatible writer projection must be qualified before release.
+The production recovery goal remains active.
 
 The former serial bounded assignment was: the user authorized the
 general recovery objective through production and clarified that a blank active
@@ -71,14 +74,9 @@ numeric editor offsets in the serialized model packet. That conflicts with the
 prompt-context boundary. The writer owner and its existing persisted request
 proof/readback must be audited before enabling those offers; do not add offsets
 to a model-visible request or weaken historical checks. This is an implementation
-and review gate, not a completed blank-page fix. The assignment owner splits
-this slice at an unspecified current-page insertion: explicit page-end and
-whole-page instructions remain a known limitation and must not be presented as
-supported. After the automatic-placement successor, a serial privacy-safe writer
-and page-wide-offer successor must carry that behavior through its own reviewed
-reader/rollback and receiver contracts. This split preserves, rather than
-completes or waives, the broader user outcome. Re-review the revised head and
-the narrowed boundary before merging this prerequisite.
+and review gate, not a completed blank-page fix. The earlier proposal split off
+explicit page-end and whole-page instructions. That split is superseded by the
+current bounded stack above, which includes them and requires fresh review.
 
 The subsequent `9cfbeaf763f4` review found the captured-caret alternative also
 leaks `basis.caret` through `native_build_work_view.semantic_frame`, even without
@@ -87,7 +85,11 @@ safe. Replan the serial chain around a compatible model projection reader and
 writer prerequisite before any producer activation; include exact serialized
 requests, nested state, historical replay and rollback in its proof.
 
-## Ownership and sequence
+## Earlier ownership and sequence (superseded)
+
+The following describes the earlier serial assignment. The active write lease
+and stacked parent at the top of this document replace any conflicting scope,
+fixture ownership or order below.
 
 Own the non-image empty-page eligibility and capture transport in
 `apps/live-control-ui/src/buildSurface/buildComposeBridge.ts` and
@@ -119,8 +121,8 @@ reopen through the owning workflow using disposable state; distinguish model
 routing evidence from scripted controls. Audit prompt context, replay and old
 reader compatibility. Collect focused exact-head checks, independent review,
 required hosted checks, compatible rollback, and signed-in production evidence.
-One serial PR is intended; no unmerged parent is assumed. If the exact serving
-parent changes, reconcile it before delivery. This slice is not completion of
+The earlier plan assumed one serial PR and no unmerged parent. The active plan
+uses the pinned stack above; reconcile the serving parent before delivery. This slice is not completion of
 the broader recovery-loop goal.
 
 The following proposed successor sequence is superseded by the writer-projection
