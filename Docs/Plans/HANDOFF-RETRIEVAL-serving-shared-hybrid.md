@@ -36,6 +36,16 @@ draft on a different serving parent. Its Plan intent lane already reached
 this parent through #5232 and #5238. The active recovery drafts do not own
 these transitions.
 
+The next serial change connects ordinary Plan to the shared runtime via
+`plan_jev_harness.py`, `plan_graph_need_dispatch.py`,
+`native_hybrid_seeds.py`, `agent_turn_trace.py`, the portable ranker timing, and focused tests.
+The two pinned local model paths opt the isolated candidate into hybrid mode.
+Source captures are refreshed under the claim for every new ranking. Keep
+one warm index per worker, keyed by the exact authority and source members.
+The first route proof stops at Jev dispatch and measures capture and index
+startup separately from ranking. Build, Play, and downstream evidence
+admission remain independent steps in this same draft.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

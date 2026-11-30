@@ -139,7 +139,9 @@ class PlanJevHarness:
                 adapter.claim_native_plan_request(dialogue=dialogue)
                 prepare_graph = getattr(adapter, 'prepare_deferred_plan_query', None)
                 if prepare_graph is not None:
-                    from .plan_graph_need_dispatch import PlanGraphNeedDispatch, settle_graph_need
+                    from .plan_graph_need_dispatch import (
+                        PlanGraphNeedDispatch, prepare_plan_ranked_sources, settle_graph_need,
+                    )
                     from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphNeedObservedV1
                     from application_state.agent_conversation.native_retrieval import NativePlanGraphNeedAuthorizedV1
                     intent = self._interpret_opening_intent(adapter, dialogue, author_scope_calls)
@@ -156,6 +158,7 @@ class PlanJevHarness:
                         observed = None
                         if (intent.scope_observation.requested_work != 'clarify'
                                 and intent.scope_observation.source_use not in {'conversation_only', 'uncertain', 'saved_page_only'}):
+                            prepare_plan_ranked_sources(adapter, intent, prepare_graph=prepare_graph)
                             graph_need = PlanGraphNeedDispatch(adapter, dialogue=dialogue)
                             try:
                                 observed = asyncio.run(graph_need.run(

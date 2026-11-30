@@ -1,6 +1,11 @@
 """Rank exact, already authorized Core source windows for the shared Jev path."""
 
+from contextlib import nullcontext
 from dataclasses import dataclass, field
+from functools import partial
+import os
+from pathlib import Path
+from threading import Lock
 from hashlib import sha256
 from time import perf_counter
 
@@ -16,6 +21,8 @@ from src.corpus.hybrid_retrieval import HybridRetriever, Passage, Retrieval
 
 WINDOW_CHARS = 1200
 WINDOW_OVERLAP = 300
+RANKING_CANDIDATES = 40
+RANKING_SEEDS = 8
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,3 +107,58 @@ class NativeHybridSeedIndex:
             if len(selected) == seeds:
                 break
         return NativeSeedRanking(tuple(selected), ranking)
+
+
+class NativeHybridRuntime:
+    """Reuse one process-local index, after fresh source capture proves its membership."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self._index = self._key = None
+
+    def rank(self, capture, question, *, model_paths, trace=None):
+        from src.corpus.hybrid_models import local_hybrid_retriever
+
+        measure = trace.phase if trace is not None else lambda *_args, **_kwargs: nullcontext()
+        key = (model_paths, capture.authority, capture.members)
+        with self._lock:
+            if self._key != key:
+                with measure("native_hybrid_index_startup"):
+                    self._index = NativeHybridSeedIndex(capture,
+                        partial(local_hybrid_retriever, mpnet=model_paths[0], ettin=model_paths[1]))
+                    self._key = key
+            if trace is None:
+                return self._index.rank(question, candidates=RANKING_CANDIDATES, seeds=RANKING_SEEDS)
+            span_id = trace.start_phase("native_hybrid_rank")
+            try:
+                selected = self._index.rank(question, candidates=RANKING_CANDIDATES, seeds=RANKING_SEEDS)
+            except BaseException:
+                trace.complete_phase(span_id, status="error")
+                raise
+            ranking = selected.ranking
+            trace.complete_phase(span_id, attributes={
+                "mpnet_ms": ranking.milliseconds["dense"],
+                "bm25_ms": ranking.milliseconds["bm25"],
+                "fusion_ms": ranking.milliseconds["fusion"],
+                "ettin_ms": ranking.milliseconds["rerank"],
+                "result_count": len(selected.ranked_seeds),
+                "mpnet_order": list(ranking.dense),
+                "bm25_order": list(ranking.lexical),
+                "fusion_order": list(ranking.fused),
+                "ettin_order": list(ranking.reranked),
+                "seed_order": [window.passage.id for window in selected.ranked_seeds],
+            })
+            return selected
+
+
+native_hybrid_runtime = NativeHybridRuntime()
+
+
+def configured_hybrid_models():
+    mpnet = os.environ.get("DMB_HYBRID_MPNET_PATH")
+    ettin = os.environ.get("DMB_HYBRID_ETTIN_PATH")
+    if mpnet is None and ettin is None:
+        return None
+    if not mpnet or not ettin:
+        raise ValueError("Hybrid corpus retrieval requires both pinned local model paths")
+    return Path(mpnet), Path(ettin)

@@ -1,4 +1,5 @@
 """One request-owned Plan Graph-need decision through the actual SDK gate."""
+from contextlib import nullcontext
 from hashlib import sha256
 from time import perf_counter
 import logging
@@ -117,6 +118,49 @@ class PlanGraphNeedDispatch:
                 if self.adapter.context_capture is not None:
                     self.adapter.context_capture.provider_usage([self.call])
             await client.aclose()
+
+
+def prepare_plan_ranked_sources(adapter, intent, *, prepare_graph):
+    """Settle exact ranked passages before the ordinary Plan Graph decision."""
+    from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
+    from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
+    from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
+    from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
+    from .native_hybrid_seeds import configured_hybrid_models, native_hybrid_runtime
+
+    execution = adapter.fence.turn.graph_context_execution
+    events = execution.events
+    last = events[-1] if events else None
+    if type(last) is NativePlanSeedReadSettledV1:
+        grant = events[-2]
+        prepare_graph(grant.authority)
+        return
+    if (type(last) is NativePlanSeedReadAuthorizedV1
+            or intent.scope_observation.source_use != 'source_needed'
+            or type(adapter.native_source_authority) is not NativePlanSourcePendingV1):
+        return
+    paths = configured_hybrid_models()
+    if paths is None:
+        return
+    source, authority = prepare_graph(source_only=True)
+    if type(authority) is not NativeCorpusAuthorityV1:
+        raise AgentTurnServiceError('No eligible native corpus is available for ranked retrieval.',
+            code='native_hybrid_source_unavailable', status_code=503, provider_dispatched=False)
+    trace = getattr(adapter, 'trace', None)
+    measure = trace.phase if trace is not None else lambda *_args, **_kwargs: nullcontext()
+    with measure('native_hybrid_source_grant'):
+        adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
+            '_transition_plan_graph_need', action='authorize_seed_read', event_id=uuid4(),
+            source_authority=authority))
+    with measure('native_hybrid_source_capture'):
+        capture = capture_native_sources(managed_world_id=authority.managed_world_id,
+            principal=source.principal, revision_id=authority.revision_id, prepared=source)
+    ranking = native_hybrid_runtime.rank(capture, execution.policy.action.intent.message,
+        model_paths=paths, trace=trace)
+    with measure('native_hybrid_source_settlement'):
+        adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
+            '_transition_plan_graph_need', action='settle_seed_read', event_id=uuid4(),
+            seed_capture=capture, ranked_passages=ranking.passages()))
 
 
 def settle_graph_need(adapter, observed, *, prepare_graph, graph_resolver_available, prepare_corpus=False):

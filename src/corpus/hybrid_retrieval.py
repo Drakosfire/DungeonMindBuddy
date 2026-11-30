@@ -93,11 +93,14 @@ class HybridRetriever:
 
         started = perf_counter()
         lexical = self._bm25(query, candidates)
+        timings["bm25"] = (perf_counter() - started) * 1000
+        fusion_started = perf_counter()
         fusion: Counter[str] = Counter()
         for ranking in (dense, lexical):
             for rank, identity in enumerate(ranking, 1):
                 fusion[identity] += 1 / (32 + rank)
         fused = tuple(sorted(fusion, key=lambda key: (-fusion[key], key))[:candidates])
+        timings["fusion"] = (perf_counter() - fusion_started) * 1000
         timings["bm25_fusion"] = (perf_counter() - started) * 1000
 
         started = perf_counter()

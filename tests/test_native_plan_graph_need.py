@@ -243,7 +243,7 @@ def test_pending_or_uncertain_graph_cannot_authorize_writer():
         validate_pending_graph(context, execution)
 
 
-def current_pending_context(*, intent_first=False):
+def current_pending_context(*, intent_first=False, sdk_model=None):
     from application_state.agent_conversation import types as t
     from application_state.agent_conversation.native_context import NativePlanGraphQueryPendingV1, SurfaceNativeContextReceiptV1
     from application_state.agent_conversation.native_plan_opening import request_manifest
@@ -259,6 +259,10 @@ def current_pending_context(*, intent_first=False):
         question=record.policy.action.intent.message)
     policy = record.policy.model_copy(update={'native_query_sha256': t.canonical_sha256(pending),
         'source_authority_sha256': t.canonical_sha256(source)})
+    if sdk_model is not None:
+        roles = policy.provider_roles
+        policy = policy.model_copy(update={'provider_roles': roles.model_copy(
+            update={'controller': roles.controller.model_copy(update={'model': sdk_model})})})
     admission = context.assembled_input
     manifest = request_manifest(action=policy.action, work_context=context.work_context,
         source_authority_sha256=policy.source_authority_sha256, native_query_sha256=policy.native_query_sha256,
@@ -364,7 +368,7 @@ def test_marked_decision_reopens_through_actual_execution_binding():
         validate_context_binding(context, forged)
 
 
-def _plan_intent_prefix(context, record):
+def _plan_intent_prefix(context, record, *, source_use="source_needed"):
     from uuid import uuid4
     from tests.test_surface_native_execution import controller, outcomes
 
@@ -401,7 +405,7 @@ def _plan_intent_prefix(context, record):
     validate_author_scope_parent(context, record, intent_parent, intent)
     intent_result = result(answers={
         'requested_work': ChoiceDecisionAnswer(selected='discuss'),
-        'source_use': ChoiceDecisionAnswer(selected='source_needed'),
+        'source_use': ChoiceDecisionAnswer(selected=source_use),
     })
     scope = decode_author_scope_decision(intent_parent, intent_result)
     intent_observed = NativePlanAuthorScopeObservedV1(event_id=uuid4(), sequence=3,
@@ -550,6 +554,146 @@ def test_plan_seed_settlement_binds_exact_source_and_graph_request(lane):
     swapped = authorized.model_copy(update={'events': [*granted.events, changed, authorization]})
     with pytest.raises(ValueError, match='match the settled pre-Graph source grant'):
         validate_pending_graph(context, swapped)
+
+
+@pytest.mark.parametrize('source_use', ['source_needed', 'conversation_only'])
+def test_plan_harness_ranks_before_graph_wire_and_skips_conversation_only(lane, monkeypatch, source_use):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    import httpx2
+
+    from application_state.agent_conversation import types as t
+    from application_state.agent_conversation.native_plan_graph_producer import (
+        observed_from_sdk_result, query_transition, validate_prepared_authorization,
+    )
+    from apps.live_control_server.services.native_hybrid_seeds import NativeHybridRuntime
+    from apps.live_control_server.services.plan_jev_harness import PlanJevHarness
+    from src.corpus.hybrid_retrieval import HybridRetriever
+    from tests.test_native_corpus_source_access import admit, capture
+    from tests.test_surface_native_context import WORK_MARKDOWN
+    from tests.test_surface_native_execution import execution, outcomes
+
+    class ReachedBoundary(Exception):
+        pass
+
+    from application_state.agent_conversation.jev_retrieval_contract import MODEL
+    context, record = current_pending_context(intent_first=True, sdk_model=MODEL)
+    record = execution(context.context_receipt_sha256, record.policy,
+        _plan_intent_prefix(context, record, source_use=source_use))
+    body = 'Éphanna entered the orchard.\n'
+    admit(lane, body=body)
+    captured = capture(lane)
+    authority = captured.authority.model_copy(update={'managed_world_id': context.source_authority.managed_world_id})
+    captured = replace(captured, authority=authority)
+    order = []
+
+    class Fence:
+        turn = SimpleNamespace(graph_context_receipt=context, graph_context_execution=record)
+
+        def keep(self, updated):
+            self.turn = SimpleNamespace(graph_context_receipt=context, graph_context_execution=updated)
+            return self.turn, True
+
+        def commit(self, method, *, action, **kwargs):
+            assert method == '_transition_plan_graph_need'
+            order.append(action)
+            _, updated = query_transition(context, self.turn.graph_context_execution, action=action, **kwargs)
+            return self.keep(updated)
+
+        def append(self, method, key, value, **kwargs):
+            current = self.turn.graph_context_execution
+            if method == '_authorize_plan_graph_need':
+                assert key == 'authorization'
+                order.append('authorize_jev')
+                return self.keep(validate_prepared_authorization(context, current, value, kwargs['prepared_request']))
+            assert method == '_record_plan_graph_need_result' and key == 'sdk_result'
+            event = observed_from_sdk_result(context, current, result=value, **kwargs)
+            return self.keep(current.model_copy(update={'events': [*current.events, event]}))
+
+        def lifecycle(self, event, **_kwargs):
+            current = self.turn.graph_context_execution
+            auth = next(e for e in current.events if e.kind == 'native_plan_graph_need_authorized_v1')
+            entries = outcomes(auth, auth.sequence + 1)
+            addition = next(e for e in entries if e.outcome == event['transition'])
+            self.keep(current.model_copy(update={'events': [*current.events, addition]}))
+            return True
+
+    def prepare_graph(pin=None, *, source_only=False, resolve_graph=False):
+        if source_only:
+            order.append('prepare_source')
+            return SimpleNamespace(principal=object()), authority
+        assert pin == authority and resolve_graph
+        order.append('open_graph')
+        raise ReachedBoundary
+
+    def recapture(**kwargs):
+        assert kwargs['revision_id'] == authority.revision_id
+        order.append('capture_source')
+        return captured
+
+    def build_ranker(passages, links, **_kwargs):
+        order.append('index')
+
+        def dense(_query, _limit):
+            order.append('mpnet')
+            return [passage.id for passage in passages]
+
+        def rerank(_query, texts):
+            order.append('ettin')
+            return [1.0] * len(texts)
+
+        return HybridRetriever(passages, links, dense, rerank)
+
+    class Wire(httpx2.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            order.append('jev_http')
+            payload = json.loads(request.content)
+            assert payload['state']['ranked_source_passages'] == [{'handle': 'p1', 'text': body}]
+            assert set(payload['questions']) == {'graph_need'}
+            return httpx2.Response(200, request=request, json={
+                'model': payload['model'],
+                'answers': {'graph_need': {'type': 'choice', 'choice': 'require_graph', 'confidence': 1,
+                    'probabilities': {'require_graph': 1, 'no_graph': 0, 'uncertain': 0}}},
+                'usage': {'input_tokens': 20, 'output_tokens': 1},
+            })
+
+    def after_source_free(_adapter):
+        order.append('conversation_only')
+        raise ReachedBoundary
+
+    monkeypatch.setenv('DMB_HYBRID_MPNET_PATH', '/synthetic/mpnet')
+    monkeypatch.setenv('DMB_HYBRID_ETTIN_PATH', '/synthetic/ettin')
+    monkeypatch.setattr('src.corpus.hybrid_models.local_hybrid_retriever', build_ranker)
+    monkeypatch.setattr('apps.live_control_server.services.native_hybrid_seeds.native_hybrid_runtime', NativeHybridRuntime())
+    monkeypatch.setattr('apps.live_control_server.integrations.dungeonmind.native_corpus_source.capture_native_sources', recapture)
+    monkeypatch.setattr('apps.live_control_server.services.agent_turn_service._require_fresh_execution_append',
+        lambda result: result[0] if result[1] is True else pytest.fail('checkpoint was not appended'))
+    monkeypatch.setattr('apps.live_control_server.services.native_authored_references.acquire', after_source_free)
+
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None, runtime='test', backend='test', mode='test')
+    fence = Fence()
+    adapter = SimpleNamespace(turn=fence.turn, fence=fence, trace=trace, work=SimpleNamespace(plan_markdown=WORK_MARKDOWN),
+        request=SimpleNamespace(surface=SimpleNamespace(surface_id='plan'),
+            plan_context_policy=t.PlanContextPolicyV2(policy='auto_plan_world', graph_source='reviewed_native_graph')),
+        claim_native_plan_request=lambda **_kwargs: None, rules_runtime=None, failure=None, context_capture=None,
+        prepare_deferred_plan_query=prepare_graph, plan_graph_resolver_available=True,
+        native_source_authority=context.source_authority, stop=lambda: None,
+        record_lifecycle=fence.lifecycle, _capture_prepared_prompt=lambda *_args: None)
+    harness = PlanJevHarness(decision_transport=Wire(), decision_api_key='synthetic-not-secret')
+    with pytest.raises(ReachedBoundary):
+        harness.execute(adapter)
+    ranking_spans = [span for span in trace.spans if span['name'] == 'native_hybrid_rank']
+    if source_use == 'conversation_only':
+        assert order == ['conversation_only']
+        assert ranking_spans == []
+    else:
+        rank_span, = ranking_spans
+        attributes = rank_span['attributes']
+        assert all(attributes[name] >= 0 for name in ('mpnet_ms', 'bm25_ms', 'fusion_ms', 'ettin_ms'))
+        assert attributes['mpnet_order'] == attributes['fusion_order'] == attributes['ettin_order'] == attributes['seed_order']
+        assert order == ['prepare_source', 'authorize_seed_read', 'capture_source', 'index', 'mpnet', 'ettin',
+            'settle_seed_read', 'authorize_jev', 'jev_http', 'authorize', 'start', 'open_graph', 'fail']
 
 
 def actual_closed_execution():
