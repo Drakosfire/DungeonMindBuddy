@@ -3890,6 +3890,7 @@ class AgentConversationService:
             observe_direct_sources_locked,
             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked)
         from .native_batch_completion import conclude_selected_batch
+        from .native_execution import SurfaceNativeExecutionV1, _append_owned_build_read_events
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
@@ -3905,7 +3906,7 @@ class AgentConversationService:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             try:
-                pending_native_owner(turn)
+                validated_receipt, validated_execution = pending_native_owner(turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             pages = pending_writer_access_pages(turn)
@@ -3926,6 +3927,9 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Current App access changed during pending native IO')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired during materialization')
+            prior = turn.graph_context_execution
+            if (turn.graph_context_receipt != validated_receipt or prior != validated_execution):
+                raise ApplicationStateValidationError('Pending native IO changed its validated prefix')
             prior_by_id = {e.event_id: e for e in turn.graph_context_execution.events}
             known = [prior_by_id.get(e.event_id) for e in events]
             if any(known):
@@ -3933,9 +3937,11 @@ class AgentConversationService:
                     raise ApplicationStateConflictError('Pending native producer repeated a partial or changed batch')
                 return turn, False
             try:
-                prior = turn.graph_context_execution
-                execution = self._bind_execution_append(turn.graph_context_receipt,
-                    prior.model_copy(update={'events': [*prior.events, *events]}))
+                if type(prior) is SurfaceNativeExecutionV1:
+                    execution = _append_owned_build_read_events(turn, events)
+                else:
+                    execution = self._bind_execution_append(turn.graph_context_receipt,
+                        prior.model_copy(update={'events': [*prior.events, *events]}))
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if turn.claim_expires_at <= repo.database_clock(conn):
