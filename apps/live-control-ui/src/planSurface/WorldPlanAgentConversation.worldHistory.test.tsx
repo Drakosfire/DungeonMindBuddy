@@ -6730,6 +6730,8 @@ it.each(['failed','interrupted'] as const)('retains the lightweight %s reply not
  const turn={...makeTurn(1,'terminal-empty','Keep the failure visible',null),lifecycle_status:lifecycle};
  setupApi(history('conversation-a',4,[turn]),false);render(conversationElement());await waitForConversationReady(false);
  expect(await screen.findByText('This reply did not finish.')).toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Reply error report'})).not.toBeInTheDocument();
+ expect(screen.getAllByText('Trace',{selector:'summary'})).toHaveLength(1);
  expect(screen.queryByText('Waiting for this reply…')).not.toBeInTheDocument();
  expect(document.querySelector('[data-turn-id="terminal-empty"] .world-plan-agent-conversation__message--assistant')).not.toBeNull();
  expect(screen.getByRole('button',{name:'Retry question'})).toBeInTheDocument();

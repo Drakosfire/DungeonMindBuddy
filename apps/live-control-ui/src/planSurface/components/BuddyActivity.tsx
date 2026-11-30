@@ -63,7 +63,7 @@ function activity(event: BuddyTraceObservation): string {
       : event.snapshot_kind === 'compaction_output' ? 'The notes after a tidy-up.' : 'A captured snapshot of the notes.'
     case 'context_decision': if (nativeRetrievalActivity(event)) return nativeRetrievalActivity(event)!; if(event.policy_version==='reviewed_author_action_v1')return 'Following your reviewed step.'; return event.action === 'retrieved' && event.policy_version === 'selected_exact_related_authored_pages_v1'
       ? 'Another page joins the reading pile.' : `Tidying the notes · ${event.action}.`
-    case 'failure': return event.phase === 'trace_capture' ? 'Some trace details are missing.' : 'Hit a snag—open the report.'
+    case 'failure': return event.phase === 'trace_capture' ? 'Some trace details are missing.' : 'This reply did not finish.'
   }
 }
 
@@ -89,8 +89,9 @@ export function BuddyActivity({ worldId, conversationId, turnId, lifecycle, onIn
       || candidate.kind === 'prompt_reference' && candidate.provider === 'typesafe'
       || candidate.kind === 'provider_call' && candidate.provider === 'typesafe') ? focus : candidate
   const failed = lifecycle === 'failed' || lifecycle === 'interrupted' || trace?.terminal_status === 'failed' || trace?.terminal_status === 'interrupted'
-  const label = inspection.running ? progress ? activity(progress) : 'Getting the notes together…'
-    : failed ? 'Reply error report' : 'Reply details'
+  // A failed reply already has its own Trace disclosure alongside Retry.
+  if (failed && !inspection.running) return null
+  const label = inspection.running ? progress && !failed ? activity(progress) : 'Getting the notes together…' : 'Reply details'
   return <button type="button" className="buddy-activity buddy-activity--shortcut" data-running={inspection.running} onClick={onInspect}>
       {inspection.running && <svg className="buddy-activity__bubble" viewBox="0 0 32 28" width="28" height="25" aria-hidden="true" focusable="false">
         <path d="M8 20c-4-1-6-4-6-8C2 6 8 2 16 2s14 4 14 10-6 10-14 10h-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
