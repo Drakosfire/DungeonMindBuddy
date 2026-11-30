@@ -110,10 +110,8 @@ class NativeReadBatchConcludedV1(t.StrictModel):
 
 
 def _action(execution):
-    from .native_execution import BuildPendingExecutionV1, BuildPendingExecutionPolicyV1, NativeBuildSourceSettledV1
-    if type(execution.policy) is BuildPendingExecutionPolicyV1:
-        if type(execution) is not BuildPendingExecutionV1:
-            raise ValueError('Pending retrieval requires its concrete Build execution')
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+    if uses_build_source_observation(execution):
         return execution.policy.action if any(type(row) is NativeBuildSourceSettledV1 for row in execution.events) else None
     if (
         getattr(execution.policy, "policy_version", None)
@@ -128,11 +126,11 @@ def _action(execution):
 
 
 def owner(turn):
-    from .native_context import BuildPendingContextReceiptV1
-    if type(getattr(turn, 'graph_context_receipt', None)) is BuildPendingContextReceiptV1:
+    from .native_execution import uses_build_source_observation
+    if uses_build_source_observation(getattr(turn, 'graph_context_execution', None)):
         from .build_pending_native import pending_native_owner
         return pending_native_owner(turn)
-    from .native_context import NativeBuildRequestQueryV1, SurfaceNativeContextReceiptV1
+    from .native_context import SurfaceNativeContextReceiptV1
     from .native_execution import (
         SurfaceNativeExecutionV1,
         NativeBuildActionV1,
@@ -145,7 +143,6 @@ def owner(turn):
         or turn.status != "running"
         or type(turn.graph_context_receipt) is not SurfaceNativeContextReceiptV1
         or type(turn.graph_context_execution) is not SurfaceNativeExecutionV1
-        or type(turn.graph_context_receipt.native_query) is NativeBuildRequestQueryV1
         or type(turn.graph_context_execution.policy.action)
         not in (NativeBuildActionV1, NativePlayActionV1, *NATIVE_PLAN_ACTION_TYPES)
         or turn.provenance.surface_resolution != "resolved"
@@ -160,13 +157,17 @@ def owner(turn):
 
 
 def source_pins(receipt, execution=None):
+    from .native_context import BuildPendingContextReceiptV1
     from .native_corpus import NativeCorpusAuthorityV1
     from .native_plan_statements import NativePlanQueryV1
 
-    from .native_context import BuildPendingContextReceiptV1
-    if type(receipt) is BuildPendingContextReceiptV1:
-        from .build_pending_native import prepared_pending_source
-        authority, query = prepared_pending_source(receipt, execution)
+    from .native_execution import uses_build_source_observation
+    if type(receipt) is BuildPendingContextReceiptV1 or uses_build_source_observation(execution):
+        from .build_pending_native import observed_build_source
+        source = observed_build_source(receipt, execution)
+        if source is None:
+            raise ValueError('Build retrieval requires its admitted source settlement')
+        authority, query = source
     else:
         authority, query = receipt.source_authority, receipt.native_query
     available = isinstance(authority, NativeCorpusAuthorityV1)
@@ -463,10 +464,10 @@ def _current_selection_from_execution(execution):
         or choices[-1].decision_request_id != providers[-1].decision_request_id
     ):
         raise ValueError("Native acquisition decision is no longer current")
-    from .native_execution import BuildPendingExecutionV1
+    from .native_execution import uses_build_source_observation
 
     build_selection_types = ((NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
-        if type(execution) is BuildPendingExecutionV1 else (NativeRetrievalSelectedV1,))
+        if uses_build_source_observation(execution) else (NativeRetrievalSelectedV1,))
     if execution.policy.action.surface_id == "build" and (
         type(providers[-1]) is not NativeRetrievalAuthorizedV1
         or type(choices[-1]) not in build_selection_types

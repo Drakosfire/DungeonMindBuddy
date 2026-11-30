@@ -35,11 +35,22 @@ def capture_pending_conversation(pointer, *, world_id, conversation_id):
     return BuildConversationObservationV1(conversation_id=conversation_id, pointer_revision=pointer.revision)
 
 
+def build_observations(receipt):
+    from .native_context import BuildPendingContextReceiptV1, NativeBuildRequestQueryV1, SurfaceNativeContextReceiptV1
+
+    if type(receipt) is BuildPendingContextReceiptV1:
+        return receipt.source_observation, receipt.conversation_observation
+    if (type(receipt) is SurfaceNativeContextReceiptV1
+            and type(receipt.native_query) is NativeBuildRequestQueryV1):
+        return receipt.source_authority, receipt.native_query.conversation_observation
+    raise ValueError("Build acquisition requires its captured source and conversation observations")
+
+
 def validate_pending_conversation_pointer(receipt, pointer):
     """Compare the captured pointer without refreshing or replacing it."""
-    captured = receipt.conversation_observation
+    source, captured = build_observations(receipt)
     actual = capture_pending_conversation(pointer,
-        world_id=receipt.source_observation.managed_world_id,
+        world_id=source.managed_world_id,
         conversation_id=captured.conversation_id)
     if actual != captured:
         raise ValueError("Pending conversation pointer changed after capture")
@@ -107,14 +118,15 @@ def validate_pending_source_settlement(receipt, settlement):
     Current principal/request/pointer and one-way prefix checks remain with the
     transactional APP owner. This function never prepares or reopens a source.
     """
-    from .native_context import BuildPendingContextReceiptV1
     from .native_execution import NativeBuildSourceSettledV1
 
-    if type(receipt) is not BuildPendingContextReceiptV1 or type(settlement) is not NativeBuildSourceSettledV1:
-        raise ValueError("Source settlement requires the distinct pending Build codec")
+    if type(settlement) is not NativeBuildSourceSettledV1:
+        raise ValueError("Source preparation requires its typed settlement")
     # Do not trust model_copy/model_construct values to have run validators.
-    BuildPendingContextReceiptV1.model_validate_json(receipt.model_dump_json(by_alias=True))
-    _join_source_settlement(receipt.context_receipt_sha256, receipt.source_observation, settlement)
+    build_observations(receipt)
+    receipt = type(receipt).model_validate_json(receipt.model_dump_json(by_alias=True))
+    observed, _ = build_observations(receipt)
+    _join_source_settlement(receipt.context_receipt_sha256, observed, settlement)
 
 
 def _join_source_settlement(receipt_sha256, observed, settlement):

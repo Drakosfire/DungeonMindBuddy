@@ -1922,12 +1922,15 @@ class AgentConversationService:
             turn = _ordinary_mutation_turn(turn, conversation_id)
             if turn is None or turn.conversation_id != conversation_id:
                 raise ApplicationStateNotFoundError("turn not found in verified World conversation")
-            from .native_execution import BuildPendingExecutionV1
+            from .native_execution import BuildPendingExecutionV1, uses_build_source_observation
             from .build_related_pages import RelatedPagesSelection, RelatedPageRead
             from .types import BuildPriorBodyEvidenceAdmittedV1, BuildWriterEvidenceSelectionV1
             from .build_pending_app_coverage import BuildAppCoverageDecidedV1
-            from .types import PlanJevRetrievalSelectionV1
-            if type(turn.graph_context_execution) is BuildPendingExecutionV1 and (native_source_materializer is not None or isinstance(event, (
+            from .types import BuildOpeningIntentSelectedV1, PlanJevRetrievalSelectionV1
+            from .native_execution import BuildSourceScopeAuthorizedV1
+            if type(event) in (BuildOpeningIntentSelectedV1, BuildSourceScopeAuthorizedV1):
+                raise ApplicationStateValidationError('Build intent dispatch requires its dedicated proof owner')
+            if uses_build_source_observation(turn.graph_context_execution) and (native_source_materializer is not None or isinstance(event, (
                     ProviderAttemptAuthorizedEventV1, ProviderOutcomeEventV1, RelatedPagesSelection, RelatedPageRead,
                     BuildPriorBodyEvidenceAdmittedV1, BuildWriterEvidenceSelectionV1, BuildAppCoverageDecidedV1,
                     PlanJevRetrievalSelectionV1))):
@@ -3243,8 +3246,7 @@ class AgentConversationService:
     def _pending_source_turn_locked(self, conn, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, replay_event_id=None, replay_event_type=None):
         """Use reset's lock order and the actual moving claim, not a source grant."""
-        from .native_context import BuildPendingContextReceiptV1
-        from .native_execution import BuildPendingExecutionV1
+        from .native_execution import uses_build_source_observation
         from .build_source_free import validate_pending_conversation_pointer
         pointer = repo.lock_world_state(conn, world_id)
         conversation = repo.lock_conversation(conn, world_id, conversation_id)
@@ -3252,8 +3254,7 @@ class AgentConversationService:
         if (turn is None or turn.conversation_id != conversation_id
                 or conversation is None or conversation.status != 'active'):
             raise ApplicationStateConflictError('Pending source lost its active conversation')
-        if (type(turn.graph_context_receipt) is not BuildPendingContextReceiptV1
-                or type(turn.graph_context_execution) is not BuildPendingExecutionV1):
+        if not uses_build_source_observation(turn.graph_context_execution):
             raise ApplicationStateValidationError('Source settlement requires its actual pending Build Turn')
         try:
             validate_pending_conversation_pointer(turn.graph_context_receipt, pointer)
@@ -3286,8 +3287,8 @@ class AgentConversationService:
         perform their own current-access checks.
         """
         from . import types as t
-        from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
-        from .build_source_free import pending_source_work, effective_pending_source, validate_pending_source_settlement
+        from .native_execution import NativeBuildSourceSettledV1
+        from .build_source_free import build_observations, pending_source_work, validate_pending_source_settlement
         from .native_plan_assertions import NativeGraphQueryV4
         from .native_plan_statements import NativePlanQueryUnavailableV1
         world_id = _world_id(world_id)
@@ -3312,7 +3313,7 @@ class AgentConversationService:
                 work = pending_source_work(before.graph_context_execution)
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            observed = before.graph_context_receipt.source_observation
+            observed, _ = build_observations(before.graph_context_receipt)
             if observed.binding is None or observed.requested_or_observed_revision is None:
                 raise ApplicationStateConflictError('Pending native source has no captured scope to prepare')
             captured_receipt = before.graph_context_receipt
@@ -3356,11 +3357,9 @@ class AgentConversationService:
             if current.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending source claim expired before admission')
             try:
-                execution = BuildPendingExecutionV1.model_validate_json(json.dumps(
-                    current.graph_context_execution.model_dump(mode='json', by_alias=True) | {
-                        'events': [event.model_dump(mode='json', by_alias=True)
-                                   for event in [*current.graph_context_execution.events, settlement]]}))
-                effective_pending_source(current.graph_context_receipt, execution)
+                prior = current.graph_context_execution
+                execution = self._bind_execution_append(current.graph_context_receipt,
+                    prior.model_copy(update={'events': [*prior.events, settlement]}))
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
@@ -3379,7 +3378,7 @@ class AgentConversationService:
         access. Reopening grants no new provider attempt or source selection.
         """
         from . import types as t
-        from .build_source_free import effective_pending_source
+        from .build_pending_native import observed_build_source
         world_id = _world_id(world_id)
         if (type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
@@ -3389,7 +3388,7 @@ class AgentConversationService:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             try:
-                source = effective_pending_source(before.graph_context_receipt, before.graph_context_execution)
+                source = observed_build_source(before.graph_context_receipt, before.graph_context_execution)
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if source is None:
@@ -3648,7 +3647,6 @@ class AgentConversationService:
             observe_direct_sources_locked,
             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked)
         from .native_batch_completion import conclude_selected_batch
-        from .native_execution import BuildPendingExecutionV1
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
@@ -3692,11 +3690,9 @@ class AgentConversationService:
                     raise ApplicationStateConflictError('Pending native producer repeated a partial or changed batch')
                 return turn, False
             try:
-                execution = BuildPendingExecutionV1.model_validate_json(json.dumps(
-                    turn.graph_context_execution.model_dump(mode='json', by_alias=True) | {
-                        'events': [e.model_dump(mode='json', by_alias=True)
-                                   for e in [*turn.graph_context_execution.events, *events]]}))
-                self._bind_execution_append(turn.graph_context_receipt, execution)
+                prior = turn.graph_context_execution
+                execution = self._bind_execution_append(turn.graph_context_receipt,
+                    prior.model_copy(update={'events': [*prior.events, *events]}))
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if turn.claim_expires_at <= repo.database_clock(conn):

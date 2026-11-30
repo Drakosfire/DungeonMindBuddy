@@ -102,8 +102,9 @@ def _owner(turn, *, require_source=False):
     from .plan_jev_decision import _owner as plan_owner
     from .plan_source_context import validate_source_provenance
 
-    from .native_context import BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1
-    if type(turn.graph_context_receipt) is BuildPendingContextReceiptV1:
+    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_execution import uses_build_source_observation
+    if uses_build_source_observation(turn.graph_context_execution):
         from .build_pending_native import pending_native_owner, prepared_pending_source
         receipt, execution = pending_native_owner(turn)
         authority, _ = prepared_pending_source(receipt, execution)
@@ -194,17 +195,20 @@ def observe_selected_read_locked(turn, *, event_id, authorization_event_id, read
     """Settle detached Core results against the exact current pending grant."""
     from .native_plan_assertions import NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1
     from .build_pending_native import read_selection
-    from .native_context import BuildPendingContextReceiptV1
-    if type(turn.graph_context_receipt) is not BuildPendingContextReceiptV1:
+    from .native_execution import uses_build_source_observation
+    if not uses_build_source_observation(turn.graph_context_execution):
         raise ValueError('Guarded selected-record observation requires its actual pending Build owner')
     _, execution = _owner(turn)
     prior = _prior_event(execution, event_id,
         (NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1),
         authorization_event_id=authorization_event_id)
     if prior is not None:
-        previous_unavailable = (prior.unavailable_assertion_ids if type(prior) is NativePlanAssertionReadObservedV1
+        from .native_plan_assertions import NativePlanAssertionReadObservedV2, compact_assertion_read
+
+        previous_unavailable = (prior.unavailable_assertion_ids if isinstance(prior, NativePlanAssertionReadObservedV1)
             else prior.unavailable_statement_ids)
-        if prior.reads != tuple(reads) or previous_unavailable != tuple(unavailable_ids):
+        replayed = tuple(compact_assertion_read(read) for read in reads) if type(prior) is NativePlanAssertionReadObservedV2 else tuple(reads)
+        if prior.reads != replayed or previous_unavailable != tuple(unavailable_ids):
             raise ValueError('Selected native read replay changed the recorded outcome')
         return prior
     grants = [e for e in execution.events
@@ -320,8 +324,8 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
             raise ValueError("Native source search already has an observation; reuse its receipt")
     if type(capture) is not NativeCorpusCapture:
         raise ValueError("Native source observation requires its detached Core capture")
-    from .native_context import BuildPendingContextReceiptV1
-    pending = type(receipt) is BuildPendingContextReceiptV1
+    from .native_execution import uses_build_source_observation
+    pending = uses_build_source_observation(execution)
     if capture.authority != authority and (not pending
             or capture.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
                 != authority.model_dump(mode='json', exclude={'acquisition_epoch'})
@@ -560,16 +564,14 @@ def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
 def authorize_direct_sources_locked(turn, *, grants):
     """Authorize one consecutive batch under the same acknowledged selection."""
     from .native_corpus import NativeDirectSourceAuthorizedV1, native_direct_source_handle
-    from .native_context import BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1
+    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_execution import uses_build_source_observation
+    from .build_pending_native import read_source_authority
     from .build_pending_native import read_selection as current_selection
     receipt, execution = _owner(turn, require_source=True)
-    if type(receipt) is BuildPendingContextReceiptV1:
-        from .build_pending_native import prepared_pending_source
-        authority, _ = prepared_pending_source(receipt, execution)
-    elif type(receipt) is SurfaceNativeContextReceiptV1:
-        authority = receipt.source_authority
-    else:
+    if type(receipt) is not SurfaceNativeContextReceiptV1 and not uses_build_source_observation(execution):
         raise ValueError("Direct source selection requires its actual native owner")
+    authority = read_source_authority(receipt, execution)
     fields = {"event_id", "source_artifact_id", "source_revision_id", "content_sha256"}
     if not isinstance(grants, tuple) or not grants or any(type(row) is not dict or set(row) != fields for row in grants):
         raise ValueError("Direct source grants require a nonempty closed batch")
@@ -597,15 +599,13 @@ def authorize_direct_sources_locked(turn, *, grants):
 
 def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read):
     from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, native_direct_source_handle
-    from .native_context import BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1
+    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_execution import uses_build_source_observation
+    from .build_pending_native import read_source_authority
     receipt, execution = _owner(turn, require_source=True)
-    if type(receipt) is BuildPendingContextReceiptV1:
-        from .build_pending_native import prepared_pending_source
-        authority, _ = prepared_pending_source(receipt, execution)
-    elif type(receipt) is SurfaceNativeContextReceiptV1:
-        authority = receipt.source_authority
-    else:
+    if type(receipt) is not SurfaceNativeContextReceiptV1 and not uses_build_source_observation(execution):
         raise ValueError("Direct source selection requires its actual native owner")
+    authority = read_source_authority(receipt, execution)
     prior = _prior_event(execution, event_id, NativeDirectSourceObservedV1,
         authorization_event_id=authorization_event_id)
     if prior is not None:
