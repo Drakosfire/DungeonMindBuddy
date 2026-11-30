@@ -25,3 +25,17 @@ material in the writer packet and one fewer provider call. Compare tokens and
 latency. Exercise productive continuation, explicit source access, interrupted
 settlement and refusal of a mismatched closure. Gold local, writer off, one
 disposable App clone with teardown, read-only Core.
+
+
+## Reader-first cutover
+
+The running source reader must understand retained search previews, the
+focused selection marker, and sealed Build authorization before any producer
+writes them. A pre-candidate reader rejects the two new fields as extras, and
+its Build writer requires the historical ballot record. Stage the same reader
+with DMB_SHARED_PASSAGE_PREVIEW_PRODUCER unset, verify it emits the old shapes,
+and establish that release as the rollback floor. Activate the producer only
+after the release route and rollback rehearsal prove compatibility. Turning
+the producer off stops new preview observations. Retained observations keep
+their recorded shape and remain readable with either setting. Do not roll
+back to a pre-reader image once new observations have been written.

@@ -9,6 +9,7 @@ from copy import deepcopy
 from uuid import UUID
 from dataclasses import dataclass
 from hashlib import sha256
+from os import environ
 
 from .native_corpus import (
     NativeCorpusAuthorityV1, NativeCorpusCapture, NativeCorpusMemberV1, NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1,
@@ -343,7 +344,12 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
 
     catalogs, candidates = [], []
     matched_bodies = {}
-    produce_previews = prior is None or any(match.passage_preview for match in prior.matches)
+    # Reader-first release: only a new observation consults the producer
+    # setting. A retained observation follows its own recorded shape.
+    produce_previews = (
+        environ.get("DMB_SHARED_PASSAGE_PREVIEW_PRODUCER") == "1" if prior is None
+        else any(match.passage_preview for match in prior.matches)
+    )
     query = set(terms(turn.user_text))
     frequency = Counter()
     eligible_count = 0
