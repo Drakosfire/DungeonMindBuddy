@@ -708,6 +708,7 @@ _PENDING_READ_SUFFIX = TypeAdapter(list[BuildPendingPrefixEventV1])
 def _append_owned_pending_read_events(turn, events):
     """Join a closed read suffix to the freshly decoded, locked storage Turn."""
     from .build_source_free import _join_pending_source
+    from .native_context import BuildPendingContextReceiptV1
 
     receipt, prior = turn.graph_context_receipt, turn.graph_context_execution
     if type(receipt) is not BuildPendingContextReceiptV1 or type(prior) is not BuildPendingExecutionV1:
