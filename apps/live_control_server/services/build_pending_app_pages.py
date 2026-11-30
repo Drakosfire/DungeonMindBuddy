@@ -11,7 +11,7 @@ from application_state.agent_conversation.build_source_free import (
     BuildAppPageCatalogObservedV1, effective_pending_app_catalog,
     pending_app_page_selection_input, pending_source_work,
 )
-from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+from application_state.agent_conversation.native_execution import uses_build_source_observation
 from application_state.agent_conversation.native_execution import BuildAppPageSelectionAuthorizedV1
 from .build_jev_driver import DriverDecisionProjection, canonical, digest, sdk_answers
 from .build_jev_transitions import DecisionIntent, DecisionQuestion
@@ -39,7 +39,7 @@ def _initial_request(adapter):
 
 async def acquire_pending_app_pages(adapter, harness):
     """Run only after evidence-seeking work, before native source preparation."""
-    if type(adapter._broker_receipt()) is not BuildPendingContextReceiptV1:
+    if not uses_build_source_observation(adapter._broker_execution()):
         return
     execution = adapter._broker_execution()
     if any(type(event) is ledger.BuildPriorBodyEvidenceAdmittedV3 for event in execution.events):

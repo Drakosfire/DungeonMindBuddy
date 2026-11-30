@@ -374,8 +374,11 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
         if (host.get('conversation_id') != str(conversation_observation.conversation_id)
                 or host.get('pointer_revision') != conversation_observation.pointer_revision):
             raise ValueError('Pending Build conversation differs from its frozen host interaction')
-        return _freeze_pending_build(BuildWorkContextV1(source_basis=source_basis), action, assembled,
-            source_observation, conversation_observation, provenance, budget,
+        from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
+        query = NativeBuildRequestQueryV1(
+            question=request.message, conversation_observation=conversation_observation)
+        return _freeze_native(BuildWorkContextV1(source_basis=source_basis), action, assembled,
+            source_observation, query, provenance, budget, build_request_opening=True,
             controller_accounting=accounting.descriptor,
             writer_budget=_native_writer_budget(actions['writer_context_budget'], accounting))
     return _freeze_native(BuildWorkContextV1(source_basis=source_basis),action,assembled,
@@ -394,7 +397,8 @@ def _native_writer_budget(budget, accounting):
 
 
 def _freeze_native(work_context, action, assembled, authority, native_query, provenance, budget,
-                   *, controller_accounting=None, writer_budget=None, play_context_receipt=None):
+                   *, controller_accounting=None, writer_budget=None, play_context_receipt=None,
+                   build_request_opening=None):
     """One shared root composition; surface work and Core source identity keep their owners."""
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1, validate_work_context
     from application_state.agent_conversation.native_execution import (
@@ -409,40 +413,14 @@ def _freeze_native(work_context, action, assembled, authority, native_query, pro
         native_query_sha256=canonical_sha256(native_query),provider_roles=budget['providerRoles'],
         provider_input_accounting={'kind':'conservative_upper_bound','estimator':budget['estimator']},
         max_provider_attempts=None,max_total_provider_input_tokens=None,max_total_provider_output_tokens=None,
-        controller_continuation_accounting=controller_accounting,writer_context_budget=writer_budget)
+        controller_continuation_accounting=controller_accounting, writer_context_budget=writer_budget,
+        build_request_opening=build_request_opening)
     wire = dict(schema='dmb_surface_native_execution_v1',context_receipt_sha256=receipt.context_receipt_sha256,
         policy=policy.model_dump(mode='json',by_alias=True))
     execution = SurfaceNativeExecutionV1.model_validate_json(json.dumps(wire|{'execution_policy_sha256':canonical_sha256(wire),'events':[]}))
     validate_work_context(receipt,provenance,play_context_receipt=play_context_receipt)
     validate_context_binding(receipt,execution)
     return receipt,execution,([],[],[])
-
-
-def _freeze_pending_build(work_context, action, assembled, source_observation, conversation_observation,
-                          provenance, budget, *, controller_accounting, writer_budget):
-    """Compose the distinct Build observation codec without any source grant."""
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1, _join_work_context
-    from application_state.agent_conversation.native_execution import BuildPendingExecutionPolicyV1, BuildPendingExecutionV1
-    from application_state.agent_conversation.build_source_free import validate_pending_execution_binding
-    data = dict(provenance_sha256=t.canonical_sha256(provenance), work_context=work_context,
-        source_observation=source_observation, conversation_observation=conversation_observation, assembled_input=assembled)
-    provisional = BuildPendingContextReceiptV1.model_construct(context_receipt_sha256='0' * 64, **data)
-    wire = provisional.model_dump(mode='json', by_alias=True, exclude={'context_receipt_sha256'})
-    receipt = BuildPendingContextReceiptV1.model_validate_json(json.dumps(wire | {
-        'context_receipt_sha256': t.canonical_sha256(wire)}))
-    policy = BuildPendingExecutionPolicyV1(action=action,
-        source_observation_sha256=t.canonical_sha256(source_observation), provider_roles=budget['providerRoles'],
-        provider_input_accounting={'kind': 'conservative_upper_bound', 'estimator': budget['estimator']},
-        max_provider_attempts=None, max_total_provider_input_tokens=None, max_total_provider_output_tokens=None,
-        controller_continuation_accounting=controller_accounting, writer_context_budget=writer_budget)
-    wire = dict(schema='dmb_build_pending_execution_v1', context_receipt_sha256=receipt.context_receipt_sha256,
-        policy=policy.model_dump(mode='json', by_alias=True))
-    execution = BuildPendingExecutionV1.model_validate_json(json.dumps(wire | {
-        'execution_policy_sha256': t.canonical_sha256(wire), 'events': []}))
-    provenance = t.TurnProvenance.model_validate_json(provenance.model_dump_json(by_alias=True))
-    _join_work_context(receipt, provenance)
-    execution = validate_pending_execution_binding(receipt, execution)
-    return receipt, execution, ([], [], [])
 
 
 def _contains_text(value, text):

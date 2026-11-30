@@ -6,7 +6,7 @@ import json
 from uuid import UUID, uuid4
 
 from application_state.agent_conversation import types as ledger
-from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+from application_state.agent_conversation.native_execution import uses_build_source_observation
 from application_state.agent_conversation.build_pending_app_coverage import (
     BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1,
     pending_app_coverage_input, pending_app_coverage_reads,
@@ -34,7 +34,7 @@ def _stored_proof(adapter, authorization, initial):
 
 
 async def assess_pending_app_coverage(adapter, harness):
-    if type(adapter._broker_receipt()) is not BuildPendingContextReceiptV1:
+    if not uses_build_source_observation(adapter._broker_execution()):
         return None
     execution = adapter._broker_execution()
     if not any(type(row) is ledger.RelatedPageRead for row in execution.events):

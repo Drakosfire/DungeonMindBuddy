@@ -412,14 +412,27 @@ def _pending_evidence_work(execution):
     return work
 
 
+def _validated_app_navigation(receipt, execution):
+    from .native_execution import (
+        BuildPendingExecutionV1, _revalidate_context_binding, uses_build_source_observation,
+    )
+
+    if not uses_build_source_observation(execution):
+        raise ValueError('App navigation requires its observed Build execution')
+    if type(execution) is BuildPendingExecutionV1:
+        receipt, execution = _pending_components(receipt, execution)
+        _join_pending_source(receipt, execution)
+        return receipt, execution
+    return _revalidate_context_binding(receipt, execution)
+
+
 def effective_pending_app_catalog(receipt, execution):
     """Return exact observed App pointers, not evidence or an access grant.
 
     None means discovery did not occur; an empty tuple means it ran and found
     no eligible pages. Neither supports claims about World/source completeness.
     """
-    receipt, execution = _pending_components(receipt, execution)
-    _join_pending_source(receipt, execution)
+    receipt, execution = _validated_app_navigation(receipt, execution)
     rows = [event for event in execution.events if type(event) is BuildAppPageCatalogObservedV1]
     return rows[0].pages if rows else None
 
@@ -431,8 +444,7 @@ def pending_app_page_selection_input(receipt, execution, initial_request_json):
     from today's history. No pointer, page UUID, revision or execution metadata
     is copied into the model request. Titles remain untrusted navigation data.
     """
-    receipt, execution = _pending_components(receipt, execution)
-    _join_pending_source(receipt, execution)
+    receipt, execution = _validated_app_navigation(receipt, execution)
     catalogs = [event for event in execution.events if type(event) is BuildAppPageCatalogObservedV1]
     pages = catalogs[0].pages if catalogs else None
     return _compile_pending_app_page_selection_input(receipt, execution, initial_request_json, pages)
@@ -502,11 +514,10 @@ def validate_pending_app_page_selection_request(receipt, execution, authorizatio
     from .build_decision_context import validate_prepared
     if type(authorization) is not BuildAppPageSelectionAuthorizedV1:
         raise ValueError('App page selection requires its distinct phase authorization')
-    receipt, execution = _pending_components(receipt, execution)
+    receipt, execution = _validated_app_navigation(receipt, execution)
     catalogs = [event for event in execution.events if type(event) is BuildAppPageCatalogObservedV1]
     if len(catalogs) != 1 or authorization.catalog_event_id != catalogs[0].event_id:
         raise ValueError('App page selection authorization differs from its captured catalog')
-    _join_pending_source(receipt, execution)
     expected = _compile_pending_app_page_selection_input(receipt, execution, initial_request_json, catalogs[0].pages)
     if strict_json(prepared_request_json) != expected:
         raise ValueError('Prepared App page selection changed its frozen dialogue, catalog or choices')
@@ -522,7 +533,7 @@ def validate_pending_app_page_selection_result(receipt, execution, selection, pr
     from .build_related_pages import RelatedPagesSelection, should_read_page
     from .jev_retrieval_contract import validated_choice_answers
     from .source_writer_output import strict_json
-    receipt, execution = _pending_components(receipt, execution)
+    receipt, execution = _validated_app_navigation(receipt, execution)
     if type(selection) is not RelatedPagesSelection:
         raise ValueError('Pending App choices require their actual selection record')
     selection = RelatedPagesSelection.model_validate_json(selection.model_dump_json())

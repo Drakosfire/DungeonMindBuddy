@@ -168,8 +168,8 @@ class ContextTraceCollector:
                 "provider_attempt_id": authorization.provider_attempt_id,
                 "provider": authorization.provider, "model": authorization.model,
             })
-            from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-            pending = type(self.fence.turn.graph_context_receipt) is BuildPendingContextReceiptV1
+            from application_state.agent_conversation.native_execution import uses_build_source_observation
+            pending = uses_build_source_observation(self.fence.turn.graph_context_execution)
             options = {}
             if pending:
                 access = getattr(self.fence, 'pending_build_access', None)
