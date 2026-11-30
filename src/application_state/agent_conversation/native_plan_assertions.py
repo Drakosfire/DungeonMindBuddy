@@ -425,9 +425,11 @@ class NativeAssertionPdfCitationV1(NativeAssertionPdfRegionV1, NativeAssertionCi
 NativeAssertionCitation = NativeAssertionCitationV1 | NativeAssertionPdfCitationV1
 
 
-def citation(receipt, authorization, event, read, span, *, index):
+def citation(receipt, authorization, event, read, span, *, index, pending_identity=None):
     from .native_context import BuildPendingContextReceiptV1
-    if type(receipt) is BuildPendingContextReceiptV1:
+    if pending_identity is not None:
+        managed_world_id, native_world_id, read_revision_id = pending_identity
+    elif type(receipt) is BuildPendingContextReceiptV1:
         from .build_pending_native import pending_citation_identity
         managed_world_id, native_world_id, read_revision_id = pending_citation_identity(receipt)
     else:
@@ -456,7 +458,7 @@ def validate_citations(completion, receipt, execution, authorization):
     validate_citation_records(completion, receipt, authorization, reads)
 
 
-def validate_citation_records(completion, receipt, authorization, reads):
+def validate_citation_records(completion, receipt, authorization, reads, *, pending_identity=None):
     """One assertion span/qualification closure after actual producer admission."""
     from . import types as t
     seen, cited = set(), {}
@@ -470,7 +472,7 @@ def validate_citation_records(completion, receipt, authorization, reads):
         segment = completion.answer_segments[item.segment_index]
         if (span is None or not isinstance(segment, t.NativeAssertionClaimV1)
                 or item.assertion_id not in segment.assertion_ids
-                or item != citation(receipt, authorization, event, read, span, index=item.segment_index)):
+                or item != citation(receipt, authorization, event, read, span, index=item.segment_index, pending_identity=pending_identity)):
             raise ValueError('Native assertion citation changed original source support')
         seen.add(key)
         cited.setdefault(item.segment_index, set()).add(item.assertion_id)

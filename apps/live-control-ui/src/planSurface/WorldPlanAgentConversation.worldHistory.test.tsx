@@ -5342,8 +5342,9 @@ describe("World Plan conversation consumer", () => {
     expect(screen.queryByText(/invalid Graph-context receipt/)).not.toBeInTheDocument();
   });
 
-  it.each(['valid','conversation','provenance','receipt','completion','world'])(
-    'rehydrates pending Build page draft history with exact bindings: %s',async mutation=>{
+  it.each(['valid','conversation','provenance','receipt','completion','world']
+    .flatMap(mutation => [['historical',mutation],['shared',mutation]] as const))(
+    'rehydrates %s Build page draft history with exact bindings: %s',async (format,mutation)=>{
       const c=structuredClone(pendingBuildWire) as any;
       const chat=c.receipt.conversation_observation.conversation_id;
       const turnId='11111111-1111-4111-8111-111111111111';
@@ -5355,11 +5356,22 @@ describe("World Plan conversation consumer", () => {
       c.receipt.source_observation.managed_world_id=worldId;
       turn.provenance.primary_work={...turn.provenance.primary_work,revision:'3',content_sha256:contentSha256};
       c.receipt.provenance_sha256=await sha256Hex(canonicalJson(turn.provenance));
+      const observation=c.receipt.conversation_observation;
+      const source=c.receipt.source_observation;
+      if(format==='shared'){
+        c.schema='dmb_agent_surface_native_context_response_v1';
+        c.receipt.schema='dmb_surface_native_context_receipt_v1';
+        c.receipt.native_query={schema:'dmb_native_build_request_query_v1',question,
+          conversation_observation:observation};
+        c.receipt.source_authority=source;
+        delete c.receipt.conversation_observation;
+        delete c.receipt.source_observation;
+      }
       const {context_receipt_sha256:_old,...payload}=c.receipt;
       c.receipt.context_receipt_sha256=await sha256Hex(canonicalJson(payload));
       c.completion.context_receipt_sha256=c.receipt.context_receipt_sha256;
       if(mutation==='conversation'){
-        c.receipt.conversation_observation.conversation_id='22222222-2222-4222-8222-222222222222';
+        observation.conversation_id='22222222-2222-4222-8222-222222222222';
         const {context_receipt_sha256:_oldChat,...changedPayload}=c.receipt;
         c.receipt.context_receipt_sha256=await sha256Hex(canonicalJson(changedPayload));
         c.completion.context_receipt_sha256=c.receipt.context_receipt_sha256;
@@ -5367,7 +5379,7 @@ describe("World Plan conversation consumer", () => {
       if(mutation==='provenance')turn.provenance.surface_instance_id='changed';
       if(mutation==='receipt')c.receipt.context_receipt_sha256='0'.repeat(64);
       if(mutation==='completion')c.completion=null;
-      if(mutation==='world')c.receipt.source_observation.managed_world_id='foreign';
+      if(mutation==='world')source.managed_world_id='foreign';
       setupApi({...history(chat,1,[]),schema:'dmb_agent_conversation_history_v2',
         turns:[{...turn,knowledge_context:c}]} as WorldAgentConversationHistoryResponse);
       await mountComponent();
