@@ -1346,7 +1346,7 @@ def _join_context_binding(context, execution):
             from .build_source_free import _join_build_source_observation
 
             _join_build_source_observation(context, execution, context.source_authority,
-                context.native_query.conversation_observation, verified_prefix_count=verified_prefix_count)
+                context.native_query.conversation_observation)
             return execution
         for event in execution.events:
             if isinstance(event, BuildSavedStatblockReadV1) and event.pdf_support is not None:

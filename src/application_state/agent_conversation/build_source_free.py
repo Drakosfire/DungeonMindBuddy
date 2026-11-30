@@ -174,7 +174,7 @@ def _join_pending_source(receipt, execution):
         raise ValueError("Pending action, work and observation commitments differ")
     validate_work_intent(work.source_basis, policy.action.intent)
     return _join_build_source_observation(receipt, execution, receipt.source_observation,
-        receipt.conversation_observation, verified_prefix_count=verified_prefix_count)
+        receipt.conversation_observation)
 
 
 def _join_build_source_observation(receipt, execution, observed, captured, *, verified_prefix_count=0):
