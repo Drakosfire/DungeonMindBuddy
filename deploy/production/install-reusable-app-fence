@@ -1,0 +1,129 @@
+#!/usr/bin/python3
+"""One-time privileged bootstrap of Buddy's reusable release program."""
+import argparse
+import ast
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import tempfile
+
+ROOT = Path("/etc/buddy-deploy")
+LOCK = Path("/run/lock/buddy-production-deploy.lock")
+HELPER = Path("/usr/local/sbin/deploy-buddy-app-fence")
+HERE = Path(__file__).resolve().parent
+PROGRAM = HERE / "app-fence-program"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def verify_trusted(path, *, directory=False):
+    info = path.lstat()
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    if not kind(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise ValueError(f"Untrusted host release path {path}")
+
+
+def write(path, data, mode):
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def sync(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def validated_policy(path, operator):
+    verify_trusted(path)
+    policy = json.loads(path.read_text())
+    expected = {"postgres_image", "postgres_server_version", "production_postgres_container"}
+    if (type(policy) is not dict or set(policy) != expected
+            or any(type(value) is not str for value in policy.values())
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", policy["postgres_image"])
+            or not re.fullmatch(r"[0-9]{6}", policy["postgres_server_version"])
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", policy["production_postgres_container"])):
+        raise ValueError("Unexpected host PostgreSQL policy")
+    assignment, = (node for node in ast.parse(operator).body
+                   if isinstance(node, ast.Assign) and len(node.targets) == 1
+                   and getattr(node.targets[0], "id", None) == "RECOVERY_BOOT")
+    boot = ast.literal_eval(assignment.value)
+    return policy | {
+        "app_fence_protocol": "buddy_app_fence_packet_v2",
+        "recovery_boot_sha256": sha(boot.encode()),
+        "status": "PREFLIGHT_ACCEPTED_FINAL_ARCHIVE_REQUIRED",
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host-policy", type=Path, required=True)
+    parser.add_argument("--expected-helper-sha256", required=True)
+    args = parser.parse_args()
+    if os.geteuid() != 0 or not re.fullmatch(r"[0-9a-f]{64}", args.expected_helper_sha256):
+        raise SystemExit("A root operator and exact installed helper fingerprint are required")
+    os.umask(0o077)
+    for directory in (HERE, PROGRAM):
+        verify_trusted(directory, directory=True)
+    for name in ("operator.py", "dogfood_engine_transport.py"):
+        verify_trusted(PROGRAM / name)
+    verify_trusted(HERE / HELPER.name)
+    verify_trusted(Path(__file__))
+    payload = {name: (PROGRAM / name).read_bytes() for name in ("operator.py", "dogfood_engine_transport.py")}
+    expected = sha(payload["operator.py"])
+    policy = validated_policy(args.host_policy, payload["operator.py"])
+    payload["policy.json"] = (json.dumps(policy, sort_keys=True) + "\n").encode()
+    helper = (HERE / HELPER.name).read_bytes()
+    verify_trusted(LOCK)
+    with os.fdopen(os.open(LOCK, os.O_RDWR | os.O_NOFOLLOW), "rb+") as fd:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for directory in (ROOT, HELPER.parent):
+            verify_trusted(directory, directory=True)
+        verify_trusted(HELPER)
+        installed = sha(HELPER.read_bytes())
+        if installed not in (args.expected_helper_sha256, sha(helper)):
+            raise ValueError("Existing App-fence helper differs from reviewed predecessor")
+        programs = ROOT / "app-fence-programs"
+        programs.mkdir(mode=0o700, exist_ok=True)
+        verify_trusted(programs, directory=True)
+        entry = programs / expected
+        if entry.exists() or entry.is_symlink():
+            verify_trusted(entry, directory=True)
+            for name, value in payload.items():
+                verify_trusted(entry / name)
+                if (entry / name).read_bytes() != value:
+                    raise ValueError("Installed program differs from the fixed host policy")
+        else:
+            with tempfile.TemporaryDirectory(prefix=".bootstrap-", dir=programs) as work:
+                staged = Path(work) / "program"
+                staged.mkdir(mode=0o700)
+                for name, value in payload.items():
+                    write(staged / name, value, 0o600)
+                sync(staged)
+                staged.rename(entry)
+                sync(programs)
+        if installed != sha(helper):
+            with tempfile.TemporaryDirectory(prefix=".buddy-fence-", dir=HELPER.parent) as work:
+                staged = Path(work) / HELPER.name
+                # umask protects the temporary directory, but the final helper
+                # must remain executable for the restricted deploy command.
+                write(staged, helper, 0o700)
+                os.chmod(staged, 0o755)
+                os.replace(staged, HELPER)
+                sync(HELPER.parent)
+    print("BUDDY_APP_FENCE_PROGRAM_INSTALLED", expected)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,66 @@
+name: Publish Buddy App backup utility
+run-name: Publish App backup utility for ${{ inputs.predecessor_revision }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      predecessor_revision:
+        description: Full revision of the healthy serving predecessor
+        required: true
+        type: string
+      predecessor_registry_digest:
+        description: Immutable serving predecessor registry digest
+        required: true
+        type: string
+      predecessor_image_id:
+        description: Exact serving predecessor image ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish backup utility for the exact predecessor
+        env:
+          PREDECESSOR: ${{ inputs.predecessor_revision }}
+          BASE_DIGEST: ${{ inputs.predecessor_registry_digest }}
+          BASE_IMAGE_ID: ${{ inputs.predecessor_image_id }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PREDECESSOR" =~ ^[0-9a-f]{40}$ ]]
+          for digest in "$BASE_DIGEST" "$BASE_IMAGE_ID"; do
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          done
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          base="$repository@$BASE_DIGEST"
+          image="$repository:$PREDECESSOR-app-backup"
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s\n' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset REGISTRY_TOKEN
+          docker pull --platform linux/amd64 "$base"
+          test "$(docker image inspect --format '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$base")" = "$BASE_IMAGE_ID $PREDECESSOR"
+          docker build --platform linux/amd64 -f Dockerfile.app-recovery --build-arg "BUDDY_RUNTIME_IMAGE=$base" \
+            --label "org.opencontainers.image.revision=$PREDECESSOR" \
+            --label "org.dungeonmindbuddy.image-purpose=app-fence-backup" \
+            --label "org.dungeonmindbuddy.backup-parent-id=$BASE_IMAGE_ID" --tag "$image" .
+          docker run --rm --network none "$image" --help >/dev/null
+          backup_id=$(docker image inspect --format '{{.Id}}' "$image")
+          docker image push "$image" | tee "$DOCKER_CONFIG/push.log"
+          digest=$(awk '$2 == "digest:" {print $3}' "$DOCKER_CONFIG/push.log")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ && "$backup_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect "$repository@$digest" >/dev/null
+          printf 'BUDDY_APP_BACKUP %s %s %s\n' "$PREDECESSOR" "$backup_id" "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
