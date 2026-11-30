@@ -1,6 +1,6 @@
 # Recovery: legacy tool-result projection
 
-**ACTIVE for implementation; no merge or production activation.** The user
+**PARKED; no merge or production activation.** The user
 authorized the recovery objective. This serial prerequisite is one bounded
 outcome: a legacy Build turn can receive insertion and image-preparation results
 without sending host-owned action IDs to the model. Preserve the existing
@@ -10,7 +10,9 @@ fences, idempotent replay and exact argument/output validation.
 Branch `codex/recovery-tool-result-projection`, initially based on
 `c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e` plus the design brief at
 `f8466163b27154ff1bd266ba612406016dd9db82`; checkout
-`/home/drakosfire/Projects/.codex/70b8/DungeonMindBuddy`. Exclusive write set:
+`/home/drakosfire/Projects/.codex/70b8/DungeonMindBuddy`. Its former exclusive
+write set is released while the legacy writer proof and release topology are
+designed:
 this handoff, `apps/live_control_server/services/build_insertion_tool.py`,
 `apps/live_control_server/services/build_image_tool.py`, and their focused
 `tests/test_build_insertion_tool.py` and `tests/test_build_image_tool.py` cases.
@@ -36,9 +38,11 @@ sets alone do not prove continuity, and old pods may continue emitting IDs until
 drained. Independent review of the exact cumulative head and focused owning
 boundary checks are mandatory.
 
-Delivery remains serial: this prerequisite, legacy writer proof and safe
-reader/producer sequence, requalified #5253, blank-page capture, then automatic
-placement and the broader recovery objective. No PR in this sequence may be
+Delivery remains serial: park this draft after its focused review, design and
+qualify the legacy writer proof and safe reader/producer sequence, reconcile and
+requalify this draft and #5253, then blank-page capture, automatic placement and
+the broader recovery objective. Pin each successor's actual base, lease and
+release order before implementation. No PR in this sequence may be
 activated until the mandatory production prompt-boundary and compatible rollback
 gates are resolved. The intended integration base is the configured serving
 branch, currently `5a5ff8f95ee195444f51fca7e959da481a193c4f`; the last successful
