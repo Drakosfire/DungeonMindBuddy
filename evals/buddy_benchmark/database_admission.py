@@ -152,6 +152,12 @@ def _remove_receipt_temporaries(directory: Path, receipt_name: str) -> None:
                 or info.st_nlink != 1 or info.st_mode & 0o077):
             raise RuntimeError("Untrusted temporary allocation receipt")
         temp.unlink()
+    # Persist those removals before the canonical receipt can be unlinked.
+    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
 
 
 def _write_receipt(directory: Path, name: str, record: dict, *, replace: bool) -> None:
@@ -275,6 +281,7 @@ def reconcile_reserved_database(
             SELECT d.oid::text, r.rolname FROM pg_database d
             JOIN pg_roles r ON r.oid = d.datdba WHERE d.datname = %s
         """, (database,)).fetchone()
+        _remove_receipt_temporaries(directory, receipt_name)
         if identity is None:
             receipt.unlink()
             result = None
@@ -284,7 +291,6 @@ def reconcile_reserved_database(
             record.update(stage="ready", oid=identity[0])
             _write_receipt(directory, receipt_name, record, replace=True)
             result = record
-        _remove_receipt_temporaries(directory, receipt_name)
         directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(directory_fd)

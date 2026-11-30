@@ -179,6 +179,13 @@ a.create_benchmark_database(pins,c["lock"],c["receipts"],lambda _: True,target=p
     recovered = reconcile_reserved_database(*args, database=pending_record["database"], verify_scope_closed=lambda _: True)
     assert recovered["stage"] == "ready" and recovered["oid"].isdigit()
     drop_benchmark_database(*args, database=pending_record["database"], verify_scope_closed=lambda _: True)
+    absent_name = "benchmark_run_" + "f" * 32
+    absent_record = pending_record | {"database": absent_name}
+    from evals.buddy_benchmark.database_admission import _write_receipt
+    _write_receipt(receipts, absent_name + ".json", absent_record, replace=False)
+    (receipts / (".receipt-" + absent_name + ".json-interrupted")).touch(mode=0o600)
+    assert reconcile_reserved_database(*args, database=absent_name, verify_scope_closed=lambda _: True) is None
+    assert not list(receipts.iterdir())
     with locked_registry(pins, str(lock), lambda _: True) as conns:
         conns[pins[0].name].execute("DROP DATABASE app_fixture")
     print("two real isolated clusters: verified disabled count, contention, DDL locks, restricted-owner create/drop, active-session refusal, five-db refusal and crash-reservation refusal")
