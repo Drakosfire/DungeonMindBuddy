@@ -840,7 +840,16 @@ remains prepare_image. A request to move an image already on the page remains pa
 MENU_DIGEST = digest(question(guidance=GUIDANCE, work_options=_GENERATED_IMAGE_WORK))
 FUTURE_MIXED_ACTION_MENU_DIGEST = digest(question(guidance=FUTURE_MIXED_ACTION_GUIDANCE))
 RESOLVER_DIGEST = _resolver_digest(_GENERATED_IMAGE_WORK)
+# Reader-first: the producer must not select this menu until compatible readers
+# are deployed. The menu digest binds both guidance and clarification behavior.
+RECOVERY_GUIDANCE = GUIDANCE + """
+When a page is background for a request to research or summarize, choose a
+conversation answer unless the author asks to write on that page. Preserve an
+explicit request to edit the page as page writing."""
+RECOVERY_MENU_DIGEST = digest(question(guidance=RECOVERY_GUIDANCE, work_options=_GENERATED_IMAGE_WORK))
 _MENU_CONTRACTS = MappingProxyType({
+    RECOVERY_MENU_DIGEST: (RECOVERY_GUIDANCE, _GENERATED_IMAGE_WORK, RESOLVER_DIGEST,
+                           frozenset({"lore_outcomes", "missing_target_question"})),
     MENU_DIGEST: (GUIDANCE, _GENERATED_IMAGE_WORK, RESOLVER_DIGEST, frozenset({"lore_outcomes"})),
     IMAGE_DIRECTION_MENU_DIGEST:
         (IMAGE_DIRECTION_GUIDANCE, WORK, IMAGE_DIRECTION_RESOLVER_DIGEST, frozenset({"lore_outcomes"})),
@@ -1032,6 +1041,14 @@ def placement_question(execution, selection):
 
     action = getattr(execution.policy, "action", None)
     placement = getattr(selection, "paragraph_placement", None)
+    if (isinstance(action, NativeBuildActionV1)
+            and action.requested_work_menu_sha256 == RECOVERY_MENU_DIGEST
+            and selection.requested_work == "write_current_page"
+            and selection.resolution.get("barrier") == "current_page_target_absent"
+            and action.write_capability is None
+            and "questions" in (action.capabilities.reviews or ())):
+        validate_resolution_metadata(selection, execution.policy)
+        return "Would you like me to answer in conversation, or choose a destination on this page?"
     if (not isinstance(action, NativeBuildActionV1)
             or selection.operation != "propose_build_insertion"
             or placement is None or placement.target is not None

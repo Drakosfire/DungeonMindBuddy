@@ -560,3 +560,78 @@ def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(mo
     ).model_dump()
     with pytest.raises(ValueError, match="requires a question-only retry"):
         RetryTurnReference(turn_id=uuid4(), revision=1, answer_in_conversation=True)
+
+
+@pytest.mark.parametrize("scope", ["anchored", "source_lookup", "uncertain"])
+def test_future_missing_target_reader_preserves_old_contract_and_projects_question(scope):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from tests.test_build_source_free_routing import pending_execution_pair
+    from tests.test_surface_native_execution import build_resolution, controller
+
+    _, old_policy = pending_execution_pair()
+    original_action = old_policy.action.model_copy(update={"capabilities": replace(
+        old_policy.action.capabilities, reviews=("questions",))})
+    old_policy = old_policy.model_copy(update={"action": original_action})
+    action = old_policy.action.model_copy(update={"requested_work_menu_sha256": c.RECOVERY_MENU_DIGEST})
+    action = type(action).model_validate_json(action.model_dump_json(by_alias=True))
+    policy = old_policy.model_copy(update={"action": action})
+    assert c.known_semantics(c.RECOVERY_MENU_DIGEST, c.RESOLVER_DIGEST)
+    assert c.RECOVERY_MENU_DIGEST != c.MENU_DIGEST
+    assert c.menu_offers_lore_outcomes(c.RECOVERY_MENU_DIGEST)
+
+    def selection(current_policy, menu):
+        decision = build_resolution(current_policy, controller("build", current_policy), 3,
+                                    requested="write_current_page")
+        contract = c.resolution_for(current_policy, "write_current_page", source_scope=scope)
+        return decision.model_copy(update={"menu_sha256": menu, "resolution": contract})
+
+    old = selection(old_policy, old_policy.action.requested_work_menu_sha256)
+    new = selection(policy, c.RECOVERY_MENU_DIGEST)
+    old_execution = SimpleNamespace(policy=old_policy, events=[old])
+    execution = SimpleNamespace(policy=policy, events=[new])
+    assert c.placement_question(old_execution, old) is None
+    assert c.selected_contract(old_execution)["barrier"] == "current_page_target_absent"
+    assert c.placement_question(execution, new) == (
+        "Would you like me to answer in conversation, or choose a destination on this page?")
+    assert c.selected_contract(execution)["requested_work"] == "clarify_request"
+    assert new.resolution["source_scope"] == scope
+
+    forged = new.model_copy(update={"operation": "propose_build_insertion"})
+    with pytest.raises(ValueError, match="frozen response contract"):
+        c.placement_question(SimpleNamespace(policy=policy, events=[forged]), forged)
+    without_questions = policy.model_copy(update={"action": action.model_copy(update={
+        "capabilities": replace(action.capabilities, reviews=())})})
+    assert c.placement_question(SimpleNamespace(policy=without_questions), new) is None
+    no_barrier = new.model_copy(update={"resolution": new.resolution | {"barrier": None}})
+    assert c.placement_question(execution, no_barrier) is None
+
+
+def test_future_missing_target_reader_only_closes_acknowledged_source_free_question():
+    from dataclasses import replace
+    from application_state.agent_conversation.build_source_free import pending_source_free_terminal
+    from tests.test_build_source_free_routing import pending_execution, pending_execution_pair
+    from tests.test_surface_native_execution import build_resolution, controller, outcomes
+
+    receipt, original_policy = pending_execution_pair()
+    action = original_policy.action.model_copy(update={"capabilities": replace(
+        original_policy.action.capabilities, reviews=("questions",))})
+    old_policy = original_policy.model_copy(update={"action": action})
+    policy = old_policy.model_copy(update={"action": action.model_copy(update={
+        "requested_work_menu_sha256": c.RECOVERY_MENU_DIGEST})})
+
+    def execution_for(current_policy):
+        first = controller("build", current_policy)
+        event = build_resolution(current_policy, first, 3, requested="write_current_page")
+        event = event.model_copy(update={"menu_sha256": current_policy.action.requested_work_menu_sha256,
+            "resolution": c.resolution_for(current_policy, "write_current_page", source_scope="source_lookup")})
+        return pending_execution(receipt, current_policy, [first, *outcomes(first, 1), event])
+
+    assert pending_source_free_terminal(execution_for(old_policy)) is None
+    execution = execution_for(policy)
+    assert pending_source_free_terminal(execution) == {
+        "status": "ready", "reason": "pending_source_free_write_current_page"}
+    events = [event.model_copy(update={"outcome": "outcome_unknown"})
+              if type(event) is t.ProviderOutcomeEventV1 and event.outcome == "response_received" else event
+              for event in execution.events]
+    assert pending_source_free_terminal(execution.model_copy(update={"events": events})) is None
