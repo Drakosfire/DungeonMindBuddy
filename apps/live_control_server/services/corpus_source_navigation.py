@@ -660,7 +660,11 @@ class NativeBodyNavigation:
                 if section.byte_start == 0 and section.byte_end == catalog.body_bytes:
                     continue
                 handle = native_body_handle(catalog.catalog_sha256, section.section_id)
-                if handle not in attempted and not opened(catalog, section.byte_start, section.byte_end, section_vote=True):
+                # Plan can select an exact passage from an inspected document
+                # once. After that vote, covering bytes already support it.
+                if handle not in attempted and not opened(
+                    catalog, section.byte_start, section.byte_end, section_vote=handle not in reviewed,
+                ):
                     label = section.label
                     if plan:
                         label += f" · lines {section.line_start}–{section.line_end}"

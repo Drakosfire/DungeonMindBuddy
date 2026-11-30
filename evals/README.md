@@ -80,6 +80,11 @@ That is a diagnostic checkpoint, with no automatic cancellation or retry. A
 run that never dispatched a question is a setup failure and contributes no
 retrieval latency sample.
 
+For repeated Plan retrieval, replay Q06, Q09, and Q15 alongside Q13. Check
+that exact passages already admitted to the writer leave later ballots.
+Keep new passage selections from inspected documents and the productive Q13
+continuation eligible. Score exact citation reopening at writer-ready.
+
 ### Latency waterfall
 
 Retain individual intervals with the opt-in `capture-context --detailed-trace`
