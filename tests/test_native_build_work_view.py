@@ -121,12 +121,66 @@ def test_future_edit_target_refuses_missing_or_competing_authority():
     host, execution = example()
     with pytest.raises(ValueError, match='captured editor'):
         semantic_frame(host, execution, semantic_edit_target=True)
-    host['captured_editor'] = {'basis': {'caret': 1}, 'page_end_offer': {'end': 2}}
-    with pytest.raises(ValueError, match='unambiguous'):
-        semantic_frame(host, execution, semantic_edit_target=True)
     host['captured_editor'] = {'basis': {'caret': 1}, 'boundary_editor_json': '{}'}
     with pytest.raises(ValueError, match='unambiguous'):
         semantic_frame(host, execution, semantic_edit_target=True)
+    host['captured_editor']['page_body_offer'] = {'end': 2}
+    assert semantic_frame(host, execution)['build_work']['edit_target'] == {'kind': 'contextual_paragraph'}
+    with pytest.raises(ValueError, match='unambiguous'):
+        semantic_frame(host, execution, semantic_edit_target=True)
+
+
+@pytest.mark.parametrize('offers', [('page_body',), ('page_end',), ('page_body', 'page_end')])
+@pytest.mark.parametrize('selection', [None, {'end': 987654, 'text': 'Selected passage.'}])
+def test_semantic_page_offer_reader_binds_exact_host_frame(monkeypatch, offers, selection):
+    from application_state.agent_conversation import build_primary_context as primary
+    from application_state.agent_conversation.native_build_work_view import has_semantic_edit_target
+    host, execution = example()
+    host['captured_editor'] = {'basis': {'caret': 987650, **({'selection': selection} if selection else {})},
+        **{name + '_offer': {'end': 987699} for name in offers}}
+    execution.policy.provider_roles = SimpleNamespace(writer=SimpleNamespace(model='fixture-writer'))
+    monkeypatch.setattr(primary, 'native_work_frame', lambda *_: host)
+    legacy = semantic_frame(host, execution)
+    future = semantic_frame(host, execution, semantic_edit_target=True)
+    target = future['build_work']['edit_target']
+    assert target == {'kind': 'offered_page_targets', 'offers': list(offers), 'captured': (
+        {'kind': 'replace_selection', 'text': selection['text']} if selection else {'kind': 'insert_at_caret'})}
+    assert has_semantic_edit_target(future) and not has_semantic_edit_target(legacy)
+    assert '987650' not in json.dumps(future) and '987699' not in json.dumps(future)
+    for frame in (legacy, future):
+        raw = json.dumps({'model': 'fixture-writer', 'input': [{'role': 'user', 'content': json.dumps(frame)}]})
+        assert primary.verify_native_work_input(execution, None, raw)
+    target['offers'] = list(reversed(offers)) if len(offers) > 1 else ['page_body', 'page_end']
+    raw = json.dumps({'model': 'fixture-writer', 'input': [{'role': 'user', 'content': json.dumps(future)}]})
+    with pytest.raises(ValueError, match='exact saved-work'):
+        primary.verify_native_work_input(execution, None, raw)
+
+
+def test_semantic_page_offer_packet_cross_checks_both_carriers():
+    from application_state.agent_conversation.build_proposal_input import proposal_packet_text
+    target = {'kind': 'offered_page_targets', 'captured': {'kind': 'insert_at_caret'},
+              'offers': ['page_body', 'page_end']}
+    packet = {'task': 'compose_current_page', 'surface_work': {'build_work': {'edit_target': target}},
+              'page_body_offer': True, 'page_end_offer': True}
+    text = json.dumps(packet)
+    image = {'type': 'input_image', 'image_url': 'data:image/jpeg;base64,AA==', 'detail': 'high'}
+    carrier = {'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': text}, image]}]}
+    assert proposal_packet_text({'input': text}) == text
+    assert proposal_packet_text(carrier) == text
+    for altered in (packet | {'page_body_offer': {'end': 42}}, packet | {'page_end_offer': False},
+                    {key: value for key, value in packet.items() if key != 'page_end_offer'},
+                    packet | {'surface_work': {'build_work': {'edit_target': target | {'offers': ['page_end', 'page_body']}}}},
+                    packet | {'surface_work': {'build_work': {'edit_target': target | {'offers': ['page_body', 'page_body']}}}},
+                    packet | {'surface_work': {'build_work': {'edit_target': target | {'offers': ['page_body', 'other']}}}},
+                    packet | {'surface_work': {'build_work': {'edit_target': target | {'offers': []}}}},
+                    packet | {'surface_work': {'build_work': {'edit_target': target | {'captured': {'kind': 'insert_at_caret', 'caret': 1}}}}}):
+        with pytest.raises(ValueError):
+            proposal_packet_text({'input': json.dumps(altered)})
+        with pytest.raises(ValueError):
+            proposal_packet_text({'input': [{'role': 'user', 'content': [
+                {'type': 'input_text', 'text': json.dumps(altered)}, image]}]})
+    historical = '{"task":"compose_current_page","page_body_offer":{"end":42}}'
+    assert proposal_packet_text({'input': historical}) == historical
 
 
 @pytest.mark.parametrize('digest', [None, '', 'not-a-digest'])
@@ -598,6 +652,97 @@ def test_scope_reader_validates_explicit_question_in_actual_selection_proof():
 from application_state.agent_conversation import native_writer
 from tests.test_native_plan_assertions import lane as lane
 from tests.test_surface_native_build_ordinary import _fresh_case
+
+@pytest.mark.parametrize('offers,selection,interrupted', [
+    (('page_body',), False, False), (('page_end',), True, False),
+    (('page_body', 'page_end'), False, True),
+])
+def test_page_offer_writer_admission_and_readback(lane, tmp_path, monkeypatch, offers, selection, interrupted):
+    from apps.live_control_server.services import build_document_proposal as proposal
+    from application_state.agent_conversation import AgentConversationService, native_build_work_view
+    from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
+    original_input, original_request = native_writer.authoring_input, proposal._writer_request
+    contexts = []
+
+    def future_input(native_context, capability, instruction, operation):
+        contexts.append(native_context)
+        material = original_input(native_context, capability, instruction, operation)
+        receipt, execution, work = native_context
+        host = native_writer.model_work_frame(receipt, execution, **work)
+        material['surface_work'] = semantic_frame(host, execution, semantic_edit_target=True)
+        return material
+
+    def future_request(*args, **kwargs):
+        body = original_request(*args, **kwargs)
+        packet = json.loads(body['input'])
+        for name in ('page_body', 'page_end'):
+            packet.pop(name + '_offer', None)
+            if name in offers:
+                packet[name + '_offer'] = True
+        body['input'] = json.dumps(packet, ensure_ascii=False, separators=(',', ':'))
+        return body
+
+    monkeypatch.setattr(native_writer, 'authoring_input', future_input)
+    monkeypatch.setattr(proposal, '_writer_request', future_request)
+    if interrupted:
+        def interrupt_delivery(*_args, **_kwargs):
+            raise RuntimeError('synthetic delivery interruption')
+        monkeypatch.setattr(AgentConversationService, 'complete_native_base_turn', interrupt_delivery)
+
+    def send(client, _world, body, _decisions):
+        for name in offers:
+            body['build_write_capability'][name + '_offer'] = {'end': 50}
+        if selection:
+            body['build_write_capability']['basis']['selection'] = {'end': 3, 'text': 'An'}
+        return client.post('/api/live/agent/turn', json=body)
+
+    run = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
+        requested_work='write_current_page', message='Add a short entry to this page.',
+        capture_pending=True, dispatch=send)
+    assert run.response.status_code == (503 if interrupted else 200), run.response.text
+    assert run.turn.status == ('interrupted' if interrupted else 'completed')
+    raw = run.writer.calls[-1].content.decode()
+    packet = json.loads(json.loads(raw)['input'])
+    assert packet['surface_work']['build_work']['edit_target']['offers'] == list(offers)
+    assert all(packet[name + '_offer'] is True for name in offers)
+    execution = run.turn.graph_context_execution
+    authorization, = [event for event in execution.events if type(event) in NATIVE_WRITER_TYPES]
+    receipt, _, work = contexts[-1]
+    native_writer.verify_input_records(receipt, execution, authorization, raw, **work, retained_build_proof=True)
+    from copy import deepcopy
+    forged_body = json.loads(raw)
+    forged_packet = json.loads(forged_body['input'])
+    forged_packet.pop(offers[0] + '_offer')
+    forged_body['input'] = json.dumps(forged_packet)
+    with pytest.raises(ValueError, match='offers differ'):
+        native_writer.verify_input_records(receipt, execution, authorization, json.dumps(forged_body),
+                                           **work, retained_build_proof=True)
+    original_host = native_writer.model_work_frame
+    host = original_host(receipt, type(execution).model_validate_json(execution.model_copy(
+        update={'events': execution.events[:authorization.sequence]}).model_dump_json(by_alias=True)), **work)
+    for field in ('caret', 'offer_end', 'world'):
+        changed = deepcopy(host)
+        editor = changed['captured_editor']
+        if field == 'caret':
+            editor['basis']['caret'] += 1
+        elif field == 'offer_end':
+            editor[offers[0] + '_offer']['end'] += 1
+        else:
+            editor['basis']['world_id'] = 'other-world'
+        with monkeypatch.context() as altered:
+            altered.setattr(native_writer, 'model_work_frame', lambda *_args, **_kwargs: changed)
+            with pytest.raises(ValueError, match='complete work commitment'):
+                native_writer.verify_input_records(receipt, execution, authorization, raw, **work, retained_build_proof=True)
+    prefix = type(execution).model_validate_json(execution.model_copy(
+        update={'events': execution.events[:authorization.sequence + 1]}).model_dump_json(by_alias=True))
+    native_writer.verify_input_records(receipt, prefix, authorization, raw, **work, retained_build_proof=True)
+    with monkeypatch.context() as old:
+        old.setattr(native_build_work_view, 'has_semantic_edit_target',
+                    lambda frame: frame.get('build_work', {}).get('edit_target', {}).get('kind')
+                    in {'insert_at_caret', 'replace_selection'})
+        with pytest.raises(ValueError):
+            native_writer.verify_input_records(receipt, execution, authorization, raw, **work, retained_build_proof=True)
+
 
 @pytest.mark.parametrize('semantic,selection,interrupted', [(False, False, False), (True, False, False),
                                                               (True, True, False), (True, False, True)],
