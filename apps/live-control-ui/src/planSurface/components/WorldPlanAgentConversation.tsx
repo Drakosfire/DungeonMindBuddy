@@ -6932,7 +6932,7 @@ export function WorldPlanAgentConversation({
     const sourcedCompletion = completed?.schema === 'dmb_build_graph_reference_completion_v1'
       || completed?.schema === 'dmb_build_image_move_completion_v1'
       || completed?.schema === 'dmb_build_generated_image_completion_v1'
-      ? null : completed;
+      || completed?.schema === 'dmb_plan_graph_need_clarification_v1' ? null : completed;
     const collaboration=completed&&'collaboration' in completed?completed.collaboration:undefined;
     const loreTitle = collaboration?.kind === 'lore_page' ? collaboration.destination.title : null;
     const loreDraftSuperseded = loreTitle !== null && history?.turns.some((later) => {
