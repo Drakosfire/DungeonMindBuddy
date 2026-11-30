@@ -1,6 +1,6 @@
 # Recovery: semantic writer targets
 
-**ACTIVE for implementation, not merge or deployment.** The user authorized the broader
+**HOLD; all write leases released. Do not merge or deploy.** The user authorized the broader
 recovery and production delivery. This proposed serial slice follows reader
 [#5251](https://github.com/Drakosfire/DungeonMindBuddy/pull/5251), merged as
 `80030f3bb454f2918af2f6ff9ee74cbd5469b264` and deployed by
@@ -11,7 +11,7 @@ This reader is the minimum rollback after new-format records are emitted.
 
 Branch `codex/recovery-writer-target-producer`, base the deployed
 revision above, checkout `/home/drakosfire/Projects/.codex/70b8/DungeonMindBuddy`.
-Exclusive write set: this handoff, `native_build_work_view.py`, and focused
+Former exclusive write set, now released: this handoff, `native_build_work_view.py`, and focused
 tests in `tests/test_native_build_work_view.py` and existing document, image,
 discussion and citation writer test owners, excluding paths leased by #5250. No schema or
 database change. No live provider or database is used as a fixture.
@@ -46,6 +46,14 @@ and other recovery work. The user-visible blank-page workflow and broader goal
 remain incomplete until signed-in production acceptance. Concurrent #5250
 owns `native_writer.py`; this proposed slice does not edit that file. Re-anchor
 and reconcile serving revisions before release.
+
+The serial plan is revised: first qualify and deploy a separate reader for
+semantic page-body and page-end offers from the current live reader revision.
+Then re-anchor and requalify this offer-free producer, followed by a separate
+offer producer, blank-page capture, and automatic placement. The current
+producer has passed focused checks, but its unknown-outcome duplicate-dispatch
+boundary remains unverified. The held branch and PR are evidence, not an
+active write lease.
 
 The user's one-shot question about whether the original Stafl request is
 resolved was answered: it is not yet reliable. Do not repeat that answer on
