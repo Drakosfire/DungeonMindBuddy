@@ -123,12 +123,12 @@ class RetainedSavedPageReference:
 def retained_saved_page_references(execution):
     from uuid import uuid5
     from .retained_conversation import admission
-    from .native_execution import BuildPendingExecutionV1
+    from .native_execution import uses_build_source_observation
 
     value = admission(execution)
     if value is None or value.presentation_policy not in {'retained_conversation_semantic_v4', 'retained_conversation_semantic_v5'}:
         return ()  # Historical producing frames and v3 citations stay unchanged.
-    if (type(execution) is not BuildPendingExecutionV1
+    if (not uses_build_source_observation(execution)
             or value.world_id != execution.policy.action.intent.world_id):
         raise ValueError('Retained saved citations require their current pending World owner')
     turns = {row.turn_id: row for row in value.history}
