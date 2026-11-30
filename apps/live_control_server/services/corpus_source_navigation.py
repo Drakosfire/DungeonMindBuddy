@@ -616,9 +616,10 @@ class NativeBodyNavigation:
                 rows.append(RetrievalCandidate(handle=handle,
                     label='Read full document: ' + source_display_name(display, 'Admitted source'),
                     kind='Explicit admitted full-source read; metadata choice, not evidence'))
-        from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
+        from application_state.agent_conversation.native_corpus import uses_inspected_passage_selection
         from application_state.agent_conversation.native_retrieval import native_selection_types
         execution = turn.graph_context_execution
+        inspected_passages = uses_inspected_passage_selection(execution)
         reviewed = {handle for selection in execution.events if isinstance(selection, native_selection_types())
                     for handle in selection.selected_handles}
         plan = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None) == "plan"
@@ -628,7 +629,7 @@ class NativeBodyNavigation:
                             known.source.revision.content_sha256) == (catalog.source.artifact.source_artifact_id,
                             catalog.source.revision.source_revision_id, catalog.source.revision.content_sha256)
                 and read.excerpt.section.byte_start <= start and read.excerpt.section.byte_end >= end
-                and not (section_vote and plan
+                and not (section_vote and (plan or inspected_passages)
                          and read.excerpt.selector_policy == 'native_full_document_v1')
                 for read, known in acquired)
         def section_available(catalog, section, handle, *, inspected=False):
@@ -642,7 +643,7 @@ class NativeBodyNavigation:
                 catalog, section.byte_start, section.byte_end, section_vote=handle not in reviewed,
             )
 
-        if type(getattr(getattr(execution, "policy", None), "action", None)) in (NativePlanActionV2, NativePlanActionV3):
+        if inspected_passages:
             for read, catalog in acquired:
                 if read.excerpt.selector_policy != "native_full_document_v1":
                     continue
@@ -772,11 +773,11 @@ class NativeBodyNavigation:
             if owner._session is not None:
                 return owner._session.covers_source_selection(handle)
             turn = self.adapter.fence.turn
-        from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
+        from application_state.agent_conversation.native_corpus import uses_inspected_passage_selection
         execution = turn.graph_context_execution
         return bool(selected_batch_covering_reads(
             execution, current_selection(turn), handle,
-            require_passage=type(getattr(execution.policy, "action", None)) in (NativePlanActionV2, NativePlanActionV3),
+            require_passage=uses_inspected_passage_selection(execution),
         ))
 
     def select(self, handles):

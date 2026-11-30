@@ -636,12 +636,15 @@ class BuildJevHarness:
                 proof = asyncio.run(retrieval.run(transport=self.decision_transport,
                     observe_round=self._observe_settled_retrieval_round if pending else None))
                 terminal = {'status':'ready','reason':'native_retrieval_finished'}
-            from .build_jev_writer_selection import WriterSelectionDriver
-            selector = WriterSelectionDriver(adapter,work_driver,terminal)
-            if selector.catalog:
-                asyncio.run(self._decide(adapter,selector))
-            else:
-                selector.settle_empty()
+            from application_state.agent_conversation.native_execution import uses_build_passage_admission
+
+            if not uses_build_passage_admission(adapter._broker_execution()):
+                from .build_jev_writer_selection import WriterSelectionDriver
+                selector = WriterSelectionDriver(adapter,work_driver,terminal)
+                if selector.catalog:
+                    asyncio.run(self._decide(adapter,selector))
+                else:
+                    selector.settle_empty()
             if work_driver.operation=='propose_build_insertion' and question is None:
                 return self._proposal(adapter,work_driver,native_rules=rules,native_proof=proof)
             if work_driver.operation=='prepare_build_image':

@@ -241,10 +241,13 @@ class SurfaceNativeExecutionPolicyV1(Strict):
     controller_continuation_accounting: t.BuildControllerContinuationAccountingV4 | t.BuildControllerContinuationAccountingV3 | None
     writer_context_budget: t.BuildWriterContextBudgetV1 | NativeWriterEstimatedBudgetV1 | None
     build_request_opening: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    build_passage_admission: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def exact_roles(self):
         roles, action = self.provider_roles, self.action
+        if self.build_passage_admission and not self.build_request_opening:
+            raise ValueError("Build passage admission requires request-owned opening")
         if self.build_request_opening and (type(action) is not NativeBuildActionV1
                 or action.intent.reviewed_step is not None
                 or getattr(action.intent, "authored_references", None) is not None
@@ -1354,6 +1357,13 @@ class SurfaceNativeExecutionV1(Strict):
         # bound and owner checks apply here; actual SDK envelope budgets apply at
         # dispatch. APP's shared native JSONB contract has no aggregate byte cap.
         return self
+
+
+def uses_build_passage_admission(execution):
+    """Apply the prospective policy once the native corpus route owns the turn."""
+    return (type(execution) is SurfaceNativeExecutionV1
+            and execution.policy.build_passage_admission is True
+            and any(type(event) is NativeBuildSourceSettledV1 for event in execution.events))
 
 
 def uses_build_source_observation(execution):

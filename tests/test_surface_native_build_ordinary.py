@@ -413,7 +413,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,captured_ballot=None):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,exact_passage=False,stafl_target=None,captured_ballot=None):
     if failure == 'retry_controller_bad_request':
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         observe = native_corpus_source.observe_build_source_pointer
@@ -763,6 +763,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 or (saved_statblock and c['kind'].startswith('Saved statblock'))
                 or ((failure=='used_rules' or failure=='mixed_questions' and writer.review is not None) and c['kind']=='public_rules_lookup')
                 or (native_body and c['kind'] in ({'Explicit admitted full-source read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Explicit admitted full-source read; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
+            if exact_passage:
+                sections = {i for i, candidate in enumerate(candidates)
+                    if candidate["kind"] in {"Exact source section", "Select passage from inspected source"}}
+                selected = sections or selected
             if stafl_target and candidates:
                 sections = {i for i, c in enumerate(candidates)
                     if c["kind"] in {"Exact source section", "Select passage from inspected source"}
@@ -2686,7 +2690,9 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         return client.post("/api/live/agent/turn", json=body)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
-        native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads)
+        native_body="direct_support", dispatch=send, capture_pending=True,
+        native_source_text="# Opening\nA proposed note.\n# Episode\nThe source describes a source-local episode.\n",
+        exact_passage=True, finish_after_reads=finish_after_reads)
     if interrupt_after is not None:
         assert case.response.status_code >= 400, case.response.text
         events, = committed
@@ -2710,6 +2716,9 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert case.response.status_code == 200, case.response.text
     assert acquired_body_reads(case.turn.graph_context_execution)
     events = case.turn.graph_context_execution.events
+    assert not any(isinstance(event, t.BuildWriterEvidenceSelectionV1) for event in events)
+    assert not any(isinstance(event, t.ProviderAttemptAuthorizedEventV5)
+        and event.context_phase == "writer_selection" for event in events)
     conclusions = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
     last_selection = next(event for event in reversed(events) if event.kind == "native_retrieval_selected_v2")
     if finish_after_reads:

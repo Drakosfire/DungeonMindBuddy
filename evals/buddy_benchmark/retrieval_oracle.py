@@ -52,15 +52,15 @@ def score(oracle_path, readback_path, manifest, base):
         inventory = []
         for excerpt, support in zip(excerpts, supports, strict=True):
             handle = excerpt['excerpt_handle']
-            selected = support.read.excerpt
+            section, selected_text = support.passage()
             source = support.catalog.source
-            if selected.text != excerpt['text']:
+            if selected_text != excerpt['text']:
                 raise ValueError(f"Serialized excerpt differs from its selected read for {case}/{handle}")
             target = dict(
                 ref=source.evidence_ref_id, event=str(support.read.event_id),
-                start=selected.section.byte_start, end=selected.section.byte_end,
+                start=section.byte_start, end=section.byte_end,
                 body_sha256=source.revision.content_sha256,
-                excerpt_sha256=digest(selected.text.encode()))
+                excerpt_sha256=digest(selected_text.encode()))
             exact = [m for m in reopened.get((case, handle), [])
                      if all(m.get(key) == value for key, value in target.items())]
             inventory.append(dict(handle=handle, source=excerpt['source_name'],

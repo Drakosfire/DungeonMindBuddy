@@ -1,0 +1,99 @@
+# Plan passage selection for ordinary Build retrieval
+
+Base: serving source `5a5ff8f95ee195444f51fca7e959da481a193c4f` (#5247).
+Lane: `codex/plan-first-shared-retrieval`. Serial successor to #5247.
+Authority: the active unified retrieval goal and the Plan-first direction in this chat.
+
+## Outcome
+
+A Build request that needs corpus evidence uses Plan's existing Jev passage
+discovery, selection and finish behavior under Build's own access scope. The
+selected exact passages reach the writer with verified citations in one
+retrieval loop. Remove the ordinary native Build call to WriterSelectionDriver
+and its now-unused dispatch plumbing in this slice. Retain historical readers
+for persisted ballots and any still-live callers until their own migration.
+
+## Ownership and boundaries
+
+Own the NativeBodyNavigation subsection offer and coverage rules, the shared
+Jev driver's Build adapter, native Build completion orchestration, and the
+application-state authorization and readback it exercises. Own focused tests
+and existing harness support for those boundaries. Preserve Build intent,
+targeted navigation, saved-statblock and saved-work access, provider identity,
+claim checks, checkpoints, and settled-batch recovery. A new producing
+contract must be distinguished from historical persisted requests at readback.
+Keep #5250 and the #5258 preview experiments parked.
+
+## Qualification
+
+Replay retained Build Q13. Require 3/3 Gold, exact citation reopening, and the
+same 25 rejected units excluded. Use Q14 to check admission of bounded played
+and prep passages with their distinct roles. Verify rejection of unauthorized
+or unselected passages, historical ballot readback, and interruption recovery
+using the retained Stafl inputs where applicable. Run the minimum focused
+boundary checks. Record the removed symbols and callers and link their proof.
+
+The subsequent slices remove the remaining surface-local loop and renderer
+paths. The goal's one-build gate remains 15/15 writer-ready, 72/72 Gold,
+exact reopening of every delivered citation, and at most 6.54 seconds median.
+Use the existing writer-off harness, keep Gold local and primary data unchanged,
+and reuse and tear down one owned disposable App clone if one is needed.
+
+## Local evidence
+
+With pinned Core, GenerationEngine and WorldKeeper dependencies, seven focused
+direct-source and Rules-closure cases passed. Earlier checks passed for policy
+binding, retrieval-free fallback, mixed-source readback and final-batch recovery.
+The ordinary Build checkpoint test now asserts absence of both the ballot and
+its provider authorization. It reached fixture setup and requires an explicitly
+owned disposable CI App database. The mixed-source writer check was interrupted
+and carries no pass claim. Q13/Q14 and cohort qualification remain open.
+
+The ordinary Build checkpoint then passed with the disposable App fixture and
+a controller that selects an exact passage after exploration. Clone teardown
+was verified. The first ordinary Q13 candidate retained 3/3 Gold and 46 reopened
+handles in 33.57 seconds. Comparing actual selected byte extents, five of the
+25 control-rejected units were fully reintroduced and 22 overlapped. The first
+readback exporter recorded a covering document's extent for subsection
+selections. Rechecking the exact subsection against the reopened bytes
+corrected that overcount. The candidate fails the rejection gate.
+
+| Retained candidate | Q13 Gold | Exact citations | Writer-ready | Rejected units reintroduced |
+| --- | ---: | ---: | ---: | ---: |
+| Shared passage guidance | 3/3 | 42 | 32.89 s | 4 complete, 20 overlapping |
+| Build-specific opening ranking | 0/3 | 21 | 20.98 s | 1 complete, 6 overlapping |
+
+The ranked Q14 captured 4/4 Gold and reopened 303 handles in 50.13 s. That
+candidate is rejected. Build's forced ranking applied after content keyword
+selection, where the retained Plan route had preserved the broader offer.
+The Build-only ranking condition was removed. The exact passage readback
+verifier was used for both captures. Ten focused authorization protocol tests
+pass with a current Jev role and transaction fixture.
+
+## Durable append evidence
+
+Retained Q13 traces measured 0.82 s over 12 native source appends on
+Plan and 8.48 s over 16 on Build. Materialization went in the other
+direction, 2.81 s on Plan and 1.52 s on Build. These are cumulative
+spans and overlap other measurements. The distinction is the persistence
+owner, not Core fetch time. Plan opens the guarded NativePlanSession
+after its committed work selection. Build calls the pending-access
+service path and exports the updated turn after each append.
+
+For the shared-loop slice, port that same session owner after Build's
+durable source settlement. Keep Build's pointer/access checks in each
+transaction and preserve the exact grant/observation commits. Switching
+the navigator alone cannot activate the session: the claim fence starts
+it only for admitted read-only Plan work, and pending Build operations
+must carry their own per-call access check. Compare resumed execution
+from the persisted prefix and the exact writer packet on the same inputs
+before deleting the full-turn retrieval append path.
+
+The shared marginal-evidence questions improved both writer-off cases on
+the same clone. Q13 covered 3/3, reopened 33 exact handles, and reached
+writer-ready in 26.69 s with a 174,413-byte request. It fully reintroduced
+one previously rejected 5,104-byte Session 1 passage and overlapped 13
+rejected units, so it still fails the rejection gate. Q14 covered 4/4,
+reopened seven exact passages, and reached writer-ready in 23.98 s with
+a 59,609-byte request. No Graph assertion handles were admitted for Q14.
+The clone was removed. Retained run: plan-shared-relevance-q13-q14.j4h84W.

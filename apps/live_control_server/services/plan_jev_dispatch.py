@@ -11,7 +11,7 @@ from .agent_turn_trace import host_work_observer
 
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.jev_retrieval_contract import (
-    MODEL, PROVIDER, NativeBuildBatchDecisionInputV2, RetrievalDecisionInput,
+    MODEL, PROVIDER, NativeBuildBatchDecisionInputV2, NativeBuildBatchDecisionInputV3, RetrievalDecisionInput,
     PlanSourceRetrievalDecisionInputV1, decode_selection,
     prepare_decision, validate_prepared_decision, validate_wire_body,
 )
@@ -112,7 +112,11 @@ class PlanJevDispatch:
                 raise ValueError('Pending retrieval cannot race deferred source preparation')
             fields.update(scope_sha256=pending_scope(adapter.fence.turn),
                 question=self._pending_prefix.policy.action.intent.message)
-            self.parent = NativeBuildBatchDecisionInputV2(**fields, **source_pins(receipt, self._pending_prefix))
+            from application_state.agent_conversation.native_execution import uses_build_passage_admission
+
+            codec = (NativeBuildBatchDecisionInputV3 if uses_build_passage_admission(self._pending_prefix)
+                     else NativeBuildBatchDecisionInputV2)
+            self.parent = codec(**fields, **source_pins(receipt, self._pending_prefix))
         elif adapter.request.surface.surface_id=='play' and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import (
                 NativePlayBatchDecisionInputV1, NativePlayIntentDecisionInputV1, NativePlayRetrievalDecisionInputV1,
@@ -504,7 +508,7 @@ class PlanJevDispatch:
             from application_state.agent_conversation.jev_retrieval_contract import NativePlanBatchDecisionInputV3
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayBatchDecisionInputV1
-            planned = type(self.parent) in (NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1, NativeBuildBatchDecisionInputV2)
+            planned = type(self.parent) in (NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativeBuildBatchDecisionInputV3)
             if planned:
                 selected_fields['post_read_plan'] = selected.post_read_plan
             if opening:

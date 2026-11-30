@@ -351,8 +351,12 @@ class PlanJevDriver:
                         raise ValueError("Plan subject query cannot repeat")
                     self.attempted_queries.add(key)  # consume even when IO fails
                     self._graph_read("search", query=query)
+            from .native_retrieval_runtime import conclude_final_batch, selected_corpus_batches
+
+            source_batches = {batch[0]: batch for batch in
+                              selected_corpus_batches(selected.selected_handles, native_handles)}
             handled_sources = set()
-            for index, handle in enumerate(selected.selected_handles):
+            for handle in selected.selected_handles:
                 if handle in handled_sources:
                     continue
                 if handle in self.saved_statblocks:
@@ -377,13 +381,7 @@ class PlanJevDriver:
                     # still owns this metadata-only action and all mixed reads.
                     self.native_sources.expand_selected(handle, parent=dispatch.parent)
                 elif handle in native_handles:
-                    group = [handle]
-                    source_reads = ('native-direct-source:', 'native-body:', 'native-full-document:', 'native-corpus-search:')
-                    if handle.startswith(source_reads):
-                        for following in selected.selected_handles[index + 1:]:
-                            if following not in native_handles or not following.startswith(source_reads):
-                                break
-                            group.append(following)
+                    group = source_batches[handle]
                     handled_sources.update(group)
                     try:
                         self.native_sources.select(group)
@@ -392,8 +390,6 @@ class PlanJevDriver:
                 elif handle == rules_candidate().handle:
                     if self.rules is None or self.rules.selected: raise ValueError("Plan Rules offer was already used")
                     self.rules.lookup_selected(dispatch.parent.model_dump_json(by_alias=True))
-            from .native_retrieval_runtime import conclude_final_batch
-
             if conclude_final_batch(self.adapter, admitted.event_id):
                 self.finished = True
             return
@@ -820,6 +816,11 @@ class PlanJevDriver:
             settled = {sources._handle(g) for g in auths_read if g.event_id in reads}
             if grant is not None and search is not None:
                 settled.add(native_corpus_search_handle(grant.query_sha256))
+            if getattr(execution.policy, "build_passage_admission", None) is True:
+                from application_state.agent_conversation.native_corpus import selected_batch_covering_reads
+
+                settled.update(handle for handle in selected.selected_handles
+                    if selected_batch_covering_reads(execution, selected, handle, require_passage=True))
             native_offers = {row.handle for row in sources.offered()}
             metadata = set(sources._keyword_catalog()) | {sources.expansion_handle()}
             known = object_handles | native_offers | settled | metadata | ({RULES_HANDLE} if rules is not None else set())

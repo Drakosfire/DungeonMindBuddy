@@ -100,7 +100,20 @@ def records(execution, basis=None):
 
     if not enabled(execution.policy):
         return ()
-    boundary = selection(execution).sequence
+    from .native_execution import uses_build_passage_admission
+
+    if uses_build_passage_admission(execution):
+        from .build_source_free import pending_native_terminal
+        from .native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV1
+
+        if not pending_native_terminal(execution):
+            raise ValueError("Primary work requires settled native retrieval")
+        boundary = next(event.sequence for event in reversed(execution.events)
+            if isinstance(event, (NativeReadBatchConcludedV1, NativeRetrievalSelectedV1)))
+        selected = None
+    else:
+        selected = selection(execution)
+        boundary = selected.sequence
     rows = tuple(
         sorted(
             (
@@ -125,7 +138,7 @@ def records(execution, basis=None):
         if (captured_context_sha256(captures[0].record) != action.intent.build_draft_context_sha256 if action is not None
                 else captures[0].record.snapshot.snapshot_sha256 != execution.policy.working_draft_snapshot_sha256):
             raise ValueError("Selected primary work requires its complete captured draft")
-        chosen = selection(execution).section_read_ids
+        chosen = selected.section_read_ids if selected is not None else ()
         if len(set(chosen)) != len(chosen) or not set(chosen) <= {e.read_id for e in rows}:
             raise ValueError("Selected primary work requires unique acquired pre-selection reads")
         rows = tuple(e for e in rows if e.read_id in chosen)

@@ -98,8 +98,9 @@ def _validate_writer_binding(receipt, execution):
 
 
 def _build_request_model_frame(execution, *, schema, passages_only):
-    from .native_execution import NativeBuildSourceSettledV1
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_passage_admission
     from .retained_conversation import native_frame_rows
+    passages_only = passages_only or uses_build_passage_admission(execution)
     if schema != SCHEMA:
         raise ValueError('Pending Build has no historical writer evidence presentation')
     if any(type(event) in NATIVE_WRITER_TYPES for event in execution.events):
@@ -647,11 +648,14 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
         variant_trigger_retention=format_name in {VARIANT_TRIGGER_RETENTION_FORMAT, VARIANT_PASSAGE_WITNESS_FORMAT},
         variant_passage_witnesses=format_name == VARIANT_PASSAGE_WITNESS_FORMAT,
         saved_sections=saved_sections,related_pages=related_pages,draft_record=draft_record,
-        **read_evidence_records(prefix,expected,passages_only=prose_frame is not None))
+        **read_evidence_records(prefix, expected, passages_only=prose_frame is not None))
 
 
 def read_evidence_records(prefix, frame, *, passages_only=False):
     """Project the exact included read records through their native owners."""
+    from .native_execution import uses_build_passage_admission
+
+    passages_only = passages_only or uses_build_passage_admission(prefix)
     catalogs = bodies.acquired_body_catalogs(prefix)
     from dataclasses import replace
     supports = (bodies.writer_passage_supports(prefix, body_handle) if passages_only else tuple(

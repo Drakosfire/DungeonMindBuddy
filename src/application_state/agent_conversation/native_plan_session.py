@@ -286,7 +286,7 @@ class NativePlanSession:
             return search.event_id, tuple(current_selection(turn).selected_handles), deepcopy(catalog)
 
     def covers_source_selection(self, handle):
-        from .native_corpus import selected_batch_covering_reads
+        from .native_corpus import selected_batch_covering_reads, uses_inspected_passage_selection
         from .plan_jev_decision import current_selection
 
         with self._lock:
@@ -294,7 +294,7 @@ class NativePlanSession:
             turn = self._committed
             execution = turn.graph_context_execution
             return bool(selected_batch_covering_reads(execution, current_selection(turn), handle,
-                require_passage=type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)))
+                require_passage=uses_inspected_passage_selection(execution)))
 
     def execute_source_events(self, command: PlanSessionCommand, *, expected_revision, expected_attempt, **fields):
         return self._execute(command, expected_revision=expected_revision,

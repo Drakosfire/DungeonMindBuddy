@@ -854,6 +854,14 @@ def resolve_prior_body_citation(current, prior, reference, *, history_turn_ids):
     return completion.answer_segments[citation.segment_index].text, passage
 
 
+def uses_inspected_passage_selection(execution):
+    from .native_execution import NativePlanActionV2, NativePlanActionV3
+
+    policy = getattr(execution, "policy", None)
+    return (type(getattr(policy, "action", None)) in (NativePlanActionV2, NativePlanActionV3)
+            or getattr(policy, "build_passage_admission", None) is True)
+
+
 def selected_batch_covering_reads(execution, selection, handle, *, before_sequence=None, require_passage=False):
     """Exact source extent already obtained by this acknowledged read batch."""
     if (not handle.startswith('native-body:') or selection.operation != 'select_candidates'
@@ -861,12 +869,10 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
         return ()
     events = execution.events if before_sequence is None else execution.events[:before_sequence]
     searches = [e for e in events if isinstance(e, NativeBodySearchObservedV1)]
-    from .native_execution import NativePlanActionV2, NativePlanActionV3
-
-    plan = type(getattr(getattr(execution, "policy", None), "action", None)) in (NativePlanActionV2, NativePlanActionV3)
+    inspected_passages = uses_inspected_passage_selection(execution)
     catalogs = acquired_body_catalogs(execution)
     candidates = searches[0].catalogs if searches else ()
-    if plan:
+    if inspected_passages:
         candidates = tuple(catalogs.values()) + tuple(candidates)
     catalog = next((c for c in candidates for section in c.sections
         if handle == native_body_handle(c.catalog_sha256, section.section_id)), None)
@@ -879,11 +885,11 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
     return tuple(e.event_id for e in events if isinstance(e, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1))
         and e.excerpt is not None
         and (e.sequence > selection.sequence or (
-            plan and e.excerpt.selector_policy == 'native_full_document_v1'
+            inspected_passages and e.excerpt.selector_policy == 'native_full_document_v1'
             and section.byte_end - section.byte_start < catalog.body_bytes))
         and identity(catalogs[e.excerpt.catalog_sha256]) == identity(catalog)
         and (not require_passage or _is_writer_passage(e, catalogs[e.excerpt.catalog_sha256])
-             or (plan and section.byte_end - section.byte_start < catalog.body_bytes))
+             or (inspected_passages and section.byte_end - section.byte_start < catalog.body_bytes))
         and e.excerpt.section.byte_start <= section.byte_start
         and e.excerpt.section.byte_end >= section.byte_end)
 

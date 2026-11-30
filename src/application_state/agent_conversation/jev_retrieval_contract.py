@@ -147,6 +147,12 @@ class NativeBuildBatchDecisionInputV2(NativeBuildBatchDecisionInputV1):
         default="dmb_native_build_batch_decision_input_v2", alias="schema")
 
 
+class NativeBuildBatchDecisionInputV3(NativeBuildBatchDecisionInputV2):
+    """Build passage admission uses the shared writer evidence contract."""
+    schema_: Literal["dmb_native_build_batch_decision_input_v3"] = Field(
+        default="dmb_native_build_batch_decision_input_v3", alias="schema")
+
+
 class NativePlayRetrievalDecisionInputV1(NativeRetrievalDecisionInputV2):
     """Host reconstruction accompanies its semantic projection; no new store."""
     schema_: Literal['dmb_native_play_retrieval_decision_input_v1'] = Field(
@@ -187,7 +193,7 @@ _SHARED_RELEVANCE = (
     "Discovery may return navigation rather than evidence.")
 _SHARED_RELEVANCE_TYPES = {NativeRetrievalDecisionInputV2, NativePlanBatchDecisionInputV3, NativeBuildRetrievalDecisionInputV4, NativeBuildRetrievalDecisionInputV5, NativePlayRetrievalDecisionInputV1}
 _NATIVE_TYPES = {NativeRetrievalDecisionInputV1, NativeBuildRetrievalDecisionInputV2,
-    NativeBuildRetrievalDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, *_SHARED_RELEVANCE_TYPES}
+    NativeBuildRetrievalDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativeBuildBatchDecisionInputV3, *_SHARED_RELEVANCE_TYPES}
 
 
 def parse_native_retrieval_input(raw, *, surface_id):
@@ -212,6 +218,8 @@ def parse_native_retrieval_input(raw, *, surface_id):
         if isinstance(raw,dict) and raw.get("schema")=="dmb_native_play_retrieval_decision_input_v1"
         else NativeBuildRetrievalDecisionInputV5
         if isinstance(raw, dict) and raw.get("schema") == "dmb_native_build_retrieval_decision_input_v5"
+        else NativeBuildBatchDecisionInputV3
+        if isinstance(raw, dict) and raw.get("schema") == "dmb_native_build_batch_decision_input_v3"
         else NativeBuildBatchDecisionInputV2
         if isinstance(raw, dict) and raw.get("schema") == "dmb_native_build_batch_decision_input_v2"
         else NativeBuildBatchDecisionInputV1
@@ -265,7 +273,7 @@ class PlannedRetrievalSelection(RetrievalSelection):
 
 
 def _planned_input(request):
-    if type(request) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativePlayBatchDecisionInputV1):
+    if type(request) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativeBuildBatchDecisionInputV3, NativePlayBatchDecisionInputV1):
         return True
     from .native_plan_opening import NATIVE_PLAN_OPENING_INPUT_TYPES
     return type(request) in NATIVE_PLAN_OPENING_INPUT_TYPES
@@ -314,9 +322,11 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         "Explicit admitted full-source read; metadata choice, not evidence",
         "Select passage from inspected source",
     }
+    shared_build_passages = type(request) is NativeBuildBatchDecisionInputV3
     expanded_relevance = (
-        type(request) is NativePlanBatchDecisionInputV3
-        and request.expanded_relevance_version == "v1"
+        (shared_build_passages or (
+            type(request) is NativePlanBatchDecisionInputV3
+            and request.expanded_relevance_version == "v1"))
         and any(candidate.kind in navigation_kinds for candidate in request.candidates)
     )
     for index, _candidate in enumerate(request.candidates):
@@ -343,9 +353,9 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                 "is insufficient. Prefer an exact section when it targets the same detail; "
                 "open a broader source only when it has a distinct evidence need."
             )
-        if (type(request) is NativePlanBatchDecisionInputV3
-                and request.graph_relevance_version == "v1"
-                and _candidate.kind.startswith("Native Graph object")):
+        if (_candidate.kind.startswith("Native Graph object")
+                and (shared_build_passages or (type(request) is NativePlanBatchDecisionInputV3
+                    and request.graph_relevance_version == "v1"))):
             guidance += (
                 " Include this Graph object only when it is likely to add a requested relationship, "
                 "identity, or qualification that the acquired material does not already establish. "
@@ -369,7 +379,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         state["keyword_selection_guidance"] = KEYWORD_GUIDANCE
     if isinstance(request, NativeBuildRetrievalDecisionInputV2):
         state["relevance_guidance"] += " " + BUILD_AUTHORING_RELEVANCE
-    if type(request) in (NativeBuildRetrievalDecisionInputV5, NativeBuildBatchDecisionInputV2):
+    if type(request) in (NativeBuildRetrievalDecisionInputV5, NativeBuildBatchDecisionInputV2, NativeBuildBatchDecisionInputV3):
         state["relevance_guidance"] += (
             " Choose the most targeted next evidence for the details the author actually requests."
             " For a request for one source or example, prefer the strongest specific candidate"
@@ -402,11 +412,15 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
             "the named choices cannot resolve the requested context or additional discovery is needed. "
             "Acquired sources remain available to the writer; exclude repeated reads of their contents. "
             "Names do not establish source coverage, chronology or factual support.")
-    if type(request) is NativePlanBatchDecisionInputV3:
+    if type(request) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV3):
         state["writer_passage_guidance"] = (
             "Whole recap reads are for exploration. They supply no writer evidence. "
             "Search and select each exact source section that supports the answer before finishing."
         )
+    if type(request) is NativeBuildBatchDecisionInputV3 and "source_catalogue_guidance" in state:
+        state["source_catalogue_guidance"] = state["source_catalogue_guidance"].replace(
+            "Acquired sources remain available to the writer; exclude repeated reads of their contents.",
+            "Select exact passages from inspected sources when they support the request.")
     focus = [c for c in request.examined_candidates if c.kind == RETAINED_KEYWORD_KIND]
     if focus:
         if type(request) not in _NATIVE_TYPES and not _planned_input(request):
