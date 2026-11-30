@@ -135,7 +135,7 @@ def owner(turn):
         from .build_pending_native import pending_native_owner
         receipt, execution, _ = pending_native_owner(turn)
         return receipt, execution
-    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_context import NativeBuildRequestQueryV1, SurfaceNativeContextReceiptV1
     from .native_execution import (
         SurfaceNativeExecutionV1,
         NativeBuildActionV1,
@@ -148,6 +148,7 @@ def owner(turn):
         or turn.status != "running"
         or type(turn.graph_context_receipt) is not SurfaceNativeContextReceiptV1
         or type(turn.graph_context_execution) is not SurfaceNativeExecutionV1
+        or type(turn.graph_context_receipt.native_query) is NativeBuildRequestQueryV1
         or type(turn.graph_context_execution.policy.action)
         not in (NativeBuildActionV1, NativePlayActionV1, *NATIVE_PLAN_ACTION_TYPES)
         or turn.provenance.surface_resolution != "resolved"
