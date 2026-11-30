@@ -1,8 +1,11 @@
 """One physical App identity, fresh serial fixture states and fail-closed ownership."""
 from dataclasses import replace
 from hashlib import sha256
+from pathlib import Path
 import json
+import os
 import subprocess
+import sys
 import threading
 from urllib.parse import urlsplit
 
@@ -13,6 +16,48 @@ from application_state import cli
 from application_state.errors import ApplicationStateMigrationError
 from scripts import ci_app_database as database
 from tests.application_state import database_fixture as owner
+
+
+def test_benchmark_admission_rejects_duplicate_physical_cluster():
+    from evals.buddy_benchmark.database_admission import Cluster, _validate_registry
+
+    first = Cluster("a", "host=127.0.0.1 port=1234 dbname=postgres", "123", "/pg", "disk-a")
+    copied = Cluster("b", "host=127.0.0.1 port=1235 dbname=postgres", "123", "/pg", "disk-b")
+    with pytest.raises(ValueError, match="Duplicate"):
+        _validate_registry((first, copied))
+
+
+@pytest.mark.parametrize("endpoint", [
+    "host=example.com port=1234 dbname=postgres",
+    "host=127.0.0.1 dbname=postgres",
+    "host=127.0.0.1 port=1234 dbname=other",
+    "host=127.0.0.1 hostaddr=127.0.0.1 port=1234 dbname=postgres",
+])
+def test_benchmark_admission_rejects_unpinned_endpoints(endpoint):
+    from evals.buddy_benchmark.database_admission import Cluster, _validate_registry
+
+    with pytest.raises(ValueError, match="pinned local"):
+        _validate_registry((Cluster("a", endpoint, "123", "/pg", "disk-a"),))
+
+
+def test_benchmark_admission_refuses_nonprivate_lock_before_database_io(tmp_path, monkeypatch):
+    from evals.buddy_benchmark import database_admission as admission
+
+    lock = tmp_path / "lock"
+    lock.touch(mode=0o644)
+    lock.chmod(0o644)
+    pin = admission.Cluster("a", "host=127.0.0.1 port=1234 dbname=postgres", "123", "/pg", "disk-a")
+    monkeypatch.setattr(admission.psycopg, "connect", lambda *a, **kw: pytest.fail("unsafe database IO"))
+    with pytest.raises(ValueError, match="private file"):
+        with admission.locked_registry((pin,), str(lock), lambda _: True):
+            pytest.fail("unsafe lock accepted")
+
+
+@pytest.mark.skipif(os.environ.get("DMB_ADMISSION_POSTGRES_PROBE") != "1", reason="explicit disposable Docker probe")
+def test_benchmark_admission_real_postgres():
+    probe = Path(__file__).with_name("_benchmark_admission_probe.py")
+    result = subprocess.run([sys.executable, str(probe)], text=True, capture_output=True, timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def fake_prepared(tmp_path):
