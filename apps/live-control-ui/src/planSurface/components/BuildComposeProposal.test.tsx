@@ -488,6 +488,25 @@ it('sends an empty-page capture without a fabricated paragraph catalog',async()=
  expect(prepared?.capability).toBeUndefined();
 });
 
+it('prepares ordinary Send from the real empty editor bridge',async()=>{
+ const {Editor}=await import('@tiptap/core');
+ const {DEFAULT_MARKDOWN_EDITOR_EXTENSIONS}=await import('../../tiptap/MarkdownEditorCore');
+ const {PAGE_COMPOSER_EXTENSIONS}=await import('../../tiptap/pageComposer/PageRow');
+ const {createBuildComposeBridge}=await import('../../buildSurface/buildComposeBridge');
+ const editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],content:'<p></p>'});
+ try {
+  const actual=createBuildComposeBridge(()=>({editor,worldId:'world',documentId:'doc',revision:1,
+   contentSha256:'a'.repeat(64),visibility:'internal',draftGeneration:0,selectionGeneration:0,
+   canEdit:true,pagePresentation:null,savedMarkdown:''}),vi.fn());
+  const hook=renderHook(()=>useBuildCompose({worldId:'world',pageDocumentId:'doc',history,bridge:actual,enabled:true,onHistory:vi.fn()}));
+  let prepared:Awaited<ReturnType<typeof hook.result.current.prepareHarnessTurn>>|undefined;
+  await act(async()=>{prepared=await hook.result.current.prepareHarnessTurn('33333333-3333-4333-8333-333333333333',false,false,false,undefined,true);});
+  expect(prepared?.capability?.draft_markdown.trim()).toBe('');
+  expect(prepared?.capability?.basis).toMatchObject({world_id:'world',document_id:'doc',caret:1});
+  expect(prepared?.capability?.boundary_editor_json).toBeUndefined();
+ } finally {editor.destroy();}
+});
+
 it('keeps a generated suggestion readable after insertion without offering another insertion',async()=>{
  vi.mocked(api.listBuildProposals).mockResolvedValue([{...receipt(),inserted_in_draft:true}]);
  const hook=renderHook(()=>useBuildCompose({worldId:'world',pageDocumentId:'doc',history,bridge,enabled:true,onHistory:vi.fn()}));

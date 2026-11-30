@@ -138,3 +138,8 @@ and handoff edits. Its PostgreSQL container, clone, and temporary files were
 removed after the run. The shared fixture and production authorization paths
 were not edited. This proves the same scripted HTTP boundary described above;
 the remaining live and product claims are unchanged.
+
+After adding a joined real-editor-bridge to Send-preparation case, six focused
+Vitest cases passed (114 filtered) using Node 24.22.3 and matching-lock
+dependencies. This checks the actual bridge-to-transport capture, but still
+does not join the browser to HTTP or execute a provider.
