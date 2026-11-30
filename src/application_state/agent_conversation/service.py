@@ -1829,10 +1829,11 @@ class AgentConversationService:
         return repo.lock_turn(conn, world_id, turn_id)
 
     def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution):
-        from .native_execution import BuildPendingExecutionV1, NativePlayActionV1, SurfaceNativeExecutionV1
+        from .native_execution import BuildPendingExecutionV1, NativeBuildActionV1, NativePlayActionV1, SurfaceNativeExecutionV1
 
         checkpoint_surface = (type(execution) is BuildPendingExecutionV1
-            or (type(execution) is SurfaceNativeExecutionV1 and type(execution.policy.action) is NativePlayActionV1))
+            or (type(execution) is SurfaceNativeExecutionV1
+                and type(execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1)))
         if checkpoint_surface and conn.execute(
             "SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn_id,),
         ).fetchone() is not None:
@@ -2506,12 +2507,11 @@ class AgentConversationService:
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             with measure("first_jev_send_update_and_readback"):
-                from .native_execution import NativePlayActionV1
                 from .native_reads import (_NativeReadOperation, authorize_body_reads_locked,
                     authorize_body_search_locked, authorize_direct_sources_locked,
                     authorize_initial_source_search_locked, authorize_read)
                 if (type(execution) is SurfaceNativeExecutionV1
-                        and type(execution.policy.action) is NativePlayActionV1
+                        and type(execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1)
                         and type(native_source_materializer) is _NativeReadOperation
                         and native_source_materializer.producer in (
                             authorize_read, authorize_body_search_locked, authorize_initial_source_search_locked,
