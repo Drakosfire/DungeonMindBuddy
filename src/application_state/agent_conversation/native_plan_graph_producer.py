@@ -3,7 +3,7 @@ from hashlib import sha256
 
 from generationengine.types import DecisionResult
 
-from .native_plan_graph_need import NativePlanGraphNeedInputV1, NativePlanGraphNeedObservedV1, decode_decision
+from .native_plan_graph_need import NativePlanGraphNeedInputV1, NativePlanGraphNeedObservedV1, decode_graph_and_sources
 from .native_retrieval import NativePlanGraphNeedAuthorizedV1
 
 
@@ -23,14 +23,14 @@ def observed_from_sdk_result(context, execution, *, event_id, result):
         raise ValueError('Plan Graph-need observation requires one unresolved authorization')
     auth = auths[0]
     parent = NativePlanGraphNeedInputV1.model_validate_json(auth.parent_json)
-    choice = decode_decision(parent, result, expected_model=auth.model)
+    choice, kept_seed_aliases = decode_graph_and_sources(parent, result, expected_model=auth.model)
     raw = result.model_dump_json()
     observed = NativePlanGraphNeedObservedV1(event_id=event_id, sequence=len(execution.events),
         controller_attempt_id=auth.provider_attempt_id, decision_request_id=auth.decision_request_id,
         context_receipt_sha256=execution.context_receipt_sha256,
         execution_policy_sha256=execution.execution_policy_sha256, parent=parent,
         envelope_sha256=auth.envelope_sha256, result_json=raw,
-        result_sha256=sha256(raw.encode('utf-8')).hexdigest(), choice=choice)
+        result_sha256=sha256(raw.encode('utf-8')).hexdigest(), choice=choice, kept_seed_aliases=kept_seed_aliases)
     prospective = execution.model_copy(update={'events': [*execution.events, observed]})
     validate_context_binding(context, prospective)
     return observed

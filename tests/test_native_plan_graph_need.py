@@ -115,17 +115,24 @@ def test_actual_sdk_prepared_wire_matches_reader_without_network(with_passages):
                 assert b'd' * 64 not in request.content
             else:
                 assert 'ranked_source_passages' not in payload['state']
+            answers = {'graph_need': {'type': 'choice', 'choice': 'no_graph', 'confidence': 1,
+                'probabilities': {'require_graph': 0, 'no_graph': 1, 'uncertain': 0}}}
+            if with_passages:
+                assert list(payload['questions']) == ['graph_need', 'p1', 'p2']
+                for handle, option in (('p1', 'keep'), ('p2', 'skip')):
+                    answers[handle] = {'type': 'choice', 'choice': option, 'confidence': 1,
+                        'probabilities': {'keep': int(option == 'keep'), 'skip': int(option == 'skip')}}
             return httpx2.Response(200, request=request, json={'model': 'typesafe-ai/jev-1.14.0',
-                'answers': {'graph_need': {'type': 'choice', 'choice': 'no_graph', 'confidence': 1,
-                    'probabilities': {'require_graph': 0, 'no_graph': 1, 'uncertain': 0}}},
-                'usage': {'input_tokens': 10, 'output_tokens': 1}})
+                'answers': answers, 'usage': {'input_tokens': 10, 'output_tokens': 1}})
     async def run():
         client = decision_client(authorize=authorize, record=record, transport=Wire(), api_key='synthetic-not-secret')
         try:
             return await client.decide(prepare_decision(value))
         finally:
             await client.aclose()
-    assert decode_decision(value, asyncio.run(run())) == 'no_graph'
+    from application_state.agent_conversation.native_plan_graph_need import decode_graph_and_sources
+    expected = ('p1',) if with_passages else ()
+    assert decode_graph_and_sources(value, asyncio.run(run())) == ('no_graph', expected)
     assert len(seen) == 1
 
 
@@ -655,11 +662,15 @@ def test_plan_harness_ranks_before_graph_wire_and_skips_conversation_only(lane, 
             order.append('jev_http')
             payload = json.loads(request.content)
             assert payload['state']['ranked_source_passages'] == [{'handle': 'p1', 'text': body}]
-            assert set(payload['questions']) == {'graph_need'}
+            assert list(payload['questions']) == ['graph_need', 'p1']
             return httpx2.Response(200, request=request, json={
                 'model': payload['model'],
-                'answers': {'graph_need': {'type': 'choice', 'choice': 'require_graph', 'confidence': 1,
-                    'probabilities': {'require_graph': 1, 'no_graph': 0, 'uncertain': 0}}},
+                'answers': {
+                    'graph_need': {'type': 'choice', 'choice': 'require_graph', 'confidence': 1,
+                        'probabilities': {'require_graph': 1, 'no_graph': 0, 'uncertain': 0}},
+                    'p1': {'type': 'choice', 'choice': 'keep', 'confidence': 1,
+                        'probabilities': {'keep': 1, 'skip': 0}},
+                },
                 'usage': {'input_tokens': 20, 'output_tokens': 1},
             })
 
@@ -700,6 +711,18 @@ def test_plan_harness_ranks_before_graph_wire_and_skips_conversation_only(lane, 
         assert attributes['mpnet_order'] == attributes['fusion_order'] == attributes['ettin_order'] == attributes['seed_order']
         assert order == ['prepare_source', 'authorize_seed_read', 'capture_source', 'index', 'mpnet', 'ettin',
             'settle_seed_read', 'authorize_jev', 'jev_http', 'authorize', 'start', 'open_graph', 'fail']
+        from application_state.agent_conversation.native_plan_graph_need import (
+            NativePlanGraphNeedObservedV1, validate_pending_graph,
+        )
+        execution_record = fence.turn.graph_context_execution
+        selected, = [event for event in execution_record.events if type(event) is NativePlanGraphNeedObservedV1]
+        assert selected.kept_seed_aliases == ('p1',)
+        forged = execution_record.model_copy(update={'events': [
+            event.model_copy(update={'kept_seed_aliases': ('p2',)}) if event is selected else event
+            for event in execution_record.events
+        ]})
+        with pytest.raises(ValueError, match='differs from its authorized SDK result'):
+            validate_pending_graph(context, forged)
 
 
 def actual_closed_execution():

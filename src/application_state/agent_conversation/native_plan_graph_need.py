@@ -18,6 +18,11 @@ from .plan_authoring import strict_json
 
 Digest = Annotated[str, Field(pattern=r'^[a-f0-9]{64}$', strict=True)]
 OPTIONS = ('require_graph', 'no_graph', 'uncertain')
+SEED_OPTIONS = ('keep', 'skip')
+
+
+def ranked_aliases(passages):
+    return tuple(f'p{number}' for number in range(1, len(passages) + 1))
 QUESTION = 'Does the current request require World Graph facts beyond the supplied conversation and current work?'
 DESCRIPTIONS = {
     'require_graph': 'Graph facts are needed to satisfy the request',
@@ -95,14 +100,19 @@ def prepare_decision(parent):
     descriptions = EXCLUSION_DESCRIPTIONS_V1 if parent.exclusion_guidance_version == 'v1' else DESCRIPTIONS
     if parent.ranked_passages:
         state['ranked_source_passages'] = [
-            {'handle': f'p{number}', 'text': passage.text}
-            for number, passage in enumerate(parent.ranked_passages, start=1)
+            {'handle': handle, 'text': passage.text}
+            for handle, passage in zip(ranked_aliases(parent.ranked_passages), parent.ranked_passages, strict=True)
         ]
         question = SEEDED_QUESTION
         descriptions = SEEDED_DESCRIPTIONS
+    questions = (ChoiceDecisionQuestion(name='graph_need', question=question,
+        options=OPTIONS, option_descriptions=descriptions),) + tuple(
+        ChoiceDecisionQuestion(name=handle, question=f'Does source passage {handle} directly support the current request?',
+            options=SEED_OPTIONS)
+        for handle in ranked_aliases(parent.ranked_passages)
+    )
     return DecisionRequest(provider=PROVIDER, model=MODEL, state=state,
-        questions=(ChoiceDecisionQuestion(name='graph_need', question=question,
-            options=OPTIONS, option_descriptions=descriptions),), max_transport_retries=0)
+        questions=questions, max_transport_retries=0)
 
 
 def canonical_wire(parent, *, expected_model=MODEL):
@@ -121,23 +131,33 @@ def validate_wire(parent, raw, *, expected_model=MODEL):
     strict_json(raw.decode('utf-8'))
 
 
-def decode_decision(parent, result, *, expected_model=MODEL):
-    prepare_decision(parent)
-    choice = validated_choice_answers(result, {'graph_need'}, expected_model=expected_model)['graph_need']
-    if choice not in OPTIONS:
-        raise ValueError('Plan Graph-need decision selected an unknown option')
-    distribution = result.answers['graph_need'].probabilities
-    if distribution is not None:
-        if (choice not in distribution or not set(distribution) <= set(OPTIONS)
+def decode_graph_and_sources(parent, result, *, expected_model=MODEL):
+    request = prepare_decision(parent)
+    choices = validated_choice_answers(result, {question.name for question in request.questions},
+        expected_model=expected_model)
+    for question in request.questions:
+        choice = choices[question.name]
+        if choice not in question.options:
+            raise ValueError('Plan Graph-need decision selected an unknown option')
+        distribution = result.answers[question.name].probabilities
+        if distribution is None:
+            continue
+        if (choice not in distribution or not set(distribution) <= set(question.options)
                 or any(not math.isfinite(value) or not 0 <= value <= 1 for value in distribution.values())):
             raise ValueError('Plan Graph-need probabilities are invalid')
         maximum = max(distribution.values())
         if distribution[choice] != maximum or sum(value == maximum for value in distribution.values()) != 1:
             raise ValueError('Plan Graph-need probability selection is tied or inconsistent')
-    return choice
+    return choices['graph_need'], tuple(
+        alias for alias in ranked_aliases(parent.ranked_passages) if choices[alias] == 'keep'
+    )
 
 
-def decode_retained_result(parent, result_json, result_sha256, *, expected_model=MODEL):
+def decode_decision(parent, result, *, expected_model=MODEL):
+    return decode_graph_and_sources(parent, result, expected_model=expected_model)[0]
+
+
+def _decode_retained_graph_and_sources(parent, result_json, result_sha256, *, expected_model=MODEL):
     """Recheck a retained SDK result; its original authenticity needs the append owner."""
     from generationengine.types import DecisionResult
     if type(result_json) is not str or sha256(result_json.encode('utf-8')).hexdigest() != result_sha256:
@@ -146,7 +166,11 @@ def decode_retained_result(parent, result_json, result_sha256, *, expected_model
     result = DecisionResult.model_validate_json(result_json)
     if result.model_dump_json() != result_json:
         raise ValueError('Plan Graph-need result differs from the exact SDK serialization')
-    return decode_decision(parent, result, expected_model=expected_model)
+    return decode_graph_and_sources(parent, result, expected_model=expected_model)
+
+
+def decode_retained_result(parent, result_json, result_sha256, *, expected_model=MODEL):
+    return _decode_retained_graph_and_sources(parent, result_json, result_sha256, expected_model=expected_model)[0]
 
 
 class NativePlanGraphNeedObservedV1(Strict):
@@ -162,6 +186,7 @@ class NativePlanGraphNeedObservedV1(Strict):
     result_json: str = Field(min_length=1)
     result_sha256: Digest
     choice: Literal['require_graph', 'no_graph', 'uncertain']
+    kept_seed_aliases: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
 GRAPH_NEED_CLARIFICATION_QUESTION = 'What context would you like me to use for this request?'
@@ -436,8 +461,8 @@ def validate_pending_graph(context, execution):
                 or observed.parent.digest != need_auth.parent_request_sha256
                 or sha256(canonical_wire(observed.parent, expected_model=need_auth.model)).hexdigest() != need_auth.envelope_sha256
                 or observed.envelope_sha256 != need_auth.envelope_sha256
-                or decode_retained_result(observed.parent, observed.result_json, observed.result_sha256,
-                    expected_model=need_auth.model) != observed.choice):
+                or _decode_retained_graph_and_sources(observed.parent, observed.result_json, observed.result_sha256,
+                    expected_model=need_auth.model) != (observed.choice, observed.kept_seed_aliases)):
             raise ValueError('Graph-need observation differs from its authorized SDK result')
     if clarification:
         terminal_events = events

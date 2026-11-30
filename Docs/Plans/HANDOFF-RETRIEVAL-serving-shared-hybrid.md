@@ -53,6 +53,12 @@ source settlement codec and producer, `native_corpus_source.py`, and
 focused tests. This keeps the ranking window exact at the source boundary
 without changing the overlapping #5247 source offer implementation.
 
+The next serial change binds Jev's evidence choices to the already ranked
+windows in its existing Graph decision. It owns the Plan decision codec,
+producer, and focused tests. Unseeded requests retain their exact wire. This
+step preserves #5247's separate navigator changes. Selection projection into
+writer evidence and exact delivered citation acceptance follow.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build
