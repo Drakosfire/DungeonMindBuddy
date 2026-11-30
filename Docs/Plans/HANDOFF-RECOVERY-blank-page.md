@@ -39,6 +39,14 @@ PRs and splits before any additional path is touched. If the change needs a new
 durable wire, server behavior, another capability or shared controller edit,
 checkpoint its ownership and compatibility before expanding the assignment.
 
+The same slice also owns a new standalone
+`tests/test_recovery_blank_page_http.py` adapter for the proved synthetic HTTP
+boundary. The shared `test_surface_native_build_ordinary.py` remains read-only
+because other active assignments use it. The adapter must guard its exact
+fixture-source substitutions, preserve the real auth and database owners, and
+label scripted decisions and writer output. #5241 and #5247 do not write the new
+test path; recheck other active leases before any further expansion.
+
 Use the existing snapshot-bound insertion capability only if the real editor
 and server contracts prove it safe for an actually empty page; do not forge a
 selection or invent a paragraph. Test ordinary Send through the actual bridge,
@@ -122,3 +130,11 @@ the proposal remained unapplied. The clone, container and temporary adapter were
 removed. This is not real-model, source citation, frontend-to-HTTP, automatic
 placement, Save/reopen, or production proof. The fixture comparison explains
 the synthetic 503 and does not explain any separate production failure.
+
+The equivalent checked-in `tests/test_recovery_blank_page_http.py` adapter
+subsequently passed both cases (2 passed, 2 serializer warnings) against one
+fresh isolated App clone at the code-identical `002360891ec4` plus the new test
+and handoff edits. Its PostgreSQL container, clone, and temporary files were
+removed after the run. The shared fixture and production authorization paths
+were not edited. This proves the same scripted HTTP boundary described above;
+the remaining live and product claims are unchanged.
