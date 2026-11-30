@@ -9,6 +9,21 @@ assignment and delivery sequence. The broader recovery goal remains active.
 The user's one-shot questions about the former assumed behavior and existing
 page placement tools have been answered; continue the revised investigation.
 
+The exact failed turn's persisted draft capture was read in a read-only
+transaction: its Markdown was one whitespace character, hence blank. Ordinary
+Send uses `contextualProse` to decide whether to include a write capability;
+`supportsRootProse` requires nonempty root paragraph text, so the standard
+empty paragraph is excluded. The existing contextual catalog selects among
+actual prose passages; a blank page has no such passage. Page-body/page-end
+capture additionally calls a Markdown admission function that rejects blank
+input. A successor must exercise the complete empty-page path, not merely
+remove the frontend eligibility check. #3867's plain-page/ordinary harness
+work is parked, but its historical prose lease and other current ownership
+must be reconciled against the exact changed paths before activation. Preserve
+explicit discussion, nonblank/unsupported pages, target identity, stale draft,
+retry and receipt safeguards. This source inspection and the capture are not
+end-to-end verification or a deployed fix.
+
 The former ACTIVE investigation and contract slice was as follows. The
 user authorized the general recovery objective through production. This serial
 lane is `codex/recovery-missing-target-serving` at serving base
