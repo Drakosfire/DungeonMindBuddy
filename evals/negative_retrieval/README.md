@@ -740,3 +740,14 @@ or unresolved opening. The source-needed contrast remains eligible at this
 boundary. [Focused owner cases](../../tests/test_native_plan_graph_need.py).
 These cases exercise the grant and navigator fence. Ordinary signed-in
 telemetry still owns the end-to-end acquisition count.
+
+The registered Lantern Quay different-source case now has a two-turn
+[ordinary Plan HTTP control](../../tests/test_plan_authored_references.py).
+The first turn reads the First Lantern Quay Record. The follow-up sends the
+retained first answer to the decision transport and admits reads of the
+Second Lantern Quay Record. The control checks one saved-page catalog discovery
+per turn, observes which page the source owner materializes, checks for corpus
+search and Graph grants, and reopens the second record's exact revision and text
+from the completed reply. The decision and writer responses are scripted at
+the provider transport. Live model selection, signed-in browser coverage and
+whole-turn acquisition telemetry remain to be verified.

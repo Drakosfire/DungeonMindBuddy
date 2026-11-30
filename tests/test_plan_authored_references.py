@@ -96,6 +96,18 @@ def test_ordinary_plan_reads_saved_worldbuilding_and_reopens_exact_capture(
         recovery_dsn=application_state_dsn if recover_after_intent else None)
 
 
+def test_ordinary_plan_finds_different_saved_source_after_discussion(
+        lane, tmp_path, monkeypatch, native_read_admission_probes):
+    import json
+    from pathlib import Path
+
+    fixture_path = Path(__file__).parents[1] / 'evals/negative_retrieval/fixtures/development.json'
+    fixture = next(row for row in json.loads(fixture_path.read_text())['cases']
+        if row['id'] == 'dev-different-saved-source')
+    _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
+        native_read_admission_probes, related_page=True, saved_page_only=True, different_saved_source=fixture)
+
+
 @pytest.mark.parametrize('mixed',[False,True])
 def test_plan_new_page_uses_saved_worldbuilding_origin_and_existing_reviewed_publication(
         lane,tmp_path,monkeypatch,native_read_admission_probes,mixed):
