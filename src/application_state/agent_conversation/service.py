@@ -3956,7 +3956,7 @@ class AgentConversationService:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             try:
-                pending_native_owner(turn)
+                validated_receipt, validated_execution = pending_native_owner(turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             pages = pending_writer_access_pages(turn)
@@ -3977,6 +3977,9 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Current App access changed during pending native IO')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired during materialization')
+            if (turn.graph_context_receipt != validated_receipt
+                    or turn.graph_context_execution != validated_execution):
+                raise ApplicationStateValidationError('Pending native IO changed its validated prefix')
             prior_by_id = {e.event_id: e for e in turn.graph_context_execution.events}
             known = [prior_by_id.get(e.event_id) for e in events]
             if any(known):
