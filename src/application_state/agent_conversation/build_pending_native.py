@@ -52,12 +52,3 @@ def read_source_authority(receipt, execution):
         return prepared_pending_source(receipt, execution)[0]
     from .native_plan_graph_need import effective_plan_source_authority
     return effective_plan_source_authority(receipt, execution.events)
-
-
-def pending_citation_identity(receipt, execution):
-    """Use the admitted query revision for pending Build citations."""
-    _, query = prepared_pending_source(receipt, execution)
-    authority = getattr(query, 'authority', None)
-    if authority is None:
-        raise ValueError('Pending native citation has no admitted source identity')
-    return authority.managed_world_id, authority.native_world_id, authority.revision_id

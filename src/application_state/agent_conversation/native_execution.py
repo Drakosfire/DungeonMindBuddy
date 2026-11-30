@@ -643,6 +643,10 @@ def effective_native_query(context, execution):
 from .build_related_pages import PlanPageCatalogObservedV1
 
 
+from .build_pending_app_coverage import (BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1,
+    validate_coverage_authorization, validate_coverage_decision)
+
+
 SurfaceNativeEvent = Annotated[
     t.ProviderAttemptAuthorizedEventV3 | t.ProviderAttemptAuthorizedEventV5
     | t.PlanJevProviderAuthorizedV1 | NativeRetrievalAuthorizedV1 | NativePlanOpeningAuthorizedV1
@@ -665,6 +669,8 @@ SurfaceNativeEvent = Annotated[
     | t.BuildOpeningIntentSelectedV1 | BuildSourceScopeAuthorizedV1
     | t.BuildWriterEvidenceSelectionV1 | t.BuildWriterEvidenceSelectionV2 | t.BuildPlanOutputContractV2
     | t.RelatedPagesSelection | t.RelatedPageRead | PlanPageCatalogObservedV1 | BuildSavedStatblockReadV1
+    | BuildAppPageCatalogObservedV1 | BuildAppPageSelectionAuthorizedV1
+    | BuildAppCoverageAuthorizedV1 | BuildAppCoverageDecidedV1
     | t.BuildAuthoredReferencesCapturedV1 | BuildAuthoredReferenceAuthorizedV2
     | BuildAuthoredReferenceReadV2 | BuildAuthoredReferenceReadV3 | NativePlanAssertionReadObservedV2,
     Field(discriminator="kind"),
@@ -682,10 +688,6 @@ _PLAN_WORK_EVENTS = (t.PlanRequestedWorkAuthorizedV2, t.PlanRequestedWorkSelecte
 
 
 NATIVE_EXECUTION_EVENT_LIMIT = 2048
-
-
-from .build_pending_app_coverage import (BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1,
-    validate_coverage_authorization, validate_coverage_decision)
 
 
 # App metadata/selected-page records are distinct from native acquisition.
@@ -936,9 +938,15 @@ class SurfaceNativeExecutionV1(Strict):
                     t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
                     t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
                     NativePlanAssertionReadObservedV2,
-            ) or (type(event) is t.ProviderAttemptAuthorizedEventV5 and event.context_phase != "select")
+                    BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,
+                    BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1,
+                    t.RelatedPagesSelection, t.RelatedPageRead, t.BuildPriorBodyEvidenceAdmittedV3,
+                    t.BuildWriterEvidenceSelectionV2, NativeBuildWriterAuthorizedV2, t.CompletionBindingEventV1,
+                    t.BuildGeneratedImageCompletionBindingV1, t.BuildImageMoveCompletionBindingV1,
+            ) or (type(event) is t.ProviderAttemptAuthorizedEventV5
+                  and event.context_phase not in {"select", "writer_selection"})
                 for event in self.events):
-                raise ValueError("Shared Build reader cannot admit events beyond selected source retrieval")
+                raise ValueError("Shared Build reader rejects an event outside its request lifecycle")
             _validate_build_request_events(self)
             work = next((event for event in self.events if type(event) is t.BuildRequestedWorkResolutionV1), None)
             if work is not None:
@@ -949,8 +957,11 @@ class SurfaceNativeExecutionV1(Strict):
                         len(scope) != 1 or scope[0].provider_attempt_id != work.controller_attempt_id):
                     raise ValueError("Shared Build work requires its acknowledged separate source scope")
             return self
-        if any(type(event) is NativeBuildSourceSettledV1 for event in self.events):
-            raise ValueError("Build source settlement requires its request-owned opening")
+        if any(type(event) in (
+                NativeBuildSourceSettledV1, BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,
+                BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1,
+        ) for event in self.events):
+            raise ValueError("Build acquisition event requires its request-owned opening")
         t.validate_provider_execution(self)
         roles = self.policy.provider_roles
         action = self.policy.action
@@ -1281,6 +1292,10 @@ def validate_turn_fields(receipt, execution, provenance, intent_fingerprint, com
 
 def _join_turn_fields(receipt, execution, completion, assistant_text):
     """Complete the structural join after the caller has checked the context binding."""
+    if uses_build_source_observation(execution):
+        from .build_source_free import _join_build_turn_completion
+
+        return _join_build_turn_completion(receipt, execution, completion, assistant_text)
     from .native_plan_graph_need import NativePlanGraphClarificationCompletionV1, NativePlanGraphClarificationEventV1
     bindings=[event for event in execution.events if isinstance(event,t.CompletionBindingEventV1)]
     clarifications=[event for event in execution.events if type(event) is NativePlanGraphClarificationEventV1]
@@ -1341,9 +1356,10 @@ def _join_request_identity(receipt, execution, envelope):
         raise ValueError('Stored shared native request differs from admission')
     from .native_context import NativeBuildRequestQueryV1
 
-    if (type(receipt.native_query) is NativeBuildRequestQueryV1
-            and receipt.native_query.conversation_observation.conversation_id != envelope.conversation_id):
-        raise ValueError("Shared Build request belongs to a different captured conversation")
+    if type(receipt.native_query) is NativeBuildRequestQueryV1:
+        from .build_source_free import _join_build_request_identity
+
+        _join_build_request_identity(receipt, execution, envelope, receipt.native_query.conversation_observation)
     from .authored_graph_references import validate_native_capture_identity
     validate_native_capture_identity(execution, turn_id=envelope.turn_id,
         conversation_id=envelope.conversation_id, attempt=envelope.attempt,
