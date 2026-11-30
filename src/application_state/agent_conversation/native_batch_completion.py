@@ -107,7 +107,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
     if saved_handles:
         from .build_related_pages import RelatedPageRead, effective_catalog, plan_handle, plan_read_enabled
 
-        selection_prefix = execution.model_copy(update={"events": before})
+        selection_prefix = execution.model_copy(update={"events": events[:selection.sequence + 1]})
         if not plan_read_enabled(selection_prefix):
             return None
         authorizations = [event for event in before if isinstance(event, t.ProviderAttemptAuthorizedEventV1)]
