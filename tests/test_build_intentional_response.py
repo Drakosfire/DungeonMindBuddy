@@ -644,3 +644,62 @@ def test_future_missing_target_menu_is_not_selected_by_current_producer():
     fields = c.budget_fields({"allowed_surface_operations": ["answer_from_sources"]})
     assert fields["requested_work_menu_sha256"] == c.IMAGE_DIRECTION_MENU_DIGEST
     assert fields["requested_work_menu_sha256"] != c.RECOVERY_MENU_DIGEST
+
+
+def test_future_missing_target_shared_record_reconstructs_clarification():
+    from dataclasses import asdict
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.build_source_free import pending_source_free_terminal
+    from application_state.agent_conversation.native_execution import SurfaceNativeExecutionPolicyV1
+    from application_state.agent_conversation.native_writer import model_work_frame
+    from application_state.agent_conversation.native_build_work_view import semantic_frame
+    from tests.test_build_source_free_protocol import shared_build_storage_row
+
+    _, row, references = shared_build_storage_row("opening")
+    execution = row["graph_context_execution"]
+    action = execution["policy"]["action"]
+    action["requested_work_menu_sha256"] = c.RECOVERY_MENU_DIGEST
+    action["capabilities"]["reviews"] = ["questions"]
+    policy = SurfaceNativeExecutionPolicyV1.model_validate_json(json.dumps(execution["policy"]))
+    contract = c.resolution_for(policy, "write_current_page", source_scope="source_lookup")
+    execution["execution_policy_sha256"] = t.canonical_sha256({
+        key: execution[key] for key in ("schema", "context_receipt_sha256", "policy")})
+    for event in execution["events"]:
+        if "execution_policy_sha256" in event:
+            event["execution_policy_sha256"] = execution["execution_policy_sha256"]
+        if event["kind"] == "build_opening_intent_selected_v1":
+            event["requested_work"] = "write_current_page"
+        if event["kind"] == "build_requested_work_resolved_v1":
+            event.update(requested_work="write_current_page", intent_family=contract["intent_family"],
+                operation=contract["operation"], resolution=contract, menu_sha256=c.RECOVERY_MENU_DIGEST,
+                response_capabilities_sha256=c.digest(asdict(policy.action.capabilities)),
+                broker_operation_id=c.operation_id_for(row["turn_id"], row["attempt"],
+                                                        event["machine_request_id"], "write_current_page"),
+                arguments_sha256=c.digest({}))
+    work_event = next(event for event in execution["events"]
+                      if event["kind"] == "build_requested_work_resolved_v1")
+    # Storage-shaped fixture only: this does not claim APP accepted the selection
+    # proof or that a provider/HTTP request produced these synthetic events.
+    writer_selection = t.BuildWriterEvidenceSelectionV2(
+        kind="build_writer_evidence_selection_v2", event_id=uuid4(), sequence=len(execution["events"]),
+        policy="source_unit_selection_event_closure_v2", mode="empty_catalog",
+        controller_attempt_id=work_event["controller_attempt_id"],
+        controller_envelope_sha256=work_event["controller_envelope_sha256"],
+        controller_response_sha256=None, catalog_sha256=c.digest({}), basis_sha256="a" * 64,
+        terminal_disposition={"status": "ready", "reason": "pending_source_free_write_current_page"},
+        judgments={}, requested_unit_ids=[], expanded_unit_ids=[], omitted_unit_ids=[],
+        source_event_ids=[], section_read_ids=[])
+    execution["events"].append(writer_selection.model_dump(mode="json", by_alias=True))
+    restored = repository._turn_from_row(None, row, references=references)
+    work = restored.graph_context_execution
+    assert pending_source_free_terminal(work) == {
+        "status": "ready", "reason": "pending_source_free_write_current_page"}
+    assert c.selected_contract(work)["requested_work"] == "clarify_request"
+    frame = model_work_frame(restored.graph_context_receipt, work, provenance=restored.provenance,
+        idempotency_key=restored.idempotency_key, work_proof={}, world_id=restored.world_id,
+        conversation_id=restored.conversation_id, turn_id=restored.turn_id, attempt=restored.attempt)
+    assert frame["response_contract"]["requested_work"] == "clarify_request"
+    assert "captured_editor" not in frame
+    rendered = json.dumps(semantic_frame(frame, work))
+    assert str(restored.turn_id) not in rendered
+    assert str(restored.conversation_id) not in rendered
