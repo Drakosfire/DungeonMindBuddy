@@ -3928,7 +3928,6 @@ class AgentConversationService:
         from .build_pending_ranked_sources import (
             advance_build_ranked_decision, authorize_build_ranked_sources, settle_build_ranked_sources,
         )
-        from .build_source_free import validate_pending_execution_binding
 
         world_id = _world_id(world_id)
         ranked_preparation = any(producer is item for item in (
@@ -3946,7 +3945,7 @@ class AgentConversationService:
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             try:
                 if ranked_preparation:
-                    validate_pending_execution_binding(turn.graph_context_receipt, turn.graph_context_execution)
+                    self._bind_execution_append(turn.graph_context_receipt, turn.graph_context_execution)
                 else:
                     pending_native_owner(turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:

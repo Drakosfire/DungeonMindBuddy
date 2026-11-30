@@ -535,7 +535,8 @@ def test_pending_draft_cannot_replace_a_resealed_captured_pointer():
         effective_pending_source(changed, execution)
 
 
-def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', lore_page=False, sdk_model=None):
+def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', lore_page=False, sdk_model=None,
+                       shared=False):
     """Real service decisions, fake transaction/row owners; not SQL qualification."""
     from contextlib import contextmanager
     from datetime import UTC, datetime, timedelta
@@ -568,7 +569,13 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
     now = datetime.now(UTC)
     turn = retained(sub, turn_id=BUILD_TURN_ID, status='running', attempt=1, revision=2,
         claim_expires_at=now + timedelta(minutes=2), graph_context_execution=execution)
-    observed = turn.graph_context_receipt.conversation_observation
+    if shared:
+        row = turn.model_dump(mode='json', by_alias=True)
+        _, wire = shared_build_wire(row)
+        split_legacy_opening_fixture(wire['events'])
+        turn = t.Turn.model_validate_json(json.dumps(row))
+    from application_state.agent_conversation.build_source_free import build_observations
+    _, observed = build_observations(turn.graph_context_receipt)
     state = SimpleNamespace(turn=turn, now=now, depth=0, locks=[], access_calls=0,
         materialized=0, persisted=0, denied=False, on_prepare=None, access_delay=False,
         foreign_source=False, cas_failure=False, access_delay_before=False,
@@ -713,7 +720,8 @@ def test_service_pending_settlement_never_prepares_for_anchored_or_unobserved_sc
 
 
 @pytest.mark.parametrize('outcome', ('no_graph', 'require_graph', 'uncertain_acquisition'))
-def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph(monkeypatch, outcome):
+@pytest.mark.parametrize('shared', (False, True), ids=('pending-codec', 'live-shared-codec'))
+def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph(monkeypatch, outcome, shared):
     from dataclasses import replace
 
     from application_state.agent_conversation.native_corpus import NativeRankedPassageV1
@@ -722,7 +730,8 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
     from tests.test_native_corpus_source_access import lane, admit, capture
 
     from application_state.agent_conversation.jev_retrieval_contract import MODEL
-    state, legacy_graph = settlement_harness(monkeypatch, with_source=True, scope='source_lookup', sdk_model=MODEL)
+    state, legacy_graph = settlement_harness(monkeypatch, with_source=True, scope='source_lookup', sdk_model=MODEL,
+        shared=shared)
     turn = state.turn
     authority = settled_source(managed_world_id=turn.world_id)
     keys = dict(world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
@@ -914,11 +923,10 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
     assert t.Turn.model_validate_json(closed.model_dump_json(by_alias=True)) == closed
     assert closed.graph_context_execution.events[-1].native_query is None
     assert native_work_terminal(closed) == {'status': 'ready', 'reason': 'native_retrieval_finished'}
-    from application_state.agent_conversation.build_source_free import validate_pending_execution_binding
     execution = closed.graph_context_execution
     forgery = execution.events[-1].model_copy(update={'sequence': execution.events[-2].sequence})
     with pytest.raises(ValueError, match='closure requires the exact retained Jev decision'):
-        validate_pending_execution_binding(closed.graph_context_receipt,
+        state.service._bind_execution_append(closed.graph_context_receipt,
             execution.model_copy(update={'events': [*execution.events[:-2], forgery]}))
     frame = model_frame(closed.graph_context_receipt, closed.graph_context_execution, passages_only=True)
     assert len(frame['native_body_evidence']['excerpts']) == 1
