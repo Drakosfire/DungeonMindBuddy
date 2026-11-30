@@ -1543,7 +1543,7 @@ def _shared_plan_authoring_case(
 
         monkeypatch.setattr(plan_source_turn, "prepare", unexpected_source_preparation)
         monkeypatch.setattr(build_related_pages, "discover", unexpected_source_preparation)
-        kwargs["native_graph_query_resolver"] = unexpected_source_preparation
+        kwargs["native_graph_query_resolver"] = None if ordinary_caret else unexpected_source_preparation
 
     from application_state.content.service import commit_plan, snapshot_content
 

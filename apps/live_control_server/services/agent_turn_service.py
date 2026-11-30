@@ -7959,6 +7959,9 @@ def execute_agent_turn(
             native_query = NativePlanGraphQueryPendingV1(question=request.message)
 
             def prepare_deferred_plan_query(retained_authority=None, *, source_only=False):
+                if not source_only and retained_authority is None and native_graph_query_resolver is None:
+                    raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
+                        code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
                 if type(retained_authority) is graph_types.NativeCorpusUnavailableV1:
                     return None
                 revision = (retained_authority.revision_id if retained_authority is not None
@@ -7985,7 +7988,9 @@ def execute_agent_turn(
         # The source owner is established first. A provisioning-only World has
         # no Graph capability; missing Graph cannot suppress source/Rules work.
         frozen_graph = frozen.graph_capability if isinstance(frozen, graph_types.PlanSourceContextReceiptV1) else None
-        if (_governed_build_turn(request) or request.surface.surface_id=='play' or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2)) and native_graph_query_resolver is None:
+        if (not defer_source and native_graph_query_resolver is None
+                and (_governed_build_turn(request) or request.surface.surface_id == 'play'
+                     or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2))):
             raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
                 code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
         # The ordinary request explicitly selects its Graph source. Retained
