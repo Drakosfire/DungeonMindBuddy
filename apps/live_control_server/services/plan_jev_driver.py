@@ -733,6 +733,13 @@ class PlanJevDriver:
             return dict(candidates=(), dialogue=self.dialogue, examined_candidates=(),
                         allowed_operations=("discover_more", "finish_retrieval"),
                         play_intent_opening=True)
+        if (self.adapter.request.surface.surface_id == "play"
+                and getattr(self.adapter, 'prepare_deferred_play_query', None) is not None
+                and any(getattr(event, 'requested_work', None) == 'read_rules'
+                        for event in self.adapter.fence.turn.graph_context_execution.events)):
+            offered = (rules_candidate(),) if self.rules is not None and not self.rules.selected else ()
+            return dict(candidates=offered, dialogue=self.dialogue, examined_candidates=(),
+                        allowed_operations=('select_candidates', 'finish_retrieval'))
         if self._plan_conversation_only():
             return dict(candidates=(), dialogue=self.dialogue, examined_candidates=(),
                         allowed_operations=("select_candidates", "finish_retrieval"))
@@ -902,7 +909,7 @@ class PlanJevDriver:
                     self.finished = True
                     return None
             else:
-                if previous is not None:
+                if previous is not None and self.current is previous:
                     with trace.measure_host_work("retrieval_selection_apply") if trace is not None else nullcontext():
                         self.apply(previous)
                 if self.finished:
@@ -925,6 +932,12 @@ class PlanJevDriver:
                     self.calls.append(current.call)
                 if observe_round is not None:
                     observe_round(current, finished=True)
+
+            if (getattr(self.adapter, 'prepare_deferred_play_query', None) is not None
+                    and getattr(current.parent, 'hybrid_source_intent', None) is True):
+                self.apply(current)
+                from .plan_graph_need_dispatch import run_play_ranked_graph
+                await run_play_ranked_graph(self.adapter, transport=transport, api_key=api_key, calls=self.calls)
 
         await run_retrieval_loop(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key)
         return self.proof()

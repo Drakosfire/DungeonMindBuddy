@@ -96,6 +96,13 @@ ranked receipt and real Jev decision before a Play Graph grant. The
 ordinary Play startup and the Rules or exact-source controls are the
 next dependency in this same draft.
 
+The next serial slice connects ordinary Play to the shared checkpoint and
+Jev decision. It owns the Play startup and driver, actual Play opening and
+retrieval request codecs, and their retained validation. A versioned
+opening separates corpus evidence from Rules-only work. Existing explicit
+source targets keep their direct route. Verify with controlled opening and
+Graph decisions before running a real-model route or the cohort.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

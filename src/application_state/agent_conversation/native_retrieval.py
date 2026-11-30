@@ -178,6 +178,10 @@ def source_pins(receipt, execution=None):
 
             authority = effective_plan_source_authority(receipt, execution.events)
             query = effective_native_query(receipt, execution)
+        from .native_context import NativePlayGraphQueryPendingV1
+        if type(query) is NativePlayGraphQueryPendingV1 and execution is not None:
+            from .native_execution import effective_native_query
+            query = effective_native_query(receipt, execution)
     available = isinstance(authority, NativeCorpusAuthorityV1)
     return dict(
         source_authority_status="available" if available else "unavailable",
@@ -248,6 +252,15 @@ def verify_input(turn, auth, proof):
             execution, before_sequence=auth.sequence):
         raise ValueError("Play final-read planning requires its admitted source intent")
     play_opening = type(parent) is NativePlayIntentDecisionInputV1
+    from .native_context import NativePlayGraphQueryPendingV1
+    pending_play = type(receipt.native_query) is NativePlayGraphQueryPendingV1
+    if play_opening and bool(parent.hybrid_source_intent) != pending_play:
+        raise ValueError("Play source routing differs from its pinned request")
+    if pending_play and not play_opening and any(type(e) is NativePlayIntentSelectedV1
+            and e.requested_work == "read_rules" for e in execution.events[:auth.sequence]):
+        from .plan_jev_rules_lookup import RULES_HANDLE
+        if any(row.handle != RULES_HANDLE for row in parent.candidates) or "discover_more" in parent.allowed_operations:
+            raise ValueError("Rules-only Play may only offer its Rules authority")
     if bool(auth.play_intent_opening) != play_opening:
         raise ValueError("Play intent authorization differs from its exact producer")
     if play_opening and any(isinstance(event, t.ProviderAttemptAuthorizedEventV1)
@@ -414,7 +427,8 @@ def verify_selection(turn, event, proof, trace):
 
     if (type(event) is NativePlayIntentSelectedV1) != (type(parent) is NativePlayIntentDecisionInputV1):
         raise ValueError("Play intent requires its exact versioned producer")
-    if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(result):
+    if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(
+            result, hybrid=bool(parent.hybrid_source_intent)):
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     selected = decode_selection(parent, result, expected_model=auth.model)
     if (type(event) is NativeRetrievalSelectedV2

@@ -172,6 +172,7 @@ class NativePlayIntentDecisionInputV1(NativePlayRetrievalDecisionInputV1):
     """Run-bound opening with no candidate votes."""
     schema_: Literal["dmb_native_play_intent_decision_input_v1"] = Field(
         default="dmb_native_play_intent_decision_input_v1", alias="schema")
+    hybrid_source_intent: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def opening_scope(self):
@@ -283,7 +284,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         from .native_play_opening import NativePlayOpeningInputV1, prepare_play_opening
 
         return prepare_play_opening(NativePlayOpeningInputV1(
-            question=request.question, dialogue=request.dialogue))
+            question=request.question, dialogue=request.dialogue), hybrid=bool(request.hybrid_source_intent))
     shared_relevance = ((type(request) in _SHARED_RELEVANCE_TYPES or _planned_input(request))
         and any(c.kind != KEYWORD_KIND for c in request.candidates))
     questions = [ChoiceDecisionQuestion(
@@ -476,9 +477,9 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult, *,
     if type(request) is NativePlayIntentDecisionInputV1:
         from .native_play_opening import decode_play_opening
 
-        work = decode_play_opening(result)
+        work = decode_play_opening(result, hybrid=bool(request.hybrid_source_intent))
         return RetrievalSelection(
-            operation="discover_more" if work == "read_source" else "finish_retrieval",
+            operation="discover_more" if work in {"read_source", "read_rules"} else "finish_retrieval",
             selected_handles=(),
         )
     expected = {"operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}

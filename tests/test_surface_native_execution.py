@@ -318,7 +318,7 @@ def test_play_uses_actual_jev_and_writer_roles_without_application_limits():
         execution(context.context_receipt_sha256,wrong)
 
 
-def test_pending_play_waits_for_its_admitted_source_intent(source_lane):
+def test_pending_play_waits_for_its_admitted_source_intent(source_lane, monkeypatch):
     from application_state.agent_conversation.native_context import NativePlayGraphQueryPendingV1
     from application_state.agent_conversation.native_execution import effective_native_query
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
@@ -382,6 +382,36 @@ def test_pending_play_waits_for_its_admitted_source_intent(source_lane):
     conversation = opening('discuss', 'finish_retrieval')
     direct = execution(context.context_receipt_sha256, policy, conversation)
     assert effective_native_query(context, validate_context_binding(context, direct)) is None
+    import asyncio
+    from application_state.agent_conversation.native_play_opening import (
+        NativePlayOpeningInputV1, decode_play_opening, prepare_play_opening,
+    )
+    from apps.live_control_server.services.plan_graph_need_dispatch import run_play_ranked_graph
+    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+
+    first = NativePlayOpeningInputV1(question=pending.question)
+    assert 'read_rules' not in prepare_play_opening(first).questions[0].options
+    assert 'read_rules' in prepare_play_opening(first, hybrid=True).questions[0].options
+    response = result(answers={'requested_work': ChoiceDecisionAnswer(selected='read_rules')})
+    assert decode_play_opening(response, hybrid=True) == 'read_rules'
+    with pytest.raises(ValueError, match='outside its opening action menu'):
+        decode_play_opening(response)
+
+    rules = execution(context.context_receipt_sha256, policy, opening('read_rules', 'discover_more'))
+    assert effective_native_query(context, validate_context_binding(context, rules)) is None
+    for prefix in (direct, rules):
+        adapter = SimpleNamespace(
+            fence=SimpleNamespace(turn=SimpleNamespace(graph_context_execution=prefix)),
+            prepare_deferred_play_query=lambda *_a, **_kw: pytest.fail('unexpected source acquisition'),
+        )
+        assert asyncio.run(run_play_ranked_graph(adapter, calls=[])) is None
+    adapter.request = SimpleNamespace(surface=SimpleNamespace(surface_id='play'))
+    driver = object.__new__(PlanJevDriver)
+    driver.adapter, driver.dialogue, driver.rules = adapter, (), SimpleNamespace(selected=False)
+    menu = driver.decision_arguments()
+    from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
+    assert [row.handle for row in menu['candidates']] == [RULES_HANDLE]
+    assert 'discover_more' not in menu['allowed_operations']
 
     source = opening('read_source', 'discover_more')
     source_record = execution(context.context_receipt_sha256, policy, source)
@@ -443,6 +473,33 @@ def test_pending_play_waits_for_its_admitted_source_intent(source_lane):
                 query=catalog.model_copy(update={'question': 'Different question'}))
         _, settled = query_transition(context, started, action='settle', event_id=uuid4(), query=catalog)
         assert effective_native_query(context, settled) == catalog
+
+    # Exercise the production orchestration callback on a settled source
+    # receipt. The checked SDK result above stands in for the transport.
+    captured_actions = []
+
+    class Fence:
+        turn = SimpleNamespace(graph_context_receipt=context, graph_context_execution=decided)
+
+        def commit(self, method, *, action, **kwargs):
+            assert method == '_transition_plan_graph_need'
+            captured_actions.append(action)
+            _, pending_execution = query_transition(context, self.turn.graph_context_execution, action=action, **kwargs)
+            self.turn = SimpleNamespace(graph_context_receipt=context, graph_context_execution=pending_execution)
+            return self.turn, True
+
+    def resolve(expected, *, resolve_graph=False):
+        assert expected == authority and resolve_graph
+        captured_actions.append('graph_read')
+        return None, catalog, None, authority
+
+    monkeypatch.setattr('apps.live_control_server.services.agent_turn_service._require_fresh_execution_append',
+        lambda appended: appended[0] if appended[1] else pytest.fail('expected a fresh claim transition'))
+    adapter = SimpleNamespace(fence=Fence(), native_source_authority=authority,
+        prepare_deferred_play_query=resolve)
+    asyncio.run(run_play_ranked_graph(adapter, calls=[]))
+    assert captured_actions == ['authorize', 'start', 'graph_read', 'settle']
+    assert adapter.native_query == catalog
 
 
 def test_rehashed_query_cannot_narrow_world_request_to_a_campaign():

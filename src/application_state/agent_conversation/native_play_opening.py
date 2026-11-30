@@ -23,8 +23,16 @@ class NativePlayOpeningInputV1(BaseModel):
     current_scene_title: StrictStr | None = None
 
 
-def prepare_play_opening(request: NativePlayOpeningInputV1) -> DecisionRequest:
+def play_opening_menu(*, hybrid=False):
     menu = opening_action_menu("play")
+    if hybrid:
+        menu["read_source"] = "Consult saved World sources or Graph facts. Also choose this when both World evidence and Rules are needed."
+        menu["read_rules"] = "Consult game rules only, with no need to search World sources."
+    return menu
+
+
+def prepare_play_opening(request: NativePlayOpeningInputV1, *, hybrid=False) -> DecisionRequest:
+    menu = play_opening_menu(hybrid=hybrid)
     state = {"surface": "play", "user_utterance": request.question}
     if request.dialogue:
         state["prior_dialogue"] = [row.model_dump() for row in request.dialogue]
@@ -40,10 +48,10 @@ def prepare_play_opening(request: NativePlayOpeningInputV1) -> DecisionRequest:
     )
 
 
-def decode_play_opening(result: DecisionResult) -> str:
+def decode_play_opening(result: DecisionResult, *, hybrid=False) -> str:
     """Return an offered intent without granting any Run operation."""
     choice = validated_choice_answers(result, {"requested_work"})["requested_work"]
-    if choice not in opening_action_menu("play"):
+    if choice not in play_opening_menu(hybrid=hybrid):
         raise ValueError("Play decision is outside its opening action menu")
     return choice
 

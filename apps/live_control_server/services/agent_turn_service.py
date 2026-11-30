@@ -7494,7 +7494,10 @@ def execute_agent_turn(
             (graph_types.PlanSourceContextReceiptV1, graph_types.SurfaceNativeContextReceiptV1))))
     native_corpus_context = native_source_authority = None
     native_query_context = native_query = prepare_deferred_build_query = prepare_deferred_plan_query = None
-    from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1, NativeBuildSelectedSourceQueryPendingV1
+    prepare_deferred_play_query = None
+    from application_state.agent_conversation.native_context import (
+        NativeBuildQueryPendingV1, NativeBuildSelectedSourceQueryPendingV1, NativePlayGraphQueryPendingV1,
+    )
     retained_pending = getattr(getattr(durable_turn, "graph_context_receipt", None), "native_query", None)
     resumes_deferred = isinstance(retained_pending, (NativeBuildQueryPendingV1, NativeBuildSelectedSourceQueryPendingV1))
     selected_knowledge_context = None
@@ -8054,7 +8057,40 @@ def execute_agent_turn(
                         if fresh.authority != native_source_authority:
                             raise ValueError('Plan source authority changed before Graph settlement')
                         return native_graph_query_resolver(request, owner, work, frozen, fresh)
-            if selective_plan is None and prepare_deferred_build_query is None and prepare_deferred_plan_query is None:
+            if request.surface.surface_id == 'play' and native_corpus_context is not None:
+                from .native_graph_reads import pending_build_query
+                from .native_hybrid_seeds import configured_hybrid_models
+
+                resuming_play = type(retained_pending) is NativePlayGraphQueryPendingV1
+                ordinary_play = (durable_turn is None and request.retry_of is None
+                    and request.authored_references is None and request.graph_selection is None
+                    and request.selected_knowledge is None and (request.graph_request.mode == 'none'
+                        or request.graph_request.focus.kind == 'none'))
+                if resuming_play or (ordinary_play and configured_hybrid_models() is not None):
+                    pinned = pending_build_query(canonical_world_id, request.message, native_corpus_context)
+                    if pinned is not None:
+                        native_query = NativePlayGraphQueryPendingV1(authority=pinned.authority, question=pinned.question)
+                        if resuming_play and native_query != retained_pending:
+                            raise AgentTurnServiceError('The retained Play Graph authority changed.',
+                                code='turn_receipt_unverifiable', status_code=409, provider_dispatched=False)
+
+                        def prepare_deferred_play_query(retained_authority=None, *, resolve_graph=False):
+                            from ..integrations.dungeonmind.native_corpus_source import _refresh_native_context
+                            expected = retained_authority or native_source_authority
+                            current = _refresh_native_context(native_corpus_context,
+                                authority=expected, principal=native_principal)
+                            if current.authority != expected:
+                                raise ValueError('Play source authority changed before acquisition')
+                            if not resolve_graph:
+                                return current
+                            with trace.phase('play_native_statement_query'):
+                                context, query = native_graph_query_resolver(request, owner, work, frozen, current)
+                            return context, query, current, expected
+                if resuming_play and prepare_deferred_play_query is None:
+                    raise AgentTurnServiceError('The retained Play Graph authority is unavailable.',
+                        code='turn_receipt_unverifiable', status_code=409, provider_dispatched=False)
+            if (selective_plan is None and prepare_deferred_build_query is None
+                    and prepare_deferred_plan_query is None and prepare_deferred_play_query is None):
                 with trace.phase('plan_native_statement_query'):
                     native_query_context, native_query = native_graph_query_resolver(
                         request, owner, work, frozen, native_corpus_context)
@@ -8546,6 +8582,7 @@ def execute_agent_turn(
             return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace)
         if isinstance(selected_runtime, PlanJevHarness):
             adapter.prepare_deferred_plan_query = prepare_deferred_plan_query
+            adapter.prepare_deferred_play_query = prepare_deferred_play_query
             adapter.plan_graph_resolver_available = callable(native_graph_query_resolver)
             # Jev has no Hermes session memory. Read the canonical conversation
             # once, then share the same reference-only snapshot with every

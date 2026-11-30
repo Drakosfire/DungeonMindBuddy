@@ -608,20 +608,25 @@ def validate_pending_graph(context, execution):
     graph_reads = (t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
                    t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
                    BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2, BuildAuthoredReferenceReadV3)
+    rules_only = play and play_intent is not None and play_intent.requested_work == 'read_rules'
     if play:
-        from .native_retrieval import NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1
+        from .native_retrieval import NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1
+        from .plan_jev_rules_lookup import RULES_HANDLE
 
         terminal = settled or closed
         before = events[:terminal.sequence] if terminal is not None else events
         allowed_attempts = {e.provider_attempt_id for e in before
-                            if type(e) is NativeRetrievalAuthorizedV1 and e.play_intent_opening
+                            if type(e) is NativeRetrievalAuthorizedV1 and (e.play_intent_opening or rules_only)
                             or type(e) is NativePlanGraphNeedAuthorizedV1
-                            or source_free_intent is not None and type(e) in NATIVE_WRITER_TYPES}
+                            or (source_free_intent is not None or rules_only) and type(e) in NATIVE_WRITER_TYPES}
         for event in before:
             if (type(event) in (*_GRAPH_EVENTS, NativePlanGraphNeedAuthorizedV1, NativePlayIntentSelectedV1)
-                    or type(event) is NativeRetrievalAuthorizedV1 and event.play_intent_opening
+                    or type(event) is NativeRetrievalAuthorizedV1 and (event.play_intent_opening or rules_only)
                     or type(event) is t.ProviderOutcomeEventV1 and event.provider_attempt_id in allowed_attempts
-                    or source_free_intent is not None and type(event) in (*NATIVE_WRITER_TYPES, t.CompletionBindingEventV1)):
+                    or rules_only and type(event) is NativeRetrievalSelectedV1
+                        and event.operation != 'discover_more' and set(event.selected_handles) <= {RULES_HANDLE}
+                    or (source_free_intent is not None or rules_only)
+                        and type(event) in (*NATIVE_WRITER_TYPES, t.CompletionBindingEventV1)):
                 continue
             raise ValueError('Play cannot acquire or offer sources before the settled Graph decision')
     for event in events:
@@ -630,11 +635,12 @@ def validate_pending_graph(context, execution):
         if isinstance(event, NATIVE_WRITER_TYPES) and not (
                 settled is not None and event.sequence > settled.sequence
                 or closed is not None and event.sequence > closed.sequence
-                or source_free_intent is not None and event.sequence > source_free_intent.sequence):
-            raise ValueError('Plan writer requires a settled query or explicit no-Graph closure')
+                or source_free_intent is not None and event.sequence > source_free_intent.sequence
+                or rules_only and event.sequence > play_intent.sequence):
+            raise ValueError('Writer requires a settled query or explicit no-Graph closure')
     if settled is not None:
         return settled.query
-    return None if closed is not None or clarification is not None or source_free_intent is not None else query
+    return None if closed is not None or clarification is not None or source_free_intent is not None or rules_only else query
 
 
 def effective_plan_source_authority(receipt, events):

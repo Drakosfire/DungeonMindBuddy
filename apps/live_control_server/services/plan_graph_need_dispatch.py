@@ -173,6 +173,40 @@ def capture_ranked_sources(adapter, source, authority, paths):
             seed_capture=capture, ranked_passages=ranking.passages()))
 
 
+async def run_play_ranked_graph(adapter, *, transport=None, api_key=None, calls):
+    """Use the settled Play opening and the ordinary seeded Graph SDK request."""
+    from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphNeedObservedV1
+    from application_state.agent_conversation.native_play_pending import play_source_intent
+    from .agent_turn_service import AgentTurnServiceError
+    from .native_hybrid_seeds import configured_hybrid_models
+
+    prepare = adapter.prepare_deferred_play_query
+    events = adapter.fence.turn.graph_context_execution.events
+    if play_source_intent(events) is None:
+        return
+    observed = next((e for e in events if type(e) is NativePlanGraphNeedObservedV1), None)
+    if observed is None:
+        if any(type(e) is NativePlanGraphNeedAuthorizedV1 for e in events):
+            raise AgentTurnServiceError('The earlier Play Graph decision has an uncertain outcome.',
+                code='play_graph_scope_uncertain', status_code=409, provider_dispatched=False)
+        if events and type(events[-1]) is NativePlanSeedReadSettledV1:
+            prepare(events[-2].authority)
+        elif not events or type(events[-1]) is not NativePlanSeedReadAuthorizedV1:
+            paths = configured_hybrid_models()
+            if paths is None:
+                raise AgentTurnServiceError('The configured ranked retrieval models are unavailable.',
+                    code='native_hybrid_models_unavailable', status_code=503, provider_dispatched=False)
+            authority = adapter.native_source_authority
+            capture_ranked_sources(adapter, prepare(authority), authority, paths)
+        decision = PlanGraphNeedDispatch(adapter, dialogue=())
+        try:
+            observed = await decision.run(transport=transport, api_key=api_key)
+        finally:
+            if decision.call is not None:
+                calls.append(decision.call)
+    settle_graph_need(adapter, observed, prepare_graph=prepare, graph_resolver_available=True)
+
+
 def settle_graph_need(adapter, observed, *, prepare_graph, graph_resolver_available, prepare_corpus=False):
     """Close or run one pinned query after its actual decision has settled.
 
