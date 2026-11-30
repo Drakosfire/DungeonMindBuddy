@@ -36,18 +36,32 @@ after exact request reconciliation and before work, Graph, or provider
 preparation. It leaves the saved attempt intact for the intent-first runtime.
 Completed history and Graph Details replay use the original settled revision.
 
-## Intent producer on the live reader
+## Deferred catalog reader bridge
 
-The compatible reader shipped as `3961fa1807c87814925398349e5fe5169e632962`.
-[Actions cutover 46468457806](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46468457806)
-verified the exact live image, protected-row preservation and final-archive
-restore. This commit is the serving parent for the serial producer port.
+The live #5232 reader is the base of this reader-only stage. Independent
+review of producer draft #5237 found three additional persisted shapes:
+explicitly deferred saved-page catalogs, settled catalog observations,
+and versioned opening and placement fields. Accept those shapes at the
+existing typed replay boundaries while retaining the production admission
+and dispatch path. Preserve serialized bytes for historical requests and
+keep the existing pre-acquisition rejection for incomplete producer turns.
 
-The port owns the Plan opening, native Plan source decisions, and their App
-admission and replay boundaries. Preserve existing Build selected-source and
-saved-statblock reads and the serving schema `20261130_0221`. Do not carry the
-earlier main migration into this port. Compare the ordinary Plan opening,
-saved-source citation reopening, and captured caret recovery on the isolated
-App evaluator with the existing read-only Core. Keep provider transport
-simulated for these controls. Use ordinary Jev with the writer off for the
-registered cohort only after the producer controls pass.
+Use producer-captured completed caret and saved-page records to qualify
+history, placement, and the exact saved revision and citation bytes on this
+reader. Include conflicting catalog and opening inputs and App 0221
+compatibility. Publish and deploy this reader only once those cases and
+independent review pass. Reopen and rebase #5237 after that cutover.
+
+## Intent producer after the live reader bridge
+
+The reader bridge shipped in [Actions run 46474563494](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46474563494)
+at `746814c014bffd3e7a90d589a5d1e21106e4433b`. This exact revision is the
+serving and rollback parent of the producer. App remains on `20261130_0221`.
+
+The producer owns intent dispatch, native Plan source preparation, and the
+existing App admission and replay boundaries. Preserve Build selected-source
+and saved-statblock reads. Verify the ordinary retained-context, sourced,
+settled-intent recovery, saved-page citation, and captured caret paths with
+simulated providers before release. Keep the user's working conversation
+untouched. The registered cohort uses ordinary Jev with writer off once the
+producer is qualified.

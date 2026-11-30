@@ -119,8 +119,9 @@ def catalog(policy):
 def records(execution):
     return [e for e in execution.events if isinstance(e, RelatedPageRead)]
 
-def effective_catalog(execution):
-    observed = [event.pages for event in execution.events if type(event) is PlanPageCatalogObservedV1]
+def effective_catalog(execution, *, before_sequence=None):
+    events = execution.events if before_sequence is None else execution.events[:before_sequence]
+    observed = [event.pages for event in events if type(event) is PlanPageCatalogObservedV1]
     if observed:
         return observed[0]
     return catalog(execution.policy)
@@ -301,7 +302,6 @@ def _validate_plan_reads(execution):
     """Use the admitted native selection; never create a second vote ledger."""
     from .native_retrieval import NativeRetrievalSelectedV1
     from . import types as t
-    offered = {p.document_id: p for p in (effective_catalog(execution) or ())}
     seen, read_ids = set(), set()
     for event in execution.events:
         if isinstance(event, (RelatedPagesSelection, RelatedPageInclusion)):
@@ -313,8 +313,9 @@ def _validate_plan_reads(execution):
         prior = execution.events[:event.sequence]
         choices = [e for e in prior if isinstance(e, NativeRetrievalSelectedV1)]
         selection = choices[-1] if choices else None
-        pointer = offered.get(event.page.document_id)
         auths = [e for e in prior if isinstance(e, t.ProviderAttemptAuthorizedEventV1)]
+        offered = effective_catalog(execution, before_sequence=auths[-1].sequence) if auths else None
+        pointer = next((page for page in offered or () if page.document_id == event.page.document_id), None)
         if (pointer is None or event.page.model_dump(exclude={"content_sha256"}) != pointer.model_dump()
                 or selection is None or selection.event_id != event.selection_event_id
                 or selection.operation != 'select_candidates'
