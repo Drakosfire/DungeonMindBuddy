@@ -57,3 +57,35 @@ when needed, and independent exact-head review. Distinguish packet tests from
 ordinary SDK/HTTP and signed-in production acceptance. Never weaken source
 access, receipt, CAS, replay or citation checks. The broader recovery goal is
 not complete until the reviewed behavior is live and the user workflow passes.
+
+## Development evidence
+
+On the initial uncommitted implementation, 20 selected Python cases passed
+(98 filtered) using Python 3.13.12 and the locked Core `85d8835`, WorldKeeper
+`1eeb283` and GenerationEngine `bd4abcd` sources. They exercise historical and
+semantic target reconstruction, selected text, competing authorities, forged
+targets, existing SDK work-proof controls, complete-work commitment and
+authorization-downgrade controls. The default producer still uses the
+historical projection.
+
+The authenticated HTTP regression uses a test-only future producer and one
+owned disposable App clone with in-memory synthetic Core, scripted decisions
+and writer output. It passed historical and future cases (2 passed, 2 Pydantic
+serializer warnings), including stored-turn readback, exact native writer proof
+verification and a simulated old verifier refusing the future request. The
+future packet audit asserts that captured caret and specified host identity and
+digest keys are absent from its nested JSON. It is not an exhaustive audit of
+all product prompts. A first version incorrectly expected merely loading a turn
+to revalidate its writer proof and failed; the corrected test explicitly invokes
+the proof verifier. The same owned clone was reused for the retry, then closed
+and removed with the container and scratch. No actual provider, production data,
+new producer activation, historical database migration or release was used.
+
+After adding an actual selected-passage control, the same focused authenticated
+test passed three cases (historical, future insertion, future selection; 3
+Pydantic serializer warnings) using one disposable App clone. The semantic
+selection preserves `An` while omitting its numeric endpoints; both future
+forms verify against the exact stored host commitment and are refused by the
+simulated old proof reader. This is scripted SDK/HTTP and readback evidence,
+not a deployed or interrupted-turn claim. The owned container and scratch were
+removed.

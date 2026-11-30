@@ -80,6 +80,55 @@ def test_unknown_work_fields_require_classification():
         semantic_frame(host | {'future_owner_field': 'unexpected'}, execution)
 
 
+@pytest.mark.parametrize('selection', [None, {'end': 987654, 'text': 'Keep this passage.'}])
+def test_reader_reconstructs_historical_and_semantic_edit_targets(monkeypatch, selection):
+    from hashlib import sha256
+    from application_state.agent_conversation import build_primary_context as primary
+    from application_state.agent_conversation.native_build_work_view import has_semantic_edit_target
+
+    host, execution = example()
+    host['captured_editor'] = {'basis': {'caret': 987650, **({'selection': selection} if selection else {})}}
+    execution.policy.provider_roles = SimpleNamespace(writer=SimpleNamespace(model='fixture-writer'))
+    monkeypatch.setattr(primary, 'native_work_frame', lambda *_: host)
+    historical = semantic_frame(host, execution)
+    future = semantic_frame(host, execution, semantic_edit_target=True)
+    assert historical['build_work']['edit_target']['caret'] == 987650
+    expected = {'kind': 'replace_selection', 'text': selection['text']} if selection else {'kind': 'insert_at_caret'}
+    assert future['build_work']['edit_target'] == expected
+    assert has_semantic_edit_target(future) and not has_semantic_edit_target(historical)
+    assert '987650' not in json.dumps(future) and '987654' not in json.dumps(future)
+
+    def raw(frame):
+        return json.dumps({'model': 'fixture-writer', 'input': [{'role': 'user', 'content': json.dumps(frame)}],
+                           'text': {'format': {'name': 'historical-format'}}})
+
+    for frame in (historical, future):
+        wire = raw(frame)
+        assert primary.verify_native_work_input(execution, None, wire) == sha256(wire.encode()).hexdigest()
+    altered = json.loads(json.dumps(future))
+    altered['build_work']['edit_target']['text'] = 'fabricated'
+    with pytest.raises(ValueError, match='exact saved-work'):
+        primary.verify_native_work_input(execution, None, raw(altered))
+    if selection:
+        altered = json.loads(json.dumps(future))
+        altered['build_work']['edit_target']['kind'] = 'insert_at_caret'
+        altered['build_work']['edit_target'].pop('text')
+        with pytest.raises(ValueError, match='exact saved-work'):
+            primary.verify_native_work_input(execution, None, raw(altered))
+
+
+def test_future_edit_target_refuses_missing_or_competing_authority():
+    host, execution = example()
+    with pytest.raises(ValueError, match='captured editor'):
+        semantic_frame(host, execution, semantic_edit_target=True)
+    host['captured_editor'] = {'basis': {'caret': 1}, 'page_end_offer': {'end': 2}}
+    with pytest.raises(ValueError, match='unambiguous'):
+        semantic_frame(host, execution, semantic_edit_target=True)
+    host['captured_editor'] = {'basis': {'caret': 1}, 'boundary_editor_json': '{}'}
+    with pytest.raises(ValueError, match='unambiguous'):
+        semantic_frame(host, execution, semantic_edit_target=True)
+
+
 @pytest.mark.parametrize('digest', [None, '', 'not-a-digest'])
 def test_build_authorization_requires_a_valid_complete_work_commitment(digest):
     from pydantic import ValidationError
