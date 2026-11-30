@@ -3939,7 +3939,6 @@ class AgentConversationService:
             observe_selected_read_locked, authorize_direct_sources_locked, observe_direct_sources_locked,
             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked)
         from .native_batch_completion import conclude_selected_batch
-        from .native_execution import _append_owned_pending_read_events
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
@@ -3986,17 +3985,23 @@ class AgentConversationService:
                 if not all(known) or any(old != new for old, new in zip(known, events)):
                     raise ApplicationStateConflictError('Pending native producer repeated a partial or changed batch')
                 return turn, False
-            try:
-                execution = _append_owned_pending_read_events(turn, events)
-            except (ValueError, TypeError, KeyError, AttributeError) as exc:
-                raise ApplicationStateValidationError(str(exc)) from exc
-            if turn.claim_expires_at <= repo.database_clock(conn):
-                raise ApplicationStateConflictError('Pending native IO claim expired before append')
-            repo._activate_plan_checkpoint(conn, turn)
-            updated = repo.append_retrieval_checkpoint(conn, turn, execution)
-            if updated is None:
-                raise ApplicationStateConflictError('Pending native IO lost its claim fence')
-            return updated, True
+            return self._append_pending_retrieval_suffix(conn, turn, events)
+
+    def _append_pending_retrieval_suffix(self, conn, turn, events):
+        """Advance the shared checkpoint from a locked, verified Build prefix."""
+        from .native_execution import _append_owned_pending_read_events
+
+        try:
+            execution = _append_owned_pending_read_events(turn, events)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise ApplicationStateValidationError(str(exc)) from exc
+        if turn.claim_expires_at <= repo.database_clock(conn):
+            raise ApplicationStateConflictError('Pending retrieval claim expired before append')
+        repo._activate_plan_checkpoint(conn, turn)
+        updated = repo.append_retrieval_checkpoint(conn, turn, execution)
+        if updated is None:
+            raise ApplicationStateConflictError('Pending retrieval lost its claim fence')
+        return updated, True
 
     def authorize_pending_native_read(self, world_id, conversation_id, turn_id, *,
                                       expected_revision, expected_attempt, event_id,
@@ -4119,7 +4124,7 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == authorization:
                     return turn, False
                 raise ApplicationStateConflictError('Pending retrieval identity was reused with changed content')
-            return self._append_pending_checked(conn, turn, authorization, expected_revision)
+            return self._append_pending_retrieval_suffix(conn, turn, (authorization,))
 
     def record_pending_native_selection(self, world_id, conversation_id, turn_id, *,
                                         expected_revision, expected_attempt, selection,
@@ -4160,7 +4165,7 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == selection:
                     return turn, False
                 raise ApplicationStateConflictError('Pending native selection identity was reused with changed content')
-            return self._append_pending_checked(conn, turn, selection, expected_revision)
+            return self._append_pending_retrieval_suffix(conn, turn, (selection,))
 
     def authorize_pending_app_page_selection(self, world_id, conversation_id, turn_id, *,
                                              expected_revision, expected_attempt, authorization,

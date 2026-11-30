@@ -3082,7 +3082,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert sha256(sent.content).hexdigest() == writer_event.envelope_sha256
     assert any("read_authorized" in kind or "source_authorized" in kind for kind in appended)
     assert any("read_observed" in kind or "source_observed" in kind for kind in appended)
-    assert compared_suffixes
+    assert "native_retrieval_authorized_v1" in compared_suffixes
+    assert "native_retrieval_selected_v2" in compared_suffixes
     assert all(kind in appended for kind in compared_suffixes)
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute(
