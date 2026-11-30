@@ -1307,9 +1307,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 and 'barrier' in event.resolution and event.resolution['barrier'] is None
                 for event in self.adapter._broker_execution().events
             )
-            expected_effort = 'medium' if (using_prior_citations and current_work == 'review_lore_page_from_conversation'
-                or admitted_discussion
-                or current_work == 'draft_in_conversation' and saved_statblock == 'associated') else 'low'
+            if using_prior_citations and current_work == 'review_lore_page_from_conversation':
+                expected_effort = 'none'
+            else:
+                expected_effort = 'medium' if (admitted_discussion or
+                    current_work == 'draft_in_conversation' and saved_statblock == 'associated') else 'low'
             if body.get('reasoning', {}).get('effort') != expected_effort:
                 return httpx.Response(400, request=req, json={'error': {
                     'message': 'Unsupported reasoning effort for configured writer',
@@ -2601,7 +2603,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         assert (len(decisions.calls), len(writer.calls)) == calls_before_replay
         assert get_workspace_document_snapshot(tmp_path, page.document_id) == source
         assert lane.repo.get_head(world).head_revision_id == current_revision
-        return SimpleNamespace(client=client, world=world, turn=turn, decisions=decisions)
+        return SimpleNamespace(client=client, world=world, turn=turn, decisions=decisions, writer=writer)
     citations = context['completion']['native_assertion_citations']
     assert citations and all(c['read_revision_id'] == current_revision for c in citations)
     opened = client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-assertion-sources/0')
@@ -4116,8 +4118,8 @@ def test_ordinary_populated_lore_draft_reopens_its_exact_passages(lane, tmp_path
 
     producing = populated
     if carry:
-        from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
-        from application_state.agent_conversation.native_execution import NativeBuildQuerySettledV1
+        from application_state.agent_conversation.build_source_free import effective_pending_source
+        from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
 
         from apps.live_control_server.services import native_graph_reads
 
@@ -4135,8 +4137,8 @@ def test_ordinary_populated_lore_draft_reopens_its_exact_passages(lane, tmp_path
         history = case.client.get(f"/api/live/agent/worlds/{case.world}/conversation")
         row = max(history.json()["turns"], key=lambda turn: turn["sequence"])
         populated = AgentConversationService().inspect_turn(world_id=case.world, turn_id=UUID(row["turn_id"]))
-        assert isinstance(populated.graph_context_receipt.native_query, NativeBuildQueryPendingV1)
-        assert not any(isinstance(e, NativeBuildQuerySettledV1) for e in populated.graph_context_execution.events)
+        assert isinstance(populated.graph_context_receipt, BuildPendingContextReceiptV1)
+        assert effective_pending_source(populated.graph_context_receipt, populated.graph_context_execution) is None
         from application_state.agent_conversation.writer_evidence_selection import native_conversation_terminal
         assert native_conversation_terminal(populated)["reason"] == (
             "native_lore_page_from_conversation_with_open_questions" if carry == "uncertain"
@@ -4214,11 +4216,41 @@ def test_ordinary_populated_lore_draft_reopens_its_exact_passages(lane, tmp_path
     shown = case.client.post(url.removesuffix("/confirm") + "/review", json=body)
     assert shown.status_code == 200 and shown.json() == {"review_sha256": body["review_sha256"]}, shown.text
     assert len(pages.list_pages(world_id=case.world)) == before
-    created = case.client.post(url, json=body)
-    assert created.status_code == 200, created.text
-    receipt = created.json()
-    replay = case.client.post(url, json=body)
-    assert replay.status_code == 200 and replay.json() == receipt, replay.text
+    from dataclasses import replace
+    from dungeonmind.application import vnext
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+
+    metadata_checks = []
+    read_metadata = vnext.list_admitted_native_text_sources
+    deny_source = True
+
+    def exact_access_check(context, *, evidence_ref_ids):
+        assert len(evidence_ref_ids) == 1
+        metadata_checks.extend(evidence_ref_ids)
+        catalog = read_metadata(context, evidence_ref_ids=evidence_ref_ids)
+        return replace(catalog, sources=()) if deny_source else catalog
+
+    def unexpected_acquisition(*_args, **_kwargs):
+        pytest.fail("Bound confirmation attempted a source search or body read")
+
+    model_calls = len(case.decisions.calls), len(case.writer.calls)
+    with monkeypatch.context() as confirming:
+        confirming.setattr(vnext, "list_admitted_native_text_sources", exact_access_check)
+        confirming.setattr(native_corpus_source, "capture_native_sources", unexpected_acquisition)
+        confirming.setattr(native_corpus_source, "open_admitted_native_text", unexpected_acquisition)
+        confirming.setattr(native_corpus_source, "read_native_corpus_member", unexpected_acquisition)
+        refused = case.client.post(url, json=body)
+        assert refused.status_code == 409 and "native_body_access_unavailable" in refused.text
+        assert len(pages.list_pages(world_id=case.world)) == before
+        deny_source = False
+        created = case.client.post(url, json=body)
+        assert created.status_code == 200, created.text
+        receipt = created.json()
+        assert len(metadata_checks) == 1 + len(completion.native_body_citations)
+        replay = case.client.post(url, json=body)
+        assert replay.status_code == 200 and replay.json() == receipt, replay.text
+        assert len(metadata_checks) == 1 + len(completion.native_body_citations)
+    assert (len(case.decisions.calls), len(case.writer.calls)) == model_calls
     assert len(pages.list_pages(world_id=case.world)) == before + 1
     reopened = pages.committed_page(receipt["document_id"], world_id=case.world)
     assert reopened.page.title == "Glass Regent"
