@@ -4477,7 +4477,7 @@ def test_pending_native_direct_source_uses_settlement_and_existing_exact_body_va
 
 
 @pytest.mark.parametrize('record_kind', ['direct', 'statement', 'assertion'])
-@pytest.mark.parametrize('failure', [None, 'pointer', 'access', 'expired', 'successor', 'access_after', 'expiry_after', 'cas', 'grant', 'generic', 'producer'])
+@pytest.mark.parametrize('failure', [None, 'pointer', 'access', 'expired', 'successor', 'access_after', 'prefix_changed', 'expiry_after', 'cas', 'grant', 'generic', 'producer'])
 def test_pending_native_materialization_checks_live_owner_and_never_reopens_replay(monkeypatch, record_kind, failure):
     from datetime import timedelta
     from application_state.agent_conversation import native_corpus as bodies, native_retrieval
@@ -4523,7 +4523,7 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
             if failure == 'access_after': state.denied = True
             if failure == 'expiry_after': state.now += timedelta(hours=1)
             return None if record_kind == 'direct' else ((), ids)
-        if record_kind == 'direct' and failure in {None, 'access_after', 'expiry_after', 'cas'}:
+        if record_kind == 'direct' and failure in {None, 'access_after', 'prefix_changed', 'expiry_after', 'cas'}:
             read(grant)
         if failure == 'pointer': state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 1})
         elif failure == 'access': state.denied = True
@@ -4532,6 +4532,19 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
         elif failure == 'cas': state.cas_failure = True
         before = state.persisted
         observation_id = uuid4()
+        if failure == 'prefix_changed':
+            authorize = state.authorize
+            access_checks = []
+
+            def change_accounting_after_materialization(conn, turn, provided):
+                access_checks.append(True)
+                if len(access_checks) == 2:
+                    admitted = turn.graph_context_execution.events[auth.sequence]
+                    turn.graph_context_execution.events[auth.sequence] = admitted.model_copy(
+                        update={'input_tokens': admitted.input_tokens + 1})
+                return authorize(conn, turn, provided)
+
+            state.authorize = change_accounting_after_materialization
         def observe():
             target_id = uuid4() if failure == 'grant' else grant_id
             if record_kind == 'direct':
@@ -4546,7 +4559,8 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
             with pytest.raises(ApplicationStateError): observe()
             assert callbacks == [grant]
         else:
-            with pytest.raises(ApplicationStateError):
+            match = 'changed its validated prefix' if failure == 'prefix_changed' else None
+            with pytest.raises(ApplicationStateError, match=match):
                 if failure == 'generic':
                     from application_state.agent_conversation import service as service_module
                     monkeypatch.setattr(service_module, '_execution_append_transaction',
@@ -4563,7 +4577,7 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
                     call('_pending_native_read_operation', producer=lambda *args: pytest.fail('generic producer invoked'))
                 else: observe()
             assert state.persisted == before
-            assert len(callbacks) == int(failure in {'access_after', 'expiry_after', 'cas'})
+            assert len(callbacks) == int(failure in {'access_after', 'prefix_changed', 'expiry_after', 'cas'})
         assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
 
 
