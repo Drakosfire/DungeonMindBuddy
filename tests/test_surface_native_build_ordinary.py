@@ -1151,6 +1151,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 selected = set() if excerpt_already_open else sections or navigation or selected
             if failure == "deferred_graph_citation":
                 selected = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+            if direct_source == 'sections' and candidates:
+                sections = {i for i, c in enumerate(candidates) if c['kind'] in
+                    {'Exact source section', 'Explicit full-document read'}}
+                selected = sections or {i for i, c in enumerate(candidates)
+                    if c['kind'] == 'Source lexical navigation; not evidence or semantic completeness'}
             if direct_source == 'covered-batch' and candidates:
                 scanned = any(c['kind'].startswith('Navigation scan:')
                     for c in body['state'].get('examined_subjects', []))
@@ -2909,11 +2914,12 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
         assert opened.json()['content']
 
 
-@pytest.mark.parametrize("interrupt_after,finish_after_reads", [
-    (None, False), (None, True), ("grant", True), ("observation", True),
+@pytest.mark.parametrize("interrupt_after,finish_after_reads,direct_source", [
+    (None, False, False), (None, True, False), ("grant", True, False),
+    ("observation", True, False), (None, True, True), ("observation", True, True),
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
-        lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
+        lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads, direct_source):
     import psycopg
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_corpus import acquired_body_reads
@@ -2922,6 +2928,21 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+    adapters, physical_reads = [], []
+    reader_name = "read_direct_native_source" if direct_source else "read_native_corpus_member"
+    reader = getattr(native_corpus_source, reader_name)
+
+    def read_without_app_lock(*args, **kwargs):
+        claim = adapters[-1].fence.renewer._claim
+        with psycopg.connect(application_state_dsn) as independent:
+            assert independent.execute(
+                "SELECT turn_id FROM agent.turn WHERE world_id=%s AND turn_id=%s FOR UPDATE NOWAIT",
+                (claim.world_id, claim.turn_id),
+            ).fetchone() == (claim.turn_id,)
+        physical_reads.append(claim.turn_id)
+        return reader(*args, **kwargs)
+
+    monkeypatch.setattr(native_corpus_source, reader_name, read_without_app_lock)
     appended = []
     append = repository._append_plan_session_events
 
@@ -2964,7 +2985,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         original = AgentConversationService._pending_native_read_operation
         producers = {
             "grant": {"authorize_body_reads_locked", "authorize_direct_sources_locked"},
-            "observation": {"observe_body_reads_locked", "observe_direct_source_locked"},
+            "observation": {"observe_body_reads_locked", "observe_direct_sources_locked"},
         }[interrupt_after]
 
         def interrupt(service, *args, producer, **kwargs):
@@ -2980,14 +3001,14 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 ).fetchone() == (1,)
             retry_service = AgentConversationService()
             replay_fields = dict(kwargs)
-            if interrupt_after == "observation":
-                replay_fields["read"] = lambda *_: pytest.fail("Recovered observation reopened the source")
+            reads_before_replay = len(physical_reads)
             with pytest.raises(ApplicationStateConflictError):
                 original(retry_service, *args, producer=producer, **replay_fields)
             replay_fields["expected_revision"] = recovered.revision
             replayed, appended = original(retry_service, *args, producer=producer, **replay_fields)
             assert not appended
             assert replayed.revision == recovered.revision
+            assert len(physical_reads) == reads_before_replay
             assert replayed.graph_context_execution == recovered.graph_context_execution
             committed.append(replayed.graph_context_execution.events)
             raise ApplicationStateConflictError("Injected worker stop after durable source commit")
@@ -2999,8 +3020,13 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         return client.post("/api/live/agent/turn", json=body)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
-        native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads)
+        native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads,
+        direct_source=True if direct_source else 'sections',
+        native_source_text=None if direct_source else '# Episode\nThe source describes a source-local episode. 🌿\n',
+        before_provider=lambda adapter, _: adapters.append(adapter))
+    monkeypatch.setattr(native_corpus_source, reader_name, reader)
     if interrupt_after is not None:
+        assert bool(physical_reads) == (interrupt_after == "observation")
         assert case.response.status_code >= 400, case.response.text
         events, = committed
         assert tuple(case.turn.graph_context_execution.events[:len(events)]) == tuple(events)
@@ -3022,6 +3048,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         return
     assert case.response.status_code == 200, case.response.text
     assert acquired_body_reads(case.turn.graph_context_execution)
+    assert physical_reads and set(physical_reads) == {case.turn.turn_id}
     events = case.turn.graph_context_execution.events
     conclusions = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
     last_selection = next(event for event in reversed(events) if event.kind == "native_retrieval_selected_v2")
