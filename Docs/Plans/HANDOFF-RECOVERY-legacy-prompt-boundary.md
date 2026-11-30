@@ -41,6 +41,20 @@ idempotency and visible proposal behavior. The final continuation envelope, not
 just the isolated writer packet, must be tested for both tools. An explicitly
 bounded successor may own this work; the #5250 lease must be respected, and the
 gate remains open while a reachable model input carries host metadata.
+The bounded tool-result change is parked in
+[#5257](https://github.com/Drakosfire/DungeonMindBuddy/pull/5257); its focused
+review and checks do not qualify the writer or production release.
+
+`BuildImageService.prepare` persists the image record only after the writer
+returns. `BuildImageWriterProof` is a strict model that forbids extra fields, so
+an old decoder cannot be assumed to accept a future embedded proof carrier.
+The legacy turn policy retains the captured capability digest, but that digest
+does not recover the original key or draft. Investigate a host-owned pre-dispatch
+capture that can be checked against the already selected capability digest and
+authorized request, while preserving the existing outcome/claim CAS and erasure
+boundaries. A trace is not automatically an authority: establish its durability,
+scope, tamper checks, atomicity and lifecycle before relying on it, or use the
+appropriate existing transactional owner. No carrier has yet been selected.
 
 Candidate sequence, subject to independent critique: (1) a reader that accepts
 historical records unchanged and verifies an explicitly discriminated future
