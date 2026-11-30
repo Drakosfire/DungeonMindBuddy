@@ -621,13 +621,34 @@ class NativeBodyNavigation:
         execution = turn.graph_context_execution
         reviewed = {handle for selection in execution.events if isinstance(selection, native_selection_types())
                     for handle in selection.selected_handles}
+        plan = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None) == "plan"
+
+        def opened(catalog, start, end, *, section_vote=False):
+            return any((known.source.artifact.source_artifact_id, known.source.revision.source_revision_id,
+                            known.source.revision.content_sha256) == (catalog.source.artifact.source_artifact_id,
+                            catalog.source.revision.source_revision_id, catalog.source.revision.content_sha256)
+                and read.excerpt.section.byte_start <= start and read.excerpt.section.byte_end >= end
+                and not (section_vote and plan
+                         and read.excerpt.selector_policy == 'native_full_document_v1')
+                for read, known in acquired)
+        def section_available(catalog, section, handle, *, inspected=False):
+            if (section.byte_start, section.byte_end) == (0, catalog.body_bytes):
+                return False
+            if inspected:
+                # This exact catalog's full body is already available. A
+                # covering read alone does not admit an unselected subsection.
+                return handle not in reviewed
+            return handle not in attempted and not opened(
+                catalog, section.byte_start, section.byte_end, section_vote=handle not in reviewed,
+            )
+
         if type(getattr(getattr(execution, "policy", None), "action", None)) in (NativePlanActionV2, NativePlanActionV3):
             for read, catalog in acquired:
                 if read.excerpt.selector_policy != "native_full_document_v1":
                     continue
                 for section in catalog.sections:
                     handle = native_body_handle(catalog.catalog_sha256, section.section_id)
-                    if handle in reviewed or section.byte_end - section.byte_start == catalog.body_bytes:
+                    if not section_available(catalog, section, handle, inspected=True):
                         continue
                     rows.append(RetrievalCandidate(handle=handle,
                         label=self._source_name(catalog) + f" · {section.label} · lines {section.line_start}–{section.line_end}",
@@ -639,32 +660,14 @@ class NativeBodyNavigation:
                 kind="Source lexical navigation; not evidence or semantic completeness"))
             rows.extend(self._keyword_offers())
             return self._scoped_offers(rows, search)
-        plan = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None) == "plan"
-
-        def opened(catalog, start, end, *, section_vote=False):
-            return any((known.source.artifact.source_artifact_id, known.source.revision.source_revision_id,
-                            known.source.revision.content_sha256) == (catalog.source.artifact.source_artifact_id,
-                            catalog.source.revision.source_revision_id, catalog.source.revision.content_sha256)
-                and read.excerpt.section.byte_start <= start and read.excerpt.section.byte_end >= end
-                and not (section_vote and plan
-                         and read.excerpt.selector_policy == 'native_full_document_v1')
-                for read, known in acquired)
         hits = {(row.catalog_sha256, row.section_id): row.matched_terms for row in search.matches}
         direct_pairs = {pair for pair, _, _ in direct.values()}
         for catalog in search.catalogs:
             name = self._source_name(catalog)
             matched = [row for row in catalog.sections if (catalog.catalog_sha256, row.section_id) in hits]
             for section in matched:
-                # A degenerate one-section document offers only its explicit
-                # full-document action, never an implicit whole-body section.
-                if section.byte_start == 0 and section.byte_end == catalog.body_bytes:
-                    continue
                 handle = native_body_handle(catalog.catalog_sha256, section.section_id)
-                # Plan can select an exact passage from an inspected document
-                # once. After that vote, covering bytes already support it.
-                if handle not in attempted and not opened(
-                    catalog, section.byte_start, section.byte_end, section_vote=handle not in reviewed,
-                ):
+                if section_available(catalog, section, handle):
                     label = section.label
                     if plan:
                         label += f" · lines {section.line_start}–{section.line_end}"
