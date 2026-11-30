@@ -431,3 +431,26 @@ stage/live receipts and public readiness/signed-out401 checks, then perform the
 release-specific signed-in smoke. Retain the Actions URL, packet digest, immutable
 registry digest, source/image, recovery outcome and app evidence in the owning
 handoff. Installing this transport alone does not qualify APP0212 or any packet.
+
+### App-fence host storage
+
+After a reusable App-fence release reaches the exact healthy serving image and
+passes public readiness and signed-out auth, the installed helper performs
+storage cleanup under the deployment lock. It can remove the temporary local
+backup utility download by its verified registry digest when no other packet,
+image reference or container pins it. The utility remains reproducible from
+the immutable registry artifact. It also removes a superseded never-started
+recovery container after verifying its completed journal, exact identity,
+configuration, and writable layer. The current release and the prior schema's
+recovery container remain protected. Record the before and after Docker disk
+usage and the cleanup disposition alongside the Actions run. Shared layers
+can make the disk usage delta smaller than the image's nominal size.
+
+Normal Buddy image and builder retention continues through the ordinary
+cutover path. App-fence cleanup keeps database restore archives, active and
+failed release evidence, and stopped service containers for the existing
+retirement path. Prune a production archive only under a separately approved
+retention policy with a verified recoverable copy. Incomplete cleanup leaves the
+healthy cutover receipt intact and is visible as `BUDDY_APP_FENCE_CLEANUP`.
+The first release with a reusable operator has no older reusable recovery
+container to retire.

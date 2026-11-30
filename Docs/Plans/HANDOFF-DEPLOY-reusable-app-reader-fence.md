@@ -42,3 +42,9 @@ the newest rollback information. Database backups require a separate retention
 rule and verified recoverable copies before any deletion. Failed releases and
 uncertain ownership need inspection. Report reclaimed storage, preserved pins
 and any skipped cleanup. Keep cleanup failure separate from deployment health.
+
+The reusable release contract landed in #5234. The storage slice starts
+from that merge and owns the installed App-fence transport, its focused tests,
+and the storage instructions. It retires only rebuildable Docker downloads
+and exact superseded recovery containers. It keeps App archives until an
+approved off-host retention and restore process exists.
