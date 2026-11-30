@@ -66,7 +66,8 @@ class NativePlanGraphNeedInputV1(Strict):
         return canonical_sha256(self.model_dump(mode='json', by_alias=True))
 
 
-def validate_input_binding(parent, *, pending_sha256, admission_sha256, question, dialogue_sha256, work_sha256):
+def validate_input_binding(parent, *, pending_sha256, admission_sha256, question, dialogue_sha256, work_sha256,
+                           ranked_passages=()):
     """Join the frozen model inputs to their already-admitted host commitments."""
     from .native_plan_opening import opening_dialogue_sha256
     if (type(parent) is not NativePlanGraphNeedInputV1
@@ -76,9 +77,8 @@ def validate_input_binding(parent, *, pending_sha256, admission_sha256, question
             or opening_dialogue_sha256(parent.dialogue) != dialogue_sha256
             or sha256(parent.current_work.encode('utf-8')).hexdigest() != work_sha256):
         raise ValueError('Plan Graph-need input differs from its committed request, dialogue or work')
-    # This producer version has no settled pre-Graph source read to bind.
-    if parent.ranked_passages:
-        raise ValueError('Ranked Plan passages require a settled pre-Graph source grant')
+    if parent.ranked_passages != ranked_passages:
+        raise ValueError('Ranked Plan passages must match the settled pre-Graph source grant')
 
 
 def prepare_decision(parent):
@@ -209,6 +209,23 @@ from .native_corpus import NativeCorpusAuthorityV1
 from .types import NativeCorpusUnavailableV1
 
 
+class NativePlanSeedReadAuthorizedV1(Strict):
+    kind: Literal['native_plan_seed_read_authorized_v1'] = 'native_plan_seed_read_authorized_v1'
+    event_id: UUID
+    sequence: int = Field(ge=0, strict=True)
+    intent_event_id: UUID
+    pending_query_sha256: Digest
+    authority: NativeCorpusAuthorityV1
+
+
+class NativePlanSeedReadSettledV1(Strict):
+    kind: Literal['native_plan_seed_read_settled_v1'] = 'native_plan_seed_read_settled_v1'
+    event_id: UUID
+    sequence: int = Field(ge=0, strict=True)
+    authorization_event_id: UUID
+    passages: tuple[NativeRankedPassageV1, ...] = Field(min_length=1)
+
+
 class NativePlanGraphQueryClosedV1(Strict):
     kind: Literal['native_plan_graph_query_closed_without_graph_v1'] = 'native_plan_graph_query_closed_without_graph_v1'
     event_id: UUID
@@ -243,7 +260,8 @@ class NativePlanGraphQuerySettledV1(Strict):
 
 _GRAPH_EVENTS = (NativePlanGraphNeedObservedV1, NativePlanGraphClarificationEventV1, NativePlanGraphQueryAuthorizedV1,
     NativePlanGraphQueryStartedV1, NativePlanGraphQueryClosedV1,
-    NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1)
+    NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1,
+    NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1)
 
 
 def validate_graph_need_intent_prefix(execution, events, *, require_source_use=True, allow_clarify=False):
@@ -279,6 +297,42 @@ def validate_graph_need_intent_prefix(execution, events, *, require_source_use=T
             raise ValueError("Plan intent did not authorize Graph-need dispatch")
         return observed
 
+
+
+def _validate_seed_read(context, execution, graph_events, *, pending_sha, need_auth):
+    from .native_context import NativePlanSourcePendingV1
+    from .authored_graph_references import native_references
+
+    grants = [event for event in graph_events if type(event) is NativePlanSeedReadAuthorizedV1]
+    settlements = [event for event in graph_events if type(event) is NativePlanSeedReadSettledV1]
+    if not grants and not settlements:
+        return None, ()
+    if len(grants) != 1 or len(settlements) > 1:
+        raise ValueError('Plan requires one unique pre-Graph source grant')
+    grant = grants[0]
+    events = execution.events
+    opening = validate_graph_need_intent_prefix(execution, events[:grant.sequence])
+    if (opening is None or opening.sequence + 1 != grant.sequence
+            or opening.scope_observation.source_use != 'source_needed'
+            or grant.intent_event_id != opening.event_id
+            or grant.pending_query_sha256 != pending_sha
+            or type(context.source_authority) is not NativePlanSourcePendingV1
+            or grant.authority.managed_world_id != context.source_authority.managed_world_id
+            or execution.policy.action.intent.graph_request.revision_pin not in (None, grant.authority.revision_id)
+            or native_references(execution)):
+        raise ValueError('Plan pre-Graph source grant requires its exact eligible intent and source authority')
+    if not settlements:
+        if len(events) != grant.sequence + 1:
+            raise ValueError('Plan cannot proceed past an unsettled pre-Graph source grant')
+        return grant.authority, ()
+    settlement = settlements[0]
+    if (settlement.sequence != grant.sequence + 1
+            or settlement.authorization_event_id != grant.event_id
+            or len({passage.text for passage in settlement.passages}) != len(settlement.passages)
+            or (need_auth is not None and need_auth.sequence != settlement.sequence + 1)
+            or (need_auth is None and len(events) != settlement.sequence + 1)):
+        raise ValueError('Plan pre-Graph sources require the exact ordered grant and settlement')
+    return grant.authority, settlement.passages
 
 
 def validate_pending_graph(context, execution):
@@ -327,6 +381,8 @@ def validate_pending_graph(context, execution):
     closed = closures[0] if closures else None
     failed = failures[0] if failures else None
     settled = settlements[0] if settlements else None
+    seed_authority, ranked_passages = _validate_seed_read(
+        context, execution, graph_events, pending_sha=pending_sha, need_auth=need_auth)
     authorized_parent = None
     if need_auth:
         opening = validate_graph_need_intent_prefix(execution, events[:need_auth.sequence])
@@ -338,7 +394,8 @@ def validate_pending_graph(context, execution):
             raise ValueError('Graph-need authorization requires its exact retained parent')
         validate_input_binding(authorized_parent, pending_sha256=pending_sha,
             admission_sha256=canonical_sha256(admission), question=action.intent.message,
-            dialogue_sha256=admission.dialogue_sha256, work_sha256=context.work_context.plan_basis.content_sha256)
+            dialogue_sha256=admission.dialogue_sha256, work_sha256=context.work_context.plan_basis.content_sha256,
+            ranked_passages=ranked_passages)
         if ((need_auth.provider, need_auth.model, need_auth.api_mode) != execution.policy.provider_roles.controller.identity()
                 or need_auth.parent_request_sha256 != authorized_parent.digest
                 or need_auth.envelope_sha256 != sha256(canonical_wire(authorized_parent, expected_model=need_auth.model)).hexdigest()):
@@ -358,7 +415,8 @@ def validate_pending_graph(context, execution):
             raise ValueError('Graph-need observation requires its exact acknowledged SDK lifecycle')
         validate_input_binding(observed.parent, pending_sha256=pending_sha,
             admission_sha256=canonical_sha256(admission), question=action.intent.message,
-            dialogue_sha256=admission.dialogue_sha256, work_sha256=context.work_context.plan_basis.content_sha256)
+            dialogue_sha256=admission.dialogue_sha256, work_sha256=context.work_context.plan_basis.content_sha256,
+            ranked_passages=ranked_passages)
         if (observed.parent != authorized_parent
                 or observed.parent.digest != need_auth.parent_request_sha256
                 or sha256(canonical_wire(observed.parent, expected_model=need_auth.model)).hexdigest() != need_auth.envelope_sha256
@@ -430,6 +488,9 @@ def validate_pending_graph(context, execution):
             or closed.sequence <= observed.sequence or grant is not None or started is not None
             or settled is not None or failed is not None or object_selections(native_references(execution))):
         raise ValueError('No-Graph closure requires its exact decision and no authored Graph references')
+    if seed_authority is not None and any(
+            outcome is not None and outcome.source_authority != seed_authority for outcome in (closed, settled)):
+        raise ValueError('Plan Graph outcome cannot change the ranked source authority')
     if closed is not None and closed.source_authority is not None:
         source = closed.source_authority
         from .native_plan_opening import NativePlanAuthorScopeObservedV1

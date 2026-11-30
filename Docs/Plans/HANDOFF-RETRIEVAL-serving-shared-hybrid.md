@@ -27,6 +27,15 @@ can bind it. Qualify the SDK wire, historical bytes, and refusal at the
 producer before wiring source authority in this same PR. The reviewed files
 in #5243, #5245, #5247, and #5249 do not overlap this step.
 
+The next serial change adds pre-Graph source authorization and settlement to
+the existing Plan claim owner. It owns `native_corpus.py`,
+`native_plan_graph_need.py`, `native_plan_graph_producer.py`,
+`native_execution.py`, the Plan transition in `service.py`, `plan_graph_need_dispatch.py`, the Plan
+source preparation closure in `agent_turn_service.py`, and focused tests. #5241 touches shared files but is parked. #5008 is the older reader
+draft on a different serving parent. Its Plan intent lane already reached
+this parent through #5232 and #5238. The active recovery drafts do not own
+these transitions.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build

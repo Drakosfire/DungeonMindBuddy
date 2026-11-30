@@ -121,6 +121,36 @@ class NativeRankedPassageV1(Strict):
         return self
 
 
+def verify_ranked_passages(capture, passages):
+    """Bind each ranked window to its exact admitted revision and bytes."""
+    if type(capture) is not NativeCorpusCapture or not passages:
+        raise ValueError("Ranked passages require a detached admitted source capture")
+    if len({passage.text for passage in passages}) != len(passages):
+        raise ValueError("Ranked passages must have unique exact text")
+    revisions = {}
+    for member in capture.members:
+        revision = member.revision
+        key = revision.source_artifact_id, revision.source_revision_id
+        if key in revisions:
+            raise ValueError("Ranked source capture contains duplicate revision membership")
+        revisions[key] = member, revision.content_sha256
+    bodies = {}
+    for passage in passages:
+        key = passage.source_artifact_id, passage.source_revision_id
+        if key not in revisions or key not in capture.bodies:
+            raise ValueError("Ranked passage is outside the admitted source capture")
+        member, digest = revisions[key]
+        if key not in bodies:
+            body = capture.bodies[key]
+            member.verify_body(body)
+            bodies[key] = body.encode("utf-8")
+        body_bytes = bodies[key]
+        if (passage.content_sha256 != digest
+                or not 0 <= passage.byte_start < passage.byte_end <= len(body_bytes)
+                or body_bytes[passage.byte_start:passage.byte_end] != passage.text.encode("utf-8")):
+            raise ValueError("Ranked passage differs from its exact admitted source bytes")
+
+
 class NativeCorpusSectionV1(Strict):
     section_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     label: str = Field(min_length=1)

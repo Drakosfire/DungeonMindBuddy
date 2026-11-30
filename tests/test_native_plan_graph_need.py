@@ -475,6 +475,83 @@ def test_ranked_wire_cannot_authorize_or_replay_without_settled_source_grant():
         validate_pending_graph(context, retained)
 
 
+def test_plan_seed_settlement_binds_exact_source_and_graph_request(lane):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from application_state.agent_conversation.native_corpus import NativeRankedPassageV1
+    from application_state.agent_conversation.native_execution import validate_context_binding
+    from application_state.agent_conversation.native_plan_graph_need import validate_pending_graph
+    from application_state.agent_conversation.native_plan_graph_producer import (
+        query_transition, safe_reclaimable_graph_need_prefix, validate_prepared_authorization,
+    )
+    from application_state.agent_conversation.native_writer import json_container_count
+    from tests.test_native_corpus_source_access import admit, capture
+
+    context, record, _, _, _ = actual_need_execution(intent_first=True)
+    body = 'Éphanna entered the orchard.\n'
+    admit(lane, body=body)
+    captured = capture(lane)
+    authority = captured.authority.model_copy(update={'managed_world_id': context.source_authority.managed_world_id})
+    captured = replace(captured, authority=authority)
+    revision = captured.members[0].revision
+    passage = NativeRankedPassageV1(
+        source_artifact_id=revision.source_artifact_id, source_revision_id=revision.source_revision_id,
+        content_sha256=revision.content_sha256, byte_start=0, byte_end=len(body.encode()), text=body,
+    )
+    grant, granted = query_transition(context, record, action='authorize_seed_read',
+        event_id=uuid4(), source_authority=authority)
+    assert not safe_reclaimable_graph_need_prefix(SimpleNamespace(
+        status='running', graph_context_receipt=context, graph_context_execution=granted))
+    for changed_passage in (
+        passage.model_copy(update={'text': 'X' + body[1:]}),
+        passage.model_copy(update={'byte_end': passage.byte_end + 1}),
+    ):
+        with pytest.raises(ValueError, match='exact admitted source bytes'):
+            query_transition(context, granted, action='settle_seed_read', event_id=uuid4(),
+                seed_capture=captured, ranked_passages=(changed_passage,))
+
+    settlement, ranked = query_transition(context, granted, action='settle_seed_read',
+        event_id=uuid4(), seed_capture=captured, ranked_passages=(passage,))
+    assert settlement.authorization_event_id == grant.event_id
+    reopened = type(ranked).model_validate_json(ranked.model_dump_json(by_alias=True))
+    assert validate_context_binding(context, reopened) == ranked
+    assert safe_reclaimable_graph_need_prefix(SimpleNamespace(
+        status='running', graph_context_receipt=context, graph_context_execution=ranked))
+
+    from tests.test_surface_native_context import WORK_MARKDOWN
+    auth, _, _ = _graph_need_records(context, ranked, WORK_MARKDOWN, 'no_graph')
+    from apps.live_control_server.services.plan_graph_need_dispatch import PlanGraphNeedDispatch
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+    def adapter(execution):
+        return SimpleNamespace(
+            fence=SimpleNamespace(turn=SimpleNamespace(graph_context_receipt=context, graph_context_execution=execution)),
+            work=SimpleNamespace(plan_markdown=WORK_MARKDOWN),
+        )
+
+    with pytest.raises(AgentTurnServiceError, match='ranked source read has an uncertain outcome'):
+        PlanGraphNeedDispatch(adapter(granted), dialogue=())
+    value = PlanGraphNeedDispatch(adapter(reopened), dialogue=()).parent
+    assert value.ranked_passages == (passage,)
+    raw = canonical_wire(value, expected_model=auth.model)
+    authorization = auth.model_copy(update={
+        'parent_json': value.model_dump_json(by_alias=True),
+        'parent_request_sha256': value.digest,
+        'envelope_sha256': sha256(raw).hexdigest(),
+        'input_accounting_kind': 'conservative_upper_bound',
+        'input_tokens': len(raw) + 64 * (1 + json_container_count(json.loads(raw))),
+    })
+    authorized = validate_prepared_authorization(context, ranked, authorization, raw)
+    assert authorized.events[-1] == authorization
+
+    changed = settlement.model_copy(update={'passages': (passage.model_copy(update={'byte_start': 2}),)})
+    swapped = authorized.model_copy(update={'events': [*granted.events, changed, authorization]})
+    with pytest.raises(ValueError, match='match the settled pre-Graph source grant'):
+        validate_pending_graph(context, swapped)
+
+
 def actual_closed_execution():
     from uuid import uuid4
     from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQueryClosedV1

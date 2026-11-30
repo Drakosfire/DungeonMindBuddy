@@ -6,7 +6,8 @@ from uuid import UUID, uuid4
 
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.native_plan_graph_need import (
-    NativePlanGraphNeedInputV1, prepare_decision, validate_wire,
+    NativePlanGraphNeedInputV1, NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1,
+    prepare_decision, validate_wire,
 )
 from application_state.agent_conversation.native_retrieval import NativePlanGraphNeedAuthorizedV1
 from application_state.agent_conversation.native_writer import json_container_count
@@ -25,12 +26,19 @@ class PlanGraphNeedDispatch:
         context = turn.graph_context_receipt
         if type(context.native_query) is not NativePlanGraphQueryPendingV1:
             raise ValueError('Graph-need dispatch requires its pending Plan receipt')
+        execution = turn.graph_context_execution
+        last = execution.events[-1] if execution.events else None
+        if type(last) is NativePlanSeedReadAuthorizedV1:
+            from .agent_turn_service import AgentTurnServiceError
+            raise AgentTurnServiceError('The earlier ranked source read has an uncertain outcome.',
+                code='plan_ranked_source_outcome_uncertain', status_code=409, provider_dispatched=False)
         self.parent = NativePlanGraphNeedInputV1(
             pending_query_sha256=t.canonical_sha256(context.native_query),
             admission_sha256=t.canonical_sha256(context.assembled_input),
             question=turn.graph_context_execution.policy.action.intent.message,
             dialogue=tuple(dialogue), current_work=adapter.work.plan_markdown,
-            exclusion_guidance_version='v1')
+            exclusion_guidance_version='v1',
+            ranked_passages=last.passages if type(last) is NativePlanSeedReadSettledV1 else ())
         self.prepared = self.authorization = self.selection = None
         self.call = None
 
@@ -132,6 +140,7 @@ def settle_graph_need(adapter, observed, *, prepare_graph, graph_resolver_availa
     grants = [event for event in events if type(event) is NativePlanGraphQueryAuthorizedV1]
     starts = [event for event in events if type(event) is NativePlanGraphQueryStartedV1]
     failures = [event for event in events if type(event) is NativePlanGraphQueryFailedV1]
+    seed_authority = next((event.authority for event in events if type(event) is NativePlanSeedReadAuthorizedV1), None)
     if observed.choice == 'no_graph':
         source = authority = None
         if closed:
@@ -139,7 +148,10 @@ def settle_graph_need(adapter, observed, *, prepare_graph, graph_resolver_availa
             if authority is not None:
                 source = prepare_graph(authority)
         else:
-            if prepare_corpus:
+            if seed_authority is not None:
+                authority = seed_authority
+                source = prepare_graph(authority)
+            elif prepare_corpus:
                 source, authority = prepare_graph(source_only=True)
             adapter.turn = _require_fresh_execution_append(adapter.fence.commit('_transition_plan_graph_need',
                 action='close', event_id=uuid4(), source_authority=authority))
@@ -179,7 +191,10 @@ def settle_graph_need(adapter, observed, *, prepare_graph, graph_resolver_availa
         from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
 
         if type(adapter.native_source_authority) is NativePlanSourcePendingV1:
-            context, query, source, authority = prepare_graph()
+            if seed_authority is None:
+                context, query, source, authority = prepare_graph()
+            else:
+                context, query, source, authority = prepare_graph(seed_authority, resolve_graph=True)
         else:
             context, query = prepare_graph()
             source = authority = None

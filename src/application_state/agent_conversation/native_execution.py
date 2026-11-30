@@ -40,6 +40,7 @@ from .native_plan_graph_need import (
     NativePlanGraphClarificationCompletionV1, NativePlanGraphClarificationEventV1,
     NativePlanGraphNeedObservedV1, NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
     NativePlanGraphQueryClosedV1, NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1,
+    NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1,
 )
 from .authored_graph_references import BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2, BuildAuthoredReferenceReadV3
 from .native_plan_assertions import NativeGraphQueryV4, NativePlanAssertionReadObservedV2
@@ -755,6 +756,7 @@ SurfaceNativeEvent = Annotated[
     | t.PlanJevProviderAuthorizedV1 | NativeRetrievalAuthorizedV1 | NativePlanOpeningAuthorizedV1
     | NativePlanAuthorScopeAuthorizedV1 | NativePlanAuthorScopeObservedV1 | NativePlanGraphNeedAuthorizedV1
     | NativePlanGraphNeedObservedV1 | NativePlanGraphClarificationEventV1
+    | NativePlanSeedReadAuthorizedV1 | NativePlanSeedReadSettledV1
     | NativePlanGraphQueryAuthorizedV1 | NativePlanGraphQueryStartedV1
     | NativePlanGraphQueryClosedV1 | NativePlanGraphQueryFailedV1 | NativePlanGraphQuerySettledV1 | t.PlanRequestedWorkAuthorizedV2
     | NativeWriterAuthorizedV1 | NativeBuildWriterAuthorizedV2 | t.ProviderOutcomeEventV1 | t.CompletionBindingEventV1

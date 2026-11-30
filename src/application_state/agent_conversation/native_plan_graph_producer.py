@@ -87,7 +87,8 @@ def validate_prepared_authorization(context, execution, authorization, raw):
     return prospective
 
 
-def query_transition(context, execution, *, action, event_id, query=None, reason=None, source_authority=None):
+def query_transition(context, execution, *, action, event_id, query=None, reason=None, source_authority=None,
+                     seed_capture=None, ranked_passages=()):
     """Derive a single query transition from its already retained predecessor."""
     from . import types as t
     from .native_context import NativePlanGraphQueryPendingV1
@@ -95,7 +96,10 @@ def query_transition(context, execution, *, action, event_id, query=None, reason
     from .native_plan_graph_need import (
         NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
         NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1, NativePlanGraphQueryFailedV1,
+        NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1, validate_graph_need_intent_prefix,
     )
+    from .native_corpus import NativeCorpusAuthorityV1, NativeCorpusCapture, verify_ranked_passages
+
     validate_context_binding(context, execution)
     if type(context.native_query) is not NativePlanGraphQueryPendingV1:
         raise ValueError('Graph transition requires a pending Plan query')
@@ -106,9 +110,24 @@ def query_transition(context, execution, *, action, event_id, query=None, reason
     sequence = len(events)
     pending_sha = t.canonical_sha256(context.native_query)
     common = dict(event_id=event_id, sequence=sequence)
-    if source_authority is not None and action not in {'close', 'settle'}:
-        raise ValueError('Only Graph outcomes can record source authority')
-    if action == 'authorize' and len(needs) == 1 and query is None and reason is None:
+    if source_authority is not None and action not in {'close', 'settle', 'authorize_seed_read'}:
+        raise ValueError('Only source authorization and Graph outcomes can record source authority')
+    if (seed_capture is not None or ranked_passages) and action != 'settle_seed_read':
+        raise ValueError('Ranked source material requires its exact source settlement')
+    if action == 'authorize_seed_read' and type(source_authority) is NativeCorpusAuthorityV1:
+        opening = validate_graph_need_intent_prefix(execution, events)
+        if opening is None or query is not None or reason is not None:
+            raise ValueError('Pre-Graph source acquisition requires its settled intent')
+        event = NativePlanSeedReadAuthorizedV1(**common, intent_event_id=opening.event_id,
+            pending_query_sha256=pending_sha, authority=source_authority)
+    elif action == 'settle_seed_read' and type(seed_capture) is NativeCorpusCapture:
+        grant = events[-1] if events else None
+        if (type(grant) is not NativePlanSeedReadAuthorizedV1 or grant.authority != seed_capture.authority
+                or query is not None or reason is not None):
+            raise ValueError('Pre-Graph source settlement requires its exact open grant and authority')
+        verify_ranked_passages(seed_capture, ranked_passages)
+        event = NativePlanSeedReadSettledV1(**common, authorization_event_id=grant.event_id, passages=ranked_passages)
+    elif action == 'authorize' and len(needs) == 1 and query is None and reason is None:
         event = NativePlanGraphQueryAuthorizedV1(**common, need_event_id=needs[0].event_id,
             pending_query_sha256=pending_sha)
     elif action == 'close' and len(needs) == 1 and query is None and reason is None:
@@ -136,7 +155,7 @@ def safe_reclaimable_graph_need_prefix(turn):
     from .native_plan_graph_need import (
         NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
         NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1,
-        validate_graph_need_intent_prefix,
+        NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1, validate_graph_need_intent_prefix,
     )
     from .native_retrieval import NativePlanAuthorScopeAuthorizedV1
 
@@ -150,7 +169,8 @@ def safe_reclaimable_graph_need_prefix(turn):
         return False
     allowed = (NativePlanGraphNeedAuthorizedV1, t.ProviderOutcomeEventV1, NativePlanGraphNeedObservedV1,
         NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
-        NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1, PlanPageCatalogObservedV1)
+        NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1, PlanPageCatalogObservedV1,
+        NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1)
     events = execution.events
     try:
         validate_context_binding(receipt, execution)
@@ -159,7 +179,8 @@ def safe_reclaimable_graph_need_prefix(turn):
                 return False
             validate_graph_need_intent_prefix(execution, events[:4], require_source_use=False, allow_clarify=True)
             events = events[4:]
-            if not events or (len(events) == 1 and type(events[0]) is PlanPageCatalogObservedV1):
+            if (not events or (len(events) == 1 and type(events[0]) is PlanPageCatalogObservedV1)
+                    or type(events[-1]) is NativePlanSeedReadSettledV1):
                 return not unavailable_before_start
     except (ValueError, TypeError, KeyError, AttributeError):
         return False

@@ -1980,7 +1980,8 @@ class AgentConversationService:
         return updated, True
 
     def _transition_plan_graph_need(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, action, event_id, query=None, reason=None, source_authority=None):
+            expected_revision, expected_attempt, action, event_id, query=None, reason=None, source_authority=None,
+            seed_capture=None, ranked_passages=()):
         """Commit a single pending-Graph transition under the live claim."""
         from .native_plan_graph_producer import query_transition
         world_id = _world_id(world_id)
@@ -1998,7 +1999,8 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Graph transition claim has expired')
             try:
                 _event, prospective = query_transition(turn.graph_context_receipt, turn.graph_context_execution,
-                    action=action, event_id=event_id, query=query, reason=reason, source_authority=source_authority)
+                    action=action, event_id=event_id, query=query, reason=reason, source_authority=source_authority,
+                    seed_capture=seed_capture, ranked_passages=ranked_passages)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
