@@ -12,9 +12,13 @@ The reader-only clarification draft #5245 is held with its lease released.
 
 On ordinary Build Send from an editable truly empty page, a request to write on
 that page can use the existing captured insertion, source acquisition, proposal
-and editor owners without asking the author to choose a location. Preserve the
-normal user-visible review and Save behavior unless the authorized product
-contract explicitly changes it. Explicit discussion remains discussion; a
+and editor owners without asking the author to choose a location. The user's
+direction also requires starting the writing without further input. Existing
+Build Review requires a separate action, so this first slice alone does not
+complete that outcome. A serial follow-on must assess automatic draft placement,
+including the existing Write/Propose backlog and receipt, Undo, stale-target and
+Save boundaries, and establish its own ownership and delivery plan. Explicit
+discussion remains discussion; a
 nonempty, structured, stale, read-only, foreign, or changed page must not gain
 empty-page authority. Do not make a corpus-specific or utterance-specific rule.
 The failed turn's private retained snapshot contains one whitespace character;
@@ -70,3 +74,21 @@ one-newline draft through both `BuildWriteCapability` and the existing
 source export was removed. A prior attempt using an older installed Core failed
 to import `AssertionV2`; it is not counted as evidence. Schema validation does
 not prove the ordinary route, model decision, persistence, or application.
+
+A synthetic ordinary-harness check at `f1658d12323f` used one freshly created
+disposable PostgreSQL 16 App clone and the locked Python source pins. It failed
+before provider dispatch with `Plan source inspection requires GM authority`:
+the reused harness did not supply the now-required native GM principal. No
+ordinary blank-page claim follows. The clone/container stopped; its data was
+root-owned and the first scratch cleanup failed, then the exact verified owned
+directory was removed using a temporary root container. A retry must use the
+actual authenticated HTTP fixture and preserve the GM/source authorization,
+not bypass the gate or treat this failure as a blank-page regression.
+
+An authenticated synthetic HTTP fixture then returned 503
+`build_jev_delivery_failure` before a proposal. Its wrapped internal cause was
+not captured, so the failure is not yet classified. This second disposable
+container and its scratch were removed. Allocating a second clone after tearing
+down the first did not follow the workstream's single-clone retry rule. Further
+database checks must retain one explicitly owned clone across cases and retries;
+do not silently treat either failed run as positive evidence.
