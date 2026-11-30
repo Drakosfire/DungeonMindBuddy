@@ -788,7 +788,18 @@ class BuildJevHarness:
                 if not opening_dispatched:
                     raise ValueError("Deferred Build query requires witnessed opening transport")
                 conversation_only = False
-                if wait_for_work:
+                if split_proof is not None:
+                    from application_state.agent_conversation.native_corpus import is_prior_conversation_work
+
+                    from application_state.agent_conversation.build_intentional_response import resolve_question_retry_work
+
+                    work = resolve_question_retry_work(adapter._broker_execution().policy, split_proof["intent"])
+                    conversation_only = (
+                        split_proof.get("image_move") in {"move_existing", "unresolved"}
+                        or work in {"clarify_request", "clarify_creation", "place_generated_image"}
+                        or is_prior_conversation_work(work, split_proof["scope"], allow_discussion=True)
+                    )
+                elif wait_for_work:
                     from application_state.agent_conversation.build_intentional_response import (
                         UnresolvedDiscussionSource, opening_image_choice, opening_work,
                     )
