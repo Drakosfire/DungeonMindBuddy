@@ -72,6 +72,12 @@ uv run python -m evals.session_events_extraction_vertical_slice.step1_session_ev
 
 ### Recap-to-events -> events-to-timeline chained run
 
+The PC and NPC chained runners create a separate temporary corpus for each
+iteration and remove it after grading, including when the iteration raises an
+exception or receives a Python `KeyboardInterrupt`. Save needed reports via
+`--runs-root`; the temporary corpus is not a retained result. An abrupt process
+kill can still leave temporary directories behind.
+
 Use `--runs-root` to place new timeline reports on an approved storage volume.
 Replace the example path with a writable directory on that volume. The runner
 creates a dated subdirectory there. Keep earlier runs cited by reports
