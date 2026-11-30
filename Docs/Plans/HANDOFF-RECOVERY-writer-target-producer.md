@@ -1,6 +1,6 @@
 # Recovery: semantic writer targets
 
-**ACTIVE for requalification, not merge or deployment.** The user authorized
+**BLOCKED pending independent critique of revised scope; no expanded write lease yet.** The user authorized
 the broader recovery and production delivery. The page-offer reader
 [#5254](https://github.com/Drakosfire/DungeonMindBuddy/pull/5254) merged as
 `c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e` and is live via
@@ -11,16 +11,20 @@ Use this serving reader as the rollback for this candidate.
 
 Branch `codex/recovery-writer-target-producer`, base the deployed
 revision above, checkout `/home/drakosfire/Projects/.codex/70b8/DungeonMindBuddy`.
-Exclusive write set: this handoff, `native_build_work_view.py`, and focused
+Proposed expanded write set: this handoff, `native_build_work_view.py`,
+`apps/live_control_server/services/build_document_proposal.py`, and focused
 tests in `tests/test_native_build_work_view.py` and existing document, image,
-discussion and citation writer test owners, excluding paths leased by #5250. No schema or
-database change. No live provider or database is used as a fixture.
+discussion and citation writer test owners, excluding paths leased by #5250.
+No schema or database change. No live provider or database is used as a fixture.
 
 The ordinary Build writer should receive the kind of captured insertion or
 the author's selected text without host-owned numeric offsets. Design:
-default the work-view producer to semantic targets only when the captured
-editor has no competing page-wide offer or boundary editor; reconstructors
-must explicitly retain the form of the recorded request. Verify all callers,
+default the work-view producer to semantic targets for captured editors without
+boundary editor, including exact offered page-body/end choices. For native
+proposal packets replace top-level numeric offers with availability booleans
+matching the deployed reader's closed shape. Preserve the contextual path and
+historical/non-native packet contracts. Reconstructors must explicitly retain
+the form of the recorded request. Verify all callers,
 full serialized authoring, discussion and image requests, completed and
 persisted interrupted proof readback, historical bytes, selection, tampering,
 and the reader rollback floor. Check historical and future related-page and
@@ -29,7 +33,10 @@ requests, prove the task and host authorization remain image-direction only,
 with no insertion, save or generation, and run focused paired model probes
 for direction quality. The semantic `replace_selection` label is action-bearing
 in an image request; these probes bound evidence, not all model behavior.
-Page-wide offers and their existing offset exposure are outside this slice.
+The page-wide and offer-free producer parts are kept together because releasing
+only one would leave a known offset-bearing path in this same writer under the
+mandatory prompt-context boundary. Review the nested projection, top-level
+packet and proof/host checks as one map; retain the reviewed reader-first order.
 
 Independent pre-implementation critique conditionally approved this bounded
 design: the stored-proof readers select the form from the recorded frame, and
@@ -40,18 +47,18 @@ its existing bytes. Captured image and discussion paths are coupled to the same
 work-view default; they must be qualified rather than silently left on a newly
 reachable offset-bearing path.
 
-Serial delivery: requalify and release this producer, then deliver the separate
-page-wide offer producer, rebase and qualify blank-page capture #5249, and
+Serial delivery: qualify and release this producer, then rebase and qualify
+blank-page capture #5249, and
 deliver automatic placement and other recovery work. The blank-page workflow and broader goal
 remain incomplete until signed-in production acceptance. Concurrent #5250
 owns `native_writer.py`; this proposed slice does not edit that file. Re-anchor
 and reconcile serving revisions before release.
 
-The previous hold for the page-offer reader is resolved. This branch is rebased
-onto its deployed merge; its earlier tests and review are prior-head evidence
-until re-established. Unknown-outcome duplicate-dispatch remains unverified.
-The page-wide producer must prevent legacy offset-bearing offers before its
-activation; this slice does not claim to solve that existing exposure.
+The previous hold for the page-offer reader is resolved. Scope is now expanded
+to remove the existing page-wide exposure in the same producer; independent
+critique is required before editing the expanded paths. Prior tests and review
+are prior-head evidence. Unknown-outcome duplicate HTTP POST safety remains
+unverified; store and writer-dispatch controls passed separately.
 
 The user's one-shot question about whether the original Stafl request is
 resolved was answered: it is not yet reliable. Do not repeat that answer on
