@@ -137,6 +137,31 @@ it.each(['body','end'] as const)('does not apply a prepared blank %s target afte
  }finally{editor.destroy();}
 });
 
+it.each(['captured','body','end'] as const)('fences a blank %s target when the editor becomes read-only',async kind=>{
+ const editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],content:'<p></p>'});
+ try{
+  const state:BuildComposeEditorState={editor,worldId:'fixture-world',documentId:'fixture-page',revision:1,
+   contentSha256:await testDigest(''),visibility:'internal',draftGeneration:0,selectionGeneration:0,
+   canEdit:true,pagePresentation:null,savedMarkdown:''};
+  const bridge=createBuildComposeBridge(()=>state,vi.fn()),capture=await bridge.capture();
+  editor.setEditable(false,false);
+  await expect(bridge.capture()).rejects.toThrow('editable');
+  await expect(bridge.captureContext()).resolves.toBeDefined();
+  await expect(bridge.restore(capture.basis,kind==='body'?capture.pageBodyOffer:undefined,
+   kind==='end'?capture.pageEndOffer:undefined)).rejects.toThrow('editable');
+  editor.setEditable(true,false);
+  const restored=await bridge.restore(capture.basis,kind==='body'?capture.pageBodyOffer:undefined,
+   kind==='end'?capture.pageEndOffer:undefined);
+  const prepared=await bridge.prepareProposal(restored,'A first entry.'),before=editor.getJSON();
+  editor.setEditable(false,false);
+  expect(()=>bridge.applyPrepared(prepared)).toThrow('changed');
+  expect(editor.getJSON()).toEqual(before);
+  editor.setEditable(true,false);bridge.applyPrepared(prepared);
+  editor.setEditable(false,false);
+  expect((await bridge.inspectProposal(capture.basis,prepared.afterEditorSha256,prepared.afterDraftSha256)).state).toBe('after');
+ }finally{editor.destroy();}
+});
+
 it('admits image moves only from a matching saved internal layout',async()=>{
  const asset='11111111-1111-4111-8111-111111111111';
  const source=mediaMarkdown(asset,'Marsh map')+'\n';

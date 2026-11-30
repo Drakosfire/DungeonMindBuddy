@@ -540,6 +540,19 @@ it.each(['captured','page_body','page_end'] as const)('reviews a blank-page %s p
  }finally{read.mockRestore();}
 });
 
+it('recognizes an already-applied insertion while the editor is read-only',async()=>{
+ lostAck=true;const view=render(<Review/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Save',exact:true}));
+ await waitFor(()=>expect(saved.state).toBe('applying'));
+ await screen.findByRole('button',{name:'Check insertion'});
+ const after=editor.getJSON();editor.setEditable(false,false);
+ view.unmount();lostAck=false;render(<Review/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Check insertion'}));
+ await waitFor(()=>expect(saved.state).toBe('applied'));
+ expect(editor.getJSON()).toEqual(after);
+ expect(vi.mocked(proposalReview).mock.calls.filter(([, ,command])=>command?.operation==='prepare')).toHaveLength(1);
+});
+
 it('reviews the whole body explicitly and recovers a lost save acknowledgment without appending',async()=>{
  const captured=await bridge.capture();
  record.reservation.page_body_offer=captured.pageBodyOffer;

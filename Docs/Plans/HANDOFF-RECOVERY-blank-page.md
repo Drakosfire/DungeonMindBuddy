@@ -283,3 +283,10 @@ Python coordinates the seams; this is not the ordinary browser Send, actual
 review UI recovery or real-model choice. The joined test explicitly skips when
 locked frontend dependencies or `flock` are unavailable; a skip is missing
 evidence, not a pass. Final exact-head checks and independent review remain.
+
+An additional bridge review found that programmatic transactions did not check
+TipTap's own editability flag independently of the surrounding `canEdit` state.
+No production shell mismatch was demonstrated. The candidate now requires both
+for writable capture, restore and apply; read-only context capture and inspection
+of an already-applied result remain available. Nineteen focused UI cases plus
+one mounted read-only recovery case passed on the uncommitted correction.

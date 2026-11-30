@@ -244,7 +244,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
   }
   function assertSame(captured: CapturedBuildInsertion, originalAnchor = false) {
     const now = getCurrent(); const basis = captured.basis;
-    if (!now?.canEdit || now.editor.isDestroyed || now.editor !== captured.editor
+    if (!now?.canEdit || now.editor.isDestroyed || !now.editor.isEditable || now.editor !== captured.editor
       || now.worldId !== basis.world_id || now.documentId !== basis.document_id
       || !savedPageMatches(now, basis, originalAnchor)
       || now.visibility !== basis.visibility || now.draftGeneration !== basis.draft_generation
@@ -386,7 +386,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
     captureContext: () => captureBuildDraftSnapshot(getCurrent),
     async capture() {
       const now = getCurrent();
-      if (!now?.canEdit || now.editor.isDestroyed) throw new Error('Save and open an editable Build page first.');
+      if (!now?.canEdit || now.editor.isDestroyed || !now.editor.isEditable) throw new Error('Save and open an editable Build page first.');
       const selection = now.editor.state.selection;
       const selectedText = selection.empty ? '' : now.editor.state.doc.textBetween(selection.from,selection.to,'\n');
       if (!selection.empty && (!(selection instanceof TextSelection) || !selectedText.trim())) {
@@ -599,7 +599,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
     async restore(basis,pageBodyTarget,pageEndTarget,proseTarget,originalEditorJson,generatedImage = false) {
       if (!basis.editor_sha256) throw new Error('This earlier proposal has no saved insertion anchor. Ask again where you want the new text.');
       const now = getCurrent();
-      if (!now?.canEdit || now.editor.isDestroyed) throw new Error('Open the original editable Build page first.');
+      if (!now?.canEdit || now.editor.isDestroyed || !now.editor.isEditable) throw new Error('Open the original editable Build page first.');
       const document = now.editor.getJSON();
       const editorJson = JSON.stringify(document);
       const draftMarkdown = tiptapJsonToSemanticMarkdown(proseTarget ? flattenPresentation(document) : document);
