@@ -96,6 +96,12 @@ def test_ordinary_plan_reads_saved_worldbuilding_and_reopens_exact_capture(
         recovery_dsn=application_state_dsn if recover_after_intent else None)
 
 
+def test_ordinary_plan_resumes_known_unavailable_graph_resolver_without_revoting(
+        lane, tmp_path, monkeypatch, native_read_admission_probes):
+    _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
+        native_read_admission_probes, related_page=True, resolver_unavailable=True)
+
+
 @pytest.mark.parametrize('mixed',[False,True])
 def test_plan_new_page_uses_saved_worldbuilding_origin_and_existing_reviewed_publication(
         lane,tmp_path,monkeypatch,native_read_admission_probes,mixed):

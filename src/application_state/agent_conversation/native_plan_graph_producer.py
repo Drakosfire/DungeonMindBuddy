@@ -141,7 +141,10 @@ def safe_reclaimable_graph_need_prefix(turn):
     from .native_retrieval import NativePlanAuthorScopeAuthorizedV1
 
     receipt, execution = turn.graph_context_receipt, turn.graph_context_execution
-    if (turn.status != 'running' or type(receipt) is not SurfaceNativeContextReceiptV1
+    unavailable_before_start = (turn.status == 'interrupted'
+        and turn.failure_code == 'native_graph_query_unavailable')
+    if ((turn.status != 'running' and not unavailable_before_start)
+            or type(receipt) is not SurfaceNativeContextReceiptV1
             or type(receipt.native_query) is not NativePlanGraphQueryPendingV1
             or type(execution) is not SurfaceNativeExecutionV1):
         return False
@@ -157,7 +160,7 @@ def safe_reclaimable_graph_need_prefix(turn):
             validate_graph_need_intent_prefix(execution, events[:4], require_source_use=False, allow_clarify=True)
             events = events[4:]
             if not events or (len(events) == 1 and type(events[0]) is PlanPageCatalogObservedV1):
-                return True
+                return not unavailable_before_start
     except (ValueError, TypeError, KeyError, AttributeError):
         return False
     if any(type(event) not in allowed for event in events):
@@ -174,4 +177,7 @@ def safe_reclaimable_graph_need_prefix(turn):
     # host clarification. Never repeat a started acquisition or later work.
     if observed[0].choice == 'uncertain' and events[-1] is not observed[0]:
         return False
+    if unavailable_before_start:
+        return (observed[0].choice == 'require_graph' and not starts
+                and type(events[-1]) in (NativePlanGraphNeedObservedV1, NativePlanGraphQueryAuthorizedV1))
     return True

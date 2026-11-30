@@ -303,7 +303,7 @@ class PlanJevHarness:
                     output_limit_exceeded=self.output_limit_exceeded,
                     failure_code_override=exc.code if isinstance(exc,AgentTurnServiceError) and exc.code in {
                         "plan_authoring_target_unavailable", "plan_authoring_target_changed", "plan_authoring_destination_unavailable",
-                        "authored_source_unavailable"} else None)
+                        "authored_source_unavailable", "native_graph_query_unavailable"} else None)
             trace.finalize_and_log(status='error',model_calls=self.calls,observed_model_call_count=len(self.calls))
             if isinstance(exc,AgentTurnServiceError): raise
             raise AgentTurnServiceError(f'The {surface.title()} reply could not complete safely. No request was replayed.',

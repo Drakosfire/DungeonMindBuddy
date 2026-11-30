@@ -426,7 +426,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, related_output_mutation=None, generic_reply_output=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, related_output_mutation=None, generic_reply_output=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, resolver_unavailable=False):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -947,7 +947,43 @@ def _ordinary_native_case(
             with pytest.raises(WorkerLost):
                 client.post('/api/live/agent/turn', json=wire_request)
             assert interrupted is not None and len(decision_requests) == 1 and not wire.calls
+        if resolver_unavailable:
+            from application_state.agent_conversation.native_plan_graph_need import (
+                NativePlanGraphNeedObservedV1, NativePlanGraphQueryStartedV1,
+            )
+            from application_state.agent_conversation.native_plan_graph_producer import safe_reclaimable_graph_need_prefix
+
+            execute = agent.execute_agent_turn
+
+            def without_resolver(*args, **kwargs):
+                return execute(*args, **(kwargs | {"native_graph_query_resolver": None}))
+
+            with monkeypatch.context() as missing:
+                missing.setattr(agent, "execute_agent_turn", without_resolver)
+                failed = client.post('/api/live/agent/turn', json=wire_request)
+            assert failed.status_code == 503, failed.text
+            assert failed.json()["detail"]["code"] == "native_graph_query_unavailable"
+            interrupted = AgentConversationService().inspect_turn(
+                world_id=world, turn_id=wire.adapter.turn.turn_id)
+            assert interrupted.status == "interrupted"
+            assert interrupted.failure_code == "native_graph_query_unavailable"
+            before_retry = interrupted.graph_context_execution.events
+            assert type(before_retry[-1]) is NativePlanGraphNeedObservedV1
+            assert not any(type(event) is NativePlanGraphQueryStartedV1 for event in before_retry)
+            assert safe_reclaimable_graph_need_prefix(interrupted)
+            assert not safe_reclaimable_graph_need_prefix(
+                interrupted.model_copy(update={"failure_code": "plan_context_delivery_failure"}))
+            assert len(decision_requests) == 2 and not wire.calls
+
         response=client.post('/api/live/agent/turn',json=wire_request)
+        if resolver_unavailable:
+            assert response.status_code == 200, response.text + getattr(wire, 'failure', '')
+            assert wire.adapter.turn.attempt == interrupted.attempt + 1
+            assert wire.adapter.turn.graph_context_execution.events[:len(before_retry)] == before_retry
+            assert sum("graph_need" in json.loads(req.content)["questions"]
+                       for req in decision_requests) == 1
+            assert sum(json.loads(req.content)["state"].get("surface") == "plan"
+                       for req in decision_requests) == 1
         if recovery_dsn:
             assert response.status_code == 200, response.text + getattr(wire, 'failure', '')
             assert wire.adapter.turn.attempt == interrupted.attempt + 1
