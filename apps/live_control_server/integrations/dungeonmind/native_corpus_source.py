@@ -324,6 +324,29 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         return NativeCorpusCapture(authority, tuple(members), MappingProxyType(bodies), unavailable)
 
 
+def verify_native_corpus_member_access(*, authority, member, principal, prepared):
+    """Check current access for a retained exact member without opening its body."""
+    from dungeonmind.application.vnext import list_admitted_native_text_sources
+
+    with ExitStack() as scope:
+        fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
+        evidence = fresh.access.parsed.evidence_by_id.get(member.evidence_ref_id)
+        if (evidence is None or evidence.source_artifact_id != member.artifact.source_artifact_id
+                or evidence.source_revision_id != member.revision.source_revision_id
+                or evidence.source_span_ref_id != member.access_span_id):
+            raise ValueError("Retained source member differs from original revision membership")
+        catalog = list_admitted_native_text_sources(fresh.access, evidence_ref_ids=(member.evidence_ref_id,))
+        if not catalog.complete or len(catalog.sources) != 1:
+            raise ValueError("Retained source member is no longer authorized")
+        entry, = catalog.sources
+        if (entry.evidence_ref_ids != (member.evidence_ref_id,)
+                or entry.source_revision.content_sha256 != member.revision.content_sha256):
+            raise ValueError("Retained source member differs from its exact admitted revision")
+        if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
+            raise ValueError("Native source ownership changed during access verification")
+        _guest_access(principal, authority.managed_world_id)
+
+
 def read_native_corpus_member(*, authority, member, principal, prepared):
     """Refresh Core source access while reusing the prepared exact Graph revision."""
     with ExitStack() as scope:

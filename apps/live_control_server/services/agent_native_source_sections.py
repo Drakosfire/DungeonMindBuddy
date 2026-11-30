@@ -88,12 +88,36 @@ def open_native_source_section(*, world_id: str, turn_id: UUID, citation_index: 
 
 def open_native_body_excerpt(*, world_id, turn_id, citation_index, principal, service=None,
                              repository=None, resolve_identity=None, proposal_service=None):
-    """Reopen the original body extent through fresh Core access, never trace text."""
+    """Reopen the original body extent through fresh Core access."""
+    citation, text, display_label = _resolve_native_body_excerpt(
+        world_id=world_id, turn_id=turn_id, citation_index=citation_index, principal=principal,
+        service=service, repository=repository, resolve_identity=resolve_identity,
+        proposal_service=proposal_service, reopen=True,
+    )
+    from apps.live_control_server.models.agent_turn import AgentNativeBodyExcerptReadResponseV2
+
+    return AgentNativeBodyExcerptReadResponseV2(world_id=world_id, turn_id=turn_id,
+        citation_index=citation_index, citation=citation, content=text, display_label=display_label)
+
+
+def verify_reviewed_native_body_citation(*, world_id, turn, citation_index, principal, service):
+    """Verify a reviewed selector and its current access without reacquiring evidence."""
+    citation, _, _ = _resolve_native_body_excerpt(
+        world_id=world_id, turn_id=turn.turn_id, citation_index=citation_index,
+        principal=principal, service=service, retained_turn=turn, reopen=False,
+    )
+    return citation
+
+
+def _resolve_native_body_excerpt(*, world_id, turn_id, citation_index, principal, reopen, service=None,
+                                 repository=None, resolve_identity=None, proposal_service=None,
+                                 retained_turn=None):
     if principal is None or principal.role != 'gm':
         raise SourcePassageOpenError('native_body_access_denied', 403)
     if isinstance(citation_index, bool) or not isinstance(citation_index, int) or not 0 <= citation_index <= 16383:
         raise SourcePassageOpenError('native_body_selector_invalid', 422)
-    turn = (service or AgentConversationService()).inspect_turn(world_id=world_id, turn_id=turn_id)
+    turn = retained_turn if retained_turn is not None else (service or AgentConversationService()).inspect_turn(
+        world_id=world_id, turn_id=turn_id)
     if isinstance(turn, MixedCompletedTurnV1):
         if turn.base_projection.kind != 'approved':
             raise SourcePassageOpenError('native_body_completion_unavailable', 404)
@@ -149,18 +173,20 @@ def open_native_body_excerpt(*, world_id, turn_id, citation_index, principal, se
                 history_turn_ids={reference.turn_id})
             if (claim, passage) != (support.support.claim_text, support.support.passage):
                 raise ValueError("Carried citation differs from the original completion")
-            opened = open_native_body_excerpt(world_id=world_id, turn_id=reference.turn_id,
-                citation_index=reference.citation_index, principal=principal, service=app,
-                repository=repository, resolve_identity=resolve_identity)
-            if opened.citation != support.support.original_citation or opened.content != passage:
-                raise ValueError("Carried citation differs from the reopened original extent")
+            original_citation, text, label = _resolve_native_body_excerpt(
+                world_id=world_id, turn_id=reference.turn_id, citation_index=reference.citation_index,
+                principal=principal, service=app, repository=repository, resolve_identity=resolve_identity,
+                retained_turn=original, reopen=reopen,
+            )
+            if original_citation != support.support.original_citation or text != passage:
+                raise ValueError("Carried citation differs from the original extent")
         except Exception as exc:
             raise SourcePassageOpenError('native_body_access_unavailable', 409) from exc
-        return opened.model_copy(update=dict(turn_id=turn_id, citation_index=citation_index, citation=citation))
+        return citation, text, label
 
     from application_state.agent_conversation.native_corpus import resolve_retained_body_citation
     from ..integrations.dungeonmind.native_corpus_source import (
-        prepare_native_source_context, read_native_corpus_member,
+        prepare_native_source_context, read_native_corpus_member, verify_native_corpus_member_access,
     )
     try:
         catalog, section, expected_text = resolve_retained_body_citation(
@@ -186,6 +212,10 @@ def open_native_body_excerpt(*, world_id, turn_id, citation_index, principal, se
         prepared = prepare_native_source_context(managed_world_id=authority.managed_world_id,
             principal=principal, revision_id=authority.revision_id, repository=repository,
             resolve_identity=resolve_identity)
+        if not reopen:
+            verify_native_corpus_member_access(authority=authority, member=catalog.source,
+                principal=principal, prepared=prepared)
+            return citation, expected_text, None
         body = read_native_corpus_member(authority=authority,
             member=catalog.source, principal=principal, prepared=prepared)
         if body is None:

@@ -1835,7 +1835,7 @@ def prepare_world_lore_save_review(world_id: str, body: LorePageConfirmation, re
 
 @router.post("/worlds/{world_id}/conversation/lore-pages/confirm")
 def confirm_world_lore_page(world_id: str, body: LorePageConfirmation, request: Request):
-    from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
+    from apps.live_control_server.services.agent_native_source_sections import verify_reviewed_native_body_citation
     from apps.live_control_server.services.agent_source_passages import SourcePassageOpenError
     from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
 
@@ -1845,9 +1845,9 @@ def confirm_world_lore_page(world_id: str, body: LorePageConfirmation, request: 
     if principal.role != "gm":
         raise HTTPException(status_code=403, detail={"code": "lore_confirmation_forbidden"})
 
-    def verify_source(turn_id, ordinal):
-        return open_native_body_excerpt(
-            world_id=world, turn_id=turn_id, citation_index=ordinal,
+    def verify_source(turn, ordinal):
+        return verify_reviewed_native_body_citation(
+            world_id=world, turn=turn, citation_index=ordinal,
             principal=principal, service=service,
         )
 
