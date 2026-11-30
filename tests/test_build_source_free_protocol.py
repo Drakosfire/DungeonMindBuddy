@@ -4722,7 +4722,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
             import asyncio
             import httpx2
             from generationengine import GenerationEngineError
-            from apps.live_control_server.services.build_pending_native_retrieval import run_pending_native_retrieval
+            from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
             from apps.live_control_server.services.build_jev_harness import BuildJevHarness
             monkeypatch.setenv('TYPESAFE_JEV_API_KEY', 'synthetic-only')
             calls = []
@@ -4804,8 +4804,6 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                                 'id': 'msg_main_native', 'role': 'assistant', 'status': 'completed',
                                 'content': [{'type': 'output_text', 'text': json.dumps(candidate), 'annotations': []}]}]})
                     monkeypatch.setenv('OPENAI_API_KEY', 'synthetic-only')
-                    from apps.live_control_server.services import plan_jev_driver
-                    monkeypatch.setattr(plan_jev_driver, 'PlanJevDriver', lambda *a, **kw: pytest.fail('Pending cannot enter legacy driver'))
                     harness.rules_capability = rules_capability(graph=True)
                     harness.writer_transport = httpx.MockTransport(reply)
                     work = SimpleNamespace(operation='answer_from_sources',
@@ -4834,7 +4832,9 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                     assert all(len(body['state'].get('dialogue_reference', body['state'].get('conversation', {}).get('history', []))) in {60, 120}
                         for body in calls)
                     return
-                def run(): return asyncio.run(run_pending_native_retrieval(runtime_adapter, harness, dialogue=dialogue))
+                def run():
+                    driver = PlanJevDriver(runtime_adapter, dialogue=dialogue, settled_build=True)
+                    return asyncio.run(driver.run(transport=harness.decision_transport))
                 if mode == 'loop_invalid':
                     with pytest.raises(GenerationEngineError): run()
                     with pytest.raises(ValueError, match='cannot be resent'): run()
@@ -5288,7 +5288,8 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
 
     from application_state.agent_conversation import build_pending_native, native_retrieval
     from apps.live_control_server.services import (
-        build_pending_native_retrieval as runtime, native_retrieval_runtime, native_source_navigation,
+        native_retrieval_runtime, native_source_navigation,
+        plan_jev_driver as runtime,
     )
 
     query, receipt, turn = object(), object(), object()
@@ -5297,9 +5298,9 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
     selection = native_retrieval.NativeRetrievalSelectedV2.model_construct(
         event_id=selection_id, controller_attempt_id=attempt, operation="select_candidates")
     execution = SimpleNamespace(events=[auth, selection])
-    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn), native_query=query)
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn), native_query=query, failure=None)
     opened = []
-    monkeypatch.setattr(runtime, "owner", lambda actual: (receipt, execution))
+    monkeypatch.setattr(native_retrieval, "owner", lambda actual: (receipt, execution))
     settlement = SimpleNamespace(native_query=query)
     monkeypatch.setattr(build_pending_native, "pending_native_owner", lambda _: (receipt, execution, settlement))
     monkeypatch.setattr(native_retrieval, "current_selection", lambda _: selection)
@@ -5314,6 +5315,6 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
 
     monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", closed)
     monkeypatch.setattr(native_source_navigation, "navigator", forbidden)
-    harness = SimpleNamespace(_decide=forbidden)
-    assert asyncio.run(runtime.run_pending_native_retrieval(adapter, harness)) == {}
+    monkeypatch.setattr(runtime, "PlanJevDispatch", forbidden)
+    assert asyncio.run(runtime.PlanJevDriver(adapter, settled_build=True).run()) == {}
     assert opened == [selection_id]

@@ -4566,14 +4566,15 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
 def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_path, monkeypatch):
     from application_state.agent_conversation.native_batch_completion import selected_read_closure
     from apps.live_control_server.services import (
-        build_pending_native_retrieval as build, native_retrieval_runtime, native_source_navigation,
+        native_retrieval_runtime, native_source_navigation,
+        plan_jev_driver,
     )
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
 
     class RestartWorker(Exception):
         pass
 
-    run = build.run_pending_native_retrieval
+    run = plan_jev_driver.PlanJevDriver.run
     conclude = native_retrieval_runtime.conclude_final_batch
     recovered = []
 
@@ -4584,9 +4585,11 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
             raise RestartWorker
         return conclude(adapter, selection_id)
 
-    async def run_and_resume(adapter, harness, **arguments):
+    async def run_and_resume(driver, **arguments):
+        adapter = driver.adapter
+        assert driver.settled_build
         try:
-            return await run(adapter, harness, **arguments)
+            return await run(driver, **arguments)
         except RestartWorker:
             current, error = adapter.fence.stop()
             assert error is None
@@ -4605,8 +4608,11 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
 
             with monkeypatch.context() as resumed:
                 resumed.setattr(native_source_navigation, "navigator", forbidden)
-                resumed.setattr(harness, "_decide", forbidden)
-                result = await run(adapter, harness, **arguments)
+                resumed.setattr(plan_jev_driver, "PlanJevDispatch", forbidden)
+                fresh_driver = plan_jev_driver.PlanJevDriver(
+                    adapter, dialogue=driver.dialogue, rules=driver.rules, settled_build=True,
+                )
+                result = await run(fresh_driver, **arguments)
             events = adapter.fence.turn.graph_context_execution.events
             assert events[:-1] == durable.graph_context_execution.events
             assert events[-1].kind == "native_read_batch_concluded_v1"
@@ -4614,7 +4620,7 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
             return result
 
     monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", stop_after_observation)
-    monkeypatch.setattr(build, "run_pending_native_retrieval", run_and_resume)
+    monkeypatch.setattr(plan_jev_driver.PlanJevDriver, "run", run_and_resume)
     result = _stafl_placement_replay(lane, tmp_path, monkeypatch, "page_body", finish_after_reads=True)
     assert len(recovered) == 1
     assert len(result.requests) == 2
