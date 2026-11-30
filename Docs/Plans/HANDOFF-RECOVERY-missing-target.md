@@ -103,3 +103,11 @@ Any proposal must explicitly fence old behavior and prove compatible readers,
 including interrupted and completed turns; it must not merely relax source or
 completion validation. Existing unknown-outcome, author intent and explicit
 page confirmation controls remain unchanged.
+
+The serving harness may settle its deferred Graph query after the source-scope
+ballot but before `_native_completion` examines `placement_question`. Therefore
+the future producer must explicitly suppress that settlement when the bound
+future-menu question is the terminal action; changing the later terminal alone
+does not prove zero acquisition. Verify actual dispatch attempts, including
+failed and cancelled attempts, and preserve lookup when the author continues
+with a research answer. This is a producer requirement, not reader evidence.

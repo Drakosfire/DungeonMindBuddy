@@ -631,7 +631,16 @@ def test_future_missing_target_reader_only_closes_acknowledged_source_free_quest
     execution = execution_for(policy)
     assert pending_source_free_terminal(execution) == {
         "status": "ready", "reason": "pending_source_free_write_current_page"}
+    restored = type(execution).model_validate_json(execution.model_dump_json(by_alias=True))
+    assert pending_source_free_terminal(restored) == pending_source_free_terminal(execution)
+    assert c.selected_contract(restored)["requested_work"] == "clarify_request"
     events = [event.model_copy(update={"outcome": "outcome_unknown"})
               if type(event) is t.ProviderOutcomeEventV1 and event.outcome == "response_received" else event
               for event in execution.events]
     assert pending_source_free_terminal(execution.model_copy(update={"events": events})) is None
+
+
+def test_future_missing_target_menu_is_not_selected_by_current_producer():
+    fields = c.budget_fields({"allowed_surface_operations": ["answer_from_sources"]})
+    assert fields["requested_work_menu_sha256"] == c.IMAGE_DIRECTION_MENU_DIGEST
+    assert fields["requested_work_menu_sha256"] != c.RECOVERY_MENU_DIGEST
