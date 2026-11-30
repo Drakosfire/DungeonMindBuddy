@@ -51,12 +51,10 @@ describe('live activity entrance',()=>{
     await waitFor(()=>expect(load).toHaveBeenCalledTimes(1))
     await screen.findByText(/Observable execution · attempt 1/)
   })
-  it('keeps terminal failures in the same entry with the recorded error code',async()=>{
+  it('leaves terminal failure diagnostics in the reply trace',async()=>{
     mount({...trace([{kind:'failure',sequence:0,elapsed_ms:23700,phase:'delivery',code:'build_source_name_missing',stage:'context_acquisition'}]),terminal_status:'interrupted'},'interrupted')
-    const activity=screen.getByRole('status').closest('button')!
-    expect(activity).toHaveAttribute('data-running','false')
-    expect(activity.querySelector('svg')).toBeNull()
-    fireEvent.click(screen.getByText('Reply error report'))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Trace', {selector: 'summary'}))
     await screen.findAllByText(/build_source_name_missing/)
     expect(screen.getAllByText(/context_acquisition/).length).toBeGreaterThan(0)
   })
@@ -185,7 +183,7 @@ it('does not let native progress conceal a subsequent terminal failure',async()=
       policy_version:'native_source_section_read_progress_v1',sequence:0,elapsed_ms:1000},
     {kind:'failure',phase:'source_read',code:'native_source_unavailable',sequence:1,elapsed_ms:2000},
   ]),terminal_status:'interrupted'},'interrupted')
-  fireEvent.click(screen.getByText('Reply error report'))
+  fireEvent.click(screen.getByText('Trace', {selector: 'summary'}))
   await screen.findAllByText(/native_source_unavailable/)
 })
 
@@ -215,7 +213,7 @@ it('does not let a named source request conceal the terminal failure',async()=>{
       policy_version:'native_source_section_read_progress_v2',sequence:0,elapsed_ms:1000},
     {kind:'failure',phase:'source_read',code:'native_source_unavailable',sequence:1,elapsed_ms:2000},
   ]),terminal_status:'interrupted'},'interrupted')
-  fireEvent.click(screen.getByText('Reply error report'))
+  fireEvent.click(screen.getByText('Trace', {selector: 'summary'}))
   await screen.findAllByText(/native_source_unavailable/)
   expect(screen.getByText('Reading Session 8 recap · Arrival · lines 12–19…')).toBeInTheDocument()
 })
