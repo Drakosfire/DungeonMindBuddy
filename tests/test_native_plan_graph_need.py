@@ -386,27 +386,32 @@ def _plan_intent_prefix(context, record):
 
 
 def actual_need_execution(choice='no_graph', *, intent_first=False):
-    from uuid import uuid4
-    from application_state.agent_conversation import types as t
-    from application_state.agent_conversation.native_execution import validate_context_binding
-    from application_state.agent_conversation.native_plan_graph_need import (
-        NativePlanGraphNeedInputV1, NativePlanGraphNeedObservedV1, NativePlanGraphQueryClosedV1, canonical_wire,
-    )
-    from application_state.agent_conversation.native_retrieval import NativePlanGraphNeedAuthorizedV1
-    from application_state.agent_conversation.rules_authority_types import canonical_sha256
     from tests.test_surface_native_context import WORK_MARKDOWN
-    from tests.test_surface_native_execution import controller, execution, outcomes
+    from tests.test_surface_native_execution import execution
     context, record = current_pending_context(intent_first=intent_first)
     if intent_first:
         record = execution(context.context_receipt_sha256, record.policy, _plan_intent_prefix(context, record))
+    auth, lifecycle, observed = _graph_need_records(context, record, WORK_MARKDOWN, choice)
+    return context, record, auth, lifecycle, observed
+
+
+def _graph_need_records(context, record, current_work, choice):
+    from uuid import uuid4
+    from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphNeedObservedV1
+    from application_state.agent_conversation.native_retrieval import NativePlanGraphNeedAuthorizedV1
+    from application_state.agent_conversation.rules_authority_types import canonical_sha256
+    from tests.test_surface_native_execution import controller, outcomes
+
     offset = len(record.events)
     value = NativePlanGraphNeedInputV1(pending_query_sha256=canonical_sha256(context.native_query),
         admission_sha256=canonical_sha256(context.assembled_input), question=record.policy.action.intent.message,
-        dialogue=(), current_work=WORK_MARKDOWN)
+        dialogue=(), current_work=current_work)
     base = controller('plan', record.policy, sequence=offset, semantic=True)
     auth = NativePlanGraphNeedAuthorizedV1.model_validate(base.model_dump(mode='json') | {
         'kind': 'native_plan_graph_need_authorized_v1', 'parent_request_sha256': value.digest,
         'parent_json': value.model_dump_json(by_alias=True),
+        'input_estimator': context.assembled_input.tokenizer_name,
+        'output_token_reserve': context.assembled_input.output_token_reserve,
         'envelope_sha256': sha256(canonical_wire(value, expected_model=base.model)).hexdigest()})
     typed = result(answers={'graph_need': ChoiceDecisionAnswer(selected=choice)})
     typed = typed.model_copy(update={'observation': typed.observation.model_copy(update={
@@ -417,7 +422,7 @@ def actual_need_execution(choice='no_graph', *, intent_first=False):
         context_receipt_sha256=context.context_receipt_sha256, execution_policy_sha256=record.execution_policy_sha256,
         parent=value, envelope_sha256=auth.envelope_sha256, result_json=raw,
         result_sha256=sha256(raw.encode()).hexdigest(), choice=choice)
-    return context, record, auth, outcomes(auth, offset+1), observed
+    return auth, outcomes(auth, offset+1), observed
 
 
 def actual_closed_execution():
@@ -1171,3 +1176,141 @@ def test_reader_reopens_fixture_only_host_clarification_from_app(
     tampered['completion']['observation_event_id'] = str(uuid4())
     with pytest.raises(ValueError):
         t.Turn.model_validate(tampered)
+
+
+@pytest.mark.parametrize('source_adapter', [
+    {'unique_world': True, 'sources': [('first', '# Synthetic\n')]},
+], indirect=True)
+def test_intent_first_plan_history_reopens_exact_settled_assertion(
+        source_adapter, monkeypatch, application_state_dsn, tmp_path):
+    from dataclasses import replace
+    from uuid import uuid4
+
+    import psycopg
+
+    from application_state.agent_conversation import repository, types as t
+    from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1, _pending_graph_identity
+    from application_state.agent_conversation.native_execution import NativePlanOpeningSelectedV1
+    from application_state.agent_conversation.native_plan_assertions import citation, object_record_catalog
+    from application_state.agent_conversation.native_plan_graph_need import (
+        NativePlanGraphQueryAuthorizedV1, NativePlanGraphQuerySettledV1, NativePlanGraphQueryStartedV1,
+    )
+    from application_state.agent_conversation.native_retrieval import NativePlanOpeningAuthorizedV1
+    from application_state.agent_conversation.native_writer import model_frame
+    from apps.live_control_server.services import native_graph_reads, plan_source_turn
+    from apps.live_control_server.services.agent_source_passages import SourcePassageOpenError
+    from apps.live_control_server.services.agent_turn_service import project_plan_turn_context
+    from apps.live_control_server.services.native_statement_clause_reads import open_assertion_source
+    from tests.test_native_plan_assertions import publish
+    from tests.test_native_plan_statements import bound
+    from tests.test_source_statements import GM, make_lane
+    from tests.test_surface_native_execution import choice, controller, execution, native_writer, outcomes
+
+    adapter = source_adapter
+    lane = make_lane(tmp_path, monkeypatch, narrow=True)
+    publish(lane)
+    binding = bound(lane)
+    binding.managed_world_id = adapter.world_id
+    binding.provisioning_id = None
+    resolve = lambda _: binding
+    monkeypatch.setattr(native_graph_reads, 'resolve_managed_world_binding', resolve)
+    monkeypatch.setattr(native_graph_reads.statements.native, 'repository', lambda: lane.repo)
+    source, authority = plan_source_turn.prepare(adapter.world_id, GM, repository=lane.repo, resolve_identity=resolve)
+    adapter.native_source_authority = authority
+    adapter.request = adapter.request.model_copy(update={'message': 'What did B do?'})
+    service, accepted = _admitted_pending_turn(adapter, monkeypatch, intent_first=True)
+    turn = service.claim_turn(accepted.world_id, accepted.conversation_id, accepted.turn_id,
+        expected_revision=accepted.revision).turn
+    context, record = turn.graph_context_receipt, turn.graph_context_execution
+    assert context.native_query.authority is None
+    policy = record.policy
+    events = _plan_intent_prefix(context, record)
+    record = execution(context.context_receipt_sha256, policy, events)
+    auth, lifecycle, observed = _graph_need_records(context, record, adapter.work.plan_markdown, 'require_graph')
+    events.extend((auth, *lifecycle, observed))
+    grant = NativePlanGraphQueryAuthorizedV1(event_id=uuid4(), sequence=len(events),
+        need_event_id=observed.event_id, pending_query_sha256=observed.parent.pending_query_sha256)
+    started = NativePlanGraphQueryStartedV1(event_id=uuid4(), sequence=len(events)+1, authorization_event_id=grant.event_id)
+    core, query = native_graph_reads.prepare_query(adapter.world_id, turn.user_text, GM,
+        source_context=source, resolve_binding=resolve)
+    settled = NativePlanGraphQuerySettledV1(event_id=uuid4(), sequence=len(events)+2,
+        started_event_id=started.event_id, query=query, source_authority=authority)
+    events.extend((grant, started, settled))
+
+    accounting = dict(input_estimator=context.assembled_input.tokenizer_name,
+        output_token_reserve=context.assembled_input.output_token_reserve)
+    base = controller('plan', policy, sequence=len(events))
+    opening = NativePlanOpeningAuthorizedV1.model_validate(base.model_dump(mode='json') | accounting | {
+        'kind': 'native_plan_opening_authorized_v1'})
+    events.extend((opening, *outcomes(opening, len(events)+1)))
+    unit = next(unit for unit in object_record_catalog(query).units if unit.assertion_ids)
+    selection = NativePlanOpeningSelectedV1(event_id=uuid4(), sequence=len(events),
+        context_receipt_sha256=context.context_receipt_sha256, execution_policy_sha256=record.execution_policy_sha256,
+        decision_request_id=opening.decision_request_id, controller_attempt_id=opening.provider_attempt_id,
+        controller_envelope_sha256=opening.envelope_sha256, controller_response_sha256='a'*64,
+        parent_request_sha256=opening.parent_request_sha256, requested_work='discuss',
+        target_capture_sha256=None, original_capture_sha256=None, placement_catalog_sha256=None,
+        placement_selector=None, original_capture=None, placement_catalog=None,
+        operation='select_candidates', selected_handles=[unit.handle], post_read_plan='review_after_reads')
+    events.append(selection)
+    read_ids = []
+    for ids, grant_type, read_type, id_field, unavailable_field in (
+        (unit.statement_ids, t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
+            'statement_ids', 'unavailable_statement_ids'),
+        (unit.assertion_ids, t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
+            'assertion_ids', 'unavailable_assertion_ids'),
+    ):
+        if not ids:
+            continue
+        read_grant = grant_type(event_id=uuid4(), sequence=len(events), provider_attempt_id=opening.provider_attempt_id,
+            query_sha256=query.sha256, **{id_field: ids})
+        reads, unavailable = native_graph_reads.read_selected(core, read_grant, GM)
+        assert not unavailable and len(reads) == len(ids)
+        observed_read = read_type(event_id=uuid4(), sequence=len(events)+1, authorization_event_id=read_grant.event_id,
+            reads=reads, status='complete', **{unavailable_field: ()})
+        events.extend((read_grant, observed_read))
+        read_ids.append(observed_read.event_id)
+    read = observed_read.reads[0]
+    continuation = controller('plan', policy, sequence=len(events), semantic=False).model_copy(update=accounting)
+    events.extend((continuation, *outcomes(continuation, len(events)+1)))
+    events.append(choice(context, record, continuation, len(events), 'finish_retrieval'))
+
+    before_writer = execution(context.context_receipt_sha256, policy, events)
+    frame = model_frame(context, before_writer)
+    writer = native_writer('plan', policy, sequence=len(events), read_ids=tuple(read_ids)).model_copy(
+        update=accounting | {'frame_sha256': t.canonical_sha256(frame)})
+    answer = t.NativeAssertionClaimV1(text='A reports that B fled.', assertion_ids=[read.assertion.assertion_id],
+        qualifications=[read.assertion.metadata])
+    completion = SurfaceNativeCompletionV1(surface_id='plan', context_receipt_sha256=context.context_receipt_sha256,
+        producing_provider_attempt_id=writer.provider_attempt_id, answer_context_status='graph_grounded',
+        answer_segments=[answer], collaboration=None, saved_source_citations=[], native_body_citations=[],
+        native_clause_citations=[], native_assertion_citations=[
+            citation(context, writer, observed_read, read, span, index=0,
+                pending_identity=_pending_graph_identity(context, before_writer)) for span in read.spans])
+    entered, received = outcomes(writer, len(events)+1)
+    received = received.model_copy(update={
+        'request_id': 'resp_replayed_intent_first_citation',
+        'response_sha256': sha256(answer.text.encode()).hexdigest(),
+    })
+    events.extend((writer, entered, received))
+    events.append(t.CompletionBindingEventV1(kind='completion_binding', event_id=uuid4(), sequence=len(events),
+        provider_attempt_id=writer.provider_attempt_id, completion_sha256=t.canonical_sha256(completion),
+        claim_graph_event_ids={}))
+    retained = execution(context.context_receipt_sha256, policy, events)
+    with psycopg.connect(application_state_dsn) as conn:
+        stored = repository.complete_claimed_turn(conn, world_id=turn.world_id, turn_id=turn.turn_id,
+            expected_revision=turn.revision, expected_attempt=turn.attempt, assistant_text=answer.text,
+            completion=completion, graph_context_execution=retained)
+        assert stored is not None
+
+    reopened = service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
+    history = project_plan_turn_context(reopened, delivery_replay=True)
+    assert history.deferred_plan_citations.settled_graph.revision_id == authority.revision_id
+    assert history.completion.native_assertion_citations == completion.native_assertion_citations
+    args = dict(world_id=turn.world_id, turn_id=turn.turn_id, citation_index=0, service=service)
+    passage = open_assertion_source(**args, principal=GM)
+    expected = read.spans[0]
+    assert passage.content.encode() == expected.text.encode()
+    assert sha256(passage.content.encode()).hexdigest() == expected.span_sha256
+    with pytest.raises(SourcePassageOpenError):
+        open_assertion_source(**args, principal=replace(GM, role='player'))

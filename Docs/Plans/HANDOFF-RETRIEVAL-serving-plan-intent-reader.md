@@ -17,8 +17,16 @@ authority. The same App storage test rejects a mismatched observation and
 invalid segment cardinality. The frontend accepts the pending receipt on Plan
 and rejects a foreign World or an acquired Graph pin on that receipt.
 
-Before merge, qualify the corresponding source-required completion. A pending
-receipt carries no Graph revision for citation reopening. Project that revision
-and citation membership from the exact stored settlement, and verify that the
-history reader and browser accept a matching citation and refuse substitutions.
-Run the compatibility and rollback checks on the finished reader head.
+The source-required control saves a fixture-only completion through the App
+repository, reopens it through the history reader, and reopens its exact
+assertion bytes through the existing Core citation reader. It verifies the
+retained revision, text hash, and rejection for a player principal. The
+frontend checks reject substituted and missing settled Graph pins. No provider
+or serving World was used for these checks.
+
+The old serving image pins App revision `20261128_0220`. The new reader
+pins `20261130_0221`, so the old image remains a candidate only before the
+migration. Use the [App reader-fence workflow](../Runbooks/RUNBOOK-buddy-actions-cutover.md#app-reader-fence-releases)
+for activation. Qualify a forward recovery image and rehearse the schema
+upgrade on an isolated restore before cutover. Keep the Plan producer disabled
+through this release.
