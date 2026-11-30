@@ -4439,33 +4439,23 @@ def test_deferred_build_opening_prompt_failure_rolls_back_authorization(lane, tm
                    for trace in traces for item in trace.observations)
 
 
-def test_deferred_build_provider_failure_does_not_wait_for_graph(lane, tmp_path, monkeypatch):
-    from threading import Event
+def test_deferred_build_provider_failure_never_reads_graph(lane, tmp_path, monkeypatch):
     from apps.live_control_server.services import native_graph_reads
 
-    started, release, finished = Event(), Event(), Event()
+    graph_reads = []
 
-    def blocked(*_args, **_kwargs):
-        started.set()
-        try:
-            assert release.wait(timeout=15)
-            raise RuntimeError("unused speculative Graph read")
-        finally:
-            finished.set()
+    def unexpected_read(*_args, **_kwargs):
+        graph_reads.append("prepare_query")
+        raise AssertionError("failed opening cannot authorize Graph preparation")
 
     def fail_at_transport(_adapter, provider):
-        assert provider == "typesafe" and started.wait(timeout=5)
+        assert provider == "typesafe"
         raise RuntimeError("opening transport failed")
 
-    monkeypatch.setattr(native_graph_reads, "prepare_query", blocked)
-    try:
-        _fresh_case(lane, tmp_path, monkeypatch, "deferred_provider_failure",
-                    False, False, False, saved_statblock="by-name", before_provider=fail_at_transport)
-        assert started.is_set() and not finished.is_set()
-    finally:
-        release.set()
-        if started.is_set():
-            assert finished.wait(timeout=5)
+    monkeypatch.setattr(native_graph_reads, "prepare_query", unexpected_read)
+    _fresh_case(lane, tmp_path, monkeypatch, "deferred_provider_failure",
+                False, False, False, saved_statblock="by-name", before_provider=fail_at_transport)
+    assert graph_reads == []
 
 
 def test_deferred_build_display_keeps_admission_and_exact_native_citations(lane, tmp_path, monkeypatch):

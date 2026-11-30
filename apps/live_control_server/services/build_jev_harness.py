@@ -707,7 +707,6 @@ class BuildJevHarness:
 
         prepare_deferred_query = (None if getattr(plan, "host_phase", None) in {"graph_reference", "source_scope"}
                                   else getattr(adapter, "prepare_deferred_build_query", None))
-        pending_query = None
         opening_dispatched = False
         wait_for_work = False
         if prepare_deferred_query is not None:
@@ -729,14 +728,10 @@ class BuildJevHarness:
                 wait_for_work = True
 
         def dispatch_started():
-            nonlocal pending_query, opening_dispatched
+            nonlocal opening_dispatched
             opening_dispatched = True
             if trace is not None:
                 trace.mark_first_jev_dispatch()
-            if prepare_deferred_query is not None and not wait_for_work and pending_query is None:
-                pending_query = asyncio.get_running_loop().run_in_executor(
-                    _BUILD_GRAPH_PREPARATION, prepare_deferred_query,
-                )
 
         client = decision_client(
             authorize=authorize, record=record, select_context=select_context,
@@ -829,12 +824,11 @@ class BuildJevHarness:
                             # The driver emits the checked clarification without admitting work.
                             conversation_only = True
                 if not conversation_only:
-                    if pending_query is None:
-                        pending_query = asyncio.get_running_loop().run_in_executor(
+                    with measure("build_deferred_graph_settlement"):
+                        prepared = await asyncio.get_running_loop().run_in_executor(
                             _BUILD_GRAPH_PREPARATION, prepare_deferred_query,
                         )
-                    with measure("build_deferred_graph_settlement"):
-                        adapter.settle_deferred_build_query(*await pending_query)
+                        adapter.settle_deferred_build_query(*prepared)
                 else:
                     adapter.prepare_deferred_build_query = None
             from .build_jev_writer_selection import WriterSelectionDriver
@@ -866,11 +860,6 @@ class BuildJevHarness:
             raise
         finally:
             preparation.__exit__(*sys.exc_info())
-            if pending_query is not None:
-                if pending_query.done() and not pending_query.cancelled():
-                    pending_query.exception()
-                else:
-                    pending_query.cancel()
             await client.aclose()
 
     @staticmethod
