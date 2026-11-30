@@ -82,6 +82,8 @@ Erroneous context is unknown without semantic assessment.
 
 ### Ordinary retrieval benchmarks
 
+The [action and retrieval decision](../Docs/Design/DECISION-action-and-retrieval.md) defines when these benchmarks apply to ordinary turns.
+
 Use ordinary Jev as the control. The measured opening-batch cohort delivered
 15/15 eligible contexts with 72/72 required evidence items and a 6.54-second
 median from request dispatch to writer-ready. See the
