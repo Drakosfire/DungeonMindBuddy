@@ -401,7 +401,10 @@ class NativeRulesRuntime:
             rules_execution_id=self.record.execution.scope.execution_id,
             producing_provider_attempt_id=self.adapter.producing_provider_attempt_id,
         )
-        from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1, BuildPendingExecutionV1
+        from application_state.agent_conversation.native_execution import (
+            BuildPendingExecutionV1, SurfaceNativeExecutionV1, uses_build_source_observation,
+        )
+        pending = uses_build_source_observation(turn.graph_context_execution)
         shared=type(turn.graph_context_execution) in (SurfaceNativeExecutionV1, BuildPendingExecutionV1)
         trace=self.adapter.context_capture.trace.model_dump(mode='json') if shared else None
         if self.graph_enabled and not shared:
@@ -462,9 +465,6 @@ class NativeRulesRuntime:
             )
             if accept_base is not None:
                 return accept_base(result,proof,self.record.revision)
-            from application_state.agent_conversation.native_execution import uses_build_source_observation
-
-            pending = uses_build_source_observation(turn.graph_context_execution)
             complete = (self.adapter.service.complete_pending_native_base_turn if pending
                 else self.adapter.service.complete_native_base_turn)
             return complete(result, output_proof=proof, expected_rules_revision=self.record.revision,
@@ -503,4 +503,8 @@ class NativeRulesRuntime:
             self.adapter.context_capture.answer_context(normalized.assistant_text)
         if accept_mixed is not None:
             return accept_mixed(result)
-        return self.adapter.service.complete_mixed_turn(result,**({'work_proof':work_proof} if shared else {}))
+        return self.adapter.service.complete_mixed_turn(
+            result,
+            **({'work_proof': work_proof} if shared else {}),
+            **({'authorize_current_access': self.adapter.pending_build_access} if pending else {}),
+        )

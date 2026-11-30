@@ -3621,6 +3621,60 @@ def test_pending_writer_final_acceptance_refuses_changed_capture_or_current_owne
         assert not any(event.kind == 'completion_binding' for event in state.turn.graph_context_execution.events)
 
 
+@pytest.mark.parametrize('condition', ['current', 'pointer_changed', 'access_revoked', 'generic_owner'])
+def test_shared_build_mixed_writer_acceptance_requires_current_app_access(monkeypatch, condition):
+    from hashlib import sha256
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation import native_rules_output, rules_authority_store
+    from application_state.agent_conversation.rules_authority_types import AnswerCompositionV1
+    from application_state.errors import ApplicationStateConflictError
+
+    with pending_writer_completion_case(monkeypatch, shared=True) as (state, adapter, rules, writer, prepared):
+        runtime = rules.native
+        scope = runtime.record.execution.scope
+        # Exercise the nonzero-call completion route. The acceptance fence is
+        # checked before the locked Rules ledger is read or either result written.
+        execution = SimpleNamespace(scope=scope, budget_use=SimpleNamespace(calls=1))
+        runtime.record = SimpleNamespace(execution=execution, revision=runtime.record.revision)
+        provider_attempt = uuid4()
+        adapter.producing_provider_attempt_id = provider_attempt
+        runtime.last_provider = {'providerAttemptId': str(provider_attempt)}
+        runtime.last_prepared_json = prepared.body.decode()
+        reply = SimpleNamespace(status='answered', text='{}', request_sha256=sha256(prepared.body).hexdigest(),
+                                authorization_id='prepared', api_request_id='response')
+        text = 'The rule application remains unclear.'
+        composition = AnswerCompositionV1(
+            schema='dmb_answer_composition_v1', base_disposition='unclaimed',
+            ordered_refs=({'domain': 'rules', 'segment_index': 0},),
+            rules_segments=({'kind': 'rules_context', 'segment_id': 'gap-1', 'category': 'gap', 'text': text},),
+            assistant_text_sha256=sha256(text.encode()).hexdigest(),
+        )
+        monkeypatch.setattr(native_rules_output, 'normalize_shared_native_output',
+                            lambda *args, **kwargs: SimpleNamespace(
+                                base_completion=None, assistant_text=text, composition=composition))
+        locked_rules_reads = []
+        def load_rules(conn, turn):
+            locked_rules_reads.append((conn, turn))
+            return None
+        monkeypatch.setattr(rules_authority_store, 'load_turn_rules_locked', load_rules)
+        if condition == 'pointer_changed':
+            state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 1})
+        elif condition == 'access_revoked':
+            state.denied = True
+        elif condition == 'generic_owner':
+            checked_complete = state.service.complete_mixed_turn
+            def without_owner(result, *, work_proof, authorize_current_access):
+                assert authorize_current_access == adapter.pending_build_access
+                return checked_complete(result, work_proof=work_proof)
+            monkeypatch.setattr(state.service, 'complete_mixed_turn', without_owner)
+        reason = 'frozen Rules execution' if condition == 'current' else 'current captured App pointer and access'
+        with pytest.raises(ApplicationStateConflictError, match=reason):
+            runtime.complete(state.turn, reply)
+        assert locked_rules_reads == ([(state.conn, state.turn)] if condition == 'current' else [])
+        assert state.completions == 0 and state.turn.assistant_text is None and state.materialized == 0
+
+
 def test_pending_writer_unbound_source_reference_cannot_become_an_accepted_reply(monkeypatch):
     import asyncio
     import httpx
