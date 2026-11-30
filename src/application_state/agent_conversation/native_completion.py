@@ -130,11 +130,15 @@ def require_object_only_completion(completion):
 
 
 def _pending_graph_identity(receipt, execution):
-    from .build_pending_native import pending_citation_identity
-    from .native_context import BuildPendingContextReceiptV1, NativePlanGraphQueryPendingV1
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+    from .native_context import NativePlanGraphQueryPendingV1
 
-    if type(receipt) is BuildPendingContextReceiptV1:
-        return pending_citation_identity(receipt, execution)
+    if uses_build_source_observation(execution):
+        settlement = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
+        authority = getattr(settlement.native_query, 'authority', None) if settlement is not None else None
+        if authority is None:
+            raise ValueError('Build native citation has no admitted source identity')
+        return authority.managed_world_id, authority.native_world_id, authority.revision_id
     if type(receipt.native_query) is NativePlanGraphQueryPendingV1 and receipt.native_query.authority is None:
         from .native_execution import effective_native_query
 

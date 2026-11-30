@@ -97,16 +97,15 @@ def _validate_writer_binding(receipt, execution):
         validate_execution_binding(receipt, execution)
 
 
-def _pending_model_frame(receipt, execution, *, schema, passages_only):
-    from .build_source_free import effective_pending_source
+def _build_request_model_frame(execution, *, schema, passages_only):
+    from .native_execution import NativeBuildSourceSettledV1
     from .retained_conversation import native_supports
     if schema != SCHEMA:
         raise ValueError('Pending Build has no historical writer evidence presentation')
-    _validate_writer_binding(receipt, execution)
     if any(type(event) in NATIVE_WRITER_TYPES for event in execution.events):
         raise ValueError('Pending evidence projection requires its prefix before the writer')
-    source = effective_pending_source(receipt, execution)
-    authority, query = source if source is not None else (None, None)
+    source = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
+    authority, query = (source.source_authority, source.native_query) if source else (None, None)
     body_frame = bodies.model_body_frame_records(authority, execution, body_handle,
         passages_only=passages_only)
     if authority is None:
@@ -134,7 +133,8 @@ def model_frame(receipt, execution, *, schema=SCHEMA, passages_only=False):
     from .native_context import BuildPendingContextReceiptV1
     from .native_execution import BuildPendingExecutionV1
     if (type(receipt), type(execution)) == (BuildPendingContextReceiptV1, BuildPendingExecutionV1):
-        return _pending_model_frame(receipt, execution, schema=schema, passages_only=passages_only)
+        _validate_writer_binding(receipt, execution)
+        return _build_request_model_frame(execution, schema=schema, passages_only=passages_only)
     if schema not in {LEGACY_SCHEMA, SCHEMA}:
         raise ValueError('Unknown native writer evidence presentation')
     if (type(receipt), type(execution)) != (SurfaceNativeContextReceiptV1, SurfaceNativeExecutionV1):
@@ -146,7 +146,9 @@ def model_frame(receipt, execution, *, schema=SCHEMA, passages_only=False):
 def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, passages_only=False):
     if any(type(event) in NATIVE_WRITER_TYPES for event in execution.events):
         raise ValueError("Native evidence projection requires the prefix before its writer")
-    from .native_execution import effective_native_query
+    from .native_execution import effective_native_query, uses_build_source_observation
+    if uses_build_source_observation(execution):
+        return _build_request_model_frame(execution, schema=schema, passages_only=passages_only)
     query = effective_native_query(receipt, execution)
     from .native_context import NativeBuildQueryPendingV1, NativePlanGraphQueryPendingV1
     if isinstance(query, NativePlanGraphQueryPendingV1):
