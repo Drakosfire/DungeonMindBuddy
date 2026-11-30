@@ -727,6 +727,31 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
                 import traceback
                 wire.failure = traceback.format_exc()
                 raise
+    direct_outcomes = []
+    if direct:
+        import psycopg
+        from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+
+        read_direct = native_corpus_source.read_direct_native_source
+        save_outcomes = AgentConversationService.observe_native_direct_sources
+
+        def check_direct_read_lock(*args, **kwargs):
+            claim = wire.adapter.fence.renewer._claim
+            with psycopg.connect(application_state_dsn) as conn:
+                assert conn.execute(
+                    'SELECT turn_id FROM agent.turn WHERE world_id=%s AND turn_id=%s FOR UPDATE NOWAIT',
+                    (claim.world_id, claim.turn_id),
+                ).fetchone() == (claim.turn_id,)
+            return read_direct(*args, **kwargs)
+
+        def observe_direct(self, *args, **kwargs):
+            updated, fresh = save_outcomes(self, *args, **kwargs)
+            direct_outcomes.extend(row['event_id'] for row in kwargs['reads'])
+            return updated, fresh
+
+        monkeypatch.setattr(native_corpus_source, 'read_direct_native_source', check_direct_read_lock)
+        monkeypatch.setattr(AgentConversationService, 'observe_native_direct_sources', observe_direct)
+
     constructions = []
     def factory():
         constructions.append(True)
@@ -863,6 +888,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     if direct:
         catalog = reads[0].catalog
         assert reads[0].excerpt.selector_policy == 'native_full_document_v1'
+        assert direct_outcomes == [reads[0].event_id]
         assert catalog.source.artifact.source_artifact_id == grants[0].source_artifact_id
         assert catalog.source.revision.source_revision_id == grants[0].source_revision_id
     else:

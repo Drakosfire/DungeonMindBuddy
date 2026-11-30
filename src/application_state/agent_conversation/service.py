@@ -2555,10 +2555,12 @@ class AgentConversationService:
                         if calls != observed:
                             raise ApplicationStateValidationError("Plan retrieval cannot finish with an unresolved Rules read")
                 if isinstance(event, (tuple, list)):
-                    from .native_corpus import NativeDirectSourceAuthorizedV1, NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1
+                    from .native_corpus import (NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1,
+                        NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1)
                     from .native_reads import (_NativeReadOperation, authorize_direct_sources_locked,
-                        authorize_body_reads_locked, observe_body_reads_locked)
+                        authorize_body_reads_locked, observe_body_reads_locked, observe_direct_sources_locked)
                     family = ({authorize_direct_sources_locked: NativeDirectSourceAuthorizedV1,
+                        observe_direct_sources_locked: NativeDirectSourceObservedV1,
                         authorize_body_reads_locked: NativeBodyReadAuthorizedV1,
                         observe_body_reads_locked: NativeBodyReadObservedV1}.get(native_source_materializer.producer)
                         if type(native_source_materializer) is _NativeReadOperation else None)
@@ -3215,6 +3217,13 @@ class AgentConversationService:
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             producer=observe_direct_source_locked, event_id=event_id,
             authorization_event_id=authorization_event_id, read=read)
+
+    def observe_native_direct_sources(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, reads):
+        from .native_reads import observe_direct_sources_locked
+        return self._append_native_read_operation(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            producer=observe_direct_sources_locked, reads=reads)
 
     def conclude_native_read_batch(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, selection_event_id,
