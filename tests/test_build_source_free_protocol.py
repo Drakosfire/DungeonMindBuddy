@@ -51,6 +51,69 @@ def test_pending_submission_and_actual_stored_row_roundtrip_without_core():
     assert restored.graph_context_execution.schema_ == 'dmb_build_pending_execution_v1'
 
 
+@pytest.mark.parametrize("mutation", [None, "conversation", "question", "world", "authority", "event"])
+def test_shared_unacquired_build_request_reader_reloads_without_granting_access(mutation):
+    from datetime import UTC, datetime, timedelta
+
+    from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
+    from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
+    from application_state.agent_conversation.native_retrieval import owner
+    from tests.test_surface_native_execution import controller
+
+    sub = pending_submission()
+    running = retained(sub, status="running", attempt=1, claim_expires_at=datetime.now(UTC) + timedelta(minutes=1))
+    row, references = stored_row(running)
+    receipt = row["graph_context_receipt"]
+    receipt["schema"] = "dmb_surface_native_context_receipt_v1"
+    receipt["native_query"] = NativeBuildRequestQueryV1(
+        question=sub.user_text, conversation_observation=sub.graph_context_receipt.conversation_observation,
+    ).model_dump(mode="json", by_alias=True)
+    receipt["source_authority"] = receipt.pop("source_observation")
+    receipt.pop("conversation_observation")
+    if mutation == "conversation":
+        receipt["native_query"]["conversation_observation"]["conversation_id"] = str(uuid4())
+    elif mutation == "question":
+        receipt["native_query"]["question"] = "Substituted request."
+    elif mutation == "world":
+        receipt["source_authority"]["managed_world_id"] = "other-world"
+    elif mutation == "authority":
+        receipt["source_authority"] = submission("build").graph_context_receipt.source_authority.model_dump(
+            mode="json", by_alias=True)
+    receipt.pop("context_receipt_sha256")
+    receipt["context_receipt_sha256"] = t.canonical_sha256(receipt)
+
+    execution = row["graph_context_execution"]
+    policy = execution["policy"]
+    policy.pop("source_observation_sha256")
+    policy.update(policy_version="surface_native_execution_v1",
+        source_authority_sha256=t.canonical_sha256(receipt["source_authority"]),
+        native_query_sha256=t.canonical_sha256(receipt["native_query"]))
+    execution.update(schema="dmb_surface_native_execution_v1",
+        context_receipt_sha256=receipt["context_receipt_sha256"])
+    execution["execution_policy_sha256"] = t.canonical_sha256({
+        k: execution[k] for k in ("schema", "context_receipt_sha256", "policy")
+    })
+    if mutation == "event":
+        execution["events"] = [controller("build", sub.graph_context_execution.policy).model_dump(
+            mode="json", by_alias=True)]
+
+    if mutation is not None:
+        with pytest.raises((ApplicationStateIntegrityError, ValidationError)):
+            repository._turn_from_row(None, row, references=references)
+        return
+    restored = repository._turn_from_row(None, row, references=references)
+    assert type(restored.graph_context_execution) is SurfaceNativeExecutionV1
+    assert restored.status == "running"
+    assert restored.graph_context_receipt.native_query.question == sub.user_text
+    assert restored.graph_context_receipt.source_authority == sub.graph_context_receipt.source_observation
+    with pytest.raises(ValueError, match="actual running surface owner"):
+        owner(restored)
+    with pytest.raises(ValidationError, match="Shared Build request producer is not active"):
+        t.TurnSubmission.model_validate_json(json.dumps(sub.model_dump(mode="json", by_alias=True) | {
+            "graph_context_receipt": receipt, "graph_context_execution": execution,
+        }))
+
+
 @pytest.mark.parametrize('side', ['receipt', 'execution'])
 def test_stored_pending_and_legacy_components_cannot_be_crossed(side):
     pending = retained(pending_submission())
