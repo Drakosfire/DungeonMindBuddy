@@ -703,3 +703,61 @@ def test_future_missing_target_shared_record_reconstructs_clarification():
     rendered = json.dumps(semantic_frame(frame, work))
     assert str(restored.turn_id) not in rendered
     assert str(restored.conversation_id) not in rendered
+
+
+@pytest.mark.parametrize("outcome", ["question", "unbound_source", "empty"])
+def test_future_missing_target_writer_projects_question_without_source_reads(monkeypatch, outcome):
+    import asyncio
+    import httpx
+    from dataclasses import replace
+    from apps.live_control_server.services import build_jev_dispatch
+    from generationengine import GenerationEngineError
+    from tests import test_build_source_free_protocol as owner
+    from tests import test_surface_native_execution as fixture
+
+    monkeypatch.setattr(build_jev_dispatch, "MODEL", "jev-1.14.0")
+    original_pair = owner.pending_execution_pair
+    original_resolution = fixture.build_resolution
+
+    def future_pair(**kwargs):
+        receipt, policy = original_pair(**kwargs)
+        action = policy.action.model_copy(update={"requested_work_menu_sha256": c.RECOVERY_MENU_DIGEST,
+            "capabilities": replace(policy.action.capabilities, reviews=("questions",))})
+        return receipt, policy.model_copy(update={"action": action})
+
+    def future_resolution(policy, *args, **kwargs):
+        event = original_resolution(policy, *args, **kwargs)
+        return event.model_copy(update={"menu_sha256": policy.action.requested_work_menu_sha256})
+
+    monkeypatch.setattr(owner, "pending_execution_pair", future_pair)
+    monkeypatch.setattr(fixture, "build_resolution", future_resolution)
+    with owner.pending_writer_completion_case(monkeypatch, source_free_work="write_current_page",
+            source_scope="source_lookup", native_json=True) as (state, adapter, rules, writer, prepared):
+        assert writer.provider_work["build_work"]["requested_work"]["requested_work"] == "clarify_request"
+        def respond(request):
+            body = json.loads(request.content)
+            schema = body["text"]["format"]["schema"]
+            candidate = {"answer_segments": [], "limitations": [], "collaboration": {"kind": "questions",
+                "questions": [{"text": "Answer here, or choose a destination on the page?"}]}}
+            if outcome == "unbound_source":
+                candidate["answer_segments"] = [{"kind": "source_passage_claim", "text": "Unsupported.",
+                                                 "passage_handles": ["invented"]}]
+            elif outcome == "empty":
+                candidate["collaboration"] = None
+            if "schema" in schema["properties"]:
+                candidate["schema"] = schema["properties"]["schema"]["const"]
+            if "requested_detail_gaps" in schema["properties"]:
+                candidate["requested_detail_gaps"] = []
+            return httpx.Response(200, request=request, json={"id": "synthetic", "object": "response",
+                "created_at": 1, "model": body["model"], "status": "completed", "output": [{
+                    "type": "message", "id": "synthetic_message", "role": "assistant", "status": "completed",
+                    "content": [{"type": "output_text", "text": json.dumps(candidate), "annotations": []}]}]})
+        if outcome == "question":
+            completed = asyncio.run(writer.run(transport=httpx.MockTransport(respond), api_key="synthetic"))
+            assert completed.status == "completed" and completed.completion.collaboration.kind == "questions"
+            assert state.completions == 1
+        else:
+            with pytest.raises(GenerationEngineError):
+                asyncio.run(writer.run(transport=httpx.MockTransport(respond), api_key="synthetic"))
+            assert state.completions == 0
+        assert state.retained_reads == 0 and state.materialized == 0
