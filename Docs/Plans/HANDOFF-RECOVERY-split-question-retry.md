@@ -10,6 +10,25 @@ the pinned proposal and this handoff. Target the existing serving lineage; reche
 the actual serving parent before opening, merging or deploying. No start
 prerequisite is pending.
 
+## Reader-first checkpoint
+
+**Producer HOLD.** A synthetic stored-record read on exact serving base rejected
+an opening `write_current_page` followed by resolved `discuss` with `Build
+resolution cannot replace the retained opening intent`. The same invariant is
+present on this producer head. This shape test did not replay an actual provider
+or establish installed-image rollback. A reader-first prerequisite is necessary
+before the producer can write this shape. Transfer the
+`build_intentional_response.py` and `test_build_intentional_response.py` write
+lease temporarily to the serial reader lane `codex/recovery-split-retry-reader`,
+based on serving `ebf542fa23a71a537d7c3b8b45fba56302669722`. The reader must
+accept only the existing explicitly marked question-only mapping, preserve old
+records, and reject unmarked or forged mismatches; it must not emit new shapes.
+Review, qualify and deliver that compatible reader first. Then re-anchor the
+producer on its actual merged serving revision, reapply its changed paths and
+re-establish exact-head tests and review before producer delivery. #5241 remains
+an independent active lane on its named paths; recheck its head and the serving
+parent at each release. The general recovery objective continues after this slice.
+
 An author chooses Retry question on a settled interrupted Build turn. If the
 stored retry explicitly requests an answer in conversation and the split intent
 vote says current-page writing, resolve the work as discussion, preserving the
