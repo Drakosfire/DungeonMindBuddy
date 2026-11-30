@@ -588,16 +588,29 @@ def test_stafl_on_original_longmont_recap_corpus(lane, tmp_path, monkeypatch):
 
 
 def test_stafl_final_batch_preserves_exact_writer_requests_and_citation(application_state_dsn, tmp_path, monkeypatch):
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
     from tests.test_source_statements import make_lane
 
+    clients = []
+    original_run = PlanJevDispatch.run
+
+    async def observe_client(dispatch, **kwargs):
+        if dispatch._pending_prefix is not None:
+            clients.append(kwargs.get("client"))
+        return await original_run(dispatch, **kwargs)
+
+    monkeypatch.setattr(PlanJevDispatch, "run", observe_client)
     arms = []
     for finish_after_reads in (False, True):
         directory = tmp_path / ("final-batch" if finish_after_reads else "explicit-finish")
         directory.mkdir()
+        clients.clear()
         with monkeypatch.context() as isolated:
             lane = make_lane(directory, isolated, narrow=True)
             arms.append(_stafl_placement_replay(lane, directory, isolated, "page_body",
                 finish_after_reads=finish_after_reads))
+        assert len(clients) >= (1 if finish_after_reads else 2)
+        assert clients[0] is not None and all(client is clients[0] for client in clients)
     control, candidate = arms
     assert len(control.requests) == len(candidate.requests) == 2
     for left, right in zip(control.requests, candidate.requests, strict=True):

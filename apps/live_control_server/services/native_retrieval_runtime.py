@@ -1,5 +1,6 @@
 """Advance retrieval only after the preceding result has been applied."""
 
+from contextlib import nullcontext
 from itertools import groupby
 from uuid import uuid4
 
@@ -46,9 +47,34 @@ def conclude_final_batch(adapter, selection_event_id):
     adapter.turn = _require_fresh_execution_append(result)
     return True
 
-async def run_retrieval_loop(advance, dispatch):
-    """Advance from stored or just-dispatched work, then issue one next ballot."""
+async def run_retrieval_loop(advance, dispatch, *, adapter, transport=None, api_key=None):
+    """Share one client while dispatch gates remain bound to the current ballot."""
+    from .plan_jev_dispatch import decision_client
+
     current = advance(None)
-    while current is not None:
-        await dispatch(current)
-        current = advance(current)
+    if current is None:
+        return
+    trace = getattr(adapter, "trace", None)
+    measure = getattr(trace, "phase_before_first_jev", nullcontext)
+
+    async def authorize(prepared):
+        with measure("native_first_jev_authorization"):
+            return current.authorize(prepared) if current is not None else False
+
+    async def record(event):
+        with (measure("native_first_jev_sending_acknowledgement")
+              if event.outcome == "sending" else nullcontext()):
+            return current.record(event) if current is not None else False
+
+    async def select_context(prepared):
+        return await current.select_context(prepared)
+
+    client = decision_client(authorize=authorize, record=record, select_context=select_context,
+        transport=transport, api_key=api_key, on_dispatch=getattr(trace, "mark_first_jev_dispatch", None))
+    try:
+        while current is not None:
+            await dispatch(current, client)
+            previous, current = current, None
+            current = advance(previous)
+    finally:
+        await client.aclose()

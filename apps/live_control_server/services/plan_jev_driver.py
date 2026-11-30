@@ -7,7 +7,7 @@ from application_state.agent_conversation import types as t
 from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
 from application_state.agent_conversation.plan_jev_rules_lookup import rules_candidate
 from application_state.agent_conversation.plan_jev_decision import current_selection
-from .plan_jev_dispatch import PlanJevDispatch, decision_client
+from .plan_jev_dispatch import PlanJevDispatch
 
 _RUNTIME_GRAPH_FIELDS = {"retrievalSessionId", "addedClaimIds", "claimLedger"}
 
@@ -798,18 +798,6 @@ class PlanJevDriver:
         trace = getattr(self.adapter, "trace", None)
         measure = getattr(trace, "phase_before_first_jev", nullcontext)
 
-        async def authorize(prepared):
-            with measure("native_first_jev_authorization"):
-                return self.current.authorize(prepared) if self.current is not None else False
-
-        async def record(event):
-            with (measure("native_first_jev_sending_acknowledgement")
-                  if event.outcome == "sending" else nullcontext()):
-                return self.current.record(event) if self.current is not None else False
-        async def select_context(prepared):
-            return await self.current.select_context(prepared)
-        client = decision_client(authorize=authorize, record=record, transport=transport, api_key=api_key,
-            select_context=select_context, on_dispatch=getattr(trace, "mark_first_jev_dispatch", None))
         from .native_retrieval_runtime import run_retrieval_loop
 
         def advance(previous):
@@ -823,7 +811,7 @@ class PlanJevDriver:
                     self.current = PlanJevDispatch(self.adapter, **self.decision_arguments())
             return self.current
 
-        async def dispatch(current):
+        async def dispatch(current, client):
             try:
                 with trace.measure_host_work("retrieval_decision") if trace is not None else nullcontext():
                     await current.run(client=client)
@@ -831,11 +819,8 @@ class PlanJevDriver:
                 if current.call is not None:
                     self.calls.append(current.call)
 
-        try:
-            await run_retrieval_loop(advance, dispatch)
-            return self.proof()
-        finally:
-            await client.aclose()
+        await run_retrieval_loop(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key)
+        return self.proof()
 
     def proof(self):
         if not self.finished or self.adapter.failure is not None:
