@@ -662,7 +662,6 @@ class NativeBodyNavigation:
             return self._scoped_offers(rows, search)
         hits = {(row.catalog_sha256, row.section_id): row for row in search.matches}
         direct_pairs = {pair for pair, _, _ in direct.values()}
-        focused = not self._expanded()
         for catalog in search.catalogs:
             name = self._source_name(catalog)
             matched = [row for row in catalog.sections if (catalog.catalog_sha256, row.section_id) in hits]
@@ -675,7 +674,7 @@ class NativeBodyNavigation:
                     hit = hits[catalog.catalog_sha256, section.section_id]
                     rows.append(RetrievalCandidate(handle=handle,
                         label=name + " · " + label + " · matched terms: " + ", ".join(hit.matched_terms),
-                        kind="Exact source section", passage_preview=hit.passage_preview if focused else ()))
+                        kind="Exact source section", passage_preview=hit.passage_preview))
             handle = native_full_document_handle(catalog.catalog_sha256)
             pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
             if pair not in direct_pairs and matched and handle not in attempted and not opened(catalog, 0, catalog.body_bytes):
