@@ -624,12 +624,9 @@ class BuildJevHarness:
             if pending:
                 rules.restore_pending()
             if terminal is None:
-                if pending:
-                    from .build_pending_native_retrieval import run_pending_native_retrieval
-                    proof = asyncio.run(run_pending_native_retrieval(adapter, self, dialogue=dialogue, rules=rules))
-                else:
-                    retrieval = PlanJevDriver(adapter,dialogue=dialogue,rules=rules)
-                    proof = asyncio.run(retrieval.run(transport=self.decision_transport))
+                retrieval = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, settled_build=pending)
+                proof = asyncio.run(retrieval.run(transport=self.decision_transport,
+                    observe_round=self._observe_settled_retrieval_round if pending else None))
                 terminal = {'status':'ready','reason':'native_retrieval_finished'}
             from .build_jev_writer_selection import WriterSelectionDriver
             selector = WriterSelectionDriver(adapter,work_driver,terminal)
@@ -861,6 +858,15 @@ class BuildJevHarness:
         finally:
             preparation.__exit__(*sys.exc_info())
             await client.aclose()
+
+    def _observe_settled_retrieval_round(self, dispatch, *, finished):
+        if not finished:
+            self.failure_stage = 'controller_dispatch'
+            return
+        if dispatch.call is not None:
+            self.timings.append(dict(phase='controller', elapsed_ms=dispatch.call['duration_ms']))
+        if dispatch.response_received:
+            self.failure_stage = 'controller_validation'
 
     @staticmethod
     def _capture_controller_decision(adapter, projection, result):
