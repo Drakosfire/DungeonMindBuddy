@@ -40,6 +40,7 @@ class PlanSessionCommand(str, Enum):
     RECORD_OBSERVATION = 'observe_native_read'
     DIRECT_GRANTS = 'authorize_native_direct_sources'
     DIRECT_OBSERVATION = 'observe_native_direct_source'
+    DIRECT_OBSERVATIONS = 'observe_native_direct_sources'
     BODY_SEARCH_GRANT = 'authorize_native_body_search'
     INITIAL_SEARCH_GRANT = 'authorize_initial_native_source_search'
     REQUEST_SEARCH_GRANT = 'authorize_native_plan_request_search'
@@ -316,7 +317,7 @@ class NativePlanSession:
                 if export_source:
                     if command in (PlanSessionCommand.BODY_GRANTS, PlanSessionCommand.DIRECT_GRANTS):
                         rows = owned['grants']
-                    elif command is PlanSessionCommand.BODY_OBSERVATIONS:
+                    elif command in (PlanSessionCommand.BODY_OBSERVATIONS, PlanSessionCommand.DIRECT_OBSERVATIONS):
                         rows = owned['reads']
                     elif command is PlanSessionCommand.DIRECT_OBSERVATION:
                         rows = (owned,)

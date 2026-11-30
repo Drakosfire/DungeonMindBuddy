@@ -2384,10 +2384,12 @@ class AgentConversationService:
                         if calls != observed:
                             raise ApplicationStateValidationError("Plan retrieval cannot finish with an unresolved Rules read")
                 if isinstance(event, (tuple, list)):
-                    from .native_corpus import NativeDirectSourceAuthorizedV1, NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1
+                    from .native_corpus import (NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1,
+                        NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1)
                     from .native_reads import (_NativeReadOperation, authorize_direct_sources_locked,
-                        authorize_body_reads_locked, observe_body_reads_locked)
+                        authorize_body_reads_locked, observe_body_reads_locked, observe_direct_sources_locked)
                     family = ({authorize_direct_sources_locked: NativeDirectSourceAuthorizedV1,
+                        observe_direct_sources_locked: NativeDirectSourceObservedV1,
                         authorize_body_reads_locked: NativeBodyReadAuthorizedV1,
                         observe_body_reads_locked: NativeBodyReadObservedV1}.get(native_source_materializer.producer)
                         if type(native_source_materializer) is _NativeReadOperation else None)
@@ -2725,7 +2727,11 @@ class AgentConversationService:
             event=inclusion, duplicate_key="event_id")
 
     def _append_native_read_operation(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, producer, **arguments):
+            expected_revision, expected_attempt, producer, authorize_current_access=None, **arguments):
+        if authorize_current_access is not None:
+            return self._pending_native_read_operation(world_id, conversation_id, turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt, producer=producer,
+                authorize_current_access=authorize_current_access, **arguments)
         from .native_reads import _NativeReadOperation
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
@@ -3015,10 +3021,11 @@ class AgentConversationService:
             reference_index=reference_index, materialize=materialize)
 
     def authorize_native_direct_sources(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, grants):
+            expected_revision, expected_attempt, grants, authorize_current_access=None):
         from .native_reads import authorize_direct_sources_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
+            authorize_current_access=authorize_current_access,
             producer=authorize_direct_sources_locked, grants=grants)
 
     def observe_native_direct_source(self, world_id, conversation_id, turn_id, *,
@@ -3029,12 +3036,23 @@ class AgentConversationService:
             producer=observe_direct_source_locked, event_id=event_id,
             authorization_event_id=authorization_event_id, read=read)
 
-    def conclude_native_read_batch(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, event_id, selection_event_id,
-            exhausted_continuation=None):
-        from .native_batch_completion import conclude_selected_batch
+    def observe_native_direct_sources(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, reads, authorize_current_access=None):
+        from .native_reads import observe_direct_sources_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
+            authorize_current_access=authorize_current_access,
+            producer=observe_direct_sources_locked, reads=reads)
+
+    def conclude_native_read_batch(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, event_id, selection_event_id,
+            exhausted_continuation=None, authorize_current_access=None):
+        from .native_batch_completion import conclude_selected_batch
+        if authorize_current_access is not None and exhausted_continuation is not None:
+            raise ApplicationStateValidationError('Build closure requires its selected batch proof')
+        return self._append_native_read_operation(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            authorize_current_access=authorize_current_access,
             producer=conclude_selected_batch, event_id=event_id, selection_event_id=selection_event_id,
             exhausted_continuation=exhausted_continuation)
 
@@ -3053,33 +3071,39 @@ class AgentConversationService:
             producer=authorize_request_source_search_locked, event_id=event_id)
 
     def authorize_native_body_search(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, event_id):
+            expected_revision, expected_attempt, event_id, authorize_current_access=None):
         from .native_reads import authorize_body_search_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
+            authorize_current_access=authorize_current_access,
             producer=authorize_body_search_locked, event_id=event_id)
 
     def observe_native_body_search(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, event_id, authorization_event_id, capture):
+            expected_revision, expected_attempt, event_id, authorization_event_id, capture, authorize_current_access=None):
         from .native_reads import observe_body_search_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
+            authorize_current_access=authorize_current_access,
             producer=observe_body_search_locked, event_id=event_id,
             authorization_event_id=authorization_event_id, capture=capture)
 
     def authorize_native_body_reads(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, grants):
+            expected_revision, expected_attempt, grants, authorize_current_access=None):
         from .native_reads import authorize_body_reads_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
+            authorize_current_access=authorize_current_access,
             producer=authorize_body_reads_locked, grants=grants)
 
     def observe_native_body_reads(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, reads, read):
+            expected_revision, expected_attempt, reads, read=None, capture=None, authorize_current_access=None):
         from .native_reads import observe_body_reads_locked
+        if authorize_current_access is not None and read is not None:
+            raise ApplicationStateValidationError('Build body observations require detached source captures')
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            producer=observe_body_reads_locked, reads=reads, read=read)
+            authorize_current_access=authorize_current_access,
+            producer=observe_body_reads_locked, reads=reads, read=read, capture=capture)
 
     def authorize_native_source_section(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *, expected_revision: int,
@@ -3621,6 +3645,7 @@ class AgentConversationService:
         """
         from .native_reads import (_NativeReadOperation, authorize_read,
             observe_selected_read_locked, authorize_direct_sources_locked, observe_direct_source_locked,
+            observe_direct_sources_locked,
             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked)
         from .native_batch_completion import conclude_selected_batch
         from .native_execution import BuildPendingExecutionV1
@@ -3628,7 +3653,7 @@ class AgentConversationService:
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
-                             authorize_direct_sources_locked, observe_direct_source_locked,
+                             authorize_direct_sources_locked, observe_direct_sources_locked, observe_direct_source_locked,
                              authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked, conclude_selected_batch))
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
@@ -3693,12 +3718,12 @@ class AgentConversationService:
 
     def observe_pending_native_read(self, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, event_id,
-                                    authorization_event_id, read, authorize_current_access):
+                                    authorization_event_id, reads, unavailable_ids, authorize_current_access):
         from .native_reads import observe_selected_read_locked
         return self._pending_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             producer=observe_selected_read_locked, event_id=event_id,
-            authorization_event_id=authorization_event_id, read=read,
+            authorization_event_id=authorization_event_id, reads=reads, unavailable_ids=unavailable_ids,
             authorize_current_access=authorize_current_access)
 
     def observe_pending_saved_statblock(self, world_id, conversation_id, turn_id, *,

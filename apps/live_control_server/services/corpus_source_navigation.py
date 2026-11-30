@@ -533,7 +533,6 @@ class NativeBodyNavigation:
             NativeCorpusAuthorityV1, NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_required,
             NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled,
         )
-        from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
         a = self.adapter
         turn = a.fence.turn
         request_owned = request_source_discovery_enabled(turn.graph_context_receipt, turn.graph_context_execution)
@@ -556,9 +555,17 @@ class NativeBodyNavigation:
                 return
             context = a.native_corpus_context
             grant = self._commit(method, event_id=uuid4())
-            self._commit('observe_native_body_search', event_id=uuid4(), authorization_event_id=grant.event_id,
-                capture=lambda: capture_native_sources(managed_world_id=turn.world_id,
-                    principal=context.principal, prepared=context))
+        self._capture_search(grant, turn.world_id, context)
+
+    def _capture_search(self, grant, world_id, context):
+        from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
+
+        trace = getattr(self.adapter, "trace", None)
+        with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
+            capture = capture_native_sources(managed_world_id=world_id,
+                principal=context.principal, prepared=context)
+        self._commit('observe_native_body_search', event_id=uuid4(),
+            authorization_event_id=grant.event_id, capture=capture)
 
     def offered(self):
         from application_state.agent_conversation.native_corpus import (
@@ -718,39 +725,21 @@ class NativeBodyNavigation:
     def _commit(self, method, **fields):
         a = self.adapter
         trace = getattr(a, "trace", None)
-        if trace is not None:
-            for name in ("read", "capture"):
-                materialize = fields.get(name)
-                if callable(materialize):
-                    def measured(*args, _materialize=materialize, **kwargs):
-                        with trace.measure_host_work("native_source_materialization"):
-                            return _materialize(*args, **kwargs)
-                    fields[name] = measured
         pending = type(a.fence.turn.graph_context_receipt) is t.BuildPendingContextReceiptV1
         with trace.measure_host_work("native_source_append") if trace is not None else nullcontext():
             if pending:
-                methods = {
-                    'authorize_native_body_search': 'authorize_pending_native_body_search',
-                    'observe_native_body_search': 'observe_pending_native_body_search',
-                    'authorize_native_body_reads': 'authorize_pending_native_body_reads',
-                    'observe_native_body_reads': 'observe_pending_native_body_reads',
-                    'authorize_native_direct_sources': 'authorize_pending_native_direct_sources',
-                    'observe_native_direct_source': 'observe_pending_native_direct_source',
-                }
-                if method not in methods:
-                    raise ValueError('Pending navigation requires its exact guarded source owner')
-                result = a.fence.commit(methods[method], authorize_current_access=a.pending_build_access, **fields)
+                fields['authorize_current_access'] = a.pending_build_access
             elif method in {'authorize_native_body_reads', 'authorize_native_direct_sources',
-                          'observe_native_body_reads', 'observe_native_direct_source'}:
+                          'observe_native_body_reads', 'observe_native_direct_sources'}:
                 events = a.fence.commit_session_source_events(method, **fields)
                 if events is not None:
-                    return events[0] if method == 'observe_native_direct_source' else events
-            if not pending:
-                result = a.fence.commit(method, **fields)
+                    return events
+            result = a.fence.commit(method, **fields)
         a.turn = result[0]
-        if method in {'authorize_native_direct_sources', 'authorize_native_body_reads', 'observe_native_body_reads'}:
+        if method in {'authorize_native_direct_sources', 'authorize_native_body_reads',
+                      'observe_native_body_reads', 'observe_native_direct_sources'}:
             by_id = {event.event_id: event for event in result[0].graph_context_execution.events}
-            return tuple(by_id[row['event_id']] for row in fields['reads' if method == 'observe_native_body_reads' else 'grants'])
+            return tuple(by_id[row['event_id']] for row in fields.get('reads', fields.get('grants', ())))
         if pending:
             return next(e for e in result[0].graph_context_execution.events if e.event_id == fields['event_id'])
         return result[0].graph_context_execution.events[-1]
@@ -784,8 +773,9 @@ class NativeBodyNavigation:
 
     def _select_with_read_session(self, handles, source_session):
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
+        from application_state.agent_conversation.native_reads import NativeBodyCapture
         from ..integrations.dungeonmind.native_corpus_source import (
-            NativeCorpusContext, capture_native_sources, read_native_corpus_member, read_direct_native_source,
+            NativeCorpusContext, read_native_corpus_member, read_direct_native_source,
         )
         a = self.adapter
         context = getattr(a, "native_corpus_context", None)
@@ -793,10 +783,15 @@ class NativeBodyNavigation:
             raise ValueError("Native navigation requires its original trusted source context")
         reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
 
+        def read_direct(grant):
+            return read_direct_native_source(context, authority=grant.authority,
+                source_artifact_id=grant.source_artifact_id, source_revision_id=grant.source_revision_id,
+                content_sha256=grant.content_sha256)
+
         def read_member(authority, member):
             nonlocal reuse_connection
             if reuse_connection is not None:
-                # This runs inside the existing authorized read callback.
+                # Reuse the Core transport after the APP grant is durable.
                 source_session.enter_context(reuse_connection())
                 reuse_connection = None
             return read_native_corpus_member(
@@ -808,10 +803,9 @@ class NativeBodyNavigation:
                 or any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles)):
             raise ValueError("Native source selection differs from its offered current catalog")
         from .native_retrieval_activity import observe_native_retrieval
-        pending_direct = {}
-        completed_body_handles = set()
+        completed_handles = set()
         for index, handle in enumerate(handles):
-            if handle in completed_body_handles or handle not in offered or self._fulfilled_in_current_selection(handle):
+            if handle in completed_handles or handle not in offered or self._fulfilled_in_current_selection(handle):
                 continue  # Its exact text was already read in this selected batch.
             with a.fence.renewer._lock:
                 session = a.fence.renewer._session
@@ -822,20 +816,17 @@ class NativeBodyNavigation:
                 is_direct = handle.startswith('native-direct-source:')
                 if is_direct:
                     choices = self._source_choices()
-                    if handle not in pending_direct:
-                        group = []
-                        for selected_handle in handles[index:]:
-                            if not selected_handle.startswith('native-direct-source:'):
-                                break
-                            pair, digest, _ = choices[selected_handle]
-                            group.append((selected_handle, dict(event_id=uuid4(),
-                                source_artifact_id=pair[0], source_revision_id=pair[1], content_sha256=digest)))
-                        grants = self._commit('authorize_native_direct_sources', grants=tuple(row for _, row in group))
-                        pending_direct.update((selected_handle, grant) for (selected_handle, _), grant in zip(group, grants, strict=True))
-                    auth = pending_direct.pop(handle)
-                    _, _, display = choices[handle]
+                    group = []
+                    for selected_handle in handles[index:]:
+                        if not selected_handle.startswith('native-direct-source:'):
+                            break
+                        pair, digest, _ = choices[selected_handle]
+                        group.append((selected_handle, dict(event_id=uuid4(),
+                            source_artifact_id=pair[0], source_revision_id=pair[1], content_sha256=digest)))
+                    grants = self._commit('authorize_native_direct_sources', grants=tuple(row for _, row in group))
                     operation = 'source_document_read'
-                    label = source_display_name(display, 'Admitted source')
+                    direct_group = tuple((h, grant, source_display_name(choices[h][2], 'Admitted source'))
+                        for (h, _), grant in zip(group, grants, strict=True))
                 elif is_search:
                     auth = self._commit("authorize_native_body_search", event_id=uuid4())
                     operation = 'source_search'
@@ -850,53 +841,82 @@ class NativeBodyNavigation:
                     if turn is not None:
                         _, search, _, _ = self._events(turn)
                         search_event_id = search.event_id
-                        selection_handles = current_selection(turn).selected_handles
+                        selection_handles = tuple(current_selection(turn).selected_handles)
                         catalog = next(row for row in search.catalogs if row.catalog_sha256 == catalog_sha)
                     else:
                         search_event_id, selection_handles, catalog = session.source_batch_catalog(catalog_sha)
-                    group_handles = [handle]
+                    catalogs = {catalog_sha: catalog}
+                    extents = [(handle, catalog_sha, section)]
                     if kind == 'section' and 'native-full-document:' + catalog_sha not in selection_handles:
                         position = selection_handles.index(handle)
-                        for following in handles[index + 1:]:
-                            if (not following.startswith('native-body:' + catalog_sha + ':')
-                                    or selection_handles.index(following) != position + len(group_handles)
+                        following_selections = selection_handles[position + 1:]
+                        for following, selected in zip(handles[index + 1:], following_selections):
+                            if (following != selected or not following.startswith('native-body:')
+                                    or following not in offered
                                     or self._fulfilled_in_current_selection(following)):
                                 break
-                            group_handles.append(following)
+                            following_sha, following_section = following.removeprefix('native-body:').split(':', 1)
+                            if 'native-full-document:' + following_sha in selection_handles:
+                                break
+                            if following_sha not in catalogs:
+                                if turn is None:
+                                    _, _, catalogs[following_sha] = session.source_batch_catalog(following_sha)
+                                else:
+                                    catalogs[following_sha] = next(row for row in search.catalogs
+                                        if row.catalog_sha256 == following_sha)
+                            extents.append((following, following_sha, following_section))
                     grants = self._commit('authorize_native_body_reads', grants=tuple(dict(
-                        event_id=uuid4(), search_event_id=search_event_id, catalog_sha256=catalog_sha,
-                        retrieval_kind=kind, section_id=None if kind == 'full_document' else h.removeprefix('native-body:').split(':', 1)[1])
-                        for h in group_handles))
+                        event_id=uuid4(), search_event_id=search_event_id, catalog_sha256=digest,
+                        retrieval_kind=kind, section_id=section_id) for _, digest, section_id in extents))
+                    from application_state.agent_conversation.build_pending_native import read_source_authority
+                    body_authority = (context.authority if turn is None else
+                        read_source_authority(turn.graph_context_receipt, turn.graph_context_execution))
                     operation = 'source_document_read' if kind == 'full_document' else 'source_section_read'
-                    body_group = tuple((h, g, self._read_label(catalog, g.section_id))
-                        for h, g in zip(group_handles, grants, strict=True))
-            if not is_direct and not is_search:
-                for h, g, label in body_group:
-                    observe_native_retrieval(a, operation, h, label=label)
-                with a.fence.renewer._lock:
-                    results = self._commit('observe_native_body_reads', reads=tuple(dict(
-                        event_id=uuid4(), authorization_event_id=g.event_id) for _, g, _ in body_group),
-                        read=read_member)
-                for (h, _, label), result in zip(body_group, results, strict=True):
-                    observe_native_retrieval(a, operation, h, label=label, completed=True,
-                        unavailable=result.excerpt is None)
-                    completed_body_handles.add(h)
+                    body_group = tuple((h, g, self._read_label(catalogs[digest], g.section_id))
+                        for (h, digest, _), g in zip(extents, grants, strict=True))
+            if is_direct:
+                trace = getattr(a, 'trace', None)
+                reads = []
+                try:
+                    for h, grant, label in direct_group:
+                        observe_native_retrieval(a, operation, h, label=label)
+                        with trace.measure_host_work('native_source_materialization') if trace is not None else nullcontext():
+                            result = read_direct(grant)
+                        reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
+                finally:
+                    if reads:
+                        outcomes = self._commit('observe_native_direct_sources', reads=tuple(reads))
+                        for (h, _, label), outcome in zip(direct_group, outcomes):
+                            observe_native_retrieval(a, operation, h, label=label, completed=True,
+                                unavailable=outcome.excerpt is None)
+                            completed_handles.add(h)
                 continue
-            # Capture owns the same claim lock. Persist the issued request before
-            # I/O, outside that lock; each materialization uses the latest turn.
+            if not is_direct and not is_search:
+                captures = {}
+                reads = []
+                trace = getattr(a, "trace", None)
+                try:
+                    for h, grant, label in body_group:
+                        observe_native_retrieval(a, operation, h, label=label)
+                        digest = grant.catalog_sha256
+                        if digest not in captures:
+                            member = catalogs[digest].source
+                            with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
+                                text = read_member(body_authority, member)
+                            captures[digest] = NativeBodyCapture(body_authority, member, text)
+                        reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id))
+                finally:
+                    if reads:
+                        results = self._commit('observe_native_body_reads', reads=tuple(reads),
+                            capture=tuple(captures.values()))
+                        for (h, _, label), result in zip(body_group[:len(reads)], results, strict=True):
+                            observe_native_retrieval(a, operation, h, label=label, completed=True,
+                                unavailable=result.excerpt is None)
+                            completed_handles.add(h)
+                continue
             observe_native_retrieval(a, operation, handle, label=label)
-            with a.fence.renewer._lock:
-                if is_direct:
-                    result = self._commit('observe_native_direct_source', event_id=uuid4(), authorization_event_id=auth.event_id,
-                        read=lambda grant: read_direct_native_source(context, authority=grant.authority,
-                            source_artifact_id=grant.source_artifact_id, source_revision_id=grant.source_revision_id,
-                            content_sha256=grant.content_sha256))
-                elif is_search:
-                    result = self._commit("observe_native_body_search", event_id=uuid4(), authorization_event_id=auth.event_id,
-                        capture=lambda: capture_native_sources(managed_world_id=world_id,
-                            principal=context.principal, prepared=context))
-            observe_native_retrieval(a, operation, handle, label=label, completed=True,
-                unavailable=not is_search and result.excerpt is None)
+            self._capture_search(auth, world_id, context)
+            observe_native_retrieval(a, operation, handle, label=label, completed=True)
         return {"schema": "dmb_native_body_navigation_result_v1", "body_text_exposed": False}
 
     def unavailable(self, code):

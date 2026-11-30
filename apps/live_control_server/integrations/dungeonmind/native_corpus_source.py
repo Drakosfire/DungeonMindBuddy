@@ -5,7 +5,7 @@ from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
 from types import MappingProxyType
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
 from dungeonmind.application.vnext import (
@@ -20,6 +20,7 @@ from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledg
 from application_state.agent_conversation.native_statement_input import canonical
 from application_state.agent_conversation.native_corpus import (
     NativeCorpusAuthorityV1,
+    NativeCorpusCapture,
     NativeCorpusMemberV1,
 )
 from application_state.world_catalog.service import reuse_world_read_connection
@@ -54,14 +55,6 @@ class NativeCorpusContext:
     def source_presentation(self):
         from ...services.native_source_display import captured_source_presentation
         return MappingProxyType(captured_source_presentation(self.access, self.authority.managed_world_id))
-
-
-@dataclass(frozen=True)
-class NativeCorpusCapture:
-    authority: NativeCorpusAuthorityV1
-    members: tuple[NativeCorpusMemberV1, ...]
-    bodies: Mapping[tuple[str, str], str]
-    unavailable_source_count: int
 
 
 def _ref(ref, family):
@@ -326,7 +319,30 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         if prepared.resolve_identity(managed_world_id) != prepared.binding:
             raise ValueError("Native source ownership changed during capture")
         _guest_access(principal, managed_world_id)
-        return NativeCorpusCapture(authority, tuple(members), MappingProxyType(bodies), unavailable)
+        return NativeCorpusCapture(authority, tuple(members), bodies, unavailable)
+
+
+def verify_native_corpus_member_access(*, authority, member, principal, prepared):
+    """Check current access for a retained exact member without opening its body."""
+    from dungeonmind.application.vnext import list_admitted_native_text_sources
+
+    with ExitStack() as scope:
+        fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
+        evidence = fresh.access.parsed.evidence_by_id.get(member.evidence_ref_id)
+        if (evidence is None or evidence.source_artifact_id != member.artifact.source_artifact_id
+                or evidence.source_revision_id != member.revision.source_revision_id
+                or evidence.source_span_ref_id != member.access_span_id):
+            raise ValueError("Retained source member differs from original revision membership")
+        catalog = list_admitted_native_text_sources(fresh.access, evidence_ref_ids=(member.evidence_ref_id,))
+        if not catalog.complete or len(catalog.sources) != 1:
+            raise ValueError("Retained source member is no longer authorized")
+        entry, = catalog.sources
+        if (entry.evidence_ref_ids != (member.evidence_ref_id,)
+                or entry.source_revision.content_sha256 != member.revision.content_sha256):
+            raise ValueError("Retained source member differs from its exact admitted revision")
+        if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
+            raise ValueError("Native source ownership changed during access verification")
+        _guest_access(principal, authority.managed_world_id)
 
 
 def read_native_corpus_member(*, authority, member, principal, prepared):
