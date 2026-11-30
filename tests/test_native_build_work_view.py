@@ -90,8 +90,9 @@ def test_reader_reconstructs_historical_and_semantic_edit_targets(monkeypatch, s
     host['captured_editor'] = {'basis': {'caret': 987650, **({'selection': selection} if selection else {})}}
     execution.policy.provider_roles = SimpleNamespace(writer=SimpleNamespace(model='fixture-writer'))
     monkeypatch.setattr(primary, 'native_work_frame', lambda *_: host)
-    historical = semantic_frame(host, execution)
+    historical = semantic_frame(host, execution, semantic_edit_target=False)
     future = semantic_frame(host, execution, semantic_edit_target=True)
+    assert semantic_frame(host, execution) == future
     assert historical['build_work']['edit_target']['caret'] == 987650
     expected = {'kind': 'replace_selection', 'text': selection['text']} if selection else {'kind': 'insert_at_caret'}
     assert future['build_work']['edit_target'] == expected
@@ -181,6 +182,17 @@ def test_semantic_page_offer_packet_cross_checks_both_carriers():
                 {'type': 'input_text', 'text': json.dumps(altered)}, image]}]})
     historical = '{"task":"compose_current_page","page_body_offer":{"end":42}}'
     assert proposal_packet_text({'input': historical}) == historical
+
+
+@pytest.mark.parametrize('extra', [
+    {'page_end_offer': {'end': 42}},
+    {'page_body_offer': {'end': 42}},
+    {'boundary_editor_json': '{}'},
+])
+def test_default_preserves_existing_projection_for_competing_authorities(extra):
+    host, execution = example()
+    host['captured_editor'] = {'basis': {'caret': 17}, **extra}
+    assert semantic_frame(host, execution) == semantic_frame(host, execution, semantic_edit_target=False)
 
 
 @pytest.mark.parametrize('digest', [None, '', 'not-a-digest'])
@@ -751,16 +763,16 @@ def test_captured_target_writer_admission_and_readback(lane, tmp_path, monkeypat
     original = native_writer.authoring_input
     contexts = []
 
-    def test_only_producer(native_context, capability, instruction, operation):
+    def capture_producer(native_context, capability, instruction, operation):
         contexts.append(native_context)
         material = original(native_context, capability, instruction, operation)
-        if semantic:
+        if not semantic:
             receipt, execution, work = native_context
             host = native_writer.model_work_frame(receipt, execution, **work)
-            material['surface_work'] = semantic_frame(host, execution, semantic_edit_target=True)
+            material['surface_work'] = semantic_frame(host, execution, semantic_edit_target=False)
         return material
 
-    monkeypatch.setattr(native_writer, 'authoring_input', test_only_producer)
+    monkeypatch.setattr(native_writer, 'authoring_input', capture_producer)
     if interrupted:
         from application_state.agent_conversation import AgentConversationService
 
@@ -817,3 +829,118 @@ def test_captured_target_writer_admission_and_readback(lane, tmp_path, monkeypat
             with pytest.raises(ValueError):
                 native_writer.verify_input_records(receipt, interrupted_prefix, authorization, raw, **work,
                                                    retained_build_proof=True)
+
+
+@pytest.mark.parametrize('selection', [False, True])
+def test_image_direction_uses_semantic_capture_without_activating_an_edit(lane, tmp_path, monkeypatch, selection):
+    from application_state.agent_conversation.build_intentional_response import selected_action
+    from application_state.build_proposal.service import BuildProposalService
+
+    def send(client, _world, body, _decisions):
+        if selection:
+            body['build_write_capability']['basis']['selection'] = {'end': 3, 'text': 'An'}
+        return client.post('/api/live/agent/turn', json=body)
+
+    run = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, 'image',
+        requested_work='prepare_image', message='Prepare an illustration of this page.',
+        capture_pending=True, dispatch=send)
+    assert run.response.status_code == 200, run.response.text
+    body = json.loads(run.writer.calls[-1].content)
+    packet = json.loads(body['input'])
+    assert packet['task'] == 'prepare_image_direction'
+    assert selected_action(run.turn.graph_context_execution).operation == 'prepare_build_image'
+    assert packet['surface_work']['build_work']['edit_target'] == (
+        {'kind': 'replace_selection', 'text': 'An'} if selection else {'kind': 'insert_at_caret'})
+    assert 'Nothing has been generated, inserted or saved' in body['instructions']
+    assert not BuildProposalService().list(run.world, run.turn.conversation_id)
+
+    def keys(value):
+        if isinstance(value, dict):
+            return set(value) | set().union(*(keys(item) for item in value.values()))
+        if isinstance(value, list):
+            return set().union(*(keys(item) for item in value))
+        return set()
+
+    assert not {'caret', 'world_id', 'document_id', 'content_sha256', 'draft_sha256',
+                'editor_sha256', 'idempotency_key', 'conversation_id'} & keys(packet)
+
+
+@pytest.mark.parametrize('historical', [False, True])
+def test_captured_proposal_retains_related_page_citation(lane, tmp_path, monkeypatch, historical):
+    from application_state.build_proposal.service import BuildProposalService
+    original = native_writer.authoring_input
+
+    if historical:
+        def legacy(native_context, capability, instruction, operation):
+            material = original(native_context, capability, instruction, operation)
+            receipt, execution, work = native_context
+            host = native_writer.model_work_frame(receipt, execution, **work)
+            material['surface_work'] = semantic_frame(host, execution, semantic_edit_target=False)
+            return material
+        monkeypatch.setattr(native_writer, 'authoring_input', legacy)
+
+    run = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
+        requested_work='write_current_page', message='Add an inventory table.',
+        source_need='source_lookup', read_optional_page=True, cite_optional_page=True,
+        proposal_markdown='| towels | 6 |', capture_pending=True)
+    assert run.response.status_code == 200, run.response.text
+    proposal, = BuildProposalService().list(run.world, run.turn.conversation_id)
+    citation, = proposal.proposal.citations
+    assert citation.quote == 'The linen inventory lists six towels.'
+    assert citation.supports == '| towels | 6 |'
+
+
+def test_discussion_without_captured_editor_preserves_writer_work(lane, tmp_path, monkeypatch):
+    from application_state.agent_conversation import native_build_work_view as view
+    original = view.semantic_frame
+    observed = []
+
+    def capture(host, execution, **kwargs):
+        result = original(host, execution, **kwargs)
+        if 'semantic_edit_target' not in kwargs and 'captured_editor' not in host:
+            observed.append(result == original(host, execution, **kwargs, semantic_edit_target=False))
+        return result
+
+    monkeypatch.setattr(view, 'semantic_frame', capture)
+    run = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work='discuss', message='Discuss this draft.', capture_write=True,
+        capture_pending=True, source_need='anchored')
+    assert run.response.status_code == 200, run.response.text
+    assert observed and all(observed)
+
+
+@pytest.mark.parametrize('historical', [False, True])
+def test_captured_proposal_retains_recap_citation(lane, tmp_path, monkeypatch, historical):
+    from application_state.build_proposal.service import BuildProposalService
+    from tests.test_surface_native_build_ordinary import STAFL_RECAP
+    original = native_writer.authoring_input
+    if historical:
+        def legacy(native_context, capability, instruction, operation):
+            material = original(native_context, capability, instruction, operation)
+            receipt, execution, work = native_context
+            host = native_writer.model_work_frame(receipt, execution, **work)
+            material['surface_work'] = semantic_frame(host, execution, semantic_edit_target=False)
+            return material
+        monkeypatch.setattr(native_writer, 'authoring_input', legacy)
+    def send(client, _world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    run = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
+        requested_work='write_current_page', message='Summarize Stafl and the early sessions on this page.',
+        native_body='direct_support', native_source_text=STAFL_RECAP, cite_native_recap=True,
+        proposal_markdown='Stafl offers to identify the party’s items.', capture_pending=True, dispatch=send)
+    assert run.response.status_code == 200, run.response.text
+    proposal, = BuildProposalService().list(run.world, run.turn.conversation_id)
+    if not proposal.proposal.recap_citations:
+        raise AssertionError('No recap citation; events: ' + ','.join(
+            event.kind for event in run.turn.graph_context_execution.events))
+    citation, = proposal.proposal.recap_citations
+    assert citation.quote == 'Before heading to sleep Stafl asks'
+    assert citation.supports == 'Stafl offers to identify the party’s items.'
+
+
+def test_unknown_captured_writer_outcome_does_not_replay(lane, tmp_path, monkeypatch):
+    _fresh_case(lane, tmp_path, monkeypatch, 'retry_unknown', True, False, True,
+        requested_work='write_current_page', message='Add a short entry to this page.',
+        capture_pending=True)
