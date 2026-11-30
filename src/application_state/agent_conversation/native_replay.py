@@ -48,6 +48,7 @@ def _replay_query(receipt, execution, *, stop=None):
     query = receipt.get("native_query") if isinstance(receipt, dict) else None
     if not isinstance(query, dict) or query.get("schema") not in {
         "dmb_native_build_query_pending_v1", "dmb_native_build_selected_source_query_pending_v1",
+        "dmb_native_build_request_query_v1",
     }:
         return query
     from .native_context import NativeBuildQueryPendingV1, NativeBuildSelectedSourceQueryPendingV1, SurfaceNativeContextReceiptV1
@@ -57,6 +58,11 @@ def _replay_query(receipt, execution, *, stop=None):
     ledger = SurfaceNativeExecutionV1.model_validate_json(json.dumps(
         execution | {"events": execution["events"][:stop]},
     ))
+    if query.get("schema") == "dmb_native_build_request_query_v1":
+        from .build_pending_native import observed_build_source
+
+        source = observed_build_source(context, ledger)
+        return None if source is None else source[1].model_dump(mode="json", by_alias=True)
     _join_context_binding(context, ledger)
     query = effective_native_query(context, ledger)
     return None if isinstance(query, (NativeBuildQueryPendingV1, NativeBuildSelectedSourceQueryPendingV1)) else query.model_dump(mode="json", by_alias=True)
@@ -101,7 +107,8 @@ def load_native_replay_read(*, world_id, turn_id, trace_id, sequence, assertion_
     with unit_of_work(_ready_dsn()) as conn:
         row = conn.execute(
             """SELECT t.conversation_id, t.answer_composition_kind,
-                      t.graph_context_receipt, t.graph_context_execution,
+                      t.graph_context_receipt,
+                      agent.reconstruct_plan_execution(t.turn_id, t.revision, t.attempt, t.graph_context_execution),
                       capture.attempt, capture.payload,
                       (SELECT min((later.payload->>'execution_start_sequence')::integer)
                        FROM agent.turn_context_trace AS later
