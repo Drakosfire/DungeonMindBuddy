@@ -93,10 +93,10 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
             (reviewed if rules.selected else candidates).append(rules_candidate())
         return PlanJevDispatch(adapter, candidates, dialogue=dialogue,
             examined_candidates=reviewed, allowed_operations=('select_candidates', 'finish_retrieval'))
-    async def dispatch(producing):
+    async def dispatch(producing, client):
         harness.failure_stage = 'controller_dispatch'
         try:
-            await producing.run(transport=harness.decision_transport)
+            await producing.run(client=client)
         finally:
             if producing.call is not None:
                 harness.calls.append(producing.call)
@@ -104,5 +104,5 @@ async def run_pending_native_retrieval(adapter, harness, *, dialogue=(), rules=N
             if producing.response_received:
                 harness.failure_stage = 'controller_validation'
 
-    await run_retrieval_loop(advance, dispatch)
+    await run_retrieval_loop(advance, dispatch, adapter=adapter, transport=getattr(harness, "decision_transport", None))
     return {}  # Build's writer reconstructs its actual stored work.
