@@ -660,8 +660,14 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
             assert evidence[0]['role'] == 'user'
             if creative:
                 assert HTTP_PASSAGE not in prose
+                recall = self.adapter.request.message == 'What token was accepted at dawn?'
+                if recall:
+                    assert long_context
+                    assert any('The keeper accepts a blue bead at dawn.' in row['content'] for row in messages)
+                answer = ('The keeper accepts a blue bead at dawn.' if recall else 'Lantern Quay.')
                 self.text = json.dumps({'schema': 'dmb_surface_evidence_answer_v8', 'limitations': [],
-                    'requested_detail_gaps': [], 'answer_segments': [{'kind': 'proposal', 'label': 'invented_idea', 'text': 'Lantern Quay.'}]})
+                    'requested_detail_gaps': [], 'answer_segments': [
+                        {'kind': 'proposal', 'label': 'invented_idea', 'text': answer}]})
                 return await super().handle_async_request(request)
             handles = re.findall(r'^\[(body\d+)\] [^\n]+$', prose, re.MULTILINE)
             assert len(handles) == 1, prose
