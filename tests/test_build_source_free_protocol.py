@@ -53,13 +53,16 @@ def test_pending_submission_and_actual_stored_row_roundtrip_without_core():
 
 @pytest.mark.parametrize("mutation", [None, "conversation", "question", "world", "authority", "event"])
 def test_shared_unacquired_build_request_reader_reloads_without_granting_access(mutation):
+    from datetime import UTC, datetime, timedelta
+
     from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1
     from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
     from application_state.agent_conversation.native_retrieval import owner
     from tests.test_surface_native_execution import controller
 
     sub = pending_submission()
-    row, references = stored_row(retained(sub))
+    running = retained(sub, status="running", attempt=1, claim_expires_at=datetime.now(UTC) + timedelta(minutes=1))
+    row, references = stored_row(running)
     receipt = row["graph_context_receipt"]
     receipt["schema"] = "dmb_surface_native_context_receipt_v1"
     receipt["native_query"] = NativeBuildRequestQueryV1(
@@ -100,6 +103,7 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
         return
     restored = repository._turn_from_row(None, row, references=references)
     assert type(restored.graph_context_execution) is SurfaceNativeExecutionV1
+    assert restored.status == "running"
     assert restored.graph_context_receipt.native_query.question == sub.user_text
     assert restored.graph_context_receipt.source_authority == sub.graph_context_receipt.source_observation
     with pytest.raises(ValueError, match="actual running surface owner"):
