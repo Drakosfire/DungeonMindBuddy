@@ -202,6 +202,14 @@ An exact-head check establishes only the revision tested.
 For evidence carried into a serving revision, follow [Delivery and deployment](#delivery-and-deployment).
 Record incomplete, stale, and failed checks accurately.
 
+For local foreground pytest work, when installed, use
+`"$HOME/.local/libexec/run_managed_test.py" -- <pytest command>` so the user
+timer can stop that exact worker if Codex records an interruption. Use it only
+when pytest descendants should not survive the shell call. The timer does not
+clean files, databases, unmanaged tests, or workers that ignore SIGTERM. If the
+wrapper is unavailable or a test intentionally outlives its shell, supervise
+and verify its teardown explicitly. See the [interrupted-worker guide](https://github.com/Drakosfire/DungeonOverMind/blob/main/scripts/README.md#interrupted-codex-test-workers).
+
 Database checks use one explicitly owned disposable App clone per workstream,
 reused across serial cases and retries. Prepare/reset fixture state between cases;
 close workers and connections before final exact-clone teardown after acceptance
