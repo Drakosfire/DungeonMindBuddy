@@ -416,7 +416,7 @@ class PlanJevWriter:
         self.output_reserve = native_budget.output_reserve_tokens if native_budget is not None else adapter.budget['outputReserveTokens']
         self.context_limit = native_budget.context_limit_tokens if native_budget is not None else adapter.budget['contextLimitTokens']
         from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
-        from application_state.agent_conversation.native_execution import BuildPendingExecutionV1
+        from application_state.agent_conversation.native_execution import BuildPendingExecutionV1, uses_build_source_observation
         self.shared = (type(adapter.fence.turn.graph_context_receipt) is t.SurfaceNativeContextReceiptV1
             or (type(adapter.fence.turn.graph_context_receipt), type(adapter.fence.turn.graph_context_execution))
                 == (BuildPendingContextReceiptV1, BuildPendingExecutionV1))
@@ -431,7 +431,7 @@ class PlanJevWriter:
                 has_native_citable_evidence, native_output_format,
             )
             turn=adapter.fence.turn
-            if type(turn.graph_context_receipt) is BuildPendingContextReceiptV1:
+            if uses_build_source_observation(turn.graph_context_execution):
                 from application_state.agent_conversation.build_intentional_response import selected_action
                 if getattr(selected_action(turn.graph_context_execution), 'requested_work', None) == 'clarify_request':
                     if proof != {}:
@@ -716,7 +716,7 @@ class PlanJevWriter:
         if self.shared and self.typed_source_answer:
             self.instructions += SOURCE_BACKED_DISCUSSION_RESPONSE
             from application_state.agent_conversation.writer_evidence_selection import native_work_terminal
-            if (type(turn.graph_context_receipt) is BuildPendingContextReceiptV1
+            if (uses_build_source_observation(turn.graph_context_execution)
                     and native_work_terminal(turn) == {'status': 'ready', 'reason': 'pending_current_page_partial'}):
                 self.instructions += (
                     '\nWhen the selected current page explicitly says a requested detail remains open, '

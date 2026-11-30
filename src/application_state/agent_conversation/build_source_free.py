@@ -672,10 +672,10 @@ def pending_retained_work(execution):
     closure as discussion, with current access and pointer checks at admission.
     """
     from . import types as t
-    from .native_execution import BuildPendingExecutionV1
+    from .native_execution import uses_build_source_observation
     from .native_corpus import prior_conversation_work
     from .build_intentional_response import validate_resolution_metadata
-    if type(execution) is not BuildPendingExecutionV1:
+    if not uses_build_source_observation(execution):
         return None
     work = prior_conversation_work(execution.events, allow_discussion=True)
     if work is None:
@@ -694,19 +694,15 @@ def pending_retained_work(execution):
 def validate_pending_retained_admission(execution, event):
     """Structural closure; only the locked capture owner can create this event."""
     from . import types as t
-    from .native_corpus import prior_conversation_work
     from .native_execution import NativeBuildSourceSettledV1, SurfaceNativeExecutionV1
     if type(event) is not t.BuildPriorBodyEvidenceAdmittedV3:
         raise ValueError('Pending retained context requires its full current closure codec')
     prefix = execution.events[:event.sequence]
-    shared = type(execution) is SurfaceNativeExecutionV1
-    work = (prior_conversation_work(prefix, allow_discussion=True) if shared
-            else pending_retained_work(execution.model_copy(update={'events': prefix})))
-    valid_presentation = (event.presentation_policy == 'retained_conversation_full_v1' if shared
-                          else event.presentation_policy in {
-                              'retained_conversation_semantic_v3', 'retained_conversation_semantic_v4',
-                              'retained_conversation_semantic_v5',
-                          })
+    work = pending_retained_work(execution.model_copy(update={'events': prefix}))
+    valid_presentation = event.presentation_policy in {
+        'retained_conversation_semantic_v3', 'retained_conversation_semantic_v4',
+        'retained_conversation_semantic_v5',
+    } or (type(execution) is SurfaceNativeExecutionV1 and event.presentation_policy == 'retained_conversation_full_v1')
     if (work is None or work.event_id != event.work_event_id
             or event.world_id != execution.policy.action.intent.world_id
             or not valid_presentation

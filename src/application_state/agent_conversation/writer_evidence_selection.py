@@ -377,10 +377,10 @@ def native_conversation_terminal(turn):
         return None
     events = turn.graph_context_execution.events
     admissions = [event for event in events if isinstance(event, BuildPriorBodyEvidenceAdmittedV1)]
-    from .native_context import BuildPendingContextReceiptV1
+    from .native_execution import uses_build_source_observation
     from .build_source_free import pending_retained_work
     work = (pending_retained_work(turn.graph_context_execution)
-            if type(turn.graph_context_receipt) is BuildPendingContextReceiptV1
+            if uses_build_source_observation(turn.graph_context_execution)
             else prior_conversation_work(events, allow_discussion=any(
                 isinstance(event, BuildPriorBodyEvidenceAdmittedV3) for event in admissions)))
     if work is None or len(admissions) != 1 or admissions[0].work_event_id != work.event_id:

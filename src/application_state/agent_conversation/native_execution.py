@@ -1115,6 +1115,20 @@ def _validate_build_request_events(execution):
                     and event.native_query.question != execution.policy.action.intent.message):
                 raise ValueError("Settled query changed the pending author request")
             settled = True
+        elif type(event) is BuildSavedStatblockReadV1:
+            if not settled:
+                raise ValueError("Pending statblock acquisition requires settled source authority")
+            validate_saved_statblock_read(event, execution)
+            if event.pdf_support is not None:
+                pin = event.pdf_support.scope
+                authority = next(row.source_authority for row in execution.events[:event.sequence]
+                    if type(row) is NativeBuildSourceSettledV1)
+                if (pin.managed_world_id, pin.native_world_id, pin.binding_version, pin.revision_id) != (
+                    authority.managed_world_id, authority.native_world_id, authority.binding_version, authority.revision_id,
+                ):
+                    raise ValueError("Pending statblock passage differs from its settled Graph pin")
+                if any(not item.evidence_ref_id.startswith("ev:") for item in event.pdf_support.support):
+                    raise ValueError("Pending statblock acquisition requires stored passage evidence")
         elif type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
                 t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
                 t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
@@ -1155,7 +1169,8 @@ class SurfaceNativeExecutionV1(Strict):
             if any(type(event) not in (
                     t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
                     t.BuildOpeningIntentSelectedV1, BuildSourceScopeAuthorizedV1, t.BuildRequestedWorkResolutionV1,
-                    NativeBuildSourceSettledV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
+                    NativeBuildSourceSettledV1, BuildSavedStatblockReadV1,
+                    NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
                     NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
                     t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
                     t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
