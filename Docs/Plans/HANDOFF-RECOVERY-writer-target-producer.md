@@ -1,6 +1,6 @@
 # Recovery: semantic writer targets
 
-**ACTIVE.** The user authorized
+**ACTIVE for implementation; production activation HOLD.** The user authorized
 the broader recovery and production delivery. The page-offer reader
 [#5254](https://github.com/Drakosfire/DungeonMindBuddy/pull/5254) merged as
 `c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e` and is live via
@@ -142,12 +142,14 @@ an ordinary live workflow. Exact-head tests and independent review remain open.
 At `36f0badfcb4c4883c0b20a0c51b507d0cf4d6464`, independent cumulative review
 passed; 31 focused native projection and authenticated HTTP cases and 10
 receiver, contextual and image controls passed on the isolated App clone,
-with 19 and 3 existing fixture serializer warnings respectively. The original
-implementation hold is lifted for this bounded native slice, subject to the
-normal exact-head review, checks, serving-parent and rollback gates. Its diff
-does not change or newly enable the separately reachable non-native routes;
-their existing metadata exposure remains a required successor, not evidence of
-global prompt-boundary compliance. Unknown-outcome retry refusal and writer
-dispatch have focused controls, but duplicate HTTP POST safety remains open
-for the broader recovery objective. Neither this decision nor these tests
-qualifies blank-page placement or signed-in production acceptance.
+with 19 and 3 existing fixture serializer warnings respectively. These qualify
+the bounded native implementation but do not resolve the mandatory production
+prompt-boundary gate: the recovery owner must remediate the reachable non-native
+proposal route and insertion tool, and establish the legacy image route's
+reachability and safe serialized requests, with compatible reader-first recovery
+and independent review. Until that evidence is available, production activation
+is on HOLD. Unknown-outcome retry refusal and writer dispatch have focused
+controls, but duplicate HTTP POST safety remains open for the broader recovery
+objective. These tests do not qualify blank-page placement or signed-in production
+acceptance. The serving branch advanced to `5a5ff8f95ee1` after the recorded base;
+the actual live parent and safe release topology must be re-established.
