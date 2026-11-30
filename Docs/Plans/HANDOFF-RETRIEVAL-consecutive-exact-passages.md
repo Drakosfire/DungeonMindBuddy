@@ -1,0 +1,7 @@
+# RETRIEVAL: Batch consecutive exact passages
+
+Status: ACTIVE under the shared retrieval goal and #5188. Serial successor to merged #5196. Base `65d099e60cf3`, branch `codex/retrieval-batch-selected-source-extents`, existing shared-selected-graph-reads checkout. Write lease covers the shared corpus source navigator, App native read owner, its focused source tests, and this handoff.
+
+The ordinary Jev selection can choose adjacent exact passages from different source documents. Commit those grants together before source I/O, read each exact authorized catalog once outside the App claim lock, then commit the outcomes in selected order. Keep full-document coverage boundaries. On interrupted I/O settle only the captured prefix and leave unresolved grants fenced. Keep historical event shapes and receipt replay. Preserve the source bytes, citation identities, and current access checks.
+
+Verify in the disposable App owner fixture and the ordinary hosted-entry source tests. The retained Q06 stop on `09c453393eb9` (under `.lavish/shared-retrieval/ordinary-current-graph.fK9k5L/capture/Q06` in the Projects evidence checkout) records 14 distinct catalogs in two section runs of five and nine. The design takes the section grant/outcome commit count for that selection from 28 to four. This is a structural count on retained ordinary Jev selections. Keep primary data and model calls out of this slice. This verifies the shared acquisition mechanics and does not qualify ranking, live latency, or signed-in deployment.

@@ -905,6 +905,62 @@ def test_same_member_group_has_one_real_capture_and_atomic_exact_observations(
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize('interrupted', [False, True])
+def test_selected_body_batch_settles_exact_members_in_order(application_state_dsn, lane, interrupted):
+    from application_state.agent_conversation.native_corpus import (
+        NativeBodyReadObservedV1, select_native_body_excerpt)
+    from application_state.agent_conversation.native_reads import NativeBodyCapture
+    from application_state.errors import ApplicationStateValidationError
+
+    fixture, search, specifications = selected_body_group(lane, application_state_dsn, two_members=True)
+    first, second = search.catalogs
+    first_specs, second_specs = specifications(first), specifications(second)
+    specs = first_specs + second_specs
+    initial = fixture.current
+    append_native(fixture, 'authorize_native_body_reads', grants=specs)
+    granted = fixture.current
+    assert granted.revision == initial.revision + 1
+    assert tuple(event.event_id for event in granted.graph_context_execution.events[-len(specs):]) == tuple(
+        spec['event_id'] for spec in specs)
+    rows = tuple(dict(event_id=uuid4(), authorization_event_id=spec['event_id']) for spec in specs)
+    bodies = capture(lane, revision_id=search.catalogs[0].authority.revision_id).bodies
+    materials = tuple(NativeBodyCapture(c.authority, c.source,
+        bodies[c.source.artifact.source_artifact_id, c.source.revision.source_revision_id])
+        for c in search.catalogs)
+
+    with pytest.raises(ApplicationStateValidationError, match='exact authorized members'):
+        append_native(fixture, 'observe_native_body_reads', reads=rows, capture=materials[::-1])
+    with pytest.raises(ApplicationStateValidationError, match='complete captured prefix'):
+        append_native(fixture, 'observe_native_body_reads', reads=rows, capture=materials[:1])
+    assert fixture.service.inspect_turn(world_id=granted.world_id, turn_id=granted.turn_id) == granted
+
+    settled_rows = rows[:len(first_specs)] if interrupted else rows
+    settled_materials = materials[:1] if interrupted else materials
+    append_native(fixture, 'observe_native_body_reads', reads=settled_rows, capture=settled_materials)
+    settled = fixture.current
+    assert settled.revision == granted.revision + 1
+    observed = settled.graph_context_execution.events[-len(settled_rows):]
+    assert all(type(event) is NativeBodyReadObservedV1 for event in observed)
+    assert [event.authorization_event_id for event in observed] == [row['authorization_event_id'] for row in settled_rows]
+    assert [event.excerpt for event in observed] == [
+        select_native_body_excerpt(catalog, material.text, spec['section_id'])
+        for catalog, material in zip((first, second), settled_materials)
+        for spec in (first_specs if catalog == first else second_specs)
+    ]
+    _, fresh = append_native(fixture, 'observe_native_body_reads', reads=settled_rows, capture=settled_materials)
+    assert not fresh
+    if interrupted:
+        with pytest.raises(ApplicationStateValidationError, match='partial'):
+            append_native(fixture, 'observe_native_body_reads', reads=rows, capture=materials)
+        new_grant = second_specs[0] | {'event_id': uuid4()}
+        with pytest.raises(ApplicationStateValidationError, match='unresolved capture'):
+            append_native(fixture, 'authorize_native_body_reads', grants=(new_grant,))
+    else:
+        with pytest.raises(ApplicationStateValidationError, match='partial'):
+            append_native(fixture, 'observe_native_body_reads', reads=rows[:len(first_specs)], capture=materials[:1])
+    assert fixture.service.inspect_turn(world_id=settled.world_id, turn_id=settled.turn_id) == settled
+
+
 def test_native_body_observation_rejects_stale_claim_before_capture(application_state_dsn, lane):
     from application_state.errors import ApplicationStateConflictError
 
