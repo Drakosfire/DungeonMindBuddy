@@ -776,6 +776,13 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
         def plan_provider_checkpoint(self, _attempt_id):
             return None
 
+        def commit(self, method, **options):
+            assert method == '_advance_pending_build_ranked_decision'
+            access = options.pop('authorize_current_access')
+            assert access is state.authorize
+            return state.service._advance_pending_build_ranked_decision(
+                expected_revision=self.turn.revision, **keys, **options)
+
         def append(self, method, field, value, **options):
             assert method == '_advance_pending_build_ranked_decision'
             options.pop('authorize_current_access')
@@ -796,6 +803,9 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
 
         def _broker_execution(self):
             return self.fence.turn.graph_context_execution
+
+        def _broker_receipt(self):
+            return self.fence.turn.graph_context_receipt
 
         def _capture_prepared_prompt(self, *_args):
             pass
@@ -821,6 +831,40 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
     adapter = Adapter(fence=Fence(), pending_build_access=state.authorize, context_capture=None, failure=None,
         trace=None, rules_runtime=None)
     adapter._build_jev_accounting = ExperimentalAccounting('fixture', len)
+    from application_state.agent_conversation.writer_evidence_selection import native_work_terminal
+    if outcome == 'require_graph':
+        from apps.live_control_server.services.build_pending_source import (
+            PendingBuildSourcePreparation, prepare_pending_native_source,
+        )
+
+        context = SimpleNamespace(authority=authority)
+        query = prepared_query(authority).model_copy(update={'question': turn.user_text})
+        graph_context = SimpleNamespace(query=query)
+        def resolve(current, source):
+            assert source is context and state.depth == 0
+            assert current.graph_context_execution.events[-1].kind == 'native_plan_graph_query_started_v1'
+            assert current.graph_context_execution.events[-3].kept_seed_aliases == ('p1',)
+            state.materialized += 1
+            return graph_context, query
+
+        sdk_run = PlanGraphNeedDispatch.run
+        async def replay(dispatch):
+            return await sdk_run(dispatch, transport=Wire(), api_key='synthetic-not-secret')
+
+        monkeypatch.setattr(PlanGraphNeedDispatch, 'run', replay)
+        adapter.turn = ranked
+        adapter.pending_build_source_preparation = PendingBuildSourcePreparation(world_id=turn.world_id,
+            principal=SimpleNamespace(role='gm'), app_access=state.authorize,
+            prepare_source=lambda *_args, **_kwargs: (context, authority), resolve_query=resolve)
+        assert prepare_pending_native_source(adapter)
+        settled = state.turn
+        assert t.Turn.model_validate_json(settled.model_dump_json(by_alias=True)) == settled
+        assert settled.graph_context_execution.events[-1].native_query == query
+        assert native_work_terminal(settled) is None
+        assert adapter.native_query_context is graph_context
+        assert state.persisted == 9 and state.materialized == 1
+        return
+
     dispatch = PlanGraphNeedDispatch(adapter, dialogue=())
     observed = asyncio.run(dispatch.run(transport=Wire(), api_key='synthetic-not-secret'))
     assert observed.choice == choice and observed.kept_seed_aliases == ('p1',)
@@ -829,7 +873,6 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
     assert state.persisted == 6 and state.materialized == 0
 
     from application_state.agent_conversation.native_writer import model_frame
-    from application_state.agent_conversation.writer_evidence_selection import native_work_terminal
 
     if choice == 'require_graph':
         def transition(action, **fields):
@@ -847,17 +890,10 @@ def test_pending_build_ranked_capture_uses_the_live_claim_and_blocks_eager_graph
         with pytest.raises(ApplicationStateConflictError, match='decision before Graph preparation'):
             legacy_graph(revision=started.revision)
         assert state.persisted == 8 and state.materialized == 0
-        if outcome == 'uncertain_acquisition':
-            failed, _ = transition('fail')
-            assert t.Turn.model_validate_json(failed.model_dump_json(by_alias=True)) == failed
-            with pytest.raises(ApplicationStateValidationError, match='exact retained predecessor'):
-                transition('settle', query=query)
-            assert state.persisted == 9 and state.materialized == 0
-            return
-        settled, _ = transition('settle', query=query)
-        assert t.Turn.model_validate_json(settled.model_dump_json(by_alias=True)) == settled
-        assert settled.graph_context_execution.events[-1].native_query == query
-        assert native_work_terminal(settled) is None  # The retrieval loop still needs to crawl.
+        failed, _ = transition('fail')
+        assert t.Turn.model_validate_json(failed.model_dump_json(by_alias=True)) == failed
+        with pytest.raises(ApplicationStateValidationError, match='exact retained predecessor'):
+            transition('settle', query=query)
         assert state.persisted == 9 and state.materialized == 0
         return
 

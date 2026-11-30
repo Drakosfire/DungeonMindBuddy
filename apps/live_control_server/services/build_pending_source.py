@@ -1,6 +1,9 @@
 """Host-only pending Build source preparation and retained-query reopening."""
 from __future__ import annotations
 
+import asyncio
+import logging
+from contextlib import nullcontext
 from uuid import uuid4
 from application_state.agent_conversation import types as ledger
 from application_state.agent_conversation.build_source_free import build_observations, pending_source_work
@@ -80,6 +83,78 @@ class PendingBuildSourcePreparation:
                 raise ValueError('Pending reopening changed its original source authority')
         return context, authority
 
+    def _prepare_ranked(self, adapter, paths):
+        from application_state.agent_conversation.native_plan_graph_need import (
+            NativePlanGraphNeedObservedV1, NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryFailedV1,
+            NativePlanGraphQueryStartedV1, NativePlanSeedReadAuthorizedV1, NativePlanSeedReadSettledV1,
+        )
+        from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
+        from .plan_graph_need_dispatch import PlanGraphNeedDispatch, capture_ranked_sources
+
+        trace = getattr(adapter, 'trace', None)
+
+        def transition(action, **fields):
+            with trace.phase(f'build_ranked_graph_{action}') if trace is not None else nullcontext():
+                adapter.turn = _require_fresh_execution_append(adapter.fence.commit('_advance_pending_build_ranked_decision',
+                    graph_transition=action, event_id=uuid4(), authorize_current_access=adapter.pending_build_access,
+                    **fields))
+
+        events = adapter._broker_execution().events
+        last = events[-1]
+        if type(last) in (NativePlanGraphQueryStartedV1, NativePlanGraphQueryFailedV1):
+            raise AgentTurnServiceError('The earlier Graph acquisition has an uncertain outcome.',
+                code='build_graph_query_outcome_uncertain', status_code=409, provider_dispatched=False)
+        if last.kind in {'native_plan_graph_need_authorized_v1', 'provider_outcome'} and any(
+                event.kind == 'native_plan_graph_need_authorized_v1' for event in events):
+            raise AgentTurnServiceError('The earlier ranked decision has an uncertain outcome.',
+                code='build_graph_scope_uncertain', status_code=409, provider_dispatched=False)
+        if type(last) is NativePlanSeedReadAuthorizedV1:
+            raise AgentTurnServiceError('The earlier ranked source capture has an uncertain outcome.',
+                code='build_ranked_source_outcome_uncertain', status_code=409, provider_dispatched=False)
+        seed = next((event for event in events if type(event) is NativePlanSeedReadAuthorizedV1), None)
+        context, authority = self._source(adapter.turn, (seed.authority, None) if seed is not None else None)
+        if seed is None:
+            capture_ranked_sources(adapter, context, authority, paths)
+        elif authority != seed.authority:
+            raise AgentTurnServiceError('The ranked source authority changed before Graph preparation.',
+                code='native_hybrid_source_unavailable', status_code=409, provider_dispatched=False)
+        events = adapter._broker_execution().events
+        last = events[-1]
+        if type(last) is NativePlanSeedReadSettledV1:
+            decision = PlanGraphNeedDispatch(adapter, dialogue=())
+            observed = asyncio.run(decision.run())
+        else:
+            observed = next(event for event in events if type(event) is NativePlanGraphNeedObservedV1)
+        query_context = query = None
+        if observed.choice == 'no_graph':
+            transition('close')
+        elif observed.choice == 'require_graph':
+            if type(adapter._broker_execution().events[-1]) is not NativePlanGraphQueryAuthorizedV1:
+                transition('authorize')
+            transition('start')
+            try:
+                with trace.phase('build_ranked_graph_acquisition') if trace is not None else nullcontext():
+                    query_context, query = self.resolve_query(adapter.turn, context)
+                self._check_query_result(query_context, query)
+                transition('settle', query=query)
+            except Exception:
+                try:
+                    transition('fail')
+                except Exception:
+                    logging.getLogger(__name__).exception('Could not retain uncertain Build Graph failure')
+                raise
+        else:
+            raise AgentTurnServiceError('The saved context decision needs clarification before opening the Graph.',
+                code='build_graph_scope_uncertain', status_code=409, provider_dispatched=False)
+        return context, authority, query_context, query
+
+    @staticmethod
+    def _check_query_result(query_context, query):
+        if (type(query) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)
+                or (type(query) is NativeGraphQueryV4 and (query_context is None or query_context.query != query))
+                or (type(query) is NativePlanQueryUnavailableV1 and query_context is not None)):
+            raise ValueError('Pending source requires its exact query preparation owner')
+
     def prepare(self, adapter):
         """Publish host contexts only after the transactional access owner returns."""
         if not uses_build_source_observation(adapter._broker_execution()):
@@ -94,18 +169,23 @@ class PendingBuildSourcePreparation:
             pending_source_work(adapter._broker_execution())
             if observed.binding is None or observed.requested_or_observed_revision is None:
                 return False  # No later World/head may substitute for an unobserved scope.
-            def materialize(turn):
-                context, authority = self._source(turn)
-                query_context, query = self.resolve_query(turn, context)
-                if (type(query) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)
-                        or (type(query) is NativeGraphQueryV4 and (query_context is None or query_context.query != query))
-                        or (type(query) is NativePlanQueryUnavailableV1 and query_context is not None)):
-                    raise ValueError('Pending source requires its exact query preparation owner')
-                prepared.append((context, authority, query_context, query))
-                return authority, query
-            from .agent_turn_service import _require_fresh_execution_append
-            adapter.turn = _require_fresh_execution_append(adapter.fence.commit('settle_pending_build_source',
-                event_id=uuid4(), materialize_source=materialize, authorize_current_access=self._authorize))
+            from application_state.agent_conversation.native_plan_graph_need import NativePlanSeedReadAuthorizedV1
+            from .native_hybrid_seeds import configured_hybrid_models
+
+            paths = configured_hybrid_models()
+            if paths is not None or any(type(event) is NativePlanSeedReadAuthorizedV1
+                    for event in adapter._broker_execution().events):
+                prepared.append(self._prepare_ranked(adapter, paths))
+            else:
+                def materialize(turn):
+                    context, authority = self._source(turn)
+                    query_context, query = self.resolve_query(turn, context)
+                    self._check_query_result(query_context, query)
+                    prepared.append((context, authority, query_context, query))
+                    return authority, query
+                from .agent_turn_service import _require_fresh_execution_append
+                adapter.turn = _require_fresh_execution_append(adapter.fence.commit('settle_pending_build_source',
+                    event_id=uuid4(), materialize_source=materialize, authorize_current_access=self._authorize))
         else:
             def reopen(turn, source):
                 context, _ = self._source(turn, source)

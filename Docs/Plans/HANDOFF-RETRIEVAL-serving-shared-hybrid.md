@@ -138,6 +138,13 @@ source settlement for the exact pin and query. Verify that a duplicate or
 failed start cannot reopen discovery. The ordinary dispatch consumes these
 records in the following checkpoint on the same branch.
 
+The ordinary Build checkpoint connects the existing pending source
+preparation owner to ranking, the shared Jev dispatch, and the durable
+Graph transitions. It edits only `build_pending_source.py` and its
+focused replay in addition to this handoff, leaving the Build harness
+and recovery PRs alone. Verify real entry-point sequencing, exact
+source and citation projection, and that uncertain acquisition stops.
+
 Verify exact UTF-8 windows, tampered source rejection, stage order, durable
 citation authority, and a productive Graph hop. Use Q08 and Q13 to check
 seed availability before legacy narrowing. Record the cold index build
