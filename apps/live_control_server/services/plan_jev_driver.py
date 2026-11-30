@@ -298,17 +298,17 @@ class PlanJevDriver:
                 raise ValueError("Plan selection changed its offered catalog")
             native_handles = {candidate.handle for candidate in self.native_sources.offered()}
             from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1, selection_handle
-            from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_ids
+            from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
             query = getattr(self.adapter, 'native_query', None)
             if isinstance(query, NativeGraphQueryV4):
-                selected_ids = object_record_ids(query, selected.selected_handles,
-                    assertion=False, attempted=self.native_statement_attempts)
-                assertion_ids = object_record_ids(query, selected.selected_handles,
-                    assertion=True, attempted=self.native_assertion_attempts)
-                if selected_ids:
-                    self._read_native("statement", selected_ids)
-                if assertion_ids:
-                    self._read_native("assertion", assertion_ids)
+                if any(handle.startswith("native-object:") for handle in selected.selected_handles):
+                    from .native_object_navigation import read_selected_objects
+
+                    attempts = {"statement": self.native_statement_attempts, "assertion": self.native_assertion_attempts}
+                    for family, ids, unavailable in read_selected_objects(self.adapter, query, selected.selected_handles):
+                        attempts[family].update(ids)
+                        if unavailable:
+                            self.gaps.append(f"native_{family}_support_unavailable")
             elif isinstance(query, NativePlanQueryV1):
                 selected_ids = [m.statement_id for m in query.matches if selection_handle(query, m) in selected.selected_handles]
                 if selected_ids:
