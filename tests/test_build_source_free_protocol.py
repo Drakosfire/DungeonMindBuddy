@@ -4357,8 +4357,7 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
     from application_state.agent_conversation.native_retrieval import current_selection
     from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
-    from apps.live_control_server.services.build_pending_native_retrieval import PendingNativeRetrievalDriver
-    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
     monkeypatch.setenv('TYPESAFE_JEV_API_KEY', 'synthetic-only')
     calls = []
     class Transport(httpx2.AsyncBaseTransport):
@@ -4384,33 +4383,32 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
                 for i in range(60) for role in ('user', 'assistant'))
             candidates = (RetrievalCandidate(handle='native-object:host-only-choice', label='Maelthor',
                 kind='Native Graph object; open its complete admitted support'),)
-            driver = PendingNativeRetrievalDriver(adapter, candidates, dialogue=dialogue,
+            driver = PlanJevDispatch(adapter, candidates, dialogue=dialogue,
                 allowed_operations=('select_candidates', 'finish_retrieval'))
-            harness = BuildJevHarness(decision_transport=Transport(), accounting=adapter._build_jev_accounting)
-            harness.adapter, harness.calls, harness.timings, harness._inflight = adapter, [], [], {}
             if failure:
                 from generationengine import GenerationEngineError
                 from application_state.errors import ApplicationStateError
                 with pytest.raises((GenerationEngineError, ApplicationStateError)):
-                    asyncio.run(harness._decide(adapter, driver))
-                assert driver.selection is None and len(calls) == 1
-                replacement = PendingNativeRetrievalDriver(adapter, candidates, dialogue=dialogue,
+                    asyncio.run(driver.run(transport=Transport()))
+                assert driver.selection_event is None and len(calls) == 1
+                replacement = PlanJevDispatch(adapter, candidates, dialogue=dialogue,
                     allowed_operations=('select_candidates', 'finish_retrieval'))
                 with pytest.raises((GenerationEngineError, ApplicationStateError, ValueError)):
-                    asyncio.run(harness._decide(adapter, replacement))
-                assert replacement.selection is None and len(calls) == 1
+                    asyncio.run(replacement.run(transport=Transport()))
+                assert replacement.selection_event is None and len(calls) == 1
                 assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
                 return
-            asyncio.run(harness._decide(adapter, driver))
+            asyncio.run(driver.run(transport=Transport()))
             assert len(calls) == 1
             assert calls[0]['state']['dialogue_reference'] == list(dialogue)
             raw = json.dumps(calls[0])
-            for host in (driver.receipt.context_receipt_sha256, driver.before.execution_policy_sha256,
+            for host in (adapter.fence.turn.graph_context_receipt.context_receipt_sha256,
+                         adapter.fence.turn.graph_context_execution.execution_policy_sha256,
                          str(driver.parent.request_id), str(driver.parent.parent_attempt_id),
                          driver.parent.scope_sha256, driver.parent.source_revision, candidates[0].handle):
                 assert host not in raw
             selected = current_selection(adapter.fence.turn)
-            assert selected == driver.selection and selected.operation == operation
+            assert selected == driver.selection_event and selected.operation == operation
             assert selected.selected_handles == ([candidates[0].handle] if operation == 'select_candidates' else [])
             assert selected.actual_input_tokens == 23 and selected.actual_output_tokens == 4
             assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
@@ -5081,8 +5079,7 @@ def test_pending_native_finish_requires_real_owned_rules_ledger_closure(monkeypa
     from application_state.agent_conversation.rules_authority_policy import rules_capability, rules_submission_authorization_id
     from application_state.agent_conversation.rules_authority_types import RulesScopeV1
     from application_state.agent_conversation.rules_authority_events import empty_execution, RulesExecutionV1, RulesQueryObservedV1
-    from apps.live_control_server.services.build_pending_native_retrieval import PendingNativeRetrievalDriver
-    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
     from tests.test_surface_native_execution import outcomes, choice
     monkeypatch.setenv('TYPESAFE_JEV_API_KEY', 'synthetic-only')
     with pending_native_dispatch_case(monkeypatch, select_rules=True) as (state, auth, proof, response, call):
@@ -5127,16 +5124,14 @@ def test_pending_native_finish_requires_real_owned_rules_ledger_closure(monkeypa
                     'post_read_plan': {'type': 'choice', 'choice': 'review_after_reads', 'confidence': 1,
                         'probabilities': {'review_after_reads': 1, 'finish_if_selected_reads_succeed': 0}}}})
         with pending_app_runtime_case(monkeypatch, seed=state) as (_, adapter):
-            harness = BuildJevHarness(decision_transport=Transport(), accounting=adapter._build_jev_accounting)
-            harness.adapter, harness.calls, harness.timings, harness._inflight = adapter, [], [], {}
-            driver = PendingNativeRetrievalDriver(adapter, (), allowed_operations=('select_candidates', 'finish_retrieval'))
+            driver = PlanJevDispatch(adapter, (), allowed_operations=('select_candidates', 'finish_retrieval'))
             if settled:
-                asyncio.run(harness._decide(adapter, driver))
-                assert driver.selection.operation == 'finish_retrieval'
+                asyncio.run(driver.run(transport=Transport()))
+                assert driver.selection_event.operation == 'finish_retrieval'
             else:
                 with pytest.raises(ApplicationStateError, match='unresolved Rules read'):
-                    asyncio.run(harness._decide(adapter, driver))
-                assert driver.selection is None
+                    asyncio.run(driver.run(transport=Transport()))
+                assert driver.selection_event is None
                 assert not any(getattr(e, 'operation', None) == 'finish_retrieval' for e in state.turn.graph_context_execution.events)
 
 @pytest.mark.parametrize('mode', ['fresh', 'reuse', 'scope_changed', 'access_lost', 'access_changes', 'expired', 'expires_during', 'bool_revision'])
