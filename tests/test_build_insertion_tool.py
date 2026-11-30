@@ -53,12 +53,53 @@ def setup_tool(request, monkeypatch, *, timeout=False):
     return tool, message, wire, turn
 
 
+def assert_safe_continuation(tool_name, message, result_json, forbidden, validate):
+    from apps.live_control_server.services.agent_turn_service import _included_tool_payloads
+    from apps.live_control_server.services.build_insertion_tool import arguments_digest
+
+    args = message['arguments']
+    body = {'input': [dict(type='function_call', name=tool_name, call_id='call-1', arguments=json.dumps(args)),
+                      dict(type='function_call_output', call_id='call-1', output=result_json)]}
+    serialized = json.dumps(body)
+    for value in forbidden:
+        assert str(value) not in serialized
+    round_trip = json.loads(serialized)
+    assert _included_tool_payloads(round_trip, tool_name=tool_name) == [result_json]
+    permitted = {(arguments_digest(args), result_json)}
+    validate(round_trip, permitted)
+    round_trip['input'][1]['output'] += ' '
+    with pytest.raises(ValueError):
+        validate(round_trip, permitted)
+    round_trip['input'][1]['output'] = result_json
+    round_trip['input'][0]['arguments'] = json.dumps({**args, 'forged': True})
+    with pytest.raises(ValueError):
+        validate(round_trip, permitted)
+
+
+def parent_gate_fixture(monkeypatch):
+    from tests import test_agent_turn_service as fixture_module
+    original = fixture_module._related_recap_broker_fixture
+
+    def current_fence(patch):
+        fixture = original(patch)
+        fixture.adapter.fence.plan_provider_checkpoint = lambda _attempt: None
+        return fixture
+
+    monkeypatch.setenv('DMB_AGENT_PROMPT_CAPTURE', '0')
+    monkeypatch.setattr(fixture_module, '_related_recap_broker_fixture', current_fence)
+    return fixture_module._denial_authorization_fixture(monkeypatch)
+
+
 def test_tool_uses_real_generator_receipt_and_replays_without_second_call(request_case, monkeypatch):
     request, source, root = request_case
     request = request.model_copy(update={'basis': request.basis.model_copy(update={'editor_sha256': 'e' * 64})})
     tool, message, wire, _ = setup_tool(request, monkeypatch)
-    reply = json.loads(tool.dispatch(message)['resultJson'])
+    from apps.live_control_server.services.build_insertion_tool import validate_included_results
+    raw = tool.dispatch(message)['resultJson']
+    reply = json.loads(raw)
     assert reply['status'] == 'awaiting_approval'
+    assert_safe_continuation('propose_build_insertion', message, raw,
+        [request.idempotency_key, request.conversation_id], validate_included_results)
     row = BuildProposalService().get('elderwyld', request.idempotency_key)
     assert row.proposal.replacement_markdown == TABLE and row.reservation.origin is not None
     assert row.reservation.basis.editor_sha256 == 'e' * 64
@@ -68,17 +109,140 @@ def test_tool_uses_real_generator_receipt_and_replays_without_second_call(reques
     assert page_text(root, source.record.document_id) == source.markdown
     repeated = tool.dispatch({**message, 'operationId': 'host:g2'})
     assert json.loads(repeated['resultJson']) == reply and len(wire.calls) == 1
-    changed = tool.dispatch({**message, 'arguments': {'instruction': 'Replace it with something else'}})
+    changed_message = {**message, 'arguments': {'instruction': 'Replace it with something else'}}
+    changed = tool.dispatch(changed_message)
     assert json.loads(changed['resultJson'])['status'] == 'unavailable' and len(wire.calls) == 1
+    assert_safe_continuation('propose_build_insertion', changed_message, changed['resultJson'],
+        [request.idempotency_key, request.conversation_id], validate_included_results)
 
 
 def test_uncertain_generation_retains_action_and_never_regenerates(request_case, monkeypatch):
     request, _, _ = request_case
     tool, message, wire, _ = setup_tool(request, monkeypatch, timeout=True)
-    first = json.loads(tool.dispatch(message)['resultJson'])
+    from apps.live_control_server.services.build_insertion_tool import validate_included_results
+    raw = tool.dispatch(message)['resultJson']
+    first = json.loads(raw)
+    assert_safe_continuation('propose_build_insertion', message, raw,
+        [request.idempotency_key, request.conversation_id], validate_included_results)
     second = json.loads(tool.dispatch({**message, 'operationId': 'host:g2'})['resultJson'])
     assert first == second and first['status'] == 'unknown'
-    assert first['action_id'] == str(request.idempotency_key) and len(wire.calls) == 1
+    assert 'action_id' not in first and len(wire.calls) == 1
+
+
+def test_real_parent_gate_accepts_only_the_dispatched_insertion_result(request_case, monkeypatch):
+    from apps.live_control_server.services.build_insertion_tool import arguments_digest
+    from tests.test_agent_turn_service import _denial_call
+
+    request, _, _ = request_case
+    tool, message, wire, _ = setup_tool(request, monkeypatch)
+    output = tool.dispatch(message)['resultJson']
+    assert json.loads(output)['status'] == 'awaiting_approval'
+    adapter, authorize = parent_gate_fixture(monkeypatch)
+    adapter.build_insertion_results = {(arguments_digest(message['arguments']), output)}
+    items = _denial_call('propose_build_insertion', message['arguments'], output)
+    assert str(request.idempotency_key) not in json.dumps(items)
+    assert authorize(items)
+    assert len(wire.calls) == 1
+
+
+@pytest.mark.parametrize(('kind', 'scenario'), [
+    ('insertion', 'ready'), ('insertion', 'unknown'), ('insertion', 'unavailable'),
+    ('image', 'ready'), ('image', 'unavailable'),
+])
+def test_real_agent_continuation_omits_host_action_id(request_case, tmp_path, monkeypatch, kind, scenario):
+    from dataclasses import replace
+    from unittest.mock import patch
+    from apps.live_control_server.services import hermes_graph_agent as agent_module
+    from apps.live_control_server.services.hermes_graph_agent import HermesGraphAgentTurnRequest, hermes_import_namespace, run_hermes_graph_agent_turn
+    from graph_memory.hermes_graph_plugin import HermesGraphScope, HermesToolCapabilityRule, TOOLSET_NAME, parent_brokered_graph_expansion_policy
+
+    request, _, _ = request_case
+    if kind == 'image':
+        from tests.test_build_image_tool import image_tool
+        tool, message, wire, _ = image_tool(request, monkeypatch)
+    else:
+        tool, message, wire, _ = setup_tool(request, monkeypatch, timeout=scenario == 'unknown')
+    if scenario == 'unavailable':
+        tool.current_turn = lambda: None
+    name = message['toolName']
+    monkeypatch.setenv('DUNGEONMIND_HERMES_GRAPH_MODEL', 'gpt-6-luna')
+    monkeypatch.setenv('DMB_HERMES_GRAPH_AGENT_SESSION_PROFILES_ROOT', str(tmp_path / 'profiles'))
+    agent_type = agent_module.import_hermes_aiagent()
+    scope = HermesGraphScope(world_id='world:one', campaign_id='', focus={'kind': 'none', 'sessionId': None},
+        admissibility='gm', revision_pin='revision:test', scope_mode='world')
+    policy = parent_brokered_graph_expansion_policy(scope)
+    policy = replace(policy, enabled_tool_names=(*policy.enabled_tool_names, name),
+        tool_rules=(*policy.tool_rules, HermesToolCapabilityRule(tool_name=name, toolset=TOOLSET_NAME,
+            require_graph_scope=False, allowed_effects=frozenset({'write'}))))
+    session = {'retrieval_session_id': 'sess:tool-result', 'candidates': [], 'claim_ledger': [],
+        'intent_hint': None, 'available_expansions': ['search']}
+    budget = {'schema': 'dmb_hermes_request_budget_policy_v1', 'provider': 'openai-api',
+        'model': 'gpt-6-luna', 'apiMode': 'codex_responses', 'estimator': 'utf8_json_bytes_plus_64_per_node_v1',
+        'contextLimitTokens': 1_050_000, 'outputReserveTokens': 2048, 'maxProviderAttempts': 4,
+        'maxToolCapableAttempts': 3, 'maxGraphOperations': 8}
+    streams = [[SimpleNamespace(type='response.output_item.done', item=SimpleNamespace(
+        type='function_call', id='fc_1', call_id='call-1', name=name,
+        arguments=json.dumps(message['arguments']), status='completed')),
+        SimpleNamespace(type='response.completed', response=SimpleNamespace(id='resp-tool', status='completed',
+            usage=SimpleNamespace(input_tokens=10, output_tokens=2)))],
+        [SimpleNamespace(type='response.output_text.delta', delta='A preview is ready.'),
+         SimpleNamespace(type='response.completed', response=SimpleNamespace(id='resp-final', status='completed',
+             usage=SimpleNamespace(input_tokens=12, output_tokens=7)))]]
+    bodies, authorizations, outputs = [], [], []
+
+    def create_stream(**kwargs):
+        bodies.append(kwargs)
+        return iter(streams.pop(0))
+
+    def factory(**kwargs):
+        with hermes_import_namespace():
+            with patch('run_agent.OpenAI'):
+                instance = agent_type(api_key='offline-test-key', **kwargs)
+        client = SimpleNamespace(responses=SimpleNamespace(create=create_stream))
+        instance.client = client
+        instance._create_request_openai_client = lambda **_kwargs: client
+        instance._close_request_openai_client = lambda *_args, **_kwargs: None
+        instance._cached_system_prompt = 'test'
+        instance._use_prompt_caching = False
+        instance.tool_delay = 0
+        instance.compression_enabled = False
+        instance.save_trajectories = False
+        return instance
+
+    def broker(tool_name, arguments):
+        assert tool_name == name and arguments == message['arguments']
+        raw = tool.dispatch(message)['resultJson']
+        outputs.append(raw)
+        return raw, session
+
+    result = run_hermes_graph_agent_turn(HermesGraphAgentTurnRequest(
+        question='Prepare the requested page work.', world_id=scope.world_id, campaign_id='', scope_mode='world',
+        focus=dict(scope.focus), admissibility='gm', revision_pin=scope.revision_pin, root=tmp_path / 'graph',
+        session_id='sess:tool-result', capability_policy=policy, retrieval_session_id='sess:tool-result',
+        retrieval_session=session, request_budget=budget, provider_authorization_required=True,
+        parent_graph_broker_required=True), agent_factory=factory,
+        on_provider_authorization=lambda view: authorizations.append(view) or True,
+        on_provider_lifecycle=lambda _event: True, on_parent_graph_operation=broker)
+    assert result.status == 'ok', (result.error_code, result.error_message)
+    assert len(bodies) == len(authorizations) == 2 and len(outputs) == 1
+    expected_status = {'ready': 'prepared' if kind == 'image' else 'awaiting_approval',
+        'unknown': 'unknown', 'unavailable': 'unavailable'}[scenario]
+    assert json.loads(outputs[0])['status'] == expected_status
+    assert len(wire.calls) == (1 if kind == 'insertion' and scenario != 'unavailable' else 0)
+    continuation = json.loads(authorizations[-1].payload_json)
+    assert continuation['input'] == bodies[-1]['input']
+    assert any(item.get('type') == 'function_call_output' and item.get('output') == outputs[0]
+        for item in continuation['input'])
+    for identifier in (request.idempotency_key, request.conversation_id, uuid5(request.idempotency_key, 'image')):
+        assert str(identifier) not in authorizations[-1].payload_json
+    from apps.live_control_server.services.build_insertion_tool import arguments_digest
+    adapter, authorize = parent_gate_fixture(monkeypatch)
+    permitted = {(arguments_digest(message['arguments']), outputs[0])}
+    if kind == 'image':
+        adapter.build_image_results = permitted
+    else:
+        adapter.build_insertion_results = permitted
+    assert authorize(continuation['input'])
 
 
 @pytest.mark.parametrize('wrong', ['world', 'document', 'conversation', 'stale_source', 'model_target'])

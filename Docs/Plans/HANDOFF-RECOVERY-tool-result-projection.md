@@ -47,3 +47,24 @@ the actual live source as first parent or an identical-tree ancestor. Re-anchor
 and reconcile that mismatch before merge or release; never deploy unrelated
 changes or bypass the publisher to make the sequence work. The requested
 signed-in workflow remains unproven.
+
+## Development evidence
+
+On the uncommitted candidate, 17 focused database cases passed and one failed
+because the existing image test attempted to use a fixture's now-null filesystem
+path. Replacing that assertion with the existing `page_text` owner check passed
+the same no-page-mutation case. Two real parent-authorization seam cases passed
+after adapting its older fake fence to the current checkpoint interface; they use
+a fake ledger, not a complete production turn. The first two attempts at those
+cases failed because the shared proposal fixture enabled prompt capture without
+a trace, then because the fake fence lacked the checkpoint method. Neither is
+passing evidence. Five offline real-agent cases passed for insertion ready,
+unknown and unavailable, and image ready and unavailable: each captured the
+second SDK request, checked the authorization input, and fed that continuation
+to the parent authorization seam. Providers, Worlds and content were synthetic.
+These are prior-head results; exact-head review and checks are still required.
+
+The first disposable App clone was automatically cleaned before any test because
+its runner stdin closed. Its receipt confirms exact cleanup. A second owned clone
+was allocated and reused for the checks above. Cross-deployment continuation,
+old-pod draining, two-capability isolation and live behavior remain unproven.
