@@ -9,6 +9,6 @@ and settlement; current Core access still gates the actual read. Search,
 Graph acquisition, pending turn retirement, intent, and ranking are separate.
 
 Write set: this handoff, `corpus_source_navigation.py`, conversation
-`service.py` and the existing Build source checkpoint tests. Check actual
+`service.py` and the existing Build source checkpoint and owner tests. Check actual
 App lock release, exact citation reopen, stale claims, and interrupted
 observation replay in the isolated evaluator. No live or primary writes.

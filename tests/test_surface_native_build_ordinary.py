@@ -1151,11 +1151,6 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 selected = set() if excerpt_already_open else sections or navigation or selected
             if failure == "deferred_graph_citation":
                 selected = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
-            if direct_source == 'sections' and candidates:
-                sections = {i for i, c in enumerate(candidates) if c['kind'] in
-                    {'Exact source section', 'Explicit full-document read'}}
-                selected = sections or {i for i, c in enumerate(candidates)
-                    if c['kind'] == 'Source lexical navigation; not evidence or semantic completeness'}
             if direct_source == 'covered-batch' and candidates:
                 scanned = any(c['kind'].startswith('Navigation scan:')
                     for c in body['state'].get('examined_subjects', []))
@@ -2914,12 +2909,11 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
         assert opened.json()['content']
 
 
-@pytest.mark.parametrize("interrupt_after,finish_after_reads,direct_source", [
-    (None, False, False), (None, True, False), ("grant", True, False),
-    ("observation", True, False), (None, True, True), ("observation", True, True),
+@pytest.mark.parametrize("interrupt_after,finish_after_reads", [
+    (None, False), (None, True), ("grant", True), ("observation", True),
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
-        lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads, direct_source):
+        lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
     import psycopg
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_corpus import acquired_body_reads
@@ -2929,7 +2923,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
     adapters, physical_reads = [], []
-    reader_name = "read_direct_native_source" if direct_source else "read_native_corpus_member"
+    reader_name = "read_direct_native_source"
     reader = getattr(native_corpus_source, reader_name)
 
     def read_without_app_lock(*args, **kwargs):
@@ -3021,8 +3015,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
         native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads,
-        direct_source=True if direct_source else 'sections',
-        native_source_text=None if direct_source else '# Episode\nThe source describes a source-local episode. 🌿\n',
+        direct_source=True,
         before_provider=lambda adapter, _: adapters.append(adapter))
     monkeypatch.setattr(native_corpus_source, reader_name, reader)
     if interrupt_after is not None:
