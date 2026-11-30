@@ -111,7 +111,7 @@ class PlanGraphNeedDispatch:
             await client.aclose()
 
 
-def settle_graph_need(adapter, observed, *, prepare_graph, prepare_corpus=False):
+def settle_graph_need(adapter, observed, *, prepare_graph, graph_resolver_available, prepare_corpus=False):
     """Close or run one pinned query after its actual decision has settled.
 
     The supplied Graph owner must refresh current access before acquisition.
@@ -167,6 +167,9 @@ def settle_graph_need(adapter, observed, *, prepare_graph, prepare_corpus=False)
     if starts or failures:
         raise AgentTurnServiceError('The earlier Graph acquisition has an uncertain outcome and cannot be repeated.',
             code='plan_graph_query_outcome_uncertain', status_code=409, provider_dispatched=False)
+    if not graph_resolver_available:
+        raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
+            code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
     if not grants:
         adapter.turn = _require_fresh_execution_append(adapter.fence.commit('_transition_plan_graph_need',
             action='authorize', event_id=uuid4()))

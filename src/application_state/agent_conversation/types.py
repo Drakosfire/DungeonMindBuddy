@@ -7356,10 +7356,6 @@ class TurnResult(StrictModel):
                 self.assistant_text != "\n".join(segment.text for segment in self.completion.answer_segments)
                 or self.producing_provider_attempt_id is None or self.claim_graph_event_ids is None):
             raise ValueError("Native Play result requires exact answer text and explicit producer bindings")
-        if isinstance(self.completion, NativePlanGraphClarificationCompletionV1) and (
-                self.assistant_text != self.completion.answer_segments[0].text
-                or self.producing_provider_attempt_id is not None or self.claim_graph_event_ids is not None):
-            raise ValueError('Host clarification requires its exact question without writer bindings')
         if self.build_section_bindings and not isinstance(self.completion, (BuildGraphCompletionV1, BuildGraphCompletionV2, BuildIntentionalResponseCompletionV1)):
             raise ValueError("Saved section bindings require a typed Build completion")
         if isinstance(self.completion, NativePlanGraphClarificationCompletionV1) and (

@@ -172,6 +172,7 @@ class PlanJevHarness:
                         prepare_corpus = (type(adapter.native_source_authority) is NativePlanSourcePendingV1
                                           and intent.scope_observation.source_use == "source_needed")
                         clarification = settle_graph_need(adapter, observed, prepare_graph=prepare_graph,
+                            graph_resolver_available=adapter.plan_graph_resolver_available,
                             prepare_corpus=prepare_corpus)
                         if clarification is not None:
                             return clarification

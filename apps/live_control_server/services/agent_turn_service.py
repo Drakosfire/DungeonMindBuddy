@@ -7959,9 +7959,6 @@ def execute_agent_turn(
             native_query = NativePlanGraphQueryPendingV1(question=request.message)
 
             def prepare_deferred_plan_query(retained_authority=None, *, source_only=False):
-                if not source_only and retained_authority is None and native_graph_query_resolver is None:
-                    raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
-                        code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
                 if type(retained_authority) is graph_types.NativeCorpusUnavailableV1:
                     return None
                 revision = (retained_authority.revision_id if retained_authority is not None
@@ -8548,6 +8545,7 @@ def execute_agent_turn(
             return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace)
         if isinstance(selected_runtime, PlanJevHarness):
             adapter.prepare_deferred_plan_query = prepare_deferred_plan_query
+            adapter.plan_graph_resolver_available = callable(native_graph_query_resolver)
             # Jev has no Hermes session memory. Read the canonical conversation
             # once, then share the same reference-only snapshot with every
             # decision and the writer. Client thread IDs never select history.

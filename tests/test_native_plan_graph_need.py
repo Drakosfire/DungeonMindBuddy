@@ -1354,3 +1354,29 @@ def test_reader_refuses_unfinished_intent_first_plan_before_source_preparation(s
     assert blocked.value.code == 'turn_receipt_unverifiable'
     assert blocked.value.status_code == 409 and blocked.value.provider_dispatched is False
     assert service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id) == turn
+
+
+
+@pytest.mark.parametrize("started,available,code", [
+    (False, False, "native_graph_query_unavailable"),
+    (True, False, "plan_graph_query_outcome_uncertain"),
+    (True, True, "plan_graph_query_outcome_uncertain"),
+])
+def test_graph_resolver_refusal_preserves_the_durable_acquisition_boundary(started, available, code):
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQueryStartedV1
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+    from apps.live_control_server.services.plan_graph_need_dispatch import settle_graph_need
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Graph refusal must not start acquisition or append a transition")
+
+    events = [NativePlanGraphQueryStartedV1.model_construct()] if started else []
+    adapter = SimpleNamespace(fence=SimpleNamespace(commit=forbidden,
+        turn=SimpleNamespace(graph_context_execution=SimpleNamespace(events=events))))
+    with pytest.raises(AgentTurnServiceError) as failure:
+        settle_graph_need(adapter, SimpleNamespace(choice="require_graph"),
+            prepare_graph=forbidden, graph_resolver_available=available)
+    assert failure.value.code == code
+    assert failure.value.provider_dispatched is False
