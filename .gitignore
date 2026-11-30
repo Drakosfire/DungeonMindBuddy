@@ -10,6 +10,9 @@ venv/
 .mypy_cache/
 .ruff_cache/
 
+# Local lab runs, downloaded model weights, and generated visualizations
+/.lavish/
+
 # Environment
 .env
 .env.*
