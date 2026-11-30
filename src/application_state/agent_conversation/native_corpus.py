@@ -335,6 +335,13 @@ def controller_selected_source_discovery(execution):
     return (type(action) in (NativePlanActionV2, NativePlanActionV3)
             and action.source_discovery_mode == 'controller_selection_v1')
 
+def plan_intent_excludes_source_discovery(events):
+    from .native_plan_opening import NativePlanAuthorScopeObservedV1
+
+    return any(type(event) is NativePlanAuthorScopeObservedV1
+               and event.scope_observation.source_use == "conversation_only"
+               for event in events)
+
 
 def request_source_discovery_enabled(context, execution):
     from .native_context import NativePlanRequestAdmissionV1, SurfaceNativeContextReceiptV1
@@ -531,7 +538,11 @@ def validate_native_body_events(execution):
             raise ValueError('Pending body validation requires its actual source settlement')
         source_authority_sha256 = sha256(canonical(settlements[0].source_authority).encode()).hexdigest()
     else:
-        source_authority_sha256 = None
+        from .native_plan_graph_need import NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1
+
+        authority = next((event.source_authority for event in execution.events
+                          if type(event) in (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1)), None)
+        source_authority_sha256 = t.canonical_sha256(authority) if authority is not None else None
     def authority_commitment():
         # Legacy policies need this field only for the same search/direct-read
         # branches that required it before pending Build was introduced.

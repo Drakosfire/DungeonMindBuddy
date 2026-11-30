@@ -123,13 +123,13 @@ def test_combined_result_is_one_closed_real_result_even_when_work_is_inactive(ch
         decode_opening_decision(opening_input(), actual)
 
 
-def request_context(*, related=False, source_discovery_mode=None):
+def request_context(*, related=False, source_discovery_mode=None, deferred=False):
     context, record = component('plan')
     from application_state.agent_conversation.build_related_pages import PagePointer
     pages = (PagePointer(world_id=record.policy.action.intent.world_id, document_id=uuid4(),
         registry_revision=1, title='Saved notes', visibility='internal'),) if related else ()
     action = NativePlanActionV2.model_validate(record.policy.action.model_dump(by_alias=True) | dict(
-        action_version='plan_saved_authored_pages_v2', related_page_catalog=pages,
+        action_version='plan_saved_authored_pages_v2', related_page_catalog=None if deferred else pages,
         **({'source_discovery_mode': source_discovery_mode} if source_discovery_mode else {})))
     policy = record.policy.model_copy(update={'action': action})
     admission = NativePlanRequestAdmissionV1(manifest_sha256='0' * 64,
@@ -153,6 +153,25 @@ def test_request_manifest_admits_empty_execution_without_inventing_provider_meas
     fields = context.assembled_input.model_dump()
     assert not {'assembled_input_sha256', 'provider_envelope_input_tokens', 'provider_model_name'} & fields.keys()
     assert record.events == []
+
+
+def test_reader_reopens_explicitly_deferred_plan_catalog_without_reinterpreting_empty_catalog():
+    context, record = request_context(deferred=True, source_discovery_mode='controller_selection_v1')
+    wire = record.model_dump_json(by_alias=True)
+    reopened = type(record).model_validate_json(wire)
+    assert reopened.policy.action.related_page_catalog is None
+    assert validate_context_binding(context, reopened) == record
+
+    _, historical = request_context(source_discovery_mode='controller_selection_v1')
+    assert type(historical).model_validate_json(
+        historical.model_dump_json(by_alias=True)
+    ).policy.action.related_page_catalog == ()
+    changed_policy = reopened.policy.model_copy(update={
+        'action': reopened.policy.action.model_copy(update={'related_page_catalog': ()}),
+    })
+    changed = execution(context.context_receipt_sha256, changed_policy)
+    with pytest.raises(ValueError, match='manifest'):
+        validate_context_binding(context, changed)
 
 
 def test_request_manifest_binds_typed_saved_page_capabilities_without_raw_model_exposure():
