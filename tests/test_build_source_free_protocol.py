@@ -309,6 +309,25 @@ def test_shared_unacquired_build_request_reader_reloads_without_granting_access(
         assert not submission.graph_context_execution.events
 
 
+def test_shared_build_read_append_matches_full_codec_and_rejects_invalid_suffix():
+    from application_state.agent_conversation.native_execution import _append_owned_build_read_events
+
+    _, row, references = shared_build_storage_row("closed_batch")
+    expected = repository._turn_from_row(None, row, references=references)
+    raw_execution = row["graph_context_execution"]
+    prior_row = row | {"graph_context_execution": raw_execution | {"events": raw_execution["events"][:-3]}}
+    prior = repository._turn_from_row(None, prior_row, references=references)
+    suffix = expected.graph_context_execution.events[-3:]
+
+    actual = _append_owned_build_read_events(prior, suffix)
+    assert actual.model_dump_json(by_alias=True) == expected.graph_context_execution.model_dump_json(by_alias=True)
+    grant, read, closure = suffix
+    with pytest.raises(ValueError):
+        _append_owned_build_read_events(prior, (grant, read, closure.model_copy(update={"read_event_ids": ()})))
+    with pytest.raises(ValueError):
+        _append_owned_build_read_events(prior, (read, closure))
+
+
 def test_shared_interrupted_recovery_requires_current_app_access_and_settled_retry(monkeypatch):
     from contextlib import nullcontext
     from application_state.agent_conversation import retry, service

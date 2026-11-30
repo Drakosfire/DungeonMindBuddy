@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Discriminator, Tag, Field, ValidationInfo, field_validator, model_validator
+from pydantic import ConfigDict, Discriminator, Tag, Field, TypeAdapter, ValidationInfo, field_validator, model_validator
 
 from application_state.build_proposal.types import BuildWriteCapability
 from application_state.build_proposal.image_move_capture import BuildImageMoveCapture
@@ -813,6 +813,27 @@ BuildPendingPrefixEventV1 = Annotated[
 ]
 
 
+_SHARED_BUILD_READ_SUFFIX = TypeAdapter(list[SurfaceNativeEvent])
+
+
+def _append_owned_build_read_events(turn, events):
+    """Append a closed read suffix to an App-locked, validated shared Build turn."""
+    receipt, prior = turn.graph_context_receipt, turn.graph_context_execution
+    if (type(receipt) is not SurfaceNativeContextReceiptV1
+            or type(prior) is not SurfaceNativeExecutionV1
+            or not uses_build_source_observation(prior)):
+        raise ValueError("Shared read append requires its locked Build source observation")
+    prefix_count = len(prior.events)
+    if not events or prefix_count + len(events) > NATIVE_EXECUTION_EVENT_LIMIT:
+        raise ValueError("Shared Build read append requires a nonempty suffix within its event bound")
+    suffix = _SHARED_BUILD_READ_SUFFIX.validate_json(
+        "[" + ",".join(event.model_dump_json(by_alias=True) for event in events) + "]"
+    )
+    execution = prior.model_copy(update={"events": [*prior.events, *suffix]})
+    execution.actual_records()
+    return _join_context_binding(receipt, execution, verified_build_prefix_count=prefix_count)
+
+
 def _image_review_binding(work):
     if work.requested_work == "place_generated_image":
         return t.BuildGeneratedImageCompletionBindingV1
@@ -1401,7 +1422,7 @@ def _validate_provider_accounting(assembled, execution, verified_prefix_count):
                 execution.model_copy(update={'events': execution.events[:index]}), event)
 
 
-def _join_context_binding(context, execution):
+def _join_context_binding(context, execution, *, verified_build_prefix_count=0):
     """Join components freshly validated by the calling construction owner."""
     action, work = execution.policy.action, context.work_context
     if (action.surface_id != work.surface_id or action.intent.world_id != work_world_id(work)
@@ -1422,7 +1443,8 @@ def _join_context_binding(context, execution):
             from .build_source_free import _join_build_source_observation
 
             _join_build_source_observation(context, execution, context.source_authority,
-                context.native_query.conversation_observation)
+                context.native_query.conversation_observation,
+                verified_prefix_count=verified_build_prefix_count)
             return execution
         for event in execution.events:
             if isinstance(event, BuildSavedStatblockReadV1) and event.pdf_support is not None:
