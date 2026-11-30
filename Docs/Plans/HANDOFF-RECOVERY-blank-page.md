@@ -62,3 +62,11 @@ dependency link; the successful run used local temporary Vite state. These are
 component results, not exact-head, Node 22, ordinary HTTP, model, persisted Save,
 or deployment evidence. The empty capture uses the already supported captured
 caret wire, not a new paragraph catalog or durable schema.
+
+An isolated Python 3.13.12 schema probe with the locked Core `85d8835`,
+WorldKeeper `1eeb283` and GenerationEngine `bd4abcd` source pins accepted a
+one-newline draft through both `BuildWriteCapability` and the existing
+`BuildDocumentProposalRequest`, preserving the captured caret. The disposable
+source export was removed. A prior attempt using an older installed Core failed
+to import `AssertionV2`; it is not counted as evidence. Schema validation does
+not prove the ordinary route, model decision, persistence, or application.

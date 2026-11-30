@@ -32,6 +32,8 @@ it('captures an empty page as an insertion target without admitting structured o
   expect(editor.getText()).toBe('The first entry.');
   expect((await bridge.capture()).emptyPage).toBeUndefined();
   await expect(bridge.prepareProposal(blank,'Stale content.')).rejects.toThrow();
+  editor.commands.setContent({type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'  '}]}]});
+  expect((await bridge.capture()).emptyPage).toBe(true);
   editor.commands.setContent('<h2></h2>');
   expect((await bridge.capture()).emptyPage).toBeUndefined();
   editor.commands.setContent('<p></p><p></p>');
