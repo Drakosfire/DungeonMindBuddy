@@ -1,0 +1,25 @@
+# Shared hybrid seed integration
+
+ACTIVE under the shared hybrid retrieval goal. Serial serving slice from
+`ebf542fa23a71a537d7c3b8b45fba56302669722` on
+`codex/conversation-image-8ab-base`. The isolated branch is
+`codex/serving-shared-hybrid-seeds`. Reuse the ranking component at
+`99784822ee9a`. #5241 stays parked. #5247 is separate retained evidence.
+
+The first commit owns the portable ranking modules, the serving seed index,
+its focused source-owner test, and this handoff. It produces exact source
+windows and section identities from a verified Core capture, with one
+highest-ranked window per selected section. It does not authorize source
+reads. The next commits must wire Build, Plan, and Play into the same
+post-intent seed preparation boundary, preserving exact App and provider
+bindings and preventing Graph reads before the seed-aware decision. Narrow
+the affected files in this handoff before editing each runtime owner.
+Coordinate with the active Build recovery lanes before changing their files.
+Keep the draft unqualified until actual route evidence exists on all three
+surfaces. No production activation follows from this first commit.
+
+Verify exact UTF-8 windows, tampered source rejection, stage order, durable
+citation authority, and a productive Graph hop. Use Q08 and Q13 to check
+seed availability before legacy narrowing. Record the cold index build
+separately from warm ranking. Keep primary data untouched, Gold local, and
+the writer off during the exact 15-question cohort.
