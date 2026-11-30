@@ -4517,13 +4517,13 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
         grant = state.turn.graph_context_execution.events[-1]
         callbacks = []
         def read(actual):
-            assert state.depth == (0 if record_kind == 'direct' else 1)
+            assert state.depth == 0
             assert actual == grant and type(actual) is type(grant)
             callbacks.append(actual)
             if failure == 'access_after': state.denied = True
             if failure == 'expiry_after': state.now += timedelta(hours=1)
             return None if record_kind == 'direct' else ((), ids)
-        if record_kind == 'direct' and failure in {None, 'access_after', 'prefix_changed', 'expiry_after', 'cas'}:
+        if failure in {None, 'access_after', 'prefix_changed', 'expiry_after', 'cas'}:
             read(grant)
         if failure == 'pointer': state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 1})
         elif failure == 'access': state.denied = True
@@ -4550,11 +4550,17 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
             if record_kind == 'direct':
                 return call('observe_pending_native_direct_sources', reads=(
                     dict(event_id=observation_id, authorization_event_id=target_id, result=None),))
-            return call('observe_pending_native_read', event_id=observation_id, authorization_event_id=target_id, read=read)
+            return call('observe_pending_native_read', event_id=observation_id, authorization_event_id=target_id,
+                reads=(), unavailable_ids=ids)
         if failure is None:
             assert observe()[1]
             assert observe()[1] is False and callbacks == [grant]
             assert state.persisted == before + 1
+            if record_kind != 'direct':
+                with pytest.raises(ApplicationStateError, match='changed the recorded outcome'):
+                    call('observe_pending_native_read', event_id=observation_id, authorization_event_id=grant_id,
+                        reads=(), unavailable_ids=())
+                assert state.persisted == before + 1
             observation_id = uuid4()
             with pytest.raises(ApplicationStateError): observe()
             assert callbacks == [grant]
