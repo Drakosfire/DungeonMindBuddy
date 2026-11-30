@@ -119,7 +119,7 @@ def test_stafl_source_lookup_without_write_destination_returns_placement_guidanc
     from application_state.build_proposal.service import BuildProposalService
     from apps.live_control_server.services import build_pending_app_pages, build_pending_source
 
-    # The hosted opening ballot, normalized to the SDK transport's wire names.
+    # Replay the hosted intent and source votes across their separate calls.
     ballot = {'requested_work': {'type': 'choice',
                         'choice': 'write_current_page',
                         'confidence': 0.91,
@@ -171,7 +171,9 @@ def test_stafl_source_lookup_without_write_destination_returns_placement_guidanc
         "message": "Choose a writing destination in the current page editor, then send again.",
     }
     assert not case.writer.calls
-    assert len(case.decisions.calls) == 1
+    assert [set(json.loads(call.content)["questions"]) for call in case.decisions.calls] == [
+        {"requested_work"}, {"source_need"},
+    ]
     resolution, = [e for e in case.turn.graph_context_execution.events
                    if type(e) is t.BuildRequestedWorkResolutionV1]
     assert resolution.resolution["barrier"] == "current_page_target_absent"
@@ -849,8 +851,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 answers[name] = dict(type='choice', choice=chosen, confidence=1,
                     probabilities=(selection_probabilities if name=='requested_work' and selection_probabilities is not None else {key: float(key == chosen) for key in choices}))
             if captured_ballot is not None:
-                assert set(answers) == set(captured_ballot)
-                answers = captured_ballot
+                assert answers and set(answers) <= set(captured_ballot)
+                answers = {name: captured_ballot[name] for name in answers}
             assert body['model'] == 'typesafe-ai/jev-1.14.0'
             return httpx2.Response(200, request=req, json=dict(model='typesafe-ai/jev-1.14.0', answers=answers,
                 usage=dict(input_tokens=37, output_tokens=9)))
