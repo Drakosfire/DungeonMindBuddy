@@ -686,6 +686,7 @@
       "tests/test_graph_document_relationship.py",
       "tests/test_graph_document_source.py",
       "tests/test_graph_retrieval_interaction.py",
+      "tests/test_hybrid_retrieval.py",
       "tests/test_hermes_graph_agent.py",
       "tests/test_hosted_artwork_nonblocking.py",
       "tests/test_hosted_auth.py",
