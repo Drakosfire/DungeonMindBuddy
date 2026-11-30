@@ -555,8 +555,9 @@ def _admitted_pending_turn(source_adapter, monkeypatch, *, intent_first=False):
     conversation = service.new_conversation(t.ConversationCommand(world_id=a.world_id, command_id=uuid4(),
         expected_pointer_revision=pointer.revision, expected_active_conversation_id=pointer.active_conversation_id))
     submission = t.TurnSubmission(world_id=a.world_id, conversation_id=conversation.conversation_id,
-        idempotency_key=uuid4(), expected_conversation_revision=1, user_text=request.message, provenance=provenance,
-        submitted_intent_v2=intent, graph_context_receipt=receipt, graph_context_execution=execution)
+        idempotency_key=owner._turn_idempotency_key(a.world_id, request.turn_id), expected_conversation_revision=1,
+        user_text=request.message, provenance=provenance, submitted_intent_v2=intent,
+        graph_context_receipt=receipt, graph_context_execution=execution)
     created = service.accept_turn(submission)
     reopened = service.inspect_turn(world_id=a.world_id, turn_id=created.turn_id)
     assert reopened.graph_context_receipt == receipt
@@ -1307,6 +1308,16 @@ def test_intent_first_plan_history_reopens_exact_settled_assertion(
     history = project_plan_turn_context(reopened, delivery_replay=True)
     assert history.deferred_plan_citations.settled_graph.revision_id == authority.revision_id
     assert history.completion.native_assertion_citations == completion.native_assertion_citations
+
+    from application_state.agent_conversation.native_replay import native_assertion_steps
+
+    encoded_execution = retained.model_dump(mode='json', by_alias=True)
+    encoded_context = context.model_dump(mode='json', by_alias=True)
+    assert not native_assertion_steps(encoded_execution, encoded_context, start=0, stop=settled.sequence)
+    steps = native_assertion_steps(encoded_execution, encoded_context, start=0, stop=None)
+    assert any(step.sequence == observed_read.sequence and read.assertion.assertion_id in step.assertion_ids
+        and step.writer_evidence for step in steps)
+
     args = dict(world_id=turn.world_id, turn_id=turn.turn_id, citation_index=0, service=service)
     passage = open_assertion_source(**args, principal=GM)
     expected = read.spans[0]
@@ -1314,3 +1325,32 @@ def test_intent_first_plan_history_reopens_exact_settled_assertion(
     assert sha256(passage.content.encode()).hexdigest() == expected.span_sha256
     with pytest.raises(SourcePassageOpenError):
         open_assertion_source(**args, principal=replace(GM, role='player'))
+
+
+@pytest.mark.parametrize('source_adapter', [
+    {'unique_world': True, 'sources': [('first', '# Synthetic\n')]},
+], indirect=True)
+def test_reader_refuses_unfinished_intent_first_plan_before_source_preparation(source_adapter, monkeypatch, tmp_path):
+    from application_state.agent_conversation import types as t
+    from apps.live_control_server.services import agent_turn_service as owner
+    from tests.test_agent_native_corpus_sources import GM
+
+    adapter = source_adapter
+    adapter.request = adapter.request.model_copy(update={'plan_context_policy': t.PlanContextPolicyV2(
+        policy='auto_plan_world', graph_source='reviewed_native_graph')})
+    service, accepted = _admitted_pending_turn(adapter, monkeypatch, intent_first=True)
+    turn = service.claim_turn(accepted.world_id, accepted.conversation_id, accepted.turn_id,
+        expected_revision=accepted.revision).turn
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail('The compatibility reader attempted new work on an unfinished Plan turn')
+
+    monkeypatch.setattr('apps.live_control_server.services.plan_source_turn.prepare', forbidden)
+    with pytest.raises(owner.AgentTurnServiceError) as blocked:
+        owner.execute_agent_turn(adapter.request, root=tmp_path, pointer_store=None,
+            owner_resolver=lambda _: {'kind': 'world', 'id': turn.world_id}, work_resolver=forbidden,
+            graph_resolver=forbidden, native_graph_query_resolver=forbidden, runtime_factory=forbidden,
+            native_principal=GM, conversation_service=service)
+    assert blocked.value.code == 'turn_receipt_unverifiable'
+    assert blocked.value.status_code == 409 and blocked.value.provider_dispatched is False
+    assert service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id) == turn

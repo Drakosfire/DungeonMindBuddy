@@ -30,3 +30,8 @@ migration. Use the [App reader-fence workflow](../Runbooks/RUNBOOK-buddy-actions
 for activation. Qualify a forward recovery image and rehearse the schema
 upgrade on an isolated restore before cutover. Keep the Plan producer disabled
 through this release.
+
+A compatible reader refuses to resume an unfinished pending-source Plan turn
+after exact request reconciliation and before work, Graph, or provider
+preparation. It leaves the saved attempt intact for the intent-first runtime.
+Completed history and Graph Details replay use the original settled revision.
