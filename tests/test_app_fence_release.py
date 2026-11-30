@@ -599,3 +599,38 @@ def test_app_fence_cleanup_requires_public_auth_before_reading_retention_records
     monkeypatch.setattr(helper, 'run', lambda args: '200')
     with pytest.raises(ValueError, match='signed-out auth'):
         helper.release_storage_cleanup(tmp_path, {'candidate_revision': REV, 'candidate_id': IMAGE})
+
+
+def test_app_fence_cleanup_reports_retirement_before_later_error(helper, monkeypatch, tmp_path, capsys):
+    candidate = tmp_path / REV
+    older = tmp_path / OLD
+    for item in (candidate, older):
+        item.mkdir()
+    (candidate / 'plan.json').write_text(json.dumps(dict(old_id='old', prepared={})))
+    (older / 'journal.json').write_text(json.dumps(dict(phase='candidate_healthy')))
+    old_schema = '20261125_0210'
+    (older / 'manifest.json').write_text(json.dumps(dict(
+        schema=helper.REUSABLE_SCHEMA, candidate_id=OLD_IMAGE, target_schema=old_schema)))
+    manifest = dict(candidate_revision=REV, candidate_id=IMAGE,
+                    source_schema='20261125_0211', target_schema='20261125_0212')
+    monkeypatch.setattr(helper, 'require_lock', lambda: None)
+    monkeypatch.setattr(helper, 'identity', lambda: f'{REV} {IMAGE} healthy')
+    monkeypatch.setattr(helper, 'run', lambda args: '401')
+    monkeypatch.setattr(helper, 'trusted', lambda *_args, **_kw: None)
+    monkeypatch.setattr(helper, 'read_bytes', lambda path: path.read_bytes())
+    monkeypatch.setattr(helper, 'docker', lambda *_: 'Images 1GB')
+    monkeypatch.setattr(helper, 'verified_success', lambda directory, _: dict(
+        new_id='live', fresh_restore={'head': manifest['target_schema'] if directory == candidate else old_schema}))
+    monkeypatch.setattr(helper, 'retire_backup_download', lambda *_: 'retired')
+
+    def refuse(*_):
+        raise ValueError('uncertain recovery container')
+
+    monkeypatch.setattr(helper, 'retire_superseded_recovery', refuse)
+    with pytest.raises(ValueError, match='uncertain recovery container'):
+        helper.release_storage_cleanup(candidate, manifest)
+    assert capsys.readouterr().out.splitlines() == [
+        'BUDDY_APP_FENCE_DISK before Images 1GB',
+        'BUDDY_APP_FENCE_BACKUP_DOWNLOAD retired',
+        'BUDDY_APP_FENCE_DISK after Images 1GB',
+    ]

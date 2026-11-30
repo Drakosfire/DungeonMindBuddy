@@ -450,7 +450,7 @@ Normal Buddy image and builder retention continues through the ordinary
 cutover path. App-fence cleanup keeps database restore archives, active and
 failed release evidence, and stopped service containers for the existing
 retirement path. Prune a production archive only under a separately approved
-retention policy with a verified recoverable copy. A cleanup skip leaves the
+retention policy with a verified recoverable copy. Incomplete cleanup leaves the
 healthy cutover receipt intact and is visible as `BUDDY_APP_FENCE_CLEANUP`.
 The first release with a reusable operator has no older reusable recovery
 container to retire.

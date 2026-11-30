@@ -387,15 +387,19 @@ def release_storage_cleanup(directory, manifest):
         if pending['target_schema'] < manifest['source_schema']:
             completed.append((sibling, pending))
     require(identity() == expected, 'serving identity changed during cleanup')
-    before = docker('system', 'df', '--format', '{{.Type}} {{.Size}}')
-    outcome = retire_backup_download(manifest, other_pins)
-    for sibling, pending in completed:
-        retire_superseded_recovery(sibling, pending, protected_ids)
-    after = docker('system', 'df', '--format', '{{.Type}} {{.Size}}')
-    for kind, use in [('before', before), ('after', after)]:
-        for row in use.splitlines():
-            print('BUDDY_APP_FENCE_DISK', kind, row, flush=True)
-    print('BUDDY_APP_FENCE_CLEANUP', outcome, flush=True)
+    def report_disk(phase):
+        for row in docker('system', 'df', '--format', '{{.Type}} {{.Size}}').splitlines():
+            print('BUDDY_APP_FENCE_DISK', phase, row, flush=True)
+
+    report_disk('before')
+    try:
+        outcome = retire_backup_download(manifest, other_pins)
+        print('BUDDY_APP_FENCE_BACKUP_DOWNLOAD', outcome, flush=True)
+        for sibling, pending in completed:
+            retire_superseded_recovery(sibling, pending, protected_ids)
+    finally:
+        report_disk('after')
+    print('BUDDY_APP_FENCE_CLEANUP complete', flush=True)
 
 
 def deploy(args, request=b''):
@@ -457,7 +461,7 @@ def deploy(args, request=b''):
             release_storage_cleanup(directory, manifest)
         except Exception as error:
             # Storage maintenance cannot change the outcome of a healthy cutover.
-            print('BUDDY_APP_FENCE_CLEANUP skipped ' + type(error).__name__, flush=True)
+            print('BUDDY_APP_FENCE_CLEANUP incomplete ' + type(error).__name__, flush=True)
 
 
 def read_request(stream):
