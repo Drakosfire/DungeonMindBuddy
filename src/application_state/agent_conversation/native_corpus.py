@@ -568,8 +568,9 @@ def body_frame(reads):
 def validate_native_body_events(execution):
     """One authorized search, unique reads and inclusion tied to actual providers."""
     from . import types as t
-    from .native_execution import BuildPendingExecutionV1, NativeBuildSourceSettledV1
-    if type(execution) is BuildPendingExecutionV1:
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+    request_owned_build = uses_build_source_observation(execution)
+    if request_owned_build:
         settlements = [e for e in execution.events if type(e) is NativeBuildSourceSettledV1]
         if len(settlements) != 1:
             raise ValueError('Pending body validation requires its actual source settlement')
@@ -695,7 +696,7 @@ def validate_native_body_events(execution):
             for catalog in event.catalogs:
                 pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
                 same_authority = catalog.authority == grant.authority
-                if not same_authority and type(execution) is BuildPendingExecutionV1:
+                if not same_authority and request_owned_build:
                     same_authority = (catalog.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
                         == grant.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
                         and catalog.authority.acquisition_epoch >= grant.authority.acquisition_epoch)
