@@ -1149,7 +1149,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 acquired = corpus.acquired_body_reads(self.adapter._broker_execution())
                 assert acquired
                 exposed = frame['native_body_evidence']['excerpts']
-                assert bool(exposed) == (bool(authored_source) or native_body != 'irrelevant')
+                if direct_source != 'recap-explore-only':
+                    assert bool(exposed) == (bool(authored_source) or native_body != 'irrelevant')
                 if exposed:
                     candidate['answer_segments'].append(dict(kind='native_body_claim',
                         text='The source describes a source-local episode.',
@@ -5090,7 +5091,8 @@ def test_eager_followup_rejects_inadmissible_pdf_support(lane, tmp_path, monkeyp
     from apps.live_control_server.services import agent_turn_service
     monkeypatch.setattr(agent_turn_service, "_pending_build_startup_eligible", lambda *args, **kwargs: False)
     test_followup_rejects_inadmissible_fresh_stored_statblock_support(lane, tmp_path, monkeypatch, component, value)
-def test_pending_build_single_section_world_source_reopens(lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize("worldbuilding", [True, False], ids=["world-source", "explored-recap"])
+def test_pending_build_single_section_world_source_reopens(lane, tmp_path, monkeypatch, worldbuilding):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services import plan_source_turn
 
@@ -5102,15 +5104,28 @@ def test_pending_build_single_section_world_source_reopens(lane, tmp_path, monke
         return client.post("/api/live/agent/turn", json=body)
 
     text = "# Episode\nThe source describes a source-local episode.\n"
+    if not worldbuilding:
+        text += "# Later\nThe party went home.\n"
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
-        native_body="direct_support", direct_source=True, native_source_text=text,
-        worldbuilding_source=True, dispatch=send, capture_pending=True, finish_after_reads=True)
+        native_body="direct_support", direct_source=True if worldbuilding else "recap-explore-only",
+        native_source_text=text, worldbuilding_source=worldbuilding, dispatch=send,
+        capture_pending=True, finish_after_reads=True)
     assert case.response.status_code == 200, case.response.text
-    assert case.turn.completion.native_body_citations
-    path = f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/0"
-    opened = case.client.get(path)
-    assert opened.status_code == 200, opened.text
-    assert opened.json()["content"] == text
+    if not worldbuilding:
+        from application_state.agent_conversation.native_corpus import acquired_body_reads, body_input_partial
+
+        execution = case.turn.graph_context_execution
+        assert any(read.excerpt.text == text for read in acquired_body_reads(execution))
+        assert body_input_partial(execution)
+        assert "The party went home." not in case.writer.calls[0].content.decode()
+        return
+    reopened = []
+    for index, _ in enumerate(case.turn.completion.native_body_citations):
+        path = f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}"
+        opened = case.client.get(path)
+        assert opened.status_code == 200, opened.text
+        reopened.append(opened.json()["content"])
+    assert text in reopened
 
 
 def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch):

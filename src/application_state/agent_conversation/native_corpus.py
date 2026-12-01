@@ -1298,14 +1298,21 @@ def body_input_partial(execution):
     if not uses_build_passage_admission(execution):
         return False
     catalogs = acquired_body_catalogs(execution)
-    for read in acquired_body_reads(execution):
-        if not isinstance(read, NativeBodyReadObservedV1) or read.excerpt.selector_policy != "native_full_document_v1":
-            continue
-        catalog = catalogs[read.excerpt.catalog_sha256]
-        if (catalog.source.artifact.source_classification == "dungeonbuddy.source:session_recap"
-                and len(catalog.sections) == 1):
-            return True
-    return False
+    explored_recaps = {
+        read.excerpt.catalog_sha256 for read in acquired_body_reads(execution)
+        if isinstance(read, NativeBodyReadObservedV1)
+        and read.excerpt.selector_policy == "native_full_document_v1"
+        and catalogs[read.excerpt.catalog_sha256].source.artifact.source_classification
+            == "dungeonbuddy.source:session_recap"
+    }
+    if not explored_recaps:
+        return False
+    from .native_writer import body_handle
+
+    supported = {
+        support.catalog.catalog_sha256 for support in writer_passage_supports(execution, body_handle)
+    }
+    return not explored_recaps <= supported
 
 
 def validate_source_exposure(execution, body_reads):

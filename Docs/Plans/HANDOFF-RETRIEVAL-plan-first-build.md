@@ -175,3 +175,12 @@ interrupted observation and Stafl recovery passed on one disposable App
 clone. A retained Q13 helper check measured source-owner resolution at
 26.0 ms outside the guard and 0.6 ms inside it. This does not establish an
 end-to-end latency gain.
+
+Independent review of `70153e9b0` verified frozen source authority and
+failed-renewal cleanup. It found that explicit finish after full recap
+exploration could label the packet complete even when no passage from that
+recap reached the writer. Build now compares explored recap catalogs with
+the actual passage supports. An uncovered recap marks the packet partial
+and its full text remains exploration-only. The ordinary multi-section recap
+case passed through the provider-free transport with the renderer follow-on
+parked. Its terminal writer request omitted the explored recap text.
