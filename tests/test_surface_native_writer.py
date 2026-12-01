@@ -997,6 +997,7 @@ def test_writer_section_vote_recovers_bounded_passage_from_covering_read():
     )
     catalog = SimpleNamespace(
         catalog_sha256="a" * 64, body_bytes=len(text.encode()), sections=(section,),
+        selector_policy="markdown_sections_v1",
         source=SimpleNamespace(artifact=artifact, revision=revision),
     )
     search = bodies.NativeBodySearchObservedV1.model_construct(catalogs=(catalog,))
@@ -1018,6 +1019,11 @@ def test_writer_section_vote_recovers_bounded_passage_from_covering_read():
     execution = SimpleNamespace(events=(search, opening, full_read))
     [support] = bodies.writer_passage_supports(execution, lambda _: "unused")
     assert support.read is full_read
+    assert bodies.selected_batch_covering_reads(execution, opening, opening.selected_handles[0]) == (full_read.event_id,)
+    for incorrect in (f"native-body:{'b' * 64}:ranked", f"native-body:{'a' * 64}:wrong"):
+        changed = opening.model_copy(update={"selected_handles": (incorrect,)})
+        assert bodies.selected_batch_covering_reads(execution, changed, incorrect) == ()
+
     extent, passage = support.passage()
     assert passage == "ranked evidence\n"
     assert (extent.byte_start, extent.byte_end) == (section.byte_start, section.byte_end)
