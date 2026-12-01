@@ -612,8 +612,8 @@ def _admitted_candidates(request, selection):
     return tuple(catalog[handle] for handle in selection.selected_handles)
 
 
-def validate_prepared_decision(request: RetrievalDecisionInput, prepared, *, controller_accounting=None) -> None:
-    """Check the exact GE/TypeSafe wire before the surface authorizes dispatch."""
+def validate_prepared_transport(prepared) -> None:
+    """Check SDK identity and commitment before the owning admission verifies the wire."""
     from generationengine.decision_dispatch import PreparedDecisionDispatch
     if (not isinstance(prepared, PreparedDecisionDispatch)
             or prepared.provider != PROVIDER or prepared.model != MODEL
@@ -624,6 +624,11 @@ def validate_prepared_decision(request: RetrievalDecisionInput, prepared, *, con
             or sha256(prepared.body).hexdigest() != prepared.body_sha256):
         raise ValueError("Prepared decision wire identity differs")
     UUID(prepared.attempt_id)
+
+
+def validate_prepared_decision(request: RetrievalDecisionInput, prepared, *, controller_accounting=None) -> None:
+    """Check the exact GE/TypeSafe wire before the surface authorizes dispatch."""
+    validate_prepared_transport(prepared)
     validate_wire_body(request, prepared.body, controller_accounting=controller_accounting)
 
 
