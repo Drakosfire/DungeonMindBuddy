@@ -78,3 +78,12 @@ export async function readDiscussionRetryInput(world:string,conversation:string,
  if(await digest(canonical(v.snapshot))!==v.snapshot_sha256||await digest(v.snapshot.draft_markdown)!==v.snapshot.draft_sha256)throw new Error('The retained working draft failed its identity check.');
  return v as DiscussionRetryInput;
 }
+
+export async function requestAutomaticRetryGrant(world:string,conversation:string,turn:string,revision:number):Promise<{client_turn_id:string;expires_at:string}>{
+ if(!retryUuid(conversation)||!retryUuid(turn)||!Number.isSafeInteger(revision)||revision<1)throw new Error('Select a saved failed request.');
+ const url='/api/live/agent/worlds/'+encodeURIComponent(world)+'/conversations/'+conversation+'/turns/'+turn+'/automatic-retry-grant?'+new URLSearchParams({revision:String(revision)});
+ const {response}=await authenticatedApiFetch(url,{method:'POST',cache:'no-store'});const value=await response.json();
+ if(!response.ok)throw new LiveApiError(typeof value.detail==='string'?value.detail:'Automatic recovery is unavailable.',response.status);
+ if(!exact(value,['client_turn_id','expires_at'])||!retryUuid(value.client_turn_id)||typeof value.expires_at!=='string'||!Number.isFinite(Date.parse(value.expires_at)))throw new Error('The automatic recovery grant is invalid.');
+ return value as {client_turn_id:string;expires_at:string};
+}
