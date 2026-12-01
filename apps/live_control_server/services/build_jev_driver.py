@@ -1320,7 +1320,7 @@ class BuildJevDriver:
             if (a.budget.get('buildJevActions') or {}).get('intentional_response_policy') is not None:
                 from application_state.agent_conversation.build_intentional_response import (
                     _captured_semantics, UnresolvedDiscussionSource,
-                    opening_image_choice, opening_work, operation_id, resolution_for,
+                    opening_image_choice, opening_work, operation_id, resolution_for, resolve_question_retry_work,
                 )
                 from generationengine.types import DecisionResult
                 from uuid import uuid4
@@ -1351,7 +1351,8 @@ class BuildJevDriver:
                     if split_proof is None:
                         label, source_scope = opening_work(execution.policy, request, json.loads(raw), image_move)
                     else:
-                        label, source_scope = split_proof["intent"], split_proof["scope"]
+                        label = resolve_question_retry_work(execution.policy, split_proof["intent"])
+                        source_scope = split_proof["scope"]
                 except UnresolvedDiscussionSource as exc:
                     from .agent_turn_service import AgentTurnServiceError
                     raise AgentTurnServiceError(

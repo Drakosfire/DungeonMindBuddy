@@ -1249,6 +1249,8 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
         raise ValueError("Build Graph reference opening differs from its actual native selection")
     if split is None:
         label, source_scope = opening_work(policy, request, raw_response, event.typed_image_move)
+    else:
+        label = resolve_question_retry_work(policy, label)
     resolution = resolution_for(policy, label, source_scope=source_scope)
     placement_request = produced_request if followup else request
     placement_response = DecisionResult.model_validate(produced_response) if followup else response

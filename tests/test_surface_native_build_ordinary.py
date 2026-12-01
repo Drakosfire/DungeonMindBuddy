@@ -425,7 +425,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
 
 
 def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,captured_ballot=None,cite_native_recap=False,native_target_override=None,future_app_verdict=None,blank_layout_capture=False):
-    if failure == 'retry_controller_bad_request':
+    if failure in {'retry_controller_bad_request', 'split_question_retry'}:
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         observe = native_corpus_source.observe_build_source_pointer
         monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer',
@@ -766,7 +766,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             self.deny_routing=False
         async def handle_async_request(self, req):
             self.calls.append(req)
-            if failure == 'retry_controller_bad_request' and len(self.calls) == 1:
+            if failure in {'retry_controller_bad_request', 'split_question_retry'} and len(self.calls) == 1:
                 return httpx2.Response(400, request=req, json={'error': {'message': 'Synthetic rejected decision request'}})
             if before_provider is not None:
                 before_provider(writer.adapter, 'typesafe')
@@ -5508,3 +5508,68 @@ def test_blank_layout_caret_produces_sourced_write_proposal(lane, tmp_path, monk
     record = BuildProposalService().get(case.world, UUID(case.request['build_write_capability']['idempotency_key']))
     assert record.state == 'proposed' and record.proposal.target == 'captured'
     assert case.turn.status == 'completed'
+
+
+def test_split_question_retry_continues_original_request_without_page_write(lane, tmp_path, monkeypatch):
+    from copy import deepcopy
+    from application_state.agent_conversation.service import AgentConversationService
+    from application_state.agent_conversation import build_intentional_response as semantic
+    from application_state.build_proposal.service import BuildProposalService
+
+    checked_proofs = []
+    original_validation = semantic.validate_selection_records
+    def verify_proof(execution, event, proof, trace, **identity):
+        result = original_validation(execution, event, proof, trace, **identity)
+        retry = execution.policy.action.intent.retry_of
+        if retry is not None and retry.answer_in_conversation:
+            assert set(proof) == {'opening_request_json', 'opening_response_json', 'request_json', 'response_json'}
+            for field in proof:
+                altered = dict(proof)
+                altered[field] += ' '
+                with pytest.raises(ValueError):
+                    original_validation(execution, event, altered, trace, **identity)
+            checked_proofs.append(True)
+        return result
+    monkeypatch.setattr(semantic, 'validate_selection_records', verify_proof)
+
+    def send(client, world, body, decisions):
+        body['build_authored_references'] = None
+        first = client.post('/api/live/agent/turn', json=body)
+        assert first.status_code == 503, first.text
+        service = AgentConversationService()
+        conversation = service.get_active_conversation(world)
+        failed, = service.list_turns(world, conversation.conversation_id)
+        assert failed.status == 'interrupted'
+        prefix = f'/api/live/agent/worlds/{world}/conversations/{conversation.conversation_id}'
+        context = client.get(prefix + '/retry-context', params={'turn_ids': str(failed.turn_id)})
+        assert context.status_code == 200 and context.json()['turns'][0]['context']['eligible'], context.text
+        retry = deepcopy(body)
+        retry['turn_id'] = str(uuid4())
+        retry['retry_of'] = {'turn_id': str(failed.turn_id), 'revision': failed.revision,
+                             'question_only': True, 'answer_in_conversation': True}
+        retry['build_draft_context']['expected_pointer_revision'] = service.get_world_pointer(world).revision
+        response = client.post('/api/live/agent/turn', json=retry)
+        assert response.status_code == 200, response.text
+        before = len(decisions.calls)
+        replay = client.post('/api/live/agent/turn', json=retry)
+        assert replay.status_code == 200 and replay.json()['knowledge_context']['delivery_replay'] is True
+        assert len(decisions.calls) == before
+        assert service.inspect_turn(world_id=world, turn_id=failed.turn_id) == failed
+        assert not BuildProposalService().list(world, conversation.conversation_id)
+        return response
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, 'split_question_retry', True, False, False,
+        requested_work='write_current_page', source_need='source_lookup',
+        message='What happened to the fictional bridge in the first session?',
+        native_body='direct_support', native_source_text='# Session 1\n\nThe bridge was repaired.\n',
+        capture_pending=True, dispatch=send)
+    assert case.response.status_code == 200, case.response.text
+    events = case.turn.graph_context_execution.events
+    opening, = [event for event in events if type(event) is t.BuildOpeningIntentSelectedV1]
+    selected, = [event for event in events if type(event) is t.BuildRequestedWorkResolutionV1]
+    assert opening.requested_work == 'write_current_page' and selected.requested_work == 'discuss'
+    assert case.turn.status == 'completed' and len(case.writer.calls) == 1
+    assert checked_proofs == [True]
+    assert case.turn.completion.native_body_citations
+    opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/0')
+    assert opened.status_code == 200 and opened.json()['content']
