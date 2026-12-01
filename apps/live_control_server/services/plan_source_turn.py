@@ -182,9 +182,13 @@ def freeze_plan_request(request, work, playable_target, budget, *, authority, na
         raise ValueError('Plan request admission requires its actual native World request and work')
     work_context, action = _native_plan_parts(request, _plan_basis(work), playable_target, submitted_intent,
         defer_catalog=type(native_query) is NativePlanGraphQueryPendingV1)
-    # Only current request-owned admission opts in; the shared legacy freezer
-    # continues to seal its original action without this field.
-    action = action.model_copy(update={'source_discovery_mode': 'controller_selection_v1'})
+    from application_state.agent_conversation.native_execution import NativePlanActionV2
+    discovery_mode = (
+        'after_source_intent_v1'
+        if type(action) is NativePlanActionV2 and type(native_query) is NativePlanGraphQueryPendingV1
+        else 'controller_selection_v1'
+    )
+    action = action.model_copy(update={'source_discovery_mode': discovery_mode})
     roles = t.GraphControllerWriterRolesV1.model_validate(budget['providerRoles'])
     accounting = t.GraphExecutionAccountingV1(kind='conservative_upper_bound', estimator=budget['estimator'])
     # Pure request-manifest sealing, never a placeholder provider envelope.

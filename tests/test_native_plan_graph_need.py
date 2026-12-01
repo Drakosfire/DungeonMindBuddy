@@ -215,14 +215,14 @@ def test_pending_or_uncertain_graph_cannot_authorize_writer():
         validate_pending_graph(context, execution)
 
 
-def current_pending_context(*, intent_first=False):
+def current_pending_context(*, intent_first=False, source_discovery_mode="controller_selection_v1"):
     from application_state.agent_conversation import types as t
     from application_state.agent_conversation.native_context import NativePlanGraphQueryPendingV1, SurfaceNativeContextReceiptV1
     from application_state.agent_conversation.native_plan_opening import request_manifest
     from tests.test_native_plan_opening import request_context
     from tests.test_surface_native_context import seal
     from tests.test_surface_native_execution import execution
-    context, record = request_context(source_discovery_mode='controller_selection_v1')
+    context, record = request_context(source_discovery_mode=source_discovery_mode)
     from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
 
     source = (NativePlanSourcePendingV1(managed_world_id=context.source_authority.managed_world_id)
@@ -393,6 +393,47 @@ def actual_need_execution(choice='no_graph', *, intent_first=False):
         record = execution(context.context_receipt_sha256, record.policy, _plan_intent_prefix(context, record))
     auth, lifecycle, observed = _graph_need_records(context, record, WORK_MARKDOWN, choice)
     return context, record, auth, lifecycle, observed
+
+
+def test_intent_first_discovery_requires_the_settled_source_and_first_retrieval_boundary():
+    from uuid import uuid4
+    from application_state.agent_conversation.native_corpus import (
+        NativeCorpusAuthorityV1, NativePlanRequestSearchAuthorizedV1,
+        request_source_discovery_enabled, validate_request_source_search,
+    )
+    from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQueryClosedV1
+    from application_state.agent_conversation.native_plan_opening import validate_opening_prefix
+    from tests.test_surface_native_context import WORK_MARKDOWN, wire
+    from tests.test_surface_native_execution import execution
+
+    context, record = current_pending_context(
+        intent_first=True, source_discovery_mode='after_source_intent_v1')
+    assert not request_source_discovery_enabled(context, record)
+    record = execution(context.context_receipt_sha256, record.policy, _plan_intent_prefix(context, record))
+    auth, lifecycle, observed = _graph_need_records(context, record, WORK_MARKDOWN, 'no_graph')
+    authority = NativeCorpusAuthorityV1.model_validate(wire('plan')['source_authority'])
+    prefix = [*record.events, auth, *lifecycle, observed]
+    assert not request_source_discovery_enabled(context, record.model_copy(update={'events': prefix}))
+    closed = NativePlanGraphQueryClosedV1(event_id=uuid4(), sequence=len(prefix),
+        need_event_id=observed.event_id, pending_query_sha256=observed.parent.pending_query_sha256,
+        source_authority=authority)
+    prefix.append(closed)
+    settled = execution(context.context_receipt_sha256, record.policy, prefix)
+    assert request_source_discovery_enabled(context, settled)
+    grant = NativePlanRequestSearchAuthorizedV1(event_id=uuid4(), sequence=len(prefix),
+        request_manifest_sha256=context.assembled_input.manifest_sha256,
+        context_receipt_sha256=context.context_receipt_sha256,
+        execution_policy_sha256=settled.execution_policy_sha256,
+        authority=authority, query_sha256=sha256(context.native_query.question.encode()).hexdigest())
+    validate_request_source_search(settled, grant)
+    with pytest.raises(ValueError, match='Request discovery'):
+        validate_request_source_search(settled, grant.model_copy(update={'sequence': closed.sequence}))
+    with pytest.raises(ValueError, match='settled request-owned discovery'):
+        validate_opening_prefix(context, tuple(prefix), execution=settled,
+            author_scope_event_id=record.events[-1].event_id)
+    retained = execution(context.context_receipt_sha256, record.policy, [*prefix, grant])
+    with pytest.raises(ValueError, match='Request discovery'):
+        validate_request_source_search(retained, grant.model_copy(update={'sequence': grant.sequence + 1}))
 
 
 def _graph_need_records(context, record, current_work, choice):
