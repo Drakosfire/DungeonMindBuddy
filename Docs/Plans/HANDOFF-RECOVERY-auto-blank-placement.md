@@ -1,0 +1,87 @@
+# Recovery: automatically write a fresh blank page
+
+**ACTIVE for stacked implementation; no merge or production activation.**
+The user authorized starting writing on the current blank page without another
+placement choice or insertion action. Parent #5253 is pinned at
+`76e3eeb0b7ed231efd82a2eed73d3b087be6eaa2`; parent #5249 is pinned at
+`13045be4973d7b8bfd039077385c0a60778b58e6`. The merge/rebase order is #5253,
+#5249, then this successor, with each parent integrated and independently
+requalified at the actual serving revision. The intervening serving-parent
+and publisher gates remain open; the pending release decision is not approval.
+
+Lane `codex/recovery-auto-blank-placement`, checkout
+`/home/drakosfire/Projects/.codex/70b8/DungeonMindBuddy`. #5249 transferred
+`BuildComposeProposal.tsx`, `BuildComposeProposal.test.tsx`, and
+`BuildPageProposal.test.tsx`; this lane also owns `BuildPageProposal.tsx`,
+this handoff and the affected action/benchmark entry. No shared conversation
+controller, server schema, provider, retrieval or other lane's file is in scope.
+The frontend verification lock is shared; use task-owned scratch and one
+reused disposable App clone if the owning-boundary test requires it. Checked
+concurrent #3824, #4474, #3816 and #5260 changed-file sets for these paths.
+Recheck current leases before integrating; #5260 owns the shared Build harness.
+
+This slice enables the fresh ordinary Send path with no extra placement or
+insertion action and reuses the existing review, prepared receipt and saved
+page owners. The normal editor already autosaves; this path explicitly saves
+and verifies the resulting page. Current-send authority is in memory only:
+recovery after a full reload remains a separate required successor and must not
+be inferred from historical proposals. Within a mounted fresh attempt, an
+uncertain prepared insertion must use the existing exact before/after recovery
+owner, never a second generation or blind mutation. Page, permissions, user
+edits and review state remain fenced. This does not complete the general
+recovery-loop or signed-in delivery goal.
+
+## Intended behavior and authority
+
+An ordinary Send that asks Buddy to write on the current editable, genuinely
+blank page can produce and place its own sourced text without another action.
+Do not automatically place an earlier suggestion merely because it is the
+latest visible proposal. A candidate authority must bind the fresh client turn
+and generated action to the exact blank page, editor and draft basis, active
+conversation and pointer, and the resulting durable proposal's origin and
+action. Only an admitted writing result can use that authority. Discussion,
+image actions, selections, structured or read-only pages, other pages and
+historical proposals do not acquire it. Existing host-owned identity and
+validation stay outside model-visible input.
+
+The existing review owner already uses cross-tab locks, revision checks, a
+prepared apply receipt and before/after inspection. Preserve those invariants
+and recover unknown outcomes through their authoritative owner, without
+regenerating text or repeating an uncertain mutation. A transient in-memory
+send binding does not by itself authorize automatic replay after navigation or
+reload. If automatic continuation must survive those events, first define and
+verify durable, one-time intent with an owner and compatible historical reader;
+otherwise retain the proposal for explicit recovery. A new durable schema or
+shared turn controller is an ownership and scope checkpoint, not assumed work.
+
+## Save and recovery decision
+
+This action uses the existing `keep` path, which prepares a durable receipt,
+applies the exact editor transaction, explicitly saves and verifies the page,
+and then confirms. The owning test must prove its Undo, concurrent edit and
+lost-acknowledgment behavior. Automatic action must require the fresh Send's
+own captured blank authority and matching durable proposal origin, an unchanged
+page and untouched initial review; never use the visible latest proposal alone.
+A cached or previously edited review, missing coordination lock, stale page,
+changed authority or ambiguous outcome is retained for safe review/recovery.
+Do not mark an unsaved mutation applied, add a parallel mutation authority, or
+use a React effect as the sole exactly-once guard. Across reload, preserve and
+surface the existing durable review without auto-replaying based solely on an
+untrusted historical record; an explicitly owned durable continuation contract
+is required for a later successor.
+
+## Required evidence and delivery
+
+At the real owner boundaries test fresh Send through source-backed generation,
+placement, persistence and reopen, plus empty and whitespace pages. Exercise
+competing tabs and turns; edits, selection, permissions, sidecar, page or
+conversation changes while awaiting; historical proposals; duplicate events
+and remount; missing locks; failed or unknown prepare, apply, save and confirm;
+before/after/changed recovery; navigation and reload; and Undo/redo. Show that
+newer work is retained and that uncertainty cannot cause duplicate insertion.
+Use a disposable App, focused locked UI verification and synthetic controls;
+distinguish actual-provider and ordinary browser evidence from component seams.
+Update the action and owning benchmark catalogs with the same implementation.
+Require exact-head independent review, applicable hosted checks, compatible
+rollback, and signed-in production verification of the user's Stafl workflow.
+This successor alone does not complete the broader recovery-loop objective.
