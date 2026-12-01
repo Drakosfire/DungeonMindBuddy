@@ -685,7 +685,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       current = history([{ ...correlated, lifecycle_status: "running", assistant_text: "" }]);
       await act(async () => finish(new TypeError('Network connection lost')));
       await screen.findByText('Connection interrupted. Buddy is checking for the saved reply.');
-      expect(region()).toBeInTheDocument();
+      await screen.findByRole('region', { name: 'Live retrieval trail' });
       current = history([correlated]);
       await screen.findByText('Recovered Mossglade reply.', {}, {timeout: 6000});
     } else await act(async () => finish(new LiveApiError('Source changed', 422, { code: 'build_editor_context_changed' })));
