@@ -186,6 +186,45 @@ def test_durable_build_retry_replays_without_dispatch_or_current_body(source, tm
     assert len(calls) == 1
 
 
+def test_graphless_build_http_success_and_replay_have_durable_semantic_completion(source, tmp_path, monkeypatch, application_state_dsn):
+    from fastapi.testclient import TestClient
+    from apps.live_control_server.main import create_app
+    from application_state.agent_conversation import AgentConversationService
+
+    monkeypatch.setenv('DMB_DEPLOYMENT_ENVIRONMENT', 'local')
+    monkeypatch.setenv('DMB_AUTH_MODE', 'local_operator')
+    calls = []
+    class Runtime:
+        descriptor = AgentRuntimeDescriptor('fake', 'fake', 'test', 'conversation')
+        def run(self, invocation):
+            calls.append(invocation)
+            return AgentRuntimeResult(status='ok', final_text='Frank and Sara.', runtime_session_id='http-saved-source')
+
+    monkeypatch.setattr(agent, '_chat_turn_principal', lambda *_: SimpleNamespace(subject='test-operator'))
+    monkeypatch.setattr(agent, 'enforce_native_graph_gm', lambda *_: SimpleNamespace(subject='test-operator'))
+    monkeypatch.setattr(agent, 'repo_root', lambda: tmp_path)
+    monkeypatch.setattr(agent, 'session_dir', lambda: tmp_path / 'sessions')
+    service = AgentConversationService()
+    app = create_app()
+    app.state.agent_turn_runtime = Runtime()
+    app.state.agent_conversation_service = service
+    payload = request(source).model_dump(mode='json', by_alias=True, exclude_none=True)
+    payload['graph_selection'] = None  # Required explicit null on the HTTP wire.
+    with TestClient(app, client=('127.0.0.1', 50000)) as client:
+        first = client.post('/api/live/agent/turn', json=payload)
+        assert first.status_code == 200, first.text
+        assert first.json()['answer']['status'] == 'ok'
+        conversation = service.get_active_conversation('elderwyld')
+        turns = service.list_turns('elderwyld', conversation.conversation_id)
+        assert len(turns) == 1 and turns[0].status == 'completed'
+        replay = client.post('/api/live/agent/turn', json=payload)
+        assert replay.status_code == 200, replay.text
+        assert replay.json()['answer']['status'] == 'ok'
+        assert replay.json()['answer']['text'] == first.json()['answer']['text']
+        assert len(calls) == 1
+        assert len(service.list_turns('elderwyld', conversation.conversation_id)) == 1
+
+
 @pytest.mark.parametrize('outcome', ['ok', 'error', 'exception', 'disabled'])
 def test_ordinary_build_dispatch_private_evidence_observes_actual_runtime(source, tmp_path, monkeypatch, outcome):
     from apps.live_control_server.services.agent_runtime_evidence import ENV

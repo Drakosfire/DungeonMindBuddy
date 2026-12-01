@@ -52,7 +52,7 @@ class FakeRuntime:
         from apps.live_control_server.services.native_rules_capture import NativeProviderReply
 
         body = json.dumps({"model":request_budget["model"],"input":[{"role":"user", "content":invocation.message}],
-            "max_output_tokens":request_budget["outputReserveTokens"]})
+            **({"max_output_tokens":request_budget["outputReserveTokens"]} if request_budget["outputReserveTokens"] else {})})
         view = {"provider":request_budget["provider"], "model":request_budget["model"],
             "apiMode":request_budget["apiMode"], "baseUrl":None, "payloadJson":body,
             "payloadSha256":hashlib.sha256(body.encode()).hexdigest(), "payloadUtf8Bytes":len(body.encode())}
@@ -460,6 +460,8 @@ def test_world_play_http_turn_replays_without_current_run_or_provider(
     )
 
     assert application_state_dsn
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
     monkeypatch.setattr(route, "enforce_native_graph_gm", lambda _request: SimpleNamespace(subject="test-operator"))
     service = AgentConversationService()
     pointer = service.get_world_pointer("world-a")
@@ -496,6 +498,7 @@ def test_world_play_http_turn_replays_without_current_run_or_provider(
     ):
         first = asyncio.run(request_turn(payload))
         assert first.status_code == 200, first.text
+        assert first.json()["answer"]["status"] == "ok", first.text
         assert first.json()["owner_scope"]["status"] == "resolved", first.text
         assert first.json()["conversation"]["conversation_id"] is not None, first.text
         assert len(runtime.invocations) == 1
@@ -506,6 +509,7 @@ def test_world_play_http_turn_replays_without_current_run_or_provider(
         get_runbook.side_effect = AssertionError("completed retry read mutable Runbook")
         again = asyncio.run(request_turn(payload))
         assert again.status_code == 200, again.text
+        assert again.json()["answer"]["status"] == "ok", again.text
         assert again.json()["answer"]["text"] == first.json()["answer"]["text"]
         assert len(runtime.invocations) == 1
         assert get_run.call_count == 2
@@ -539,6 +543,7 @@ def test_world_play_http_turn_replays_without_current_run_or_provider(
         persisted_turns = service.list_turns(
             "world-a", UUID(history.json()["conversation_id"]), limit=10,
         )
+        assert persisted_turns[0].status == "completed"
         assert persisted_turns[0].play_context_receipt is not None
         assert persisted_turns[0].play_context_receipt.schema_ == "dmb_play_run_turn_context_receipt_v2"
         assert persisted_turns[0].play_context_receipt.scene_note == "Keep the eastern gate clear."

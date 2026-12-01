@@ -451,6 +451,16 @@ function readKeptTurns(world: string): { items: StoredPendingPlayTurn[]; issues:
   return { items, issues };
 }
 
+// Preserve the exact serialized envelope before the shared pending slot can be
+// replaced by a legacy tab. An existing different copy always wins inspection.
+function preserveRequestBackup(stored: StoredPendingPlayTurn): void {
+  const key = requestBackupKey(stored.request.owner_scope.world_id, stored.request.turn_id);
+  const existing = localStorage.getItem(key);
+  if (existing !== null && existing !== stored.serialized) throw new Error('A different backup already uses this request identity. Both copies were kept.');
+  if (existing === null) localStorage.setItem(key, stored.serialized);
+  if (localStorage.getItem(key) !== stored.serialized) throw new Error('The exact request backup could not be verified. Nothing was sent.');
+}
+
 interface InspectedRequestBackup { stored: StoredPendingPlayTurn; conflict: boolean }
 function readRequestBackups(world: string): { items: InspectedRequestBackup[]; issues: number } {
   const related: StoredPendingPlayTurn[] = [];
@@ -3120,6 +3130,36 @@ export function WorldPlanAgentConversation({
     try { setRequestBackups({world, ...readRequestBackups(world)}); }
     catch { setRequestBackups({world, items: [], issues: 1}); }
   }
+  function preserveAndRefreshRequestBackup(stored: StoredPendingPlayTurn) {
+    try {
+      const world = stored.request.owner_scope.world_id;
+      // A malformed same-turn record is still a conflict to inspect, even if
+      // the normal reader cannot decode it into its list of valid items.
+      const keptKey = keptTurnKey(stored), rejectedPrefix = `${REJECTED_REFERENCE_REQUEST_PREFIX}${encodeURIComponent(world)}:`;
+      for (let index = 0; index < localStorage.length; index++) {
+        const key = localStorage.key(index);
+        if (key !== keptKey && !(key?.startsWith(rejectedPrefix) && key.endsWith(`:${stored.request.turn_id}`))) continue;
+        const bytes = localStorage.getItem(key);
+        if (bytes === null) throw new Error('A saved copy changed. Nothing was sent.');
+        try {
+          if (key === keptKey) {
+            const item = readPendingPlayTurn(world, bytes);
+            if (!item || keptTurnKey(item) !== key) throw new Error('identity');
+          } else checkedRejectedReference(world, key, bytes);
+        } catch { throw new Error('A saved copy for this request needs inspection. Nothing was sent.'); }
+      }
+      const pending = readPendingPlayTurn(world);
+      const related = [...(pending ? [pending] : []), ...readKeptTurns(world).items,
+        ...readRejectedReferences(world).items.map(item => item.stored)];
+      if (related.some(item => item.request.turn_id === stored.request.turn_id && item.serialized !== stored.serialized))
+        throw new Error('Another saved copy for this request differs. Both copies were kept.');
+      preserveRequestBackup(stored);
+    }
+    finally {
+      const world = stored.request.owner_scope.world_id;
+      if (latestRef.current.mounted && latestRef.current.verifiedWorldId === world) refreshRequestBackups(world);
+    }
+  }
   const [pendingPlayTurn, setPendingPlayTurn] = useState<StoredPendingPlayTurn | null>(null);
   const [keptTurns, setKeptTurns] = useState<{world: string; items: StoredPendingPlayTurn[]; issues: number} | null>(null);
   function refreshKeptTurns(world: string) {
@@ -3159,6 +3199,7 @@ export function WorldPlanAgentConversation({
   const [conversationActions, setConversationActions] = useState<WorldPlanActionProjection[]>([]);
   const [conversationActionsError, setConversationActionsError] = useState<string | null>(null);
   const requestRef = useRef<{ token: symbol; scopeKey: string; fenceKey: string } | null>(null);
+  const savedTurnDispatchRef = useRef(false);
   const newConversationRef = useRef<symbol | null>(null);
   const commandStatusRef = useRef<symbol | null>(null);
   const [commandStatusChecking, setCommandStatusChecking] = useState(false);
@@ -4548,6 +4589,11 @@ export function WorldPlanAgentConversation({
         if (existing !== null && existing !== stored.serialized) throw new Error('A different retained request already uses this identity. Both copies were kept.');
         localStorage.setItem(key, stored.serialized);
         if (localStorage.getItem(key) !== stored.serialized) throw new Error('The recovery copy could not be verified. The pending request was kept.');
+        if (stored.storageKey === requestBackupKey(stored.request.owner_scope.world_id, stored.request.turn_id)) {
+          setPendingPlayTurn(null);
+          setPendingPlayLoadError(null);
+          return true; // The verified kept copy and original backup both remain.
+        }
         return clearSavedPlayTurnUnlocked(stored);
       });
       if(!cleared||!latestRef.current.mounted||latestRef.current.verifiedWorldId!==stored.request.owner_scope.world_id)return;
@@ -4567,7 +4613,12 @@ export function WorldPlanAgentConversation({
     if (verifiedWorldId !== stored.request.owner_scope.world_id || sending || requestRef.current !== null
       || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || buildCompose.busy || playCompose.busy) return;
     try {
-      if (localStorage.getItem(keptTurnKey(stored)) !== stored.serialized) throw new Error('The retained request changed. No request was restored.');
+      if (stored.storageKey !== keptTurnKey(stored) && stored.storageKey !== requestBackupKey(stored.request.owner_scope.world_id, stored.request.turn_id)) throw new Error('The recovery location is not recognized. No request was restored.');
+      if (localStorage.getItem(stored.storageKey) !== stored.serialized) throw new Error('The retained request changed. No request was restored.');
+      if (stored.storageKey === requestBackupKey(stored.request.owner_scope.world_id, stored.request.turn_id)) {
+        const current = readRequestBackups(stored.request.owner_scope.world_id).items.find(item => item.stored.storageKey === stored.storageKey);
+        if (!current || current.conflict) throw new Error('The backup changed or conflicts with another copy. No request was restored.');
+      }
       if (localStorage.getItem(pendingPlayTurnStorageKey(stored.request.owner_scope.world_id)) !== null) throw new Error('Another pending request needs recovery. It was not replaced.');
       // Review the verified retained envelope directly. Writing it into the
       // shared pending slot could race a different tab's newly saved request.
@@ -4587,10 +4638,22 @@ export function WorldPlanAgentConversation({
   }
 
   async function dispatchSavedPlayTurn(stored: StoredPendingPlayTurn, restoreInitialComposerReferences = false, tourDispatch:TourDispatchScope|null=null, sendStartedAt?: number) {
+    // Covers the asynchronous lock wait before requestRef becomes owned.
+    if (savedTurnDispatchRef.current) return;
+    savedTurnDispatchRef.current = true;
+    setSending(true);
+    try { await dispatchSavedPlayTurnOwned(stored, restoreInitialComposerReferences, tourDispatch, sendStartedAt); }
+    finally {
+      savedTurnDispatchRef.current = false;
+      if (latestRef.current.mounted && !requestRef.current) setSending(false);
+    }
+  }
+
+  async function dispatchSavedPlayTurnOwned(stored: StoredPendingPlayTurn, restoreInitialComposerReferences = false, tourDispatch:TourDispatchScope|null=null, sendStartedAt?: number) {
     const request = stored.request;
     if (verifiedWorldId !== request.owner_scope.world_id || requestRef.current || sending || buildCompose.busy) return;
     try {
-      if (stored.storageKey === keptTurnKey(stored)) {
+      if (stored.storageKey === keptTurnKey(stored) || stored.storageKey === requestBackupKey(request.owner_scope.world_id, request.turn_id)) {
         const retained=stored;
         stored=await withPendingTurnSlot(request.owner_scope.world_id,()=>{
           if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.verifiedWorldId!==request.owner_scope.world_id)
@@ -4603,17 +4666,28 @@ export function WorldPlanAgentConversation({
             throw new Error('Another pending request needs recovery. It was not replaced or retried.');
           }
           const storageKey=pendingPlayTurnStorageKey(request.owner_scope.world_id);
+          preserveAndRefreshRequestBackup(retained);
           localStorage.setItem(storageKey,retained.serialized);
           if(localStorage.getItem(storageKey)!==retained.serialized)throw new Error('The exact saved request could not be reserved. Nothing was retried.');
           return {storageKey,serialized:retained.serialized,request};
         });
         if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.verifiedWorldId!==request.owner_scope.world_id)return;
         setPendingPlayTurn(stored);
-      } else if(localStorage.getItem(stored.storageKey)!==stored.serialized)throw new Error('The saved request changed. Nothing was retried.');
+      } else {
+        await withPendingTurnSlot(request.owner_scope.world_id, () => {
+          if(!latestRef.current.mounted || !surfaceVisibleRef.current || latestRef.current.verifiedWorldId !== request.owner_scope.world_id)
+            throw new Error('The World changed. Nothing was retried.');
+          if(stored.storageKey !== pendingPlayTurnStorageKey(request.owner_scope.world_id) || localStorage.getItem(stored.storageKey)!==stored.serialized)
+            throw new Error('The saved request changed. Nothing was retried.');
+          preserveAndRefreshRequestBackup(stored);
+        });
+      }
     } catch (reason) {
       if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===request.owner_scope.world_id)
         setError(reason instanceof Error ? reason.message : 'The saved request could not be verified. Nothing was retried.');
       return;
+    } finally {
+      if(latestRef.current.mounted && latestRef.current.verifiedWorldId === request.owner_scope.world_id) refreshRequestBackups(request.owner_scope.world_id);
     }
     if(request.surface.surface_id==='build'){
       try{
@@ -4827,7 +4901,29 @@ export function WorldPlanAgentConversation({
         }
       }
       if (requestRef.current?.token !== token || !latestRef.current.mounted) return;
-      if (await clearSavedPlayTurn(stored)) sharedConversation?.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
+      let cleared = false;
+      try {
+        cleared = await withPendingTurnSlot(request.owner_scope.world_id, () => {
+          if(!latestRef.current.mounted || latestRef.current.verifiedWorldId !== request.owner_scope.world_id)
+            throw new Error('The World changed. The saved request was retained.');
+          // Only a positively matched pending copy can justify retiring its backup.
+          const exactPending = stored.storageKey === pendingPlayTurnStorageKey(request.owner_scope.world_id)
+            && localStorage.getItem(stored.storageKey) === stored.serialized;
+          const didClear = clearSavedPlayTurnUnlocked(stored);
+          if (didClear && exactPending && response.answer.status === 'ok' && response.answer.code === null && response.answer.message === null) {
+            try {
+              const key = requestBackupKey(request.owner_scope.world_id, request.turn_id);
+              if (localStorage.getItem(key) === stored.serialized) localStorage.removeItem(key);
+            } catch { setError('The completed request backup could not be retired. Its copy was kept for inspection.'); }
+            refreshRequestBackups(request.owner_scope.world_id);
+          }
+          return didClear;
+        });
+      } catch(reason) {
+        if(latestRef.current.mounted && latestRef.current.verifiedWorldId === request.owner_scope.world_id)
+          setPendingPlayLoadError(reason instanceof Error ? reason.message : 'Could not clear the saved request.');
+      }
+      if (cleared) sharedConversation?.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
     } catch (reason) {
       if (requestRef.current?.token !== token || !latestRef.current.mounted) return;
@@ -5034,6 +5130,7 @@ export function WorldPlanAgentConversation({
           ||latestRef.current.buildPlacementEpoch!==placementEpoch||!originalHistory||!historySnapshotRef.current
           ||!sameHistoryPointer(originalHistory,historySnapshotRef.current))throw new Error('The page or conversation changed. Nothing was sent.');
         if(window.localStorage.getItem(storageKey)!==null)throw new Error('An earlier request still needs recovery.');
+        preserveAndRefreshRequestBackup({storageKey,serialized,request});
         window.localStorage.setItem(storageKey,serialized);
         if(window.localStorage.getItem(storageKey)!==serialized)throw new Error('The exact retry could not be retained. Nothing was sent.');
       });
@@ -5208,6 +5305,7 @@ export function WorldPlanAgentConversation({
             if(freshBuildRetry.originalStored.storageKey!==storageKey||existing!==freshBuildRetry.originalStored.serialized)
               throw new Error('The original recovery request changed. Nothing was sent.');
           } else if(existing!==null)throw new Error("An earlier request still needs recovery.");
+          preserveAndRefreshRequestBackup({storageKey,serialized,request});
           window.localStorage.setItem(storageKey,serialized);
           if(window.localStorage.getItem(storageKey)!==serialized)throw new Error("Could not preserve the exact request.");
           if(freshBuildRetry?.deferred){
@@ -5288,6 +5386,7 @@ export function WorldPlanAgentConversation({
         if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
           ||latestRef.current.verifiedWorldId!==admittedRun.worldId||latestRef.current.playRunFence!==playRunFence)throw new Error('The session changed. Nothing was sent.');
         if (window.localStorage.getItem(storageKey) !== null) throw new Error("An earlier Play request still needs recovery.");
+        preserveAndRefreshRequestBackup({storageKey,serialized,request});
         window.localStorage.setItem(storageKey, serialized);
         if (window.localStorage.getItem(storageKey) !== serialized) throw new Error("Browser storage did not preserve the exact Play request.");
       });
@@ -7854,6 +7953,7 @@ export function WorldPlanAgentConversation({
           <p>{stored.request.message}</p>
           {conflict ? <p role="alert">Another saved copy for this request differs. Both copies were kept; inspect them before retrying.</p> : null}
           <details><summary>Original request</summary><pre>{stored.serialized}</pre></details>
+          <button type="button" onClick={() => restoreKeptTurn(stored)} disabled={conflict || sending || requestRef.current !== null || Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError) || buildCompose.busy || playCompose.busy}>Restore request</button>
         </article>)}
       </details> : null}
       {keptTurns?.world === verifiedWorldId && (keptTurns.items.length > 0 || keptTurns.issues > 0) ? <details aria-label="Requests kept for later">
