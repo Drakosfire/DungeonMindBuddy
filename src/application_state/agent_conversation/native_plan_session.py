@@ -312,7 +312,7 @@ class NativePlanSession:
 
     def source_batch_catalog(self, catalog_sha256):
         from .native_corpus import NativeBodySearchObservedV1
-        from .build_pending_native import read_selection as current_selection
+        from .native_retrieval import _current_selection_from_execution
 
         with self._lock:
             self._require_live()
@@ -320,17 +320,19 @@ class NativePlanSession:
             search = next(event for event in turn.graph_context_execution.events
                           if isinstance(event, NativeBodySearchObservedV1))
             catalog = next(row for row in search.catalogs if row.catalog_sha256 == catalog_sha256)
-            return search.event_id, tuple(current_selection(turn).selected_handles), deepcopy(catalog)
+            selected = _current_selection_from_execution(turn.graph_context_execution)
+            return search.event_id, tuple(selected.selected_handles), deepcopy(catalog)
 
     def covers_source_selection(self, handle):
         from .native_corpus import selected_batch_covering_reads, uses_inspected_passage_selection
-        from .build_pending_native import read_selection as current_selection
+        from .native_retrieval import _current_selection_from_execution
 
         with self._lock:
             self._require_live()
             turn = self._committed
             execution = turn.graph_context_execution
-            return bool(selected_batch_covering_reads(execution, current_selection(turn), handle,
+            selected = _current_selection_from_execution(execution)
+            return bool(selected_batch_covering_reads(execution, selected, handle,
                 require_passage=uses_inspected_passage_selection(execution)))
 
     def execute_source_events(self, command: PlanSessionCommand, *, expected_revision, expected_attempt, **fields):
