@@ -668,3 +668,33 @@ def test_default_source_context_caches_only_immutable_revision_and_refreshes_acc
         owner.prepare_native_source_context(managed_world_id='managed', principal=next_principal,
             resolve_identity=lambda _: SimpleNamespace(managed_world_id='foreign'))
     assert len(factories) == before[0]
+
+
+def test_verified_geometry_is_reused_without_reusing_source_authority(lane, monkeypatch):
+    from application_state.agent_conversation import native_corpus, native_source_catalog
+
+    body = "# Cached geometry fixture\r\n\r\nÉphanna waited here.\r\n"
+    admit(lane, body=body)
+    captured = capture(lane)
+    authority, member = captured.authority, captured.members[0]
+    original = native_source_catalog.section_catalog
+    selections = []
+
+    def select(*args, **kwargs):
+        selections.append(kwargs["selector_policy"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(native_source_catalog, "section_catalog", select)
+    build = native_corpus.build_native_body_catalog
+    cold = build(authority, member, body)
+    assert build(authority, member, body).model_dump_json() == cold.model_dump_json()
+
+    fresh = build(authority.model_copy(update={"acquisition_epoch": authority.acquisition_epoch + 1}),
+        member, body)
+    assert fresh.sections == cold.sections
+    assert fresh.catalog_sha256 != cold.catalog_sha256
+    build(authority, member, body, selector_policy="markdown_sections_v2")
+    assert selections == ["markdown_sections_v1", "markdown_sections_v2"]
+
+    with pytest.raises(ValueError, match="differs from its source revision"):
+        build(authority, member, body + "tampered")

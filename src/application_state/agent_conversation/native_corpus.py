@@ -1,9 +1,11 @@
 """Native source inspection pins, distinct from Graph and assertion support."""
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 
 from hashlib import sha256
+from threading import Lock
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -209,19 +211,48 @@ def is_corpus_metadata_section(catalog, section):
             and section.byte_start == 0 and section.label == FRONTMATTER_LABEL)
 
 
-def build_native_body_catalog(authority, source, markdown, *, selector_policy="markdown_sections_v1"):
-    """Reuse the existing Markdown selector over a verified native source body."""
+# Cache only geometry for verified immutable source bytes. Authority, access
+# intervals and body prose stay outside the cache.
+_section_geometry = OrderedDict()
+_section_geometry_lock = Lock()
+_SECTION_GEOMETRY_ENTRIES = 256
+
+
+def _verified_section_geometry(markdown, artifact_id, revision_id, content_sha256, selector_policy):
     from .native_source_catalog import section_catalog
-    source.verify_body(markdown)
-    artifact, revision = source.artifact, source.revision
-    selected = section_catalog(markdown, source_artifact_id=artifact.source_artifact_id,
-        native_source_revision_id=revision.source_revision_id,
-        content_sha256=revision.content_sha256, selector_policy=selector_policy)
+
+    key = (artifact_id, revision_id, content_sha256, selector_policy)
+    with _section_geometry_lock:
+        cached = _section_geometry.get(key)
+        if cached is not None:
+            _section_geometry.move_to_end(key)
+            return cached
+    selected = section_catalog(markdown, source_artifact_id=artifact_id,
+        native_source_revision_id=revision_id, content_sha256=content_sha256,
+        selector_policy=selector_policy)
     sections, cursor = [], 0
     for row in selected:
         end = cursor + len(markdown[row.char_start:row.char_end].encode("utf-8"))
-        sections.append(row.model_dump(mode="json") | {"byte_start": cursor, "byte_end": end})
+        sections.append(NativeCorpusSectionV1(**row.model_dump(), byte_start=cursor, byte_end=end))
         cursor = end
+    geometry = tuple(sections)
+    # A pathological document should not dominate the per-process cache.
+    if len(geometry) <= 512 and len(markdown) <= 512_000:
+        with _section_geometry_lock:
+            _section_geometry[key] = geometry
+            _section_geometry.move_to_end(key)
+            if len(_section_geometry) > _SECTION_GEOMETRY_ENTRIES:
+                _section_geometry.popitem(last=False)
+    return geometry
+
+
+def build_native_body_catalog(authority, source, markdown, *, selector_policy="markdown_sections_v1"):
+    """Bind immutable section geometry to the currently verified source."""
+    source.verify_body(markdown)
+    artifact, revision = source.artifact, source.revision
+    geometry = _verified_section_geometry(markdown, artifact.source_artifact_id,
+        revision.source_revision_id, revision.content_sha256, selector_policy)
+    sections = [row.model_dump(mode="json") for row in geometry]
     payload = dict(schema_version="dmb_native_body_catalog_v1",
         authority=authority.model_dump(mode="json"), source=source.model_dump(mode="json"),
         selector_policy=selector_policy, sections=sections,
