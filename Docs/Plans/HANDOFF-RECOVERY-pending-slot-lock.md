@@ -2,7 +2,7 @@
 
 ACTIVE under the user's recovery-through-production objective and the #5311
 review checkpoint. Branch `codex/recovery-pending-slot-lock` is stacked on
-#5307 at exact head `646264439f56be8b311dca96b5b6e621fa7a0c53`, following
+#5307 at exact head `dc3207a4dc3e72871e43d262a300cc7a62b3497c`, following
 #5282 and #5274. Merge/rebase in that order, then rebase #5311 on this slice.
 One owner uses the existing checkout serially; no parallel writer to the shared
 conversation component is authorized. The serving port is separately based.
