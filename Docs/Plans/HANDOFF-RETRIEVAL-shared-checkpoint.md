@@ -424,3 +424,15 @@ materialization for running turns, including rows that have no suffix.
 Retain inline readback for terminal turns and the fresh snapshot required
 when an append commits while a lock waiter is blocked. Verify concurrent
 suffix reconstruction, interruption and ordinary mixed Build.
+
+### Compact the live checkpoint storage image
+
+The serial successor to #5351 is `codex/compact-checkpoint-storage-image`
+at `08008e404c`. It owns the checkpoint storage image, the existing image
+mutation test and this handoff.
+Delete the full inline execution transfer from live image guards and append
+acknowledgements. Reuse the PostgreSQL SHA-256 of the binary JSONB representation
+already used by writer settlement. Keep receipt, provenance, Rules, claim,
+checkpoint continuity and writer settlement checks. Terminal restoration
+retains its exact byte comparison. Verify mutated storage rejection, writer
+rollback and recovery, and ordinary mixed Build.
