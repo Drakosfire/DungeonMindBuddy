@@ -357,7 +357,20 @@ STAFL_RECAP = ("# Intro\n\nA separate recap section.\n\n# Longmont Session 3\n\n
 
 @pytest.mark.parametrize("destination", ["page_body", "prose_target"])
 def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, monkeypatch, destination):
+    from apps.live_control_server.services import plan_source_turn
+
+    calls = []
+    prepare = plan_source_turn.prepare_source_and_graph
+
+    def observe(*args, **kwargs):
+        result = prepare(*args, **kwargs)
+        calls.append(result)
+        return result
+
+    monkeypatch.setattr(plan_source_turn, "prepare_source_and_graph", observe)
     _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, finish_after_reads=True)
+    (query_context, query, source, authority), = calls
+    assert source.authority == authority and query_context.query == query
 
 
 @pytest.mark.parametrize("lexical", [False, True], ids=["nomination", "relabel"])
@@ -3670,6 +3683,10 @@ def test_draft_acquires_optional_page_only_for_source_lookup(lane, tmp_path, mon
 
 
 def test_anchored_discussion_only_offers_current_page_and_saved_mechanics(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.services import plan_source_turn
+
+    monkeypatch.setattr(plan_source_turn, "prepare_source_and_graph",
+        lambda *_args, **_kwargs: pytest.fail("Anchored Build prepared sources or Graph"))
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, False, False,
         message="Let's brainstorm this creature.", requested_work="discuss",

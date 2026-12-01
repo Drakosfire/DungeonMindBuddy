@@ -83,6 +83,8 @@ class PendingBuildSourcePreparation:
 
     def prepare(self, adapter):
         """Publish host contexts only after the transactional access owner returns."""
+        from .plan_source_turn import prepare_source_and_graph
+
         if not uses_build_source_observation(adapter._broker_execution()):
             raise ValueError('Pending source owner cannot prepare another action family')
         receipt = adapter._broker_receipt()
@@ -97,8 +99,9 @@ class PendingBuildSourcePreparation:
                                              and not observed.deferred_head)):
                 return False  # No later World/head may substitute for an unobserved scope.
             def materialize(turn):
-                context, authority = self._source(turn)
-                query_context, query = self.resolve_query(turn, context)
+                query_context, query, context, authority = prepare_source_and_graph(
+                    lambda: self._source(turn), resolve_query=lambda source: self.resolve_query(turn, source),
+                )
                 if (type(query) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)
                         or (type(query) is NativeGraphQueryV4 and (query_context is None or query_context.query != query))
                         or (type(query) is NativePlanQueryUnavailableV1 and query_context is not None)):
@@ -110,9 +113,15 @@ class PendingBuildSourcePreparation:
                 event_id=uuid4(), materialize_source=materialize, authorize_current_access=self._authorize))
         else:
             def reopen(turn, source):
-                context, _ = self._source(turn, source)
                 query = source[1]
-                query_context = self.reopen_query(query, self.principal) if type(query) is NativeGraphQueryV4 else None
+
+                def reopen_recorded_query(_):
+                    context = self.reopen_query(query, self.principal) if type(query) is NativeGraphQueryV4 else None
+                    return context, query
+
+                query_context, _, context, _ = prepare_source_and_graph(
+                    lambda: self._source(turn, source), resolve_query=reopen_recorded_query,
+                )
                 if query_context is not None and query_context.query != query:
                     raise ValueError('Pending query reopening changed its original discovery')
                 if type(query) is NativeGraphQueryV4 and query_context is None:
