@@ -797,3 +797,27 @@ def test_observed_authoring_question_only_retry_is_refused_before_admission(pers
     with pytest.raises(retry.AuthoringRetryRequiredError):
         service.accept_turn(request)
     assert len(service.list_turns(parent.world_id, parent.conversation_id)) == 1
+
+
+def test_observed_authoring_retry_probe_requires_fresh_capture_over_http(
+    persisted_native_failed_proposal, monkeypatch,
+):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from apps.live_control_server.routes import conversation_library
+
+    service, parent, _proposal, _submission, _capability = persisted_native_failed_proposal
+    app = FastAPI()
+    app.include_router(conversation_library.router)
+    # This test exercises the real route and persisted retry owner, not auth.
+    monkeypatch.setattr(conversation_library, 'scope', lambda _request, world, _allowed: world)
+    client = TestClient(app)
+    prefix = f'/api/live/agent/worlds/{parent.world_id}/conversations/{parent.conversation_id}'
+    context = client.get(prefix + '/retry-context', params={'turn_ids': str(parent.turn_id)})
+    assert context.status_code == 200, context.text
+    assert context.json()['turns'][0]['context']['eligible'] is True
+    response = client.get(prefix + f'/turns/{parent.turn_id}/discussion-retry-input',
+                          params={'revision': parent.revision})
+    assert response.status_code == 409, response.text
+    assert response.json()['detail']['code'] == 'build_authoring_retry_required'
+    assert len(service.list_turns(parent.world_id, parent.conversation_id)) == 1
