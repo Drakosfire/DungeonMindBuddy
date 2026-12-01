@@ -1421,7 +1421,7 @@ def _revalidate_context_binding(context, execution):
     return context, _join_context_binding(context, execution)
 
 
-def _validate_owned_context_binding(context, execution):
+def _validate_owned_context_binding(context, execution, *, validated_settlement_prefix=0):
     """Run the complete predicate owners on APP's exclusively owned prefix.
 
     This pure function grants no IO authority. A session caller must prove
@@ -1435,7 +1435,8 @@ def _validate_owned_context_binding(context, execution):
     if len(execution.events) > NATIVE_EXECUTION_EVENT_LIMIT:
         raise ValueError('Native execution exceeds its event bound')
     execution.actual_records()
-    return _join_context_binding(context, execution)
+    return _join_context_binding(context, execution,
+        validated_settlement_prefix=validated_settlement_prefix)
 
 
 def _validate_provider_accounting(assembled, execution, verified_prefix_count):
@@ -1445,7 +1446,7 @@ def _validate_provider_accounting(assembled, execution, verified_prefix_count):
                 execution.model_copy(update={'events': execution.events[:index]}), event)
 
 
-def _join_context_binding(context, execution):
+def _join_context_binding(context, execution, *, validated_settlement_prefix=0):
     """Join components freshly validated by the calling construction owner."""
     action, work = execution.policy.action, context.work_context
     if (action.surface_id != work.surface_id or action.intent.world_id != work_world_id(work)
@@ -1466,7 +1467,8 @@ def _join_context_binding(context, execution):
             from .build_source_free import _join_build_source_observation
 
             _join_build_source_observation(context, execution, context.source_authority,
-                context.native_query.conversation_observation)
+                context.native_query.conversation_observation,
+                validated_settlement_prefix=validated_settlement_prefix)
             return execution
         for event in execution.events:
             if isinstance(event, BuildSavedStatblockReadV1) and event.pdf_support is not None:

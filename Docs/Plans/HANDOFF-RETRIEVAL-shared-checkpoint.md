@@ -553,3 +553,16 @@ The retained 15-case SQL proof compared the binary final images and showed
 that the byte comparison distinguishes JSONB numeric scale. Qualify the
 ordinary Build and Play writer paths, exact old-path parity and interrupted
 source recovery in the disposable App evaluator.
+
+### Reuse the validated Graph settlement in guarded retrieval appends
+
+Serial after #5360, base `42c7c6fd4c`, branch
+`codex/reuse-validated-settlement-catalog`. Owns the shared session
+binding call and Build's settlement join. Delete the second strict
+decode of the Graph catalog when the exact settlement event is already
+in the guarded session's validated append-only prefix. Preserve the
+receipt, source authority and revision joins, full prefix predicates,
+new event decoding and the full admission and recovery codecs. Retained
+Q01 and Q13 profiles measured 8 and 7 ms respectively in the settlement
+join on sampled appends. Verify existing ordinary Build checkpoint and
+recovery, saved source refusal, and mixed Play writer fixtures locally.
