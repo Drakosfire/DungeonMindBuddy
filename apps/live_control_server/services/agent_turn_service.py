@@ -1843,6 +1843,31 @@ class _ClaimFence:
             with self.trace.measure_host_work("execution_append") if self.trace is not None else nullcontext():
                 return self._commit("record_provider_outcome", outcome_only=True, outcome=outcome)
 
+    @contextmanager
+    def build_source_batch_session(self):
+        from application_state.agent_conversation.native_execution import uses_build_passage_admission
+        from application_state.agent_conversation.native_plan_session import NativePlanSession
+
+        session = None
+        with self.renewer._lock:
+            if self.renewer._session is None and type(self.service) is AgentConversationService:
+                turn = self.renewer._turn
+                if uses_build_passage_admission(turn.graph_context_execution):
+                    session = NativePlanSession(turn, build_source_batch=True,
+                        measure=self.trace.measure_host_work if self.trace is not None else None,
+                        authorize_transaction=self.service._authorize_transaction,
+                        validate_transaction=self.service._validate_transaction)
+                    self.renewer._session = session
+        try:
+            yield
+        finally:
+            if session is not None:
+                with self.renewer._lock:
+                    if self.renewer._session is session:
+                        self.renewer._session = None
+                        if self.renewer._error is None:
+                            self.renewer._turn = session.detach()
+
     def commit_session_source_events(self, method_name, **fields):
         with self.renewer._lock:
             if self.renewer._session is None:

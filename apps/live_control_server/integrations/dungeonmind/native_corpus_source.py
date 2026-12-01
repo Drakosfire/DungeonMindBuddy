@@ -396,10 +396,13 @@ def _refresh_native_context(prepared, *, authority, principal, scope: ExitStack 
     return fresh
 
 
-def read_direct_native_source(prepared, *, authority, source_artifact_id, source_revision_id, content_sha256):
+def read_direct_native_source(prepared, *, authority, source_artifact_id, source_revision_id, content_sha256,
+                              frontmatter_aware=False):
     """Read one explicit original catalogue choice through refreshed Core access."""
     from dungeonmind.application.vnext import list_admitted_native_text_sources
-    from application_state.agent_conversation.native_corpus import build_native_body_catalog, select_native_full_document
+    from application_state.agent_conversation.native_corpus import (
+        build_native_body_catalog, corpus_body_selector, select_native_full_document,
+    )
 
     def matches(item):
         return (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id,
@@ -421,7 +424,8 @@ def read_direct_native_source(prepared, *, authority, source_artifact_id, source
         if (member.artifact.source_artifact_id, member.revision.source_revision_id,
                 member.revision.content_sha256) != (source_artifact_id, source_revision_id, content_sha256):
             raise ValueError("Direct source opening changed the exact selected revision")
-        catalog = build_native_body_catalog(fresh.authority, member, body)
+        catalog = build_native_body_catalog(fresh.authority, member, body,
+            selector_policy=corpus_body_selector(member, frontmatter_aware=frontmatter_aware))
         _guest_access(prepared.principal, authority.managed_world_id)
         return catalog, select_native_full_document(catalog, body)
     return None

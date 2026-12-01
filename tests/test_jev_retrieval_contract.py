@@ -660,6 +660,12 @@ def test_expanded_plan_relevance_changes_only_source_votes():
             assert question.options == before.options
         else:
             assert question == before
+    built = c.prepare_decision(c.NativeBuildBatchDecisionInputV3(**fields))
+    scope = next(question for question in updated.questions if question.name == "candidate_0")
+    build_scope = next(question for question in built.questions if question.name == "candidate_0")
+    assert build_scope.question.split(" Include ", 1)[1] == scope.question.split(" Include ", 1)[1]
+    assert build_scope.options == scope.options
+
 
 
 def test_continued_plan_graph_relevance_changes_only_graph_votes():
@@ -683,3 +689,8 @@ def test_continued_plan_graph_relevance_changes_only_graph_votes():
             assert changed.options == original.options
         else:
             assert changed == original
+    built = c.prepare_decision(c.NativeBuildBatchDecisionInputV3(**fields))
+    scope = next(question for question in after.questions if question.name == "candidate_0")
+    build_scope = next(question for question in built.questions if question.name == "candidate_0")
+    assert build_scope.question.split(" Include ", 1)[1] == scope.question.split(" Include ", 1)[1]
+    assert build_scope.options == scope.options

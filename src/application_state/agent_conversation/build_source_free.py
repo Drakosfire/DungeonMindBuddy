@@ -775,9 +775,10 @@ def pending_native_terminal(execution):
 
 def validate_pending_writer_selection_authorization(execution, event):
     from . import types as t
+    from .native_execution import uses_build_passage_admission
     from .writer_evidence_selection import native_body_catalog
     prefix = execution.model_copy(update={'events': execution.events[:event.sequence]})
-    if (type(event) is not t.ProviderAttemptAuthorizedEventV5
+    if (uses_build_passage_admission(prefix) or type(event) is not t.ProviderAttemptAuthorizedEventV5
             or event.context_phase != 'writer_selection' or pending_native_terminal(prefix) is None
             or (event.provider, event.model, event.api_mode) != execution.policy.provider_roles.controller.identity()
             or not native_body_catalog(prefix)
@@ -788,8 +789,11 @@ def validate_pending_writer_selection_authorization(execution, event):
 
 def validate_pending_writer_selection(execution, event):
     from . import types as t
+    from .native_execution import uses_build_passage_admission
     from .writer_evidence_selection import NATIVE_POLICY, native_body_catalog, digest, close_selection
     from .build_primary_context import validate_selection_origin
+    if uses_build_passage_admission(execution):
+        raise ValueError("Build passage admission cannot accept a writer ballot")
     if event.mode == 'empty_catalog':
         return validate_pending_empty_writer_selection(execution, event)
     prefix = execution.model_copy(update={'events': execution.events[:event.sequence]})
@@ -860,13 +864,21 @@ def validate_pending_writer_authorization(execution, event):
     from .native_execution import NativeBuildWriterAuthorizedV2, native_read_event_ids
     prefix = execution.events[:event.sequence]
     selected = [row for row in prefix if type(row) is t.BuildWriterEvidenceSelectionV2]
-    if (type(event) is not NativeBuildWriterAuthorizedV2 or len(selected) != 1
-            or not (any(type(row) is t.BuildPriorBodyEvidenceAdmittedV3 for row in prefix)
-                or pending_source_free_terminal(execution.model_copy(update={'events': prefix}))
-                or pending_app_writer_terminal(execution.model_copy(update={'events': prefix}))
-                or (selected and pending_app_partial_candidate(execution.model_copy(update={'events': prefix}), allow_current_page=True)
-                    == selected[0].terminal_disposition)
-                or pending_native_terminal(execution.model_copy(update={'events': prefix})))
+    terminal_prefix = execution.model_copy(update={'events': prefix})
+    native_finished = pending_native_terminal(terminal_prefix)
+    from .native_execution import uses_build_passage_admission
+
+    if uses_build_passage_admission(terminal_prefix):
+        valid_terminal = not selected and native_finished
+    else:
+        valid_terminal = len(selected) == 1 and (
+            native_finished
+            or any(type(row) is t.BuildPriorBodyEvidenceAdmittedV3 for row in prefix)
+            or pending_source_free_terminal(terminal_prefix)
+            or pending_app_writer_terminal(terminal_prefix)
+            or pending_app_partial_candidate(terminal_prefix, allow_current_page=True)
+                == selected[0].terminal_disposition)
+    if (type(event) is not NativeBuildWriterAuthorizedV2 or not valid_terminal
             or (event.provider, event.model, event.api_mode) != execution.policy.provider_roles.writer.identity()
             or event.native_read_event_ids != native_read_event_ids(prefix)
             or any(type(row) is NativeBuildWriterAuthorizedV2 for row in prefix)

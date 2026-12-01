@@ -98,8 +98,9 @@ def _validate_writer_binding(receipt, execution):
 
 
 def _build_request_model_frame(execution, *, schema, passages_only):
-    from .native_execution import NativeBuildSourceSettledV1
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_passage_admission
     from .retained_conversation import native_frame_rows
+    body_passages_only = passages_only or uses_build_passage_admission(execution)
     if schema != SCHEMA:
         raise ValueError('Pending Build has no historical writer evidence presentation')
     if any(type(event) in NATIVE_WRITER_TYPES for event in execution.events):
@@ -107,7 +108,7 @@ def _build_request_model_frame(execution, *, schema, passages_only):
     source = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
     authority, query = (source.source_authority, source.native_query) if source else (None, None)
     body_frame = bodies.model_body_frame_records(authority, execution, body_handle,
-        passages_only=passages_only)
+        passages_only=body_passages_only)
     if authority is None:
         body_frame['source_authority_status'] = 'not_prepared'
     body_frame['excerpts'].extend(native_frame_rows(execution, authority, body_handle))
@@ -647,14 +648,17 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
         variant_trigger_retention=format_name in {VARIANT_TRIGGER_RETENTION_FORMAT, VARIANT_PASSAGE_WITNESS_FORMAT},
         variant_passage_witnesses=format_name == VARIANT_PASSAGE_WITNESS_FORMAT,
         saved_sections=saved_sections,related_pages=related_pages,draft_record=draft_record,
-        **read_evidence_records(prefix,expected,passages_only=prose_frame is not None))
+        **read_evidence_records(prefix, expected, passages_only=prose_frame is not None))
 
 
 def read_evidence_records(prefix, frame, *, passages_only=False):
     """Project the exact included read records through their native owners."""
+    from .native_execution import uses_build_passage_admission
+
+    body_passages_only = passages_only or uses_build_passage_admission(prefix)
     catalogs = bodies.acquired_body_catalogs(prefix)
     from dataclasses import replace
-    supports = (bodies.writer_passage_supports(prefix, body_handle) if passages_only else tuple(
+    supports = (bodies.writer_passage_supports(prefix, body_handle) if body_passages_only else tuple(
         bodies.NativeBodySupport(body_handle(read), read, catalogs[read.excerpt.catalog_sha256])
         for read in bodies.selected_body_reads(prefix)))
     supports += bodies.prior_body_writer_supports(prefix)

@@ -242,7 +242,11 @@ def verify_input(turn, auth, proof):
     parent = parse_native_retrieval_input(strict_json(proof["parent_request_json"]),
         surface_id=execution.policy.action.surface_id)
     from .jev_retrieval_contract import NativePlanBatchDecisionInputV3, NativePlayIntentDecisionInputV1
-    from .jev_retrieval_contract import NativePlayBatchDecisionInputV1
+    from .jev_retrieval_contract import NativeBuildBatchDecisionInputV3, NativePlayBatchDecisionInputV1
+    from .native_execution import uses_build_passage_admission
+
+    if (type(parent) is NativeBuildBatchDecisionInputV3) != uses_build_passage_admission(execution):
+        raise ValueError("Build passage guidance differs from its frozen admission policy")
 
     if type(parent) is NativePlayBatchDecisionInputV1 and not play_read_batch_enabled(
             execution, before_sequence=auth.sequence):
@@ -365,9 +369,9 @@ def verify_selection(turn, event, proof, trace):
         turn, auth, {key: proof[key] for key in ("parent_request_json", "request_json")}
     )
     from .jev_retrieval_contract import (
-        NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1,
+        NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativeBuildBatchDecisionInputV3, NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1,
     )
-    batch_input = type(parent) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2,
+    batch_input = type(parent) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativeBuildBatchDecisionInputV3,
                                   NativePlayBatchDecisionInputV1)
     if (type(event) is NativeRetrievalSelectedV2) != batch_input:
         raise ValueError('Prospective selection requires its exact versioned producer')

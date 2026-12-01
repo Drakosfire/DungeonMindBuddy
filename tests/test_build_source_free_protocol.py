@@ -4776,8 +4776,7 @@ def pending_native_dispatch_case(monkeypatch, *, select_rules=False):
     from application_state.agent_conversation.jev_retrieval_contract import NativeBuildRetrievalDecisionInputV3, prepare_decision
     from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
     from tests.test_surface_native_execution import controller
-    if select_rules:
-        use_current_pending_controller_fixture(monkeypatch)
+    use_current_pending_controller_fixture(monkeypatch)
     with pending_source_runtime_case(monkeypatch) as (state, adapter, _):
         assert prepare_pending_native_source(adapter)
         receipt, execution = native_retrieval.owner(state.turn)
@@ -4804,8 +4803,8 @@ def pending_native_dispatch_case(monkeypatch, *, select_rules=False):
             selected='include' if row.name.startswith('candidate_') else 'finish_retrieval',
             probabilities={key: .9 if key == ('include' if row.name.startswith('candidate_') else 'finish_retrieval') else .1 for key in row.options})
             for row in prepared.questions}, observation=InferenceObservation(provider='typesafe',
-                resolved_model=prepared.model if select_rules else 'jev-1.14.0',
-                response_model=prepared.model if select_rules else 'jev-1.14.0', latency_ms=1,
+                resolved_model=prepared.model,
+                response_model=prepared.model, latency_ms=1,
                 retry_count=0, state='completed', provider_attempt_count=1))
         response = result.model_dump_json(by_alias=True)
         state.native_trace = {'world_id': state.turn.world_id, 'conversation_id': str(state.turn.conversation_id),
@@ -4931,7 +4930,7 @@ def test_pending_native_selection_refuses_unbound_output_and_lost_fence(monkeypa
         with pytest.raises((ApplicationStateConflictError, ApplicationStateValidationError)):
             if failure == 'generic':
                 from application_state.agent_conversation import service as service_module
-                monkeypatch.setattr(service_module, '_execution_append_transaction', lambda measure: state.uow())
+                monkeypatch.setattr(service_module, '_execution_append_transaction', lambda measure, **kwargs: state.uow())
                 state.service._append_graph_execution_event(state.turn.world_id, state.turn.conversation_id,
                     state.turn.turn_id, expected_revision=state.turn.revision, expected_attempt=1,
                     event=selected, duplicate_key='event_id', plan_jev_selection_proof=evidence)

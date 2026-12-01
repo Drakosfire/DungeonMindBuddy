@@ -551,6 +551,8 @@ class NativeBuildSourceSettledV1(Strict):
     source_authority: t.NativeCorpusAuthorityV1
     native_query: NativeGraphQueryV4 | t.NativePlanQueryUnavailableV1
 
+    build_passage_admission: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+
     @model_validator(mode="after")
     def same_prepared_source(self):
         source, query = self.source_authority, self.native_query
@@ -1354,6 +1356,14 @@ class SurfaceNativeExecutionV1(Strict):
         # bound and owner checks apply here; actual SDK envelope budgets apply at
         # dispatch. APP's shared native JSONB contract has no aggregate byte cap.
         return self
+
+
+def uses_build_passage_admission(execution):
+    """Apply the prospective policy once the native corpus route owns the turn."""
+    return (type(execution) is SurfaceNativeExecutionV1
+            and execution.policy.build_request_opening is True
+            and any(type(event) is NativeBuildSourceSettledV1 and event.build_passage_admission is True
+                    for event in execution.events))
 
 
 def uses_build_source_observation(execution):

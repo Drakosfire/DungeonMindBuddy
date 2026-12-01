@@ -616,9 +616,10 @@ class NativeBodyNavigation:
                 rows.append(RetrievalCandidate(handle=handle,
                     label='Read full document: ' + source_display_name(display, 'Admitted source'),
                     kind='Explicit admitted full-source read; metadata choice, not evidence'))
-        from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
+        from application_state.agent_conversation.native_corpus import uses_inspected_passage_selection
         from application_state.agent_conversation.native_retrieval import native_selection_types
         execution = turn.graph_context_execution
+        inspected_passages = uses_inspected_passage_selection(execution)
         reviewed = {handle for selection in execution.events if isinstance(selection, native_selection_types())
                     for handle in selection.selected_handles}
         plan = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None) == "plan"
@@ -628,10 +629,14 @@ class NativeBodyNavigation:
                             known.source.revision.content_sha256) == (catalog.source.artifact.source_artifact_id,
                             catalog.source.revision.source_revision_id, catalog.source.revision.content_sha256)
                 and read.excerpt.section.byte_start <= start and read.excerpt.section.byte_end >= end
-                and not (section_vote and plan
+                and not (section_vote and (plan or inspected_passages)
                          and read.excerpt.selector_policy == 'native_full_document_v1')
                 for read, known in acquired)
+        from application_state.agent_conversation.native_corpus import is_corpus_metadata_section
+
         def section_available(catalog, section, handle, *, inspected=False):
+            if is_corpus_metadata_section(catalog, section):
+                return False
             if (section.byte_start, section.byte_end) == (0, catalog.body_bytes):
                 return False
             if inspected:
@@ -642,7 +647,7 @@ class NativeBodyNavigation:
                 catalog, section.byte_start, section.byte_end, section_vote=handle not in reviewed,
             )
 
-        if type(getattr(getattr(execution, "policy", None), "action", None)) in (NativePlanActionV2, NativePlanActionV3):
+        if inspected_passages:
             for read, catalog in acquired:
                 if read.excerpt.selector_policy != "native_full_document_v1":
                     continue
@@ -743,7 +748,7 @@ class NativeBodyNavigation:
         with trace.measure_host_work("native_source_append") if trace is not None else nullcontext():
             if pending:
                 fields['authorize_current_access'] = a.pending_build_access
-            elif method in {'authorize_native_body_reads', 'authorize_native_direct_sources',
+            if method in {'authorize_native_body_reads', 'authorize_native_direct_sources',
                           'observe_native_body_reads', 'observe_native_direct_sources'}:
                 events = a.fence.commit_session_source_events(method, **fields)
                 if events is not None:
@@ -772,18 +777,20 @@ class NativeBodyNavigation:
             if owner._session is not None:
                 return owner._session.covers_source_selection(handle)
             turn = self.adapter.fence.turn
-        from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
+        from application_state.agent_conversation.native_corpus import uses_inspected_passage_selection
         execution = turn.graph_context_execution
         return bool(selected_batch_covering_reads(
             execution, current_selection(turn), handle,
-            require_passage=type(getattr(execution.policy, "action", None)) in (NativePlanActionV2, NativePlanActionV3),
+            require_passage=uses_inspected_passage_selection(execution),
         ))
 
     def select(self, handles):
         # Close Core's read transport separately from the APP commit's exception
         # handling. Each observation still owns its original durable boundary.
         with closing(ExitStack()) as source_session:
-            return self._select_with_read_session(handles, source_session)
+            batch_session = getattr(self.adapter.fence, "build_source_batch_session", nullcontext)
+            with batch_session():
+                return self._select_with_read_session(handles, source_session)
 
     def _select_with_read_session(self, handles, source_session):
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
@@ -797,10 +804,13 @@ class NativeBodyNavigation:
             raise ValueError("Native navigation requires its original trusted source context")
         reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
 
+        from application_state.agent_conversation.native_execution import uses_build_passage_admission
+
+        frontmatter_aware = uses_build_passage_admission(a.fence.turn.graph_context_execution)
         def read_direct(grant):
             return read_direct_native_source(context, authority=grant.authority,
                 source_artifact_id=grant.source_artifact_id, source_revision_id=grant.source_revision_id,
-                content_sha256=grant.content_sha256)
+                content_sha256=grant.content_sha256, frontmatter_aware=frontmatter_aware)
 
         def read_member(authority, member):
             nonlocal reuse_connection
@@ -883,7 +893,7 @@ class NativeBodyNavigation:
                         event_id=uuid4(), search_event_id=search_event_id, catalog_sha256=digest,
                         retrieval_kind=kind, section_id=section_id) for _, digest, section_id in extents))
                     from application_state.agent_conversation.build_pending_native import read_source_authority
-                    body_authority = (context.authority if turn is None else
+                    body_authority = (session.source_authority() if turn is None else
                         read_source_authority(turn.graph_context_receipt, turn.graph_context_execution))
                     operation = 'source_document_read' if kind == 'full_document' else 'source_section_read'
                     body_group = tuple((h, g, self._read_label(catalogs[digest], g.section_id))

@@ -104,7 +104,12 @@ class _SessionAdmission(AgentConversationService):
         # Only existing, closed read producers inspect the private materialized
         # prefix. Those owners detach each value passed to an external callback;
         # no generic callback receives the Turn, and no whole-history copy is needed.
-        produced = materialize(conn, turn)
+        if turn is not self._owner._committed:
+            raise ApplicationStateIntegrityError("Session source producer requires its guarded prefix")
+        from .build_pending_native import _guarded_pending_native_prefix
+
+        with _guarded_pending_native_prefix(turn):
+            produced = materialize(conn, turn)
         return tuple(_owned_event(e) for e in produced) if type(produced) is tuple else _owned_event(produced)
 
     def _bind_execution_append(self, context, execution):
@@ -126,6 +131,25 @@ class _SessionAdmission(AgentConversationService):
             *(_owned_event(event) for event in execution.events[count:])]})
         with self._owner._measure("plan_append_binding"):
             return _validate_owned_context_binding(context, candidate)
+
+    def _validate_pending_native_read_owner(self, turn):
+        if turn is not self._owner._committed:
+            raise ApplicationStateIntegrityError("Session source admission requires its guarded prefix")
+        from .build_pending_native import _guarded_pending_native_prefix
+
+        with _guarded_pending_native_prefix(turn):
+            super()._validate_pending_native_read_owner(turn)
+
+    def _check_pending_native_read_access(self, authorize, conn, turn, pages):
+        from types import SimpleNamespace
+
+        # The request's Build access owner needs the World and page coordinates,
+        # never the private mutable execution cached by the session.
+        return authorize(conn, SimpleNamespace(world_id=turn.world_id), deepcopy(pages))
+
+    def _persist_pending_native_read(self, conn, turn, execution):
+        return self._persist_execution_append(conn, world_id=turn.world_id, turn_id=turn.turn_id,
+            expected_revision=turn.revision, execution=execution)
 
     def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution):
         owner = self._owner
@@ -183,7 +207,7 @@ class PlanProviderCheckpoint:
 class NativePlanSession:
     """One nonescaping materialization, serialized with the runtime claim fence."""
 
-    def __init__(self, expected, *, measure=None, authorize_transaction=None, validate_transaction=None):
+    def __init__(self, expected, *, measure=None, authorize_transaction=None, validate_transaction=None, build_source_batch=False):
         self._authorize_transaction = authorize_transaction
         self._validate_transaction = validate_transaction
         self._measure = measure if measure is not None else lambda _: nullcontext()
@@ -194,7 +218,11 @@ class NativePlanSession:
         with self._transaction(_ready_dsn()) as conn:
             image = repo._lock_plan_session_image(conn, expected.world_id, expected.turn_id)
             current = repo.lock_turn(conn, expected.world_id, expected.turn_id)
-            if (current is None or not eligible(current)
+            from .native_execution import uses_build_passage_admission
+            admitted = current is not None and (
+                (current.status == "running" and uses_build_passage_admission(current.graph_context_execution))
+                if build_source_batch else eligible(current))
+            if (not admitted
                     or (current.conversation_id, current.revision, current.attempt)
                     != (expected.conversation_id, expected.revision, expected.attempt)
                     or current.claim_expires_at is None
@@ -273,9 +301,18 @@ class NativePlanSession:
             self._require_live()
             return self._committed.world_id, self._committed.user_text
 
+    def source_authority(self):
+        from .build_pending_native import read_source_authority
+
+        with self._lock:
+            self._require_live()
+            turn = self._committed
+            return deepcopy(read_source_authority(turn.graph_context_receipt,
+                                                  turn.graph_context_execution))
+
     def source_batch_catalog(self, catalog_sha256):
         from .native_corpus import NativeBodySearchObservedV1
-        from .plan_jev_decision import current_selection
+        from .build_pending_native import read_selection as current_selection
 
         with self._lock:
             self._require_live()
@@ -286,15 +323,15 @@ class NativePlanSession:
             return search.event_id, tuple(current_selection(turn).selected_handles), deepcopy(catalog)
 
     def covers_source_selection(self, handle):
-        from .native_corpus import selected_batch_covering_reads
-        from .plan_jev_decision import current_selection
+        from .native_corpus import selected_batch_covering_reads, uses_inspected_passage_selection
+        from .build_pending_native import read_selection as current_selection
 
         with self._lock:
             self._require_live()
             turn = self._committed
             execution = turn.graph_context_execution
             return bool(selected_batch_covering_reads(execution, current_selection(turn), handle,
-                require_passage=type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)))
+                require_passage=uses_inspected_passage_selection(execution)))
 
     def execute_source_events(self, command: PlanSessionCommand, *, expected_revision, expected_attempt, **fields):
         return self._execute(command, expected_revision=expected_revision,
@@ -368,6 +405,14 @@ class NativePlanSession:
                 raise
             finally:
                 self._busy = False
+
+    def detach(self):
+        """Hand back the validated claim while leaving its durable suffix intact."""
+        with self._lock:
+            self._require_live()
+            snapshot = deepcopy(self._committed)
+            self._seal()
+            return snapshot
 
     def finish(self):
         """Rehydrate the genuine complete Turn before the writer frontier."""

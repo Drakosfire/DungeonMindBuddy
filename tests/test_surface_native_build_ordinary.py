@@ -413,7 +413,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,captured_ballot=None):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,exact_passage=False,worldbuilding_source=False,stafl_target=None,captured_ballot=None):
     if failure == 'retry_controller_bad_request':
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         observe = native_corpus_source.observe_build_source_pointer
@@ -665,7 +665,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         admission=publish_native_text_source_evidence(repository=lane.repo,domain_contract=dungeonbuddy_world_domain_contract(),
             semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),request=NativeTextSourceAdmissionV1(
                 space_id=world,admission_id='human-selected-source',expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
-                created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification='dungeonbuddy.source:session_recap',authority='primary',
+                created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),
+                source_classification=('dungeonbuddy.source:worldbuilding' if worldbuilding_source
+                    else 'dungeonbuddy.source:session_recap'),authority='primary',
                 visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=[dict(client_ref='opening',evidence_role='context',start_byte=0,end_byte=len(raw),expected_slice_sha256=sha256(raw).hexdigest())]))
         if authored_source:
             context=prepare_native_source_context(managed_world_id=world,principal=GM,repository=lane.repo,
@@ -763,6 +765,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 or (saved_statblock and c['kind'].startswith('Saved statblock'))
                 or ((failure=='used_rules' or failure=='mixed_questions' and writer.review is not None) and c['kind']=='public_rules_lookup')
                 or (native_body and c['kind'] in ({'Explicit admitted full-source read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Explicit admitted full-source read; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
+            if exact_passage:
+                sections = {i for i, candidate in enumerate(candidates)
+                    if candidate["kind"] in {"Exact source section", "Select passage from inspected source"}}
+                selected = sections or selected
             if stafl_target and candidates:
                 sections = {i for i, c in enumerate(candidates)
                     if c["kind"] in {"Exact source section", "Select passage from inspected source"}
@@ -1143,7 +1149,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 acquired = corpus.acquired_body_reads(self.adapter._broker_execution())
                 assert acquired
                 exposed = frame['native_body_evidence']['excerpts']
-                assert bool(exposed) == (bool(authored_source) or native_body != 'irrelevant')
+                if direct_source != 'recap-explore-only':
+                    assert bool(exposed) == (bool(authored_source) or native_body != 'irrelevant')
                 if exposed:
                     candidate['answer_segments'].append(dict(kind='native_body_claim',
                         text='The source describes a source-local episode.',
@@ -2620,6 +2627,36 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from dataclasses import replace
+    selected = NativeBodyNavigation._select_with_read_session
+    advanced = []
+
+    def select_at_newer_epoch(navigation, handles, source_session):
+        adapter = navigation.adapter
+        context = adapter.native_corpus_context
+        if any(handle.startswith("native-body:") for handle in handles):
+            authority = context.authority
+            adapter.native_corpus_context = replace(context, authority=authority.model_copy(
+                update={"acquisition_epoch": authority.acquisition_epoch + 1}))
+            advanced.append(True)
+            try:
+                return selected(navigation, handles, source_session)
+            finally:
+                adapter.native_corpus_context = context
+        return selected(navigation, handles, source_session)
+
+    monkeypatch.setattr(NativeBodyNavigation, "_select_with_read_session", select_at_newer_epoch)
+    from application_state.agent_conversation.native_plan_session import _SessionAdmission
+    guarded_appends = []
+    guarded_append = _SessionAdmission._persist_pending_native_read
+
+    def record_guarded(owner, conn, turn, execution):
+        guarded_appends.extend(event.kind for event in execution.events[len(turn.graph_context_execution.events):])
+        return guarded_append(owner, conn, turn, execution)
+
+    monkeypatch.setattr(_SessionAdmission, "_persist_pending_native_read", record_guarded)
+
     appended = []
     append = repository._append_plan_session_events
 
@@ -2686,7 +2723,10 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         return client.post("/api/live/agent/turn", json=body)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
-        native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads)
+        native_body="direct_support", dispatch=send, capture_pending=True,
+        native_source_text=("---\nsource_class: observed_session_recap\n---\n\n"
+                            "# Opening\nA proposed note.\n# Episode\nThe source describes a source-local episode.\n"),
+        exact_passage=True, finish_after_reads=finish_after_reads)
     if interrupt_after is not None:
         assert case.response.status_code >= 400, case.response.text
         events, = committed
@@ -2709,7 +2749,12 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         return
     assert case.response.status_code == 200, case.response.text
     assert acquired_body_reads(case.turn.graph_context_execution)
+    assert advanced
+    assert "native_body_read_observed_v1" in guarded_appends
     events = case.turn.graph_context_execution.events
+    assert not any(isinstance(event, t.BuildWriterEvidenceSelectionV1) for event in events)
+    assert not any(isinstance(event, t.ProviderAttemptAuthorizedEventV5)
+        and event.context_phase == "writer_selection" for event in events)
     conclusions = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
     last_selection = next(event for event in reversed(events) if event.kind == "native_retrieval_selected_v2")
     if finish_after_reads:
@@ -2721,6 +2766,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         assert last_selection.operation == "finish_retrieval"
     writer_event, = inline_writer_events
     sent, = case.writer.calls
+    assert b"source_class: observed_session_recap" not in sent.content
+    assert b"The source describes a source-local episode." in sent.content
     assert sha256(sent.content).hexdigest() == writer_event.envelope_sha256
     assert any("read_authorized" in kind or "source_authorized" in kind for kind in appended)
     assert any("read_observed" in kind or "source_observed" in kind for kind in appended)
@@ -5044,6 +5091,56 @@ def test_eager_followup_rejects_inadmissible_pdf_support(lane, tmp_path, monkeyp
     from apps.live_control_server.services import agent_turn_service
     monkeypatch.setattr(agent_turn_service, "_pending_build_startup_eligible", lambda *args, **kwargs: False)
     test_followup_rejects_inadmissible_fresh_stored_statblock_support(lane, tmp_path, monkeypatch, component, value)
+@pytest.mark.parametrize("worldbuilding", [True, False], ids=["world-source", "explored-recap"])
+def test_pending_build_single_section_world_source_reopens(lane, tmp_path, monkeypatch, worldbuilding):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services import plan_source_turn
+
+    monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+    monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    text = "# Episode\nThe source describes a source-local episode.\n"
+    if not worldbuilding:
+        text += "# Later\nThe party went home.\n"
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
+        native_body="direct_support", direct_source=True if worldbuilding else "recap-explore-only",
+        native_source_text=text, worldbuilding_source=worldbuilding, dispatch=send,
+        capture_pending=True, finish_after_reads=True)
+    assert case.response.status_code == 200, case.response.text
+    if not worldbuilding:
+        from application_state.agent_conversation import native_corpus
+
+        execution = case.turn.graph_context_execution
+        read, = [read for read in native_corpus.acquired_body_reads(execution) if read.excerpt.text == text]
+        assert native_corpus.body_input_partial(execution)
+        assert "The party went home." not in case.writer.calls[0].content.decode()
+
+        catalog = native_corpus.acquired_body_catalogs(execution)[read.excerpt.catalog_sha256]
+        # A proven passage from the same exact source may have been admitted
+        # under a different catalog capture epoch.
+        newer_authority = catalog.authority.model_copy(
+            update={"acquisition_epoch": catalog.authority.acquisition_epoch + 1})
+        newer_catalog = native_corpus.build_native_body_catalog(
+            newer_authority, catalog.source, text, selector_policy=catalog.selector_policy)
+        assert newer_catalog.catalog_sha256 != catalog.catalog_sha256
+        monkeypatch.setattr(native_corpus, "acquired_body_reads", lambda _: (read,))
+        monkeypatch.setattr(native_corpus, "writer_passage_supports",
+            lambda *_: (SimpleNamespace(catalog=newer_catalog),))
+        assert not native_corpus.body_input_partial(execution)
+        return
+    reopened = []
+    for index, _ in enumerate(case.turn.completion.native_body_citations):
+        path = f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}"
+        opened = case.client.get(path)
+        assert opened.status_code == 200, opened.text
+        reopened.append(opened.json()["content"])
+    assert text in reopened
+
+
 def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch):
     from apps.live_control_server.services import plan_source_turn
 

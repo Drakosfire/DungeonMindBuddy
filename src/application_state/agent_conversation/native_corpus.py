@@ -126,7 +126,7 @@ class NativeCorpusCatalogV1(Strict):
     schema_version: Literal["dmb_native_body_catalog_v1"] = "dmb_native_body_catalog_v1"
     authority: NativeCorpusAuthorityV1
     source: NativeCorpusMemberV1
-    selector_policy: Literal["markdown_sections_v1"] = "markdown_sections_v1"
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v2"] = "markdown_sections_v1"
     sections: tuple[NativeCorpusSectionV1, ...]
     body_chars: int = Field(gt=0, strict=True)
     body_bytes: int = Field(gt=0, strict=True)
@@ -169,7 +169,7 @@ class NativeCorpusExcerptV1(Strict):
     """Selected body text; neither an APP source nor an admitted assertion span."""
     schema_version: Literal["dmb_native_body_excerpt_v1"] = "dmb_native_body_excerpt_v1"
     catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    selector_policy: Literal["markdown_sections_v1", "native_full_document_v1"]
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v2", "native_full_document_v1"]
     section: NativeCorpusSectionV1
     text: str = Field(min_length=1)
     excerpt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -194,14 +194,29 @@ class NativeCorpusExcerptV1(Strict):
         return self
 
 
-def build_native_body_catalog(authority, source, markdown):
+def corpus_body_selector(source, *, frontmatter_aware):
+    from .native_source_catalog import FRONTMATTER_SELECTOR, SELECTOR
+
+    if frontmatter_aware and source.artifact.source_classification == "dungeonbuddy.source:session_recap":
+        return FRONTMATTER_SELECTOR
+    return SELECTOR
+
+
+def is_corpus_metadata_section(catalog, section):
+    from .native_source_catalog import FRONTMATTER_LABEL, FRONTMATTER_SELECTOR
+
+    return (catalog.selector_policy == FRONTMATTER_SELECTOR
+            and section.byte_start == 0 and section.label == FRONTMATTER_LABEL)
+
+
+def build_native_body_catalog(authority, source, markdown, *, selector_policy="markdown_sections_v1"):
     """Reuse the existing Markdown selector over a verified native source body."""
     from .native_source_catalog import section_catalog
     source.verify_body(markdown)
     artifact, revision = source.artifact, source.revision
     selected = section_catalog(markdown, source_artifact_id=artifact.source_artifact_id,
         native_source_revision_id=revision.source_revision_id,
-        content_sha256=revision.content_sha256)
+        content_sha256=revision.content_sha256, selector_policy=selector_policy)
     sections, cursor = [], 0
     for row in selected:
         end = cursor + len(markdown[row.char_start:row.char_end].encode("utf-8"))
@@ -209,7 +224,7 @@ def build_native_body_catalog(authority, source, markdown):
         cursor = end
     payload = dict(schema_version="dmb_native_body_catalog_v1",
         authority=authority.model_dump(mode="json"), source=source.model_dump(mode="json"),
-        selector_policy="markdown_sections_v1", sections=sections,
+        selector_policy=selector_policy, sections=sections,
         body_chars=len(markdown), body_bytes=len(markdown.encode("utf-8")))
     return NativeCorpusCatalogV1.model_validate(payload | {
         "catalog_sha256": sha256(canonical(payload).encode()).hexdigest()})
@@ -232,17 +247,19 @@ def _recap_planning_ranges(catalog, markdown, section):
 
 def select_native_body_excerpt(catalog, markdown, section_id):
     """Revalidate the source and catalog before selecting any writer text."""
-    actual = build_native_body_catalog(catalog.authority, catalog.source, markdown)
+    actual = build_native_body_catalog(catalog.authority, catalog.source, markdown, selector_policy=catalog.selector_policy)
     if actual != catalog:
         raise ValueError("Native catalog differs from the exact source body")
     section = next((row for row in catalog.sections if row.section_id == section_id), None)
     if section is None:
         raise ValueError("Selected native body section is not in its catalog")
+    if is_corpus_metadata_section(catalog, section):
+        raise ValueError("Source metadata is outside the selectable prose")
     if section.byte_start == 0 and section.byte_end == catalog.body_bytes:
         raise ValueError("An explicit full-document decision is required for whole-body exposure")
     text = markdown[section.char_start:section.char_end]
     return NativeCorpusExcerptV1(catalog_sha256=catalog.catalog_sha256,
-        selector_policy="markdown_sections_v1", section=section,
+        selector_policy=catalog.selector_policy, section=section,
         text=text, excerpt_sha256=sha256(text.encode()).hexdigest(),
         planning_ranges=_recap_planning_ranges(catalog, markdown, section))
 
@@ -285,7 +302,7 @@ def full_document_section(catalog):
 
 def select_native_full_document(catalog, markdown):
     """Only the explicit full-document action may call this producing selector."""
-    if build_native_body_catalog(catalog.authority, catalog.source, markdown) != catalog:
+    if build_native_body_catalog(catalog.authority, catalog.source, markdown, selector_policy=catalog.selector_policy) != catalog:
         raise ValueError("Native catalog differs from the exact source body")
     section = full_document_section(catalog)
     return NativeCorpusExcerptV1(catalog_sha256=catalog.catalog_sha256,
@@ -695,10 +712,11 @@ def validate_native_body_events(execution):
                 full = authorized.retrieval_kind == "full_document"
                 section = full_document_section(catalog) if full else next(
                     row for row in catalog.sections if row.section_id == authorized.section_id)
-                expected_policy = "native_full_document_v1" if full else "markdown_sections_v1"
+                expected_policy = "native_full_document_v1" if full else catalog.selector_policy
                 if (event.excerpt.catalog_sha256 != catalog.catalog_sha256 or event.excerpt.section != section
                         or event.excerpt.selector_policy != expected_policy
-                        or not full and section.byte_start == 0 and section.byte_end == catalog.body_bytes):
+                        or not full and (is_corpus_metadata_section(catalog, section)
+                            or section.byte_start == 0 and section.byte_end == catalog.body_bytes)):
                     raise ValueError("Native body text differs from its explicitly authorized extent")
             reads[event.event_id] = event
         elif isinstance(event, NativeBodyProviderIncludedV1):
@@ -854,6 +872,14 @@ def resolve_prior_body_citation(current, prior, reference, *, history_turn_ids):
     return completion.answer_segments[citation.segment_index].text, passage
 
 
+def uses_inspected_passage_selection(execution):
+    from .native_execution import NativePlanActionV2, NativePlanActionV3, uses_build_passage_admission
+
+    policy = getattr(execution, "policy", None)
+    return (type(getattr(policy, "action", None)) in (NativePlanActionV2, NativePlanActionV3)
+            or uses_build_passage_admission(execution))
+
+
 def selected_batch_covering_reads(execution, selection, handle, *, before_sequence=None, require_passage=False):
     """Exact source extent already obtained by this acknowledged read batch."""
     if (not handle.startswith('native-body:') or selection.operation != 'select_candidates'
@@ -861,29 +887,30 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
         return ()
     events = execution.events if before_sequence is None else execution.events[:before_sequence]
     searches = [e for e in events if isinstance(e, NativeBodySearchObservedV1)]
-    from .native_execution import NativePlanActionV2, NativePlanActionV3
-
-    plan = type(getattr(getattr(execution, "policy", None), "action", None)) in (NativePlanActionV2, NativePlanActionV3)
+    inspected_passages = uses_inspected_passage_selection(execution)
     catalogs = acquired_body_catalogs(execution)
     candidates = searches[0].catalogs if searches else ()
-    if plan:
+    if inspected_passages:
         candidates = tuple(catalogs.values()) + tuple(candidates)
     catalog = next((c for c in candidates for section in c.sections
         if handle == native_body_handle(c.catalog_sha256, section.section_id)), None)
     if catalog is None:
         return ()
     section = next(s for s in catalog.sections if handle == native_body_handle(catalog.catalog_sha256, s.section_id))
+    if is_corpus_metadata_section(catalog, section):
+        return ()
+
     def identity(c):
         return (c.source.artifact.source_artifact_id,
             c.source.revision.source_revision_id, c.source.revision.content_sha256)
     return tuple(e.event_id for e in events if isinstance(e, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1))
         and e.excerpt is not None
         and (e.sequence > selection.sequence or (
-            plan and e.excerpt.selector_policy == 'native_full_document_v1'
+            inspected_passages and e.excerpt.selector_policy == 'native_full_document_v1'
             and section.byte_end - section.byte_start < catalog.body_bytes))
         and identity(catalogs[e.excerpt.catalog_sha256]) == identity(catalog)
         and (not require_passage or _is_writer_passage(e, catalogs[e.excerpt.catalog_sha256])
-             or (plan and section.byte_end - section.byte_start < catalog.body_bytes))
+             or (inspected_passages and section.byte_end - section.byte_start < catalog.body_bytes))
         and e.excerpt.section.byte_start <= section.byte_start
         and e.excerpt.section.byte_end >= section.byte_end)
 
@@ -929,10 +956,21 @@ def _is_writer_passage(read, catalog):
 def writer_passage_reads(execution):
     """Keep exploration-only whole recaps out of the citation catalogue."""
     catalogs = acquired_body_catalogs(execution)
-    return tuple(
-        read for read in selected_body_reads(execution)
-        if _is_writer_passage(read, catalogs[read.excerpt.catalog_sha256])
-    )
+    from .native_execution import uses_build_passage_admission
+
+    build_passages = uses_build_passage_admission(execution)
+
+    def eligible(read):
+        catalog = catalogs[read.excerpt.catalog_sha256]
+        if _is_writer_passage(read, catalog):
+            return True
+        if not build_passages:
+            return False
+        return (isinstance(read, NativeAuthoredSourceReadV1)
+                or (len(catalog.sections) == 1
+                    and catalog.source.artifact.source_classification == "dungeonbuddy.source:worldbuilding"))
+
+    return tuple(read for read in selected_body_reads(execution) if eligible(read))
 
 
 def writer_passage_supports(execution, selector):
@@ -1250,9 +1288,37 @@ def validate_body_support_citations(completion, supports, *, producer, envelope_
             raise ValueError('Native body citation changed its exact source, extent or producer')
 
 
+def catalog_source_identity(catalog):
+    revision = catalog.source.revision
+    return revision.source_artifact_id, revision.source_revision_id, revision.content_sha256
+
+
 def body_input_partial(execution):
-    return any(isinstance(event, NativeBodySearchObservedV1) and event.unavailable_source_count > 0
-        or isinstance(event, NativeBodyReadObservedV1) and event.excerpt is None for event in execution.events)
+    if any(isinstance(event, NativeBodySearchObservedV1) and event.unavailable_source_count > 0
+            or isinstance(event, NativeBodyReadObservedV1) and event.excerpt is None
+            for event in execution.events):
+        return True
+    from .native_execution import uses_build_passage_admission
+
+    if not uses_build_passage_admission(execution):
+        return False
+    catalogs = acquired_body_catalogs(execution)
+    explored_recaps = {
+        catalog_source_identity(catalogs[read.excerpt.catalog_sha256])
+        for read in acquired_body_reads(execution)
+        if isinstance(read, NativeBodyReadObservedV1)
+        and read.excerpt.selector_policy == "native_full_document_v1"
+        and catalogs[read.excerpt.catalog_sha256].source.artifact.source_classification
+            == "dungeonbuddy.source:session_recap"
+    }
+    if not explored_recaps:
+        return False
+    from .native_writer import body_handle
+
+    supported = {
+        catalog_source_identity(support.catalog) for support in writer_passage_supports(execution, body_handle)
+    }
+    return not explored_recaps <= supported
 
 
 def validate_source_exposure(execution, body_reads):

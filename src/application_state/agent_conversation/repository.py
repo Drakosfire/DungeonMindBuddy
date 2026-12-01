@@ -221,30 +221,36 @@ def _lock_plan_session_image(conn, world_id, turn_id):
             None if rules is None else tuple((name, scalar(value)) for name, value in rules.items()))
 
 
+def _plan_checkpoint(conn, turn_id):
+    return conn.execute(
+        "SELECT revision, attempt, base_count, event_count "
+        "FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+        (turn_id,),
+    ).fetchone()
+
+
 def _activate_plan_checkpoint(conn, turn):
     count = len(turn.graph_context_execution.events)
-    conn.execute(
+    inserted = conn.execute(
         "INSERT INTO agent.plan_execution_checkpoint "
         "(turn_id, revision, attempt, base_count, event_count) VALUES (%s,%s,%s,%s,%s) "
-        "ON CONFLICT (turn_id) DO NOTHING",
+        "ON CONFLICT (turn_id) DO NOTHING "
+        "RETURNING revision, attempt, base_count, event_count",
         (turn.turn_id, turn.revision, turn.attempt, count, count),
-    )
-
-
-    checkpoint = conn.execute(
-        "SELECT base_count FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
-        (turn.turn_id,),
     ).fetchone()
-    _verify_plan_checkpoint(conn, turn, checkpoint[0])
-    return checkpoint[0]
+    actual = inserted if inserted is not None else _plan_checkpoint(conn, turn.turn_id)
+    if actual is None:
+        raise ApplicationStateIntegrityError("Plan session lost its event checkpoint")
+    base_count = actual[2]
+    _verify_plan_checkpoint_image(turn, base_count, actual)
+    return base_count
 
 
 def _verify_plan_checkpoint(conn, turn, base_count):
-    actual = conn.execute(
-        "SELECT revision, attempt, base_count, event_count "
-        "FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
-        (turn.turn_id,),
-    ).fetchone()
+    _verify_plan_checkpoint_image(turn, base_count, _plan_checkpoint(conn, turn.turn_id))
+
+
+def _verify_plan_checkpoint_image(turn, base_count, actual):
     expected = (turn.revision, turn.attempt, base_count, len(turn.graph_context_execution.events))
     if actual != expected:
         raise ApplicationStateIntegrityError("Plan session differs from current event checkpoint")
