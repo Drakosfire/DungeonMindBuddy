@@ -373,7 +373,8 @@ def _input_frames(raw,execution,work_schema, *, prose_frame=None, prose_work=Non
         'prepare_build_image':'dmb_build_image_direction_input_v1'}.get(operation)
     if schema is None:
         from .native_evidence_view import semantic_frame_in_request
-        semantic=semantic_frame_in_request(strict_json(raw),legacy_schemas={LEGACY_SCHEMA,SCHEMA})
+        semantic=semantic_frame_in_request(strict_json(raw), legacy_schemas={LEGACY_SCHEMA, SCHEMA},
+            prose=prose_frame is not None)
         from .plan_jev_graph_packet import NATIVE_WORK_SCHEMA as PLAN_WORK_SCHEMA
         from .native_plan_work_view import frame_in_request
         from .native_play_work import SCHEMA as PLAY_WORK_SCHEMA
@@ -392,8 +393,6 @@ def _input_frames(raw,execution,work_schema, *, prose_frame=None, prose_work=Non
         else:
             from .native_build_work_view import frame_in_request as build_frame
             work = build_frame(strict_json(raw))
-        if prose_frame is not None and semantic is not None:
-            raise ValueError('Ambiguous Plan writer evidence')
         semantic = prose_frame if prose_frame is not None else semantic
         return (semantic if semantic is not None else responses_text_frame(raw,schemas={LEGACY_SCHEMA,SCHEMA},label='Native writer'),
             work if work is not None else responses_text_frame(raw,schemas={work_schema},label='Native surface work'))
@@ -453,15 +452,18 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
         work_proof=work_proof,world_id=world_id,conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
         play_context_receipt=play_context_receipt)
     from .build_proposal_input import proposal_packet_text
-    from .native_evidence_view import PLAN_EVIDENCE_HEADING, render_plan_evidence, semantic_frame
-    from .native_execution import NativePlanActionV2, NativePlanActionV3
+    from .native_evidence_view import (
+        PLAN_EVIDENCE_HEADING, WORLD_EVIDENCE_HEADING, render_plan_evidence,
+        render_world_evidence, semantic_frame,
+    )
+    from .native_execution import NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1
     body = strict_json(raw)
     from .native_plan_work_view import SOURCE_REFERENCE_FORMAT
     plan_source_references = body.get('text', {}).get('format', {}).get('name') == SOURCE_REFERENCE_FORMAT
     if plan_source_references and type(prefix.policy.action) not in (NativePlanActionV2, NativePlanActionV3):
         raise ValueError('Plan source references require native Plan work')
     from .retained_conversation import validate_dialogue_request
-    validate_dialogue_request(prefix, body)
+    retained_evidence_index = validate_dialogue_request(prefix, body)
     messages = body.get('input')
     prose_host = prose_frame = prose_work = None
     if type(prefix.policy.action) in (NativePlanActionV2, NativePlanActionV3) and isinstance(messages, list):
@@ -488,6 +490,21 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
             )}
             if len(prose) != 1 or messages[-1] != expected_message:
                 raise ValueError('Plan writer prose differs from its exact admitted evidence')
+    elif type(prefix.policy.action) in (NativeBuildActionV1, NativePlayActionV1) and isinstance(messages, list):
+        prose = [message['content'] for message in messages
+                 if isinstance(message, dict) and isinstance(message.get('content'), str)
+                 and message['content'].startswith(WORLD_EVIDENCE_HEADING)]
+        if prose:
+            prose_host = model_frame(receipt, prefix)
+            prose_frame = semantic_frame(
+                prose_host, project_managed_images=isinstance(prefix.policy.action, NativeBuildActionV1),
+                alias_campaign_scope=bool(authorization.alias_campaign_scope),
+            )
+            evidence_index = -1 if retained_evidence_index is None else retained_evidence_index
+            if len(prose) != 1 or messages[evidence_index] != {
+                'role': 'user', 'content': render_world_evidence(prose_frame),
+            }:
+                raise ValueError('World writer prose differs from its exact admitted evidence')
     if (authorization.compact_plan_editor_prose or authorization.compact_plan_graph_qualifications
             or authorization.deduplicate_plan_recap_prose) and prose_work is None:
         raise ValueError('Plan compact prose markers require native Plan prose')
@@ -495,7 +512,6 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
     from .plan_writer_output_schema import offered_generic_limits
     generic_reply_limits = offered_generic_limits(body.get('text', {}).get('format'))
     has_image = isinstance(body.get("input"), list) and proposal_packet_text(body) is not None
-    from .native_execution import NativeBuildActionV1
     if isinstance(prefix.policy.action, NativeBuildActionV1):
         image_id = prefix.policy.action.intent.build_reference_image_id
         if has_image != bool(image_id) or expected_work.get("captured_editor", {}).get("reference_image_id") != (
@@ -648,7 +664,7 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
         variant_trigger_retention=format_name in {VARIANT_TRIGGER_RETENTION_FORMAT, VARIANT_PASSAGE_WITNESS_FORMAT},
         variant_passage_witnesses=format_name == VARIANT_PASSAGE_WITNESS_FORMAT,
         saved_sections=saved_sections,related_pages=related_pages,draft_record=draft_record,
-        **read_evidence_records(prefix, expected, passages_only=prose_frame is not None))
+        **read_evidence_records(prefix, expected, passages_only=prose_work is not None))
 
 
 def read_evidence_records(prefix, frame, *, passages_only=False):

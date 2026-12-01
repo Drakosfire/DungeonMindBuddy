@@ -206,12 +206,17 @@ def packet_input_records(execution, prepared_request_json, *, expected_envelope_
     body = json.loads(prepared_request_json, object_pairs_hook=_unique_object,
         parse_constant=lambda _value: (_ for _ in ()).throw(ValueError("Nonfinite Plan request")))
     observed_calls = [event.call_id for event in execution.events if isinstance(event, RulesQueryObservedV1)]
-    from .native_evidence_view import PLAN_EVIDENCE_HEADING
+    from .native_evidence_view import PLAN_EVIDENCE_HEADING, WORLD_EVIDENCE_HEADING
     messages = body.get("input")
     last = messages[-1] if isinstance(messages, list) and messages else None
     is_plan_prose = (not allow_build and isinstance(last, dict) and last.get("role") == "user"
         and isinstance(last.get("content"), str) and last["content"].startswith(PLAN_EVIDENCE_HEADING))
-    prose_rules = model_rules_frame(build_plan_rules_frame(execution, tuple(observed_calls))) if is_plan_prose else None
+    world_without_rules = not observed_calls and isinstance(messages, list) and any(
+        isinstance(item, dict) and item.get("role") == "user" and isinstance(item.get("content"), str)
+        and item["content"].startswith(WORLD_EVIDENCE_HEADING) for item in messages
+    )
+    prose_rules = (model_rules_frame(build_plan_rules_frame(execution, tuple(observed_calls), allow_build=allow_build))
+                   if is_plan_prose or world_without_rules else None)
     frame = _frame_in_actual_request(body, allow_build=allow_build, prose_rules=prose_rules)
     if any(item.lookup >= len(observed_calls) for item in frame.lookups):
         raise ValueError("Plan Rules frame names an unread lookup")

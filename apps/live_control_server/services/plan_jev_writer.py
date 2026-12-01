@@ -439,9 +439,14 @@ class PlanJevWriter:
                     from .build_pending_app_pages import _initial_request
                     self.proof = {'initial_request_json': _initial_request(adapter)}
                     proof = self.proof
-            from application_state.agent_conversation.native_execution import NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3
-            plan_prose = (type(turn.graph_context_execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)
-                          and getattr(rules, 'authoring', None) is None)
+            from application_state.agent_conversation.native_execution import (
+                NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1,
+            )
+            action_type = type(turn.graph_context_execution.policy.action)
+            prose_evidence = (getattr(rules, 'authoring', None) is None and action_type in (
+                NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1,
+            ))
+            plan_prose = prose_evidence and action_type in (NativePlanActionV2, NativePlanActionV3)
             self.frame=model_frame(turn.graph_context_receipt,turn.graph_context_execution,
                                    passages_only=plan_prose)
             self.work_frame=model_work_frame(turn.graph_context_receipt,turn.graph_context_execution,
@@ -513,10 +518,8 @@ class PlanJevWriter:
         self.compact_plan_editor_prose = None
         self.compact_plan_graph_qualifications = None
         self.deduplicate_plan_recap_prose = None
-        self.messages=[{'role':'user','content':canonical_bytes(frame).decode()} for frame in frames]
-        if self.shared and getattr(rules, 'authoring', None) is None:
-            from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
-            if type(turn.graph_context_execution.policy.action) in (NativePlanActionV2, NativePlanActionV3):
+        if self.shared and prose_evidence:
+            if plan_prose:
                 from application_state.agent_conversation.native_evidence_view import render_plan_evidence
                 from application_state.agent_conversation.rules_authority_plan_packet import render_plan_rules
                 from application_state.agent_conversation.native_plan_work_view import compact_editor_prose
@@ -532,6 +535,14 @@ class PlanJevWriter:
                     compact_graph_qualifications=self.compact_plan_graph_qualifications,
                     deduplicate_recap_prose=self.deduplicate_plan_recap_prose,
                 )}]
+            else:
+                from application_state.agent_conversation.native_evidence_view import render_world_evidence
+                self.messages = [{'role': 'user', 'content': canonical_bytes(self.provider_work).decode()}]
+                if rule_frame.lookups:
+                    self.messages.append({'role': 'user', 'content': canonical_bytes(rule_frame).decode()})
+                self.messages.append({'role': 'user', 'content': render_world_evidence(self.provider_frame)})
+        else:
+            self.messages = [{'role': 'user', 'content': canonical_bytes(frame).decode()} for frame in frames]
         if not self.shared:
             self.messages.append({'role':'user','content':'Return JSON.'})
         from application_state.agent_conversation.retained_conversation import dialogue_messages

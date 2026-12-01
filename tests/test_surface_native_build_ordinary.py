@@ -940,8 +940,24 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             inputs = [json.loads(body['input'])] if isinstance(body['input'], str) else [json.loads(row['content']) for row in body['input'] if row['content'].lstrip().startswith('{')]
             if mode:
                 inputs=[inputs[0]['native_evidence'],inputs[0]['surface_work']]
-            from application_state.agent_conversation.native_evidence_view import is_semantic_frame
-            frame = next(row for row in inputs if is_semantic_frame(row))
+            from application_state.agent_conversation.native_evidence_view import (
+                WORLD_EVIDENCE_HEADING, is_semantic_frame, render_world_evidence, semantic_frame,
+            )
+
+            frame = next((row for row in inputs if is_semantic_frame(row)), None)
+            prose = [row["content"] for row in body["input"] if isinstance(row, dict)
+                     and row["content"].startswith(WORLD_EVIDENCE_HEADING)]
+            if prose:
+                from application_state.agent_conversation.native_writer import NATIVE_WRITER_TYPES, model_frame
+
+                turn = self.adapter.fence.turn
+                execution = turn.graph_context_execution
+                authorization = next(event for event in execution.events if type(event) in NATIVE_WRITER_TYPES)
+                prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
+                frame = semantic_frame(model_frame(turn.graph_context_receipt, prefix),
+                    project_managed_images=True, alias_campaign_scope=True)
+                assert prose == [render_world_evidence(frame)]
+            assert frame is not None
             work = next(row['build_work'] for row in inputs if 'build_work' in row)
             selected_work = work.get('requested_work', {})
             if (
@@ -959,9 +975,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     'code': 'unsupported_value'}})
             if not mode:
                 if requested_work == "review_lore_page" and self.adapter.turn.sequence == 2:
-                    assert len(inputs) == 5
                     assert inputs[:2] == [{"conversation": message}, {"conversation": ""}]
-                    assert inputs[-1] == frame
+                    assert body['input'][-1]['content'] == render_world_evidence(frame)
                 else:
                     from application_state.agent_conversation.retained_conversation import dialogue_messages, current_request_message
                     expected = dialogue_messages(self.adapter.turn.graph_context_execution)
@@ -970,21 +985,23 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                             for pair in getattr(self.adapter, "build_frozen_history", ())
                             for role in ("user", "assistant")]
                     current = current_request_message(self.adapter.turn.graph_context_execution)
-                    start = 3 if current is not None else 0
+                    rules = next((row for row in inputs if set(row) == {'lookups', 'ruleset', 'supports'}), None)
+                    assert rules is None or rules['lookups']
+                    frame_count = 2 + (rules is not None)
+                    start = frame_count if current is not None else 0
                     assert isinstance(body['input'], list)
-                    assert len(body['input']) == len(expected) + 3 + (current is not None)
+                    assert len(body['input']) == len(expected) + frame_count + (current is not None)
                     if current is not None:
                         assert body['input'][-1] == current
                     for row, wanted in zip(body['input'][start:start+len(expected)], expected, strict=True):
                         assert row['role'] == wanted['role']
                         assert json.loads(row['content']) == json.loads(wanted['content'])
-                    assert inputs[start:start+len(expected)] == [json.loads(row['content']) for row in expected]
-                    frames = body['input'][:3] if current is not None else body['input'][-3:]
+                    json_start = start - (current is not None)
+                    assert inputs[json_start:json_start+len(expected)] == [json.loads(row['content']) for row in expected]
+                    frames = body['input'][:frame_count] if current is not None else body['input'][-frame_count:]
                     assert all(row['role'] == 'user' for row in frames)
-                    decoded = [json.loads(row['content']) for row in frames]
-                    assert decoded[0] == {"build_work": work}
-                    assert set(decoded[1]) == {'lookups', 'ruleset', 'supports'}
-                    assert decoded[2] == frame
+                    assert json.loads(frames[0]['content']) == {"build_work": work}
+                    assert frames[-1]["content"] == render_world_evidence(frame)
             if self.adapter.submitted_intent.reviewed_step is not None:
                 from application_state.agent_conversation.reviewed_action import writer_scope,SCOPE_KEY
                 scope=writer_scope(self.adapter._broker_execution())
@@ -4533,10 +4550,11 @@ def test_current_build_limits_reject_unknown_codes_and_retired_echo_fields(lane,
     assert case.turn.completion is None
 
 
-@pytest.mark.parametrize('mutation', ['unknown_format', 'malformed_schema', 'raw_carrier', 'retired_schema'])
+@pytest.mark.parametrize('mutation', ['unknown_format', 'malformed_schema', 'raw_carrier', 'retired_schema', 'altered_prose'])
 def test_current_build_generic_policy_cannot_be_forged_in_recomputed_sdk_packet(lane, tmp_path, monkeypatch, mutation):
     from copy import deepcopy
     from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+    from application_state.agent_conversation.native_evidence_view import WORLD_EVIDENCE_HEADING
     from application_state.agent_conversation.native_writer import model_frame
     original = PlanJevWriter.__init__
     def forge(self, *args, **kwargs):
@@ -4557,9 +4575,11 @@ def test_current_build_generic_policy_cannot_be_forged_in_recomputed_sdk_packet(
             base['required'].append('requested_detail_gaps')
             return
         for message in self.messages:
-            frame = json.loads(message['content'])
-            if 'native_body_evidence' not in frame:
+            if not message['content'].startswith(WORLD_EVIDENCE_HEADING):
                 continue
+            if mutation == 'altered_prose':
+                message['content'] += '\nInvented evidence.'
+                break
             frame = model_frame(self.adapter.turn.graph_context_receipt, self.adapter.turn.graph_context_execution)
             self.provider_frame = frame
             message['content'] = json.dumps(frame)
