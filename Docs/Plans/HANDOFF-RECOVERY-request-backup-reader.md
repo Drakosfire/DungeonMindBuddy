@@ -20,7 +20,9 @@ existing pending/kept/rejected paths and their authorization remain unchanged.
 Exclusive expected writes: this handoff; backup key/reader and read-only
 inspection in `WorldPlanAgentConversation.tsx` (a small focused storage helper
 may be introduced if useful); and focused mounted tests in
-`WorldAgentConversation.planPlay.integration.test.tsx`. The parent UI owners
+`WorldAgentConversation.planPlay.integration.test.tsx`; the shared backup-key
+helper and `worldConversationActivation.ts` with its focused tests, so an
+orphan alone wakes the existing owner. The parent UI owners
 #5311 and #5339 are serialized with this lane. No server, schema, source,
 provider, existing wire or production-state changes.
 
@@ -30,7 +32,8 @@ storage read failures and no dispatch/write on load or inspection. Inspect the
 exact cumulative diff and obtain independent review. No producer may write this
 namespace until a compatible reader and qualified rollback/forward-recovery floor
 are deployed: the exact prior image does not discover it. A separately reviewed
-producer must preserve bytes before every relevant dispatch, handle crash and
-retirement, and test old/new tabs. Backups alone do not serialize distinct old
+producer must preserve bytes before every relevant dispatch, explicitly refresh
+this owner after same-document backup creation or retirement even if no pending
+state changes, handle crash and retirement, and test old/new tabs. Backups alone do not serialize distinct old
 and new requests or prove effects safe; qualify a separate host fence or an
 actual old-client drain before relying on single-owner behavior.

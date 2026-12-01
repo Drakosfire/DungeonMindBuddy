@@ -755,6 +755,26 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
   });
 
+  it('shows an orphaned backup after this tab finishes and clears its matching pending request', async () => {
+    const request={...nativePlayRequestFixture(),client_thread_id:'11111111-1111-4111-8111-111111111111',turn_id:'22222222-2222-4222-8222-222222222222'};
+    const raw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
+    const backup=`dmb:world-request-backup:v1:${encodeURIComponent(WORLD)}:${request.turn_id}`;
+    const pending=`dmb:world-play-pending-turn:v1:${WORLD}`;
+    localStorage.setItem(backup,raw);localStorage.setItem(pending,raw);
+    vi.mocked(postWorldPlayAgentTurn).mockImplementation(async actual => playResponse(actual));
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    openConversationOptions();
+    const recovery=await screen.findByLabelText('Saved turn recovery');
+    expect(screen.queryByLabelText('Saved request backups')).not.toBeInTheDocument();
+    fireEvent.click(within(recovery).getByRole('button',{name:'Retry exact saved turn'}));
+    await waitFor(()=>expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1));
+    await waitFor(()=>expect(localStorage.getItem(pending)).toBeNull());
+    const backups=await screen.findByLabelText('Saved request backups');
+    fireEvent.click(within(backups).getByText('Saved request backups · 1'));
+    expect(backups).toHaveTextContent(request.message);
+    expect(localStorage.getItem(backup)).toBe(raw);
+  });
+
   it('shows an orphaned backup when another tab replaces the pending slot', async () => {
     const request={...nativePlayRequestFixture(),client_thread_id:'11111111-1111-4111-8111-111111111111',turn_id:'22222222-2222-4222-8222-222222222222'};
     const raw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});

@@ -27,6 +27,7 @@ import type {AuthoredReference} from '../../api/types';
 import {decodeRetryContext,readDiscussionRetryInput,requestAutomaticRetryGrant,type TurnRetryContext} from '../../api/conversationRetryApi';
 import {ConversationRetryAttempts} from '../../agentInteraction/ConversationRetryAttempts';
 import {withPendingTurnSlot} from '../../agentInteraction/pendingTurnSlot';
+import {requestBackupKey, requestBackupPrefix} from '../../agentInteraction/requestBackupKey';
 import {StagedWorkPlan} from '../../surface/workPlans/StagedWorkPlan';
 import {captureWorkPlan} from '../../surface/workPlans/workPlanCapture';
 import {ConversationRelationshipReview} from './ConversationRelationshipReview';
@@ -294,7 +295,6 @@ const PENDING_ASK_CLEARED_EVENT = "dmb:world-plan-pending-ask-cleared:v1";
 const PENDING_ASK_ACCEPTED_EVENT = "dmb:world-plan-ask-accepted:v1";
 const PENDING_NEW_CONVERSATION_STORAGE_PREFIX = "dmb:world-agent-new-conversation:v1:";
 const PENDING_PLAY_TURN_STORAGE_PREFIX = "dmb:world-play-pending-turn:v1:";
-const REQUEST_BACKUP_STORAGE_PREFIX = "dmb:world-request-backup:v1:";
 
 interface StoredPendingPlayTurn {
   storageKey: string;
@@ -451,12 +451,6 @@ function readKeptTurns(world: string): { items: StoredPendingPlayTurn[]; issues:
 }
 
 interface InspectedRequestBackup { stored: StoredPendingPlayTurn; conflict: boolean }
-function requestBackupPrefix(world: string): string {
-  return `${REQUEST_BACKUP_STORAGE_PREFIX}${encodeURIComponent(world)}:`;
-}
-function requestBackupKey(stored: StoredPendingPlayTurn): string {
-  return `${requestBackupPrefix(stored.request.owner_scope.world_id)}${stored.request.turn_id}`;
-}
 function readRequestBackups(world: string): { items: InspectedRequestBackup[]; issues: number } {
   const related: StoredPendingPlayTurn[] = [];
   // Existing recovery owners remain authoritative; unreadable records stay in
@@ -477,7 +471,7 @@ function readRequestBackups(world: string): { items: InspectedRequestBackup[]; i
     if (!key?.startsWith(prefix)) continue;
     try {
       const stored = readPendingPlayTurn(world, localStorage.getItem(key));
-      if (!stored || requestBackupKey(stored) !== key) throw new Error('Backup request identity differs.');
+      if (!stored || requestBackupKey(world, stored.request.turn_id) !== key) throw new Error('Backup request identity differs.');
       const sameTurn = relatedByTurn.get(stored.request.turn_id) ?? new Set<string>();
       const conflict = [...sameTurn].some(bytes => bytes !== stored.serialized);
       if (conflict || !sameTurn.has(stored.serialized)) {
@@ -3784,6 +3778,12 @@ export function WorldPlanAgentConversation({
     })();
     return ()=>{active=false;};
   }, [verifiedWorldId, sharedConversation?.setPendingTurn]);
+
+  // A storage event is not delivered to the document that made the change.
+  // Re-evaluate duplicate suppression when this owner updates related state.
+  useEffect(() => {
+    if (verifiedWorldId) refreshRequestBackups(verifiedWorldId);
+  }, [verifiedWorldId, pendingPlayTurn, keptTurns, rejectedRequests]);
 
   useEffect(() => {
     if (!verifiedWorldId) return;
