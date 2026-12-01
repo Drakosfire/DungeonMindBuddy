@@ -1,0 +1,42 @@
+# Buddy corpus ingestion and the rules pilot
+
+Reviewed 2026-11-30 against Buddy main `ea7cd997f`. The retained SRD trials used `3586fe70d`. The shared extraction and ingestion services referenced here match across those revisions.
+
+## Corpus ingestion
+
+1. **Prepare a source snapshot.** The host adapts a recap or worldbuilding document into a normalized extraction source, selects a profile, and builds the source span index. The run retains the source and profile identity so candidate evidence can be checked against the exact input. See the [source adapter](../../src/graph_memory/extraction/source_adapter.py) and [production runner](../../src/graph_memory/extraction/graph_preview_runner.py).
+2. **Extract and connect.** Profile-defined node passes propose typed entities and claims from spans. A profile can add a beat pass for recap events. The pipeline consolidates proposals before the edge pass, which receives the candidate inventory and source context. Profile settings control additional processing such as identity consolidation, relationship sweeps and evidence inheritance. See the [category extractor](../../src/graph_memory/extraction/category_candidate_graph_extractor.py) and [worldbuilding profile](../../src/graph_memory/extraction/worldbuilding_plumbing_profile.py).
+3. **Validate the candidate.** The host resolves evidence handles, sanitizes the output, validates the result, and records the run and components. Incomplete runs cannot become reviewable. A reviewable result is still a candidate awaiting the applicable review and publication decision. See [run status and lineage](../../src/graph_memory/ingestion/extraction_run.py) and [run persistence](../../src/application_state/ingest/service.py).
+4. **Review and publish through the owning surface.** Build’s worldbuilding flow calls the same production runner. Publication has a separate promotable-run and graph-write boundary. Recap ingestion has its own source and review requirements; check its owning handoff for those gates. See [worldbuilding execution](../../apps/live_control_server/services/worldbuilding_ge_execution.py) and [graph publication](../../apps/live_control_server/services/worldbuilding_graph_publication.py).
+
+## What the SRD experiment exercised
+
+### Model for future rules-ingestion experiments
+
+Use **DeepSeek V4.1 Flash** for the rules-ingestion pilot's object, edge, mechanics, and continuation extraction passes. Use the provider's explicit model mapping and record the requested ID and returned model in each receipt. Buddy's existing OpenRouter integration pins `deepseek/deepseek-v4.1-flash-1017`. The direct DeepSeek API uses `deepseek-flash`. If the configured provider or model is unavailable, stop the run and record the failure. Writer remains outside the ingestion experiment.
+
+Before a paid run, record the provider, model, expected call count, price assumptions, and cumulative spending cap. Keep host-side usage receipts per arm and pass for uncached input, cached input, and output tokens, with costs and billed retries where available. Compare estimates with provider billing when available.
+
+The pilot runners used for the historical results below still pin OpenAI. A successor runner must implement and verify the DeepSeek route before the next paid experiment.
+
+### Historical pilot
+
+The pilot registered a lab-only `rulebook_pilot` profile derived from the worldbuilding profile. It supplied already prepared Mark III rulebook-page packets to the production runner with a rules-clause node pass and a source-constrained edge pass. It disabled session relationship sweeps, automatic identity consolidation and edge evidence inheritance. The pilot added downstream mechanics extraction, per-proposal evidence filtering and physical PDF citation checks. The matched arms used OpenAI `gpt-5.4-mini`.
+
+The full control ran the pilot profile and supplied its candidate node hints to mechanics extraction. Frozen hints used previously extracted nodes. Source-only passed the same source without node hints. This comparison tests the incremental value of node hints against their cost, including the Buddy passes needed to generate them. It does not qualify a release through Build or Play, or the removal of Buddy's generic corpus pipeline.
+
+The edge pass sees the consolidated node inventory and source context. Its proposed edges stay in the candidate graph. The mechanics pass receives node hints, so the matched trial cannot isolate the edge pass's contribution. A positive result for node hints would justify testing a node-only or source-derived hint generator before retaining the full pass sequence.
+
+| Boundary | Evidence to keep for the rules pilot |
+| --- | --- |
+| Prepared source | Packet text, table structure, owner headings, span handles and original PDF pages. Check that the audited clause reaches this boundary before attributing a miss to extraction. |
+| Model proposal | The candidate or hint that was available to mechanics extraction, and the raw mechanics proposal. Check omissions, incorrect owners and incomplete conditions here. |
+| Host validation | Which proposals survived evidence resolution and citation checks. Track rejected proposals individually so one malformed proposal cannot hide valid neighbors. |
+| Behavioral qualification | The rules actually used, expected ruling, required inputs and resulting state patch through the harness. Extraction coverage and valid citations alone leave these outcomes unverified. |
+
+## Carry forward into the rules design
+
+- Retain the source snapshot, stable span handles, run lineage and separate review/publication boundary. For rulebooks, map each retained span to its source version and original PDF page, including continuations.
+- Carry owner and table structure from source intake into mechanics extraction. The Water Walk audit preserved movement ownership in all nine trials while casting metadata was absent from the packets. On the Silver Dragon page, some stat fields were absent and some available actions were assigned a group owner.
+- Keep source recoverability, proposal correctness and executable behavior measurable at their respective stages. A valid citation can still support a proposal with the wrong subject or an incomplete branch.
+- Use the sequential SRD goal to establish whether the extra inference pass pays for itself, then qualify the reconstructed graph against the behavioral and fresh blind gates before expansion.
