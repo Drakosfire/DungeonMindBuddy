@@ -138,3 +138,11 @@ the stricter mixed-batch rule covered 3/3 but admitted one rejected extent.
 All attempts stay pinned in the isolated capture manifests. Clone teardown was
 verified. Lead labels were removed and indivisible whole-recap coverage status
 was retained. Further prompt-label iterations are unsupported by these results.
+
+The shared storage owner now reuses the inserted or fetched complete checkpoint
+row when verifying activation. This removes a duplicate checkpoint SELECT
+without changing transaction boundaries or the revision, attempt and count
+checks. The scope is checkpoint activation in the App repository. The ordinary
+Build checkpoint and Stafl post-observation recovery controls passed on one
+disposable App clone with verified teardown. The larger session port and
+its latency qualification remain open.
