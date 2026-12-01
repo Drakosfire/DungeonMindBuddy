@@ -51,14 +51,15 @@ opened later material remains visible. Leave other query behavior unchanged.
 
 ## Main correction reconciliation
 
-Main correction #5322 at reviewed head `8254488b206fc55c06146e73be3fbb39e60f4d33`
-preserves named/opened sources through keyword, relevance and episode-focus
-heuristics without restoring hard-cutoff exclusions. The serving candidate ports
-that correction for review before main merge; merge the main correction first,
-then re-anchor this candidate to its actual merge and the actual serving parent
-before release. The candidate-scope implementation and test file match the
-main head; the surrounding source navigator differs between lineages, so the
-serving owner must independently review its cumulative diff and focused tests.
+Main correction #5322 merged as `def1b769a18ecfdbaf1f61db984e97d1ae7aa48a`
+after exact-head review and passing GitHub inventory and frontend-discovery
+checks. The serving candidate retains the same candidate-scope implementation;
+its source test file has an additional serving-specific actual-offer witness.
+The surrounding navigator differs between lineages, so reuse the main evidence
+only for matching behavior and independently review the cumulative serving diff.
+The current release branch is `b7f6eebb270d2be3f60f93d917eb5d03d4ce9185`;
+verify the actual live receipt, rollback compatibility and current release parent
+before publishing. Source-offer success does not establish the production answer.
 
 
 ## Joined blank-page source witness
