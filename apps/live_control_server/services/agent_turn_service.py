@@ -6970,6 +6970,9 @@ def _observed_build_citation_membership(turn, observation):
         context_receipt_sha256=turn.graph_context_receipt.context_receipt_sha256,
         producing_provider_attempt_id=completion.producing_provider_attempt_id,
         settled_revision_id=authority.revision_id if observation.deferred_head else None,
+        settled_graph=({key: getattr(authority, key) for key in (
+            "managed_world_id", "native_world_id", "binding_version", "revision_id", "scope_mode", "campaign_id",
+        )} if observation.resolution_pending else None),
         statements=sorted({(c.statement_id, c.campaign_id) for c in completion.native_clause_citations}),
         assertions=sorted({(c.assertion_id, c.assertion_sha256) for c in completion.native_assertion_citations}),
     )

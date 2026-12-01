@@ -666,3 +666,15 @@ revision because the unresolved receipt has no native coordinates.
 That response change and durable unavailable outcomes belong with
 the producer qualification. Verify both pin modes and refusal of
 foreign World or changed explicit revision.
+
+#### Read deferred Build citations from the settled pin
+
+Serial after #5368, base `c87e965366`, branch
+`codex/read-deferred-build-citation-pins`. Owns the response membership,
+strict browser reader and their targeted protocol fixtures. Accept an
+unresolved Build receipt without Core coordinates and join completed
+Graph citations to the exact committed query's World and revision.
+Require any explicit pin and reject absent or foreign settlement pins
+for Graph citations. Preserve the historical observed binding path.
+No fresh producer is enabled here. Verify strict browser protocol and
+the existing server citation projection before qualification.

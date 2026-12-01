@@ -856,9 +856,11 @@ class DeferredBuildCitationMembership(BaseModel):
     settled_revision_id: str | None = Field(
         default=None, min_length=1, exclude_if=lambda value: value is None)
 
+    settled_graph: InspectionPin | None = Field(default=None, exclude_if=lambda value: value is None)
+
 
 class DeferredPlanCitationMembership(DeferredBuildCitationMembership):
-    settled_graph: InspectionPin | None = Field(default=None, exclude_if=lambda value: value is None)
+    """Closed citation membership for Plan's deferred Graph query."""
 
 
 class AgentSurfaceNativeContextResponseV1(BaseModel):
