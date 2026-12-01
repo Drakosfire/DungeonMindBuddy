@@ -1056,9 +1056,15 @@ def _ordinary_native_case(
                 assert 'Current Plan saved-page dispatch requires supplied source references' in getattr(wire, 'failure', '')
             assert lane.repo.get_head(world) == original_head
             return
-        if failure=='query_missing':
-            assert wire.adapter.fence is None and not wire.calls
-            assert AgentConversationService().get_active_conversation(world) is None
+        if failure == 'query_missing':
+            service = AgentConversationService()
+            failed = service.inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+            assert failed.status == 'interrupted' and failed.completion is None
+            assert len(decision_requests) == 2
+            assert json.loads(decision_requests[0].content)['state']['surface'] == 'plan'
+            assert set(json.loads(decision_requests[1].content)['questions']) == {'graph_need'}
+            assert not native_read_admission_probes and not opened_with_grant and not wire.calls
+            assert lane.repo.get_head(world) == original_head
             return
         failed=AgentConversationService().inspect_turn(world_id=world,turn_id=wire.adapter.turn.turn_id)
         assert failed.status=='interrupted' and failed.completion is None
