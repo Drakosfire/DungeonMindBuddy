@@ -604,6 +604,17 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     missing = a._test_missing
     graph_required = a._test_graph_required
     graph_recovery = a._test_graph_recovery
+    from apps.live_control_server.services import plan_source_turn
+
+    prepare = plan_source_turn.prepare_source_and_graph
+    shared_preparations = []
+
+    def observe(*args, **kwargs):
+        prepared = prepare(*args, **kwargs)
+        shared_preparations.append(prepared)
+        return prepared
+
+    monkeypatch.setattr(plan_source_turn, "prepare_source_and_graph", observe)
     ranked_preview = a._test_ranked_preview
     preview = "Éphanna heard"
     if ranked_preview:
@@ -613,8 +624,8 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
 
         scoped_offers = NativeBodyNavigation._scoped_offers
 
-        def with_pinned_preview(navigation, rows, search):
-            offered = scoped_offers(navigation, rows, search)
+        def with_pinned_preview(navigation, rows, search, **kwargs):
+            offered = scoped_offers(navigation, rows, search, **kwargs)
             return tuple(row.model_copy(update={'reviewed_passage': preview})
                 if row.kind == 'Exact source section' and ' · Witness · ' in row.label else row for row in offered)
 
@@ -857,6 +868,12 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         assert decision.choice == ('require_graph' if graph_required else 'no_graph')
     expected_graph_calls = [True] if graph_required else []
     assert graph_calls == expected_graph_calls
+    if graph_required and not graph_recovery:
+        (query_context, query, source, authority), = shared_preparations
+        assert source.authority == authority
+        assert (None if query_context is None else query_context.query) == (query if graph_available else None)
+    if creative and not graph_required:
+        assert not shared_preparations
     assert receipt['native_query']['schema'] == 'dmb_native_plan_graph_query_pending_v1'
     assert 'authority' not in receipt['native_query']
     assert receipt['source_authority']['schema'] == 'dmb_native_plan_source_pending_v1'
