@@ -1,12 +1,6 @@
 # Port the shared World pending-slot lock to serving
 
-ACTIVE under the operator's recovery-through-production objective. Branch
-`codex/recovery-slot-lock-serving` is stacked on serving admission
-[#5332](https://github.com/Drakosfire/DungeonMindBuddy/pull/5332) at
-`320e35c5536c70882a9fb2c08a4caea5dc8688b6`, following #5330, #5293 and #5321.
-Merge and rebase in that order; then rebase and review this port on the actual
-serving parent. Reconcile merged main #5316 and its parents before delivery and
-recheck actual live image, browser clients and runtime lease.
+**ACTIVE stacked serving lock.** Under the operator's recovery-through-production objective, `codex/recovery-slot-lock-serving` is rebased on serving admission #5332 at `48a7af2df567ebc5440f5614f311b88320023df5`, following #5330, #5293 and #5321. Publish and verify #5321, merge and rebase the parents in order, then rebase and review this port on its actual serving parent. Main #5316 merged at `861413ca40fbba80a0568152798ae5d4abf7531f`. Recheck actual live image, browser clients and runtime lease before delivery.
 
 Outcome: port the reviewed World-scoped browser lock for all pending request
 slot mutations, including Build, Play, retained retry, cleanup and keep-for-later.
