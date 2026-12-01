@@ -48,6 +48,7 @@
       "apps/live-control-ui/src/agentInteraction/conversationComposerDrafts.test.tsx",
       "apps/live-control-ui/src/agentInteraction/conversationExport.test.ts",
       "apps/live-control-ui/src/agentInteraction/hermesConversationHistory.test.ts",
+      "apps/live-control-ui/src/agentInteraction/pendingTurnSlot.test.ts",
       "apps/live-control-ui/src/agentInteraction/projectionSurfacePublication.test.ts",
       "apps/live-control-ui/src/agentInteraction/surfaceContextDisplay.test.ts",
       "apps/live-control-ui/src/agentInteraction/surfaceConversationRequests.test.ts",
