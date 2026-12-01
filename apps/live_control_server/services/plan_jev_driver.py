@@ -290,8 +290,7 @@ class PlanJevDriver:
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
 
             if type(dispatch.parent) is NativePlayIntentDecisionInputV1:
-                # The opening authorizes entering the existing retrieval loop;
-                # it does not choose an individual Graph query or source read.
+                self.native_sources.discover_initial()
                 return
             if self.discovered: raise ValueError("Plan discovery cannot repeat the same query")
             self.discovered = True
