@@ -381,6 +381,61 @@ def test_interrupted_initial_discovery_does_not_repeat_core_or_fall_back(
         assert adapter.fence.turn == turn
 
 
+def test_settled_event_discovery_rebuilds_same_plan_ballot_without_core(
+    application_state_dsn, lane, monkeypatch,
+):
+    from hashlib import sha256
+
+    from dungeonmind.application.vnext.event_passage_reads import EventPassage, EventPassageResult
+    from dungeonmind.infrastructure.postgres import selective_query
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from application_state.agent_conversation.native_corpus import NativeBodySearchObservedV1
+    from tests.test_native_corpus_source_access import GM
+    from tests.test_surface_native_writer import BODY, body_case
+
+    context, record, _ = body_case("plan", lane)
+    source = core.prepare_native_source_context(managed_world_id="managed", principal=GM,
+        repository=lane.repo, resolve_identity=lambda _: lane.bound)
+    case = sdk_case(application_state_dsn, context_record=(
+        context, execution(context.context_receipt_sha256, record.policy)),
+        native="current", readonly_session=True, include_final_decision=False)
+    label = "A private scene begins"
+    raw = BODY.encode()
+    start = raw.index(b"Unselected private context.")
+    calls = []
+
+    def event_read(_repository, *, passage_request, **_kwargs):
+        calls.append(passage_request)
+        pin, = passage_request.sources
+        return EventPassageResult(passage_request.graph_revision_id, source.authority.acquisition_epoch,
+            False, (EventPassage("event:test", label, "assertion:test", "timeline:test", "evidence:test",
+                pin.source_artifact_id, pin.source_revision_id, pin.content_sha256,
+                "span:test", start, len(raw), sha256(raw[start:]).hexdigest()),))
+
+    monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1")
+    monkeypatch.setattr(selective_query, "read_selective_event_passages", event_read)
+    with host(case, source_context=source) as adapter:
+        driver = PlanJevDriver(adapter)
+        driver.native_sources.discover_initial()
+        ballot = driver.offered()
+    assert len(calls) == 1
+    event_offer, = [row for row in ballot if f"Event: {label}" in row.label]
+    assert "matched terms:" not in event_offer.label
+    stored = case.service.inspect_turn(world_id=case.turn.world_id, turn_id=case.turn.turn_id)
+    observation, = [event for event in stored.graph_context_execution.events
+                    if type(event) is NativeBodySearchObservedV1]
+    assert observation.event_passage_projection.complete is False
+
+    case.turn = stored
+    monkeypatch.setattr(core, "capture_native_sources",
+        lambda **_: pytest.fail("Recovered Event discovery repeated Core IO"))
+    with host(case, source_context=source) as adapter:
+        driver = PlanJevDriver(adapter)
+        driver.native_sources.discover_initial()
+        assert driver.offered() == ballot
+        assert adapter.fence.turn == stored
+
+
 @pytest.mark.parametrize('changed', ['work', 'question', 'context', 'policy', 'authority', 'duplicate', 'after_retrieval'])
 def test_initial_discovery_full_owner_rejects_forged_or_late_grants(application_state_dsn, changed):
     from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1

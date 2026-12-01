@@ -73,6 +73,12 @@ Retained broad-scope runs took 210–219 ms warm and truncated at 32 exactly reo
 
 ## Serving and rollback reader cutover
 
+The [focused Plan recovery fixture](../../tests/application_state/test_surface_native_acquisition.py)
+reopens a committed truncated Event projection in a new host and reconstructs
+the same ballot without a second Core capture. It uses a synthetic Core
+response and a disposable App database. The existing interrupted-grant case
+checks refusal when acquisition started and no observation was committed.
+
 The November 30 image deployment receipt records `BUDDY_LIVE` at
 `80030f3bb454f2918af2f6ff9ee74cbd5469b264`, image ID
 `sha256:44f3402fd1f0fab39c44615760ad167e7a91396d6705b1b244846a7c11e0f519`.
