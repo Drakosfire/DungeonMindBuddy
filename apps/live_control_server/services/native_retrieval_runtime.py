@@ -6,22 +6,33 @@ from uuid import uuid4
 
 from application_state.agent_conversation.native_batch_completion import selected_read_closure
 from application_state.agent_conversation.native_execution import uses_build_source_observation
+from application_state.errors import ApplicationStateValidationError
 
 
-def selected_corpus_batches(handles, offered):
-    """Keep corpus batches contiguous in the acknowledged selection."""
+def apply_selected_corpus_reads(sources, handles, offered, *, apply_other=None, on_unavailable=None):
+    """Execute contiguous corpus batches in the controller's selected order."""
     physical = ('native-direct-source:', 'native-body:', 'native-full-document:', 'native-corpus-search:')
 
     def batchable(handle):
         return handle in offered and handle.startswith(physical)
 
+    def read(batch):
+        try:
+            sources.select(batch)
+        except (ValueError, ApplicationStateValidationError):
+            if on_unavailable is None:
+                raise
+            on_unavailable()
+
     for contiguous, group in groupby(handles, key=batchable):
         if contiguous:
-            yield tuple(group)
-        else:
-            for handle in group:
-                if handle in offered:
-                    yield (handle,)
+            read(tuple(group))
+            continue
+        for handle in group:
+            if handle in offered:
+                read((handle,))
+            elif apply_other is not None:
+                apply_other(handle)
 
 
 def conclude_final_batch(adapter, selection_event_id):

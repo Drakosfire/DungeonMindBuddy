@@ -285,7 +285,6 @@ class PlanJevDriver:
         if selected.operation == "finish_retrieval":
             self.finished = True
             return
-        from application_state.errors import ApplicationStateValidationError
         operations = set()
         if selected.operation == "discover_more":
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
@@ -351,14 +350,9 @@ class PlanJevDriver:
                         raise ValueError("Plan subject query cannot repeat")
                     self.attempted_queries.add(key)  # consume even when IO fails
                     self._graph_read("search", query=query)
-            from .native_retrieval_runtime import conclude_final_batch, selected_corpus_batches
+            from .native_retrieval_runtime import apply_selected_corpus_reads, conclude_final_batch
 
-            source_batches = {batch[0]: batch for batch in
-                              selected_corpus_batches(selected.selected_handles, native_handles)}
-            handled_sources = set()
-            for handle in selected.selected_handles:
-                if handle in handled_sources:
-                    continue
+            def apply_other(handle):
                 if handle in self.saved_statblocks:
                     self._read_saved_statblock(handle, dispatch.selection_event)
                 elif handle in self.related_saved_pages:
@@ -380,16 +374,15 @@ class PlanJevDriver:
                     # the broad view. The original parent/current selection above
                     # still owns this metadata-only action and all mixed reads.
                     self.native_sources.expand_selected(handle, parent=dispatch.parent)
-                elif handle in native_handles:
-                    group = source_batches[handle]
-                    handled_sources.update(group)
-                    try:
-                        self.native_sources.select(group)
-                    except (ValueError, ApplicationStateValidationError):
-                        self.native_sources.unavailable('source_navigation_unavailable')
                 elif handle == rules_candidate().handle:
                     if self.rules is None or self.rules.selected: raise ValueError("Plan Rules offer was already used")
                     self.rules.lookup_selected(dispatch.parent.model_dump_json(by_alias=True))
+            corpus_reads = {handle for handle in native_handles
+                            if not handle.startswith(('native-corpus-keyword:', 'native-corpus-expand:'))}
+            apply_selected_corpus_reads(
+                self.native_sources, selected.selected_handles, corpus_reads, apply_other=apply_other,
+                on_unavailable=lambda: self.native_sources.unavailable('source_navigation_unavailable'),
+            )
             if conclude_final_batch(self.adapter, admitted.event_id):
                 self.finished = True
             return
@@ -781,7 +774,7 @@ class PlanJevDriver:
         from .build_pending_app_pages import _commit
         from .build_pending_native_retrieval import _read_selected_objects, _read_statblock, _statblock_catalog
         from .native_object_navigation import object_candidates, object_read_state
-        from .native_retrieval_runtime import conclude_final_batch, selected_corpus_batches
+        from .native_retrieval_runtime import apply_selected_corpus_reads, conclude_final_batch
         from .native_source_navigation import navigator
 
         adapter, rules, query = self.adapter, self.rules, self.adapter.native_query
@@ -832,8 +825,7 @@ class PlanJevDriver:
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.
             eligible_reads = native_offers - settled - metadata
-            for batch in selected_corpus_batches(selected.selected_handles, eligible_reads):
-                sources.select(batch)
+            apply_selected_corpus_reads(sources, selected.selected_handles, eligible_reads)
             if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
                 if previous is None or previous.selection_event != selected:
                     raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')
