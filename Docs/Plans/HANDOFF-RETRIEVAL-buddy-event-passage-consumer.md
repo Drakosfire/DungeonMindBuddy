@@ -1,6 +1,10 @@
 # Buddy Event-backed passage consumer
 
-**BLOCKED pending serial preparation predecessors and Buddy activation checks.** Core delivered the read and limits below. Planning pin is release `38912a0d304fff88641f7514d3d4dee441e36c78` on `codex/shared-retrieval-dogfood-release`. Re-anchor at activation. Buddy’s owner verifies the Core contract and assigns an isolated successor with exact paths. This brief grants no implementation lane.
+**Implementation landed on main. Activation remains gated.** Core delivered the
+read and limits below. Buddy landed the Event consumer in #5405 and shared
+preparation for Plan, Build and Play through #5407 and #5411. The original
+release pin for the implementation plan was `38912a0d304fff88641f7514d3d4dee441e36c78`.
+Re-anchor at activation. This brief grants no release write lane.
 
 ## Ordinary route and write boundary
 
@@ -66,3 +70,39 @@ Finish [deferred Plan and Play preparation](https://github.com/Drakosfire/Dungeo
 On the isolated synthetic fixture, restart-first/repeat timings were 24.50/22.34 ms for one pin and 85.71/84.14 ms for 48 dense pins. Each returned two exactly reopened spans and the dense case truncated. Separate SQL profiles saw 41 and 9,912 relation scan row visits respectively, including 2 and 7,323 filtered or rechecked visits. Both issued 33 SELECTs. Integrity hashing still processes stored Graph and selected source bytes. [Timing evidence](https://github.com/Drakosfire/DungeonMind/pull/322#issuecomment-7321058604) · [SQL work evidence](https://github.com/Drakosfire/DungeonMind/pull/322#issuecomment-7321083809)
 
 Retained broad-scope runs took 210–219 ms warm and truncated at 32 exactly reopened spans each. Witness survival at the cap and the unmatched session-30 source remain open. Verify serving proof publication and dual-format serving and rollback readers before publishing v2 on serving. [Retained qualification](https://github.com/Drakosfire/DungeonMind/pull/322#issuecomment-7320681526)
+
+## Serving and rollback reader cutover
+
+The November 30 image deployment receipt records `BUDDY_LIVE` at
+`80030f3bb454f2918af2f6ff9ee74cbd5469b264`, image ID
+`sha256:44f3402fd1f0fab39c44615760ad167e7a91396d6705b1b244846a7c11e0f519`.
+That source lacks the deferred Play and Event observation readers and pins Core
+`85d8835c886aae7ecae08604397f5095f1a47cb0`. Its App migration head is
+`20261130_0221`. This receipt establishes what that workflow activated.
+[Deployment run and receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46509140899)
+
+Main at `9b0a32895efde820782e8425ffd1a53fb044d2f1` contains both App
+readers and the dual-format Core pin. Event offers default off and the deferred
+Play producer landed later in #5411. This is a candidate source for reader
+qualification. Its App migration graph ends at `20261130_0210` and lacks
+`20261130_0221`. A database stamped at `0221` cannot follow the candidate's
+migration graph. The image receipt alone does not establish the live database
+stamp or the current configured rollback.
+
+1. The Buddy release owner obtains the current immutable serving and rollback
+   image receipts and the App migration stamp from
+   `application_state.schema_migrations` using the approved read-only operator
+   path. Capture only the version and image identities in the evidence.
+2. If the stamp is on the serving lineage absent from main, reconcile the
+   migration graph on main and qualify the upgrade and recovery on an isolated
+   restore of that exact schema. Use the [App reader-fence procedure](../Runbooks/RUNBOOK-buddy-actions-cutover.md#app-reader-fence-releases)
+   when a compatible image-only rollback cannot be proved. Keep the old schema
+   and retained turns readable until the approved recovery boundary says otherwise.
+3. Qualify the actual reader and rollback images with retained v1 and v2 Core
+   proofs, legacy and Event-bearing App search observations, and deferred Play
+   records at both started and settled checkpoints. Require exact citation
+   reopening. Record a compatible rollback receipt before enabling producers.
+4. Core publication and Buddy activation require the exact serving Graph
+   revision receipt, plus a local comparison of the Q04 and Q09 witness
+   identities against the capped results. Keep Gold local. Only then run
+   signed-in and registered cohort acceptance for the integrated candidate.
