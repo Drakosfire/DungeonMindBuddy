@@ -1,6 +1,12 @@
 # Port bounded automatic retry admission to serving
 
-**ACTIVE serial serving admission.** Under the operator's recovery-through-production objective, `codex/recovery-auto-admission-serving` is rebased on accounting reader #5330, merged at `615d39ecf5a7b893e9a99a854196640e659dd5c7`. Its image is published but its reader-fence migration is not yet deployed. Repeat exact-head checks and independent review before merge; do not deliver this slice ahead of the qualified accounting reader. Main #5307 merged at `bca95c68f4c7b747af8446b0db927e6ba70b31e9`. Recheck the live image, schema and runtime lease before delivery.
+## Current live-parent re-anchor
+
+ACTIVE serial serving admission on `codex/recovery-serving-849-admission`, based on `codex/recovery-serving-849-base` after accounting reader #5435 merged at `6e498d49e4c790a8187fc3598596226ef9c678c9`. The base originates from the verified live revision `849bac84263c1d45f1e1f2c389477359919c171d`; the separate retrieval serving lane is outside scope. Carry the previously reviewed #5332 grant/admission and 0223 migration. The source editor #5311 has merged; its serving port follows this slice serially against the actual merged predecessor.
+
+Verify the real PostgreSQL grant, replay, expiry, scope, downgrade and newer-turn admission boundaries, plus the ordinary HTTP synthetic-provider path. Preserve the existing newer serving tests when resolving their shared file. Independently review the exact head. The 0221-to-0223 release still needs the documented reader-fence path, drain, backup, compatible forward recovery and signed-in acceptance. This server slice alone does not activate or deploy automatic continuation.
+
+**Historical assignment:** Under the operator's recovery-through-production objective, `codex/recovery-auto-admission-serving` was rebased on accounting reader #5330, merged at `615d39ecf5a7b893e9a99a854196640e659dd5c7`. Its image is published but its reader-fence migration is not yet deployed. Repeat exact-head checks and independent review before merge; do not deliver this slice ahead of the qualified accounting reader. Main #5307 merged at `bca95c68f4c7b747af8446b0db927e6ba70b31e9`. Recheck the live image, schema and runtime lease before delivery.
 
 Outcome: port the host-issued, scoped successor grant and guarded atomic retry
 admission. The owner rechecks a settled, unapplied failed Build, fresh capability,
