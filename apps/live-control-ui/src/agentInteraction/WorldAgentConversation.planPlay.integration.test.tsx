@@ -3304,6 +3304,44 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['build', 'play'] as const)('preserves a %s request when another tab sends before the first tab is rejected', async surface => {
+    const send = surface === 'build' ? vi.mocked(postWorldBuildAgentTurn) : vi.mocked(postWorldPlayAgentTurn);
+    let rejectFirst!: (reason: Error) => void;
+    send.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectFirst = reject; }));
+    send.mockImplementationOnce(() => new Promise(() => {}));
+    const first = render(<Harness initial={surface} buildBridge={surface === 'build' ? retryBridge() : undefined} />);
+    fireEvent.click(await within(first.container).findByRole('button', {name: 'Open'}));
+    const input = await within(first.container).findByLabelText('Message DungeonBuddy');
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, {target: {value: 'Shared uncertain request'}});
+    fireEvent.click(within(first.container).getByRole('button', {name: 'Send message'}));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    const request = send.mock.calls[0]![0], key = canonicalPendingKey(WORLD, request.turn_id);
+    const bytes = localStorage.getItem(key); expect(bytes).not.toBeNull();
+    fireEvent.change(input, {target: {value: 'First tab newer draft'}});
+    const second = render(<Harness initial={surface} buildBridge={surface === 'build' ? retryBridge() : undefined} />);
+    fireEvent.click(await within(second.container).findByRole('button', {name: 'Open'}));
+    const options = await within(second.container).findByTitle('Conversation options');
+    fireEvent.click(options);
+    fireEvent.click(await within(second.container).findByRole('button', {name: 'Retry exact saved turn'}));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send.mock.calls[1]![0]).toEqual(request);
+    await act(async () => rejectFirst(new LiveApiError('First tab denied', 403, {code: 'world_owner_unverified'})));
+    await waitFor(() => expect(within(first.container).getByRole('button', {name: 'Send message'})).not.toHaveTextContent('Working…'));
+    expect(localStorage.getItem(key)).toBe(bytes);
+    expect(input).toHaveValue('First tab newer draft');
+    const optionsFirst = within(first.container).getByTitle('Conversation options');
+    fireEvent.click(optionsFirst);
+    const recovery = await within(first.container).findByRole('region', {name: 'Saved turn recovery'});
+    fireEvent.click(within(recovery).getByRole('button', {name: 'Keep for later'}));
+    await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
+    expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${request.turn_id}`)).toBe(bytes);
+    expect(input).toHaveValue('First tab newer draft');
+    expect(within(first.container).getByText('Request kept for later. Nothing was cancelled or retried.')).toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(2);
+    second.unmount(); first.unmount();
+  });
+
   it.each([
     ['build', 401, 'local_session_required'], ['build', 403, 'world_owner_unverified'],
     ['build', 409, 'build_editor_context_changed'], ['play', 401, 'local_session_required'],
@@ -3330,7 +3368,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     openConversationOptions();
     fireEvent.click(await screen.findByRole('button', {name: 'Retry exact saved turn'}));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByText(/The earlier attempt may still have run/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', {name: 'Send message'})).not.toHaveTextContent('Working…'));
     expect(send.mock.calls[1]![0]).toEqual(request);
     expect(localStorage.getItem(key)).toBe(bytes);
     expect(screen.getByLabelText('Message DungeonBuddy')).toHaveValue('Newer draft remains');
