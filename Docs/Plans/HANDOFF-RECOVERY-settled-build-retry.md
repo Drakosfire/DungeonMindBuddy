@@ -28,7 +28,8 @@ The parked #5250 owns `agent_turn_service.py` and native execution/retrieval
 paths; do not edit them. If this boundary cannot prove safety without those
 owners, fail closed and checkpoint instead of weakening their contracts.
 
-Qualify only the supported native Build shape using its validated captured draft,
+Qualify only the observed `SurfaceNativeContextReceiptV1` Build shape using its
+validated captured draft; `BuildPendingContextReceiptV1` stays unavailable. Use
 selected authoring operation, exact original writer authorization and response
 hash, and the same World/conversation/turn and proposal origin. Under the
 existing locked acceptance transaction, require a single terminal failed

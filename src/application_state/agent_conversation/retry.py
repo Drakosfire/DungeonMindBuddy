@@ -90,6 +90,80 @@ def _references(execution):
     return capture(execution).references if execution is not None and policy_enabled(execution.policy) else None
 
 
+def _settled_observed_build_proposal(conn, turn, *, lock=False):
+    """Prove a later observed Build writer ended with one unapplied proposal.
+
+    The unlocked result is advisory. Admission must retain the locked owner
+    transaction and independently validate the fresh page capability and access.
+    This predicate does not authorize an automatic attempt.
+    """
+    from hashlib import sha256
+    from uuid import NAMESPACE_URL, uuid5
+    from .build_draft_context import context_record, validate_record
+    from .build_intentional_response import selected_action
+    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_execution import NativeBuildWriterAuthorizedV2
+    from application_state.build_proposal.types import BuildProposalRecord
+
+    execution = turn.graph_context_execution
+    native = _native_action(execution) if execution is not None else None
+    if (type(turn.graph_context_receipt) is not SurfaceNativeContextReceiptV1
+            or execution is None or native is None or native.write_capability is None
+            or native.intent.build_reference_image_id is not None
+            or execution.context_receipt_sha256 != turn.graph_context_receipt.context_receipt_sha256):
+        return False
+    try:
+        validate_record(context_record(execution).record, turn)
+        choice = selected_action(execution)
+        if choice.operation != "propose_build_insertion":
+            return False
+        writers = [event for event in execution.events if type(event) is NativeBuildWriterAuthorizedV2]
+        if len(writers) != 1:
+            return False
+        writer = writers[0]
+        outcomes = [event for event in execution.events
+                    if isinstance(event, ProviderOutcomeEventV1)
+                    and event.provider_attempt_id == writer.provider_attempt_id
+                    and event.outcome == "response_received"]
+        if len(outcomes) != 1:
+            return False
+        rows = conn.execute(
+            "SELECT action_id, idempotency_key, payload FROM agent.build_proposal WHERE world_id=%s AND conversation_id=%s "
+            "AND payload->'reservation'->'origin'->>'durable_turn_id'=%s"
+            + (" FOR UPDATE" if lock else ""),
+            (turn.world_id, turn.conversation_id, str(turn.turn_id)),
+        ).fetchall()
+        if len(rows) != 1 or rows[0][2].get("schema_version") != "dmb_build_document_proposal_v1":
+            return False
+        row_action_id, row_key, payload = rows[0]
+        record = BuildProposalRecord.model_validate_json(json.dumps(payload))
+        origin, reservation, authorization = record.reservation.origin, record.reservation, record.authorization
+        if (record.action_id != row_action_id or record.action_id != row_key
+                or record.action_id != reservation.idempotency_key
+                or record.state != "failed" or record.proposal is not None or record.inserted_in_draft
+                or not record.raw_response or authorization is None or origin is None
+                or (reservation.basis.world_id, reservation.conversation_id) != (turn.world_id, turn.conversation_id)
+                or origin.durable_turn_id != turn.turn_id or origin.turn_attempt != turn.attempt
+                or turn.idempotency_key != uuid5(NAMESPACE_URL, f"dmb-agent-turn:{turn.world_id}:{origin.client_turn_id}")
+                or (origin.broker_operation_id, origin.arguments_sha256) != (choice.broker_operation_id, choice.arguments_sha256)
+                or reservation.instruction != turn.user_text
+                or reservation.model_dump(mode="json", exclude={"instruction", "origin"})
+                    != native.write_capability.model_dump(mode="json", exclude={"instruction", "origin", "draft_markdown", "boundary_editor_json"})
+                or (authorization.provider_attempt_id, authorization.payload_sha256,
+                    authorization.provider, authorization.model, authorization.api_mode)
+                    != (writer.provider_attempt_id, writer.envelope_sha256,
+                        writer.provider, writer.model, writer.api_mode)
+                or sha256(record.raw_response.encode()).hexdigest() != outcomes[0].response_sha256):
+            return False
+        return conn.execute(
+            "SELECT 1 FROM agent.build_proposal_review WHERE world_id=%s AND action_id=%s"
+            + (" FOR UPDATE" if lock else ""),
+            (turn.world_id, record.action_id),
+        ).fetchone() is None
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return False
+
+
 def _settled(conn, turn, *, lock=False):
     if turn.status not in {"failed", "interrupted"} or turn.completion is not None:
         return "not_terminal"
@@ -133,8 +207,10 @@ def _settled(conn, turn, *, lock=False):
                 validate_record(context_record(execution).record, turn)
             except (ValueError, AttributeError):
                 pending = send_again = False
+    observed_failed_proposal = (observed_build and not pending and not send_again
+        and _settled_observed_build_proposal(conn, turn, lock=lock))
     if (not isinstance(turn.graph_context_receipt,BuildGraphContextReceiptV1) and not shared and not pending and not send_again
-            or turn.graph_context_execution is None):
+            and not observed_failed_proposal or turn.graph_context_execution is None):
         return 'unverified'
     if conn.execute(
         "SELECT 1 FROM agent.turn_reviewed_action WHERE turn_id=%s", (turn.turn_id,)
@@ -469,6 +545,21 @@ def validate_predecessor(conn, submission, capability=None):
         or parent.user_text != submission.user_text
     ):
         raise RetryUnavailableError("Retry requires the same question and Build page")
+    from .native_execution import uses_build_source_observation
+    observed_authoring = (parent.graph_context_execution is not None
+        and uses_build_source_observation(parent.graph_context_execution)
+        and _settled_observed_build_proposal(conn, parent, lock=True))
+    if observed_authoring:
+        from .build_draft_context import digest
+        from application_state.build_proposal.types import BuildWriteCapability
+        if (reference.question_only or not isinstance(capability, BuildWriteCapability)
+                or capability.conversation_id != parent.conversation_id
+                or capability.basis.world_id != parent.world_id
+                or capability.basis.document_id != old.primary_work.object_id
+                or intent.build_write_capability_sha256 != digest(capability.model_dump(mode="json"))):
+            raise AuthoringRetryRequiredError(
+                "Capture the current page before retrying this authoring request."
+            )
     if reference.question_only:
         if (
             reference.retained_snapshot_sha256 is not None
