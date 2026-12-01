@@ -992,6 +992,9 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
     if (not handle.startswith('native-body:') or selection.operation != 'select_candidates'
             or handle not in selection.selected_handles):
         return ()
+    catalog_digest, separator, section_id = handle.removeprefix('native-body:').partition(':')
+    if not separator:
+        return ()
     events = execution.events if before_sequence is None else execution.events[:before_sequence]
     searches = [e for e in events if isinstance(e, NativeBodySearchObservedV1)]
     inspected_passages = uses_inspected_passage_selection(execution)
@@ -999,11 +1002,12 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
     candidates = searches[0].catalogs if searches else ()
     if inspected_passages:
         candidates = tuple(catalogs.values()) + tuple(candidates)
-    catalog = next((c for c in candidates for section in c.sections
-        if handle == native_body_handle(c.catalog_sha256, section.section_id)), None)
-    if catalog is None:
+    located = next(((catalog, section) for catalog in candidates
+                    if catalog.catalog_sha256 == catalog_digest
+                    for section in catalog.sections if section.section_id == section_id), None)
+    if located is None:
         return ()
-    section = next(s for s in catalog.sections if handle == native_body_handle(catalog.catalog_sha256, s.section_id))
+    catalog, section = located
     if is_corpus_metadata_section(catalog, section):
         return ()
 
