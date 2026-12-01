@@ -70,7 +70,7 @@ class PendingAppCoverageDriver(PendingAppPageDriver):
     def __init__(self, adapter, initial_request_json):
         self.adapter, self.initial = adapter, initial_request_json
         self.receipt, self.before = adapter._broker_receipt(), adapter._broker_execution()
-        self.wire = pending_app_coverage_input(self.receipt, self.before, self.initial, capability_aware=True)
+        self.wire = pending_app_coverage_input(self.receipt, self.before, self.initial, capability_aware=True, allow_missing_target=True)
         self.step = DecisionIntent(request_id='pending-app-coverage:' + digest(self.wire), phase='navigate',
             state=self.wire['state'], questions=tuple(DecisionQuestion(name=name, kind='choice',
                 question=value['instructions'], options=tuple(value['criteria']))
@@ -89,7 +89,7 @@ class PendingAppCoverageDriver(PendingAppPageDriver):
             self.admission_failure = exc
             return False
         work, = [row for row in self.before.events if type(row) is ledger.BuildRequestedWorkResolutionV1]
-        reads = pending_app_coverage_reads(self.receipt, self.before)
+        reads = pending_app_coverage_reads(self.receipt, self.before, allow_missing_target=True)
         auth = BuildAppCoverageAuthorizedV1(event_id=uuid4(), sequence=len(self.before.events),
             provider_attempt_id=UUID(prepared.attempt_id), envelope_sha256=prepared.body_sha256,
             serializer_version=view['serializerVersion'], provider=view['provider'], model=view['model'],

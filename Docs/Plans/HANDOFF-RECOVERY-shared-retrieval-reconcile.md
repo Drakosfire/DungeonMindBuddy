@@ -1,0 +1,5 @@
+# Preserve missing-target recovery in shared retrieval
+
+ACTIVE · PRIME · serial integration · `codex/reconcile-missing-target-shared` combines shared-retrieval parent `38912a0d30` (including #5383) with live recovery `05e58c2d24` (#5390, #5391). Both parents are merged. The result must preserve shared retrieval's source observation and access owners and the deployed source-response behavior, including the original page-write barrier and compatible reader. This integration does not deploy the shared release or complete editor placement.
+
+Write scope: conflicts and directly coupled Build reader, source, response and tests in the combined parents, plus this handoff. Prove ordinary shared retrieval, missing-target source lookup, citation reopening, saved-page coverage, replay, existing non-lookup scope boundaries and historical failure handling with synthetic data. Compare the cumulative diff and both parents; obtain exact-head independent review and required checks before merge. Production delivery of the shared release requires its own established qualification and compatible rollback.
