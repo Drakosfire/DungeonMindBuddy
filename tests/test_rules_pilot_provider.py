@@ -1,6 +1,7 @@
 import asyncio
 import json
 import sys
+from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
@@ -123,3 +124,45 @@ def test_runner_serializes_pinned_request_and_records_provider_usage(tmp_path, m
     assert (record["arm"], record["pass"], record["response_model"], record["cost_usd"]) == (
         "candidate", "mechanics", DEEPSEEK_FLASH, 0.00000001,
     )
+
+    packets = tmp_path / "packets.json"
+    source = "A test rule.\n"
+    packets.write_text(json.dumps([{
+        "pdf_page": 4, "source_artifact_id": "test-page",
+        "source_domain": "rules", "document_class": "rulebook_page",
+        "source_text": source, "source_sha256": sha256(source.encode()).hexdigest(),
+        "source_uri": "urn:test:page:4",
+    }]))
+    monkeypatch.setenv("OPENROUTER_API_KEY", "unused")
+    monkeypatch.setattr(rules_pilot_graph, "_register_page_source", lambda *args: None)
+
+    def production_boundary(request):
+        for stage in ("object", "edge"):
+            request.category_client.run_pass(
+                stage + "_pass", model_id=request.model_id,
+                instructions="Extract graph", user_content=request.source.source_text,
+            )
+        return SimpleNamespace(
+            run=SimpleNamespace(run_id="test", status="reviewable"),
+            candidate_graph={"nodes": []}, failure_kind=None, diagnostics=[],
+        )
+
+    monkeypatch.setattr(rules_pilot_graph, "run_production_extraction", production_boundary)
+    output = tmp_path / "control"
+    arguments = [
+        "--packets", str(packets), "--arm", "control", "--ledger", str(tmp_path / "pilot.sqlite"),
+        "--cap", "110000000", "--input-tokens-ceiling", "1048576",
+        "--input-rate", "100", "--output-rate", "600", "--max-output-tokens", "16",
+    ]
+    monkeypatch.setattr(sys, "argv", ["graph", *arguments, "--output", str(output)])
+    rules_pilot_graph.main()
+    for stage in ("mechanics", "continuation"):
+        destination = tmp_path / stage
+        monkeypatch.setattr(sys, "argv", [
+            "mechanics", *arguments, "--output", str(destination),
+            "--graph-dir", str(output / "initial"), "--stage", stage, "--explicit-branches",
+        ])
+        rules_pilot_mechanics.main()
+        artifact = destination / "mechanics-page-004-explicit-branches.json"
+        assert json.loads(artifact.read_text())["proposals"] == {"rules": []}
+    assert len(requests) == 8
