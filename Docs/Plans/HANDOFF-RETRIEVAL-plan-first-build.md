@@ -112,3 +112,20 @@ Campaign 2 passages and 13 Campaign 1 Graph assertions. Both packet projection
 and citation reconstruction preserved all 13 assertions. The previous Plan-only
 campaign filter would have dropped all of them. The ordinary Build checkpoint
 test passed after moving the marker to settlement, with verified App teardown.
+
+## Recap passage boundary defect
+
+The retained ordinary Plan cohort selected 24 passages whose headings end
+in the YAML key `source_class:`, across ten questions. Fifteen of those
+extents ran through the end of the document. None contained a pinned Gold
+witness for its question. This is a shared catalog defect: the frontmatter
+closing delimiter is parsed as a Setext underline, and the resulting extent
+can wrap the entire prose body. It explains why the remaining rejected Q13
+unit is 5,104 bytes and still looks like an exact subsection to the writer.
+
+Correct this at catalog production with a versioned body boundary. Keep
+raw coordinates authoritative for reopening and preserve the old catalog
+reader. For recaps without authored headings, the prose body needs bounded
+selection before it can serve as evidence. Test both *an actual prose
+heading after YAML* and *a heading-free recap* against the retained witnesses.
+Do not use an allowlist of questions, rejected handles or Gold terms.
