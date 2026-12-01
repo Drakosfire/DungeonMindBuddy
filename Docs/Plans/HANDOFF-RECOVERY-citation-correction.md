@@ -93,6 +93,13 @@ The reader would verify both proofs and reconstruct one result for completion,
 History and citation reopening; it would emit no new records or provider calls.
 This is a candidate for owner design, not a selected wire or storage authority.
 
+The current proposal table's `build_proposal_schema_variant` constraint admits
+only the existing v1, image v2 and prose v3 variants, and the frontend checks
+only v1/v3. New persisted discriminators therefore need a compatible storage
+and client rollout; the proposed codec pair cannot be assumed migration-free.
+An alternative using an existing field must prove that field's owner and
+historical semantics, not repurpose provider observations as an untyped receipt.
+
 The current v1/v3 records forbid extra fields and use literal schema tags. The
 proposal and review owners also contain exact-type prose-boundary branches; a
 new subclass must not silently take the ordinary route. The advance operation
