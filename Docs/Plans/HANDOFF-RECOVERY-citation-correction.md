@@ -1,0 +1,88 @@
+# Recover a verified writer result with invalid citation support
+
+**PROPOSED design slice; no runtime activation or write lease yet.** The
+user authorized the general recovery objective through deployment and the
+ordinary blank-page workflow. On live Buddy `b7f6eebb270d2be3f60f93d917eb5d03d4ce9185`,
+a signed-in fresh request on a separate Elderwyld test page reached the writer
+and retained its response, but failed while preparing the proposal. The
+private diagnostic identifies `writer_dispatch` and the proposal owner's recap
+citation validation. Read-only inspection of the retained result showed six
+citation `supports` values describing claims rather than copying text from the
+replacement; none matched the replacement verbatim. The proposal is terminal
+`failed`, the page remains unmodified, and this is not a successful production
+acceptance. Do not alter or resend that turn while its recovery path is unknown.
+
+## Desired outcome
+
+A valid generated replacement with an invalid citation association can move
+forward through a bounded correction of the association, preserving the source
+and page evidence checks. A correction may identify exact replacement spans;
+it cannot invent source evidence, change the page text, choose another page or
+create a new authorization. The same mechanism must handle related-page and
+recap citations, without corpus, name or utterance rules. A valid response
+should need no extra call. A repeated or unknown correction outcome must not
+cause another provider dispatch or duplicate proposal/page effect.
+
+This is not permission to attach a quote to arbitrary page text, drop a failed
+citation while claiming the material is fully sourced, bypass access/claim
+checks, or guess semantic correspondence from wording. Original writer output
+and authorization are immutable. The existing owner requires the admitted source
+handle, exact offered and original quote, and exact replacement support; those
+checks continue to apply to any corrected result. Invalid source, empty or
+ambiguous mapping, stale page, revoked access, a changed conversation or
+unresolved provider outcome must preserve the retained result and expose an
+honest recovery state rather than apply a mutation.
+
+## Proposed serial slices
+
+1. **Reader and durable contract.** The proposal and turn owners select a
+   versioned representation for at most one bounded correction attempt, its
+   original response binding, immutable original citation/source mapping,
+   exact replacement, authorization/outcome, and terminal result. The reader
+   must preserve old records and be deployed before any producer emits a new
+   representation. Inspect existing lifecycle and retained-evidence owners
+   before choosing fields or storage; do not assume a new database table or
+   migration. Prove old/new readback, unknown and interrupted outcomes, and
+   rollback compatibility at the real owner. This slice alone performs no
+   provider call or page mutation.
+2. **Correction producer and continuation.** Only after the reader is live,
+   authorize one independently bound correction for invalid associations after
+   an exact response-received writer result. Use request-local citation aliases
+   and meaningful task content; keep host IDs, hashes, receipts and telemetry
+   out of model input. The correction may choose only exact nonempty spans from
+   the unchanged replacement for already verified citations. Atomically bind
+   the response to the original, rerun the full source/quote/support and page
+   checks, and continue through the existing proposal, review and save owners.
+   A known-not-sent, unknown, stale or lost-acknowledgment state must reconcile
+   at its owner before any retry; never reopen a terminal failed claim by guess.
+   Distinguish fresh automatic continuation from deliberate user retry and
+   preserve the one-correction limit across process restart and concurrency.
+3. **Production acceptance and generalization.** Qualify the joined ordinary
+   signed-in workflow, original Stafl scenario, a separate unseen case, exact
+   source reopening, saved page and fresh reopen, and interruption/uncertainty
+   controls. Retrieval time and session relevance are separate observed issues;
+   do not claim they are solved by citation repair. The broader general-purpose
+   recovery loop, including reload and durable no-progress limits, remains open.
+
+The slices are serial; the runtime producer is not dispatched until its reader
+and rollback floor are established. Exact base/head, files, leases, reader
+shape and owner-specific validation must be pinned before implementation.
+The current live source and the separately advancing retrieval branch must be
+rechecked; publication through the live-based recovery release branch must
+retain the actual live parent and a compatible rollback. Relevant current open
+lanes #3824, #3867, #4474, #5241 and #5250 were inspected for proposal-owner
+path collisions; #5250 retains an `agent_turn_service.py` overlap and is parked.
+Check current ownership again before choosing any shared turn or provider file.
+
+## Validation boundary
+
+Exercise the real persisted proposal/turn owner and ordinary authenticated
+Build route using controlled provider responses, not only a helper function:
+valid unchanged citations; paraphrased support; one and multiple citations;
+exact Unicode and Markdown; multiple identical spans; unknown source, altered
+quote or replacement; missing or duplicate aliases; stale page, claim and
+access; response lost before/after durable acknowledgment; simultaneous workers;
+restart at each receipt boundary; exhausted budget; and readback/rollback of
+both historical and new records. Check the actual model-visible packet for host
+metadata and run independent exact-head review. Synthetic results must be
+reported separately from real-provider and signed-in production evidence.
