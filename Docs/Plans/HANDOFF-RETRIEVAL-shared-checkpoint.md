@@ -725,3 +725,17 @@ Check the prepared binding before entering Core and after source
 provenance and exact member validation. Keep per-source Core current
 access, exact bytes and witness fallback. Verify source parity, the
 two-bracket ordering, failure on binding drift, and provenance refusal.
+
+### Check the App World once after an exact selected source read
+
+Active serial successor to #5374 at `8240a2f22e`, branch
+`codex/selected-source-binding-bracket`. Write set is the shared
+`native_corpus_source.py` integration, its focused access tests, and
+this handoff. Delete one duplicate binding lookup per successful selected
+member and reuse the artifact and revision IDs within that read. The
+same prepared binding is checked before refreshed Core access and once
+after the outcome and any exact bytes are validated. Check drift on
+available and unavailable outcomes, stale binding before I/O, access
+epoch advancement, exact bytes and integrity failure. Retained #5374
+evidence remains the qualification reference. This slice changes
+neither durable claims nor checkpoint boundaries.

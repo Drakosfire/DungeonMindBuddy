@@ -359,26 +359,27 @@ def read_native_corpus_member(*, authority, member, principal, prepared):
     """Refresh Core source access while reusing the prepared exact Graph revision."""
     with ExitStack() as scope:
         fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
+        artifact_id = member.artifact.source_artifact_id
+        revision_id = member.revision.source_revision_id
         evidence = fresh.access.parsed.evidence_by_id.get(member.evidence_ref_id)
-        if (evidence is None or evidence.source_artifact_id != member.artifact.source_artifact_id
-                or evidence.source_revision_id != member.revision.source_revision_id
+        if (evidence is None or evidence.source_artifact_id != artifact_id
+                or evidence.source_revision_id != revision_id
                 or evidence.source_span_ref_id != member.access_span_id):
             raise ValueError("Selected native source member differs from original revision membership")
         opened = open_admitted_native_text(fresh.access, member.evidence_ref_id)
+        if opened.status == "available":
+            if (opened.source_artifact_id != artifact_id
+                    or opened.source_revision_id != revision_id
+                    or opened.span_start_byte != member.access_start_byte
+                    or opened.span_end_byte != member.access_end_byte
+                    or opened.span_sha256 != member.access_slice_sha256
+                    or opened.source_authority_epoch > fresh.authority.acquisition_epoch):
+                raise ValueError("Selected native source read differs from its original access proof")
+            member.verify_body(opened.body_text)
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError("Native source ownership changed during the selected read")
         if opened.status != "available":
             return None
-        if (opened.source_artifact_id != member.artifact.source_artifact_id
-                or opened.source_revision_id != member.revision.source_revision_id
-                or opened.span_start_byte != member.access_start_byte
-                or opened.span_end_byte != member.access_end_byte
-                or opened.span_sha256 != member.access_slice_sha256
-                or opened.source_authority_epoch > fresh.authority.acquisition_epoch):
-            raise ValueError("Selected native source read differs from its original access proof")
-        member.verify_body(opened.body_text)
-        if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
-            raise ValueError("Native source ownership changed during the selected read")
         _guest_access(principal, authority.managed_world_id)
         return opened.body_text
 
