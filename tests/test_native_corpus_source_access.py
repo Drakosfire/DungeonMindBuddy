@@ -67,8 +67,8 @@ def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkey
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import open_native_corpus_member
     receipt = admit(lane)
     calls = []
-    def names(access, world):
-        calls.append(world)
+    def names(rows):
+        calls.append(rows)
         return {(receipt.source_artifact_id, receipt.source_revision_id,
                  sha256(BODY.encode()).hexdigest()): ('Session 9 recap', 9, 'longmont-c1')}
     monkeypatch.setattr(display, 'captured_source_presentation', names)
@@ -80,7 +80,7 @@ def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkey
     assert member.presentation_name == again.presentation_name == 'Session 9 recap'
     assert member.session_scope == again.session_scope == 9
     assert member.registered_campaign_id == again.registered_campaign_id == 'longmont-c1'
-    assert calls == ['managed'] and text == BODY
+    assert calls == [prepared.source_display_rows] and text == BODY
 
 
 def test_historical_catalog_bytes_remain_omitted_and_name_tampering_breaks_commitment(lane):
