@@ -10,7 +10,10 @@ citation validation. Read-only inspection of the retained result showed six
 citation `supports` values describing claims rather than copying text from the
 replacement; none matched the replacement verbatim. Reconstructing the
 writer's offered packet showed all six source handles were offered, but all six
-quotes also failed to match their corresponding offered passages exactly. The proposal is terminal
+quotes also failed to match their corresponding offered passages exactly.
+Their longest contiguous exact matches were only 7–15 characters for quotes
+of 73–317 characters, so a whitespace or punctuation normalization is not
+sufficient evidence of an intended source quote. The proposal is terminal
 `failed`, the page remains unmodified, and this is not a successful production
 acceptance. Do not alter or resend that turn while its recovery path is unknown.
 
@@ -78,6 +81,28 @@ in-flight work as well as direct decoding. Prove that old readers reject the
 new representation safely, or establish a tested compatible reader floor and
 activation fence before a producer can create it. This is a design requirement,
 not an assertion that the existing reader or rollback image already supports it.
+
+## Reader candidate and owner implications
+
+A candidate design uses distinct strict corrected-record codecs for the
+ordinary and prose-boundary families, retaining their existing reservation and
+output semantics. A host-only proof would bind the original writer attempt and
+raw digest, ordered citation instances and original source handles, a separate
+correction authorization/outcome, and exact corrected quote/support mappings.
+The reader would verify both proofs and reconstruct one result for completion,
+History and citation reopening; it would emit no new records or provider calls.
+This is a candidate for owner design, not a selected wire or storage authority.
+
+The current v1/v3 records forbid extra fields and use literal schema tags. The
+proposal and review owners also contain exact-type prose-boundary branches; a
+new subclass must not silently take the ordinary route. The advance operation
+accepts a fixed field set and has no transition from `failed`. Turn completion
+and provider event unions are strict as well. Before implementation, audit all
+codec dispatch and exact-type branches, original response hashing, completion
+and readback, citation reopening, review/apply and client projections. Select a
+versioned proof and turn lifecycle that is actually accepted by those owners;
+prove that old readers and rollback do not silently hide or misinterpret new
+records. Do not treat a model annotation as a durable correction receipt.
 
 ## Existing provider boundary
 
