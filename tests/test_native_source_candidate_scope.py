@@ -1,6 +1,7 @@
 """Scope navigation is reversible and independent of source/fact authority."""
 import pytest
 from apps.live_control_server.services.native_source_candidate_scope import post_cutoff_source_pairs, preferred_source_pairs
+from tests.test_native_corpus_source_access import lane as lane  # noqa: F401
 
 
 def display(campaign='longmont-c1', session='session-8', **changes):
@@ -367,3 +368,61 @@ def test_opening_navigation_keeps_explicit_source_through_all_heuristic_narrowin
         candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest,section),label=pair[0],kind='Exact source section'))
     offers=nav._scoped_offers(candidates,Row(catalogs=catalogs,matches=matches))
     assert candidates[1].handle in {row.handle for row in offers}
+
+
+def test_opening_sessions_reach_actual_offered_navigation_with_admitted_sources(lane, monkeypatch):
+    """Catalog membership and ordinary offers retain opening recaps before later ones."""
+    from types import SimpleNamespace as Row
+    from uuid import uuid4
+
+    from application_state.agent_conversation import native_corpus as bodies
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import prepare_native_source_context
+    from apps.live_control_server.services import native_source_display
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from tests.test_native_corpus_source_access import GM, admit, capture
+
+    source_lane = lane
+    body = '# Introduction\nThe party arrives.\n# Session notes\nStafl helps the party.\n'
+    source_numbers = {}
+    for number in (1, 3, 5, 12, 29):
+        admitted = admit(source_lane, f'session-{number}', body=body)
+        source_numbers[admitted.source_artifact_id] = number
+
+    def metadata(items, world_id):
+        assert world_id == 'managed'
+        return [display(session=item.origin.object_id) for item in items]
+
+    monkeypatch.setattr(native_source_display, 'source_display_metadata', metadata)
+    snapshot = capture(source_lane)
+    catalogs = tuple(bodies.build_native_body_catalog(snapshot.authority, member, body)
+        for member in snapshot.members)
+    grant = bodies.NativeBodySearchAuthorizedV1(event_id=uuid4(), sequence=0,
+        provider_attempt_id=uuid4(), context_receipt_sha256='a'*64,
+        execution_policy_sha256='b'*64, authority=snapshot.authority, query_sha256='c'*64)
+    observed = bodies.NativeBodySearchObservedV1(event_id=uuid4(), sequence=1,
+        authorization_event_id=grant.event_id, catalogs=catalogs,
+        matches=tuple(bodies.NativeBodySectionMatchV1(catalog_sha256=catalog.catalog_sha256,
+            section_id=section.section_id, matched_terms=('stafl',))
+            for catalog in catalogs for section in catalog.sections), unavailable_source_count=0)
+    receipt = SurfaceNativeContextReceiptV1.model_construct(source_authority=snapshot.authority,
+        assembled_input=None, native_query=Row(episode_campaign_focus=None, named_recap_bound=None))
+    turn = Row(user_text="This page is going to be a timeline of the player character Stafl, retrieve the first several session and summarize Stafl's impact",
+        graph_context_receipt=receipt, graph_context_execution=Row(events=(grant, observed), policy=Row(action=None)))
+    context = prepare_native_source_context(managed_world_id='managed', principal=GM,
+        repository=source_lane.repo, resolve_identity=lambda _: source_lane.bound)
+    nav = NativeBodyNavigation(Row(fence=Row(turn=turn), native_corpus_context=context))
+    monkeypatch.setattr(nav, 'expansion_handle', lambda: 'expand')
+    monkeypatch.setattr(nav, '_expanded', lambda: False)
+    early = {bodies.native_body_handle(catalog.catalog_sha256, section.section_id)
+        for catalog in catalogs if source_numbers[catalog.source.artifact.source_artifact_id] in (1, 3, 5)
+        for section in catalog.sections}
+    late = {bodies.native_body_handle(catalog.catalog_sha256, section.section_id)
+        for catalog in catalogs if source_numbers[catalog.source.artifact.source_artifact_id] in (12, 29)
+        for section in catalog.sections}
+    offered = {row.handle for row in nav.offered()}
+    assert early and early <= offered
+    assert late and late.isdisjoint(offered)
+    assert 'expand' in offered
+    monkeypatch.setattr(nav, '_expanded', lambda: True)
+    assert late <= {row.handle for row in nav.offered()}
