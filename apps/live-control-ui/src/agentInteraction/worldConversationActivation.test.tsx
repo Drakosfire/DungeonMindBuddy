@@ -9,6 +9,7 @@ const encoded=encodeURIComponent(world);
 const keys=[`dmb:world-plan-pending-ask:v1:${encoded}:any-document:pending`,
  `dmb:world-agent-new-conversation:v1:${encoded}:command`,
  `dmb:world-play-pending-turn:v1:${encoded}`,
+ `dmb:world-agent-pending:v2:${encoded}:turn`,
  `dmb:world-command-resolution:v1:${encoded}:doc:command`];
 
 it.each(keys)('activates on presence alone without reading or modifying %s',key=>{
