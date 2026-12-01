@@ -2,7 +2,7 @@
 
 ACTIVE under the recovery-through-production objective. Port main producer
 [#5353](https://github.com/Drakosfire/DungeonMindBuddy/pull/5353) at
-`eb2db1a9a082de8d261baa1a1785beaf94415bcc` onto serving reader #5349 at
+`f77b3dbb6ce4fa10defb88f5cfa12403cefcc7b6` onto serving reader #5349 at
 `9a3615b2fa5570c2e55320d28588c60bfcd87048`. The serial serving stack is
 #5321 → #5293 → #5330 → #5332 → #5338 → #5339 → #5349 → this slice.
 Merge/rebase in that order, reconcile with the actual merged main producer,
