@@ -802,7 +802,7 @@ class PlanJevDriver:
     def _settled_build_arguments(self, previous, discovery_session):
         """Apply a settled Build decision under its existing APP claim and offer the next round."""
         from uuid import uuid4
-        from application_state.agent_conversation.build_pending_native import prepared_pending_source
+        from application_state.agent_conversation.build_pending_native import pending_native_source_owner
         from application_state.agent_conversation.build_source_free import shared_build_page_catalog
         from application_state.agent_conversation.build_related_pages import RelatedPageRead, plan_handle
         from application_state.agent_conversation.native_execution import uses_build_passage_admission
@@ -813,7 +813,7 @@ class PlanJevDriver:
         from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
         from application_state.agent_conversation.native_retrieval import (
             NativeReadBatchConcludedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
-            NativeRetrievalSelectedV2, _current_selection_from_execution, owner,
+            NativeRetrievalSelectedV2, _current_selection_from_execution,
         )
         from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
         from .build_pending_app_pages import _commit
@@ -825,12 +825,9 @@ class PlanJevDriver:
         from .native_source_navigation import navigator
 
         adapter, rules, query = self.adapter, self.rules, self.adapter.native_query
-        receipt, execution = owner(adapter.fence.turn)
-        source = None
-        if previous is None or self.native_sources is None:
-            source = prepared_pending_source(receipt, execution)
-            if query != source[1]:
-                raise ValueError("Pending retrieval cannot substitute its prepared query")
+        _, execution, source = pending_native_source_owner(adapter.fence.turn)
+        if (previous is None or self.native_sources is None) and query != source[1]:
+            raise ValueError("Pending retrieval cannot substitute its prepared query")
         if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
             return None
         auths = [e for e in execution.events if type(e) is NativeRetrievalAuthorizedV1]
