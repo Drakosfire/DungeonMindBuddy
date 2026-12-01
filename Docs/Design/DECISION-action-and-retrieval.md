@@ -39,6 +39,58 @@ Surface adapters bind the principal, World, conversation, target, revision and c
 - Validate the new events against their authorized predecessor and advance the ordered checkpoint atomically. Keep full reconstruction for recovery, historical inspection and integrity verification. Exact retries resolve once; a partially acknowledged batch cannot be silently replayed. Preserve citation revision, span, conflicts and gaps through review and reload.
 - Keep the existing readers, measured batch acquisition and explicit final-batch closure. Delete duplicate pending admissions, drivers, writers of retrieval state, fallback dispatch, repeated full-history validation on append and unused catalog construction. Introduce no replacement event ledger, global evidence cache, ranking service or surface-specific retrieval loop. Historical codecs remain readable while retained records require them. Retirement concerns App retrieval execution; Graph publication remains with its owner.
 
+## Keep durable append work proportional to the new events
+
+Every ordinary Build, Plan and Play retrieval route uses the same append owner.
+Changing the surface, intent flow or read adapter must preserve the qualified
+append path. A fallback for historical records or interrupted turns needs a
+named trigger and a targeted test. A fresh ordinary turn must demonstrate that
+it does not take that fallback.
+
+- **Delete redundant history work.** Reuse the validated prefix while its
+  transaction or guarded session proves current storage equality. Decode and
+  validate the new suffix strictly. Run checks that depend on history against
+  that exact prefix. Remove full-turn copies, serialization, decoding,
+  reconstruction and revalidation when the result is already owned and proven.
+  Keep full reconstruction for initial admission where required, recovery,
+  historical inspection, and final settlement when its exact proof requires it.
+- **Remove redundant storage work inside each commit.** Inspect repeated
+  checkpoint reads, row locks, database round trips, transfers of unchanged
+  root, provenance and Rules payloads, and post-write readback. Reuse the
+  checkpoint read under the correct lock when it proves the same state. Prefer
+  an exact database-side post-write comparison and a compact acknowledgement
+  over transferring the whole image to compare again. Preserve the byte-level
+  proof, including SQL NULL versus JSON null, and keep any fallback needed
+  when the compact proof cannot establish equality. Keep suffix-only ordinary
+  writes and compact terminal transfer where already qualified.
+- **Preserve recovery semantics.** The grant commits before source I/O and
+  its observation commits separately. Keep every per-read checkpoint, event
+  order, fresh access check, World/conversation/turn/attempt/revision fence,
+  expiry check, atomic rollback, and recovery from the last committed
+  observation. A shortcut must fail closed on changed storage, revoked access,
+  a stale or expired claim, or an unresolved or partially acknowledged batch.
+  Verify exact packet bytes and citation reopening after retry.
+
+Treat the following as a regression when it reappears on an ordinary route
+without a new correctness requirement: rewriting the entire execution to
+append a suffix, reconstructing or decoding an already validated prefix,
+re-reading a locked checkpoint without a new observation to establish,
+or returning a full storage image when an exact compact acknowledgement
+suffices. For each such step, delete it or name the invariant it uniquely
+proves, the work it performs, and the narrower proof considered.
+
+For any change to append ownership or routing, record the exact build and
+ordinary Build, Plan and Play routes exercised. Use the existing harness and
+matched retained inputs. Compare a fixed grant and observation batch against
+short and long valid prefixes. Record commit and SQL statement counts,
+full-turn load and codec counts, bytes transferred in each direction,
+lock wait, validation, SQL write and acknowledgement, commit time and
+dispatch-to-writer-ready. Identify overlapping spans and missing measurements.
+Compare to the last qualified append implementation as well as the current
+parent, so a regression already present on the parent cannot become the new
+baseline. A focused failure blocks the affected boundary. Do not claim a cohort
+speedup until ordinary writer-off evidence demonstrates it.
+
 ## Evidence that can falsify the design
 
 | Decision under test | Owning benchmark and required observation |

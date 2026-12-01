@@ -10,6 +10,8 @@ This is the serial contract after #5091. The user authorized one retrieval syste
 
 ## Checkpoint contract
 
+The permanent [durable append requirements](../Design/DECISION-action-and-retrieval.md#keep-durable-append-work-proportional-to-the-new-events) govern every successor and surface port. The full-history requirement below applies to the first storage slice. Later slices must remove duplicate work once the owning boundary proves the same invariant.
+
 - The durable claim key includes the World, conversation, turn, revision, and attempt. Advance the ordered checkpoint and turn revision atomically. Check expiry at the same boundaries as today.
 - A source grant commits before materialization. The corresponding observation commits separately. After a crash, reconstruct the exact prefix and suffix. An unresolved grant remains visible. An acknowledged observation appears once. A stale attempt, revoked access, or rolled-back transaction cannot publish an observation.
 - Keep all full-history semantic checks and authority binding in the first storage slice. Moving incremental validation into a later slice allows the effect of storage to be measured separately.
