@@ -17,7 +17,15 @@ Use **DeepSeek V4.1 Flash** for the rules-ingestion pilot's object, edge, mechan
 
 Before a paid run, record the provider, model, expected call count, price assumptions, and cumulative spending cap. Keep host-side usage receipts per arm and pass for uncached input, cached input, and output tokens, with costs and billed retries where available. Compare estimates with provider billing when available.
 
-The pilot runners used for the historical results below still pin OpenAI. A successor runner must implement and verify the DeepSeek route before the next paid experiment.
+The historical results below used OpenAI. The DeepSeek successor uses
+`python -m evals.rules_pilot_graph` for object and edge extraction and
+`python -m evals.rules_pilot_mechanics --stage mechanics` or
+`--stage continuation` for the corresponding source packets. Use a fresh
+output directory per arm and stage where outputs would overlap. Use the same
+SQLite ledger and cap across both arms, all four passes, and retries. The cap
+is in nanodollars and token rates are in nanodollars per token. Verify the
+route's billing assumptions and maximum input bound before live dispatch.
+Provider receipts are written alongside the existing benchmark artifacts.
 
 ### Historical pilot
 
