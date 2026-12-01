@@ -1,6 +1,6 @@
 # Port bounded automatic retry accounting to serving
 
-**ACTIVE stacked serving reader.** Under the operator's recovery-through-production objective, `codex/recovery-auto-reader-serving` is rebased on manual serving retry #5293 at `55447956ec20d751a0b88c8a76a842188f42b3d0`, whose parent #5321 merged at `c0f94606dcb630c77f6a37e27f2f237fa3d0d232`. Publish and verify that parent, then merge #5293, rebase this reader on its actual serving merge and repeat checks and review. Main #5274 merged at `423168a3f87c9fa87b2af1ed1410282d7f6bdd77`. Recheck actual live image and schema before delivery.
+**ACTIVE serial serving reader.** Under the operator's recovery-through-production objective, `codex/recovery-auto-reader-serving` is rebased on manual serving retry #5293, merged and deployed at `77c5dc486900723224cd1eabefd4a272563c08fc` ([deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46670207094)). Repeat focused checks and independent review at the rebased head. Main #5274 merged at `423168a3f87c9fa87b2af1ed1410282d7f6bdd77`. Recheck actual live image and schema before delivery.
 
 Outcome: port #5274's host-only accounting reader and database-enforced one
 `automatic_v1` edge per retry root, with `manual` as the old-writer default.
