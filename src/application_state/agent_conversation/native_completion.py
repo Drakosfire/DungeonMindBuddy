@@ -131,6 +131,7 @@ def require_object_only_completion(completion):
 
 def _pending_graph_identity(receipt, execution):
     from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+    from .native_context import NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1
 
     if uses_build_source_observation(execution):
         settlement = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
@@ -138,15 +139,14 @@ def _pending_graph_identity(receipt, execution):
         if authority is None:
             raise ValueError('Build native citation has no admitted source identity')
         return authority.managed_world_id, authority.native_world_id, authority.revision_id
-    from .native_context import NativePlanGraphQueryPendingV1
-
-    query = getattr(receipt, 'native_query', None)
-    if type(query) is NativePlanGraphQueryPendingV1 and query.authority is None:
+    query = getattr(receipt, "native_query", None)
+    if (type(query) is NativePlayWorldPendingV1
+            or type(query) is NativePlanGraphQueryPendingV1 and query.authority is None):
         from .native_execution import effective_native_query
 
         authority = getattr(effective_native_query(receipt, execution), 'authority', None)
         if authority is None:
-            raise ValueError('Plan native citation has no admitted Graph settlement')
+            raise ValueError('Native citation has no admitted Graph settlement')
         return authority.managed_world_id, authority.native_world_id, authority.revision_id
     return None
 
