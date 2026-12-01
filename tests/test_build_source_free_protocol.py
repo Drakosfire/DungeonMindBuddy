@@ -6709,5 +6709,10 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
     monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", closed)
     monkeypatch.setattr(native_source_navigation, "navigator", forbidden)
     monkeypatch.setattr(runtime, "PlanJevDispatch", forbidden)
+    adapter.native_query = object()
+    with pytest.raises(ValueError, match="cannot substitute its prepared query"):
+        asyncio.run(runtime.PlanJevDriver(adapter, settled_build=True).run())
+    assert opened == []
+    adapter.native_query = query
     assert asyncio.run(runtime.PlanJevDriver(adapter, settled_build=True).run()) == {}
     assert opened == [selection_id]

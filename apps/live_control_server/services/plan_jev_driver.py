@@ -819,6 +819,11 @@ class PlanJevDriver:
 
         adapter, rules, query = self.adapter, self.rules, self.adapter.native_query
         receipt, execution = owner(adapter.fence.turn)
+        source = None
+        if previous is None or self.native_sources is None:
+            source = prepared_pending_source(receipt, execution)
+            if query != source[1]:
+                raise ValueError("Pending retrieval cannot substitute its prepared query")
         if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
             return None
         auths = [e for e in execution.events if type(e) is NativeRetrievalAuthorizedV1]
@@ -836,7 +841,7 @@ class PlanJevDriver:
             if previous is None and conclude_final_batch(adapter, selected.event_id):
                 return None
         if self.native_sources is None:
-            authority, _ = prepared_pending_source(receipt, execution)
+            authority, _ = source
             self.native_sources = navigator(adapter)
             if build_source_discovery_settlement(execution, execution.events) is not None:
                 source_session = getattr(adapter.fence, "build_source_batch_session", nullcontext)
@@ -930,14 +935,7 @@ class PlanJevDriver:
     async def run(self, *, transport=None, api_key=None, observe_round=None):
         from application_state.agent_conversation.plan_contextual_targets import is_question
         fence = getattr(self.adapter, 'fence', None)
-        if self.settled_build:
-            from application_state.agent_conversation.build_pending_native import pending_native_owner, prepared_pending_source
-
-            receipt, execution = pending_native_owner(fence.turn)
-            _, query = prepared_pending_source(receipt, execution)
-            if self.adapter.native_query != query:
-                raise ValueError("Pending retrieval cannot substitute its prepared query")
-        elif fence is not None and is_question(fence.turn.graph_context_execution):
+        if not self.settled_build and fence is not None and is_question(fence.turn.graph_context_execution):
             if self.current is not None:
                 raise ValueError('Question-only work cannot carry an active retrieval dispatch')
             self.finished = True
