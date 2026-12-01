@@ -99,6 +99,7 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
         headings.append((start, " › ".join(item[1] for item in parents)))
     if (not headings or (len(headings) == 1 and headings[0][0] == first_body)):
         if selector_policy == FRONTMATTER_SELECTOR and first_body < len(lines):
+            first_label = headings[0][1] if headings else "Passage 1"
             boundaries = [first_body]
             seen_content = False
             for i in range(first_body, len(lines)):
@@ -110,14 +111,8 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
                 prose_lines = [i for i in range(first_body, len(lines)) if lines[i].strip()]
                 if len(prose_lines) > 1:
                     boundaries.append(prose_lines[len(prose_lines) // 2])
-            authored_label = headings[0][1] if headings else None
-            headings = []
-            for index, line in enumerate(boundaries):
-                lead = " ".join(lines[line].split())
-                if len(lead) > 120:
-                    lead = lead[:121].rsplit(" ", 1)[0][:120].rstrip() + "…"
-                headings.append((line, (authored_label if index == 0 else None)
-                                 or lead or f"Passage {index + 1}"))
+            headings = [(first_body, first_label)] + [
+                (line, f"Passage {n}") for n, line in enumerate(boundaries[1:], 2)]
         elif not headings:
             headings = [(first_body, "Full source")] if first_body < len(lines) else []
     elif headings[0][0] > first_body:

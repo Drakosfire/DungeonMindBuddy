@@ -129,3 +129,12 @@ reader. For recaps without authored headings, the prose body needs bounded
 selection before it can serve as evidence. Test both *an actual prose
 heading after YAML* and *a heading-free recap* against the retained witnesses.
 Do not use an allowlist of questions, rejected handles or Gold terms.
+
+Source-derived lead labels were rejected. `88095ad68e` reduced Q13 to
+60,199 request bytes and 21.77 s, with 20 exact reopenings and zero complete
+reintroductions, but covered only 1/3 Gold. Generic labels at `3953fd00229b`
+covered 2/3 and also excluded all 25 rejected extents in full. The pair before
+the stricter mixed-batch rule covered 3/3 but admitted one rejected extent.
+All attempts stay pinned in the isolated capture manifests. Clone teardown was
+verified. Lead labels were removed and indivisible whole-recap coverage status
+was retained. Further prompt-label iterations are unsupported by these results.

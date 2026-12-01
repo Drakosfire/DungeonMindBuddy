@@ -258,7 +258,7 @@ def test_native_catalog_exact_utf8_crlf_and_existing_markdown_selectors(lane, bo
 
 @pytest.mark.parametrize("headings, labels", [
     (("# Arrival", "## Departure"), ["Source metadata", "Arrival", "Arrival › Departure"]),
-    (("", ""), ["Source metadata", "Éphanna waited.", "The party reunited."]),
+    (("", ""), ["Source metadata", "Passage 1", "Passage 2"]),
 ])
 def test_frontmatter_catalog_preserves_exact_coordinates_and_legacy_selector(lane, headings, labels):
     from application_state.agent_conversation.native_corpus import (
