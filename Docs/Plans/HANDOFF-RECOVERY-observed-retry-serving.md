@@ -1,14 +1,6 @@
 # Port observed Build retry to the serving release
 
-**ACTIVE serving-port slice; draft only until its reviewed main change lands.**
-The operator authorized recovery through production and prioritized the original
-Build request. Source behavior is [#5282](https://github.com/Drakosfire/DungeonMindBuddy/pull/5282)
-at `2f5cc43637fbc1f35c34ec23b9d09dff25d24ef5`. The port branch
-`codex/recovery-observed-retry-serving` is stacked on the source-offer serving
-port [#5321](https://github.com/Drakosfire/DungeonMindBuddy/pull/5321) at
-`e36935aea8a362c38c71186ce4f91048f0d967c7`. Its serving base is
-`b7f6eebb270d2be3f60f93d917eb5d03d4ce9185`, the last listed successful
-deployment workflow revision; recheck the actual live parent before release.
+**ACTIVE serial serving-port slice.** The operator authorized recovery through production and prioritized the original Build request. Main source #5282 merged at `f4aafee4ef64d2020132eefa58437784d7a1f3da`. Branch `codex/recovery-observed-retry-serving` is rebased on #5321's actual serving merge `c0f94606dcb630c77f6a37e27f2f237fa3d0d232`. The prior deployed parent was `b7f6eebb270d2be3f60f93d917eb5d03d4ce9185`; recheck actual live state before release. Repeat focused checks and independent review on the rebased head.
 
 Outcome: expose the same manual retry admission for an observed Build request
 whose writer response and failed, unapplied proposal are proven settled, while
@@ -19,13 +11,7 @@ repair, schema migration, or historical data mutation is included. The Build
 retry control uses the existing typed probe to select fresh authoring or
 question-only continuation; other errors stop before dispatch.
 
-Stacked topology: #5321 precedes this port. Merge #5321, then rebase this port
-on its actual serving merge and repeat exact-head review and checks. #5282
-targets main; reconcile its actual merged source before delivering this port.
-Merge this port only when the applicable review and release checks pass. Any later
-automatic producer still requires its own accounting reader and compatible
-rollback floor. No ordinary request or production data may be replayed merely to
-establish eligibility.
+Serial topology: #5321 has merged on the serving branch; publish and verify that parent through the established path. Review and merge this port next, then rebase the separately scoped accounting serving port. Compare with merged #5282 while preserving the serving-only missing-destination paths. Later automatic producers require their own compatible reader and rollback floor. No ordinary request or production data may be replayed merely to establish eligibility.
 
 Exclusive expected writes: this handoff; `src/application_state/agent_conversation/retry.py`;
 focused tests in `tests/application_state/test_turn_retry.py` and
