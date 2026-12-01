@@ -2758,6 +2758,14 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert search_grant.source_settlement_event_id == settlement.event_id
     assert search_result.authorization_event_id == search_grant.event_id
     assert settlement.sequence < search_grant.sequence < search_result.sequence < ballot.sequence
+    if interrupt_after is None:
+        from application_state.agent_conversation.native_retrieval import validate_decision_phases
+
+        for prefix_end in (search_grant.sequence, search_result.sequence):
+            prefix = [*events[:prefix_end], ballot.model_copy(update={'sequence': prefix_end})]
+            early = case.turn.graph_context_execution.model_copy(update={'events': prefix})
+            with pytest.raises(ValueError, match='First Build retrieval requires settled bounded discovery'):
+                validate_decision_phases(early)
     if interrupt_after is not None:
         assert case.response.status_code >= 400, case.response.text
         events, = committed
