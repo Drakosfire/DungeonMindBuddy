@@ -138,6 +138,7 @@ class PlanJevHarness:
                     raise ValueError('Current Plan orchestration requires the governed native request protocol')
                 adapter.claim_native_plan_request(dialogue=dialogue)
                 prepare_graph = getattr(adapter, 'prepare_deferred_plan_query', None)
+                intent = None
                 if prepare_graph is not None:
                     from .plan_graph_need_dispatch import PlanGraphNeedDispatch, settle_graph_need
                     from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphNeedObservedV1
@@ -210,8 +211,14 @@ class PlanJevHarness:
                 author_scope = (self._interpret_author_scope(adapter, dialogue, author_scope_calls)
                     if type(action) is NativePlanActionV3 else None)
                 with measure("plan_opening_candidate_preparation"):
+                    admitted_discussion = (
+                        intent.event_id if intent is not None and type(action) is not NativePlanActionV3
+                        and intent.scope_observation.requested_work == 'discuss'
+                        and intent.scope_observation.source_use == 'source_needed' else None
+                    )
                     semantic = PlanJevDispatch.requested_work(adapter, page_title=page_title,
-                        author_scope=author_scope, **driver.decision_arguments())
+                        author_scope=author_scope, admitted_discussion_event_id=admitted_discussion,
+                        **driver.decision_arguments())
                     from application_state.agent_conversation.native_plan_opening import NativePlanOpeningInputV1
                     if type(semantic.parent) is NativePlanOpeningInputV1:
                         semantic.parent = semantic.parent.model_copy(

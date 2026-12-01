@@ -451,6 +451,27 @@ def _ordinary_native_case(
         monkeypatch.setattr(PlanJevDispatch, 'requested_work', classmethod(retain_opening))
     opening_accounting_checked = []
     opening_entry_checked = []
+    if prospective and not opening_accounting_probe:
+        from application_state.agent_conversation import plan_jev_decision
+        from application_state.agent_conversation.native_plan_opening import (
+            NativePlanOpeningInputV1, validate_opening_parent,
+        )
+        from application_state.agent_conversation.native_retrieval import NativePlanOpeningAuthorizedV1
+
+        original_proof = plan_jev_decision.verify_input_records
+
+        def verify_admitted_discussion(receipt, execution, auth, proof, **kwargs):
+            actual = original_proof(receipt, execution, auth, proof, **kwargs)
+            if type(auth) is NativePlanOpeningAuthorizedV1:
+                assert type(actual) is NativePlanOpeningInputV1
+                assert actual.admitted_discussion_event_id == auth.author_scope_event_id
+                assert actual.admitted_discussion_event_id is not None
+                foreign = actual.model_copy(update={'admitted_discussion_event_id': uuid4()})
+                with pytest.raises(ValueError, match='admitted source-required discussion'):
+                    validate_opening_parent(receipt, execution, foreign, auth)
+            return actual
+
+        monkeypatch.setattr(plan_jev_decision, 'verify_input_records', verify_admitted_discussion)
     if opening_accounting_probe:
         from application_state.agent_conversation import plan_jev_decision
         from application_state.agent_conversation.native_retrieval import NativePlanOpeningAuthorizedV1
@@ -640,6 +661,9 @@ def _ordinary_native_case(
                         "probabilities": {key: float(key == graph_choice) for key in body["questions"]["graph_need"]["criteria"]}}},
                 })
             candidates=body.get('state',{}).get('candidates',[])
+            if prospective and not authoring and not saved_page_only and len(decision_requests) == 3:
+                assert 'requested_work' not in body['questions']
+                assert body['state']['conditional_read_plan_policy'].startswith('The current work is discussion.')
             if saved_page_only:
                 assert all(row['kind'].startswith('Saved authored Worldbuilding page') for row in candidates)
             if extra_name is not None and any(c['kind'].startswith('Native Graph object') for c in candidates):

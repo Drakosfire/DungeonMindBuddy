@@ -186,7 +186,8 @@ class PlanJevDispatch:
 
     @classmethod
     def requested_work(cls, adapter, *, page_title, dialogue=(), candidates=(), examined_candidates=(),
-            allowed_operations=('select_candidates', 'finish_retrieval'), author_scope=None):
+            allowed_operations=('select_candidates', 'finish_retrieval'), author_scope=None,
+            admitted_discussion_event_id=None):
         """Prepare the one actual opening producer selected by its admission codec."""
         dispatch = cls(adapter, (), dialogue=dialogue)
         capture = adapter.request.plan_authoring_capture
@@ -211,6 +212,8 @@ class PlanJevDispatch:
                    and event.scope_observation.source_use in {"source_needed", "saved_page_only"}
                    for event in adapter.fence.turn.graph_context_execution.events):
                 navigation["source_requirement_guidance_version"] = "v1"
+        if admitted_discussion_event_id is not None:
+            navigation['admitted_discussion_event_id'] = admitted_discussion_event_id
         if parent_type is NativePlanOpeningInputV2:
             navigation['evidence_relevance_version'] = 'v1'
             navigation['opening_graph_relevance_version'] = 'v1'
@@ -381,7 +384,9 @@ class PlanJevDispatch:
             if author_scope:
                 auth_type, auth_kind = NativePlanAuthorScopeAuthorizedV1, 'native_plan_author_scope_authorized_v1'
             scope_binding = getattr(self.parent, 'author_scope_binding', None)
-            opening_fields = {'author_scope_event_id': scope_binding.observation_event_id} if scope_binding else {}
+            scope_id = (scope_binding.observation_event_id if scope_binding else
+                        getattr(self.parent, 'admitted_discussion_event_id', None))
+            opening_fields = {'author_scope_event_id': scope_id} if scope_id is not None else {}
             if play_opening:
                 opening_fields["play_intent_opening"] = True
             if author_scope and self.parent.intent_opening is not None:

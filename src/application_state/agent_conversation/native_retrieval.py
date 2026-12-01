@@ -777,12 +777,21 @@ def validate_decision_phases(execution):
                     "Plan destination lacks its unique acknowledged controller and frozen target"
                 )
             intent = event
-            from .native_execution import NATIVE_PLAN_OPENING_SELECTION_TYPES
+            from .native_execution import NATIVE_PLAN_OPENING_SELECTION_TYPES, NativePlanOpeningSelectedV1
             if type(event) in NATIVE_PLAN_OPENING_SELECTION_TYPES:
                 if type(auth) is not NativePlanOpeningAuthorizedV1:
                     raise ValueError('Opening selection requires its actual dual-purpose provider')
                 binding = getattr(event, 'author_scope_binding', None)
-                if auth.author_scope_event_id != (binding.observation_event_id if binding is not None else None):
+                expected_scope_id = binding.observation_event_id if binding is not None else None
+                if type(event) is NativePlanOpeningSelectedV1 and auth.author_scope_event_id is not None:
+                    from .native_plan_opening import admitted_source_discussion
+
+                    if (event.requested_work != 'discuss'
+                            or not admitted_source_discussion(execution.events[:auth.sequence],
+                                                              auth.author_scope_event_id)):
+                        raise ValueError('Opening result lacks its admitted source-required discussion')
+                    expected_scope_id = auth.author_scope_event_id
+                if auth.author_scope_event_id != expected_scope_id:
                     raise ValueError('Opening result differs from its authorized author scope')
                 if event.operation is not None:
                     selected = event
