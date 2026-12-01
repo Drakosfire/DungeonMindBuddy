@@ -462,6 +462,29 @@ not choose it. The existing Event names have exact supporting spans
 in those original source revisions. Historic Plan covered the same
 items by sending whole recaps.
 
+The #5376 merged-build cohort at `9e8b344b4b` reproduced both misses
+with 15/15 writer-ready, 70/72 local Gold items, 3,139 exactly reopened
+citations, and 7.87 s median. The retained
+`merged-5376-full-q15.j_i4zgjj/missing-evidence-offer-read-audit.md`
+separates the two requirements for the new projection:
+
+- It must nominate authorized exact sections with no lexical match when
+  cited Event support falls in those sections. Q04 read the prior
+  paragraph, but the adjacent paragraph containing the assignment
+  detail had no offer in any dispatched ballot.
+- It must carry an Event name usable as a navigation label when an
+  already eligible section has a generic heading. Q09's relevant
+  section was offered on ten dispatched ballots and never selected.
+  Repeating its existing offer does not address this failure.
+
+Core main `85d8835c` and the open Core drafts #294, #295 and #298
+were checked against this contract. The drafts cover the source
+directory, batched opens, and exact identity resolution, respectively.
+Existing exact evidence lookup runs in the opposite direction: given
+an evidence reference, it finds admitted supporting assertions. The
+missing projection starts with an exact source revision and extent,
+so the caller does not need to know the evidence reference in advance.
+
 Existing query anchors can reach the Lysandra and prison Events through
 participant edges, but expanding the retained Q04 and Q09 anchors would
 visit 1,157 and 1,135 Events. Campaign 1 has 385 observed placements. Its
