@@ -6899,7 +6899,8 @@ export function WorldPlanAgentConversation({
         setConversationNotice('A saved automatic recovery needs inspection. Its local data was kept.');
       }
     } catch {return;}
-    if(!candidates.length||localStorage.getItem(pendingPlayTurnStorageKey(verifiedWorldId))!==null)return;
+    if(!candidates.length)return;
+    try { if(readPendingPlayTurn(verifiedWorldId)!==null)return; } catch { return; }
     const scan=Symbol('deferred-build-recovery'),controller=new AbortController();
     deferredRecoveryScan.current=scan;
     void (async()=>{
@@ -6917,7 +6918,7 @@ export function WorldPlanAgentConversation({
           ||!isWorldConversationHistory(page)||!await areHistoryReceiptDigestsBound(page)||!sameHistoryPointer(current,page)
           ||page.turns.length!==1||page.turns[0].turn_id!==candidate.turnId||page.turns[0].sequence!==candidate.sequence
           ||localStorage.getItem(candidate.markerKey)!==candidate.markerBytes||localStorage.getItem(candidate.retainedKey)!==candidate.stored.serialized
-          ||localStorage.getItem(pendingPlayTurnStorageKey(verifiedWorldId))!==null)return;
+          ||readPendingPlayTurn(verifiedWorldId)!==null)return;
         const after=messagePageRef.current;
         if(!after||after.world_id!==verifiedWorldId||after.conversation_id!==candidate.conversationId)return;
         if(after.messages.some(row=>row.sequence>candidate.sequence)){automaticRecoverySeen.current.add(key);continue;}

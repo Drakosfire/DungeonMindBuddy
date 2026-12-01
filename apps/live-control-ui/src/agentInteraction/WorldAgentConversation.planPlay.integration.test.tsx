@@ -1979,7 +1979,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['success','refused','exhausted','surface-change','surface-return','deferred-reload','deferred-occupied','deferred-newer-turn','deferred-two','deferred-many','deferred-marker-corrupt','deferred-retained-tamper','deferred-marker-remove-fails','deferred-copy-fails','deferred-marker-fails','deferred-remove-fails','grant-reload','capture-reload','lock-contention','manual-race','no-locks','legacy'] as const)('handles automatic Build recovery (%s)',async scenario=>{
+  it.each(['success','refused','exhausted','surface-change','surface-return','deferred-reload','deferred-occupied','deferred-canonical-occupied','deferred-suppressed-legacy','deferred-newer-turn','deferred-two','deferred-many','deferred-marker-corrupt','deferred-retained-tamper','deferred-marker-remove-fails','deferred-copy-fails','deferred-marker-fails','deferred-remove-fails','grant-reload','capture-reload','lock-contention','manual-race','no-locks','legacy'] as const)('handles automatic Build recovery (%s)',async scenario=>{
     const clientTurn='00000000-0000-4000-8000-000000000022',failedId='22222222-2222-4222-8222-000000000001';
     const grantedId='33333333-3333-4333-8333-000000000002',cid=history().conversation_id!;
     const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:clientTurn,
@@ -2061,7 +2061,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       } finally {spy.mockRestore();}
       return;
     }
-    if(scenario==='surface-return'||scenario==='deferred-reload'||scenario==='deferred-occupied'||scenario==='deferred-newer-turn'||scenario==='deferred-two'||scenario==='deferred-many'||scenario==='deferred-marker-corrupt'||scenario==='deferred-retained-tamper'||scenario==='deferred-marker-remove-fails'){
+    if(scenario==='surface-return'||scenario==='deferred-reload'||scenario==='deferred-occupied'||scenario==='deferred-canonical-occupied'||scenario==='deferred-suppressed-legacy'||scenario==='deferred-newer-turn'||scenario==='deferred-two'||scenario==='deferred-many'||scenario==='deferred-marker-corrupt'||scenario==='deferred-retained-tamper'||scenario==='deferred-marker-remove-fails'){
       fireEvent.click(screen.getByRole('button',{name:'Switch surface'}));
       await act(async()=>{resolveGrant(grant);});
       await waitFor(()=>expect(localStorage.getItem(pendingKey)).toBeNull());
@@ -2070,12 +2070,19 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(localStorage.getItem(markerKey)).not.toBeNull();expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
       fireEvent.change(await screen.findByLabelText('Message DungeonBuddy'),{target:{value:'Unrelated Plan thought'}});
       await waitFor(()=>expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled());
-      if(scenario==='deferred-occupied'){
+      if(scenario==='deferred-occupied'||scenario==='deferred-canonical-occupied'||scenario==='deferred-suppressed-legacy'){
         const other=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:{...request,turn_id:'99999999-9999-4999-8999-999999999999',message:'Other tab request'}});
-        localStorage.setItem(legacyKey,other);
+        const otherKey=scenario==='deferred-canonical-occupied'
+          ? `dmb:world-agent-pending:v2:${encodeURIComponent(WORLD)}:99999999-9999-4999-8999-999999999999` : legacyKey;
+        localStorage.setItem(otherKey,other);
+        if(scenario==='deferred-suppressed-legacy')localStorage.setItem(`dmb:world-agent-legacy-handled:v1:${encodeURIComponent(WORLD)}`,other);
         fireEvent.click(screen.getByRole('button',{name:'Switch to Build'}));
+        if(scenario==='deferred-suppressed-legacy'){
+          await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1),{timeout:5000});
+          expect(localStorage.getItem(legacyKey)).toBe(other);expect(localStorage.getItem(markerKey)).toBeNull();return;
+        }
         await act(async()=>{await new Promise(resolve=>setTimeout(resolve,150));});
-        expect(localStorage.getItem(legacyKey)).toBe(other);expect(localStorage.getItem(markerKey)).not.toBeNull();
+        expect(localStorage.getItem(otherKey)).toBe(other);expect(localStorage.getItem(markerKey)).not.toBeNull();
         expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();return;
       }
       if(scenario==='deferred-many'){
