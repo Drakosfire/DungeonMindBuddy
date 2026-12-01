@@ -19,8 +19,10 @@ Automatic placement and signed-in production acceptance follow separately.
 **Stacked successor and lease transfer.** The authorized automatic-placement
 successor may start on this reviewed branch before this PR lands. This lane
 transfers `BuildComposeProposal.tsx`, its focused test, and
-`BuildPageProposal.test.tsx` to `codex/recovery-auto-blank-placement`; it will
-not edit them while that successor is active. The successor additionally owns
+`BuildPageProposal.test.tsx`, and `tests/test_native_build_work_view.py` to
+`codex/recovery-auto-blank-placement`; it will not edit them while that successor
+is active. The test-file transfer permits a focused real App page-owner conflict
+case for distinct simultaneous blank-page proposals. The successor additionally owns
 `BuildPageProposal.tsx`, its own handoff, and the affected action/benchmark
 entry after this parent has settled its entry. Scope is fresh-send automatic
 placement into a captured truly blank page using existing review and save
@@ -36,8 +38,8 @@ Exclusive expected writes: this handoff; `buildComposeBridge.ts` and its test;
 a test-only
 `apps/live-control-ui/tests/fixtures/blankBridgeWitness.ts` for the joined
 editor/App ownership check; the affected action/benchmark entry;
-and focused synthetic HTTP coverage in `test_native_build_work_view.py`, with
-the shared ordinary HTTP fixture only if its test-input seam needs extension.
+with the shared ordinary HTTP fixture read-only while the successor owns the
+focused synthetic HTTP test file.
 Reconcile the prior standalone HTTP test with the existing classified owner
 without dropping its coverage. Do not edit #5250-leased files or activate a new
 server contract. Use the frontend verification lock and one owned disposable App
