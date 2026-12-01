@@ -734,17 +734,19 @@ class NativeBodyNavigation:
                     "Navigation scan: search attempted; semantic/global completeness not established"
                     if search is not None else "Unresolved source search")))
         from application_state.agent_conversation.native_corpus import (
-            NativeAuthoredSourceReadV1, native_body_handle, native_full_document_handle,
+            NativeAuthoredSourceReadV1, initial_source_discovery_enabled, native_body_handle,
+            native_full_document_handle, request_source_discovery_enabled,
         )
+        execution = turn.graph_context_execution
+        # Only Plan's discovery ballot can project reviewed text on expansion.
+        review_passages = (initial_source_discovery_enabled(execution)
+                           and request_source_discovery_enabled(turn.graph_context_receipt, execution))
         for read, catalog in self._acquired_extents():
             excerpt = read.excerpt
             full = excerpt.section.byte_start == 0 and excerpt.section.byte_end == catalog.body_bytes
             handle = (native_full_document_handle(catalog.catalog_sha256) if full
                 else native_body_handle(catalog.catalog_sha256, excerpt.section.section_id))
-            from application_state.agent_conversation.native_corpus import request_source_discovery_enabled
-            review_passage = (not full and not isinstance(read, NativeAuthoredSourceReadV1)
-                              and request_source_discovery_enabled(
-                                  turn.graph_context_receipt, turn.graph_context_execution))
+            review_passage = review_passages and not full and not isinstance(read, NativeAuthoredSourceReadV1)
             rows.append(RetrievalCandidate(handle=handle,
                 reviewed_passage=excerpt.text if review_passage else None,
                 label=self._source_name(catalog) + " · " + excerpt.section.label
