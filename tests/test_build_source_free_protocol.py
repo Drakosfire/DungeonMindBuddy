@@ -6753,3 +6753,40 @@ def test_unresolved_build_source_is_distinct_from_observed_missing_scope(revisio
         BuildSourceObservationV1.model_validate(pending.model_dump(by_alias=True) | {
             "observed_head_revision_id": "graph:head",
         })
+
+
+@pytest.mark.parametrize("case", ["verified_missing", "observed_opening", "foreign_work", "duplicate"])
+def test_shared_unavailable_source_reader_requires_exact_unresolved_work(case):
+    from application_state.agent_conversation.native_execution import NativeBuildSourceUnavailableV1
+
+    _, row, references = shared_build_storage_row("opening")
+    receipt = row["graph_context_receipt"]
+    execution = row["graph_context_execution"]
+    if case != "observed_opening":
+        receipt["source_authority"].update(binding=None, observed_head_revision_id=None,
+            requested_revision_id=None, resolution_pending=True)
+        receipt.pop("context_receipt_sha256")
+        receipt["context_receipt_sha256"] = t.canonical_sha256(receipt)
+        execution["context_receipt_sha256"] = receipt["context_receipt_sha256"]
+        execution["policy"]["source_authority_sha256"] = t.canonical_sha256(receipt["source_authority"])
+        execution["execution_policy_sha256"] = t.canonical_sha256({
+            key: execution[key] for key in ("schema", "context_receipt_sha256", "policy")
+        })
+        for event in execution["events"]:
+            for key in ("context_receipt_sha256", "execution_policy_sha256"):
+                if key in event:
+                    event[key] = execution[key]
+    events = execution["events"]
+    outcome = NativeBuildSourceUnavailableV1(event_id=uuid4(), sequence=len(events),
+        pending_context_receipt_sha256=receipt["context_receipt_sha256"],
+        work_event_id=uuid4() if case == "foreign_work" else UUID(events[-1]["event_id"]),
+        failure_code="native_source_head_unavailable").model_dump(mode="json")
+    events.append(outcome)
+    if case == "duplicate":
+        events.append(dict(outcome, sequence=len(events), event_id=str(uuid4())))
+    if case == "verified_missing":
+        restored = repository._turn_from_row(None, row, references=references)
+        assert type(restored.graph_context_execution.events[-1]) is NativeBuildSourceUnavailableV1
+    else:
+        with pytest.raises((ApplicationStateIntegrityError, ValidationError)):
+            repository._turn_from_row(None, row, references=references)
