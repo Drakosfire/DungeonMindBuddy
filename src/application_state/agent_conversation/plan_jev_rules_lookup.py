@@ -55,13 +55,20 @@ def _selected_offer(turn, parent_request_json):
         pins = _source_pins(receipt) if source_owned else None
     pins_match = (all(getattr(parent, key) == value for key, value in pins.items())
         if source_owned else parent.revision == receipt.graph_authority.graph_revision)
+    from .native_retrieval import NativePlanOpeningAuthorizedV1
+    from .plan_jev_decision import scope_digest as plan_opening_scope_digest
+
+    # Combined Plan opening uses the requested-work scope at SDK admission.
+    # Its later native retrieval ballots use the settled source scope instead.
+    expected_scope = (plan_opening_scope_digest(turn)
+                      if type(provider) is NativePlanOpeningAuthorizedV1 else scope_digest(turn))
     if (not isinstance(provider, PlanJevProviderAuthorizedV1)
             or choice.operation != "select_candidates" or RULES_HANDLE not in choice.selected_handles
             or choice.controller_attempt_id != provider.provider_attempt_id
             or choice.parent_request_sha256 != parent.digest or provider.parent_request_sha256 != parent.digest
             or choice.decision_request_id != parent.request_id or provider.decision_request_id != parent.request_id
             or parent.parent_attempt_id != provider.provider_attempt_id
-            or parent.scope_sha256 != scope_digest(turn) or not pins_match
+            or parent.scope_sha256 != expected_scope or not pins_match
             or parent.question != turn.user_text or rules_candidate() not in parent.candidates):
         raise ValueError("Plan Rules read differs from its actual selected Jev offer")
     return choice

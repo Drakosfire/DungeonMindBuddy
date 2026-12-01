@@ -363,3 +363,13 @@ a freshly acknowledged selection. Bind the cached parent and selection by
 request and digest. Keep the live source offer verification at the physical
 read owner and the existing recovery behavior without an in-memory parent.
 Verify one menu check at the selected-read boundary and Stafl recovery.
+
+### Verify Rules from the actual Plan opening selection
+
+The serial successor to #5343 is `codex/accept-exact-plan-opening-rules-offer`
+at `eeac0ba537`. It owns the Plan Rules offer admission and this handoff.
+Use the same requested-work scope digest recorded on the combined Plan
+opening, while keeping the settled-source digest for subsequent ballots. Preserve
+the separate Rules ledger, question, operation, scope, exact envelope,
+and existing claim checks. Verify ordinary mixed Plan and Play and the
+focused Rules forgery refusals.
