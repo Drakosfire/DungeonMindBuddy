@@ -1,6 +1,6 @@
 # Read a bounded automatic Build retry lineage
 
-**ACTIVE stacked reader slice.** The user's recovery objective authorizes this
+**ACTIVE serial reader slice based on merged main.** The user's recovery objective authorizes this
 reader for a future bounded automatic attempt. Branch
 `codex/recovery-auto-retry-reader` is rebased on the actual manual retry
 [#5282](https://github.com/Drakosfire/DungeonMindBuddy/pull/5282) merge
