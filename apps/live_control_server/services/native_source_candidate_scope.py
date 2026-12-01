@@ -40,7 +40,10 @@ def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
         late = recap_pairs_after(opening_end, displays)
         if any((session := verified_recap_session(display)) is not None
                 and session <= opening_end for display in displays.values()):
-            return frozenset(set(displays) - late)
+            named = {pair for pair in late if isinstance(displays[pair].get('label'), str)
+                and displays[pair]['label'].strip()
+                and re.search(r"(?<!\w)" + re.escape(displays[pair]['label'].casefold()) + r"(?!\w)", query)}
+            return frozenset((set(displays) - late) | named | (set(opened_reference_pairs) & set(displays)))
     if not hints and not sessions and not ids:
         # Successful human reads are an initial navigation hint, not a source
         # restriction. Unknown/stale labels and explicitly named alternatives
@@ -76,7 +79,7 @@ def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
         name = display.get('label')
         named = isinstance(name, str) and bool(name.strip()) and re.search(
             r"(?<!\w)" + re.escape(name.casefold()) + r"(?!\w)", query)
-        if positive or unknown or named:
+        if positive or unknown or named or opening_end is not None and pair in opened_reference_pairs:
             kept.add(pair)
         matched = matched or bool(positive)
     return frozenset(kept) if matched else None
