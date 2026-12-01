@@ -1,6 +1,6 @@
 # Classify the existing lab preflight test
 
-ACTIVE under the user's recovery-through-delivery objective: the current-main
+SETTLED by #5361, merged as `8c068411a68c654039cffcce051c5377bb744ca2`; the one-entry lease is released. The original assignment was ACTIVE under the user's recovery-through-delivery objective: the current-main
 inventory check fails because #5240 added `tests/test_lab_storage_preflight.py`
 without an inventory entry. Branch `codex/ci-lab-preflight-inventory` starts at
 `ea7cd997fa55cc9e7140b98dc73e318ad67308e5` and uses the existing checkout.
