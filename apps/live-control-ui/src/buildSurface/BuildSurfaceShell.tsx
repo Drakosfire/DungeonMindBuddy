@@ -320,6 +320,7 @@ export function BuildSurfaceShell({ onEditorTools, onReviewTarget, onDocumentHea
     savedMarkdown: session.snapshot?.markdown,
     draftGeneration: composeGeneration.current.draft, selectionGeneration: composeGeneration.current.selection,
     canEdit: Boolean(session.lookupAdmission("editable").ok) && !session.activeCommand,
+    manualSaveRequired: session.manualSaveRequired,
   } : null;
   useEffect(() => {
     const editor = session.editor;

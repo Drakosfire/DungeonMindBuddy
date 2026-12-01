@@ -27,6 +27,7 @@ import {isValidGraphNodeId,normalizeRunbookReferenceAttrs} from '../tiptap/refer
 export interface BuildComposeEditorState {
   editor: Editor; worldId: string; documentId: string; revision: number; contentSha256: string;
   visibility: 'internal' | 'player_safe'; draftGeneration: number; selectionGeneration: number; canEdit: boolean;
+  manualSaveRequired?: boolean;
   pagePresentation?: PagePresentation | null;
   savedMarkdown?: string;
 }
@@ -36,6 +37,7 @@ export interface CapturedBuildInsertion {
   proseTarget?:BuildProseBoundaryTarget;
   contextualProse?:true;
   emptyPage?:true;
+  presentationFingerprint?:string|null;
   basis: BuildProposalBasis; draftMarkdown: string; editor: Editor; editorJson: string;
 }
 export interface PreparedBuildProposal {
@@ -80,6 +82,7 @@ export interface ProposalInspection {
   savedProjection?:SavedProposalProjection;
 }
 export interface BuildComposeBridge {
+  canAutomaticallyApply?: () => boolean;
   captureImageMoves?: () => CapturedAgentImageMoves;
   applyImageMove?: (capture: CapturedAgentImageMoves, alias: string) => void;
   captureImageMoveTurn?: (conversationId: string, pointerRevision: number) => Promise<BuildImageMoveCapture | null>;
@@ -242,12 +245,64 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       throw new Error('Saving this insertion would change existing structure or block identities.');
     return {transaction, after, body, projection, savedMarkdown};
   }
+  function isVacantPresentation(current: BuildComposeEditorState): boolean {
+    const presentation = current.pagePresentation;
+    if (!presentation || presentation.schema_version !== 'dmb_page_presentation_v2'
+      || !presentation.items.length || !presentation.items.every(item => item.kind === 'empty_paragraph')
+      || current.savedMarkdown === undefined) return false;
+    try {
+      const hydrated = hydratePresentation(current.savedMarkdown, presentation);
+      return JSON.stringify(current.editor.schema.nodeFromJSON(hydrated).toJSON()) === JSON.stringify(current.editor.getJSON());
+    } catch { return false; }
+  }
+  function vacantPresentationTransaction(captured: CapturedBuildInsertion, content: JSONContent[]) {
+    const current = getCurrent(), editor = captured.editor;
+    if (!current || current.editor !== editor || !isVacantPresentation(current)
+      || !current.pagePresentation || current.savedMarkdown === undefined || captured.basis.selection
+      || captured.pageBodyTarget || captured.pageEndTarget || !captured.basis.editor_sha256)
+      throw new Error('The blank page layout changed. Nothing was inserted.');
+    const anchor = editor.state.doc.resolve(captured.basis.caret);
+    if (anchor.depth !== 1 || anchor.parent.type.name !== 'paragraph' || anchor.parent.content.size !== 0)
+      throw new Error('The blank page insertion point changed. Nothing was inserted.');
+    const original = JSON.parse(captured.editorJson) as JSONContent;
+    const before = original.content ?? [];
+    const reserved = new Set(current.pagePresentation.items.map(item => item.id));
+    const base = `page-blank-${captured.basis.editor_sha256.slice(0,24)}-${captured.basis.caret}`;
+    const inserted = content.map((node, index) => {
+      if (!node.type || !editor.schema.nodes[node.type]?.spec.attrs?.pageBlockId)
+        throw new Error('This page editor cannot retain block identities.');
+      const stem = `${base}-${index}`;
+      let id = stem;
+      for (let suffix = 1; reserved.has(id); suffix++) id = `${stem}-${suffix}`;
+      reserved.add(id);
+      return editor.schema.nodeFromJSON({...node, attrs:{...node.attrs,pageBlockId:id}});
+    });
+    const position = anchor.before(), index = anchor.index(0);
+    const transaction = editor.state.tr.insert(position, Fragment.fromArray(inserted));
+    const after = transaction.doc.toJSON() as JSONContent;
+    if (after.content?.length !== before.length + inserted.length || before.some((node, i) =>
+      JSON.stringify(node) !== JSON.stringify(after.content?.[i < index ? i : i + inserted.length])))
+      throw new Error('The insertion would change a retained page block.');
+    const body = tiptapJsonToSemanticMarkdown(flattenPresentation(after));
+    const projection = projectPresentation(after, current.savedMarkdown, original, current.pagePresentation);
+    if (!projection.presentation) throw new Error('The blank page identities cannot be saved.');
+    const reopened = editor.schema.nodeFromJSON(hydratePresentation(projection.markdown, projection.presentation)).toJSON();
+    if (semanticMarkdownSerializationDiagnostics(flattenPresentation(after)).length
+      || JSON.stringify(reopened) !== JSON.stringify(after))
+      throw new Error('Saving this insertion would change retained page identities.');
+    const simulated = editor.state.applyTransaction(transaction);
+    if (!simulated.transactions.length || !simulated.state.doc.eq(transaction.doc))
+      throw new Error('The editor cannot insert without changing the page layout.');
+    return {transaction, after, body};
+  }
   function assertSame(captured: CapturedBuildInsertion, originalAnchor = false) {
     const now = getCurrent(); const basis = captured.basis;
     if (!now?.canEdit || now.editor.isDestroyed || !now.editor.isEditable || now.editor !== captured.editor
       || now.worldId !== basis.world_id || now.documentId !== basis.document_id
       || !savedPageMatches(now, basis, originalAnchor)
       || now.visibility !== basis.visibility || now.draftGeneration !== basis.draft_generation
+      || (captured.presentationFingerprint !== undefined
+        && captured.presentationFingerprint !== presentationFingerprint(now.pagePresentation))
       || (!originalAnchor && (now.selectionGeneration !== basis.selection_generation
         || now.editor.state.selection.from !== basis.caret
         || now.editor.state.selection.to !== (basis.selection?.end ?? basis.caret)))
@@ -264,7 +319,9 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
     const {basis,pageBodyTarget,pageEndTarget}=captured;
     if(pageBodyTarget&&pageEndTarget)throw new Error('Conflicting page targets. Nothing was inserted.');
     const blank = isEmptyPage(JSON.parse(captured.editorJson),captured.draftMarkdown);
-    if(blank && getCurrent()?.pagePresentation)
+    const current = getCurrent();
+    if (blank && current?.pagePresentation
+      && (pageBodyTarget || pageEndTarget || !isVacantPresentation(current)))
       throw new Error('This empty page has a presentation layout. Nothing was inserted.');
     if(pageEndTarget){
       if(pageEndTarget.end!==captured.editor.state.doc.content.size)throw new Error('The captured page end changed. Nothing was inserted.');
@@ -307,6 +364,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
     }
   }
   const bridge: BuildComposeBridge = {
+    canAutomaticallyApply: () => { const current = getCurrent(); return Boolean(current?.canEdit && !current.manualSaveRequired); },
     captureImageMoves: () => captureAgentImageMoves(imageMoveScope()),
     applyImageMove: (capture, alias) => applyAgentImageMove(imageMoveScope(), capture, alias),
     async captureImageMoveTurn(conversationId, pointerRevision) {
@@ -397,6 +455,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       const caret = now.editor.state.selection.from;
       const draftGeneration = now.draftGeneration; const selectionGeneration = now.selectionGeneration;
       const captured: CapturedBuildInsertion = { editor: now.editor, editorJson, draftMarkdown,
+        presentationFingerprint:presentationFingerprint(now.pagePresentation),
         basis: { world_id: now.worldId, document_id: now.documentId, registry_revision: now.revision,
           content_sha256: now.contentSha256, visibility: now.visibility, draft_sha256: await sha256(draftMarkdown),
           editor_sha256: await sha256(editorJson), caret, draft_generation: draftGeneration, selection_generation: selectionGeneration,
@@ -404,7 +463,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       assertSame(captured);
       const document = now.editor.getJSON();
       const emptyDocument = isEmptyPage(document,draftMarkdown);
-      if (!now.pagePresentation && selection instanceof TextSelection && selection.empty && selection.$from.depth === 1
+      if ((!now.pagePresentation || isVacantPresentation(now)) && selection instanceof TextSelection && selection.empty && selection.$from.depth === 1
           && selection.$from.parent.type.name === 'paragraph' && emptyDocument) {
         captured.emptyPage = true;
       }
@@ -461,11 +520,14 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       const admitted = admitMarkdownInsertion(markdown);
       assertSame(captured, true);
       const prose = captured.proseTarget ? proseTransaction(captured, admitted.content) : null;
-      const result = prose?.after ?? prepareReviewedMarkdownAtAnchor(captured.editor,target(captured),admitted.content,captured.editorJson);
+      const vacant = !prose && !captured.pageBodyTarget && !captured.pageEndTarget
+        && getCurrent()?.pagePresentation && isVacantPresentation(getCurrent()!)
+        ? vacantPresentationTransaction(captured, admitted.content) : null;
+      const result = prose?.after ?? vacant?.after ?? prepareReviewedMarkdownAtAnchor(captured.editor,target(captured),admitted.content,captured.editorJson);
       if(captured.pageBodyTarget)preservePageBodyReferences(JSON.parse(captured.editorJson),result);
       if(captured.pageEndTarget)preservePrefix(JSON.parse(captured.editorJson),result);
       const prepared = {captured, markdown: admitted.markdown, afterEditorSha256: await sha256(JSON.stringify(result)),
-        afterDraftSha256: await sha256(prose?.body ?? tiptapJsonToSemanticMarkdown(result))};
+        afterDraftSha256: await sha256(prose?.body ?? vacant?.body ?? tiptapJsonToSemanticMarkdown(result))};
       assertSame(captured, true);
       return prepared;
     },
@@ -604,7 +666,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       const editorJson = JSON.stringify(document);
       const draftMarkdown = tiptapJsonToSemanticMarkdown(proseTarget ? flattenPresentation(document) : document);
       const captured: CapturedBuildInsertion = {editor: now.editor, editorJson, draftMarkdown, pageBodyTarget, pageEndTarget,
-        basis: {...basis, draft_generation: now.draftGeneration, selection_generation: now.selectionGeneration}};
+        presentationFingerprint:presentationFingerprint(now.pagePresentation), basis: {...basis, draft_generation: now.draftGeneration, selection_generation: now.selectionGeneration}};
       const editorDigest = await sha256(editorJson);
       // Plain Markdown can drop transient IDs assigned by paste. Compare both
       // complete documents without IDs only against the exact frozen capture.
@@ -631,6 +693,13 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       if (captured.proseTarget) {
         captured.editor.view.dispatch(closeHistory(proseTransaction(captured, admitted.content).transaction));
         applied.add(captured);changed(captured.editor);
+        return;
+      }
+      const current = getCurrent();
+      if (!captured.pageBodyTarget && !captured.pageEndTarget && current?.pagePresentation && isVacantPresentation(current)) {
+        const transaction = vacantPresentationTransaction(captured, admitted.content).transaction;
+        captured.editor.view.dispatch(closeHistory(transaction));
+        applied.add(captured); changed(captured.editor);
         return;
       }
       const range=target(captured);

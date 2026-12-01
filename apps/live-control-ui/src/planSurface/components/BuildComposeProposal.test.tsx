@@ -565,6 +565,8 @@ function withCompletedAuthoring(base:WorldAgentConversationHistoryResponse, reco
   knowledge_context:{receipt:{context_receipt_sha256:receiptHash},completion}}]} as unknown as WorldAgentConversationHistoryResponse;
 }
 it('authorizes automatic placement only for the completed fresh turn and unchanged page',async()=>{
+ let automaticAllowed=true;
+ bridge.canAutomaticallyApply=()=>automaticAllowed;
  const blank={...captured,emptyPage:true as const,draftMarkdown:'\n'};
  vi.mocked(bridge.capture).mockResolvedValue(blank);
  vi.mocked(bridge.captureContext).mockResolvedValue({...await bridge.captureContext(),draft_markdown:'\n'});
@@ -584,6 +586,8 @@ it('authorizes automatic placement only for the completed fresh turn and unchang
  hook.rerender({snapshot:completed,sourceKey:'page-1'});
  await waitFor(()=>expect(control()).toBeDefined());
  const selected=control()!;expect(selected.current()).toBe(true);
+ automaticAllowed=false;expect(selected.current()).toBe(false);expect(selected.start()).toBe(false);
+ automaticAllowed=true;expect(selected.current()).toBe(true);
  const original=(completed.turns[0] as any).knowledge_context.completion;
  for(const patch of [{action_id:'55555555-5555-4555-8555-555555555555'}, {reservation_sha256:'f'.repeat(64)},
   {proposal_result_sha256:'f'.repeat(64)}, {schema:'dmb_build_intentional_response_completion_v1'}, null]) {
@@ -594,6 +598,25 @@ it('authorizes automatic placement only for the completed fresh turn and unchang
  expect(control()!.start()).toBe(true);expect(control()!.start()).toBe(false);
  hook.rerender({snapshot:completed,sourceKey:'other-page-view'});
  expect(selected.current()).toBe(false);expect(selected.recover()).toBe(false);
+});
+
+it('keeps a blank-page proposal for review when the page requires an explicit save',async()=>{
+ bridge.canAutomaticallyApply=()=>false;
+ const blank={...captured,emptyPage:true as const,draftMarkdown:'\n'};
+ vi.mocked(bridge.capture).mockResolvedValue(blank);
+ vi.mocked(bridge.captureContext).mockResolvedValue({...await bridge.captureContext(),draft_markdown:'\n'});
+ const clientTurn='33333333-3333-4333-8333-333333333333';
+ const hook=renderHook(({snapshot})=>useBuildCompose({worldId:'world',pageDocumentId:'doc',history:snapshot,bridge,enabled:true,onHistory:vi.fn()}),
+  {initialProps:{snapshot:history}});
+ let prepared:Awaited<ReturnType<typeof hook.result.current.prepareHarnessTurn>>|undefined;
+ await act(async()=>{prepared=await hook.result.current.prepareHarnessTurn(clientTurn,false,false,false,undefined,true);});
+ const proposed=receipt({...prepared!.capability!,instruction:'Write this page',origin:{client_turn_id:clientTurn,
+  durable_turn_id:'durable-turn',turn_attempt:1,broker_operation_id:'operation',arguments_sha256:'c'.repeat(64)}});
+ vi.mocked(api.listBuildProposals).mockResolvedValue([proposed]);
+ act(()=>hook.result.current.refresh());
+ hook.rerender({snapshot:withCompletedAuthoring(history,proposed)});
+ await waitFor(()=>expect(hook.result.current.pageElement).toBeTruthy());
+ expect((hook.result.current.pageElement as unknown as {props:{automatic?:unknown}}).props.automatic).toBeUndefined();
 });
 
 it('never grants automatic placement to an old or unrelated proposal',async()=>{

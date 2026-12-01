@@ -424,7 +424,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,captured_ballot=None,cite_native_recap=False,native_target_override=None,future_app_verdict=None):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,captured_ballot=None,cite_native_recap=False,native_target_override=None,future_app_verdict=None,blank_layout_capture=False):
     if failure == 'retry_controller_bad_request':
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         observe = native_corpus_source.observe_build_source_pointer
@@ -609,6 +609,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 ]}, ensure_ascii=False)
                 text = "\n".join(f"{'#' * level} {heading}\n\n{paragraph}\n"
                     for level, heading, paragraph in STAFL_EDITOR)
+        if blank_layout_capture:
+            text = '\n\n'
         snapshot = BuildDraftSnapshotV1(world_id=world,document_id=page.document_id,
             registry_revision=source.loaded_revision,content_sha256=source.content_sha256,visibility='internal',
             draft_markdown=text,draft_sha256=sha256(text.encode()).hexdigest(),
@@ -1033,8 +1035,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     )
                     assert all(str(row['asset_id']) not in req.content.decode() for row in (asset, wrong))
                 assert work['current_draft']['markdown'] == expected_draft
-                if mode:
+                if mode and not blank_layout_capture:
                     assert body['input'].count(json.dumps(expected_draft, ensure_ascii=False)[1:-1]) == 1
+                elif mode:
+                    assert work['current_draft']['markdown'] == expected_draft
                 else:
                     draft_in_input = json.dumps(expected_draft, ensure_ascii=False)[1:-1] if placement_question else expected_draft
                     assert sum(draft_in_input in row['content'] for row in body['input']) == 1
@@ -5482,3 +5486,25 @@ def test_missing_target_source_producer_answers_without_page_write(lane, tmp_pat
     replay = case.client.post('/api/live/agent/turn', json=case.request)
     assert replay.status_code == 200 and replay.json()['knowledge_context']['delivery_replay'] is True
     assert (len(case.decisions.calls), len(case.writer.calls)) == calls
+
+
+def test_blank_layout_caret_produces_sourced_write_proposal(lane, tmp_path, monkeypatch):
+    """A blank retained layout sends a captured caret, with no fabricated page offers."""
+    from application_state.build_proposal.service import BuildProposalService
+
+    def send(client, world, body, decisions):
+        cap = body['build_write_capability']
+        assert cap.get('boundary_editor_json') is None
+        assert cap.get('page_body_offer') is None and cap.get('page_end_offer') is None
+        assert cap['basis']['caret'] == 1
+        return client.post('/api/live/agent/turn', json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
+        message=STAFL_REQUEST, capture_pending=True, dispatch=send,
+        requested_work='write_current_page', source_need='source_lookup',
+        native_body='direct_support', native_source_text=STAFL_RECAP,
+        finish_after_reads=True, blank_layout_capture=True)
+    assert case.response.status_code == 200, case.response.text
+    record = BuildProposalService().get(case.world, UUID(case.request['build_write_capability']['idempotency_key']))
+    assert record.state == 'proposed' and record.proposal.target == 'captured'
+    assert case.turn.status == 'completed'
