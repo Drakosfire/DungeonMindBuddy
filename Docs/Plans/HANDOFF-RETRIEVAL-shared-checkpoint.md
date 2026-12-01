@@ -323,3 +323,13 @@ one lazy APP registry connection across a selected batch while retaining
 fresh transaction snapshots per lookup. Delete connection setup between
 reads. Keep source freshness, access checks, grant and observation order.
 Verify selected read freshness, ordinary mixed settlement, and Stafl recovery.
+
+### Continue shared retrieval after saved-page coverage
+
+The serial successor to #5337 is `codex/follow-saved-page-coverage-to-shared-retrieval`
+at `e163524303`. It owns the pending Build source route and the existing
+coverage verdict fixture. Delete the redundant undefined host call after a
+native-sources-required verdict. The APP settlement owner still validates
+unique acknowledged work, the coverage verdict, live access and the claim
+before materialization. Verify source continuation versus sufficient saved
+pages, and exact retained source settlement and recovery.
