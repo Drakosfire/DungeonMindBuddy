@@ -373,3 +373,11 @@ opening, while keeping the settled-source digest for subsequent ballots. Preserv
 the separate Rules ledger, question, operation, scope, exact envelope,
 and existing claim checks. Verify ordinary mixed Plan and Play and the
 focused Rules forgery refusals.
+
+### Prove Plan stops before reads when its native query is missing
+
+The serial successor to #5344 is `codex/verify-plan-missing-query-after-intent`
+at `c9fc29918a`. It owns the ordinary Plan missing-query fixture and this
+handoff. Replace the pre-intent no-claim expectation with proof of the Plan intent
+and Graph-need decisions, an interrupted turn, no selected source reads or writer
+dispatch, and no change to the World head. Runtime remains unchanged.
