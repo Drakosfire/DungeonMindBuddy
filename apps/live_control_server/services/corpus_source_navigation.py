@@ -384,7 +384,7 @@ class NativeBodyNavigation:
         )
         self._source_choices()
         from application_state.agent_conversation.native_corpus import (
-            NativeAuthoredSourceReadV1, request_source_discovery_enabled,
+            NativeAuthoredSourceReadV1, controller_selected_source_discovery, request_source_discovery_enabled,
         )
         references = set()
         if search is None:
@@ -395,8 +395,9 @@ class NativeBodyNavigation:
         # An unfiltered catalogue is presentation, not an acknowledged action.
         # Require execution ownership only when a hint can actually affect it.
         rank_opening = (search is not None and pairs is None and not keywords
-                        and request_source_discovery_enabled(
-                            turn.graph_context_receipt, turn.graph_context_execution))
+                        and (controller_selected_source_discovery(turn.graph_context_execution)
+                             or request_source_discovery_enabled(
+                                 turn.graph_context_receipt, turn.graph_context_execution)))
         excluded = post_cutoff_source_pairs(turn.user_text, self._source_display)
         excluded |= post_named_recap_source_pairs(
             getattr(_navigation_query(turn), "named_recap_bound", None),
