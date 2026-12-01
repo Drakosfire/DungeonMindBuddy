@@ -2644,6 +2644,19 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     from apps.live_control_server.services.agent_context_trace_collector import ContextTraceCollector
 
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+    replay_inputs = []
+    authorize = PlanJevDispatch.authorize
+
+    def record_ballot(dispatch, prepared):
+        admitted = authorize(dispatch, prepared)
+        if admitted and dispatch._pending_prefix is not None:
+            replay_inputs.append(json.loads(dispatch.proof["parent_request_json"]))
+        return admitted
+
+    monkeypatch.setattr(PlanJevDispatch, "authorize", record_ballot)
+
     starts = []
     append_progress = ContextTraceCollector._append_observation_locked
 
@@ -2839,6 +2852,10 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     else:
         assert not conclusions
         assert last_selection.operation == "finish_retrieval"
+    if not finish_after_reads:
+        reviewed = replay_inputs[-1]["examined_candidates"]
+        assert any(row["kind"].startswith("Acquired exact source text") for row in reviewed)
+        assert all("reviewed_passage" not in row for row in reviewed)
     writer_event, = inline_writer_events
     sent, = case.writer.calls
     assert b"source_class: observed_session_recap" not in sent.content
