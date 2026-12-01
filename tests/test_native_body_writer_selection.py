@@ -327,3 +327,47 @@ def test_source_only_conversation_reader_fence_refuses_downgrade():
     assert fence.down_revision == '20261122_0186'
     with pytest.raises(RuntimeError, match='Use forward recovery'):
         fence.downgrade()
+
+
+def test_event_projection_reads_legacy_and_partial_search_observations(lane):
+    _, record, _ = body_case('build', lane)
+    search = next(event for event in record.events if isinstance(event, bodies.NativeBodySearchObservedV1))
+    catalog = search.catalogs[0]
+    section = catalog.sections[0]
+    old = search.model_dump(mode="json")
+    assert "event_passage_projection" not in old
+    assert type(search).model_validate(old).model_dump(mode="json") == old
+
+    span = dict(catalog_sha256=catalog.catalog_sha256, section_id=section.section_id,
+                label="The guard arrives", start_byte=section.byte_start, end_byte=section.byte_end,
+                slice_sha256="a" * 64)
+    projection = dict(graph_revision_id=catalog.authority.revision_id, complete=False, passages=[span])
+    payload = old | {"event_passage_projection": projection}
+    observed = type(search).model_validate(payload)
+    assert observed.model_dump(mode="json") == payload
+    updated = execution(record.context_receipt_sha256, record.policy,
+                        [observed if event is search else event for event in record.events])
+    assert type(updated).model_validate_json(updated.model_dump_json(by_alias=True)) == updated
+    assert type(search).model_validate(old | {
+        "event_passage_projection": projection | {"complete": True, "passages": []}
+    }).event_passage_projection.complete
+    for changes, message in (
+        ({"catalog_sha256": "0" * 64}, "exact source section"),
+        ({"end_byte": section.byte_end + 1}, "exact source section"),
+        ({"label": "é" * 16_384}, "byte bound"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            type(search).model_validate(old | {
+                "event_passage_projection": projection | {"passages": [span | changes]}
+            })
+    with pytest.raises(ValueError):
+        type(search).model_validate(old | {
+            "event_passage_projection": projection | {"passages": [span] * 33}
+        })
+
+    wrong_revision = type(search).model_validate(old | {
+        "event_passage_projection": projection | {"graph_revision_id": "rev:foreign"}
+    })
+    with pytest.raises(ValueError, match="authorized Graph revision"):
+        execution(record.context_receipt_sha256, record.policy,
+                  [wrong_revision if event is search else event for event in record.events])
