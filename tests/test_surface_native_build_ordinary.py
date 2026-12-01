@@ -791,6 +791,20 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if self.deny_routing and name=='requested_work':
                     raise AssertionError('The reviewed operation must not be reselected by a model')
                 choices = question['criteria']
+                if failure == 'retry_invalid_citation' and cite_optional_page and (name == 'source_requirement' or name.startswith('page') and name[4:].isdigit()):
+                    if name == 'source_requirement':
+                        chosen = 'saved_pages_sufficient'
+                    else:
+                        title = next(row['title'] for row in body['state']['saved_pages'] if row['choice'] == name)
+                        chosen = 'read' if title == 'Optional lore' else 'skip'
+                    answers[name] = dict(type='choice', choice=chosen, confidence=1,
+                        probabilities={key: float(key == chosen) for key in choices})
+                    continue
+                if failure == 'retry_invalid_citation' and cite_optional_page and name.startswith('related_page_'):
+                    chosen = 'read' if 'Optional lore' in question['instructions'] else 'skip'
+                    answers[name] = dict(type='choice', choice=chosen, confidence=1,
+                        probabilities={key: float(key == chosen) for key in choices})
+                    continue
                 if name == "source_need" and failure == "discussion_source_tie":
                     answers[name] = dict(type="choice", choice="uncertain", confidence=.07,
                                          probabilities={key: {"anchored": .24, "source_lookup": .38,
@@ -5153,12 +5167,15 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
     assert len(recovered) == 1
 
 
-def test_ordinary_eager_failed_citation_retries_with_fresh_authoring_capability(lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize('observed', [False, True])
+def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, tmp_path, monkeypatch, application_state_dsn, observed):
     from copy import deepcopy
     from application_state.build_proposal.service import BuildProposalService
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
 
     def dispatch(client, world, body, decisions):
+        if observed:
+            body['build_authored_references'] = None
         first = client.post('/api/live/agent/turn', json=body)
         assert first.status_code == 503, first.text
         service = AgentConversationService()
@@ -5169,8 +5186,15 @@ def test_ordinary_eager_failed_citation_retries_with_fresh_authoring_capability(
         assert failed.status == 'interrupted'
         assert type(failed.graph_context_receipt) is SurfaceNativeContextReceiptV1
         from application_state.agent_conversation.native_execution import uses_build_source_observation
-        # This fixture uses the earlier eager receipt, not the observed-Build path.
-        assert not uses_build_source_observation(failed.graph_context_execution)
+        assert uses_build_source_observation(failed.graph_context_execution) is observed
+        if observed:
+            import psycopg
+            from application_state.agent_conversation import retry as retry_owner
+            with psycopg.connect(application_state_dsn) as conn:
+                assert retry_owner._settled(conn, failed) == 'ready'
+                with monkeypatch.context() as prior:
+                    prior.setattr(retry_owner, '_settled_observed_build_proposal', lambda *_args, **_kwargs: False)
+                    assert retry_owner._settled(conn, failed) == 'unverified'
         failed_key = UUID(body['build_write_capability']['idempotency_key'])
         proposal = BuildProposalService().get(world, failed_key)
         assert proposal.state == 'failed' and 'fabricated quotation' in proposal.raw_response
@@ -5179,6 +5203,18 @@ def test_ordinary_eager_failed_citation_retries_with_fresh_authoring_capability(
         assert context.status_code == 200 and context.json()['turns'][0]['context']['eligible'], context.text
         retained = client.get(prefix + f'/turns/{failed.turn_id}/discussion-retry-input', params={'revision': failed.revision})
         assert retained.status_code == 409 and retained.json()['detail']['code'] == 'build_authoring_retry_required', retained.text
+        if observed:
+            question = deepcopy(body)
+            question['turn_id'] = str(uuid4())
+            question['retry_of'] = {'turn_id': str(failed.turn_id), 'revision': failed.revision,
+                'question_only': True, 'answer_in_conversation': True}
+            question.pop('build_write_capability', None)
+            question.pop('build_authored_references', None)
+            calls = len(decisions.calls)
+            refused = client.post('/api/live/agent/turn', json=question)
+            assert refused.status_code == 409 and refused.json()['detail']['code'] == 'build_retry_unavailable', refused.text
+            assert len(decisions.calls) == calls
+            assert len(service.list_turns(world, conversation.conversation_id)) == 1
         retry = deepcopy(body)
         retry['turn_id'] = str(uuid4())
         retry['retry_of'] = {'turn_id': str(failed.turn_id), 'revision': failed.revision}
