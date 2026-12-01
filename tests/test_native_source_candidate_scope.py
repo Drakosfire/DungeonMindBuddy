@@ -1,6 +1,7 @@
 """Scope navigation is reversible and independent of source/fact authority."""
 import pytest
-from apps.live_control_server.services.native_source_candidate_scope import preferred_source_pairs
+from apps.live_control_server.services.native_source_candidate_scope import post_cutoff_source_pairs, preferred_source_pairs
+from tests.test_native_corpus_source_access import lane as lane  # noqa: F401
 
 
 def display(campaign='longmont-c1', session='session-8', **changes):
@@ -251,3 +252,177 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch):
     assert {row.handle for row in nav._scoped_offers(candidates, search)} == expected
     nav._expanded = lambda: True
     assert nav._scoped_offers(candidates, search) == tuple(candidates)
+
+
+@pytest.mark.parametrize("question,preferred", [
+    ("This page is going to be a timeline of the player character Stafl, retrieve the first several session and summarize Stafl's impact", {"three", "five", "stale", "unknown"}),
+    ("Summarize the first three sessions", {"three", "stale", "unknown"}),
+    ("Compare the first several sessions with later ones", None),
+    ("Summarize the first several sessions and session 29", {"three", "five", "later", "stale", "unknown"}),
+    ("Summarize the first three sessions and tell me what Stafl is doing now", None),
+    ("What happened to Stafl?", None),
+])
+def test_opening_session_scope_is_a_reversible_hint(question, preferred):
+    rows = {
+        "three": display(session="session-3"),
+        "five": display(session="session-5"),
+        "six": display(session="session-6"),
+        "later": display(campaign="longmont-c2", session="session-29"),
+        "stale": display(session="session-29"),
+        "unknown": display(session=None),
+    }
+    rows["stale"]["origin_matches_current_metadata"] = False
+    assert preferred_source_pairs(question, rows) == preferred
+    assert post_cutoff_source_pairs(question, rows) == set()
+    assert post_cutoff_source_pairs("As of session 5, what did we know?", rows) == {"six", "later"}
+
+
+@pytest.mark.parametrize('mode', ['ordinary', 'named', 'opened', 'cutoff'])
+@pytest.mark.parametrize('selected_keyword', [False, True])
+def test_opening_session_navigation_offers_early_recaps_and_expands_to_later(monkeypatch, mode, selected_keyword):
+    """Exercise the source navigator's real offer boundary, not only its hint helper."""
+    from types import SimpleNamespace as Row
+    from application_state.agent_conversation import native_corpus
+    from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    pairs = [(f'artifact-{number}',f'revision-{number}') for number in (1,3,5,12,29)]
+    receipt = SurfaceNativeContextReceiptV1.model_construct(native_query=Row(episode_campaign_focus=None,named_recap_bound=None))
+    turn = Row(graph_context_receipt=receipt, user_text='Summarize the first several session for the player character.',
+        graph_context_execution=Row(events=()))
+    nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    nav.adapter = Row(fence=Row(turn=turn))
+    nav._source_display = {pair:display('campaign-c1',f'session-{number}') for pair,number in zip(pairs,(1,3,5,12,29))}
+    if mode in {'named','cutoff'}:
+        nav._source_display[pairs[3]]['label']='The Siege of Amber'
+        turn.user_text+=' Include The Siege of Amber.'
+    if mode=='cutoff':turn.user_text='As of session 5, '+turn.user_text
+    if mode=='opened':
+        source=Row(artifact=Row(source_artifact_id=pairs[3][0]),revision=Row(source_revision_id=pairs[3][1]))
+        turn.graph_context_execution.events=(native_corpus.NativeAuthoredSourceReadV1.model_construct(catalog=Row(source=source)),)
+    nav._direct_sources = {}; nav._source_choices = lambda: {}; nav.expansion_handle = lambda:'expand'
+    nav._expanded = lambda:False; nav._selected_keywords = lambda:{'player'} if selected_keyword else set()
+    monkeypatch.setattr(native_corpus,'request_source_discovery_enabled',lambda *_:True)
+    catalogs,matches,candidates=[],[],[]
+    for index,pair in enumerate(pairs):
+        digest,section=str(index)*64,'a'*64
+        catalogs.append(Row(catalog_sha256=digest,sections=(Row(section_id=section),),
+            source=Row(artifact=Row(source_artifact_id=pair[0]),revision=Row(source_revision_id=pair[1]))))
+        matches.append(Row(catalog_sha256=digest,section_id=section,matched_terms=('siege',) if index==3 else ('player','character'),distinctiveness_rank=1))
+        candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest,section),label=pair[0],kind='Exact source section'))
+    search=Row(catalogs=catalogs,matches=matches)
+    expected={row.handle for row in candidates[:3]}
+    if mode!='cutoff':expected.add('expand')
+    if mode in {'named','opened'}:expected.add(candidates[3].handle)
+    assert {row.handle for row in nav._scoped_offers(candidates,search)}==expected
+    nav._expanded=lambda:True
+    assert nav._scoped_offers(candidates,search)==tuple(candidates[:3] if mode=='cutoff' else candidates)
+
+
+@pytest.mark.parametrize('question,opened,expected', [
+    ('Summarize the first three sessions and The Siege of Amber',set(),{'early','named'}),
+    ('Summarize the first three sessions',{'named'},{'early','named'}),
+    ('Summarize the first three sessions and session 2',{'named'},{'early','named'}),
+])
+def test_opening_scope_preserves_explicit_named_or_opened_later_sources(question,opened,expected):
+    rows={'early':display(session='session-2'),'named':display(session='session-12'),'other':display(session='session-29')}
+    rows['named']['label']='The Siege of Amber'
+    assert preferred_source_pairs(question,rows,opened_reference_pairs=opened)==expected
+
+
+@pytest.mark.parametrize('mode',['no-early-named','focus-named','focus-opened'])
+def test_opening_navigation_keeps_explicit_source_through_all_heuristic_narrowing(monkeypatch,mode):
+    from types import SimpleNamespace as Row
+    from application_state.agent_conversation import native_corpus
+    from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from application_state.agent_conversation.native_plan_assertions import NativeEpisodeCampaignFocusV1
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    early=('early','rev-early'); later=('later','rev-later'); other=('other','rev-other')
+    focus=(NativeEpisodeCampaignFocusV1(predecessor_id='before',successor_id='after',relationship_id='edge',
+        source_artifact_id=early[0],source_revision_id=early[1]) if mode.startswith('focus') else None)
+    receipt=SurfaceNativeContextReceiptV1.model_construct(native_query=Row(episode_campaign_focus=focus,named_recap_bound=None))
+    question='Summarize the first three sessions'
+    if mode.endswith('named'):question+=' and the siege of amber'
+    events=()
+    if mode=='focus-opened':
+        source=Row(artifact=Row(source_artifact_id=later[0]),revision=Row(source_revision_id=later[1]))
+        events=(native_corpus.NativeAuthoredSourceReadV1.model_construct(catalog=Row(source=source)),)
+    turn=Row(graph_context_receipt=receipt,user_text=question,graph_context_execution=Row(events=events))
+    nav=NativeBodyNavigation.__new__(NativeBodyNavigation);nav.adapter=Row(fence=Row(turn=turn))
+    early_display=display('campaign-c1','session-2')
+    if mode=='no-early-named':early_display['status']='unavailable'
+    later_display=display('campaign-c2','session-12');later_display['label']='The Siege of Amber'
+    nav._source_display={early:early_display,later:later_display,other:display('campaign-c1','session-20')}
+    nav._direct_sources={};nav._source_choices=lambda:{};nav.expansion_handle=lambda:'expand'
+    nav._expanded=lambda:False;nav._selected_keywords=lambda:set()
+    monkeypatch.setattr(native_corpus,'request_source_discovery_enabled',lambda *_:True)
+    catalogs=[];matches=[];candidates=[]
+    for index,pair in enumerate((early,later,other)):
+        digest,section=str(index)*64,'a'*64
+        catalogs.append(Row(catalog_sha256=digest,sections=(Row(section_id=section),),
+            source=Row(artifact=Row(source_artifact_id=pair[0]),revision=Row(source_revision_id=pair[1]))))
+        matches.append(Row(catalog_sha256=digest,section_id=section,matched_terms=('unrelated',) if pair==later else ('first','three','sessions'),distinctiveness_rank=3))
+        candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest,section),label=pair[0],kind='Exact source section'))
+    offers=nav._scoped_offers(candidates,Row(catalogs=catalogs,matches=matches))
+    assert candidates[1].handle in {row.handle for row in offers}
+
+
+def test_opening_sessions_reach_actual_offered_navigation_with_admitted_sources(lane, monkeypatch):
+    """Catalog membership and ordinary offers retain opening recaps before later ones."""
+    from types import SimpleNamespace as Row
+    from uuid import uuid4
+
+    from application_state.agent_conversation import native_corpus as bodies
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import prepare_native_source_context
+    from apps.live_control_server.services import native_source_display
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from tests.test_native_corpus_source_access import GM, admit, capture
+
+    source_lane = lane
+    body = '# Introduction\nThe party arrives.\n# Session notes\nStafl helps the party.\n'
+    source_numbers = {}
+    for number in (1, 3, 5, 12, 29):
+        admitted = admit(source_lane, f'session-{number}', body=body)
+        source_numbers[admitted.source_artifact_id] = number
+
+    def metadata(items, world_id):
+        assert world_id == 'managed'
+        return [display(session=item.origin.object_id) for item in items]
+
+    monkeypatch.setattr(native_source_display, 'source_display_metadata', metadata)
+    snapshot = capture(source_lane)
+    catalogs = tuple(bodies.build_native_body_catalog(snapshot.authority, member, body)
+        for member in snapshot.members)
+    grant = bodies.NativeBodySearchAuthorizedV1(event_id=uuid4(), sequence=0,
+        provider_attempt_id=uuid4(), context_receipt_sha256='a'*64,
+        execution_policy_sha256='b'*64, authority=snapshot.authority, query_sha256='c'*64)
+    observed = bodies.NativeBodySearchObservedV1(event_id=uuid4(), sequence=1,
+        authorization_event_id=grant.event_id, catalogs=catalogs,
+        matches=tuple(bodies.NativeBodySectionMatchV1(catalog_sha256=catalog.catalog_sha256,
+            section_id=section.section_id, matched_terms=('stafl',))
+            for catalog in catalogs for section in catalog.sections), unavailable_source_count=0)
+    receipt = SurfaceNativeContextReceiptV1.model_construct(source_authority=snapshot.authority,
+        assembled_input=None, native_query=Row(episode_campaign_focus=None, named_recap_bound=None))
+    turn = Row(user_text="This page is going to be a timeline of the player character Stafl, retrieve the first several session and summarize Stafl's impact",
+        graph_context_receipt=receipt, graph_context_execution=Row(events=(grant, observed), policy=Row(action=None)))
+    context = prepare_native_source_context(managed_world_id='managed', principal=GM,
+        repository=source_lane.repo, resolve_identity=lambda _: source_lane.bound)
+    nav = NativeBodyNavigation(Row(fence=Row(turn=turn), native_corpus_context=context))
+    monkeypatch.setattr(nav, 'expansion_handle', lambda: 'expand')
+    monkeypatch.setattr(nav, '_expanded', lambda: False)
+    early = {bodies.native_body_handle(catalog.catalog_sha256, section.section_id)
+        for catalog in catalogs if source_numbers[catalog.source.artifact.source_artifact_id] in (1, 3, 5)
+        for section in catalog.sections}
+    late = {bodies.native_body_handle(catalog.catalog_sha256, section.section_id)
+        for catalog in catalogs if source_numbers[catalog.source.artifact.source_artifact_id] in (12, 29)
+        for section in catalog.sections}
+    offered = {row.handle for row in nav.offered()}
+    assert early and early <= offered
+    assert late and late.isdisjoint(offered)
+    assert 'expand' in offered
+    monkeypatch.setattr(nav, '_expanded', lambda: True)
+    assert late <= {row.handle for row in nav.offered()}
