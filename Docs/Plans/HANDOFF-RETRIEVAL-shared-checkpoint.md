@@ -526,3 +526,15 @@ committed Turn. Only the detached authority leaves the session lock.
 Keep durable source grants, independent source access and Core proof,
 identity checks, and the historical unguarded paths. Verify ordinary
 mixed Build and interruption after the last source observation.
+
+### Reuse the guarded pin for live source navigation
+
+Serial after #5358, base `d7d7a331cd`, branch
+`codex/use-session-pin-for-live-source-navigation`. Owns the shared
+navigator, its claim-fence bridge, the existing settlement parity fixture
+and this handoff. Remove the full Turn
+export and revalidation when the navigator asks its active session for
+the current source pin. Keep the explicit-Turn and unguarded readers,
+the original native source context match, and the live grant and Core
+checks. Verify ordinary selected acquisition, changed source epoch and
+recovery after a committed observation.

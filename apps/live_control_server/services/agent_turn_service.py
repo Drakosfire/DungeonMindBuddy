@@ -1820,6 +1820,12 @@ class _ClaimFence:
             with self.trace.measure_host_work("execution_append") if self.trace is not None else nullcontext():
                 return self.commit(method_name, **{event_name: event}, **extras)
 
+    def guarded_source_authority(self):
+        """Project the current source pin without exporting a mutable execution."""
+        with self.renewer._lock:
+            session = self.renewer._session
+            return session.source_authority() if session is not None else None
+
     def plan_execution_checkpoint(self):
         from application_state.agent_conversation.native_plan_session import PlanExecutionCheckpoint
 
