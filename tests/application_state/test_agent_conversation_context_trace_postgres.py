@@ -357,3 +357,32 @@ def test_selection_response_projection_excludes_malformed_snapshot_markers(appli
         projection = selection_response_trace(conn, turn, item_id)
     assert projection["turn_id"] == str(turn.turn_id)
     assert projection["observations"] == [snapshot | {"materials": [response, response]}]
+
+
+def test_settled_progress_appends_in_order_with_one_trace_write(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import context_trace_store
+    from application_state.agent_conversation.context_trace import TraceContextDecision
+    from application_state.errors import ApplicationStateConflictError
+
+    service, turn, identity, _ = _setup_turn()
+    first, second = (TraceContextDecision(sequence=index, elapsed_ms=10, action="retrieved",
+        item_ids=[f"passage:{index}"], reason_code="question_relevance",
+        policy_version="native_source_section_read_progress_v2") for index in range(2))
+    writes = []
+    save = context_trace_store._save_trace
+
+    def record_save(conn, trace):
+        writes.append(trace)
+        return save(conn, trace)
+
+    monkeypatch.setattr(context_trace_store, "_save_trace", record_save)
+    with pytest.raises(ApplicationStateValidationError, match="contiguous ordered sequences"):
+        service.append_context_trace(**identity, observation=first,
+            following_decisions=(second.model_copy(update={"sequence": 2}),))
+    with pytest.raises(ApplicationStateConflictError, match="stale or expired claim"):
+        service.append_context_trace(**(identity | {"expected_revision": turn.revision - 1}),
+            observation=first, following_decisions=(second,))
+    trace = service.append_context_trace(**identity, observation=first, following_decisions=(second,))
+    assert trace.observations == [first, second]
+    assert service.append_context_trace(**identity, observation=first, following_decisions=(second,)) == trace
+    assert writes == [trace]

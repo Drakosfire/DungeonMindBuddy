@@ -14,6 +14,7 @@ from application_state.agent_conversation.context_trace import (
     MAX_CONTEXT_TRACE_BYTES,
     MAX_SOURCE_PASSAGE_CHARS_PER_TURN,
     TraceContextSnapshot,
+    TraceContextDecision,
     TraceHistoricalSourceReferenceV1,
     TraceGraphTool,
     TraceAuthoredGraphReferenceV1,
@@ -347,8 +348,13 @@ class TurnContextTraceStore:
         self, *, world_id: str, conversation_id: UUID, turn_id: UUID,
         expected_revision: int, attempt: int, trace_id: UUID,
         observation: ContextTraceObservation,
+        following_decisions: tuple[TraceContextDecision, ...] = (),
     ) -> TurnContextTraceV1:
         from application_state.agent_conversation.service import _ready_dsn
+
+        additions = (observation, *following_decisions)
+        if following_decisions and any(type(item) is not TraceContextDecision for item in additions):
+            raise ApplicationStateValidationError("Trace progress batching requires observational decisions")
 
         prompt_attempt = (str(observation.provider_attempt_id)
                           if type(observation) is TracePromptReference else None)
@@ -399,7 +405,7 @@ class TurnContextTraceStore:
             if isinstance(observation, TraceAuthoredGraphReferenceV1):
                 validate_authored_reference_observation(observation, execution, trace)
             if observation.sequence < len(trace.observations):
-                if trace.observations[observation.sequence] == observation:
+                if tuple(trace.observations[observation.sequence:observation.sequence + len(additions)]) == additions:
                     return trace
                 raise ApplicationStateConflictError("trace observation differs from the recorded event")
             if observation.sequence != len(trace.observations):
@@ -427,10 +433,14 @@ class TurnContextTraceStore:
             try:
                 updated = TurnContextTraceV1.model_validate({
                     **trace.model_dump(mode="python"),
-                    "observations": [*trace.observations, observation],
+                    "observations": [*trace.observations, *additions],
                 })
                 _save_trace(conn, updated)
             except (ValueError, ApplicationStateValidationError) as exc:
+                if following_decisions:
+                    # A rejected group must not consume the terminal reserve or
+                    # prevent the collector from retaining the admissible prefix.
+                    raise ApplicationStateValidationError(str(exc)) from exc
                 if "1 MiB per-attempt ceiling" in str(exc):
                     incomplete = TurnContextTraceV1.model_validate({
                         **trace.model_dump(mode="python"),

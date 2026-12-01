@@ -103,13 +103,13 @@ class ContextTraceCollector:
                 # The first durable gap survives even when no more trace fits.
                 self.capture_capacity_exhausted = True
 
-    def _append_observation_locked(self, observation):
+    def _append_observation_locked(self, observation, **kwargs):
         """All callers already hold the same claim lock; timing is observation only."""
         host_trace = getattr(self.fence, "trace", None)
         measure = getattr(host_trace, "phase_before_first_jev", nullcontext)
         with measure("first_jev_context_trace_append"):
             with host_trace.measure_host_work("trace_append") if host_trace is not None else nullcontext():
-                return self.fence.service.append_context_trace(**self._binding(), observation=observation)
+                return self.fence.service.append_context_trace(**self._binding(), observation=observation, **kwargs)
 
     def observe(self, fields: Mapping[str, Any]) -> None:
         with self.fence.renewer._lock:
@@ -123,6 +123,28 @@ class ContextTraceCollector:
                 self.trace = self._append_observation_locked(observation)
             except ApplicationStateValidationError:
                 self._mark_incomplete_locked("trace_observation_rejected")
+
+    def observe_progress(self, fields):
+        """Append the informational outcomes of one settled source group."""
+        with self.fence.renewer._lock:
+            if not fields or self._capture_exhausted():
+                return
+            if len(fields) > 1:
+                elapsed = self.elapsed_ms
+                start = len(self.trace.observations)
+                observations = tuple(_OBSERVATION.validate_python({
+                    **row, "sequence": start + index, "elapsed_ms": elapsed,
+                }) for index, row in enumerate(fields))
+                try:
+                    self.trace = self._append_observation_locked(
+                        observations[0], following_decisions=observations[1:])
+                    return
+                except ApplicationStateValidationError:
+                    # The atomic batch did not append. Keep the ordinary
+                    # per-observation capacity and incomplete-marker handling.
+                    pass
+            for row in fields:
+                self.observe(row)
 
     def authored_reference(self, event: Any) -> None:
         """Observe only after its APP append; never create read/provider authority."""

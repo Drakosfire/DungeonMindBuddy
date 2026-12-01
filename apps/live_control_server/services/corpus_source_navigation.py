@@ -853,7 +853,7 @@ class NativeBodyNavigation:
         if (not handles or len(set(handles)) != len(handles)
                 or any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles)):
             raise ValueError("Native source selection differs from its offered current catalog")
-        from .native_retrieval_activity import observe_native_retrieval
+        from .native_retrieval_activity import observe_native_retrieval, observe_native_retrieval_completions
         completed_handles = set()
         for index, handle in enumerate(handles):
             if handle in completed_handles or handle not in offered or self._fulfilled_in_current_selection(handle):
@@ -937,10 +937,10 @@ class NativeBodyNavigation:
                 finally:
                     if reads:
                         outcomes = self._commit('observe_native_direct_sources', reads=tuple(reads))
-                        for (h, _, label), outcome in zip(direct_group, outcomes):
-                            observe_native_retrieval(a, operation, h, label=label, completed=True,
-                                unavailable=outcome.excerpt is None)
-                            completed_handles.add(h)
+                        completions = tuple((h, label, outcome.excerpt is None)
+                            for (h, _, label), outcome in zip(direct_group, outcomes))
+                        observe_native_retrieval_completions(a, operation, completions)
+                        completed_handles.update(h for h, _, _ in completions)
                 continue
             if not is_direct and not is_search:
                 captures = {}
@@ -960,10 +960,10 @@ class NativeBodyNavigation:
                     if reads:
                         results = self._commit('observe_native_body_reads', reads=tuple(reads),
                             capture=tuple(captures.values()))
-                        for (h, _, label), result in zip(body_group[:len(reads)], results, strict=True):
-                            observe_native_retrieval(a, operation, h, label=label, completed=True,
-                                unavailable=result.excerpt is None)
-                            completed_handles.add(h)
+                        completions = tuple((h, label, result.excerpt is None)
+                            for (h, _, label), result in zip(body_group[:len(reads)], results, strict=True))
+                        observe_native_retrieval_completions(a, operation, completions)
+                        completed_handles.update(h for h, _, _ in completions)
                 continue
             observe_native_retrieval(a, operation, handle, label=label)
             self._capture_search(auth, world_id, context)
