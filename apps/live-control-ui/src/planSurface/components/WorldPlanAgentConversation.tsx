@@ -4608,6 +4608,38 @@ export function WorldPlanAgentConversation({
     }
   }
 
+  function editKeptTurnCopy(stored: StoredPendingPlayTurn) {
+    const request = stored.request;
+    const sameSurface = request.surface.surface_id === 'build'
+      ? isBuild && buildMode?.savedSource?.documentId === request.primary_work.object_id
+      : isReadOnly && playMode?.admittedRun?.runId === request.primary_work.object_id;
+    if (!sameSurface || verifiedWorldId !== request.owner_scope.world_id || composerMessage
+      || sending || requestRef.current !== null || buildCompose.busy || playCompose.busy
+      || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError) return;
+    try {
+      if (localStorage.getItem(keptTurnKey(stored)) !== stored.serialized)
+        throw new Error('The kept request changed. No copy was made.');
+      const refs = request.surface.surface_id === 'play'
+        ? (request as WorldPlayAgentTurnRequestV1).authored_references
+        : (request as WorldBuildAgentTurnRequestV1).build_authored_references;
+      if (!referenceWorld || !referencePage || composerReferenceState.key !== referenceScopeKey
+        || !composerReferenceState.draft || composerReferenceState.draft.references.length)
+        throw new Error('Clear or keep the current references before copying this request.');
+      if (refs) {
+        const draft = writeComposerReferences(sessionStorage, referenceWorld, referencePage,
+          composerReferenceState.draft.serialized, refs.references, null, referenceSurface);
+        setComposerReferenceState({key: referenceScopeKey, draft, error: null});
+      }
+      composerEditGenerationRef.current += 1;
+      setContinuationOfActionId(null);
+      setComposerIntentCorrection(null);
+      setComposerMessage(request.message);
+      setConversationNotice('Editable copy created. The earlier request may have run; sending again can repeat it.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'The kept request could not be copied.');
+    }
+  }
+
   async function dispatchSavedPlayTurn(stored: StoredPendingPlayTurn, tourDispatch:TourDispatchScope|null=null, sendStartedAt?: number) {
     const request = stored.request;
     if (verifiedWorldId !== request.owner_scope.world_id || requestRef.current || sending || buildCompose.busy) return;
@@ -7803,6 +7835,13 @@ export function WorldPlanAgentConversation({
             {refs ? <SurfaceGraphReferenceInput worldId={request.owner_scope.world_id} label="Kept request references" readOnly value={refs.references} onChange={() => {}}/> : null}
             <details><summary>Original request</summary><pre>{stored.serialized}</pre></details>
             <button type="button" onClick={() => restoreKeptTurn(stored)} disabled={sending || requestRef.current !== null || Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError) || buildCompose.busy || playCompose.busy}>Restore request</button>
+            <button type="button" onClick={() => editKeptTurnCopy(stored)} disabled={composerBusy || Boolean(composerMessage)
+              || Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError)
+              || (request.surface.surface_id === 'build'
+                ? !isBuild || buildMode?.savedSource?.documentId !== request.primary_work.object_id
+                : !isReadOnly || playMode?.admittedRun?.runId !== request.primary_work.object_id)
+              || !composerReferenceState.draft || composerReferenceState.key !== referenceScopeKey
+              || Boolean(composerReferenceState.draft.references.length)}>Edit a copy</button>
           </article>;
         })}
       </details> : null}
