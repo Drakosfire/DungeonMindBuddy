@@ -200,20 +200,21 @@ def test_question_retry_admits_only_a_settled_leaf(monkeypatch, disposition, out
     )
     submission = SimpleNamespace(
         world_id=world, conversation_id=conversation_id, user_text=message,
-        provenance=new_provenance, submitted_intent_v2=intent,
+        provenance=new_provenance, submitted_intent_v2=intent, idempotency_key=uuid4(),
     )
+    conn = SimpleNamespace(execute=lambda *_args: SimpleNamespace(fetchone=lambda: None))
 
     monkeypatch.setattr(retry.repo, "lock_turn", lambda conn, world_id, turn_id: parent)
     monkeypatch.setattr(retry, "_edges", lambda conn, parent: (None, outgoing))
     monkeypatch.setattr(retry, "_settled", lambda conn, parent, lock: disposition)
 
     if accepted:
-        assert retry.validate_predecessor(None, submission) == (parent, None)
+        assert retry.validate_predecessor(conn, submission) == (parent, None)
         with pytest.raises(retry.RetryUnavailableError, match="authoring authority"):
-            retry.validate_predecessor(None, submission, capability=object())
+            retry.validate_predecessor(conn, submission, capability=object())
     else:
         with pytest.raises(retry.RetryUnavailableError, match=disposition if not outgoing else "retried"):
-            retry.validate_predecessor(None, submission)
+            retry.validate_predecessor(conn, submission)
 
 
 @pytest.mark.parametrize("outcome,expected", [

@@ -2,7 +2,7 @@
 
 import json
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, NAMESPACE_URL, uuid4, uuid5
 from pydantic import Field
 from application_state.errors import (
     ApplicationStateConflictError,
@@ -76,6 +76,15 @@ def _edges(conn, turn):
         (turn.turn_id, turn.world_id, turn.conversation_id),
     ).fetchone()
     return incoming, outgoing
+
+
+def _require_no_newer_conversation_turn(conn, turn):
+    """Caller holds the conversation lock through automatic admission."""
+    if conn.execute(
+        "SELECT 1 FROM agent.turn WHERE world_id=%s AND conversation_id=%s AND sequence>%s LIMIT 1",
+        (turn.world_id,turn.conversation_id,turn.sequence),
+    ).fetchone():
+        raise RetryUnavailableError("Newer conversation work exists; automatic recovery was not sent")
 
 
 def read_automatic_retry_accounting(conn, *, world_id, conversation_id, turn_id):
@@ -611,6 +620,17 @@ def read_discussion_retry_input(world, conversation, turn_id, revision):
 def validate_predecessor(conn, submission, capability=None):
     intent = submission.submitted_intent_v2
     reference = intent.retry_of if isinstance(intent, BuildGraphIntentV1) else None
+    grant = conn.execute(
+        "SELECT predecessor_id, conversation_id, predecessor_revision, expires_at > now(), consumed_turn_id "
+        "FROM agent.automatic_retry_grant WHERE world_id=%s AND idempotency_key=%s FOR UPDATE",
+        (submission.world_id, submission.idempotency_key),
+    ).fetchone()
+    if grant is not None and (
+        reference is None or grant[0] != reference.turn_id
+        or grant[1] != submission.conversation_id or grant[2] != reference.revision
+        or not grant[3] or grant[4] is not None
+    ):
+        raise RetryUnavailableError("Automatic recovery grant is expired or does not match this request")
     if reference is None:
         return None
     parent = repo.lock_turn(conn, submission.world_id, reference.turn_id)
@@ -639,6 +659,18 @@ def validate_predecessor(conn, submission, capability=None):
     observed_authoring = (parent.graph_context_execution is not None
         and uses_build_source_observation(parent.graph_context_execution)
         and _settled_observed_build_proposal(conn, parent, lock=True))
+    if grant is not None:
+        _require_no_newer_conversation_turn(conn,parent)
+        if (not observed_authoring or reference.question_only
+                or reference.retained_snapshot_sha256 is not None
+                or _native_action(parent.graph_context_execution).intent.build_reference_image_id is not None
+                or author_interaction(old.surface_id, old.primary_work.kind, parent.status, parent.failure_code) == "select_passage"):
+            raise RetryUnavailableError("Automatic recovery requires a verified ordinary authoring failure")
+        _, consumed = read_automatic_retry_accounting(
+            conn, world_id=parent.world_id, conversation_id=parent.conversation_id, turn_id=parent.turn_id
+        )
+        if consumed:
+            raise RetryUnavailableError("Automatic recovery was already attempted for this request")
     if observed_authoring:
         from .build_draft_context import digest
         from application_state.build_proposal.types import BuildWriteCapability
@@ -722,15 +754,18 @@ def validate_predecessor(conn, submission, capability=None):
             + reason
             + ". Refresh history and recover the existing result first."
         )
+    if grant is not None:
+        return parent, incoming, "automatic_v1"
     return parent, incoming
 
 
 def retain_edge(conn, admitted, parent):
     if parent is None:
         return
-    predecessor, incoming = parent
+    predecessor, incoming = parent[:2]
+    recovery_kind = parent[2] if len(parent) == 3 else "manual"
     conn.execute(
-        "INSERT INTO agent.turn_retry(predecessor_id,successor_id,root_id,world_id,conversation_id,predecessor_revision,ordinal) VALUES(%s,%s,%s,%s,%s,%s,%s)",
+        "INSERT INTO agent.turn_retry(predecessor_id,successor_id,root_id,world_id,conversation_id,predecessor_revision,ordinal,recovery_kind) VALUES(%s,%s,%s,%s,%s,%s,%s,%s)",
         (
             predecessor.turn_id,
             admitted.turn_id,
@@ -739,8 +774,66 @@ def retain_edge(conn, admitted, parent):
             admitted.conversation_id,
             predecessor.revision,
             (incoming[2] if incoming else 0) + 1,
+            recovery_kind,
         ),
     )
+    if recovery_kind == "automatic_v1":
+        updated = conn.execute(
+            "UPDATE agent.automatic_retry_grant SET consumed_turn_id=%s "
+            "WHERE world_id=%s AND predecessor_id=%s AND idempotency_key=%s "
+            "AND consumed_turn_id IS NULL AND expires_at > now()",
+            (admitted.turn_id, admitted.world_id, predecessor.turn_id, admitted.idempotency_key),
+        )
+        if updated.rowcount != 1:
+            raise RetryUnavailableError("Automatic recovery grant could not be consumed")
+
+
+def issue_automatic_retry_grant(world, conversation, turn_id, revision, *, authorize=None):
+    """Offer one host-selected successor identity after a proven no-effect failure."""
+    from application_state.cli import assert_connection_at_head
+    from .service import _lock_pointer, _ready_dsn
+    from .native_execution import uses_build_source_observation
+
+    with unit_of_work(_ready_dsn()) as conn:
+        assert_connection_at_head(conn)
+        pointer = _lock_pointer(conn, world)
+        owner = repo.lock_conversation(conn, world, conversation)
+        if pointer.active_conversation_id != conversation or owner is None or owner.status != "active":
+            raise RetryUnavailableError("The original conversation is no longer active")
+        parent = repo.lock_turn(conn, world, turn_id)
+        if (not isinstance(parent, Turn) or parent.conversation_id != conversation
+                or parent.revision != revision):
+            raise RetryUnavailableError("The failed attempt changed or is unavailable")
+        native = _native_action(parent.graph_context_execution)
+        if (native is None or not uses_build_source_observation(parent.graph_context_execution)
+                or native.intent.build_reference_image_id is not None
+                or author_interaction(parent.provenance.surface_id, parent.provenance.primary_work.kind,
+                    parent.status, parent.failure_code) == "select_passage"
+                or not _settled_observed_build_proposal(conn, parent, lock=True)
+                or _settled(conn, parent, lock=True) != "ready" or _edges(conn, parent)[1]):
+            raise RetryUnavailableError("Automatic recovery requires a verified ordinary authoring failure")
+        _require_no_newer_conversation_turn(conn,parent)
+        _, consumed = read_automatic_retry_accounting(
+            conn, world_id=world, conversation_id=conversation, turn_id=turn_id)
+        if consumed:
+            raise RetryUnavailableError("Automatic recovery was already attempted for this request")
+        row = conn.execute("""SELECT client_turn_id, expires_at FROM agent.automatic_retry_grant
+            WHERE predecessor_id=%s AND world_id=%s AND conversation_id=%s
+              AND predecessor_revision=%s AND consumed_turn_id IS NULL AND expires_at > now()
+            ORDER BY expires_at DESC LIMIT 1""", (turn_id, world, conversation, revision)).fetchone()
+        if row is None:
+            client_turn_id = uuid4()
+            key = uuid5(NAMESPACE_URL, f"dmb-agent-turn:{world}:{client_turn_id}")
+            row = conn.execute("""
+                INSERT INTO agent.automatic_retry_grant
+                    (predecessor_id, world_id, conversation_id, predecessor_revision,
+                     client_turn_id, idempotency_key, expires_at)
+                VALUES (%s,%s,%s,%s,%s,%s,now()+interval '10 minutes')
+                RETURNING client_turn_id, expires_at
+            """, (turn_id, world, conversation, revision, client_turn_id, key)).fetchone()
+        if authorize is not None:
+            authorize()
+        return {"client_turn_id": str(row[0]), "expires_at": row[1].isoformat()}
 
 
 def read_context(world, conversation, turn_ids):
