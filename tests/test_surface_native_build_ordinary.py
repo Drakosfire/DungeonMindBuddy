@@ -2765,7 +2765,18 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert guarded_appends.index(search_grant.kind) < guarded_appends.index(search_result.kind)
     assert guarded_appends.count(search_grant.kind) == guarded_appends.count(search_result.kind) == 1
     if interrupt_after is None:
-        from application_state.agent_conversation.native_retrieval import validate_decision_phases
+        from application_state.agent_conversation.native_retrieval import (
+            pending_build_response_item_id, validate_decision_phases,
+        )
+
+        trace, = AgentConversationService().list_context_trace_attempts(
+            world_id=case.turn.world_id, turn_id=case.turn.turn_id)
+        material_ids = [material.item_id for observation in trace.observations
+                        if observation.kind == "context_snapshot" for material in observation.materials]
+        for authorization in [event for event in events if type(event) is NativeRetrievalAuthorizedV1]:
+            attempt = authorization.provider_attempt_id
+            assert material_ids.count(pending_build_response_item_id(case.turn.graph_context_receipt, attempt)) == 1
+            assert f"unvalidated-native-retrieval-result:{attempt}" not in material_ids
 
         for prefix_end in (search_grant.sequence, search_result.sequence):
             prefix = [*events[:prefix_end], ballot.model_copy(update={'sequence': prefix_end})]

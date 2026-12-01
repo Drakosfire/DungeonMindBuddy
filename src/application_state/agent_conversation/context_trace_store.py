@@ -32,7 +32,7 @@ from .native_replay import native_assertion_steps, native_discovery_replay
 from .neighborhood_replay import replay_exclusion_steps
 
 
-def selection_response_trace(conn, turn, response_item_id):
+def selection_response_trace(conn, turn, response_item_id, *, alternate_item_id=None):
     """Return the trace binding and matching protected SDK response materials."""
     row = conn.execute(
         """SELECT jsonb_build_object(
@@ -50,11 +50,11 @@ def selection_response_trace(conn, turn, response_item_id):
                                AND snapshot->'stage' = '"after"'::jsonb
                             THEN snapshot->'materials' ELSE '[]'::jsonb END
                     ) AS materials(material)
-                    WHERE material->'item_id' = to_jsonb(%s::text)
+                    WHERE material->'item_id' IN (to_jsonb(%s::text), to_jsonb(%s::text))
                 )
             ))
         ) FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s""",
-        (response_item_id, turn.turn_id, turn.attempt),
+        (response_item_id, alternate_item_id, turn.turn_id, turn.attempt),
     ).fetchone()
     return row[0] if row else None
 
