@@ -7,6 +7,7 @@ from application_state.agent_conversation import types as t
 from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
 from application_state.agent_conversation.plan_jev_rules_lookup import rules_candidate
 from application_state.agent_conversation.plan_jev_decision import current_selection
+from .agent_turn_trace import host_work_observer
 from .plan_jev_dispatch import PlanJevDispatch
 
 _RUNTIME_GRAPH_FIELDS = {"retrievalSessionId", "addedClaimIds", "claimLedger"}
@@ -839,7 +840,9 @@ class PlanJevDriver:
             self.native_sources = navigator(adapter)
             if build_source_discovery_settlement(execution, execution.events) is not None:
                 source_session = getattr(adapter.fence, "build_source_batch_session", nullcontext)
-                with source_session():
+                trace = getattr(adapter, "trace", None)
+                measured = trace is not None and host_work_observer.get() is not None
+                with (trace.measure_host_work("build_initial_source_discovery") if measured else nullcontext()), source_session():
                     self.native_sources.discover_initial()
             self.pending_statblocks = _statblock_catalog(adapter, authority)
         sources = self.native_sources

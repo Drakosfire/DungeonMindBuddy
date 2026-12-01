@@ -5350,7 +5350,17 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
 
     monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", stop_after_observation)
     monkeypatch.setattr(plan_jev_driver.PlanJevDriver, "run", run_and_resume)
-    test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, monkeypatch, "page_body")
+    from apps.live_control_server.services.agent_turn_trace import host_work_observer
+
+    spans = []
+    token = host_work_observer.set(lambda _, name, start, end, failed: spans.append((name, start, end, failed)))
+    try:
+        test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, monkeypatch, "page_body")
+    finally:
+        host_work_observer.reset(token)
+    required = {"build_retained_context_admission", "build_saved_page_acquisition", "build_saved_page_coverage",
+                "build_native_source_preparation", "build_initial_source_discovery"}
+    assert required <= {name for name, start, end, failed in spans if start <= end and not failed}
     assert len(recovered) == 1
     ballot = (PlanSessionCommand.BUILD_BALLOT, PlanSessionCommand.BUILD_BALLOT_ENTRY,
               PlanSessionCommand.BUILD_BALLOT_OUTCOME, PlanSessionCommand.BUILD_BALLOT_SELECTION)
