@@ -2699,6 +2699,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         image = append(conn, **kwargs)
         if image is not None:
             assert dict(image[0])["graph_context_execution"] == dict(kwargs["before"][0])["graph_context_execution"]
+            assert b'"native_build_source_settled_v1"' not in dict(image[0])["graph_context_execution"]
             appended.extend(event.kind for event in kwargs["execution"].events[kwargs["prior_count"]:])
         return image
 
@@ -2843,6 +2844,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert b"source_class: observed_session_recap" not in sent.content
     assert b"The source describes a source-local episode." in sent.content
     assert sha256(sent.content).hexdigest() == writer_event.envelope_sha256
+    assert appended.count("native_build_source_settled_v1") == 1
     assert any("read_authorized" in kind or "source_authorized" in kind for kind in appended)
     assert any("read_observed" in kind or "source_observed" in kind for kind in appended)
     with psycopg.connect(application_state_dsn) as conn:
