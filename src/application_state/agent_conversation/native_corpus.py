@@ -1,11 +1,14 @@
 """Native source inspection pins, distinct from Graph and assertion support."""
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import Counter, OrderedDict
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from hashlib import sha256
+import re
 from threading import Lock
+from types import MappingProxyType
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -218,6 +221,12 @@ _section_geometry_lock = Lock()
 _SECTION_GEOMETRY_ENTRIES = 256
 
 
+@dataclass(slots=True)
+class _SectionGeometry:
+    sections: tuple[NativeCorpusSectionV1, ...]
+    terms: tuple[tuple[NativeCorpusSectionV1, Mapping[str, int], int], ...] | None = None
+
+
 def _verified_section_geometry(markdown, artifact_id, revision_id, content_sha256, selector_policy):
     from .native_source_catalog import section_catalog
 
@@ -235,9 +244,9 @@ def _verified_section_geometry(markdown, artifact_id, revision_id, content_sha25
         end = cursor + len(markdown[row.char_start:row.char_end].encode("utf-8"))
         sections.append(NativeCorpusSectionV1(**row.model_dump(), byte_start=cursor, byte_end=end))
         cursor = end
-    geometry = tuple(sections)
+    geometry = _SectionGeometry(tuple(sections))
     # A pathological document should not dominate the per-process cache.
-    if len(geometry) <= 512 and len(markdown) <= 512_000:
+    if len(geometry.sections) <= 512 and len(markdown) <= 512_000:
         with _section_geometry_lock:
             _section_geometry[key] = geometry
             _section_geometry.move_to_end(key)
@@ -252,13 +261,35 @@ def build_native_body_catalog(authority, source, markdown, *, selector_policy="m
     artifact, revision = source.artifact, source.revision
     geometry = _verified_section_geometry(markdown, artifact.source_artifact_id,
         revision.source_revision_id, revision.content_sha256, selector_policy)
-    sections = [row.model_dump(mode="json") for row in geometry]
+    sections = [row.model_dump(mode="json") for row in geometry.sections]
     payload = dict(schema_version="dmb_native_body_catalog_v1",
         authority=authority.model_dump(mode="json"), source=source.model_dump(mode="json"),
         selector_policy=selector_policy, sections=sections,
         body_chars=len(markdown), body_bytes=len(markdown.encode("utf-8")))
     return NativeCorpusCatalogV1.model_validate(payload | {
         "catalog_sha256": sha256(canonical(payload).encode()).hexdigest()})
+
+
+def _verified_catalog_term_counts(catalog, markdown):
+    """Reuse authority-independent counts after the caller verifies the body."""
+    artifact, revision = catalog.source.artifact, catalog.source.revision
+    key = (artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256,
+        catalog.selector_policy)
+    with _section_geometry_lock:
+        geometry = _section_geometry.get(key)
+        if geometry is not None and geometry.terms is not None:
+            return geometry.terms
+    counts = []
+    for section in catalog.sections:
+        if is_corpus_metadata_section(catalog, section):
+            continue
+        words = Counter(re.findall(r"\w+", markdown[section.char_start:section.char_end].casefold()))
+        counts.append((section, MappingProxyType(words), words.total()))
+    result = tuple(counts)
+    if geometry is not None and len(markdown) <= 128_000:
+        with _section_geometry_lock:
+            geometry.terms = result
+    return result
 
 
 def _recap_planning_ranges(catalog, markdown, section):
