@@ -1,7 +1,9 @@
 """One explicitly selected corpus scan; no prose is added to model context."""
 from hashlib import sha256
+from itertools import groupby
+import re
 from contextlib import ExitStack, closing, nullcontext
-from collections import Counter
+from collections import Counter, defaultdict
 from types import SimpleNamespace
 from uuid import uuid4
 from application_state.agent_conversation import types as t
@@ -236,21 +238,26 @@ class CorpusSourceNavigation:
                  'source_revision': self.revision_metadata(next(h for h,c in owner.catalogs.items() if c.event_id == hit.catalog_event_id))} for hit in matches]}
 
 
-def _navigation_source_authority(adapter):
+def _navigation_source_authority(adapter, turn=None):
     if adapter.fence is None:
         return adapter.native_source_authority
-    turn = adapter.fence.turn
+    if turn is None:
+        guarded = getattr(adapter.fence, "guarded_source_authority", None)
+        if guarded is not None:
+            authority = guarded()
+            if authority is not None:
+                return authority
+        turn = adapter.fence.turn
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     if uses_build_source_observation(turn.graph_context_execution):
-        from application_state.agent_conversation.build_pending_native import pending_native_owner, prepared_pending_source
-        receipt, execution = pending_native_owner(turn)
-        return prepared_pending_source(receipt, execution)[0]
+        from application_state.agent_conversation.build_pending_native import pending_native_source_owner
+        _, _, (authority, _) = pending_native_source_owner(turn)
+        return authority
     from application_state.agent_conversation.native_plan_graph_need import effective_plan_source_authority
     return effective_plan_source_authority(turn.graph_context_receipt, turn.graph_context_execution.events)
 
 
-def _navigation_source_context_matches(adapter, context):
-    authority = _navigation_source_authority(adapter)
+def _navigation_source_context_matches(adapter, context, authority):
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     if adapter.fence is not None and uses_build_source_observation(adapter.fence.turn.graph_context_execution):
         return (context.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
@@ -260,8 +267,11 @@ def _navigation_source_context_matches(adapter, context):
 
 
 def _navigation_query(turn):
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
     from application_state.agent_conversation.native_execution import effective_native_query, uses_build_source_observation
-    if uses_build_source_observation(turn.graph_context_execution):
+
+    if (type(turn.graph_context_receipt.native_query) is NativePlayWorldPendingV1
+            or uses_build_source_observation(turn.graph_context_execution)):
         return effective_native_query(turn.graph_context_receipt, turn.graph_context_execution)
     return turn.graph_context_receipt.native_query
 
@@ -274,7 +284,7 @@ class NativeBodyNavigation:
         authority = _navigation_source_authority(adapter)
         context = getattr(adapter, "native_corpus_context", None)
         if isinstance(authority, NativeCorpusAuthorityV1) and (
-                not isinstance(context, NativeCorpusContext) or not _navigation_source_context_matches(adapter, context)):
+                not isinstance(context, NativeCorpusContext) or not _navigation_source_context_matches(adapter, context, authority)):
             raise ValueError("Native navigation requires its original trusted source context")
         self.adapter = adapter
         self._source_display = None
@@ -284,14 +294,10 @@ class NativeBodyNavigation:
         # Existing Core catalogue is metadata only. Source bodies require the
         # later explicit, durable controller selection and refreshed Core read.
         if self._source_display is None:
-            from dungeonmind.application.vnext import list_admitted_native_text_sources
             from application_state.agent_conversation.native_corpus import native_direct_source_handle
-            from .native_source_display import source_display_metadata
             context = self.adapter.native_corpus_context
-            items = list_admitted_native_text_sources(context.access).sources
-            labels = source_display_metadata(items, context.authority.managed_world_id)
             self._source_display, self._direct_sources = {}, {}
-            for item, label in zip(items, labels):
+            for item, label in context.source_display_rows:
                 pair = (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
                 self._source_display[pair] = label
                 handle = native_direct_source_handle(context.authority, *pair, item.source_revision.content_sha256)
@@ -384,7 +390,8 @@ class NativeBodyNavigation:
         )
         self._source_choices()
         from application_state.agent_conversation.native_corpus import (
-            NativeAuthoredSourceReadV1, request_source_discovery_enabled,
+            NativeAuthoredSourceReadV1, controller_selected_source_discovery, plan_source_discovery_settlement,
+            request_source_discovery_enabled, settled_source_discovery_owner,
         )
         references = set()
         if search is None:
@@ -394,26 +401,50 @@ class NativeBodyNavigation:
         keywords = self._selected_keywords() if search is not None else set()
         # An unfiltered catalogue is presentation, not an acknowledged action.
         # Require execution ownership only when a hint can actually affect it.
-        rank_opening = (search is not None and pairs is None and not keywords
-                        and request_source_discovery_enabled(
-                            turn.graph_context_receipt, turn.graph_context_execution))
+        execution = turn.graph_context_execution
+        shared_opening = search is not None and (
+            settled_source_discovery_owner(execution, execution.events) is not None
+            or plan_source_discovery_settlement(execution, execution.events) is not None
+        )
+        defer_full_documents = shared_opening and pairs is None
+        rank_opening = (not shared_opening and search is not None and pairs is None and not keywords
+                        and (controller_selected_source_discovery(turn.graph_context_execution)
+                             or request_source_discovery_enabled(
+                                 turn.graph_context_receipt, turn.graph_context_execution)))
+        query = _navigation_query(turn)
         excluded = post_cutoff_source_pairs(turn.user_text, self._source_display)
         excluded |= post_named_recap_source_pairs(
-            getattr(_navigation_query(turn), "named_recap_bound", None),
+            getattr(query, "named_recap_bound", None),
             self._source_display,
         )
-        focus = (getattr(_navigation_query(turn), "episode_campaign_focus", None)
-                 if search is not None else None)
-        if pairs is None and not keywords and not rank_opening and not excluded and focus is None:
+        focus = getattr(query, "episode_campaign_focus", None) if search is not None else None
+        if pairs is None and not keywords and not rank_opening and not defer_full_documents and not excluded and focus is None:
             return tuple(rows)
         addresses = {handle: pair for handle, (pair, _, _) in self._direct_sources.items()}
         if search is not None:
             from application_state.agent_conversation.native_corpus import native_body_handle, native_full_document_handle
-            for catalog in search.catalogs:
-                pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
-                addresses[native_full_document_handle(catalog.catalog_sha256)] = pair
-                addresses.update((native_body_handle(catalog.catalog_sha256, section.section_id), pair)
-                    for section in catalog.sections)
+
+            catalog_pairs = {
+                catalog.catalog_sha256: (
+                    catalog.source.artifact.source_artifact_id,
+                    catalog.source.revision.source_revision_id,
+                )
+                for catalog in search.catalogs
+            }
+            addresses.update((native_full_document_handle(digest), pair)
+                             for digest, pair in catalog_pairs.items())
+            # Chronology uses all retained matches, including those no longer offered.
+            # Inspected passages can also be offered without matching the query.
+            hits = {}
+            for hit in search.matches:
+                handle = native_body_handle(hit.catalog_sha256, hit.section_id)
+                addresses[handle] = catalog_pairs[hit.catalog_sha256]
+                hits[handle] = set(hit.matched_terms)
+            for row in rows:
+                if row.handle not in addresses and row.handle.startswith("native-body:"):
+                    digest, _, _ = row.handle.removeprefix("native-body:").partition(":")
+                    if digest in catalog_pairs:
+                        addresses[row.handle] = catalog_pairs[digest]
         if excluded:
             rows = [row for row in rows if addresses.get(row.handle) not in excluded]
         if self._expanded():
@@ -422,15 +453,15 @@ class NativeBodyNavigation:
         narrowed = [row for row in rows if pairs is None or row.handle not in addresses or
             addresses[row.handle] not in known or addresses[row.handle] in pairs]
         if search is not None:
-            from application_state.agent_conversation.native_corpus import native_body_handle
             from .native_source_candidate_scope import as_of_passage_handles
-            hits = {native_body_handle(hit.catalog_sha256, hit.section_id): set(hit.matched_terms)
-                for hit in search.matches}
             if not keywords:
                 as_of = as_of_passage_handles(turn.user_text, hits, addresses, self._source_display)
                 if as_of:
                     narrowed = [row for row in rows if row.handle in as_of or row.handle not in addresses]
                     rank_opening = False
+            if shared_opening and 's' not in terms(re.sub(r"['’]s\b", "", turn.user_text, flags=re.I)):
+                # Tokenization splits possessives into a spurious match on s.
+                narrowed = [row for row in narrowed if hits.get(row.handle) != {'s'}]
             # A positive hit can prioritize known sections. Unknown metadata and
             # all full-document/Graph/Rules choices remain reachable. No literal
             # match is not semantic absence, so retain the current view then.
@@ -444,16 +475,15 @@ class NativeBodyNavigation:
                 leaders = [hits[row.handle] for row in sections
                            if len(hits[row.handle]) == strongest]
                 anchors = []
-                for terms in leaders:
-                    if len(terms) >= 2:
-                        cutoff = sorted(frequency[term] for term in terms)[1]
-                        anchors.append({term for term in terms if frequency[term] <= cutoff})
+                for leader_terms in leaders:
+                    if len(leader_terms) >= 2:
+                        cutoff = sorted(frequency[term] for term in leader_terms)[1]
+                        anchors.append({term for term in leader_terms if frequency[term] <= cutoff})
                 section_handles = {row.handle for row in sections
                                    if len(hits[row.handle]) == strongest
                                    or any(anchor <= hits[row.handle] for anchor in anchors)}
                 # A locally distinctive query pair can identify another episode
                 # that is diluted in the full-question overlap score.
-                import re
                 words = re.findall(r"[^\W\d_]+", turn.user_text.casefold())
                 pair_matches = []
                 for first, second in zip(words, words[1:]):
@@ -493,6 +523,11 @@ class NativeBodyNavigation:
                 # The existing expansion action still exposes full-document navigation.
                 narrowed = [row for row in narrowed
                             if row.handle in section_handles or row.handle not in addresses]
+        if defer_full_documents:
+            narrowed = [
+                row for row in narrowed
+                if not row.handle.startswith(('native-direct-source:', 'native-full-document:'))
+            ]
         if focus is not None and (focus.source_artifact_id, focus.source_revision_id) in addresses.values():
             from .native_source_candidate_scope import episode_campaign_source_pairs
             deferred = episode_campaign_source_pairs(focus, self._source_display)
@@ -589,22 +624,9 @@ class NativeBodyNavigation:
                 kind='Source lexical navigation; not evidence or semantic completeness'))
             return tuple(rows)
         turn = self.adapter.fence.turn
-        if not isinstance(_navigation_source_authority(self.adapter), NativeCorpusAuthorityV1):
+        if not isinstance(_navigation_source_authority(self.adapter, turn), NativeCorpusAuthorityV1):
             return ()
-        grant, search, auths, reads = self._events()
-        from application_state.agent_conversation.native_corpus import (
-            NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_required,
-            NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled,
-        )
-        request_owned = request_source_discovery_enabled(turn.graph_context_receipt, turn.graph_context_execution)
-        expected_grant = NativePlanRequestSearchAuthorizedV1 if request_owned else NativeInitialSourceSearchAuthorizedV1
-        if ((request_owned or initial_source_discovery_required(turn.graph_context_execution))
-                and type(grant) is not expected_grant):
-            raise ValueError("Readonly Plan requires initial source discovery before retrieval preparation")
-        if any(auth.event_id not in reads for auth in auths):
-            raise ValueError("Native source read has an unresolved durable grant")
-        if grant is not None and search is None:
-            raise ValueError("Native source search has an unresolved durable grant")
+        grant, search, auths, reads = self._readable_events(turn)
         attempted = {self._handle(auth) for auth in auths}
         acquired = self._acquired_extents()
         opened_pairs = {(catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
@@ -616,22 +638,42 @@ class NativeBodyNavigation:
                 rows.append(RetrievalCandidate(handle=handle,
                     label='Read full document: ' + source_display_name(display, 'Admitted source'),
                     kind='Explicit admitted full-source read; metadata choice, not evidence'))
-        from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
+        from application_state.agent_conversation.native_corpus import uses_inspected_passage_selection
         from application_state.agent_conversation.native_retrieval import native_selection_types
         execution = turn.graph_context_execution
+        inspected_passages = uses_inspected_passage_selection(execution)
         reviewed = {handle for selection in execution.events if isinstance(selection, native_selection_types())
                     for handle in selection.selected_handles}
         plan = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None) == "plan"
 
+        identities = {}
+
+        def source_identity(catalog):
+            source = catalog.source
+            key = (source.artifact_json, source.revision_json)
+            if key not in identities:
+                revision = source.revision
+                identities[key] = (source.artifact.source_artifact_id,
+                                   revision.source_revision_id, revision.content_sha256)
+            return identities[key]
+
+        acquired_by_source = defaultdict(list)
+        for read, catalog in acquired:
+            acquired_by_source[source_identity(catalog)].append(read.excerpt)
+
         def opened(catalog, start, end, *, section_vote=False):
-            return any((known.source.artifact.source_artifact_id, known.source.revision.source_revision_id,
-                            known.source.revision.content_sha256) == (catalog.source.artifact.source_artifact_id,
-                            catalog.source.revision.source_revision_id, catalog.source.revision.content_sha256)
-                and read.excerpt.section.byte_start <= start and read.excerpt.section.byte_end >= end
-                and not (section_vote and plan
-                         and read.excerpt.selector_policy == 'native_full_document_v1')
-                for read, known in acquired)
+            return any(
+                excerpt.section.byte_start <= start and excerpt.section.byte_end >= end
+                and not (section_vote and (plan or inspected_passages)
+                         and excerpt.selector_policy == 'native_full_document_v1')
+                for excerpt in acquired_by_source.get(source_identity(catalog), ())
+            )
+
+        from application_state.agent_conversation.native_corpus import is_corpus_metadata_section
+
         def section_available(catalog, section, handle, *, inspected=False):
+            if is_corpus_metadata_section(catalog, section):
+                return False
             if (section.byte_start, section.byte_end) == (0, catalog.body_bytes):
                 return False
             if inspected:
@@ -642,7 +684,7 @@ class NativeBodyNavigation:
                 catalog, section.byte_start, section.byte_end, section_vote=handle not in reviewed,
             )
 
-        if type(getattr(getattr(execution, "policy", None), "action", None)) in (NativePlanActionV2, NativePlanActionV3):
+        if inspected_passages:
             for read, catalog in acquired:
                 if read.excerpt.selector_policy != "native_full_document_v1":
                     continue
@@ -689,13 +731,13 @@ class NativeBodyNavigation:
         if self.adapter.fence is None:
             return ()
         turn = self.adapter.fence.turn
-        authority = _navigation_source_authority(self.adapter)
+        authority = _navigation_source_authority(self.adapter, turn)
         if authority is None:
             return ()
         if not isinstance(authority, NativeCorpusAuthorityV1):
             return (RetrievalCandidate(handle="native-source-unavailable:" + authority.failure_code,
                 label="Native source inspection unavailable", kind=authority.failure_code + "; not evidence of absence"),)
-        grant, search, auths, reads = self._events()
+        grant, search, auths, reads = self._events(turn)
         rows = []
         if grant is not None:
             rows.append(RetrievalCandidate(handle=native_corpus_search_handle(grant.query_sha256),
@@ -705,17 +747,19 @@ class NativeBodyNavigation:
                     "Navigation scan: search attempted; semantic/global completeness not established"
                     if search is not None else "Unresolved source search")))
         from application_state.agent_conversation.native_corpus import (
-            NativeAuthoredSourceReadV1, native_body_handle, native_full_document_handle,
+            NativeAuthoredSourceReadV1, initial_source_discovery_enabled, native_body_handle,
+            native_full_document_handle, request_source_discovery_enabled,
         )
+        execution = turn.graph_context_execution
+        # Only Plan's discovery ballot can project reviewed text on expansion.
+        review_passages = (initial_source_discovery_enabled(execution)
+                           and request_source_discovery_enabled(turn.graph_context_receipt, execution))
         for read, catalog in self._acquired_extents():
             excerpt = read.excerpt
             full = excerpt.section.byte_start == 0 and excerpt.section.byte_end == catalog.body_bytes
             handle = (native_full_document_handle(catalog.catalog_sha256) if full
                 else native_body_handle(catalog.catalog_sha256, excerpt.section.section_id))
-            from application_state.agent_conversation.native_corpus import request_source_discovery_enabled
-            review_passage = (not full and not isinstance(read, NativeAuthoredSourceReadV1)
-                              and request_source_discovery_enabled(
-                                  turn.graph_context_receipt, turn.graph_context_execution))
+            review_passage = review_passages and not full and not isinstance(read, NativeAuthoredSourceReadV1)
             rows.append(RetrievalCandidate(handle=handle,
                 reviewed_passage=excerpt.text if review_passage else None,
                 label=self._source_name(catalog) + " · " + excerpt.section.label
@@ -743,7 +787,7 @@ class NativeBodyNavigation:
         with trace.measure_host_work("native_source_append") if trace is not None else nullcontext():
             if pending:
                 fields['authorize_current_access'] = a.pending_build_access
-            elif method in {'authorize_native_body_reads', 'authorize_native_direct_sources',
+            if method in {'authorize_native_body_reads', 'authorize_native_direct_sources',
                           'observe_native_body_reads', 'observe_native_direct_sources'}:
                 events = a.fence.commit_session_source_events(method, **fields)
                 if events is not None:
@@ -772,20 +816,41 @@ class NativeBodyNavigation:
             if owner._session is not None:
                 return owner._session.covers_source_selection(handle)
             turn = self.adapter.fence.turn
-        from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
+        from application_state.agent_conversation.native_corpus import uses_inspected_passage_selection
         execution = turn.graph_context_execution
         return bool(selected_batch_covering_reads(
             execution, current_selection(turn), handle,
-            require_passage=type(getattr(execution.policy, "action", None)) in (NativePlanActionV2, NativePlanActionV3),
+            require_passage=uses_inspected_passage_selection(execution),
         ))
 
-    def select(self, handles):
-        # Close Core's read transport separately from the APP commit's exception
-        # handling. Each observation still owns its original durable boundary.
-        with closing(ExitStack()) as source_session:
-            return self._select_with_read_session(handles, source_session)
+    def _readable_events(self, turn):
+        grant, search, auths, reads = self._events(turn)
+        from application_state.agent_conversation.native_corpus import (
+            NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_required,
+            NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled,
+        )
+        request_owned = request_source_discovery_enabled(turn.graph_context_receipt, turn.graph_context_execution)
+        expected_grant = NativePlanRequestSearchAuthorizedV1 if request_owned else NativeInitialSourceSearchAuthorizedV1
+        if ((request_owned or initial_source_discovery_required(turn.graph_context_execution))
+                and type(grant) is not expected_grant):
+            raise ValueError("Readonly Plan requires initial source discovery before retrieval preparation")
+        if any(auth.event_id not in reads for auth in auths):
+            raise ValueError("Native source read has an unresolved durable grant")
+        if grant is not None and search is None:
+            raise ValueError("Native source search has an unresolved durable grant")
+        return grant, search, auths, reads
 
-    def _select_with_read_session(self, handles, source_session):
+    def select(self, handles, *, acknowledged=False):
+        from application_state.world_catalog.service import reuse_world_read_connection
+
+        # Reuse read transports, with independent registry snapshots. Each
+        # observation still owns its original durable checkpoint boundary.
+        with closing(ExitStack()) as source_session, reuse_world_read_connection():
+            batch_session = getattr(self.adapter.fence, "build_source_batch_session", nullcontext)
+            with batch_session():
+                return self._select_with_read_session(handles, source_session, acknowledged=acknowledged)
+
+    def _select_with_read_session(self, handles, source_session, *, acknowledged=False):
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
         from application_state.agent_conversation.native_reads import NativeBodyCapture
         from ..integrations.dungeonmind.native_corpus_source import (
@@ -793,14 +858,17 @@ class NativeBodyNavigation:
         )
         a = self.adapter
         context = getattr(a, "native_corpus_context", None)
-        if not isinstance(context, NativeCorpusContext) or not _navigation_source_context_matches(a, context):
+        if not isinstance(context, NativeCorpusContext) or not _navigation_source_context_matches(a, context, _navigation_source_authority(a)):
             raise ValueError("Native navigation requires its original trusted source context")
         reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
 
+        from application_state.agent_conversation.native_execution import uses_bounded_corpus_admission
+
+        frontmatter_aware = uses_bounded_corpus_admission(a.fence.turn.graph_context_execution)
         def read_direct(grant):
             return read_direct_native_source(context, authority=grant.authority,
                 source_artifact_id=grant.source_artifact_id, source_revision_id=grant.source_revision_id,
-                content_sha256=grant.content_sha256)
+                content_sha256=grant.content_sha256, frontmatter_aware=frontmatter_aware)
 
         def read_member(authority, member):
             nonlocal reuse_connection
@@ -812,11 +880,19 @@ class NativeBodyNavigation:
                 authority=authority, member=member, principal=context.principal, prepared=context,
             )
 
-        offered = {row.handle for row in self.offered()}
+        if acknowledged:
+            # The shared driver already intersected with the admitted ballot.
+            # App State still binds each grant to the exact current selection.
+            self._readable_events(a.fence.turn)
+            offered = set(handles)
+        else:
+            offered = {row.handle for row in self.offered()}
         if (not handles or len(set(handles)) != len(handles)
                 or any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles)):
             raise ValueError("Native source selection differs from its offered current catalog")
-        from .native_retrieval_activity import observe_native_retrieval
+        from .native_retrieval_activity import (
+            observe_native_retrieval, observe_native_retrieval_completions, observe_native_retrieval_starts,
+        )
         completed_handles = set()
         for index, handle in enumerate(handles):
             if handle in completed_handles or handle not in offered or self._fulfilled_in_current_selection(handle):
@@ -883,7 +959,7 @@ class NativeBodyNavigation:
                         event_id=uuid4(), search_event_id=search_event_id, catalog_sha256=digest,
                         retrieval_kind=kind, section_id=section_id) for _, digest, section_id in extents))
                     from application_state.agent_conversation.build_pending_native import read_source_authority
-                    body_authority = (context.authority if turn is None else
+                    body_authority = (session.source_authority() if turn is None else
                         read_source_authority(turn.graph_context_receipt, turn.graph_context_execution))
                     operation = 'source_document_read' if kind == 'full_document' else 'source_section_read'
                     body_group = tuple((h, g, self._read_label(catalogs[digest], g.section_id))
@@ -900,33 +976,37 @@ class NativeBodyNavigation:
                 finally:
                     if reads:
                         outcomes = self._commit('observe_native_direct_sources', reads=tuple(reads))
-                        for (h, _, label), outcome in zip(direct_group, outcomes):
-                            observe_native_retrieval(a, operation, h, label=label, completed=True,
-                                unavailable=outcome.excerpt is None)
-                            completed_handles.add(h)
+                        completions = tuple((h, label, outcome.excerpt is None)
+                            for (h, _, label), outcome in zip(direct_group, outcomes))
+                        observe_native_retrieval_completions(a, operation, completions)
+                        completed_handles.update(h for h, _, _ in completions)
                 continue
             if not is_direct and not is_search:
                 captures = {}
                 reads = []
                 trace = getattr(a, "trace", None)
                 try:
-                    for h, grant, label in body_group:
-                        observe_native_retrieval(a, operation, h, label=label)
-                        digest = grant.catalog_sha256
+                    # The entire group has durable grants. Publish all issued
+                    # requests now; completions below describe only settled reads.
+                    observe_native_retrieval_starts(a, operation, tuple((handle, label)
+                        for handle, _, label in body_group), queued=len(catalogs) > 1)
+                    for digest, same_body in groupby(body_group, key=lambda row: row[1].catalog_sha256):
+                        group = tuple(same_body)
                         if digest not in captures:
                             member = catalogs[digest].source
                             with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
                                 text = read_member(body_authority, member)
                             captures[digest] = NativeBodyCapture(body_authority, member, text)
-                        reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id))
+                        reads.extend(dict(event_id=uuid4(), authorization_event_id=grant.event_id)
+                                     for _, grant, _ in group)
                 finally:
                     if reads:
                         results = self._commit('observe_native_body_reads', reads=tuple(reads),
                             capture=tuple(captures.values()))
-                        for (h, _, label), result in zip(body_group[:len(reads)], results, strict=True):
-                            observe_native_retrieval(a, operation, h, label=label, completed=True,
-                                unavailable=result.excerpt is None)
-                            completed_handles.add(h)
+                        completions = tuple((h, label, result.excerpt is None)
+                            for (h, _, label), result in zip(body_group[:len(reads)], results, strict=True))
+                        observe_native_retrieval_completions(a, operation, completions)
+                        completed_handles.update(h for h, _, _ in completions)
                 continue
             observe_native_retrieval(a, operation, handle, label=label)
             self._capture_search(auth, world_id, context)

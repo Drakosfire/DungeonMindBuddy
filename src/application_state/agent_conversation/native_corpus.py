@@ -1,9 +1,14 @@
 """Native source inspection pins, distinct from Graph and assertion support."""
 from __future__ import annotations
 
+from collections import Counter, OrderedDict
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from hashlib import sha256
+import re
+from threading import Lock
+from types import MappingProxyType
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -126,7 +131,7 @@ class NativeCorpusCatalogV1(Strict):
     schema_version: Literal["dmb_native_body_catalog_v1"] = "dmb_native_body_catalog_v1"
     authority: NativeCorpusAuthorityV1
     source: NativeCorpusMemberV1
-    selector_policy: Literal["markdown_sections_v1"] = "markdown_sections_v1"
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v2", "markdown_sections_v3"] = "markdown_sections_v1"
     sections: tuple[NativeCorpusSectionV1, ...]
     body_chars: int = Field(gt=0, strict=True)
     body_bytes: int = Field(gt=0, strict=True)
@@ -169,7 +174,7 @@ class NativeCorpusExcerptV1(Strict):
     """Selected body text; neither an APP source nor an admitted assertion span."""
     schema_version: Literal["dmb_native_body_excerpt_v1"] = "dmb_native_body_excerpt_v1"
     catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    selector_policy: Literal["markdown_sections_v1", "native_full_document_v1"]
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v2", "markdown_sections_v3", "native_full_document_v1"]
     section: NativeCorpusSectionV1
     text: str = Field(min_length=1)
     excerpt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -194,25 +199,97 @@ class NativeCorpusExcerptV1(Strict):
         return self
 
 
-def build_native_body_catalog(authority, source, markdown):
-    """Reuse the existing Markdown selector over a verified native source body."""
+def corpus_body_selector(source, *, frontmatter_aware):
+    from .native_source_catalog import RECAP_AUTHORITY_SELECTOR, SELECTOR
+
+    if frontmatter_aware and source.artifact.source_classification == "dungeonbuddy.source:session_recap":
+        return RECAP_AUTHORITY_SELECTOR
+    return SELECTOR
+
+
+def is_corpus_metadata_section(catalog, section):
+    from .native_source_catalog import FRONTMATTER_LABEL, FRONTMATTER_SELECTOR, RECAP_AUTHORITY_SELECTOR
+
+    return (catalog.selector_policy in (FRONTMATTER_SELECTOR, RECAP_AUTHORITY_SELECTOR)
+            and section.byte_start == 0 and section.label == FRONTMATTER_LABEL)
+
+
+# Cache only geometry for verified immutable source bytes. Authority, access
+# intervals and body prose stay outside the cache.
+_section_geometry = OrderedDict()
+_section_geometry_lock = Lock()
+_SECTION_GEOMETRY_ENTRIES = 256
+
+
+@dataclass(slots=True)
+class _SectionGeometry:
+    sections: tuple[NativeCorpusSectionV1, ...]
+    terms: tuple[tuple[NativeCorpusSectionV1, Mapping[str, int], int], ...] | None = None
+
+
+def _verified_section_geometry(markdown, artifact_id, revision_id, content_sha256, selector_policy):
     from .native_source_catalog import section_catalog
-    source.verify_body(markdown)
-    artifact, revision = source.artifact, source.revision
-    selected = section_catalog(markdown, source_artifact_id=artifact.source_artifact_id,
-        native_source_revision_id=revision.source_revision_id,
-        content_sha256=revision.content_sha256)
+
+    key = (artifact_id, revision_id, content_sha256, selector_policy)
+    with _section_geometry_lock:
+        cached = _section_geometry.get(key)
+        if cached is not None:
+            _section_geometry.move_to_end(key)
+            return cached
+    selected = section_catalog(markdown, source_artifact_id=artifact_id,
+        native_source_revision_id=revision_id, content_sha256=content_sha256,
+        selector_policy=selector_policy)
     sections, cursor = [], 0
     for row in selected:
         end = cursor + len(markdown[row.char_start:row.char_end].encode("utf-8"))
-        sections.append(row.model_dump(mode="json") | {"byte_start": cursor, "byte_end": end})
+        sections.append(NativeCorpusSectionV1(**row.model_dump(), byte_start=cursor, byte_end=end))
         cursor = end
+    geometry = _SectionGeometry(tuple(sections))
+    # A pathological document should not dominate the per-process cache.
+    if len(geometry.sections) <= 512 and len(markdown) <= 512_000:
+        with _section_geometry_lock:
+            _section_geometry[key] = geometry
+            _section_geometry.move_to_end(key)
+            if len(_section_geometry) > _SECTION_GEOMETRY_ENTRIES:
+                _section_geometry.popitem(last=False)
+    return geometry
+
+
+def build_native_body_catalog(authority, source, markdown, *, selector_policy="markdown_sections_v1"):
+    """Bind immutable section geometry to the currently verified source."""
+    source.verify_body(markdown)
+    artifact, revision = source.artifact, source.revision
+    geometry = _verified_section_geometry(markdown, artifact.source_artifact_id,
+        revision.source_revision_id, revision.content_sha256, selector_policy)
+    sections = [row.model_dump(mode="json") for row in geometry.sections]
     payload = dict(schema_version="dmb_native_body_catalog_v1",
         authority=authority.model_dump(mode="json"), source=source.model_dump(mode="json"),
-        selector_policy="markdown_sections_v1", sections=sections,
+        selector_policy=selector_policy, sections=sections,
         body_chars=len(markdown), body_bytes=len(markdown.encode("utf-8")))
     return NativeCorpusCatalogV1.model_validate(payload | {
         "catalog_sha256": sha256(canonical(payload).encode()).hexdigest()})
+
+
+def _verified_catalog_term_counts(catalog, markdown):
+    """Reuse authority-independent counts after the caller verifies the body."""
+    artifact, revision = catalog.source.artifact, catalog.source.revision
+    key = (artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256,
+        catalog.selector_policy)
+    with _section_geometry_lock:
+        geometry = _section_geometry.get(key)
+        if geometry is not None and geometry.terms is not None:
+            return geometry.terms
+    counts = []
+    for section in catalog.sections:
+        if is_corpus_metadata_section(catalog, section):
+            continue
+        words = Counter(re.findall(r"\w+", markdown[section.char_start:section.char_end].casefold()))
+        counts.append((section, MappingProxyType(words), words.total()))
+    result = tuple(counts)
+    if geometry is not None and len(markdown) <= 128_000:
+        with _section_geometry_lock:
+            geometry.terms = result
+    return result
 
 
 def _recap_planning_ranges(catalog, markdown, section):
@@ -230,19 +307,49 @@ def _recap_planning_ranges(catalog, markdown, section):
     return NativeCorpusPlanningRangesV1(lines=tuple(ranges))
 
 
+def _verify_body_catalog(catalog, markdown):
+    source = catalog.source
+    source.verify_body(markdown)
+    artifact, revision = source.artifact, source.revision
+    geometry = _verified_section_geometry(markdown, artifact.source_artifact_id,
+        revision.source_revision_id, revision.content_sha256, catalog.selector_policy)
+    if (type(catalog) is not NativeCorpusCatalogV1
+            or catalog.schema_version != "dmb_native_body_catalog_v1"
+            or catalog.sections != geometry.sections
+            or any(type(value) is not int for section in catalog.sections for value in (
+                section.line_start, section.line_end, section.char_start, section.char_end,
+                section.byte_start, section.byte_end))
+            or type(catalog.body_chars) is not int
+            or type(catalog.body_bytes) is not int
+            or catalog.body_chars != len(markdown)
+            or catalog.body_bytes != len(markdown.encode("utf-8"))
+            or source.proof_epoch > catalog.authority.acquisition_epoch):
+        raise ValueError("Native catalog differs from the exact source body")
+    payload = catalog.model_dump(mode="json", exclude={"catalog_sha256", "sections"})
+    payload["sections"] = [section.model_dump(mode="json") for section in geometry.sections]
+    if (NativeCorpusAuthorityV1.model_validate(payload["authority"]) != catalog.authority
+            or NativeCorpusMemberV1.model_validate(payload["source"]) != source
+            or sha256(canonical(payload).encode()).hexdigest() != catalog.catalog_sha256):
+        raise ValueError("Native catalog differs from the exact source body")
+
+
 def select_native_body_excerpt(catalog, markdown, section_id):
     """Revalidate the source and catalog before selecting any writer text."""
-    actual = build_native_body_catalog(catalog.authority, catalog.source, markdown)
-    if actual != catalog:
-        raise ValueError("Native catalog differs from the exact source body")
+    _verify_body_catalog(catalog, markdown)
+    return _verified_body_excerpt(catalog, markdown, section_id)
+
+
+def _verified_body_excerpt(catalog, markdown, section_id):
     section = next((row for row in catalog.sections if row.section_id == section_id), None)
     if section is None:
         raise ValueError("Selected native body section is not in its catalog")
+    if is_corpus_metadata_section(catalog, section):
+        raise ValueError("Source metadata is outside the selectable prose")
     if section.byte_start == 0 and section.byte_end == catalog.body_bytes:
         raise ValueError("An explicit full-document decision is required for whole-body exposure")
     text = markdown[section.char_start:section.char_end]
     return NativeCorpusExcerptV1(catalog_sha256=catalog.catalog_sha256,
-        selector_policy="markdown_sections_v1", section=section,
+        selector_policy=catalog.selector_policy, section=section,
         text=text, excerpt_sha256=sha256(text.encode()).hexdigest(),
         planning_ranges=_recap_planning_ranges(catalog, markdown, section))
 
@@ -285,8 +392,11 @@ def full_document_section(catalog):
 
 def select_native_full_document(catalog, markdown):
     """Only the explicit full-document action may call this producing selector."""
-    if build_native_body_catalog(catalog.authority, catalog.source, markdown) != catalog:
-        raise ValueError("Native catalog differs from the exact source body")
+    _verify_body_catalog(catalog, markdown)
+    return _verified_full_document(catalog, markdown)
+
+
+def _verified_full_document(catalog, markdown):
     section = full_document_section(catalog)
     return NativeCorpusExcerptV1(catalog_sha256=catalog.catalog_sha256,
         selector_policy="native_full_document_v1", section=section,
@@ -321,11 +431,51 @@ class NativeInitialSourceSearchAuthorizedV1(NativeBodyEvent):
 class NativePlanRequestSearchAuthorizedV1(NativeBodyEvent):
     """Actual admitted World request authorizes discovery before its first SDK."""
     kind: Literal['native_plan_request_search_authorized_v1'] = 'native_plan_request_search_authorized_v1'
-    request_manifest_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+    request_manifest_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$',
+        exclude_if=lambda value: value is None)
+    source_settlement_event_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     context_receipt_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
     execution_policy_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
     authority: NativeCorpusAuthorityV1
     query_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+
+    @model_validator(mode='after')
+    def one_opening_owner(self):
+        if (self.request_manifest_sha256 is None) == (self.source_settlement_event_id is None):
+            raise ValueError('Initial discovery requires exactly one admitted opening owner')
+        return self
+
+
+def build_source_discovery_settlement(execution, events):
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+
+    if not uses_build_source_observation(execution):
+        return None
+    return next((event for event in events if type(event) is NativeBuildSourceSettledV1
+                 and event.bounded_source_opening is True), None)
+
+
+def play_source_discovery_intent(execution, events):
+    from .native_execution import NativePlayActionV1
+    from .native_retrieval import NativePlayIntentSelectedV1
+
+    action = getattr(execution.policy, "action", None)
+    if type(action) is not NativePlayActionV1 or action.bounded_source_opening is not True:
+        return None
+    from .native_play_source_settlement import NativePlaySourceStartedV1, NativePlaySourceSettledV1
+
+    if any(type(event) is NativePlaySourceStartedV1 for event in events) and not any(
+            type(event) is NativePlaySourceSettledV1 and type(event.authority) is NativeCorpusAuthorityV1
+            for event in events):
+        return None
+    return next((event for event in events if type(event) is NativePlayIntentSelectedV1
+                 and event.operation == 'discover_more' and not event.defers_source_reads), None)
+
+
+def settled_source_discovery_owner(execution, events):
+    return (build_source_discovery_settlement(execution, events)
+            or play_source_discovery_intent(execution, events))
 
 
 def controller_selected_source_discovery(execution):
@@ -343,13 +493,33 @@ def plan_intent_excludes_source_discovery(events):
                for event in events)
 
 
+def plan_source_discovery_settlement(execution, events):
+    """Find settled source authority for an intent-first discovery grant."""
+    from .native_plan_graph_need import NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1
+    from .native_plan_opening import NativePlanAuthorScopeObservedV1
+
+    if getattr(execution.policy.action, 'source_discovery_mode', None) != 'after_source_intent_v1':
+        return None
+    opening = next((event for event in events if type(event) is NativePlanAuthorScopeObservedV1), None)
+    if (opening is None or opening.scope_observation.source_use != 'source_needed'
+            or opening.scope_observation.requested_work != 'discuss'):
+        return None
+    return next((event for event in events
+                 if type(event) in (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1)
+                 and type(event.source_authority) is NativeCorpusAuthorityV1), None)
+
+
 def request_source_discovery_enabled(context, execution):
     from .native_context import NativePlanRequestAdmissionV1, SurfaceNativeContextReceiptV1
     from .native_execution import NativePlanActionV2, NativePlanActionV3
+    if settled_source_discovery_owner(execution, execution.events) is not None:
+        return True
     return (type(context) is SurfaceNativeContextReceiptV1
         and type(context.assembled_input) is NativePlanRequestAdmissionV1
         and type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)
-        and not controller_selected_source_discovery(execution))
+        and not controller_selected_source_discovery(execution)
+        and (execution.policy.action.source_discovery_mode is None
+             or plan_source_discovery_settlement(execution, execution.events) is not None))
 
 
 def validate_request_source_search(execution, grant):
@@ -357,14 +527,48 @@ def validate_request_source_search(execution, grant):
     from .native_execution import NativePlanActionV2, NativePlanActionV3
     prefix = execution.events[:grant.sequence]
     action = execution.policy.action
+    if grant.source_settlement_event_id is not None:
+        from .native_retrieval import NativeRetrievalAuthorizedV1
+
+        settled = settled_source_discovery_owner(execution, prefix)
+        build_settlement = build_source_discovery_settlement(execution, prefix)
+        from .native_play_source_settlement import NativePlaySourceSettledV1
+
+        play_authority = next((event.authority for event in prefix
+                               if type(event) is NativePlaySourceSettledV1), None)
+        authority = build_settlement.source_authority if build_settlement is not None else play_authority
+        authority_digest = (t.canonical_sha256(authority) if authority is not None
+                            else execution.policy.source_authority_sha256)
+        if (settled is None or grant.source_settlement_event_id != settled.event_id
+                or grant.context_receipt_sha256 != execution.context_receipt_sha256
+                or grant.execution_policy_sha256 != execution.execution_policy_sha256
+                or t.canonical_sha256(grant.authority) != authority_digest
+                or grant.query_sha256 != sha256(action.intent.message.encode()).hexdigest()
+                or any(isinstance(event, (NativeBodySearchAuthorizedV1, NativeInitialSourceSearchAuthorizedV1,
+                    NativePlanRequestSearchAuthorizedV1))
+                    or (type(event) is NativeRetrievalAuthorizedV1 and not event.play_intent_opening)
+                    for event in prefix)):
+            raise ValueError('Initial discovery requires the exact settled surface source authority')
+        return
+    settlement = plan_source_discovery_settlement(execution, prefix)
+    intent_first = getattr(action, 'source_discovery_mode', None) == 'after_source_intent_v1'
+    expected_authority = (t.canonical_sha256(settlement.source_authority) if settlement is not None
+                          else execution.policy.source_authority_sha256)
+    from .native_retrieval import NativePlanAuthorScopeAuthorizedV1, NativePlanGraphNeedAuthorizedV1
+
     if (type(action) not in (NativePlanActionV2, NativePlanActionV3)
             or controller_selected_source_discovery(execution)
+            or (intent_first and settlement is None)
             or grant.context_receipt_sha256 != execution.context_receipt_sha256
             or grant.execution_policy_sha256 != execution.execution_policy_sha256
-            or t.canonical_sha256(grant.authority) != execution.policy.source_authority_sha256
+            or t.canonical_sha256(grant.authority) != expected_authority
             or grant.query_sha256 != sha256(action.intent.message.encode()).hexdigest()
-            or any(isinstance(e, (t.ProviderAttemptAuthorizedEventV1, NativeBodySearchAuthorizedV1,
-                NativeInitialSourceSearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1)) for e in prefix)):
+            or any(isinstance(e, (NativeBodySearchAuthorizedV1, NativeInitialSourceSearchAuthorizedV1,
+                NativePlanRequestSearchAuthorizedV1))
+                or (isinstance(e, t.ProviderAttemptAuthorizedEventV1) and not (
+                    intent_first and (type(e) is NativePlanGraphNeedAuthorizedV1
+                        or (type(e) is NativePlanAuthorScopeAuthorizedV1 and e.intent_opening))))
+                for e in prefix)):
         raise ValueError('Request discovery requires its actual first admitted Plan request')
 
 
@@ -539,9 +743,11 @@ def validate_native_body_events(execution):
         source_authority_sha256 = sha256(canonical(settlements[0].source_authority).encode()).hexdigest()
     else:
         from .native_plan_graph_need import NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1
+        from .native_play_source_settlement import NativePlaySourceSettledV1
 
-        authority = next((event.source_authority for event in execution.events
-                          if type(event) in (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1)), None)
+        authority = next((event.authority if type(event) is NativePlaySourceSettledV1 else event.source_authority
+                          for event in execution.events if type(event) in (
+                              NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1, NativePlaySourceSettledV1)), None)
         source_authority_sha256 = t.canonical_sha256(authority) if authority is not None else None
     def authority_commitment():
         # Legacy policies need this field only for the same search/direct-read
@@ -695,10 +901,11 @@ def validate_native_body_events(execution):
                 full = authorized.retrieval_kind == "full_document"
                 section = full_document_section(catalog) if full else next(
                     row for row in catalog.sections if row.section_id == authorized.section_id)
-                expected_policy = "native_full_document_v1" if full else "markdown_sections_v1"
+                expected_policy = "native_full_document_v1" if full else catalog.selector_policy
                 if (event.excerpt.catalog_sha256 != catalog.catalog_sha256 or event.excerpt.section != section
                         or event.excerpt.selector_policy != expected_policy
-                        or not full and section.byte_start == 0 and section.byte_end == catalog.body_bytes):
+                        or not full and (is_corpus_metadata_section(catalog, section)
+                            or section.byte_start == 0 and section.byte_end == catalog.body_bytes)):
                     raise ValueError("Native body text differs from its explicitly authorized extent")
             reads[event.event_id] = event
         elif isinstance(event, NativeBodyProviderIncludedV1):
@@ -854,38 +1061,61 @@ def resolve_prior_body_citation(current, prior, reference, *, history_turn_ids):
     return completion.answer_segments[citation.segment_index].text, passage
 
 
+def uses_inspected_passage_selection(execution):
+    from .native_execution import NativePlanActionV2, NativePlanActionV3, uses_bounded_corpus_admission
+
+    policy = getattr(execution, "policy", None)
+    return (type(getattr(policy, "action", None)) in (NativePlanActionV2, NativePlanActionV3)
+            or uses_bounded_corpus_admission(execution))
+
+
 def selected_batch_covering_reads(execution, selection, handle, *, before_sequence=None, require_passage=False):
     """Exact source extent already obtained by this acknowledged read batch."""
     if (not handle.startswith('native-body:') or selection.operation != 'select_candidates'
             or handle not in selection.selected_handles):
         return ()
-    events = execution.events if before_sequence is None else execution.events[:before_sequence]
-    searches = [e for e in events if isinstance(e, NativeBodySearchObservedV1)]
-    from .native_execution import NativePlanActionV2, NativePlanActionV3
-
-    plan = type(getattr(getattr(execution, "policy", None), "action", None)) in (NativePlanActionV2, NativePlanActionV3)
-    catalogs = acquired_body_catalogs(execution)
-    candidates = searches[0].catalogs if searches else ()
-    if plan:
-        candidates = tuple(catalogs.values()) + tuple(candidates)
-    catalog = next((c for c in candidates for section in c.sections
-        if handle == native_body_handle(c.catalog_sha256, section.section_id)), None)
-    if catalog is None:
+    catalog_digest, separator, section_id = handle.removeprefix('native-body:').partition(':')
+    if not separator:
         return ()
-    section = next(s for s in catalog.sections if handle == native_body_handle(catalog.catalog_sha256, s.section_id))
-    def identity(c):
-        return (c.source.artifact.source_artifact_id,
-            c.source.revision.source_revision_id, c.source.revision.content_sha256)
-    return tuple(e.event_id for e in events if isinstance(e, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1))
+    events = execution.events if before_sequence is None else execution.events[:before_sequence]
+    inspected_passages = uses_inspected_passage_selection(execution)
+    reads = tuple(e for e in events if isinstance(e, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1))
         and e.excerpt is not None
         and (e.sequence > selection.sequence or (
-            plan and e.excerpt.selector_policy == 'native_full_document_v1'
-            and section.byte_end - section.byte_start < catalog.body_bytes))
-        and identity(catalogs[e.excerpt.catalog_sha256]) == identity(catalog)
-        and (not require_passage or _is_writer_passage(e, catalogs[e.excerpt.catalog_sha256])
-             or (plan and section.byte_end - section.byte_start < catalog.body_bytes))
-        and e.excerpt.section.byte_start <= section.byte_start
-        and e.excerpt.section.byte_end >= section.byte_end)
+            inspected_passages and e.excerpt.selector_policy == 'native_full_document_v1')))
+    if not reads:
+        return ()
+    searches = [e for e in events if isinstance(e, NativeBodySearchObservedV1)]
+    catalogs = acquired_body_catalogs(execution)
+    candidates = searches[0].catalogs if searches else ()
+    if inspected_passages:
+        candidates = tuple(catalogs.values()) + tuple(candidates)
+    located = next(((catalog, section) for catalog in candidates
+                    if catalog.catalog_sha256 == catalog_digest
+                    for section in catalog.sections if section.section_id == section_id), None)
+    if located is None:
+        return ()
+    catalog, section = located
+    if is_corpus_metadata_section(catalog, section):
+        return ()
+
+    source_identity = catalog_source_identity(catalog)
+    covering = []
+    for read in reads:
+        if read.sequence <= selection.sequence and section.byte_end - section.byte_start >= catalog.body_bytes:
+            continue
+        excerpt = read.excerpt
+        read_catalog = catalogs[excerpt.catalog_sha256]
+        if not (excerpt.section.byte_start <= section.byte_start
+                and excerpt.section.byte_end >= section.byte_end):
+            continue
+        if catalog_source_identity(read_catalog) != source_identity:
+            continue
+        if (require_passage and not _is_writer_passage(read, read_catalog)
+                and not (inspected_passages and section.byte_end - section.byte_start < catalog.body_bytes)):
+            continue
+        covering.append(read.event_id)
+    return tuple(covering)
 
 
 def body_selection_unit_id(read):
@@ -929,10 +1159,21 @@ def _is_writer_passage(read, catalog):
 def writer_passage_reads(execution):
     """Keep exploration-only whole recaps out of the citation catalogue."""
     catalogs = acquired_body_catalogs(execution)
-    return tuple(
-        read for read in selected_body_reads(execution)
-        if _is_writer_passage(read, catalogs[read.excerpt.catalog_sha256])
-    )
+    from .native_execution import uses_bounded_corpus_admission
+
+    bounded_passages = uses_bounded_corpus_admission(execution)
+
+    def eligible(read):
+        catalog = catalogs[read.excerpt.catalog_sha256]
+        if _is_writer_passage(read, catalog):
+            return True
+        if not bounded_passages:
+            return False
+        return (isinstance(read, NativeAuthoredSourceReadV1)
+                or (len(catalog.sections) == 1
+                    and catalog.source.artifact.source_classification == "dungeonbuddy.source:worldbuilding"))
+
+    return tuple(read for read in selected_body_reads(execution) if eligible(read))
 
 
 def writer_passage_supports(execution, selector):
@@ -1250,9 +1491,37 @@ def validate_body_support_citations(completion, supports, *, producer, envelope_
             raise ValueError('Native body citation changed its exact source, extent or producer')
 
 
+def catalog_source_identity(catalog):
+    revision = catalog.source.revision
+    return revision.source_artifact_id, revision.source_revision_id, revision.content_sha256
+
+
 def body_input_partial(execution):
-    return any(isinstance(event, NativeBodySearchObservedV1) and event.unavailable_source_count > 0
-        or isinstance(event, NativeBodyReadObservedV1) and event.excerpt is None for event in execution.events)
+    if any(isinstance(event, NativeBodySearchObservedV1) and event.unavailable_source_count > 0
+            or isinstance(event, NativeBodyReadObservedV1) and event.excerpt is None
+            for event in execution.events):
+        return True
+    from .native_execution import uses_bounded_corpus_admission
+
+    if not uses_bounded_corpus_admission(execution):
+        return False
+    catalogs = acquired_body_catalogs(execution)
+    explored_recaps = {
+        catalog_source_identity(catalogs[read.excerpt.catalog_sha256])
+        for read in acquired_body_reads(execution)
+        if isinstance(read, NativeBodyReadObservedV1)
+        and read.excerpt.selector_policy == "native_full_document_v1"
+        and catalogs[read.excerpt.catalog_sha256].source.artifact.source_classification
+            == "dungeonbuddy.source:session_recap"
+    }
+    if not explored_recaps:
+        return False
+    from .native_writer import body_handle
+
+    supported = {
+        catalog_source_identity(support.catalog) for support in writer_passage_supports(execution, body_handle)
+    }
+    return not explored_recaps <= supported
 
 
 def validate_source_exposure(execution, body_reads):

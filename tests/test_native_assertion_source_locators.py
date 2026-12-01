@@ -33,6 +33,10 @@ def core_read(application_state_dsn, tmp_path, monkeypatch):
 def test_complete_core_bytes_are_validated_before_only_the_copy_is_removed(core_read):
     compact = compact_assertion_read(core_read)
     assert type(compact) is NativePlanAssertionReadV2
+    historical_validation = NativePlanAssertionReadV1.model_validate_json(core_read.model_dump_json())
+    prior_compact = NativePlanAssertionReadV2.model_validate(historical_validation.model_dump(
+        exclude={'spans': {'__all__': {'text'}}}))
+    assert compact.model_dump_json(by_alias=True) == prior_compact.model_dump_json(by_alias=True)
     assert compact.assertion == core_read.assertion
     assert compact.evidence == core_read.evidence
     assert [s.model_dump() for s in compact.spans] == [s.model_dump(exclude={'text'}) for s in core_read.spans]

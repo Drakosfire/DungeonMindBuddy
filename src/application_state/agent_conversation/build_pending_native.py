@@ -3,9 +3,25 @@
 These are historical identity/binding checks. Actual current principal, claim,
 selected read and public Core access checks remain with locked read admission.
 """
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from . import types as ledger
 from .build_source_free import effective_pending_source
 from .native_context import BuildPendingContextReceiptV1
+
+
+_guarded_build_turn = ContextVar("_guarded_build_turn", default=None)
+
+
+@contextmanager
+def _guarded_pending_native_prefix(turn):
+    """Expose identity reuse only to closed verifiers of the guarded prefix."""
+    token = _guarded_build_turn.set(turn)
+    try:
+        yield
+    finally:
+        _guarded_build_turn.reset(token)
 
 
 def observed_build_source(receipt, execution):
@@ -13,12 +29,20 @@ def observed_build_source(receipt, execution):
     from .native_context import NativeBuildRequestQueryV1, SurfaceNativeContextReceiptV1
     from .native_execution import NativeBuildSourceSettledV1, validate_context_binding
 
+    guarded = _guarded_build_turn.get()
+    guarded_pair = (guarded is not None and receipt is guarded.graph_context_receipt
+                    and execution is guarded.graph_context_execution)
     if type(receipt) is BuildPendingContextReceiptV1:
+        if guarded_pair:
+            from .build_source_free import _join_pending_source
+
+            return _join_pending_source(receipt, execution)
         return effective_pending_source(receipt, execution)
     if (type(receipt) is not SurfaceNativeContextReceiptV1
             or type(receipt.native_query) is not NativeBuildRequestQueryV1):
         raise ValueError('Observed Build source requires its actual Build receipt')
-    execution = validate_context_binding(receipt, execution)
+    if not guarded_pair:
+        execution = validate_context_binding(receipt, execution)
     settlement = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
     return (settlement.source_authority, settlement.native_query) if settlement is not None else None
 
@@ -30,16 +54,23 @@ def prepared_pending_source(receipt, execution):
     return source
 
 
-def pending_native_owner(turn):
+def pending_native_source_owner(turn):
     """Reconstruct actual stored work before returning its prepared source owner."""
     from .native_execution import uses_build_source_observation
 
     if (type(turn) is not ledger.Turn or turn.status != 'running'
             or not uses_build_source_observation(turn.graph_context_execution)):
         raise ValueError('Pending native retrieval requires its actual running Build owner')
-    current = ledger.Turn.model_validate_json(turn.model_dump_json(by_alias=True))
+    current = turn if turn is _guarded_build_turn.get() else ledger.Turn.model_validate_json(
+        turn.model_dump_json(by_alias=True))
     receipt, execution = current.graph_context_receipt, current.graph_context_execution
-    prepared_pending_source(receipt, execution)
+    with _guarded_pending_native_prefix(current):
+        source = prepared_pending_source(receipt, execution)
+    return receipt, execution, source
+
+
+def pending_native_owner(turn):
+    receipt, execution, _ = pending_native_source_owner(turn)
     return receipt, execution
 
 

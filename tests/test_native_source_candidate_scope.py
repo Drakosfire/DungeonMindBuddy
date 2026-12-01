@@ -208,11 +208,14 @@ def test_episode_resolver_requires_one_observed_edge_with_shared_exact_support(f
         assert result is None
 
 
-def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch):
+@pytest.mark.parametrize("mode", ["episode_focus", "controller_selected", "shared_opening", "possessive_only", "literal_s"])
+def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch, mode):
+    controller_selected = mode != "episode_focus"
     from types import SimpleNamespace as Row
     from application_state.agent_conversation import native_corpus
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from application_state.agent_conversation.native_execution import NativePlanActionV2
     from application_state.agent_conversation.native_plan_assertions import NativeEpisodeCampaignFocusV1
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
 
@@ -223,7 +226,9 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch):
         source_artifact_id=anchor[0], source_revision_id=anchor[1],
     )
     receipt = SurfaceNativeContextReceiptV1.model_construct(native_query=Row(episode_campaign_focus=focus))
-    turn = Row(graph_context_receipt=receipt, user_text="What happened?", graph_context_execution=Row(events=()))
+    turn = Row(graph_context_receipt=receipt, user_text="What happened?", graph_context_execution=Row(events=(), policy=Row(action=NativePlanActionV2.model_construct(
+        source_discovery_mode="controller_selection_v1" if controller_selected else None,
+    ))))
     nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
     nav.adapter = Row(fence=Row(turn=turn))
     nav._source_display = {anchor: display("first", "session-2"), other: display("second", "session-3")}
@@ -243,6 +248,30 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch):
         candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest, section),
             label=pair[0], kind="Exact source section"))
     search = Row(catalogs=catalogs, matches=matches)
+    if mode in {"shared_opening", "possessive_only", "literal_s"}:
+        monkeypatch.setattr(native_corpus, "settled_source_discovery_owner", lambda *_: object())
+        matches[0].matched_terms = ("happened", "specific")
+        matches[1].matched_terms = ("different",)
+        matches[1].distinctiveness_rank = 74
+    if mode in {"possessive_only", "literal_s"}:
+        matches[1].matched_terms = ("s",)
+        turn.user_text = ("What happened to the party’s S?"
+                          if mode == "literal_s" else "What happened to the party’s ward?")
+    if controller_selected:
+        turn.graph_context_receipt = receipt.model_copy(update={"native_query": None})
+        document = RetrievalCandidate(
+            handle=native_corpus.native_full_document_handle(catalogs[0].catalog_sha256),
+            label="Full recap", kind="Explicit full-document read",
+        )
+        offered = [*candidates, document]
+        monkeypatch.setattr(native_corpus, "request_source_discovery_enabled", lambda *_: False)
+        assert nav._scoped_offers(offered, None) == tuple(offered)
+        ranked = nav._scoped_offers(offered, search)
+        assert ranked[:-1] == tuple(candidates[:1] if mode == "possessive_only" else candidates)
+        assert ranked[-1].handle == "expand"
+        nav._expanded = lambda: True
+        assert nav._scoped_offers(offered, search) == tuple(offered)
+        return
     expected = {candidates[0].handle, "expand"}
     assert {row.handle for row in nav._scoped_offers(candidates, search)} == expected
     monkeypatch.setattr(native_corpus, "request_source_discovery_enabled", lambda *_: False)
@@ -251,3 +280,27 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch):
     assert {row.handle for row in nav._scoped_offers(candidates, search)} == expected
     nav._expanded = lambda: True
     assert nav._scoped_offers(candidates, search) == tuple(candidates)
+
+
+def test_expansion_resolves_exact_scope_only_when_an_expansion_was_selected(monkeypatch):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import native_retrieval
+
+    selected = native_retrieval.NativeRetrievalSelectedV2.model_construct(
+        operation="select_candidates", selected_handles=["native-body:section"],
+    )
+    turn = SimpleNamespace(graph_context_execution=SimpleNamespace(events=[selected]))
+    seen = []
+
+    def exact_handle(value):
+        seen.append(value)
+        return "native-corpus-expand:current"
+
+    monkeypatch.setattr(native_retrieval, "source_expansion_handle", exact_handle)
+    assert not native_retrieval.source_expansion_selected(turn)
+    assert not seen
+    selected.selected_handles = ["native-corpus-expand:stale"]
+    assert not native_retrieval.source_expansion_selected(turn)
+    selected.selected_handles = ["native-corpus-expand:current"]
+    assert native_retrieval.source_expansion_selected(turn)
+    assert seen == [turn, turn]

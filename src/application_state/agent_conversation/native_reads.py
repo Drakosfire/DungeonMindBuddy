@@ -16,7 +16,7 @@ from .native_corpus import (
     NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled, validate_request_source_search,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySectionMatchV1,
     build_native_body_catalog, native_corpus_search_handle, native_body_handle,
-    native_full_document_handle, select_native_full_document, select_native_body_excerpt,
+    native_full_document_handle,
 )
 from .native_plan_statements import (
     NativePlanQueryV1, NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1,
@@ -108,9 +108,8 @@ def _owner(turn, *, require_source=False):
     from .native_context import SurfaceNativeContextReceiptV1
     from .native_execution import uses_build_source_observation
     if uses_build_source_observation(turn.graph_context_execution):
-        from .build_pending_native import pending_native_owner, prepared_pending_source
-        receipt, execution = pending_native_owner(turn)
-        authority, _ = prepared_pending_source(receipt, execution)
+        from .build_pending_native import pending_native_source_owner
+        receipt, execution, (authority, _) = pending_native_source_owner(turn)
         if require_source and not isinstance(authority, NativeCorpusAuthorityV1):
             raise ValueError("Native body acquisition requires its available frozen source authority")
         return receipt, execution
@@ -283,14 +282,18 @@ def authorize_request_source_search_locked(turn, *, event_id):
     receipt, execution = _owner(turn, require_source=True)
     if not request_source_discovery_enabled(receipt, execution):
         raise ValueError('Request source discovery requires its actual request-admission protocol')
-    manifest = receipt.assembled_input.manifest_sha256
-    prior = _prior_event(execution, event_id, NativePlanRequestSearchAuthorizedV1,
-        request_manifest_sha256=manifest)
+    from .native_corpus import settled_source_discovery_owner
+    from .build_pending_native import read_source_authority
+
+    settlement = settled_source_discovery_owner(execution, execution.events)
+    binding = ({'source_settlement_event_id': settlement.event_id} if settlement is not None
+               else {'request_manifest_sha256': receipt.assembled_input.manifest_sha256})
+    prior = _prior_event(execution, event_id, NativePlanRequestSearchAuthorizedV1, **binding)
     if prior is not None:
         return prior
     grant = NativePlanRequestSearchAuthorizedV1(event_id=event_id, sequence=len(execution.events),
-        request_manifest_sha256=manifest, context_receipt_sha256=receipt.context_receipt_sha256,
-        execution_policy_sha256=execution.execution_policy_sha256, authority=effective_plan_source_authority(receipt, execution.events),
+        context_receipt_sha256=receipt.context_receipt_sha256, **binding,
+        execution_policy_sha256=execution.execution_policy_sha256, authority=read_source_authority(receipt, execution),
         query_sha256=sha256(turn.user_text.encode()).hexdigest())
     validate_request_source_search(execution, grant)
     return grant
@@ -335,39 +338,45 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
             or capture.authority.acquisition_epoch < authority.acquisition_epoch):
         raise ValueError("Native source capture differs from its frozen authority")
     catalog_authority = capture.authority if pending else authority
+    from .native_corpus import corpus_body_selector, _verified_catalog_term_counts
+    from .native_execution import uses_bounded_corpus_admission
+    frontmatter_aware = uses_bounded_corpus_admission(execution)
     from collections import Counter
     from math import log1p
-    import re
 
     catalogs, candidates = [], []
     query = set(terms(turn.user_text))
     frequency = Counter()
     eligible_count = 0
+    retained_selectors = {
+        (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id):
+            catalog.selector_policy for catalog in prior.catalogs
+    } if prior is not None else {}
     for member in capture.members:
         key = (member.artifact.source_artifact_id, member.revision.source_revision_id)
         body = capture.bodies[key]
-        catalog = build_native_body_catalog(catalog_authority, member, body)
+        selector = retained_selectors.get(key) or corpus_body_selector(member, frontmatter_aware=frontmatter_aware)
+        catalog = build_native_body_catalog(catalog_authority, member, body, selector_policy=selector)
         catalogs.append(catalog)
-        for section in catalog.sections:
-            words = Counter(re.findall(r"\w+", body[section.char_start:section.char_end].casefold()))
+        for section, words, total_words in _verified_catalog_term_counts(catalog, body):
             matched = tuple(sorted(query & words.keys()))
             eligible = section.byte_start != 0 or section.byte_end != catalog.body_bytes
             if eligible:
                 eligible_count += 1
                 frequency.update(matched)
             if matched:
-                candidates.append((catalog.catalog_sha256, section.section_id, matched, words, eligible))
+                candidates.append((catalog.catalog_sha256, section.section_id, matched, words, total_words, eligible))
 
     def score(candidate):
-        _, _, matched, words, _ = candidate
+        _, _, matched, words, total_words, _ = candidate
         return sum(log1p(eligible_count / (1 + frequency[term])) * log1p(words[term])
-                   for term in matched) / words.total() ** 0.30
+                   for term in matched) / total_words ** 0.30
 
     scored = sorted((c for c in candidates if c[-1]), key=lambda c: (-score(c), c[0], c[1]))
     ranks = {(catalog, section): i for i, (catalog, section, *_) in enumerate(scored, 1)}
     matches = [NativeBodySectionMatchV1(catalog_sha256=catalog, section_id=section,
         matched_terms=matched, distinctiveness_rank=ranks.get((catalog, section)))
-        for catalog, section, matched, _, _ in candidates]
+        for catalog, section, matched, _, _, _ in candidates]
     result = NativeBodySearchObservedV1(event_id=event_id,
         sequence=len(execution.events) if prior is None else prior.sequence,
         authorization_event_id=grant.event_id, catalogs=tuple(catalogs), matches=tuple(matches),
@@ -402,7 +411,7 @@ def _body_handle(catalog, retrieval_kind, section_id):
     return handle
 
 
-def _body_group(turn, execution, grants, *, settled=False):
+def _body_group(turn, execution, grants, *, settled=False, current=None):
     """Bind consecutive extents to one selection and their exact catalogs."""
     from . import types as t
     if not grants or len({g.event_id for g in grants}) != len(grants):
@@ -421,15 +430,17 @@ def _body_group(turn, execution, grants, *, settled=False):
         raise ValueError('Native body group lacks its exact producing selection')
     selection = choices[0]
     if not settled:
-        from .native_context import SurfaceNativeContextReceiptV1
-        from .native_retrieval import _current_selection_from_execution
-        if type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1:
-            current = _current_selection_from_execution(execution)
-            if current.operation != 'select_candidates' or any(h not in current.selected_handles for h in handles):
-                raise ValueError("Native body acquisition was not selected by the current controller")
-            if current.controller_attempt_id != selection.controller_attempt_id:
-                raise ValueError('Native body group changed its current controller')
-        elif any(_selected_controller(turn, h) != selection.controller_attempt_id for h in handles):
+        if current is None:
+            from .native_context import SurfaceNativeContextReceiptV1
+            if type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1:
+                from .native_retrieval import _current_selection_from_execution
+                current = _current_selection_from_execution(execution)
+            else:
+                from .build_pending_native import read_selection
+                current = read_selection(turn)
+        if current.operation != 'select_candidates' or any(h not in current.selected_handles for h in handles):
+            raise ValueError("Native body acquisition was not selected by the current controller")
+        if current.controller_attempt_id != selection.controller_attempt_id:
             raise ValueError('Native body group changed its current controller')
     positions = [selection.selected_handles.index(h) for h in handles]
     if positions != list(range(positions[0], positions[0] + len(positions))):
@@ -446,11 +457,14 @@ def authorize_body_reads_locked(turn, *, grants):
     fields = {'event_id', 'search_event_id', 'catalog_sha256', 'retrieval_kind', 'section_id'}
     if type(grants) is not tuple or not grants or any(type(g) is not dict or set(g) != fields for g in grants):
         raise ValueError('Native body grants require a nonempty closed group')
+    from .build_pending_native import read_selection
+
+    current = read_selection(turn)
+    if current.operation != 'select_candidates':
+        raise ValueError("Native body acquisition was not selected by the current controller")
     proposed = tuple(NativeBodyReadAuthorizedV1(**g, sequence=len(execution.events) + i,
-        provider_attempt_id=_selected_controller(turn, _body_handle(
-            _body_catalog(execution, g['search_event_id'], g['catalog_sha256']), g['retrieval_kind'], g['section_id'])))
-        for i, g in enumerate(grants))
-    _, selection = _body_group(turn, execution, proposed)
+        provider_attempt_id=current.controller_attempt_id) for i, g in enumerate(grants))
+    _, selection = _body_group(turn, execution, proposed, current=current)
     priors = tuple(_prior_event(execution, g['event_id'], NativeBodyReadAuthorizedV1,
         **{k: v for k, v in g.items() if k != 'event_id'}) for g in grants)
     if any(priors):
@@ -464,11 +478,24 @@ def authorize_body_reads_locked(turn, *, grants):
     return proposed
 
 
-def _body_observation(auth, catalog, text, *, event_id, sequence):
+def _body_observation(auth, catalog, text, *, event_id, sequence, verified_catalogs):
     excerpt, failure = None, "native_body_unavailable"
     if text is not None:
         try:
-            excerpt = select_native_full_document(catalog, text) if auth.retrieval_kind == 'full_document' else select_native_body_excerpt(catalog, text, auth.section_id)
+            from .native_corpus import _verified_body_excerpt, _verified_full_document, _verify_body_catalog
+
+            key = (catalog.catalog_sha256, text)
+            if key not in verified_catalogs:
+                try:
+                    _verify_body_catalog(catalog, text)
+                except (ValueError, UnicodeError):
+                    verified_catalogs[key] = False
+                else:
+                    verified_catalogs[key] = True
+            if not verified_catalogs[key]:
+                raise ValueError("Native catalog differs from the exact source body")
+            excerpt = (_verified_full_document(catalog, text) if auth.retrieval_kind == 'full_document'
+                       else _verified_body_excerpt(catalog, text, auth.section_id))
             failure = None
         except (ValueError, UnicodeError):
             failure = "native_body_integrity_error"
@@ -533,6 +560,7 @@ def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
             raise ValueError('Native body owner must return verified text or explicit unavailability')
     elif len(members) != 1:
         raise ValueError('Native body group requires detached captures for multiple members')
+    verified_catalogs = {}
     group_ids = {g.event_id for g in issued}
     observations = tuple(e for e in execution.events
         if type(e) is NativeBodyReadObservedV1 and e.authorization_event_id in group_ids)
@@ -540,7 +568,8 @@ def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
         if priors != observations:
             raise ValueError('Native body observation replay is partial or reordered')
         if grouped_capture and any(
-                _body_observation(grant, catalog, text, event_id=prior.event_id, sequence=prior.sequence) != prior
+                _body_observation(grant, catalog, text, event_id=prior.event_id, sequence=prior.sequence,
+                    verified_catalogs=verified_catalogs) != prior
                 for grant, catalog, text, prior in zip(grants, catalogs[:len(grants)], texts, priors, strict=True)):
             raise ValueError('Native body observation replay changed a stored outcome')
         return priors
@@ -560,7 +589,8 @@ def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
         texts = (text,) * len(grants)
     if reads != tuple(dict(event_id=eid, authorization_event_id=aid) for eid, aid in command):
         raise ValueError('Native body group command changed during physical capture')
-    return tuple(_body_observation(g, catalog, text, event_id=eid, sequence=len(execution.events) + i)
+    return tuple(_body_observation(g, catalog, text, event_id=eid, sequence=len(execution.events) + i,
+                 verified_catalogs=verified_catalogs)
         for i, (g, catalog, text, (eid, _)) in enumerate(zip(grants, catalogs[:len(grants)], texts, command, strict=True)))
 
 

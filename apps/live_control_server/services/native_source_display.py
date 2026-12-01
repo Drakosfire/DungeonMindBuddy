@@ -76,14 +76,20 @@ def source_display_name(display, fallback):
     return ' · '.join(parts)
 
 
-def captured_source_presentation(access, world_id):
+def source_display_rows(access, world_id):
+    """Read one coherent metadata-only catalog and its display projection."""
+    from dungeonmind.application.vnext import list_admitted_native_text_sources
+
+    items = list_admitted_native_text_sources(access).sources
+    return tuple(zip(items, source_display_metadata(items, world_id), strict=True))
+
+
+def captured_source_presentation(rows):
     """Freeze readable names and exact revision-bound recap placement."""
     import re
-    from dungeonmind.application.vnext import list_admitted_native_text_sources
-    items = list_admitted_native_text_sources(access).sources
-    displays = source_display_metadata(items, world_id)
+
     presentation = {}
-    for item, display in zip(items, displays, strict=True):
+    for item, display in rows:
         # A current page title cannot name a different historical page version.
         label = (display['label'] if display['status'] == 'available'
                  and display['origin_matches_current_metadata'] is True else None)

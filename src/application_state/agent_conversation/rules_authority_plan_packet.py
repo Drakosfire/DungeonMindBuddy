@@ -199,19 +199,31 @@ def _frame_in_actual_request(body, *, allow_build=False, prose_rules=None) -> Pl
     return frames[0]
 
 
-def packet_input_records(execution, prepared_request_json, *, expected_envelope_sha256, allow_build=False):
+def packet_input_records(execution, prepared_request_json, *, expected_envelope_sha256, allow_build=False, graph_execution=None):
     """Prove physically supplied Rules text once; callers own scope and carrier joins."""
     if sha256(prepared_request_json.encode()).hexdigest() != expected_envelope_sha256:
         raise ValueError("Plan Rules envelope differs from the actual request")
     body = json.loads(prepared_request_json, object_pairs_hook=_unique_object,
         parse_constant=lambda _value: (_ for _ in ()).throw(ValueError("Nonfinite Plan request")))
     observed_calls = [event.call_id for event in execution.events if isinstance(event, RulesQueryObservedV1)]
-    from .native_evidence_view import PLAN_EVIDENCE_HEADING
+    from .native_evidence_view import PLAN_EVIDENCE_HEADING, WORLD_EVIDENCE_HEADING
     messages = body.get("input")
     last = messages[-1] if isinstance(messages, list) and messages else None
     is_plan_prose = (not allow_build and isinstance(last, dict) and last.get("role") == "user"
         and isinstance(last.get("content"), str) and last["content"].startswith(PLAN_EVIDENCE_HEADING))
-    prose_rules = model_rules_frame(build_plan_rules_frame(execution, tuple(observed_calls))) if is_plan_prose else None
+    world_message = last
+    if graph_execution is not None and isinstance(messages, list) and len(messages) >= 3:
+        from .retained_conversation import current_request_message
+
+        current = current_request_message(graph_execution)
+        if current is not None and last == current:
+            # Only the no-Rules retained layout can use the second host message.
+            world_message = messages[1]
+    world_without_rules = (not observed_calls and isinstance(world_message, dict)
+        and world_message.get("role") == "user" and isinstance(world_message.get("content"), str)
+        and world_message["content"].startswith(WORLD_EVIDENCE_HEADING))
+    prose_rules = (model_rules_frame(build_plan_rules_frame(execution, tuple(observed_calls), allow_build=allow_build))
+                   if is_plan_prose or world_without_rules else None)
     frame = _frame_in_actual_request(body, allow_build=allow_build, prose_rules=prose_rules)
     if any(item.lookup >= len(observed_calls) for item in frame.lookups):
         raise ValueError("Plan Rules frame names an unread lookup")
@@ -327,7 +339,8 @@ def verify_native_rules_packet_input(execution, receipt, graph_execution, prepar
         raise ValueError('Shared Rules scope differs from its actual native submission')
     auth, included = validate_native_packet_writer(execution,provider_attempt_id)
     body, frame, outputs, supports = packet_input_records(execution,prepared_request_json,
-        expected_envelope_sha256=expected_envelope_sha256,allow_build=isinstance(action,NativeBuildActionV1))
+        expected_envelope_sha256=expected_envelope_sha256,allow_build=isinstance(action,NativeBuildActionV1),
+        graph_execution=graph_execution)
     from .build_intentional_response import placement_question, selected_action
     selected=selected_action(graph_execution) if isinstance(action,NativeBuildActionV1) else None
     operation=selected.operation if selected is not None else None

@@ -1,4 +1,4 @@
-"""Evaluation-only stop at the real admitted Plan writer-input boundary.
+"""Evaluation-only stop at the real admitted shared writer-input boundary.
 
 No replacement input producer or response is supplied. The ordinary SDK prepares
 its request and APP/Rules authorize it. The default stops before dispatch.
@@ -48,6 +48,8 @@ def validate_context_packet(ready, request, terminal, *, writer_transport=None):
     if len(body) != request["body_size"] or sha256(body).hexdigest() != request["body_sha256"]:
         raise ValueError("Prepared context bytes changed")
     turn = t.Turn.model_validate_json(json.dumps(terminal["turn"]))
+    if turn.graph_context_receipt.work_context.surface_id != ready.get("surface_id", "plan"):
+        raise ValueError("Context packet differs from its captured surface")
     execution = turn.graph_context_execution
     if (turn.status != "interrupted" or turn.claim_expires_at is not None
             or turn.completion is not None or turn.assistant_text is not None
@@ -103,6 +105,43 @@ def validate_context_packet(ready, request, terminal, *, writer_transport=None):
             "request_to_transport_ms": request_to_transport_ms, "prepared_bytes": len(body)}
 
 
+def captured_world_evidence(turn, authorization, payload):
+    """Return the admitted evidence and its physically supplied message."""
+    from application_state.agent_conversation.native_evidence_view import (
+        render_world_evidence, semantic_frame, semantic_frame_in_request, world_evidence_message,
+    )
+    from application_state.agent_conversation.native_execution import NativeBuildActionV1, NativePlayActionV1
+    from application_state.agent_conversation.native_writer import model_frame
+    from application_state.agent_conversation.retained_conversation import validate_dialogue_request
+    from application_state.agent_conversation.types import canonical_sha256
+
+    execution = turn.graph_context_execution
+    if execution.events[authorization.sequence] != authorization:
+        raise ValueError("Evidence request differs from its writer authorization")
+    prefix = execution.model_copy(update={'events': execution.events[:authorization.sequence]})
+    index = validate_dialogue_request(prefix, payload)
+    messages = payload.get('input')
+    if not isinstance(messages, list) or not messages:
+        raise ValueError("Writer evidence requires its actual message array")
+    message = world_evidence_message(messages, index) if type(prefix.policy.action) in (
+        NativeBuildActionV1, NativePlayActionV1,
+    ) else None
+    if message is not None:
+        semantic_frame_in_request(payload, legacy_schemas=(), prose=True)
+        frame = semantic_frame(model_frame(turn.graph_context_receipt, prefix),
+            project_managed_images=type(prefix.policy.action) is NativeBuildActionV1,
+            alias_campaign_scope=bool(authorization.alias_campaign_scope))
+        if message != {'role': 'user', 'content': render_world_evidence(frame)}:
+            raise ValueError("Captured prose differs from the admitted evidence")
+        content = message['content']
+    else:
+        frame = semantic_frame_in_request(payload, legacy_schemas=())
+        content = next((row['content'] for row in messages
+            if semantic_frame_in_request({'input': [row]}, legacy_schemas=()) is not None), None)
+    if frame is None or content is None or canonical_sha256(frame) != authorization.frame_sha256:
+        raise ValueError("Captured writer evidence differs from authorization")
+    return frame, content
+
 def summarize_host_trace(detail, ready, terminal):
     start = ready["request_started_monotonic_ns"]
     end = terminal.get("transport_sink", {}).get("monotonic_ns", ready["ready_monotonic_ns"])
@@ -130,8 +169,11 @@ def summarize_host_trace(detail, ready, terminal):
 
 
 class ContextCapture:
-    def __init__(self, directory, *, writer_transport=False, detailed_trace=False):
+    def __init__(self, directory, *, writer_transport=False, detailed_trace=False, surface_id="plan"):
+        if surface_id not in {"build", "plan"}:
+            raise ValueError("Context capture requires a shared native writer surface")
         self.directory = Path(directory)
+        self.surface_id = surface_id
         self.writer_transport = writer_transport
         self.detailed_trace = detailed_trace
         self.host_intervals = []
@@ -179,7 +221,9 @@ class ContextCapture:
         def authorize(writer, prepared):
             owner.authorization_calls += 1
             if owner.authorization_calls != 1 or not writer.shared:
-                raise ContextReadyStop("Context capture requires one shared native Plan writer")
+                raise ContextReadyStop("Context capture requires one shared native writer")
+            if writer.adapter.turn.graph_context_receipt.work_context.surface_id != owner.surface_id:
+                raise ContextReadyStop("Context capture requires its pinned surface")
             if original_authorize(writer, prepared) is not True:
                 return False
             # Original authorization has populated writer.record's lifecycle
@@ -188,11 +232,10 @@ class ContextCapture:
             turn, event = writer.adapter.turn, writer.authorization
             if writer.prepared is not prepared:
                 raise ContextReadyStop("Writer lifecycle has not retained its prepared context")
-            if turn.graph_context_receipt.work_context.surface_id != "plan":
-                raise ContextReadyStop("Context capture requires the ordinary Plan owner")
             trace = getattr(writer.adapter, "trace", None)
             owner.ready = {
                 "schema": "dmb_benchmark_context_ready_v1", "world_id": turn.world_id,
+                "surface_id": owner.surface_id,
                 "conversation_id": str(turn.conversation_id), "turn_id": str(turn.turn_id),
                 "attempt": turn.attempt, "authorization_event_id": str(event.event_id),
                 "provider_attempt_id": str(event.provider_attempt_id),
@@ -216,7 +259,15 @@ class ContextCapture:
         async def run(writer, *, transport=None, api_key=None):
             # Below GE's real prepared-request gate, not responses.create: the
             # actual SDK bytes and ordinary authorization must still be built.
-            return await original_run(writer, transport=guard, api_key=api_key)
+            try:
+                return await original_run(writer, transport=guard, api_key=api_key)
+            except (ContextReadyStop, WriterIODenied) as exc:
+                # Build executes the writer in its own event loop and settles
+                # ordinary exceptions. Keep the non-retryable stop within the
+                # SDK, then let Build finalize the interrupted claim normally.
+                if owner.surface_id == "build":
+                    raise RuntimeError("Writer stopped by local context capture") from exc
+                raise
 
         with patch.object(PlanJevWriter, "authorize", authorize), patch.object(PlanJevWriter, "run", run):
             token = host_work_observer.set(self.record_host_interval) if self.detailed_trace else None

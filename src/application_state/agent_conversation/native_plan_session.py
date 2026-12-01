@@ -35,9 +35,16 @@ class PlanSessionCommand(str, Enum):
     CONTROLLER = 'authorize_plan_jev_provider'
     OUTCOME = 'record_provider_outcome'
     SELECTION = 'record_plan_jev_retrieval_selection'
+    BUILD_BALLOT = 'authorize_pending_native_retrieval'
+    BUILD_BALLOT_ENTRY = 'enter_pending_app_page_sdk'
+    BUILD_BALLOT_OUTCOME = 'record_pending_app_controller_outcome'
+    BUILD_BALLOT_SELECTION = 'record_pending_native_selection'
+    BUILD_DRAFT_CAPTURE = 'record_build_draft_context'
     BATCH_CONCLUSION = 'conclude_native_read_batch'
     RECORD_GRANT = 'authorize_native_read'
     RECORD_OBSERVATION = 'observe_native_read'
+    BUILD_RECORD_GRANT = 'authorize_pending_native_read'
+    BUILD_RECORD_OBSERVATION = 'observe_pending_native_read'
     DIRECT_GRANTS = 'authorize_native_direct_sources'
     DIRECT_OBSERVATION = 'observe_native_direct_source'
     DIRECT_OBSERVATIONS = 'observe_native_direct_sources'
@@ -104,7 +111,12 @@ class _SessionAdmission(AgentConversationService):
         # Only existing, closed read producers inspect the private materialized
         # prefix. Those owners detach each value passed to an external callback;
         # no generic callback receives the Turn, and no whole-history copy is needed.
-        produced = materialize(conn, turn)
+        if turn is not self._owner._committed:
+            raise ApplicationStateIntegrityError("Session source producer requires its guarded prefix")
+        from .build_pending_native import _guarded_pending_native_prefix
+
+        with _guarded_pending_native_prefix(turn):
+            produced = materialize(conn, turn)
         return tuple(_owned_event(e) for e in produced) if type(produced) is tuple else _owned_event(produced)
 
     def _bind_execution_append(self, context, execution):
@@ -125,10 +137,31 @@ class _SessionAdmission(AgentConversationService):
         candidate = execution.model_copy(update={'events': [*prior.events,
             *(_owned_event(event) for event in execution.events[count:])]})
         with self._owner._measure("plan_append_binding"):
-            return _validate_owned_context_binding(context, candidate)
+            return _validate_owned_context_binding(context, candidate, validated_settlement_prefix=count)
 
-    def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution):
+    def _validate_pending_native_read_owner(self, turn):
+        if turn is not self._owner._committed:
+            raise ApplicationStateIntegrityError("Session source admission requires its guarded prefix")
+        from .build_pending_native import _guarded_pending_native_prefix
+
+        with _guarded_pending_native_prefix(turn):
+            super()._validate_pending_native_read_owner(turn)
+
+    def _check_pending_native_read_access(self, authorize, conn, turn, pages):
+        from types import SimpleNamespace
+
+        # The request's Build access owner needs the World and page coordinates,
+        # never the private mutable execution cached by the session.
+        return authorize(conn, SimpleNamespace(world_id=turn.world_id), deepcopy(pages))
+
+    def _persist_pending_native_read(self, conn, turn, execution):
+        return self._persist_execution_append(conn, world_id=turn.world_id, turn_id=turn.turn_id,
+            expected_revision=turn.revision, execution=execution)
+
+    def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution, locked_turn=None):
         owner = self._owner
+        if locked_turn is not None and locked_turn is not owner._committed:
+            raise ApplicationStateIntegrityError('Session append differs from its guarded turn')
         if expected_revision != owner._committed.revision:
             raise ApplicationStateConflictError('Session append has a stale revision')
         if type(execution.events[-1]) is NativeWriterAuthorizedV1:
@@ -183,7 +216,7 @@ class PlanProviderCheckpoint:
 class NativePlanSession:
     """One nonescaping materialization, serialized with the runtime claim fence."""
 
-    def __init__(self, expected, *, measure=None, authorize_transaction=None, validate_transaction=None):
+    def __init__(self, expected, *, measure=None, authorize_transaction=None, validate_transaction=None, build_source_batch=False):
         self._authorize_transaction = authorize_transaction
         self._validate_transaction = validate_transaction
         self._measure = measure if measure is not None else lambda _: nullcontext()
@@ -192,14 +225,19 @@ class NativePlanSession:
         self._sealed = False
         self._busy = False
         with self._transaction(_ready_dsn()) as conn:
+            # The image locks the root, reference rows and Rules row until
+            # transaction exit. Reconstruct the turn under those same locks.
             image = repo._lock_plan_session_image(conn, expected.world_id, expected.turn_id)
             current = repo.lock_turn(conn, expected.world_id, expected.turn_id)
-            if (current is None or not eligible(current)
+            from .native_execution import uses_build_passage_admission
+            admitted = current is not None and (
+                (current.status == "running" and uses_build_passage_admission(current.graph_context_execution))
+                if build_source_batch else eligible(current))
+            if (image is None or not admitted
                     or (current.conversation_id, current.revision, current.attempt)
                     != (expected.conversation_id, expected.revision, expected.attempt)
                     or current.claim_expires_at is None
-                    or current.claim_expires_at <= repo.database_clock(conn)
-                    or repo._lock_plan_session_image(conn, expected.world_id, expected.turn_id) != image):
+                    or current.claim_expires_at <= repo.database_clock(conn)):
                 raise ApplicationStateConflictError('Readonly session requires its current classified Plan claim')
             self._checkpoint_base_count = repo._activate_plan_checkpoint(conn, current)
         self._committed, self._image = current, image
@@ -273,9 +311,19 @@ class NativePlanSession:
             self._require_live()
             return self._committed.world_id, self._committed.user_text
 
+    def source_authority(self):
+        from .build_pending_native import _guarded_pending_native_prefix, read_source_authority
+
+        with self._lock:
+            self._require_live()
+            turn = self._committed
+            with _guarded_pending_native_prefix(turn):
+                return deepcopy(read_source_authority(turn.graph_context_receipt,
+                                                      turn.graph_context_execution))
+
     def source_batch_catalog(self, catalog_sha256):
         from .native_corpus import NativeBodySearchObservedV1
-        from .plan_jev_decision import current_selection
+        from .native_retrieval import _current_selection_from_execution
 
         with self._lock:
             self._require_live()
@@ -283,18 +331,20 @@ class NativePlanSession:
             search = next(event for event in turn.graph_context_execution.events
                           if isinstance(event, NativeBodySearchObservedV1))
             catalog = next(row for row in search.catalogs if row.catalog_sha256 == catalog_sha256)
-            return search.event_id, tuple(current_selection(turn).selected_handles), deepcopy(catalog)
+            selected = _current_selection_from_execution(turn.graph_context_execution)
+            return search.event_id, tuple(selected.selected_handles), deepcopy(catalog)
 
     def covers_source_selection(self, handle):
-        from .native_corpus import selected_batch_covering_reads
-        from .plan_jev_decision import current_selection
+        from .native_corpus import selected_batch_covering_reads, uses_inspected_passage_selection
+        from .native_retrieval import _current_selection_from_execution
 
         with self._lock:
             self._require_live()
             turn = self._committed
             execution = turn.graph_context_execution
-            return bool(selected_batch_covering_reads(execution, current_selection(turn), handle,
-                require_passage=type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)))
+            selected = _current_selection_from_execution(execution)
+            return bool(selected_batch_covering_reads(execution, selected, handle,
+                require_passage=uses_inspected_passage_selection(execution)))
 
     def execute_source_events(self, command: PlanSessionCommand, *, expected_revision, expected_attempt, **fields):
         return self._execute(command, expected_revision=expected_revision,
@@ -319,7 +369,8 @@ class NativePlanSession:
                         rows = owned['grants']
                     elif command in (PlanSessionCommand.BODY_OBSERVATIONS, PlanSessionCommand.DIRECT_OBSERVATIONS):
                         rows = owned['reads']
-                    elif command is PlanSessionCommand.DIRECT_OBSERVATION:
+                    elif command in (PlanSessionCommand.DIRECT_OBSERVATION, PlanSessionCommand.BUILD_RECORD_GRANT,
+                                     PlanSessionCommand.BUILD_RECORD_OBSERVATION):
                         rows = (owned,)
                     else:
                         raise ApplicationStateIntegrityError('Session source export requires a supported native read command')
@@ -368,6 +419,14 @@ class NativePlanSession:
                 raise
             finally:
                 self._busy = False
+
+    def detach(self):
+        """Hand back the validated claim while leaving its durable suffix intact."""
+        with self._lock:
+            self._require_live()
+            snapshot = deepcopy(self._committed)
+            self._seal()
+            return snapshot
 
     def finish(self):
         """Rehydrate the genuine complete Turn before the writer frontier."""

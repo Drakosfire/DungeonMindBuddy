@@ -413,7 +413,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,captured_ballot=None,cite_native_recap=False,native_target_override=None):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,exact_passage=False,worldbuilding_source=False,stafl_target=None,captured_ballot=None,cite_native_recap=False,native_target_override=None):
     if failure == 'retry_controller_bad_request':
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         observe = native_corpus_source.observe_build_source_pointer
@@ -665,7 +665,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         admission=publish_native_text_source_evidence(repository=lane.repo,domain_contract=dungeonbuddy_world_domain_contract(),
             semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),request=NativeTextSourceAdmissionV1(
                 space_id=world,admission_id='human-selected-source',expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
-                created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification='dungeonbuddy.source:session_recap',authority='primary',
+                created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),
+                source_classification=('dungeonbuddy.source:worldbuilding' if worldbuilding_source
+                    else 'dungeonbuddy.source:session_recap'),authority='primary',
                 visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=[dict(client_ref='opening',evidence_role='context',start_byte=0,end_byte=len(raw),expected_slice_sha256=sha256(raw).hexdigest())]))
         if authored_source:
             context=prepare_native_source_context(managed_world_id=world,principal=GM,repository=lane.repo,
@@ -764,6 +766,14 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 or (saved_statblock and c['kind'].startswith('Saved statblock'))
                 or ((failure=='used_rules' or failure=='mixed_questions' and writer.review is not None) and c['kind']=='public_rules_lookup')
                 or (native_body and c['kind'] in ({'Explicit admitted full-source read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Explicit admitted full-source read; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
+            if read_optional_page:
+                selected.update(i for i, candidate in enumerate(candidates)
+                    if candidate['kind'] == 'Saved authored Worldbuilding page'
+                    and candidate['label'] == 'Optional lore')
+            if exact_passage:
+                sections = {i for i, candidate in enumerate(candidates)
+                    if candidate["kind"] in {"Exact source section", "Select passage from inspected source"}}
+                selected = sections or selected
             if (stafl_target or cite_native_recap) and candidates:
                 sections = {i for i, c in enumerate(candidates)
                     if c["kind"] in {"Exact source section", "Select passage from inspected source"}
@@ -772,7 +782,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     if c["kind"] == "Source lexical navigation; not evidence or semantic completeness"}
                 selected = sections or navigation or selected
             if failure == "deferred_graph_citation":
-                selected = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+                graph = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+                selected = selected | graph if exact_passage else graph
+            if direct_source == 'recap-explore-only' and not selected:
+                selected = {i for i, candidate in enumerate(candidates)
+                    if candidate['kind'].startswith('Expand to all other admitted native sources')}
             if direct_source == 'covered-batch' and candidates:
                 scanned = any(c['kind'].startswith('Navigation scan:')
                     for c in body['state'].get('examined_subjects', []))
@@ -935,8 +949,24 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             inputs = [json.loads(body['input'])] if isinstance(body['input'], str) else [json.loads(row['content']) for row in body['input'] if row['content'].lstrip().startswith('{')]
             if mode:
                 inputs=[inputs[0]['native_evidence'],inputs[0]['surface_work']]
-            from application_state.agent_conversation.native_evidence_view import is_semantic_frame
-            frame = next(row for row in inputs if is_semantic_frame(row))
+            from application_state.agent_conversation.native_evidence_view import (
+                WORLD_EVIDENCE_HEADING, is_semantic_frame, render_world_evidence, semantic_frame,
+            )
+
+            frame = next((row for row in inputs if is_semantic_frame(row)), None)
+            prose = [row["content"] for row in body["input"] if isinstance(row, dict)
+                     and row["content"].startswith(WORLD_EVIDENCE_HEADING)]
+            if prose:
+                from application_state.agent_conversation.native_writer import NATIVE_WRITER_TYPES, model_frame
+
+                turn = self.adapter.fence.turn
+                execution = turn.graph_context_execution
+                authorization = next(event for event in execution.events if type(event) in NATIVE_WRITER_TYPES)
+                prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
+                frame = semantic_frame(model_frame(turn.graph_context_receipt, prefix),
+                    project_managed_images=True, alias_campaign_scope=True)
+                assert prose == [render_world_evidence(frame)]
+            assert frame is not None
             work = next(row['build_work'] for row in inputs if 'build_work' in row)
             selected_work = work.get('requested_work', {})
             if (
@@ -954,9 +984,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     'code': 'unsupported_value'}})
             if not mode:
                 if requested_work == "review_lore_page" and self.adapter.turn.sequence == 2:
-                    assert len(inputs) == 5
                     assert inputs[:2] == [{"conversation": message}, {"conversation": ""}]
-                    assert inputs[-1] == frame
+                    assert body['input'][-1]['content'] == render_world_evidence(frame)
                 else:
                     from application_state.agent_conversation.retained_conversation import dialogue_messages, current_request_message
                     expected = dialogue_messages(self.adapter.turn.graph_context_execution)
@@ -965,21 +994,23 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                             for pair in getattr(self.adapter, "build_frozen_history", ())
                             for role in ("user", "assistant")]
                     current = current_request_message(self.adapter.turn.graph_context_execution)
-                    start = 3 if current is not None else 0
+                    rules = next((row for row in inputs if set(row) == {'lookups', 'ruleset', 'supports'}), None)
+                    assert rules is None or rules['lookups']
+                    frame_count = 2 + (rules is not None)
+                    start = frame_count if current is not None else 0
                     assert isinstance(body['input'], list)
-                    assert len(body['input']) == len(expected) + 3 + (current is not None)
+                    assert len(body['input']) == len(expected) + frame_count + (current is not None)
                     if current is not None:
                         assert body['input'][-1] == current
                     for row, wanted in zip(body['input'][start:start+len(expected)], expected, strict=True):
                         assert row['role'] == wanted['role']
                         assert json.loads(row['content']) == json.loads(wanted['content'])
-                    assert inputs[start:start+len(expected)] == [json.loads(row['content']) for row in expected]
-                    frames = body['input'][:3] if current is not None else body['input'][-3:]
+                    json_start = start - (current is not None)
+                    assert inputs[json_start:json_start+len(expected)] == [json.loads(row['content']) for row in expected]
+                    frames = body['input'][:frame_count] if current is not None else body['input'][-frame_count:]
                     assert all(row['role'] == 'user' for row in frames)
-                    decoded = [json.loads(row['content']) for row in frames]
-                    assert decoded[0] == {"build_work": work}
-                    assert set(decoded[1]) == {'lookups', 'ruleset', 'supports'}
-                    assert decoded[2] == frame
+                    assert json.loads(frames[0]['content']) == {"build_work": work}
+                    assert frames[-1]["content"] == render_world_evidence(frame)
             if self.adapter.submitted_intent.reviewed_step is not None:
                 from application_state.agent_conversation.reviewed_action import writer_scope,SCOPE_KEY
                 scope=writer_scope(self.adapter._broker_execution())
@@ -1145,14 +1176,15 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 acquired = corpus.acquired_body_reads(self.adapter._broker_execution())
                 assert acquired
                 exposed = frame['native_body_evidence']['excerpts']
-                assert bool(exposed) == (bool(authored_source) or native_body != 'irrelevant')
+                if direct_source != 'recap-explore-only':
+                    assert bool(exposed) == (bool(authored_source) or native_body != 'irrelevant')
                 if exposed:
                     candidate['answer_segments'].append(dict(kind='native_body_claim',
                         text='The source describes a source-local episode.',
                         excerpt_handles=[r['excerpt_handle'] for r in exposed]))
                 else:
                     assert all(r.excerpt.text not in json.dumps(frame) for r in acquired)
-            if using_prior_citations:
+            if using_prior_citations and (source_answer_output != "creative" or frame["native_body_evidence"]["excerpts"]):
                 exposed = frame["native_body_evidence"]["excerpts"]
                 assert exposed
                 retained = next((event for event in self.adapter.turn.graph_context_execution.events
@@ -2615,6 +2647,33 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
     import psycopg
+
+    from apps.live_control_server.services.agent_context_trace_collector import ContextTraceCollector
+
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+    replay_inputs = []
+    authorize = PlanJevDispatch.authorize
+
+    def record_ballot(dispatch, prepared):
+        admitted = authorize(dispatch, prepared)
+        if admitted and dispatch._pending_prefix is not None:
+            replay_inputs.append(json.loads(dispatch.proof["parent_request_json"]))
+        return admitted
+
+    monkeypatch.setattr(PlanJevDispatch, "authorize", record_ballot)
+
+    starts = []
+    append_progress = ContextTraceCollector._append_observation_locked
+
+    def record_progress(collector, observation, **fields):
+        trace = append_progress(collector, observation, **fields)
+        if (observation.kind == "context_decision" and observation.action == "expanded"
+                and observation.policy_version == "native_source_section_read_progress_v2"):
+            starts.append((observation, *fields.get("following_decisions", ())))
+        return trace
+
+    monkeypatch.setattr(ContextTraceCollector, "_append_observation_locked", record_progress)
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_corpus import acquired_body_reads
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
@@ -2622,6 +2681,40 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from dataclasses import replace
+    selected = NativeBodyNavigation._select_with_read_session
+    advanced = []
+
+    def select_at_newer_epoch(navigation, handles, source_session, *, acknowledged=False):
+        adapter = navigation.adapter
+        context = adapter.native_corpus_context
+        if any(handle.startswith("native-body:") for handle in handles):
+            authority = context.authority
+            adapter.native_corpus_context = replace(context, authority=authority.model_copy(
+                update={"acquisition_epoch": authority.acquisition_epoch + 1}))
+            advanced.append(True)
+            try:
+                assert acknowledged
+                with monkeypatch.context() as inside_selection:
+                    inside_selection.setattr(navigation, "offered",
+                        lambda: pytest.fail("Acknowledged read rebuilt the source ballot"))
+                    return selected(navigation, handles, source_session, acknowledged=acknowledged)
+            finally:
+                adapter.native_corpus_context = context
+        return selected(navigation, handles, source_session, acknowledged=acknowledged)
+
+    monkeypatch.setattr(NativeBodyNavigation, "_select_with_read_session", select_at_newer_epoch)
+    from application_state.agent_conversation.native_plan_session import _SessionAdmission
+    guarded_appends = []
+    guarded_append = _SessionAdmission._persist_pending_native_read
+
+    def record_guarded(owner, conn, turn, execution):
+        guarded_appends.extend(event.kind for event in execution.events[len(turn.graph_context_execution.events):])
+        return guarded_append(owner, conn, turn, execution)
+
+    monkeypatch.setattr(_SessionAdmission, "_persist_pending_native_read", record_guarded)
+
     appended = []
     append = repository._append_plan_session_events
 
@@ -2629,6 +2722,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         image = append(conn, **kwargs)
         if image is not None:
             assert dict(image[0])["graph_context_execution"] == dict(kwargs["before"][0])["graph_context_execution"]
+            assert b'"native_build_source_settled_v1"' not in dict(image[0])["graph_context_execution"]
             appended.extend(event.kind for event in kwargs["execution"].events[kwargs["prior_count"]:])
         return image
 
@@ -2637,7 +2731,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     inline_writer_events = []
     settle_writer = repository._persist_plan_writer_frontier
 
-    def compare_writer_settlement(conn, turn, execution, image):
+    def compare_writer_settlement(conn, turn, execution, image=None):
         # Exercise the old full-write storage path with the same validated
         # writer event and exact prepared request identity in a rollback scope.
         with conn.transaction(force_rollback=True):
@@ -2688,7 +2782,45 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         return client.post("/api/live/agent/turn", json=body)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
-        native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads)
+        native_body="direct_support", dispatch=send, capture_pending=True,
+        native_source_text=("---\nsource_class: observed_session_recap\n---\n\n"
+                            "# Opening\nA proposed note about this episode.\n# Episode\nThe source describes a source-local episode.\n"),
+        exact_passage=True, finish_after_reads=finish_after_reads)
+    from application_state.agent_conversation.native_corpus import (
+        NativeBodySearchObservedV1, NativePlanRequestSearchAuthorizedV1,
+    )
+    from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+
+    events = case.turn.graph_context_execution.events
+    settlement, = [event for event in events if type(event) is NativeBuildSourceSettledV1]
+    search_grant, = [event for event in events if type(event) is NativePlanRequestSearchAuthorizedV1]
+    search_result, = [event for event in events if type(event) is NativeBodySearchObservedV1]
+    ballot = next(event for event in events if type(event) is NativeRetrievalAuthorizedV1)
+    assert search_grant.source_settlement_event_id == settlement.event_id
+    assert search_result.authorization_event_id == search_grant.event_id
+    assert settlement.sequence < search_grant.sequence < search_result.sequence < ballot.sequence
+    assert guarded_appends.index(search_grant.kind) < guarded_appends.index(search_result.kind)
+    assert guarded_appends.count(search_grant.kind) == guarded_appends.count(search_result.kind) == 1
+    if interrupt_after is None:
+        from application_state.agent_conversation.native_retrieval import (
+            pending_build_response_item_id, validate_decision_phases,
+        )
+
+        trace, = AgentConversationService().list_context_trace_attempts(
+            world_id=case.turn.world_id, turn_id=case.turn.turn_id)
+        material_ids = [material.item_id for observation in trace.observations
+                        if observation.kind == "context_snapshot" for material in observation.materials]
+        for authorization in [event for event in events if type(event) is NativeRetrievalAuthorizedV1]:
+            attempt = authorization.provider_attempt_id
+            assert material_ids.count(pending_build_response_item_id(case.turn.graph_context_receipt, attempt)) == 1
+            assert f"unvalidated-native-retrieval-result:{attempt}" not in material_ids
+
+        for prefix_end in (search_grant.sequence, search_result.sequence):
+            prefix = [*events[:prefix_end], ballot.model_copy(update={'sequence': prefix_end})]
+            early = case.turn.graph_context_execution.model_copy(update={'events': prefix})
+            with pytest.raises(ValueError, match='First Build retrieval requires settled bounded discovery'):
+                validate_decision_phases(early)
     if interrupt_after is not None:
         assert case.response.status_code >= 400, case.response.text
         events, = committed
@@ -2711,7 +2843,16 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         return
     assert case.response.status_code == 200, case.response.text
     assert acquired_body_reads(case.turn.graph_context_execution)
+    assert advanced
+    [shared_start] = starts
+    assert len(shared_start) == 2
+    assert shared_start[1].sequence == shared_start[0].sequence + 1
+    assert shared_start[0].elapsed_ms == shared_start[1].elapsed_ms
+    assert "native_body_read_observed_v1" in guarded_appends
     events = case.turn.graph_context_execution.events
+    assert not any(isinstance(event, t.BuildWriterEvidenceSelectionV1) for event in events)
+    assert not any(isinstance(event, t.ProviderAttemptAuthorizedEventV5)
+        and event.context_phase == "writer_selection" for event in events)
     conclusions = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
     last_selection = next(event for event in reversed(events) if event.kind == "native_retrieval_selected_v2")
     if finish_after_reads:
@@ -2721,9 +2862,16 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     else:
         assert not conclusions
         assert last_selection.operation == "finish_retrieval"
+    if not finish_after_reads:
+        reviewed = replay_inputs[-1]["examined_candidates"]
+        assert any(row["kind"].startswith("Acquired exact source text") for row in reviewed)
+        assert all("reviewed_passage" not in row for row in reviewed)
     writer_event, = inline_writer_events
     sent, = case.writer.calls
+    assert b"source_class: observed_session_recap" not in sent.content
+    assert b"The source describes a source-local episode." in sent.content
     assert sha256(sent.content).hexdigest() == writer_event.envelope_sha256
+    assert appended.count("native_build_source_settled_v1") == 1
     assert any("read_authorized" in kind or "source_authorized" in kind for kind in appended)
     assert any("read_observed" in kind or "source_observed" in kind for kind in appended)
     with psycopg.connect(application_state_dsn) as conn:
@@ -4488,10 +4636,11 @@ def test_current_build_limits_reject_unknown_codes_and_retired_echo_fields(lane,
     assert case.turn.completion is None
 
 
-@pytest.mark.parametrize('mutation', ['unknown_format', 'malformed_schema', 'raw_carrier', 'retired_schema'])
+@pytest.mark.parametrize('mutation', ['unknown_format', 'malformed_schema', 'raw_carrier', 'retired_schema', 'altered_prose'])
 def test_current_build_generic_policy_cannot_be_forged_in_recomputed_sdk_packet(lane, tmp_path, monkeypatch, mutation):
     from copy import deepcopy
     from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+    from application_state.agent_conversation.native_evidence_view import WORLD_EVIDENCE_HEADING
     from application_state.agent_conversation.native_writer import model_frame
     original = PlanJevWriter.__init__
     def forge(self, *args, **kwargs):
@@ -4512,9 +4661,11 @@ def test_current_build_generic_policy_cannot_be_forged_in_recomputed_sdk_packet(
             base['required'].append('requested_detail_gaps')
             return
         for message in self.messages:
-            frame = json.loads(message['content'])
-            if 'native_body_evidence' not in frame:
+            if not message['content'].startswith(WORLD_EVIDENCE_HEADING):
                 continue
+            if mutation == 'altered_prose':
+                message['content'] += '\nInvented evidence.'
+                break
             frame = model_frame(self.adapter.turn.graph_context_receipt, self.adapter.turn.graph_context_execution)
             self.provider_frame = frame
             message['content'] = json.dumps(frame)
@@ -4537,19 +4688,37 @@ def test_current_build_generic_policy_cannot_be_forged_in_recomputed_sdk_packet(
 ])
 def test_background_scope_guidance_reaches_actual_sdk_and_respects_the_offered_choice(
         lane, tmp_path, monkeypatch, scope, message):
-    from application_state.agent_conversation.build_intentional_response import SOURCE_NEED_GUIDANCE
+    from application_state.agent_conversation.build_intentional_response import (
+        FUTURE_RETAINED_CITATION_SOURCE_NEED_GUIDANCE, SOURCE_NEED_GUIDANCE,
+    )
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
     case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
         requested_work='discuss', source_need=scope, read_optional_page=True,
-        source_answer_output='typed' if scope == 'source_lookup' else 'creative', message=message)
+        source_answer_output='typed' if scope == 'source_lookup' else 'creative',
+        message=message, finish_after_reads=True, capture_pending=scope == "source_lookup",
+        dispatch=send if scope == "source_lookup" else None)
     assert case.response.status_code == 200, case.response.text
     opening = next(json.loads(call.content) for call in case.decisions.calls
         if 'source_need' in json.loads(call.content)['questions'])
-    assert opening['questions']['source_need']['instructions'] == SOURCE_NEED_GUIDANCE
+    expected_guidance = (FUTURE_RETAINED_CITATION_SOURCE_NEED_GUIDANCE
+                         if scope == 'source_lookup' else SOURCE_NEED_GUIDANCE)
+    assert opening['questions']['source_need']['instructions'] == expected_guidance
     assert opening['state']['user_question'] == message
     reads = [event for event in case.turn.graph_context_execution.events if event.kind == 'build_related_page_read_v1']
     claims = [row for row in case.turn.completion.answer_segments if row.kind == 'related_page_claim']
     if scope == 'source_lookup':
         assert reads and claims
+        kinds = {event.kind for event in case.turn.graph_context_execution.events}
+        assert 'build_app_page_selection_authorized_v1' not in kinds
+        assert 'build_app_coverage_decided_v1' not in kinds
+        assert 'native_read_batch_concluded_v1' in kinds
+        from application_state.agent_conversation.build_source_free import shared_build_page_selection
+
+        with pytest.raises(ValueError, match='exact acknowledged offer'):
+            shared_build_page_selection(case.turn.graph_context_execution.events, uuid4())
         opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{claims[0].read_id}')
         assert opened.status_code == 200
         assert opened.json()['markdown'] == 'The local node is proposed to want freedom.'
@@ -5046,21 +5215,121 @@ def test_eager_followup_rejects_inadmissible_pdf_support(lane, tmp_path, monkeyp
     from apps.live_control_server.services import agent_turn_service
     monkeypatch.setattr(agent_turn_service, "_pending_build_startup_eligible", lambda *args, **kwargs: False)
     test_followup_rejects_inadmissible_fresh_stored_statblock_support(lane, tmp_path, monkeypatch, component, value)
-def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize("worldbuilding", [True, False], ids=["world-source", "explored-recap"])
+def test_pending_build_single_section_world_source_reopens(lane, tmp_path, monkeypatch, worldbuilding):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services import plan_source_turn
+
+    monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+    monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    text = "# Episode\nThe source describes a source-local episode.\n"
+    if not worldbuilding:
+        text += "# Later\nThe party went home.\n"
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
+        native_body="direct_support", direct_source=True if worldbuilding else "recap-explore-only",
+        native_source_text=text, worldbuilding_source=worldbuilding, dispatch=send,
+        capture_pending=True, finish_after_reads=True)
+    assert case.response.status_code == 200, case.response.text
+    if not worldbuilding:
+        from application_state.agent_conversation import native_corpus
+
+        execution = case.turn.graph_context_execution
+        read, = [read for read in native_corpus.acquired_body_reads(execution) if read.excerpt.text == text]
+        assert native_corpus.body_input_partial(execution)
+        assert "The party went home." not in case.writer.calls[0].content.decode()
+
+        catalog = native_corpus.acquired_body_catalogs(execution)[read.excerpt.catalog_sha256]
+        assert catalog.selector_policy == "markdown_sections_v3"
+        # A proven passage from the same exact source may have been admitted
+        # under a different catalog capture epoch.
+        newer_authority = catalog.authority.model_copy(
+            update={"acquisition_epoch": catalog.authority.acquisition_epoch + 1})
+        newer_catalog = native_corpus.build_native_body_catalog(
+            newer_authority, catalog.source, text, selector_policy=catalog.selector_policy)
+        assert newer_catalog.catalog_sha256 != catalog.catalog_sha256
+        monkeypatch.setattr(native_corpus, "acquired_body_reads", lambda _: (read,))
+        monkeypatch.setattr(native_corpus, "writer_passage_supports",
+            lambda *_: (SimpleNamespace(catalog=newer_catalog),))
+        assert not native_corpus.body_input_partial(execution)
+        return
+    reopened = []
+    for index, _ in enumerate(case.turn.completion.native_body_citations):
+        path = f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}"
+        opened = case.client.get(path)
+        assert opened.status_code == 200, opened.text
+        reopened.append(opened.json()["content"])
+    assert text in reopened
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch, mixed):
+    from application_state.agent_conversation.native_plan_session import NativePlanSession, PlanSessionCommand
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services import plan_source_turn
 
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+    monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+    sessions = []
+    original = NativePlanSession.__init__
+
+    def track(session, expected, **kwargs):
+        if kwargs.get("build_source_batch"):
+            sessions.append(tuple(event.event_id for event in expected.graph_context_execution.events))
+        original(session, expected, **kwargs)
+
+    monkeypatch.setattr(NativePlanSession, "__init__", track)
+
+    conclusions_in_session = []
+    execute = NativePlanSession.execute
+
+    def track_conclusion(session, command, **fields):
+        if command is PlanSessionCommand.BATCH_CONCLUSION:
+            conclusions_in_session.append(fields["selection_event_id"])
+        return execute(session, command, **fields)
+
+    monkeypatch.setattr(NativePlanSession, "execute", track_conclusion)
+
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    offered_after_selection = []
+    offered = NativeBodyNavigation.offered
+
+    def track_menu(navigation):
+        events = navigation.adapter.fence.turn.graph_context_execution.events
+        selection = next((event for event in reversed(events) if event.kind == "native_retrieval_selected_v2"), None)
+        if selection is not None:
+            offered_after_selection.append(selection.event_id)
+        return offered(navigation)
+
+    monkeypatch.setattr(NativeBodyNavigation, "offered", track_menu)
 
     def send(client, world, body, decisions):
         return client.post("/api/live/agent/turn", json=body)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation", False, False, False,
-        message="Describe A and B.", dispatch=send, capture_pending=True, finish_after_reads=True)
+        message="Describe A and B and the copper bell." if mixed else "Describe A and B.",
+        dispatch=send, capture_pending=True, finish_after_reads=True,
+        native_body="direct_support" if mixed else None, exact_passage=mixed,
+        native_source_text="# Opening\nThe group gathered.\n# Episode\nThey rang the copper bell.\n" if mixed else None)
     assert case.response.status_code == 200, case.response.text
     assert case.turn.graph_context_receipt.native_query.schema_ == "dmb_native_build_request_query_v1"
     events = case.turn.graph_context_execution.events
     conclusion, = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
     assert conclusion.read_event_ids
+    assert conclusions_in_session == ([conclusion.selection_event_id] if mixed else [])
+    if mixed:
+        selection = next(event for event in events if event.event_id == conclusion.selection_event_id)
+        assert any(handle.startswith("native-object:") for handle in selection.selected_handles)
+        assert any(handle.startswith("native-body:") for handle in selection.selected_handles)
+        assert sum(selection.event_id in prefix for prefix in sessions) == 1
+        assert offered_after_selection.count(selection.event_id) == 1
+        assert any(event.kind == "native_body_read_observed_v1" for event in events
+                   if event.event_id in conclusion.read_event_ids)
     citations = case.turn.completion.native_assertion_citations
     assert citations and {citation.read_event_id for citation in citations} <= set(conclusion.read_event_ids)
     citation = citations[0]
@@ -5097,6 +5366,18 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
         plan_jev_driver,
     )
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
+
+    from application_state.agent_conversation.native_plan_session import NativePlanSession, PlanSessionCommand
+
+    commands = []
+    execute = NativePlanSession.execute
+
+    def record_command(session, command, **fields):
+        result = execute(session, command, **fields)
+        commands.append((session, command))
+        return result
+
+    monkeypatch.setattr(NativePlanSession, "execute", record_command)
 
     class RestartWorker(Exception):
         pass
@@ -5148,5 +5429,76 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
 
     monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", stop_after_observation)
     monkeypatch.setattr(plan_jev_driver.PlanJevDriver, "run", run_and_resume)
-    test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, monkeypatch, "page_body")
+    from apps.live_control_server.services.agent_turn_trace import host_work_observer
+
+    spans = []
+    token = host_work_observer.set(lambda _, name, start, end, failed: spans.append((name, start, end, failed)))
+    try:
+        test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, monkeypatch, "page_body")
+    finally:
+        host_work_observer.reset(token)
+    required = {"build_retained_context_admission", "build_saved_page_acquisition", "build_saved_page_coverage",
+                "build_native_source_preparation", "build_initial_source_discovery"}
+    assert required <= {name for name, start, end, failed in spans if start <= end and not failed}
     assert len(recovered) == 1
+    ballot = (PlanSessionCommand.BUILD_BALLOT, PlanSessionCommand.BUILD_BALLOT_ENTRY,
+              PlanSessionCommand.BUILD_BALLOT_OUTCOME, PlanSessionCommand.BUILD_BALLOT_SELECTION)
+    discovery = (PlanSessionCommand.REQUEST_SEARCH_GRANT, PlanSessionCommand.BODY_SEARCH_OBSERVATION)
+    path = tuple((session, command) for session, command in commands if command in (*discovery, *ballot))
+    assert tuple(command for _, command in path) == (*discovery, *ballot)
+    assert all(session is path[0][0] for session, _ in path)
+
+
+def test_ordinary_anchored_build_never_resolves_core(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services import native_graph_reads
+
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        with monkeypatch.context() as patch:
+            patch.setattr(native_corpus_source, "observe_build_source_pointer",
+                lambda **_: pytest.fail("Anchored Build looked up Core coordinates"))
+            patch.setattr(native_graph_reads, "prepare_query",
+                lambda *args, **kwargs: pytest.fail("Anchored Build prepared a Graph query"))
+            return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work="discuss", source_need="anchored", source_answer_output="creative",
+        message="Discuss this proposed direction without looking anything up.",
+        capture_pending=True, dispatch=send)
+    assert case.response.status_code == 200, case.response.text
+    assert case.turn.graph_context_receipt.source_authority.resolution_pending
+    kinds = {event.kind for event in case.turn.graph_context_execution.events}
+    assert "build_opening_intent_selected_v1" in kinds
+    assert kinds.isdisjoint({"native_build_source_settled_v1", "native_build_source_unavailable_v1",
+                             "native_retrieval_authorized_v1", "build_related_page_read_v1"})
+
+
+def test_ordinary_build_records_missing_core_only_after_source_scope(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services import native_graph_reads
+    from application_state.agent_conversation.build_source_free import BuildSourceObservationV1
+
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+
+        def missing(**fields):
+            assert any("source_need" in json.loads(call.content)["questions"] for call in decisions.calls)
+            return BuildSourceObservationV1(managed_world_id=fields["managed_world_id"], binding=None,
+                requested_revision_id=fields["revision_id"], observed_head_revision_id=None)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(native_corpus_source, "observe_build_source_pointer", missing)
+            patch.setattr(native_graph_reads, "prepare_query",
+                lambda *args, **kwargs: pytest.fail("Missing Core unexpectedly prepared a Graph query"))
+            return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work="discuss", source_need="source_lookup", source_answer_output="creative",
+        message="What do the played sessions establish about the local node?",
+        capture_pending=True, dispatch=send)
+    assert case.response.status_code == 200, case.response.text
+    event, = [e for e in case.turn.graph_context_execution.events if e.kind == "native_build_source_unavailable_v1"]
+    assert event.failure_code == "native_source_identity_unavailable"
+    assert not any(e.kind in {"native_retrieval_authorized_v1", "build_writer_evidence_selection_v2"}
+                   for e in case.turn.graph_context_execution.events)

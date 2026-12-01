@@ -191,20 +191,30 @@ def validate_dialogue_request(execution, body):
     messages = body.get("input")
     current = current_request_message(execution)
     if current is not None:
-        if (not isinstance(messages, list) or len(messages) != len(expected) + 4
-                or messages[3:-1] != expected or messages[-1] != current):
+        if not isinstance(messages, list) or not messages:
+            raise ValueError("Writer requires its retained conversation")
+        frame_count = len(messages) - len(expected) - 1
+        if (frame_count not in (2, 3) or messages[frame_count:-1] != expected or messages[-1] != current):
             raise ValueError("Writer omitted, moved or changed its frozen full conversation or current request")
+        frames = messages[:frame_count]
         if any(not isinstance(message, dict) or set(message) != {'role', 'content'}
-               or message['role'] != 'user' for message in messages[:3]):
-            raise ValueError("Retained writer frames must remain user data")
+               or message['role'] != 'user' or not isinstance(message['content'], str) for message in frames):
+            raise ValueError("Retained writer frames must remain user text")
         from .source_writer_output import strict_json
         from .native_build_work_view import is_semantic_frame as build_frame
-        from .native_evidence_view import is_semantic_frame as evidence_frame
-        frames = [strict_json(message['content']) for message in messages[:3]]
-        if (not build_frame(frames[0]) or not isinstance(frames[1], dict)
-                or set(frames[1]) != {'ruleset', 'lookups', 'supports'} or not evidence_frame(frames[2])):
+        from .native_evidence_view import WORLD_EVIDENCE_HEADING, is_semantic_frame as evidence_frame
+
+        evidence = frames[-1]['content']
+        world_prose = evidence.startswith(WORLD_EVIDENCE_HEADING)
+        if frame_count == 3:
+            rules = strict_json(frames[1]['content'])
+            valid_rules = isinstance(rules, dict) and set(rules) == {'ruleset', 'lookups', 'supports'}
+        else:
+            valid_rules = world_prose
+        if (not build_frame(strict_json(frames[0]['content'])) or not valid_rules
+                or not (world_prose or evidence_frame(strict_json(evidence)))):
             raise ValueError("Retained writer changed its producing frame order")
-        return  # Each frame's owning validator separately binds its exact content.
+        return frame_count - 1  # Each frame's owner still binds its exact content.
     # Historical presentations keep their original prefix and producing bytes.
     if not isinstance(messages, list) or messages[:len(expected)] != expected:
         raise ValueError("Writer omitted or changed its frozen full conversation")

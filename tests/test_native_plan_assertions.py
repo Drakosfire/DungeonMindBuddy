@@ -451,6 +451,27 @@ def _ordinary_native_case(
         monkeypatch.setattr(PlanJevDispatch, 'requested_work', classmethod(retain_opening))
     opening_accounting_checked = []
     opening_entry_checked = []
+    if prospective and not opening_accounting_probe:
+        from application_state.agent_conversation import plan_jev_decision
+        from application_state.agent_conversation.native_plan_opening import (
+            NativePlanOpeningInputV1, validate_opening_parent,
+        )
+        from application_state.agent_conversation.native_retrieval import NativePlanOpeningAuthorizedV1
+
+        original_proof = plan_jev_decision.verify_input_records
+
+        def verify_admitted_discussion(receipt, execution, auth, proof, **kwargs):
+            actual = original_proof(receipt, execution, auth, proof, **kwargs)
+            if type(auth) is NativePlanOpeningAuthorizedV1:
+                assert type(actual) is NativePlanOpeningInputV1
+                assert actual.admitted_discussion_event_id == auth.author_scope_event_id
+                assert actual.admitted_discussion_event_id is not None
+                foreign = actual.model_copy(update={'admitted_discussion_event_id': uuid4()})
+                with pytest.raises(ValueError, match='admitted source-required discussion'):
+                    validate_opening_parent(receipt, execution, foreign, auth)
+            return actual
+
+        monkeypatch.setattr(plan_jev_decision, 'verify_input_records', verify_admitted_discussion)
     if opening_accounting_probe:
         from application_state.agent_conversation import plan_jev_decision
         from application_state.agent_conversation.native_retrieval import NativePlanOpeningAuthorizedV1
@@ -640,6 +661,9 @@ def _ordinary_native_case(
                         "probabilities": {key: float(key == graph_choice) for key in body["questions"]["graph_need"]["criteria"]}}},
                 })
             candidates=body.get('state',{}).get('candidates',[])
+            if prospective and not authoring and not saved_page_only and len(decision_requests) == 3:
+                assert 'requested_work' not in body['questions']
+                assert body['state']['conditional_read_plan_policy'].startswith('The current work is discussion.')
             if saved_page_only:
                 assert all(row['kind'].startswith('Saved authored Worldbuilding page') for row in candidates)
             if extra_name is not None and any(c['kind'].startswith('Native Graph object') for c in candidates):
@@ -1032,9 +1056,15 @@ def _ordinary_native_case(
                 assert 'Current Plan saved-page dispatch requires supplied source references' in getattr(wire, 'failure', '')
             assert lane.repo.get_head(world) == original_head
             return
-        if failure=='query_missing':
-            assert wire.adapter.fence is None and not wire.calls
-            assert AgentConversationService().get_active_conversation(world) is None
+        if failure == 'query_missing':
+            service = AgentConversationService()
+            failed = service.inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+            assert failed.status == 'interrupted' and failed.completion is None
+            assert len(decision_requests) == 2
+            assert json.loads(decision_requests[0].content)['state']['surface'] == 'plan'
+            assert set(json.loads(decision_requests[1].content)['questions']) == {'graph_need'}
+            assert not native_read_admission_probes and not opened_with_grant and not wire.calls
+            assert lane.repo.get_head(world) == original_head
             return
         failed=AgentConversationService().inspect_turn(world_id=world,turn_id=wire.adapter.turn.turn_id)
         assert failed.status=='interrupted' and failed.completion is None
@@ -1171,6 +1201,8 @@ def _ordinary_native_case(
     assert len(opening_auths) == len(opening_choices) == 1
     assert opening_auths[0].provider_attempt_id == opening_choices[0].controller_attempt_id
     request_grants = [e for e in turn.graph_context_execution.events if type(e) is NativePlanRequestSearchAuthorizedV1]
+    if prospective and not authoring and not saved_page_only:
+        assert turn.graph_context_execution.policy.action.source_discovery_mode == 'after_source_intent_v1'
     if controller_selected_source_discovery(turn.graph_context_execution):
         assert not request_grants
         initial_grants = [e for e in turn.graph_context_execution.events
@@ -1183,6 +1215,16 @@ def _ordinary_native_case(
             and e.authorization_event_id == grant.event_id)
         assert grant.sequence < search.sequence < opening_auths[0].sequence < opening_choices[0].sequence
         assert grant.request_manifest_sha256 == turn.graph_context_receipt.assembled_input.manifest_sha256
+        if prospective and not authoring and not saved_page_only:
+            from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+
+            scope, = [event for event in turn.graph_context_execution.events
+                      if type(event) is NativePlanAuthorScopeObservedV1]
+            assert scope.sequence < grant.sequence
+            assert len(decision_requests) == 3
+            ballot = json.loads(decision_requests[-1].content)
+            assert all(row['kind'] != 'Source lexical navigation; not evidence or semantic completeness'
+                       for row in ballot['state']['candidates'])
     if selected_references is not None:
         assert turn.graph_context_execution.events[0].kind == 'build_authored_references_captured_v1'
     if authoring:

@@ -108,13 +108,16 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
         from .build_related_pages import RelatedPageRead, effective_catalog, plan_handle, plan_read_enabled
 
         selection_prefix = execution.model_copy(update={"events": events[:selection.sequence + 1]})
-        if not plan_read_enabled(selection_prefix):
+        from .build_source_free import shared_build_page_catalog
+
+        if not pending_build and not plan_read_enabled(selection_prefix):
             return None
         authorizations = [event for event in before if isinstance(event, t.ProviderAttemptAuthorizedEventV1)]
         if not authorizations or authorizations[-1].provider_attempt_id != selection.controller_attempt_id:
             return None
-        offered = {plan_handle(page): page for page in
-                   (effective_catalog(execution, before_sequence=authorizations[-1].sequence) or ())}
+        pages = (shared_build_page_catalog(events[:authorizations[-1].sequence]) if pending_build
+                 else effective_catalog(execution, before_sequence=authorizations[-1].sequence))
+        offered = {plan_handle(page): page for page in pages or ()}
         fulfilled = set()
         for read in after:
             if not isinstance(read, RelatedPageRead):
@@ -129,22 +132,27 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
             reads.add(read.event_id)
         if fulfilled != saved_handles:
             return None
-    grants = [e for e in after if isinstance(e, (NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1))]
-    for handle in handles:
-        if handle.startswith(('native-object:', 'saved-authored-page:')):
-            continue
-        matched = []
-        for grant in grants:
-            if grant.provider_attempt_id != selection.controller_attempt_id:
+    source_handles = [handle for handle in handles
+                      if not handle.startswith(('native-object:', 'saved-authored-page:'))]
+    grants_by_handle = {}
+    observations_by_grant = {}
+    if source_handles:
+        for event in after:
+            if isinstance(event, NativeBodyReadObservedV1):
+                observations_by_grant.setdefault(event.authorization_event_id, []).append(event)
+            if not isinstance(event, (NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1)):
+                continue
+            if event.provider_attempt_id != selection.controller_attempt_id:
                 return None
-            if isinstance(grant, NativeDirectSourceAuthorizedV1):
-                key = native_direct_source_handle(grant.authority, grant.source_artifact_id,
-                    grant.source_revision_id, grant.content_sha256)
+            if isinstance(event, NativeDirectSourceAuthorizedV1):
+                key = native_direct_source_handle(event.authority, event.source_artifact_id,
+                    event.source_revision_id, event.content_sha256)
             else:
-                key = (native_full_document_handle(grant.catalog_sha256) if grant.retrieval_kind == 'full_document'
-                    else native_body_handle(grant.catalog_sha256, grant.section_id))
-            if key == handle:
-                matched.append(grant)
+                key = (native_full_document_handle(event.catalog_sha256) if event.retrieval_kind == 'full_document'
+                       else native_body_handle(event.catalog_sha256, event.section_id))
+            grants_by_handle.setdefault(key, []).append(event)
+    for handle in source_handles:
+        matched = grants_by_handle.get(handle, ())
         if not matched and handle.startswith('native-body:'):
             covering = selected_batch_covering_reads(execution, selection, handle, before_sequence=before_sequence)
             if not covering:
@@ -153,8 +161,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
             continue
         if len(matched) != 1:
             return None
-        observations = [e for e in after if isinstance(e, NativeBodyReadObservedV1)
-            and e.authorization_event_id == matched[0].event_id]
+        observations = observations_by_grant.get(matched[0].event_id, ())
         if len(observations) != 1 or observations[0].excerpt is None:
             return None
         reads.add(observations[0].event_id)
@@ -165,6 +172,21 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
             (NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1,
              NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1))):
         return None
+    from .native_execution import uses_bounded_corpus_admission
+    if uses_bounded_corpus_admission(execution):
+        from .native_corpus import acquired_body_catalogs, catalog_source_identity, writer_passage_supports
+
+        exploration = tuple(event for event in after
+            if isinstance(event, NativeBodyReadObservedV1) and event.event_id in reads
+            and event.excerpt is not None and event.excerpt.selector_policy == "native_full_document_v1")
+        if exploration:
+            prefix = execution.model_copy(update={"events": events})
+            catalogs = acquired_body_catalogs(prefix)
+            supported_sources = {catalog_source_identity(support.catalog)
+                for support in writer_passage_supports(prefix, lambda read: str(read.event_id))}
+            if any(catalog_source_identity(catalogs[read.excerpt.catalog_sha256]) not in supported_sources
+                   for read in exploration):
+                return None  # A different successful read cannot settle exploratory source evidence.
     return tuple(sorted(reads, key=str)) if reads else None
 
 

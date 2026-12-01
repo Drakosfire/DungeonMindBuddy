@@ -29,6 +29,7 @@ from apps.live_control_server.models.build_document_proposal import (
     BuildContextualProposalRequest, BuildDocumentProposalRequest,
 )
 from .agent_runtime import AgentRuntimeDescriptor
+from .agent_turn_trace import host_work_observer
 from .plan_jev_dispatch import decision_client
 from . import build_document_proposal as proposal_owner
 from . import build_jev_dispatch as decision_policy
@@ -596,13 +597,20 @@ class BuildJevHarness:
                     status_code=409,
                 )
             from .build_pending_retained import admit_pending_conversation
-            admit_pending_conversation(adapter)
             from .build_pending_app_pages import acquire_pending_app_pages
-            asyncio.run(acquire_pending_app_pages(adapter, self))
             from .build_pending_app_coverage import assess_pending_app_coverage
-            asyncio.run(assess_pending_app_coverage(adapter, self))
             from .build_pending_source import prepare_pending_native_source
-            prepare_pending_native_source(adapter)
+
+            trace = getattr(adapter, "trace", None)
+            measure = trace.measure_host_work if trace is not None and host_work_observer.get() is not None else lambda _: nullcontext()
+            with measure("build_retained_context_admission"):
+                admit_pending_conversation(adapter)
+            with measure("build_saved_page_acquisition"):
+                asyncio.run(acquire_pending_app_pages(adapter, self))
+            with measure("build_saved_page_coverage"):
+                asyncio.run(assess_pending_app_coverage(adapter, self))
+            with measure("build_native_source_preparation"):
+                prepare_pending_native_source(adapter)
         from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
         from .plan_jev_rules_runtime import PlanRulesRuntime
         from .plan_jev_driver import PlanJevDriver
@@ -636,12 +644,16 @@ class BuildJevHarness:
                 proof = asyncio.run(retrieval.run(transport=self.decision_transport,
                     observe_round=self._observe_settled_retrieval_round if pending else None))
                 terminal = {'status':'ready','reason':'native_retrieval_finished'}
-            from .build_jev_writer_selection import WriterSelectionDriver
-            selector = WriterSelectionDriver(adapter,work_driver,terminal)
-            if selector.catalog:
-                asyncio.run(self._decide(adapter,selector))
-            else:
-                selector.settle_empty()
+            from application_state.agent_conversation.native_execution import uses_build_passage_admission
+
+            if (terminal['reason'] != 'pending_native_source_unavailable'
+                    and not uses_build_passage_admission(adapter._broker_execution())):
+                from .build_jev_writer_selection import WriterSelectionDriver
+                selector = WriterSelectionDriver(adapter,work_driver,terminal)
+                if selector.catalog:
+                    asyncio.run(self._decide(adapter,selector))
+                else:
+                    selector.settle_empty()
             if work_driver.operation=='propose_build_insertion' and question is None:
                 return self._proposal(adapter,work_driver,native_rules=rules,native_proof=proof)
             if work_driver.operation=='prepare_build_image':

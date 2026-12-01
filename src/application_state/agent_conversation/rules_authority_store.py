@@ -449,7 +449,7 @@ def admit_native_writer_input_locked(conn, turn, graph_execution, authorization,
             raise ApplicationStateConflictError("Native writer input requires atomic admission")
         _body, _frame, outputs, supports = packet_input_records(current.execution, prepared_request_json,
             expected_envelope_sha256=authorization.envelope_sha256,
-            allow_build=isinstance(graph_execution.policy.action, NativeBuildActionV1))
+            allow_build=isinstance(graph_execution.policy.action, NativeBuildActionV1), graph_execution=graph_execution)
         scope = current.execution.scope
         auth = RulesProviderAuthorizedV1(kind='provider_authorized',event_id=uuid4(),
             sequence=len(current.execution.events),execution_id=scope.execution_id,

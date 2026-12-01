@@ -627,7 +627,7 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
             **({'native_world_id': 'foreign-native'} if state.foreign_source else {}))
         query = prepared_query(authority).model_copy(update={'question': current.user_text})
         return authority, query
-    def persist(_conn, *, world_id, turn_id, expected_revision, execution):
+    def persist(_conn, *, world_id, turn_id, expected_revision, execution, locked_turn=None):
         assert _conn is conn and state.depth == 1
         if state.cas_failure:
             return None
@@ -2287,23 +2287,21 @@ def pending_startup_case():
     return kwargs, request, principal
 
 
-def test_pending_startup_observes_metadata_between_live_access_checks(monkeypatch):
+def test_pending_startup_freezes_intent_without_core_metadata(monkeypatch):
     from apps.live_control_server.services.agent_turn_service import _prepare_pending_build_startup
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+
     kwargs, request, principal = pending_startup_case()
     calls = []
-    def authorize(world):
-        calls.append(('access', world))
-    def observe(**fields):
-        calls.append(('metadata', fields))
-        return kwargs['source_observation']
-    monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer', observe)
+    monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer',
+        lambda **_: pytest.fail('Build resolved Core before intent'))
     observed, conversation, access = _prepare_pending_build_startup(request,
-        world_id=kwargs['submitted_intent'].world_id, principal=principal, durable_turn=None, authorize_world=authorize)
-    assert observed == kwargs['source_observation'] and conversation is None and callable(access)
-    assert [kind for kind, _ in calls] == ['access', 'metadata', 'access']
-    assert calls[1][1] == {'managed_world_id': principal.managed_world_id,
-        'principal': principal, 'revision_id': request.graph_request.revision_pin}
+        world_id=kwargs['submitted_intent'].world_id, principal=principal, durable_turn=None,
+        authorize_world=calls.append)
+    assert observed.resolution_pending and observed.binding is None
+    assert observed.requested_revision_id == request.graph_request.revision_pin
+    assert conversation is None and callable(access)
+    assert calls == [principal.managed_world_id] * 2
 
 
 @pytest.mark.parametrize('reason', ['references', 'reviewed', 'selected_knowledge', 'graph_selection', 'retry', 'no_owner', 'not_gm', 'reference_image', 'image_move'])
@@ -2335,15 +2333,15 @@ def test_pending_startup_keeps_explicit_or_unowned_requests_on_their_original_pa
 
 
 def test_retained_pending_startup_reuses_original_observations_without_reopening_source(monkeypatch):
-    from types import SimpleNamespace
     from apps.live_control_server.services.agent_turn_service import _prepare_pending_build_startup
-    from apps.live_control_server.services.plan_source_turn import freeze_build
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
-    kwargs, request, principal = pending_startup_case()
-    receipt, _, _ = freeze_build(**kwargs)
+
+    _, request, principal = pending_startup_case()
+    turn = retained(pending_submission(with_source=True))
+    receipt = turn.graph_context_receipt
     monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer', lambda **fields: pytest.fail('Retained source was refreshed'))
     observed, conversation, access = _prepare_pending_build_startup(request, world_id=principal.managed_world_id,
-        principal=principal, durable_turn=SimpleNamespace(graph_context_receipt=receipt), authorize_world=lambda world: None)
+        principal=principal, durable_turn=turn, authorize_world=lambda world: None)
     assert observed == receipt.source_observation and conversation == receipt.conversation_observation and callable(access)
 
 
@@ -2364,22 +2362,19 @@ def test_retained_pending_startup_with_image_capture_fails_closed_before_observa
     assert error.value.provider_dispatched is False
 
 
-@pytest.mark.parametrize('deny_after_metadata', [False, True])
-def test_pending_startup_refuses_denied_or_revoked_world_before_dispatch(monkeypatch, deny_after_metadata):
+@pytest.mark.parametrize('revoke', [False, True])
+def test_pending_startup_refuses_denied_or_revoked_world_before_dispatch(monkeypatch, revoke):
     from apps.live_control_server.services.agent_turn_service import _prepare_pending_build_startup, AgentTurnServiceError
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
-    kwargs, request, principal = pending_startup_case()
-    state = {'observed': 0}
-    def observe(**fields):
-        state['observed'] += 1
-        return kwargs['source_observation']
-    def authorize(world):
-        return None if deny_after_metadata and state['observed'] == 0 else False
-    monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer', observe)
+
+    _, request, principal = pending_startup_case()
+    checks = iter([None, False] if revoke else [False])
+    monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer',
+        lambda **_: pytest.fail('Denied Build resolved Core before intent'))
     with pytest.raises(AgentTurnServiceError) as error:
         _prepare_pending_build_startup(request, world_id=principal.managed_world_id,
-            principal=principal, durable_turn=None, authorize_world=authorize)
-    assert error.value.status_code == 403 and state['observed'] == int(deny_after_metadata)
+            principal=principal, durable_turn=None, authorize_world=lambda _: next(checks))
+    assert error.value.status_code == 403
 
 
 @pytest.mark.parametrize('reject_decision', [False, True])
@@ -4113,13 +4108,29 @@ def pending_app_coverage_proof_case(verdict='saved_pages_sufficient'):
 
 
 @pytest.mark.parametrize('verdict',['saved_pages_sufficient','native_sources_required'])
-def test_pending_app_coverage_verdict_binds_captured_vote_and_controls_only_further_preparation(verdict):
+def test_pending_app_coverage_verdict_binds_captured_vote_and_controls_only_further_preparation(verdict, monkeypatch):
     from application_state.agent_conversation.build_pending_app_coverage import validate_coverage_result
     from application_state.agent_conversation.build_source_free import pending_source_work
     receipt,execution,decision,proof,trace=pending_app_coverage_proof_case(verdict)
     assert validate_coverage_result(receipt,execution,decision,proof,trace)==verdict
     admitted=pending_execution(receipt,execution.policy,[*execution.events,decision])
     assert type(admitted).model_validate_json(admitted.model_dump_json(by_alias=True))==admitted
+
+    from types import SimpleNamespace
+    from apps.live_control_server.services.build_pending_source import (
+        PendingBuildSourcePreparation, prepare_pending_native_source,
+    )
+
+    owner = object.__new__(PendingBuildSourcePreparation)
+    calls = []
+    monkeypatch.setattr(PendingBuildSourcePreparation, 'prepare',
+        lambda self, adapter: calls.append(adapter) or True)
+    adapter = SimpleNamespace(_broker_receipt=lambda: receipt, _broker_execution=lambda: admitted,
+                              pending_build_source_preparation=owner)
+    wants_native = verdict == 'native_sources_required'
+    assert prepare_pending_native_source(adapter) is wants_native
+    assert calls == ([adapter] if wants_native else [])
+
     if verdict=='saved_pages_sufficient':
         with pytest.raises(ValueError,match='further-source'):
             pending_source_work(admitted)
@@ -4776,8 +4787,7 @@ def pending_native_dispatch_case(monkeypatch, *, select_rules=False):
     from application_state.agent_conversation.jev_retrieval_contract import NativeBuildRetrievalDecisionInputV3, prepare_decision
     from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
     from tests.test_surface_native_execution import controller
-    if select_rules:
-        use_current_pending_controller_fixture(monkeypatch)
+    use_current_pending_controller_fixture(monkeypatch)
     with pending_source_runtime_case(monkeypatch) as (state, adapter, _):
         assert prepare_pending_native_source(adapter)
         receipt, execution = native_retrieval.owner(state.turn)
@@ -4804,8 +4814,8 @@ def pending_native_dispatch_case(monkeypatch, *, select_rules=False):
             selected='include' if row.name.startswith('candidate_') else 'finish_retrieval',
             probabilities={key: .9 if key == ('include' if row.name.startswith('candidate_') else 'finish_retrieval') else .1 for key in row.options})
             for row in prepared.questions}, observation=InferenceObservation(provider='typesafe',
-                resolved_model=prepared.model if select_rules else 'jev-1.14.0',
-                response_model=prepared.model if select_rules else 'jev-1.14.0', latency_ms=1,
+                resolved_model=prepared.model,
+                response_model=prepared.model, latency_ms=1,
                 retry_count=0, state='completed', provider_attempt_count=1))
         response = result.model_dump_json(by_alias=True)
         state.native_trace = {'world_id': state.turn.world_id, 'conversation_id': str(state.turn.conversation_id),
@@ -4824,8 +4834,10 @@ def pending_native_dispatch_case(monkeypatch, *, select_rules=False):
             if sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s':
                 assert args == (state.turn.turn_id,)
                 return SimpleNamespace(fetchall=lambda: [({'observations': [state.native_prompt] * state.prompt_count},)])
-            assert sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s'
-            assert args == (state.turn.turn_id, state.turn.attempt)
+            assert 'jsonb_array_elements(payload' in sql
+            assert args == (
+                f'unvalidated-controller-decision:{auth.provider_attempt_id}:{state.turn.graph_context_receipt.context_receipt_sha256}',
+                f'unvalidated-native-retrieval-result:{auth.provider_attempt_id}', state.turn.turn_id, state.turn.attempt)
             return SimpleNamespace(fetchone=lambda: (state.native_trace,))
         state.conn.execute = query
         def call(method, **kwargs):
@@ -4931,7 +4943,7 @@ def test_pending_native_selection_refuses_unbound_output_and_lost_fence(monkeypa
         with pytest.raises((ApplicationStateConflictError, ApplicationStateValidationError)):
             if failure == 'generic':
                 from application_state.agent_conversation import service as service_module
-                monkeypatch.setattr(service_module, '_execution_append_transaction', lambda measure: state.uow())
+                monkeypatch.setattr(service_module, '_execution_append_transaction', lambda measure, **kwargs: state.uow())
                 state.service._append_graph_execution_event(state.turn.world_id, state.turn.conversation_id,
                     state.turn.turn_id, expected_revision=state.turn.revision, expected_attempt=1,
                     event=selected, duplicate_key='event_id', plan_jev_selection_proof=evidence)
@@ -6708,5 +6720,83 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
     monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", closed)
     monkeypatch.setattr(native_source_navigation, "navigator", forbidden)
     monkeypatch.setattr(runtime, "PlanJevDispatch", forbidden)
+    adapter.native_query = object()
+    with pytest.raises(ValueError, match="cannot substitute its prepared query"):
+        asyncio.run(runtime.PlanJevDriver(adapter, settled_build=True).run())
+    assert opened == []
+    adapter.native_query = query
     assert asyncio.run(runtime.PlanJevDriver(adapter, settled_build=True).run()) == {}
     assert opened == [selection_id]
+
+
+@pytest.mark.parametrize("revision", [None, "graph:explicit"])
+def test_unresolved_build_source_is_distinct_from_observed_missing_scope(revision):
+    from application_state.agent_conversation.build_source_free import BuildSourceObservationV1
+
+    missing = BuildSourceObservationV1(managed_world_id="world", binding=None,
+        requested_revision_id=revision, observed_head_revision_id=None)
+    assert missing.permits_unavailable_scope_terminal
+    assert "resolution_pending" not in missing.model_dump(by_alias=True)
+
+    pending = BuildSourceObservationV1.model_validate(missing.model_dump(by_alias=True) | {
+        "resolution_pending": True,
+    })
+    assert pending.requested_or_observed_revision == revision
+    assert not pending.permits_unavailable_scope_terminal
+    assert BuildSourceObservationV1.model_validate_json(pending.model_dump_json(by_alias=True)) == pending
+    with pytest.raises(ValueError, match="cannot contain observed Core coordinates"):
+        BuildSourceObservationV1.model_validate(pending.model_dump(by_alias=True) | {
+            "observed_head_revision_id": "graph:head",
+        })
+
+
+@pytest.mark.parametrize("case", ["verified_missing", "observed_opening", "foreign_work", "duplicate"])
+def test_shared_unavailable_source_reader_requires_exact_unresolved_work(case):
+    from application_state.agent_conversation.native_execution import NativeBuildSourceUnavailableV1
+
+    _, row, references = shared_build_storage_row("opening")
+    receipt = row["graph_context_receipt"]
+    execution = row["graph_context_execution"]
+    if case != "observed_opening":
+        receipt["source_authority"].update(binding=None, observed_head_revision_id=None,
+            requested_revision_id=None, resolution_pending=True)
+        receipt.pop("context_receipt_sha256")
+        receipt["context_receipt_sha256"] = t.canonical_sha256(receipt)
+        execution["context_receipt_sha256"] = receipt["context_receipt_sha256"]
+        execution["policy"]["source_authority_sha256"] = t.canonical_sha256(receipt["source_authority"])
+        execution["execution_policy_sha256"] = t.canonical_sha256({
+            key: execution[key] for key in ("schema", "context_receipt_sha256", "policy")
+        })
+        for event in execution["events"]:
+            for key in ("context_receipt_sha256", "execution_policy_sha256"):
+                if key in event:
+                    event[key] = execution[key]
+    events = execution["events"]
+    outcome = NativeBuildSourceUnavailableV1(event_id=uuid4(), sequence=len(events),
+        pending_context_receipt_sha256=receipt["context_receipt_sha256"],
+        work_event_id=uuid4() if case == "foreign_work" else UUID(events[-1]["event_id"]),
+        failure_code="native_source_head_unavailable").model_dump(mode="json")
+    events.append(outcome)
+    if case == "duplicate":
+        events.append(dict(outcome, sequence=len(events), event_id=str(uuid4())))
+    if case == "verified_missing":
+        restored = repository._turn_from_row(None, row, references=references)
+        assert type(restored.graph_context_execution.events[-1]) is NativeBuildSourceUnavailableV1
+        from application_state.agent_conversation.build_source_free import validate_pending_writer_authorization
+        from application_state.agent_conversation.native_execution import NativeBuildWriterAuthorizedV2
+        from application_state.agent_conversation.writer_evidence_selection import native_work_terminal
+        from tests.test_surface_native_execution import native_writer
+
+        prefix = restored.graph_context_execution
+        assert native_work_terminal(restored) == {"status": "ready", "reason": "pending_native_source_unavailable"}
+        writer = native_writer("build", prefix.policy, sequence=len(events))
+        admission = NativeBuildWriterAuthorizedV2.model_validate(writer.model_dump() | {
+            "kind": "native_build_writer_authorized_v2", "work_frame_sha256": "f" * 64,
+        })
+        validate_pending_writer_authorization(prefix, admission)
+        unresolved = prefix.model_copy(update={"events": prefix.events[:-1]})
+        with pytest.raises(ValueError, match="Pending writer requires exact"):
+            validate_pending_writer_authorization(unresolved, admission)
+    else:
+        with pytest.raises((ApplicationStateIntegrityError, ValidationError)):
+            repository._turn_from_row(None, row, references=references)

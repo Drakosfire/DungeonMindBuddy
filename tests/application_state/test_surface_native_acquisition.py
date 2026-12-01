@@ -98,24 +98,33 @@ def test_selected_saved_page_closure_requires_its_exact_catalog_read(discovery_m
 
     page = PagePointer(world_id="world:one", document_id=uuid4(), registry_revision=2,
                        title="Saved evidence", visibility="internal")
+    authorization = t.ProviderAttemptAuthorizedEventV1.model_construct(
+        event_id=uuid4(), sequence=0, provider_attempt_id=uuid4(),
+    )
     selection = NativePlanOpeningSelectedV2.model_construct(
-        event_id=uuid4(), sequence=0, requested_work="discuss", operation="select_candidates",
+        event_id=uuid4(), sequence=1, requested_work="discuss", operation="select_candidates",
+        controller_attempt_id=authorization.provider_attempt_id,
         post_read_plan="finish_if_selected_reads_succeed", selected_handles=(plan_handle(page),),
     )
     markdown = "A saved source."
-    read = RelatedPageRead(event_id=uuid4(), sequence=1, read_id=uuid4(),
+    read = RelatedPageRead(event_id=uuid4(), sequence=2, read_id=uuid4(),
                            selection_event_id=selection.event_id, markdown=markdown,
                            page=PageReference(**page.model_dump(),
                                               content_sha256=sha256(markdown.encode()).hexdigest()))
     action = NativePlanActionV2.model_construct(related_page_catalog=(page,), source_discovery_mode=discovery_mode)
     policy = SurfaceNativeExecutionPolicyV1.model_construct(action=action)
 
-    def close(*reads):
-        execution = SurfaceNativeExecutionV1.model_construct(policy=policy, events=[selection, *reads])
+    def close(*reads, authorizations=(authorization,)):
+        execution = SurfaceNativeExecutionV1.model_construct(
+            policy=policy, events=[*authorizations, selection, *reads],
+        )
         return selected_read_closure(None, execution, selection.event_id)
 
     assert close(read) == (read.event_id,)
     assert close() is None
+    assert close(read, authorizations=()) is None
+    other_attempt = authorization.model_copy(update={"provider_attempt_id": uuid4()})
+    assert close(read, authorizations=(other_attempt,)) is None
     assert close(read, read.model_copy(update={"event_id": uuid4()})) is None
     assert close(read.model_copy(update={"selection_event_id": uuid4()})) is None
     for mutation in ({"registry_revision": 3}, {"world_id": "world:other"}, {"document_id": uuid4()}):
@@ -317,7 +326,10 @@ def test_actual_sdk_selects_multiple_extents_with_one_core_capture_and_complete_
             from application_state.agent_conversation.jev_retrieval_contract import decode_selection
             step = case.steps[-1]
             dispatch = SimpleNamespace(parent=step.parent, authorization=step.auth,
-                selection=decode_selection(step.parent, DecisionResult.model_validate_json(step.proof['response_json'])),
+                selection=decode_selection(
+                    step.parent, DecisionResult.model_validate_json(step.proof['response_json']),
+                    expected_model=step.auth.model,
+                ),
                 selection_event=step.selection)
             driver.current = dispatch
             if interrupted:
@@ -521,7 +533,7 @@ def test_actual_driver_selected_native_support_reads_use_shared_claim(
             driver._read_native(
                 "assertion", [m.assertion_id for m in result.assertion_matches]
             )
-            assert driver._native_object_examined()
+            assert driver._native_object_projection()[1]
 
     def fence_factory(service, turn):
         fence = _ClaimFence(service, turn)
@@ -800,7 +812,7 @@ def test_changed_native_binding_keeps_unresolved_grant_and_cannot_retry(
             with pytest.raises(ValueError, match="cannot be reacquired"):
                 driver._read_native("statement", [result.matches[0].statement_id])
             # No follow-up decision or writer may launder an unsettled grant.
-            driver._native_object_examined()
+            driver._native_object_projection()[1]
 
     with pytest.raises(ValueError, match="must settle"):
         sdk_case(
@@ -849,7 +861,7 @@ def test_unavailable_assertion_settles_as_gap_without_fabricated_evidence(
             )
             assert "native_assertion_support_unavailable" in driver.gaps
             from application_state.agent_conversation.native_plan_assertions import object_record_ids
-            affected = [c for c in driver._native_object_examined()
+            affected = [c for c in driver._native_object_projection()[1]
                 if object_record_ids(result, (c.handle,), assertion=True)]
             assert affected and all(
                 ": partial;" in c.kind or ": unavailable;" in c.kind for c in affected

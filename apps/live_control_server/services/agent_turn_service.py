@@ -1820,6 +1820,12 @@ class _ClaimFence:
             with self.trace.measure_host_work("execution_append") if self.trace is not None else nullcontext():
                 return self.commit(method_name, **{event_name: event}, **extras)
 
+    def guarded_source_authority(self):
+        """Project the current source pin without exporting a mutable execution."""
+        with self.renewer._lock:
+            session = self.renewer._session
+            return session.source_authority() if session is not None else None
+
     def plan_execution_checkpoint(self):
         from application_state.agent_conversation.native_plan_session import PlanExecutionCheckpoint
 
@@ -1842,6 +1848,31 @@ class _ClaimFence:
                 return False
             with self.trace.measure_host_work("execution_append") if self.trace is not None else nullcontext():
                 return self._commit("record_provider_outcome", outcome_only=True, outcome=outcome)
+
+    @contextmanager
+    def build_source_batch_session(self):
+        from application_state.agent_conversation.native_execution import uses_build_passage_admission
+        from application_state.agent_conversation.native_plan_session import NativePlanSession
+
+        session = None
+        with self.renewer._lock:
+            if self.renewer._session is None and type(self.service) is AgentConversationService:
+                turn = self.renewer._turn
+                if uses_build_passage_admission(turn.graph_context_execution):
+                    session = NativePlanSession(turn, build_source_batch=True,
+                        measure=self.trace.measure_host_work if self.trace is not None else None,
+                        authorize_transaction=self.service._authorize_transaction,
+                        validate_transaction=self.service._validate_transaction)
+                    self.renewer._session = session
+        try:
+            yield
+        finally:
+            if session is not None:
+                with self.renewer._lock:
+                    if self.renewer._session is session:
+                        self.renewer._session = None
+                        if self.renewer._error is None:
+                            self.renewer._turn = session.detach()
 
     def commit_session_source_events(self, method_name, **fields):
         with self.renewer._lock:
@@ -6939,6 +6970,9 @@ def _observed_build_citation_membership(turn, observation):
         context_receipt_sha256=turn.graph_context_receipt.context_receipt_sha256,
         producing_provider_attempt_id=completion.producing_provider_attempt_id,
         settled_revision_id=authority.revision_id if observation.deferred_head else None,
+        settled_graph=({key: getattr(authority, key) for key in (
+            "managed_world_id", "native_world_id", "binding_version", "revision_id", "scope_mode", "campaign_id",
+        )} if observation.resolution_pending else None),
         statements=sorted({(c.statement_id, c.campaign_id) for c in completion.native_clause_citations}),
         assertions=sorted({(c.assertion_id, c.assertion_sha256) for c in completion.native_assertion_citations}),
     )
@@ -7317,9 +7351,11 @@ def _prepare_pending_build_startup(request, *, world_id, principal, durable_turn
             raise AgentTurnServiceError('The retained Build belongs to another World.',
                 code='turn_receipt_unverifiable', status_code=409, provider_dispatched=False)
     else:
-        from ..integrations.dungeonmind.native_corpus_source import observe_build_source_pointer
-        observed = observe_build_source_pointer(managed_world_id=world_id, principal=principal,
-            revision_id=request.graph_request.revision_pin)
+        from application_state.agent_conversation.build_source_free import BuildSourceObservationV1
+
+        observed = BuildSourceObservationV1(managed_world_id=world_id, binding=None,
+            requested_revision_id=request.graph_request.revision_pin, observed_head_revision_id=None,
+            resolution_pending=True)
         conversation = None
     if authorize_world(world_id) is not None:
         raise AgentTurnServiceError('Current World access changed during Build observation.',
@@ -7495,6 +7531,7 @@ def execute_agent_turn(
     native_corpus_context = native_source_authority = None
     native_query_context = native_query = prepare_deferred_build_query = prepare_deferred_plan_query = None
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1, NativeBuildSelectedSourceQueryPendingV1
+    prepare_deferred_play_query = None
     retained_pending = getattr(getattr(durable_turn, "graph_context_receipt", None), "native_query", None)
     resumes_deferred = isinstance(retained_pending, (NativeBuildQueryPendingV1, NativeBuildSelectedSourceQueryPendingV1))
     selected_knowledge_context = None
@@ -7915,8 +7952,7 @@ def execute_agent_turn(
         pending_build_source_preparation = PendingBuildSourcePreparation(
             world_id=canonical_world_id, principal=native_principal, app_access=pending_build_access,
             prepare_source=prepare_pending_source, resolve_query=resolve_pending_query)
-        # Only public head/binding metadata was observed. No native authority,
-        # Graph query or related-page catalog exists before the work decision.
+        # Core identity and source preparation follow the acknowledged work decision.
         graph_result = {"status": "not_requested", "selection_found": None}
     elif native_surface_sources:
         from .plan_source_turn import prepare, prepare_selective_query
@@ -7934,8 +7970,12 @@ def execute_agent_turn(
             and request.selected_knowledge is None and (request.graph_request.mode == 'none'
                 or request.graph_request.focus.kind == 'none'))
         from application_state.agent_conversation.native_context import (
-            NativePlanGraphQueryPendingV1, NativePlanSourcePendingV1,
+            NativePlanGraphQueryPendingV1, NativePlanSourcePendingV1, NativePlayWorldPendingV1,
         )
+        defer_play = (request.surface.surface_id == 'play' and (
+            durable_turn is None and request.retry_of is None and request.authored_references is None
+            or type(retained_pending) is NativePlayWorldPendingV1
+        ))
         resumes_plan = type(retained_pending) is NativePlanGraphQueryPendingV1
         if resumes_plan:
             can_defer_plan = True
@@ -7954,7 +7994,22 @@ def execute_agent_turn(
                 lambda source: native_graph_query_resolver(request, owner, work, frozen, source),
                 revision_id=source_revision, phase=trace.phase,
             )
-        if defer_source:
+        if defer_play:
+            native_query = native_source_authority = NativePlayWorldPendingV1(
+                managed_world_id=canonical_world_id, question=request.message,
+            )
+
+            def prepare_deferred_play_query():
+                if not callable(native_graph_query_resolver):
+                    raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
+                        code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
+                with trace.phase("play_native_source_authority"):
+                    source, authority = prepare(canonical_world_id, native_principal)
+                with trace.phase("play_native_statement_query"):
+                    context, query = native_graph_query_resolver(request, owner, work, frozen, source)
+                return context, query, source, authority
+
+        elif defer_source:
             native_source_authority = NativePlanSourcePendingV1(managed_world_id=canonical_world_id)
             native_query = NativePlanGraphQueryPendingV1(question=request.message)
 
@@ -7985,14 +8040,14 @@ def execute_agent_turn(
         # The source owner is established first. A provisioning-only World has
         # no Graph capability; missing Graph cannot suppress source/Rules work.
         frozen_graph = frozen.graph_capability if isinstance(frozen, graph_types.PlanSourceContextReceiptV1) else None
-        if (not defer_source and native_graph_query_resolver is None
+        if (not defer_play and not defer_source and native_graph_query_resolver is None
                 and (_governed_build_turn(request) or request.surface.surface_id == 'play'
                      or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2))):
             raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
                 code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
         # The ordinary request explicitly selects its Graph source. Retained
         # receipts pin that source; no empty-result or error-based fallback.
-        if (native_graph_query_resolver is not None and (
+        if (not defer_play and native_graph_query_resolver is not None and (
                 isinstance(frozen, (graph_types.PlanNativeContextReceiptV1,graph_types.SurfaceNativeContextReceiptV1))
                 or frozen is None and (_governed_build_turn(request) or request.surface.surface_id=='play' or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2)))):
             selected_resume = type(retained_pending) is NativeBuildSelectedSourceQueryPendingV1
@@ -8544,6 +8599,7 @@ def execute_agent_turn(
             adapter.build_image_owner = operator_subject
             return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace)
         if isinstance(selected_runtime, PlanJevHarness):
+            adapter.prepare_deferred_play_query = prepare_deferred_play_query
             adapter.prepare_deferred_plan_query = prepare_deferred_plan_query
             adapter.plan_graph_resolver_available = callable(native_graph_query_resolver)
             # Jev has no Hermes session memory. Read the canonical conversation

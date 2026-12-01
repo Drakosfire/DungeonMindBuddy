@@ -67,8 +67,8 @@ def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkey
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import open_native_corpus_member
     receipt = admit(lane)
     calls = []
-    def names(access, world):
-        calls.append(world)
+    def names(rows):
+        calls.append(rows)
         return {(receipt.source_artifact_id, receipt.source_revision_id,
                  sha256(BODY.encode()).hexdigest()): ('Session 9 recap', 9, 'longmont-c1')}
     monkeypatch.setattr(display, 'captured_source_presentation', names)
@@ -80,7 +80,7 @@ def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkey
     assert member.presentation_name == again.presentation_name == 'Session 9 recap'
     assert member.session_scope == again.session_scope == 9
     assert member.registered_campaign_id == again.registered_campaign_id == 'longmont-c1'
-    assert calls == ['managed'] and text == BODY
+    assert calls == [prepared.source_display_rows] and text == BODY
 
 
 def test_historical_catalog_bytes_remain_omitted_and_name_tampering_breaks_commitment(lane):
@@ -175,15 +175,26 @@ def test_wrong_revision_refuses_instead_of_using_current_head(lane):
 
 
 def test_binding_change_during_capture_refuses(lane):
+    from application_state.world_catalog import service as world_catalog
+
     admit(lane)
-    count = 0
+    scopes = []
+    armed = False
+
     def changing(_):
-        nonlocal count
-        count += 1
-        return lane.bound if count == 1 else SimpleNamespace(**(vars(lane.bound) | {"binding_version": 2}))
-    with pytest.raises(ValueError, match="ownership changed"):
-        capture_native_sources(managed_world_id="managed", principal=GM,
-            repository=lane.repo, resolve_identity=changing)
+        if not armed:
+            return lane.bound
+        scopes.append(world_catalog._world_read_connection.get())
+        if len(scopes) == 1:
+            return lane.bound
+        return SimpleNamespace(**(vars(lane.bound) | {"binding_version": 2}))
+
+    prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
+        repository=lane.repo, resolve_identity=changing)
+    armed = True
+    with pytest.raises(ValueError, match="ownership changed during capture"):
+        capture_native_sources(managed_world_id="managed", principal=GM, prepared=prepared)
+    assert len(scopes) == 2 and scopes[0] is not None and scopes[0] is scopes[1]
 
 
 def test_corrupt_source_body_refuses_at_core_boundary(lane):
@@ -207,12 +218,15 @@ def test_preparation_does_not_open_body_before_search_authorization(lane, monkey
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
     admit(lane)
     original = owner.open_admitted_native_text
+    original_batch = owner.open_admitted_native_text_batch
     def forbidden(*_):
         pytest.fail("Body acquisition preceded the selected source search")
     monkeypatch.setattr(owner, "open_admitted_native_text", forbidden)
+    monkeypatch.setattr(owner, "open_admitted_native_text_batch", forbidden)
     prepared = owner.prepare_native_source_context(managed_world_id="managed", principal=GM,
         repository=lane.repo, resolve_identity=lambda _: lane.bound)
     monkeypatch.setattr(owner, "open_admitted_native_text", original)
+    monkeypatch.setattr(owner, "open_admitted_native_text_batch", original_batch)
     result = capture(lane, prepared=prepared)
     assert result.authority == prepared.authority
     assert len(result.members) == 1
@@ -256,6 +270,92 @@ def test_native_catalog_exact_utf8_crlf_and_existing_markdown_selectors(lane, bo
     assert "assertion_id" not in catalog.model_dump()
 
 
+@pytest.mark.parametrize("headings, labels", [
+    (("# Arrival", "## Departure"), ["Source metadata", "Arrival", "Arrival › Departure"]),
+    (("", ""), ["Source metadata", "Passage 1", "Passage 2"]),
+])
+def test_frontmatter_catalog_preserves_exact_coordinates_and_legacy_selector(lane, headings, labels):
+    from application_state.agent_conversation.native_corpus import (
+        build_native_body_catalog, select_native_body_excerpt, select_native_full_document,
+    )
+
+    first, second = (heading + "\r\n" if heading else "" for heading in headings)
+    body = (
+        "---\r\nsource_class: observed_session_recap\r\n---\r\n\r\n"
+        f"{first}Éphanna waited.\r\n\r\n{second}The party reunited.\r\n"
+    )
+    admit(lane, body=body)
+    captured = capture(lane)
+    legacy = build_native_body_catalog(captured.authority, captured.members[0], body)
+    current = build_native_body_catalog(captured.authority, captured.members[0], body,
+                                        selector_policy="markdown_sections_v2")
+    assert any("source_class:" in section.label for section in legacy.sections)
+    assert [section.label for section in current.sections] == labels
+    assert legacy.catalog_sha256 != current.catalog_sha256
+    for catalog in (legacy, current):
+        assert select_native_full_document(catalog, body).text == body
+        for section in catalog.sections:
+            if catalog is current and section is current.sections[0]:
+                with pytest.raises(ValueError, match="outside the selectable prose"):
+                    select_native_body_excerpt(catalog, body, section.section_id)
+                continue
+            excerpt = select_native_body_excerpt(catalog, body, section.section_id)
+            assert excerpt.selector_policy == catalog.selector_policy
+            assert excerpt.text.encode() == body.encode()[section.byte_start:section.byte_end]
+
+
+def test_recap_authority_selector_separates_planning_from_exact_played_prose(lane):
+    from application_state.agent_conversation.native_corpus import (
+        build_native_body_catalog, is_corpus_metadata_section, select_native_body_excerpt,
+    )
+
+    body = (
+        "---\r\nsource_class: observed_session_recap\r\n---\r\n\r\n"
+        "# Arrival\r\nThe party arrives.\r\n\r\n"
+        "# Looking Ahead: Plan the next scene\r\n\r\n"
+        "**Recap:** Éphanna negotiated the agreement.\r\n\r\n"
+        "The party recorded its terms.\r\n"
+    )
+    admit(lane, body=body)
+    captured = capture(lane)
+    member = captured.members[0].model_copy(update={"session_scope": 9})
+    legacy, current = (build_native_body_catalog(captured.authority, member, body, selector_policy=policy)
+                       for policy in ("markdown_sections_v2", "markdown_sections_v3"))
+    assert legacy.sections[-1].label == "Looking Ahead: Plan the next scene"
+    assert legacy.sections[-1].line_end == 12
+    assert [row.label for row in current.sections] == [
+        "Source metadata", "Arrival", "Looking Ahead: Plan the next scene", "Recap",
+    ]
+    assert is_corpus_metadata_section(current, current.sections[0])
+    planned = select_native_body_excerpt(current, body, current.sections[-2].section_id)
+    recap = select_native_body_excerpt(current, body, current.sections[-1].section_id)
+    legacy_excerpt = select_native_body_excerpt(legacy, body, legacy.sections[-1].section_id)
+    assert planned.planning_ranges.lines == ((8, 9),)
+    assert not recap.planning_ranges.lines
+    assert planned.text + recap.text == legacy_excerpt.text
+    assert recap.text == "".join(body.splitlines(keepends=True)[9:])
+    assert recap.text.encode() == body.encode()[recap.section.byte_start:recap.section.byte_end]
+
+
+@pytest.mark.parametrize("body", [
+    "---\nTorbin opened the door.\n---\nThe party reunited.\n",
+    "Torbin opened the door.\nThe party reunited.\n",
+])
+def test_frontmatter_selector_keeps_prose_without_recap_metadata(lane, body):
+    from application_state.agent_conversation.native_corpus import (
+        build_native_body_catalog, is_corpus_metadata_section, select_native_body_excerpt,
+    )
+
+    admit(lane, body=body)
+    captured = capture(lane)
+    catalog = build_native_body_catalog(captured.authority, captured.members[0], body,
+                                        selector_policy="markdown_sections_v2")
+    assert len(catalog.sections) > 1
+    assert not any(is_corpus_metadata_section(catalog, row) for row in catalog.sections)
+    assert "".join(select_native_body_excerpt(catalog, body, row.section_id).text
+                   for row in catalog.sections) == body
+
+
 def test_selected_body_excerpt_outside_original_evidence_interval_is_distinct(lane):
     from application_state.agent_conversation.native_corpus import (
         build_native_body_catalog, select_native_body_excerpt,
@@ -293,6 +393,15 @@ def test_forged_catalog_boundaries_cannot_select_different_body_text(lane):
         "catalog_sha256": sha256(canonical(changed).encode()).hexdigest()})
     with pytest.raises(ValueError, match="catalog differs"):
         select_native_body_excerpt(forged, body, forged.sections[0].section_id)
+
+    # An unchecked typed copy can compare equal in Python despite different
+    # canonical bytes (False == 0).
+    altered = catalog.sections[0].model_copy(update={"char_start": False})
+    forged = catalog.model_copy(update={"sections": (altered, *catalog.sections[1:])})
+    changed = forged.model_dump(mode="json", exclude={"catalog_sha256"}, warnings=False)
+    forged = forged.model_copy(update={"catalog_sha256": sha256(canonical(changed).encode()).hexdigest()})
+    with pytest.raises(ValueError, match="catalog differs"):
+        select_native_body_excerpt(forged, body, altered.section_id)
 
 
 def test_changed_body_and_unknown_section_refuse(lane):
@@ -387,10 +496,17 @@ def test_selected_read_batch_reuses_prepared_graph_and_refreshes_each_source_vie
     monkeypatch.setattr(owner.native, "descriptors", forbidden)
     monkeypatch.setattr(lane.repo, "open_native_source_view", fresh_view)
     monkeypatch.setattr(owner, "refresh_native_text_source_access_scope", tracked_scope)
+    bindings = []
+    def resolve_identity(world):
+        bindings.append(world)
+        return lane.bound
+
+    prepared = replace(prepared, resolve_identity=resolve_identity)
     for _ in range(18):
         assert owner.read_native_corpus_member(authority=original.authority,
             member=original.members[0], principal=GM, prepared=prepared) == BODY
     assert len(epochs) == 18 and closed == epochs
+    assert bindings == ["managed"] * 36
 
 
 def test_selected_read_keeps_unavailable_and_corrupt_source_failures(lane, monkeypatch):
@@ -405,6 +521,29 @@ def test_selected_read_keeps_unavailable_and_corrupt_source_failures(lane, monke
     monkeypatch.setattr(owner, "open_admitted_native_text", lambda *args: SimpleNamespace(
         status="available", source_artifact_id="foreign"))
     with pytest.raises(ValueError, match="original access proof"):
+        owner.read_native_corpus_member(authority=original.authority,
+            member=original.members[0], principal=GM, prepared=prepared)
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_selected_read_rejects_binding_drift_during_body_open(lane, monkeypatch, available):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+
+    admit(lane)
+    original = capture(lane)
+    binding = lane.bound
+    prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
+        repository=lane.repo, resolve_identity=lambda _: binding)
+    open_source = owner.open_admitted_native_text
+
+    def open_and_rebind(*args):
+        nonlocal binding
+        result = open_source(*args) if available else SimpleNamespace(status="unavailable")
+        binding = SimpleNamespace(**(vars(lane.bound) | {"binding_version": 2}))
+        return result
+
+    monkeypatch.setattr(owner, "open_admitted_native_text", open_and_rebind)
+    with pytest.raises(ValueError, match="ownership changed during the selected read"):
         owner.read_native_corpus_member(authority=original.authority,
             member=original.members[0], principal=GM, prepared=prepared)
 
@@ -521,7 +660,24 @@ def test_corpus_batches_provenance_for_verified_sources(lane, monkeypatch):
         return original(view, artifact_ids=artifact_ids, revision_ids=revision_ids)
 
     monkeypatch.setattr(view_type, "get_provenance_snapshot", observe)
-    result = capture(lane, prepared=prepared)
+    original_batch = owner.open_admitted_native_text_batch
+    batches = []
+    order = []
+
+    def resolve(world_id):
+        order.append(("binding", world_id))
+        return lane.bound
+
+    def observe_batch(access, ids):
+        order.append(("Core open", len(ids)))
+        batches.append(tuple(ids))
+        return original_batch(access, ids)
+
+    monkeypatch.setattr(owner, "open_admitted_native_text_batch", observe_batch)
+    result = capture(lane, prepared=replace(prepared, resolve_identity=resolve))
+    assert order == [("binding", "managed"), ("Core open", 2), ("binding", "managed")]
+    assert batches == [tuple(r.bindings[0].evidence_ref_id for r in sorted(
+        receipts, key=lambda receipt: (receipt.source_artifact_id, receipt.source_revision_id)))]
     assert requests == [
         (tuple(sorted(r.source_artifact_id for r in receipts)),
          tuple(sorted(r.source_revision_id for r in receipts)))
@@ -548,6 +704,8 @@ def test_corpus_uses_next_verified_witness_when_first_is_unavailable(lane, monke
             return SimpleNamespace(status="unavailable")
         return original(access, evidence_ref_id)
 
+    monkeypatch.setattr(owner, "open_admitted_native_text_batch",
+        lambda access, ids: tuple(open_witness(access, identity) for identity in ids))
     monkeypatch.setattr(owner, "open_admitted_native_text", open_witness)
     result = capture(lane)
     assert opened_ids == [first, second]
@@ -615,3 +773,55 @@ def test_default_source_context_caches_only_immutable_revision_and_refreshes_acc
         owner.prepare_native_source_context(managed_world_id='managed', principal=next_principal,
             resolve_identity=lambda _: SimpleNamespace(managed_world_id='foreign'))
     assert len(factories) == before[0]
+
+
+def test_verified_geometry_is_reused_without_reusing_source_authority(lane, monkeypatch):
+    from application_state.agent_conversation import native_corpus, native_source_catalog
+
+    body = "# Cached geometry fixture\r\n\r\nÉphanna waited here.\r\n"
+    admit(lane, body=body)
+    captured = capture(lane)
+    authority, member = captured.authority, captured.members[0]
+    original = native_source_catalog.section_catalog
+    selections = []
+
+    def select(*args, **kwargs):
+        selections.append(kwargs["selector_policy"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(native_source_catalog, "section_catalog", select)
+    build = native_corpus.build_native_body_catalog
+    cold = build(authority, member, body)
+    assert build(authority, member, body).model_dump_json() == cold.model_dump_json()
+
+    fresh = build(authority.model_copy(update={"acquisition_epoch": authority.acquisition_epoch + 1}),
+        member, body)
+    assert fresh.sections == cold.sections
+    assert fresh.catalog_sha256 != cold.catalog_sha256
+    build(authority, member, body, selector_policy="markdown_sections_v2")
+    assert selections == ["markdown_sections_v1", "markdown_sections_v2"]
+
+    with pytest.raises(ValueError, match="differs from its source revision"):
+        build(authority, member, body + "tampered")
+
+
+def test_discovery_term_counts_reuse_exact_section_statistics(lane):
+    from application_state.agent_conversation import native_corpus
+
+    body = "# Évidence\r\n\r\nÉphanna waited. ÉPHANNA stayed.\r\n"
+    admit(lane, body=body)
+    captured = capture(lane)
+    authority, member = captured.authority, captured.members[0]
+    catalog = native_corpus.build_native_body_catalog(authority, member, body)
+    cold = native_corpus._verified_catalog_term_counts(catalog, body)
+    section, counts, total = cold[0]
+    assert section == catalog.sections[0]
+    assert counts == {"évidence": 1, "éphanna": 2, "waited": 1, "stayed": 1}
+    assert total == 5
+    current = native_corpus.build_native_body_catalog(
+        authority.model_copy(update={"acquisition_epoch": authority.acquisition_epoch + 1}),
+        member, body,
+    )
+    assert native_corpus._verified_catalog_term_counts(current, body) is cold
+    with pytest.raises(TypeError):
+        counts["éphanna"] = 99
