@@ -2972,7 +2972,7 @@ class AgentConversationService:
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending writer claim expired during input verification')
             updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=prospective)
+                expected_revision=expected_revision, execution=prospective, locked_turn=turn)
             if updated is None:
                 raise ApplicationStateConflictError('Pending writer lost its claim before atomic admission')
             return updated, True
