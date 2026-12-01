@@ -33,6 +33,25 @@ ambiguous mapping, stale page, revoked access, a changed conversation or
 unresolved provider outcome must preserve the retained result and expose an
 honest recovery state rather than apply a mutation.
 
+## Semantic and historical limits
+
+Exact substring checks establish identity, not whether a quote entails a claim
+or whether the proposed page is comprehensively supported. Preserve the full
+ordered original citation set, source/quote identity and multiplicity; reject
+omitted, added, swapped or duplicated aliases and conflicting or ambiguous
+span mappings. The design must explicitly decide how to handle uncertain or
+wrong semantic associations and coverage: abstain, qualify the result, use an
+independently authorized verification, or request review. Do not claim that
+string matching or a model correction alone proves semantic support.
+
+The observed record is already terminal `failed`, and the existing transition
+map has no successor from that state. A retained raw response does not prove
+the associated turn, source authorization and claim are recoverable. Inventory
+the exact response acknowledgment, source evidence/access, writer proof,
+turn and claim first. A historical recovery needs an explicit audited owner
+transition or linked attempt with claim/CAS semantics; otherwise surface an
+honest separate retry. Never silently rewrite or reopen the terminal record.
+
 ## Two independent proofs
 
 The existing citation owner binds the raw output to the original writer's
