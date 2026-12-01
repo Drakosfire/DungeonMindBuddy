@@ -2880,10 +2880,12 @@ export function WorldPlanAgentConversation({
   }
   const [retryPresentationOrigin, setRetryPresentationOrigin] = useState<{scopeKey:string;turnId:string}|null>(null);
   const [automaticRecovery, setAutomaticRecovery] = useState<{
-    scopeKey:string; fence:string; epoch:number; turn:WorldAgentConversationHistoryTurn; context:TurnRetryContext; stored:StoredPendingPlayTurn;
+    scopeKey:string; fence:string; epoch:number; key:string; turn:WorldAgentConversationHistoryTurn; context:TurnRetryContext; stored:StoredPendingPlayTurn;
   }|null>(null);
   const automaticRecoverySeen = useRef(new Set<string>());
   const automaticRecoveryActive = useRef<string|null>(null);
+  const automaticRecoveryAbort = useRef<AbortController|null>(null);
+  useEffect(()=>()=>automaticRecoveryAbort.current?.abort(),[]);
   const [submittedMessage, setSubmittedMessage] = useState<{
     id: string; scopeKey: string; conversationId: string | null; pointerRevision: number | null;
     message: string; kind: "discuss" | "propose";
@@ -4849,7 +4851,7 @@ export function WorldPlanAgentConversation({
     automaticRecoverySeen.current.add(key);
     automaticRecoveryActive.current=request.turn_id;
     setAutomaticRecovery({scopeKey,fence:latestRef.current.buildPlacementFenceKey,
-      epoch:latestRef.current.buildPlacementEpoch,turn,context,stored});
+      epoch:latestRef.current.buildPlacementEpoch,key,turn,context,stored});
     return true;
   }
 
@@ -4928,7 +4930,7 @@ export function WorldPlanAgentConversation({
   }
 
   async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault">, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
-    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references'];automaticTurnId?:string;originalStored?:StoredPendingPlayTurn}, retryQuestion?: TurnRetryContext) {
+    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references'];automaticTurnId?:string;originalStored?:StoredPendingPlayTurn;onStored?:()=>void}, retryQuestion?: TurnRetryContext) {
     event?.preventDefault();
     const sendStartedAt = event && isBuild ? performance.now() : undefined;
     const tourDispatch=guidance?.captureScope()??null;
@@ -5075,6 +5077,7 @@ export function WorldPlanAgentConversation({
       if(explicitRequest)acceptSurfaceConversationRequest(explicitRequest.id);
       const stored = { storageKey, serialized, request };
       setPendingPlayTurn(stored);
+      freshBuildRetry?.onStored?.();
       if(!explicitRequest&&questionOverride===undefined&&composerEditGenerationRef.current===composerGenerationAtSubmit){
         if(referenceWorld&&referencePage&&referenceDraftAtSubmit&&referenceInput){
           try{const draft=writeComposerReferences(sessionStorage,referenceWorld,referencePage,referenceDraftAtSubmit.serialized,[],request.turn_id);setComposerReferenceState({key:referenceScopeKey,draft,error:null});}
@@ -6691,22 +6694,39 @@ export function WorldPlanAgentConversation({
     const current=historySnapshotRef.current;
     if(pending.scopeKey!==scopeKey||!isBuild||!visible||!current||current.conversation_id!==pending.context.conversation_id
       ||current.active_conversation_id!==pending.context.conversation_id||latestRef.current.buildPlacementFenceKey!==pending.fence
-      ||latestRef.current.buildPlacementEpoch!==pending.epoch||latestRef.current.buildDocumentId!==pending.turn.provenance.primary_work.object_id)return;
+      ||latestRef.current.buildPlacementEpoch!==pending.epoch||latestRef.current.buildDocumentId!==pending.turn.provenance.primary_work.object_id){
+      automaticRecoveryActive.current=null;automaticRecoverySeen.current.delete(pending.key);return;
+    }
     const token=Symbol('automatic-build-recovery');
+    const abort=new AbortController();automaticRecoveryAbort.current=abort;
     requestRef.current={token,scopeKey,fenceKey:pending.fence};
     setSending(true);
     void (async()=>{
       try {
-        const grant=await requestAutomaticRetryGrant(pending.context.world_id,pending.context.conversation_id,pending.context.turn_id,pending.context.revision);
-        const after=historySnapshotRef.current;
-        if(requestRef.current?.token!==token||!latestRef.current.mounted||!surfaceVisibleRef.current
-          ||latestRef.current.buildPlacementFenceKey!==pending.fence||latestRef.current.buildPlacementEpoch!==pending.epoch
-          ||!after||!sameHistoryPointer(current,after))throw new Error('The page or conversation changed while recovering this request.');
-        requestRef.current=null;setSending(false);
-        const references=pending.turn.authored_references??(pending.context.schema==='dmb_turn_retry_context_row_v2'?pending.context.authored_references:undefined);
-        await submitPlay(undefined,false,pending.turn.user_text,undefined,{context:pending.context,references,automaticTurnId:grant.client_turn_id,originalStored:pending.stored});
-        if(window.localStorage.getItem(pending.stored.storageKey)===pending.stored.serialized)
-          throw new Error('Automatic recovery paused before sending. Retry the saved request when ready.');
+        if(!navigator.locks)throw new Error('Automatic recovery needs browser locking. Use Retry in the conversation when ready.');
+        await navigator.locks.request(`dmb:auto-build-recovery:${pending.context.world_id}`,{ifAvailable:true},async lock=>{
+          if(!lock){automaticRecoverySeen.current.delete(pending.key);return;}
+          if(window.localStorage.getItem(pending.stored.storageKey)!==pending.stored.serialized){
+            if(latestRef.current.mounted)setPendingPlayTurn(readPendingPlayTurn(pending.context.world_id));
+            return;
+          }
+          let release!:()=>void;
+          const released=new Promise<void>(resolve=>{release=resolve;});
+          abort.signal.addEventListener('abort',release,{once:true});
+          const run=async()=>{
+            const grant=await requestAutomaticRetryGrant(pending.context.world_id,pending.context.conversation_id,pending.context.turn_id,pending.context.revision);
+            const after=historySnapshotRef.current;
+            if(abort.signal.aborted||requestRef.current?.token!==token||!latestRef.current.mounted||!surfaceVisibleRef.current
+              ||latestRef.current.buildPlacementFenceKey!==pending.fence||latestRef.current.buildPlacementEpoch!==pending.epoch
+              ||!after||!sameHistoryPointer(current,after))throw new Error('The page or conversation changed while recovering this request.');
+            requestRef.current=null;setSending(false);
+            const references=pending.turn.authored_references??(pending.context.schema==='dmb_turn_retry_context_row_v2'?pending.context.authored_references:undefined);
+            await submitPlay(undefined,false,pending.turn.user_text,undefined,{context:pending.context,references,automaticTurnId:grant.client_turn_id,originalStored:pending.stored,onStored:release});
+            if(window.localStorage.getItem(pending.stored.storageKey)===pending.stored.serialized)
+              throw new Error('Automatic recovery paused before sending. Retry the saved request when ready.');
+          };
+          await Promise.race([run(),released]);
+        });
       } catch(reason) {
         const sameScope=latestRef.current.mounted&&surfaceVisibleRef.current
           &&latestRef.current.verifiedWorldId===pending.context.world_id
@@ -6717,9 +6737,10 @@ export function WorldPlanAgentConversation({
             &&reason.message==='Automatic recovery was already attempted for this request'))
             setError(reason instanceof Error?reason.message:'Automatic recovery could not continue.');
         } else {
-          void worldTurnIdempotencyKey(pending.context.world_id,pending.stored.request.turn_id).then(key=>{if(key)automaticRecoverySeen.current.delete(key);});
+          automaticRecoverySeen.current.delete(pending.key);
         }
       } finally {
+        if(automaticRecoveryAbort.current===abort)automaticRecoveryAbort.current=null;
         if(automaticRecoveryActive.current===pending.stored.request.turn_id)automaticRecoveryActive.current=null;
         if(requestRef.current?.token===token){requestRef.current=null;setSending(false);}
       }

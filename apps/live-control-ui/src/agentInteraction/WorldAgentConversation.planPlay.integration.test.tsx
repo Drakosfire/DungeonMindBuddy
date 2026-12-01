@@ -1733,7 +1733,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['success','refused','exhausted','surface-change','grant-reload','capture-reload'] as const)('handles automatic Build recovery (%s)',async scenario=>{
+  it.each(['success','refused','exhausted','surface-change','grant-reload','capture-reload','lock-contention','no-locks'] as const)('handles automatic Build recovery (%s)',async scenario=>{
     const clientTurn='00000000-0000-4000-8000-000000000022',failedId='22222222-2222-4222-8222-000000000001';
     const grantedId='33333333-3333-4333-8333-000000000002',cid=history().conversation_id!;
     const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:clientTurn,
@@ -1757,9 +1757,24 @@ describe("one App-level World conversation host across Plan and Play", () => {
     vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(()=>{}));
     const bridge=retryBridge();
     if(scenario==='capture-reload')vi.mocked(bridge.capture).mockImplementationOnce(()=>new Promise(()=>{}));
+    let releaseLock!:()=>void;
+    if(scenario==='lock-contention'){
+      void navigator.locks.request(`dmb:auto-build-recovery:${WORLD}`,()=>new Promise<void>(resolve=>{releaseLock=resolve;}));
+      await waitFor(()=>expect(releaseLock).toBeDefined());
+    }
+    if(scenario==='no-locks')Object.defineProperty(navigator,'locks',{configurable:true,value:undefined});
     const mounted=render(<Harness initial="build" buildBridge={bridge}/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
-    await waitFor(()=>expect(requestAutomaticRetryGrant).toHaveBeenCalledTimes(1));
+    if(scenario==='no-locks'){
+      expect(await screen.findByText('Automatic recovery needs browser locking. Use Retry in the conversation when ready.')).toBeInTheDocument();
+      expect(requestAutomaticRetryGrant).not.toHaveBeenCalled();expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();return;
+    }
+    if(scenario==='lock-contention'){
+      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,100));});
+      expect(requestAutomaticRetryGrant).not.toHaveBeenCalled();expect(JSON.parse(localStorage.getItem(pendingKey)!).request).toEqual(request);
+      await act(async()=>{releaseLock();});
+    }
+    await waitFor(()=>expect(requestAutomaticRetryGrant).toHaveBeenCalledTimes(1),{timeout:5000});
     if(scenario==='refused'){
       expect(await screen.findByText('Recovery unavailable')).toBeInTheDocument();
       expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();return;
@@ -1795,7 +1810,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     await act(async()=>{await new Promise(resolve=>setTimeout(resolve,100));});
     expect(requestAutomaticRetryGrant).toHaveBeenCalledTimes(1);expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
-  });
+  },10000);
 
   it('retains an unknown-outcome original-context retry across reload without automatic resend',async()=>{
     const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:'00000000-0000-4000-8000-000000000022',
