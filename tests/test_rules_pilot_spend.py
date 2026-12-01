@@ -62,3 +62,20 @@ def test_invalid_route_cap_tariff_and_output_limit_refuse_reservation(tmp_path):
         PilotSpend(ledger, cap=45, tariff=tariff)
     with pytest.raises(ValueError):
         guard.reserve(arm="control", stage="edge", max_output_tokens=0)
+
+
+def test_uncapped_development_keeps_shared_accounting(tmp_path):
+    ledger = tmp_path / "uncapped.sqlite"
+    tariff = PilotTariff(DEEPSEEK_FLASH, 10, 1, 2)
+    control = PilotSpend(ledger, cap=None, tariff=tariff)
+    candidate = PilotSpend(ledger, cap=None, tariff=tariff)
+    first = control.reserve(arm="control", stage="edge", max_output_tokens=5)
+    second = candidate.reserve(arm="candidate", stage="edge", max_output_tokens=5)
+    assert first != second
+    candidate.settle(second, actual_bill=18)
+    with pytest.raises(ValueError, match="same cap"):
+        PilotSpend(ledger, cap=20, tariff=tariff)
+    with pytest.raises(SpendLimitExceeded, match="exceeded its reservation"):
+        control.settle(first, actual_bill=21)
+    with pytest.raises(SpendLimitExceeded, match="exceeded its reservation"):
+        candidate.reserve(arm="candidate", stage="edge", max_output_tokens=5)

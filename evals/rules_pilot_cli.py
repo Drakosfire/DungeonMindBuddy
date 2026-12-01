@@ -13,7 +13,10 @@ def add_paid_arguments(parser):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--arm", choices=("control", "candidate"), required=True)
     parser.add_argument("--ledger", type=Path, required=True)
-    for name in ("cap", "input-tokens-ceiling", "input-rate", "output-rate", "max-output-tokens"):
+    budget = parser.add_mutually_exclusive_group(required=True)
+    budget.add_argument("--cap", type=int)
+    budget.add_argument("--no-cap", action="store_true", help="Record usage without a cumulative dollar limit")
+    for name in ("input-tokens-ceiling", "input-rate", "output-rate", "max-output-tokens"):
         parser.add_argument(f"--{name}", type=int, required=True)
 
 

@@ -23,8 +23,10 @@ The historical results below used OpenAI. The DeepSeek successor uses
 `--stage continuation --continuation-report <staging-report.json>` for
 staged continuation deltas. For a continuation delta, point `--graph-dir`
 at its staged hint directory. Use a fresh output directory per arm. Use the same
-SQLite ledger and cap across both arms, all four passes, and retries. The cap
-is in nanodollars and token rates are in nanodollars per token. Verify the
+SQLite ledger and budget mode across both arms, all four passes, and retries.
+Use `--cap` in nanodollars or explicitly select `--no-cap` for an uncapped
+development run. Use a new ledger when changing modes and preserve the prior
+receipts. Token rates are in nanodollars per token. Verify the
 route's billing assumptions and maximum input bound before live dispatch.
 Provider receipts are written alongside the existing benchmark artifacts.
 

@@ -31,8 +31,8 @@ class PilotTariff:
 class PilotSpend:
     """Reserve before dispatch. Preserve the full reservation for unknown bills."""
 
-    def __init__(self, path: Path, *, cap: int, tariff: PilotTariff):
-        if type(cap) is not int or cap <= 0:
+    def __init__(self, path: Path, *, cap: int | None, tariff: PilotTariff):
+        if cap is not None and (type(cap) is not int or cap <= 0):
             raise ValueError("a positive cumulative cap in nanodollars is required")
         self.path = path
         self.cap = cap
@@ -66,7 +66,7 @@ class PilotSpend:
             ).fetchone()
             if overrun:
                 raise SpendLimitExceeded("a provider charge exceeded its reservation")
-            if amount > self.cap - used:
+            if self.cap is not None and amount > self.cap - used:
                 raise SpendLimitExceeded("provider request exceeds the remaining run cap")
             cursor = db.execute(
                 "INSERT INTO dispatch (arm, stage, reserved) VALUES (?, ?, ?)",
