@@ -1,5 +1,7 @@
 """Project native Graph object offers and observations across Buddy surfaces."""
 
+from contextlib import nullcontext
+
 def object_read_state(execution):
     from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1
     from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1
@@ -45,20 +47,30 @@ def read_selected_objects(adapter, query, catalog, selection):
 
     execution = adapter._broker_execution()
     resumable = uses_build_source_observation(execution)
-    state = object_read_state(execution)
-    results = []
-    for family, (grants, observed, attempted, _) in state.items():
+    work = []
+    for family, (grants, observed, attempted, _) in object_read_state(execution).items():
         pending = [grant for grant in grants if grant.event_id not in observed]
         if pending and (not resumable or any(
                 grant.provider_attempt_id != selection.controller_attempt_id for grant in pending)):
             raise ValueError('Native Graph read has an unresolved result from an ineligible attempt')
         ids = catalog.record_ids(selection.selected_handles, assertion=family == 'assertion', attempted=attempted)
-        if ids:
-            pending.append(authorize_graph_read(adapter, family, ids))
-        for grant in pending:
-            unavailable = observe_graph_read(adapter, query, family, grant)
-            record_ids = grant.statement_ids if family == 'statement' else grant.assertion_ids
-            results.append((family, record_ids, unavailable))
+        if pending or ids:
+            work.append((family, pending, ids))
+    if not work:
+        return ()
+
+    results = []
+    batch_session = getattr(adapter.fence, "build_source_batch_session", nullcontext)
+    with batch_session() if resumable else nullcontext():
+        for family, pending, ids in work:
+            if ids:
+                pending.append(authorize_graph_read(adapter, family, ids))
+            for grant in pending:
+                unavailable = observe_graph_read(adapter, query, family, grant)
+                record_ids = grant.statement_ids if family == 'statement' else grant.assertion_ids
+                results.append((family, record_ids, unavailable))
+    if resumable:
+        adapter.turn = adapter.fence.turn
     return tuple(results)
 
 
@@ -71,8 +83,14 @@ def authorize_graph_read(adapter, record_kind, identities):
     event_id = uuid4()
     fields = dict(record_kind=record_kind, record_ids=tuple(identities))
     if uses_build_source_observation(adapter.fence.turn.graph_context_execution):
-        result = adapter.fence.commit("authorize_pending_native_read",
-            event_id=event_id, authorize_current_access=adapter.pending_build_access, **fields)
+        fields.update(event_id=event_id, authorize_current_access=adapter.pending_build_access)
+        method = "authorize_pending_native_read"
+        export = getattr(adapter.fence, "commit_session_source_events", None)
+        committed = export(method, **fields) if export is not None else None
+        if committed is not None:
+            grant, = committed
+            return grant
+        result = adapter.fence.commit(method, **fields)
     else:
         result = adapter.fence.append("authorize_native_read", "event_id", event_id, **fields)
     adapter.turn = _require_fresh_execution_append(result)
@@ -97,8 +115,16 @@ def observe_graph_read(adapter, query, record_kind, grant):
     reads, unavailable = read_selected(context, grant, context.principal)
     fields = dict(authorization_event_id=grant.event_id, reads=reads, unavailable_ids=unavailable)
     if uses_build_source_observation(adapter.fence.turn.graph_context_execution):
-        result = adapter.fence.commit("observe_pending_native_read",
-            event_id=event_id, authorize_current_access=adapter.pending_build_access, **fields)
+        fields.update(event_id=event_id, authorize_current_access=adapter.pending_build_access)
+        method = "observe_pending_native_read"
+        export = getattr(adapter.fence, "commit_session_source_events", None)
+        committed = export(method, **fields) if export is not None else None
+        if committed is not None:
+            observed, = committed
+            unavailable = observed.status != "complete"
+            observe_native_retrieval(adapter, record_kind + "_read", target, completed=True, unavailable=unavailable)
+            return unavailable
+        result = adapter.fence.commit(method, **fields)
     else:
         result = adapter.fence.append("observe_native_read", "event_id", event_id, **fields)
     adapter.turn = _require_fresh_execution_append(result)

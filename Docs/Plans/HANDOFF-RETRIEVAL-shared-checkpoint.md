@@ -333,3 +333,13 @@ native-sources-required verdict. The APP settlement owner still validates
 unique acknowledged work, the coverage verdict, live access and the claim
 before materialization. Verify source continuation versus sufficient saved
 pages, and exact retained source settlement and recovery.
+
+### Reuse the guarded session for selected Graph reads
+
+The serial successor to #5340 is `codex/shared-session-for-selected-graph-reads`
+at `5735a88543`. It owns the shared Graph object executor, the existing APP
+session's closed command list and source-event return, and this handoff.
+Delete reconstruction of the whole committed Turn at each pending Build
+Graph grant and observation. The existing session validates and guards the
+prefix. Both commits remain separate and Core opens only committed grants.
+Verify owned Graph support, scoped mixed acquisition, and Stafl recovery.
