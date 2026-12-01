@@ -48,3 +48,14 @@ The actual navigator currently collects opened authored-source references only
 when no search is present. For opening-session questions, collect those same
 existing admitted references even when a search is present, solely so explicitly
 opened later material remains visible. Leave other query behavior unchanged.
+
+## Main correction reconciliation
+
+Main correction #5322 at reviewed head `8254488b206fc55c06146e73be3fbb39e60f4d33`
+preserves named/opened sources through keyword, relevance and episode-focus
+heuristics without restoring hard-cutoff exclusions. The serving candidate ports
+that correction for review before main merge; merge the main correction first,
+then re-anchor this candidate to its actual merge and the actual serving parent
+before release. The candidate-scope implementation and test file match the
+main head; the surrounding source navigator differs between lineages, so the
+serving owner must independently review its cumulative diff and focused tests.
