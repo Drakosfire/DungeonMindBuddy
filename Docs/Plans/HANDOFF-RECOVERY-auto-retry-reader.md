@@ -1,7 +1,10 @@
 # Read a bounded automatic Build retry lineage
 
-**ACTIVE for reader-only implementation.** The user's recovery objective and
-blank-page priority authorize this serial first slice. Design context is the
+**PARKED; implementation write lease released.** The manual failed-proposal
+retry slice is prioritized independently and will target current Buddy main.
+This reader remains required before a future automatic retry producer; re-anchor,
+reacquire its write lease, and refresh exact-head review and checks before resuming.
+The user's recovery objective and blank-page priority authorize this reader slice. Design context is the
 portable proposed [citation recovery contract](https://github.com/Drakosfire/DungeonMindBuddy/blob/2be871e60fdf5f07562d99b73100e994bfa5d86a/Docs/Plans/HANDOFF-RECOVERY-citation-correction.md);
 its merge is not a start prerequisite. Branch `codex/recovery-auto-retry-reader`
 starts from Buddy main `ea7cd997fa55cc9e7140b98dc73e318ad67308e5` in the
