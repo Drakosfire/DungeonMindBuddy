@@ -3,10 +3,10 @@
 ACTIVE under the recovery-through-production objective. Port main producer
 [#5353](https://github.com/Drakosfire/DungeonMindBuddy/pull/5353) at
 `9c56e247ef3246f95d8fa32ffdf857990e764f07` onto serving reader #5349 at
-`3e13884341dfd16c9db204afcda46e7de8400834`. The serial serving stack is
-#5321 → #5293 → #5330 → #5332 → #5338 → #5339 → #5349 → this slice.
-Merge/rebase in that order, reconcile with the actual merged main producer,
-and repeat exact-head checks and independent review. The producer must not
+`ebaf732ff205b76566e6657bf763c82bd2271b19`. The serving ancestors #5330,
+#5332 and #5338 have merged; the editor #5339 and reader #5349 remain drafts.
+Reconcile with the actual merged main producer and repeat exact-head checks
+and independent review before delivery. The producer must not
 activate before the compatible reader and an established rollback or reviewed
 forward-recovery path are deployed. The main editor parent remains held on old-tab qualification; this port does not resolve that hold.
 
