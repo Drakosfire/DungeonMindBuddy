@@ -2665,12 +2665,18 @@ class AgentConversationService:
                 from .native_reads import (_NativeReadOperation, authorize_body_reads_locked,
                     authorize_body_search_locked, authorize_direct_sources_locked,
                     authorize_initial_source_search_locked, authorize_read)
+                from .native_play_source_settlement import NativePlaySourceStartedV1
+
+                starts_source_checkpoint = (
+                    type(event) is NativePlaySourceStartedV1
+                    or type(native_source_materializer) is _NativeReadOperation
+                    and native_source_materializer.producer in (
+                        authorize_read, authorize_body_search_locked, authorize_initial_source_search_locked,
+                        authorize_body_reads_locked, authorize_direct_sources_locked)
+                )
                 if (type(execution) is SurfaceNativeExecutionV1
                         and type(execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1)
-                        and type(native_source_materializer) is _NativeReadOperation
-                        and native_source_materializer.producer in (
-                            authorize_read, authorize_body_search_locked, authorize_initial_source_search_locked,
-                            authorize_body_reads_locked, authorize_direct_sources_locked)):
+                        and starts_source_checkpoint):
                     repo._activate_plan_checkpoint(conn, turn)
                     updated = repo.append_retrieval_checkpoint(conn, turn, updated_execution)
                 else:
@@ -2832,6 +2838,16 @@ class AgentConversationService:
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=selection, duplicate_key="event_id")
+
+    def record_play_source_preparation(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, event):
+        from .native_play_source_settlement import NativePlaySourceSettledV1, NativePlaySourceStartedV1
+
+        if type(event) not in (NativePlaySourceStartedV1, NativePlaySourceSettledV1):
+            raise ApplicationStateValidationError("Play source preparation requires a typed event")
+        return self._append_graph_execution_event(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            event=event, duplicate_key="event_id")
 
     def record_build_plan_output_contract(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event):

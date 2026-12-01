@@ -1423,7 +1423,7 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
   return Object.fromEntries(Object.entries(headers).filter(([key]) =>
     ["accept", "content-type"].includes(key.toLowerCase())
       || (key.toLowerCase() === "x-pdf-created-at" && HOSTED_PDF_UPLOAD_PATH.test(path))
-      || (key.toLowerCase() === "x-buddy-reply-stream" && path === "/api/live/agent/turn")));
+      || (["x-buddy-reply-stream", "x-buddy-retrieval-stream"].includes(key.toLowerCase()) && path === "/api/live/agent/turn")));
 }
 
 function headerRecord(headers: HeadersInit | undefined): Record<string, string> {
@@ -2857,28 +2857,39 @@ export async function postIndexAgentTurn(
   });
 }
 
-export async function postWorldPlanAgentTurn(
+export function postWorldPlanAgentTurn(
   request: WorldPlanAgentTurnRequestV1,
+  onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
 ): Promise<WorldPlanAgentTurnResponse> {
-  return apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn", {
-    method: "POST",
-    body: JSON.stringify(request),
-  });
+  return postWorldConversationTurn(request, undefined, undefined, onRetrieval);
 }
 
-export async function postWorldPlayAgentTurn(
+export function postWorldPlayAgentTurn(
   request: WorldPlayAgentTurnRequestV1,
+  onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
 ): Promise<WorldPlanAgentTurnResponse> {
-  return apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn", {
-    method: "POST",
-    body: JSON.stringify(request),
-  });
+  return postWorldConversationTurn(request, undefined, undefined, onRetrieval);
 }
 
-export async function postWorldBuildAgentTurn(request: import("./types").WorldBuildAgentTurnRequestV1,
-  onProgress:(progress:BuildObjectConstructionProgress)=>void=()=>undefined,
-  onReply?:(event:import("./buildConstructionStream").BuildReplyEvent)=>void): Promise<WorldPlanAgentTurnResponse> {
-  if (guestBuildActive() && import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1") {
+export async function postWorldBuildAgentTurn(
+  request: import("./types").WorldBuildAgentTurnRequestV1,
+  onProgress?: (progress: BuildObjectConstructionProgress) => void,
+  onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
+  onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
+): Promise<WorldPlanAgentTurnResponse> {
+  return postWorldConversationTurn(request, onProgress, onReply, onRetrieval);
+}
+
+async function postWorldConversationTurn(
+  request: import("./buildConstructionStream").StreamedWorldTurn,
+  onProgress: (progress: BuildObjectConstructionProgress) => void = () => undefined,
+  onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
+  onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
+): Promise<WorldPlanAgentTurnResponse> {
+  if ((!onRetrieval && request.primary_work.kind !== "build")
+    || (guestBuildActive() && (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1"
+      || import.meta.env.VITE_HOSTED_GUEST_PLAN_BUDDY === "1"
+      || import.meta.env.VITE_HOSTED_GUEST_PLAY_BUDDY === "1"))) {
     return apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn", {
       method: "POST", body: JSON.stringify(request),
     });
@@ -2887,13 +2898,18 @@ export async function postWorldBuildAgentTurn(request: import("./types").WorldBu
     return await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn",
       {method:"POST",body:JSON.stringify(request),headers: {
         Accept:"text/event-stream", ...(onReply ? {"X-Buddy-Reply-Stream": "1"} : {}),
+        ...(onRetrieval ? {"X-Buddy-Retrieval-Stream": "1"} : {}),
       }},
-      (response,assertCurrent)=>readBuildConstructionStream(response,request,onProgress,assertCurrent,onReply));
+      (response,assertCurrent)=>readBuildConstructionStream(response,request,onProgress,assertCurrent,onReply,onRetrieval));
   }catch(reason){
     if(reason instanceof ConstructionStreamError){
       const detail=reason.detail as {message?:unknown;code?:unknown}|null;
       throw new LiveApiError(typeof detail==='string'?detail:typeof detail?.message==='string'?detail.message:reason.message,
-        reason.status,{code:typeof detail?.code==='string'?detail.code:null});
+        reason.status,{
+          ...parseWorldGraphErrorFields(detail ?? {}),
+          code: typeof detail?.code === 'string' ? detail.code : null,
+          planContextFailure: parsePlanWorldGraphContextFailure({detail}, reason.status),
+        });
     }
     throw reason;
   }

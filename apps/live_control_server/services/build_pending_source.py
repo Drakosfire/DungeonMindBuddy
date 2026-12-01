@@ -82,6 +82,8 @@ class PendingBuildSourcePreparation:
 
     def prepare(self, adapter):
         """Publish host contexts only after the transactional access owner returns."""
+        from .build_construction_stream import observe_native_discovery, observe_retrieval, retrieval_sink
+
         if not uses_build_source_observation(adapter._broker_execution()):
             raise ValueError('Pending source owner cannot prepare another action family')
         receipt = adapter._broker_receipt()
@@ -95,6 +97,14 @@ class PendingBuildSourcePreparation:
             if observed.binding is None or observed.requested_or_observed_revision is None:
                 return False  # No later World/head may substitute for an unobserved scope.
             def materialize(turn):
+                if retrieval_sink.get() is not None:
+                    from application_state.agent_conversation.build_intentional_response import SOURCE_NEED_OPTIONS
+                    work = next((event for event in adapter._broker_execution().events
+                                 if type(event) is ledger.BuildRequestedWorkResolutionV1), None)
+                    scope = work.resolution.get('source_scope') if work is not None else None
+                    if scope in SOURCE_NEED_OPTIONS:
+                        observe_retrieval({'stage': 'intent', 'options': SOURCE_NEED_OPTIONS, 'selected': scope})
+                    observe_retrieval({'stage': 'native_retrieval'})
                 context, authority = self._source(turn)
                 query_context, query = self.resolve_query(turn, context)
                 if (type(query) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)
@@ -129,6 +139,8 @@ class PendingBuildSourcePreparation:
             raise ValueError('Pending host contexts differ from the admitted authority and query')
         adapter.native_corpus_context, adapter.native_source_authority = context, authority
         adapter.native_query_context, adapter.native_query = query_context, query
+        if stored is None:
+            observe_native_discovery(query)
         return True
 
 

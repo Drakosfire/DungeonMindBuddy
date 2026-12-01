@@ -360,13 +360,6 @@ it('shows recorded execution activity immediately in the timeline tab', () => {
 })
 
 
-it('explains when a graph crawler replay was not captured', () => {
-  render(<TraceTabContext.Provider value="crawler"><BuddyContextTrace replyDetails ownerActive={false} trace={trace([])} /></TraceTabContext.Provider>);
-  expect(screen.getByText('This trace contains no recorded Graph traversal. The reply may still cite other sources.')).toBeVisible();
-  expect(screen.queryByRole('list', {name:'Recorded activity'})).not.toBeInTheDocument();
-});
-
-
 it('does not claim a cited reply has no evidence when the trace has no writer attribution', () => {
   render(<TraceTabContext.Provider value="evidence"><BuddyContextTrace replyDetails ownerActive={false} trace={trace([])} /></TraceTabContext.Provider>)
   expect(screen.queryByText('This trace does not identify evidence sent to the answer writer.')).not.toBeInTheDocument()

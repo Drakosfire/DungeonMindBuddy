@@ -131,3 +131,25 @@ it('stops observing malformed answer deltas without losing a readable saved resu
   expect(await readBuildConstructionStream(wire, request, vi.fn(), undefined, seen)).toEqual(result);
   expect(seen.mock.calls.flat()).toEqual([{kind: "context_ready"}]);
 });
+
+it('keeps bounded retrieval observations and the reply on independent sequences', async () => {
+  const retrieval = vi.fn();
+  const reply = vi.fn();
+  const start = {sequence: 1, stage: 'native_retrieval'};
+  const hop = {sequence: 2, stage: 'hop', from_id: 'a', to_id: 'b', from_label: 'A', to_label: null};
+  const pruning = {sequence: 3, stage: 'pruning', total: 2, labels: ['Other chamber']};
+  const trail = (frames: unknown[]) => frame('retrieval_trail', {frames});
+  const final = {schema: 'answer'};
+  expect(await readBuildConstructionStream(response([
+    trail([start]),
+    frame('reply_context_ready', {}),
+    trail([{...hop, from_label: 'x'.repeat(129)}]),
+    trail([hop]),
+    trail([{...pruning, total: 0}]),
+    trail([pruning]),
+    frame('reply_text', {sequence: 1, text: 'Ready'}),
+    frame('result', {response: final}),
+  ]), request, vi.fn(), undefined, reply, retrieval)).toEqual(final);
+  expect(retrieval.mock.calls).toEqual([[[start]], [[hop]], [[pruning]]]);
+  expect(reply).toHaveBeenLastCalledWith({kind: 'text', sequence: 1, text: 'Ready'});
+});

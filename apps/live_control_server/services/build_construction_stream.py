@@ -15,7 +15,54 @@ deferred_construction_sink: ContextVar[Callable[[Callable[[], dict]], None] | No
     'deferred_construction_sink', default=None,
 )
 reply_sink: ContextVar[Callable[[str | None], None] | None] = ContextVar("build_reply_sink", default=None)
+retrieval_sink: ContextVar[Callable[[dict], None] | None] = ContextVar('retrieval_sink', default=None)
+_MAX_RETRIEVAL_FRAMES = 40
 _running: set[asyncio.Task] = set()
+
+
+def observe_retrieval(value: dict) -> None:
+    sink = retrieval_sink.get()
+    if sink is not None:
+        try:
+            sink(value)
+        except Exception:
+            pass  # The observer cannot change the owned turn outcome.
+
+
+def observe_retrieval_exclusions(recorded) -> None:
+    if retrieval_sink.get() is None:
+        return
+    try:
+        if recorded is not None and recorded.total:
+            observe_retrieval({
+                'stage': 'pruning',
+                'total': recorded.total,
+                'labels': [candidate.label[:128] for candidate in recorded.candidates[:8]],
+            })
+    except Exception:
+        pass  # Projection is optional and runs only after the selection is recorded.
+
+
+def observe_native_discovery(query) -> None:
+    if retrieval_sink.get() is None or not getattr(query, 'discovery_hops', ()):
+        return
+    try:
+        endpoints = {node for hop in query.discovery_hops for node in (hop.from_node_id, hop.to_node_id)}
+        labels = {match.entity_id: match.label[:128] for match in query.object_matches if match.entity_id in endpoints}
+        labels.update((match.statement_id, match.label[:128]) for match in query.matches if match.statement_id in endpoints)
+        for match in query.assertion_matches:
+            if match.subject_entity_id in endpoints:
+                labels.setdefault(match.subject_entity_id, match.label.rsplit(' · ', 1)[0][:128])
+        for hop in query.discovery_hops:
+            observe_retrieval({
+                'stage': 'hop',
+                'from_id': hop.from_node_id,
+                'to_id': hop.to_node_id,
+                'from_label': labels.get(hop.from_node_id),
+                'to_label': labels.get(hop.to_node_id),
+            })
+    except Exception:
+        pass  # Presentation cannot interrupt the admitted query.
 
 
 def observe(value: dict) -> None:
@@ -160,7 +207,8 @@ class MarkdownStringProgress:
 
 
 def turn_stream(
-    execute: Callable[[], dict], client_turn_id: str, *, include_reply=False,
+    execute: Callable[[], dict], client_turn_id: str, *, include_reply=False, include_retrieval=False,
+    include_construction=True,
 ) -> StreamingResponse:
     """One owned execution, continued after observer disconnect; no replay/cache."""
     async def events():
@@ -174,6 +222,8 @@ def turn_stream(
         reply_ready = False
         reply_deltas: list[str] = []
         reply_sequence = 0
+        retrieval_frames: list[dict] = []
+        retrieval_sequence = 0
 
         def publish(value, *, final=False):
             nonlocal latest, terminal, wake_pending
@@ -203,10 +253,22 @@ def turn_stream(
                     wake_pending = True
                     loop.call_soon_threadsafe(wake.set)
 
+        def publish_retrieval(value: dict) -> None:
+            nonlocal retrieval_sequence, wake_pending
+            with lock:
+                if retired or retrieval_sequence >= _MAX_RETRIEVAL_FRAMES or loop.is_closed():
+                    return
+                retrieval_sequence += 1
+                retrieval_frames.append({'sequence': retrieval_sequence, **value})
+                if not wake_pending:
+                    wake_pending = True
+                    loop.call_soon_threadsafe(wake.set)
+
         def work():
             reply_token = reply_sink.set(publish_reply if include_reply else None)
-            token = construction_sink.set(publish)
-            deferred_token = deferred_construction_sink.set(publish)
+            retrieval_token = retrieval_sink.set(publish_retrieval if include_retrieval else None)
+            token = construction_sink.set(publish if include_construction else None)
+            deferred_token = deferred_construction_sink.set(publish if include_construction else None)
             result = {'kind': 'error', 'status': 500, 'detail': {'code': 'turn_stream_failed',
                       'message': 'The saved request needs checking. No automatic retry was sent.'}}
             try:
@@ -216,6 +278,7 @@ def turn_stream(
             except Exception:
                 pass  # The route/service already owns durable uncertainty and diagnostics.
             finally:
+                retrieval_sink.reset(retrieval_token)
                 reply_sink.reset(reply_token)
                 deferred_construction_sink.reset(deferred_token)
                 construction_sink.reset(token)
@@ -238,6 +301,7 @@ def turn_stream(
                     end = terminal
                     ready, reply_ready = reply_ready, False
                     deltas, reply_deltas = reply_deltas, []
+                    retrieval, retrieval_frames = retrieval_frames, []
                     wake_pending = False
                 if callable(value):
                     try:
@@ -255,6 +319,9 @@ def turn_stream(
                     yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
                         'client_turn_id': client_turn_id, 'kind': 'reply_text',
                         'sequence': reply_sequence, 'text': ''.join(deltas)}) + '\n\n'
+                if retrieval:
+                    yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
+                        'client_turn_id': client_turn_id, 'kind': 'retrieval_trail', 'frames': retrieval}) + '\n\n'
                 if end is not None:
                     yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
                         'client_turn_id': client_turn_id, **end}) + '\n\n'
@@ -264,6 +331,7 @@ def turn_stream(
                 retired = True
                 latest = terminal = None
                 reply_deltas.clear()
+                retrieval_frames.clear()
             # Do not cancel the one durable request when only its observer retires.
 
     return StreamingResponse(events(), media_type='text/event-stream',

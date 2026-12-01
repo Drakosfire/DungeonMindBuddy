@@ -632,6 +632,84 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
 
+  it.each(['no retrieval', 'reply completes', 'surface changes'] as const)('keeps pending retrieval scoped when %s', async mode => {
+    let current = history();
+    vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
+    let resolve!: (response: Awaited<ReturnType<typeof postWorldBuildAgentTurn>>) => void;
+    let finish!: (reason: unknown) => void;
+    vi.mocked(postWorldBuildAgentTurn).mockImplementation(() => new Promise((accept, reject) => { resolve = accept; finish = reject; }));
+    render(<Harness initial="build" buildBridge={retryBridge()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open', exact: true }));
+    fireEvent.change(await screen.findByLabelText('Message DungeonBuddy'), { target: { value: 'Find Mossglade.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    const [request, , reply, observe] = vi.mocked(postWorldBuildAgentTurn).mock.calls[0];
+    expect(observe).toBeTypeOf('function');
+    const region = () => screen.queryByRole('region', { name: 'Live retrieval trail' });
+    act(() => observe!([{ sequence: 1, stage: 'intent', options: ['anchored', 'source_lookup'], selected: 'source_lookup' }]));
+    expect(region()).toBeNull();
+    const retrieval = { sequence: 2, stage: 'native_retrieval' } as const;
+    if (mode === 'surface changes') {
+      fireEvent.click(screen.getByRole('button', { name: 'Switch surface' }));
+      act(() => observe!([retrieval]));
+      expect(region()).toBeNull();
+    }
+    if (mode === 'reply completes') {
+      act(() => observe!([retrieval]));
+      await screen.findByRole('region', { name: 'Live retrieval trail' });
+      act(() => {
+        reply!({ kind: 'context_ready' });
+        reply!({ kind: 'text', sequence: 1, text: 'Mossglade found.' });
+      });
+      expect(screen.getByText('Mossglade found.')).toBeInTheDocument();
+      const text = 'Saved Mossglade reply.';
+      const saved = turn("plan", 1, text);
+      current = history([{ ...saved, turn_id: request.turn_id, user_text: request.message,
+        provenance: { ...saved.provenance, surface_id: "build", surface_instance_id: request.surface.instance_id,
+          primary_work: { ...saved.provenance.primary_work, kind: "build", object_id: "source-one" } } }]);
+      const response = planResponse(request as unknown as WorldPlanAgentTurnRequestV1);
+      await act(async () => resolve({
+        ...response, surface: { ...response.surface, surface_id: "build" },
+        primary_work: { ...response.primary_work, kind: "build", object_id: "source-one" },
+        answer: { ...response.answer, text },
+      }));
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    } else await act(async () => finish(new LiveApiError('Source changed', 422, { code: 'build_editor_context_changed' })));
+    await waitFor(() => expect(region()).toBeNull());
+    expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['plan', 'play'] as const)('shows the same pending crawler during an ordinary %s send', async surface => {
+    let current = history();
+    vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
+    const post = surface === 'plan' ? vi.mocked(postWorldPlanAgentTurn) : vi.mocked(postWorldPlayAgentTurn);
+    let finish!: (response: Awaited<ReturnType<typeof postWorldPlanAgentTurn>>) => void;
+    post.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    render(<Harness initial={surface} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open', exact: true }));
+    const composer = await screen.findByLabelText('Message DungeonBuddy');
+    await waitFor(() => expect(composer).toBeEnabled());
+    fireEvent.change(composer, { target: { value: 'Find the recorded event.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const [request, observe] = post.mock.calls[0];
+    const trail = () => screen.queryByRole('region', { name: 'Live retrieval trail' });
+    const options = surface === 'plan' ? ['require_graph', 'no_graph'] : ['read_source', 'clarify_request'];
+    act(() => observe!([{ sequence: 1, stage: 'intent', options, selected: options[0] }]));
+    expect(trail()).toBeNull();
+    act(() => observe!([{ sequence: 2, stage: 'native_retrieval' }]));
+    await screen.findByRole('region', { name: 'Live retrieval trail' });
+    expect(screen.getByText(surface === 'plan' ? 'Look up World Graph facts' : 'Consult Rules or saved sources')).toHaveTextContent('Selected');
+    const response = surface === 'plan'
+      ? { ...planResponse(request as WorldPlanAgentTurnRequestV1), schema: "dmb_agent_turn_response_v2" as const,
+          plan_context: await planGraphContext("plan_only_graph_unused", { request: request as WorldPlanAgentTurnRequestV1 }) }
+      : playResponse(request as WorldPlayAgentTurnRequestV1);
+    current = history([{ ...turn(surface, 1, response.answer.text), turn_id: request.turn_id, user_text: request.message }]);
+    await act(async () => finish(response));
+    expect(await screen.findByText(response.answer.text)).toBeInTheDocument();
+    expect(trail()).toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
 
   it.each(['build', 'play'] as const)('preserves a new %s request across reload alongside an old tab request', async surface => {
     const post = surface === 'build' ? vi.mocked(postWorldBuildAgentTurn) : vi.mocked(postWorldPlayAgentTurn);
@@ -4402,7 +4480,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
       fireEvent.change(await screen.findByLabelText('Message DungeonBuddy'),{target:{value:'Continue with the new draft.'}});expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled();
       openConversationOptions();expect(await screen.findByLabelText('Retained rejected requests')).toHaveTextContent('Original selected object.');expect(screen.getByText(/1 retained rejection copy needs inspection/)).toBeVisible();
     }finally{spy?.mockRestore();}
-  });
+
+});
 
 describe('first visible construction hands attention to the page',()=>{
  it.each(['prose','table','plan','newer-draft'] as const)('uses actual %s stream visibility without losing a newer composer',async(kind)=>{

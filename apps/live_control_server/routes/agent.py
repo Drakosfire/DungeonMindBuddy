@@ -2522,11 +2522,15 @@ def post_new_world_conversation(
 def post_agent_turn(body: AgentTurnRequest, request: Request):
     if request.headers.get("accept") == "text/event-stream":
         _chat_turn_principal(body, request)
-        if getattr(body.primary_work, "kind", None) != "build":
-            raise HTTPException(422, detail="Construction streaming requires Build work")
+        include_retrieval = request.headers.get("x-buddy-retrieval-stream") == "1"
+        kind = getattr(body.primary_work, "kind", None)
+        retrieval_surface = (body.surface.surface_id, kind) in {("plan", "plan"), ("play", "run")}
+        if kind != "build" and not (include_retrieval and retrieval_surface):
+            raise HTTPException(422, detail="This turn does not support the requested stream")
         from apps.live_control_server.services.build_construction_stream import turn_stream
         return turn_stream(lambda: _execute_agent_turn(body, request), body.turn_id,
-                           include_reply=request.headers.get("x-buddy-reply-stream") == "1")
+                           include_reply=kind == "build" and request.headers.get("x-buddy-reply-stream") == "1",
+                           include_retrieval=include_retrieval, include_construction=kind == "build")
     return _execute_agent_turn(body, request)
 
 
