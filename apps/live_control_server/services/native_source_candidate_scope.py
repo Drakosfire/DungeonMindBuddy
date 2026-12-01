@@ -10,6 +10,15 @@ def _campaign_number(value):
     return int(match[1]) if match else None
 
 
+def explicit_source_pairs(question, displays, opened_reference_pairs=()):
+    """Identify admitted source labels and human-opened references, without granting access."""
+    query=question.casefold()
+    named={pair for pair,display in displays.items() if isinstance(display.get('label'),str)
+        and display['label'].strip()
+        and re.search(r"(?<!\w)"+re.escape(display['label'].casefold())+r"(?!\w)",query)}
+    return named | (set(opened_reference_pairs) & set(displays))
+
+
 def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
     """Return a hinted view, or None when no admitted source positively matches.
 
@@ -40,10 +49,7 @@ def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
         late = recap_pairs_after(opening_end, displays)
         if any((session := verified_recap_session(display)) is not None
                 and session <= opening_end for display in displays.values()):
-            named = {pair for pair in late if isinstance(displays[pair].get('label'), str)
-                and displays[pair]['label'].strip()
-                and re.search(r"(?<!\w)" + re.escape(displays[pair]['label'].casefold()) + r"(?!\w)", query)}
-            return frozenset((set(displays) - late) | named | (set(opened_reference_pairs) & set(displays)))
+            return frozenset((set(displays) - late) | explicit_source_pairs(question,displays,opened_reference_pairs))
     if not hints and not sessions and not ids:
         # Successful human reads are an initial navigation hint, not a source
         # restriction. Unknown/stale labels and explicitly named alternatives
