@@ -504,3 +504,14 @@ The most direct records are `retained-event-source-bindings.json`,
 `retained-event-session-scope.json`, `historical-coverage-mechanism.json`,
 and the #5348 `qualification.json`. Keep the Gold mapping and exact
 benchmark payload bytes local.
+
+### Check passage extents before decoding source identities
+
+Serial after #5356, base `cc891364bc`, branch
+`codex/check-passage-extents-before-source-identities`. Owns the shared
+coverage proof in native_corpus.py and this handoff. Remove repeated
+source identity decoding for observations whose exact byte ranges
+cannot contain the selected passage. Keep prior-attempt exclusions,
+catalog lookup, exact source identity, passage eligibility and selected
+event order. Verify exact retained proof parity, ordinary mixed
+retrieval and both Stafl recovery placements.
