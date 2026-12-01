@@ -260,6 +260,38 @@ class PlanJevDriver:
         self._refresh_related_catalog()  # Actual work now narrows conditional metadata.
         return self._apply_admitted(dispatch, event)
 
+    def _prepare_play_source(self, intent):
+        from uuid import uuid4
+
+        from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+        from application_state.agent_conversation.native_play_source_settlement import (
+            NativePlaySourceSettledV1, NativePlaySourceStartedV1,
+        )
+        from .agent_turn_service import _require_fresh_execution_append
+
+        adapter = self.adapter
+        fence = adapter.fence
+        pending = fence.turn.graph_context_receipt.native_query
+        if type(pending) is not NativePlayWorldPendingV1 or intent.defers_source_reads:
+            return
+        execution = adapter._broker_execution()
+        start = NativePlaySourceStartedV1(
+            event_id=uuid4(), sequence=len(execution.events),
+            pending_sha256=t.canonical_sha256(pending), intent_event_id=intent.event_id,
+        )
+        adapter.turn = _require_fresh_execution_append(
+            fence.append("record_play_source_preparation", "event", start))
+        context, query, source, authority = adapter.prepare_deferred_play_query()
+        execution = adapter._broker_execution()
+        settlement = NativePlaySourceSettledV1(
+            event_id=uuid4(), sequence=len(execution.events), started_event_id=start.event_id,
+            authority=authority, query=query,
+        )
+        adapter.turn = _require_fresh_execution_append(
+            fence.append("record_play_source_preparation", "event", settlement))
+        adapter.native_query_context, adapter.native_query = context, query
+        adapter.native_corpus_context, adapter.native_source_authority = source, authority
+
     def _apply_admitted(self, dispatch, selected):
         admitted = current_selection(self.adapter.fence.turn)
         if (admitted.controller_attempt_id != dispatch.authorization.provider_attempt_id
@@ -291,8 +323,7 @@ class PlanJevDriver:
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
 
             if type(dispatch.parent) is NativePlayIntentDecisionInputV1:
-                # The opening authorizes entering the existing retrieval loop;
-                # it does not choose an individual Graph query or source read.
+                self._prepare_play_source(admitted)
                 return
             if self.discovered: raise ValueError("Plan discovery cannot repeat the same query")
             self.discovered = True

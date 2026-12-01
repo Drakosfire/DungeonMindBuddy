@@ -260,8 +260,11 @@ def _navigation_source_context_matches(adapter, context):
 
 
 def _navigation_query(turn):
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
     from application_state.agent_conversation.native_execution import effective_native_query, uses_build_source_observation
-    if uses_build_source_observation(turn.graph_context_execution):
+
+    if (type(turn.graph_context_receipt.native_query) is NativePlayWorldPendingV1
+            or uses_build_source_observation(turn.graph_context_execution)):
         return effective_native_query(turn.graph_context_receipt, turn.graph_context_execution)
     return turn.graph_context_receipt.native_query
 
