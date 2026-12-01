@@ -381,3 +381,14 @@ at `c9fc29918a`. It owns the ordinary Plan missing-query fixture and this
 handoff. Replace the pre-intent no-claim expectation with proof of the Plan intent
 and Graph-need decisions, an interrupted turn, no selected source reads or writer
 dispatch, and no change to the World head. Runtime remains unchanged.
+
+### Reuse the locked writer settlement image
+
+The serial successor to #5345 is `codex/reuse-locked-writer-settlement-image`
+at `37d53aa197`. It owns the shared checkpoint repository and this handoff.
+Delete the redundant pre-write root, provenance, and Rules image read from
+the non-session shared append route. Keep the guarded session comparison
+since Rules may advance inside that transaction before settlement. Preserve the exact committed prefix comparison, post-write image
+check and transaction ordering. Verify ordinary writer authorization at its
+PostgreSQL boundary with before-commit rollback, after-commit recovery, and
+rejection of an unexpected checkpoint suffix.

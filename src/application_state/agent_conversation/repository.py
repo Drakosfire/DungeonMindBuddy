@@ -387,9 +387,9 @@ def append_retrieval_checkpoint(conn, previous, execution):
             or tuple(execution.events[:prior_count]) != tuple(prefix.events)
             or execution.model_copy(update={"events": prefix.events}) != prefix):
         raise ApplicationStateIntegrityError("Retrieval append changed its committed history")
-    image = _lock_plan_session_image(conn, previous.world_id, previous.turn_id)
     if type(execution.events[-1]) in NATIVE_WRITER_TYPES:
-        return _persist_plan_writer_frontier(conn, previous, execution, image)
+        return _persist_plan_writer_frontier(conn, previous, execution)
+    image = _lock_plan_session_image(conn, previous.world_id, previous.turn_id)
     after = _append_plan_session_events(conn, world_id=previous.world_id,
         turn_id=previous.turn_id, before=image, execution=execution, prior_count=prior_count)
     if after is None:
@@ -402,13 +402,13 @@ def append_retrieval_checkpoint(conn, previous, execution):
     return updated
 
 
-def _persist_plan_writer_frontier(conn, turn, execution, session_image):
+def _persist_plan_writer_frontier(conn, turn, execution, session_image=None):
     """Settle the ordered checkpoint with its newly admitted writer event."""
     prior_count = len(turn.graph_context_execution.events)
     if len(execution.events) != prior_count + 1:
         raise ApplicationStateIntegrityError("Plan writer settlement requires one admitted event")
     before = _lock_plan_session_image(conn, turn.world_id, turn.turn_id)
-    if before is None or before[:2] != session_image[:2]:
+    if before is None or (session_image is not None and before[:2] != session_image[:2]):
         raise ApplicationStateIntegrityError("Plan writer admission changed its locked root or provenance")
     prior = dict(before[0])
     started = database_clock(conn)
