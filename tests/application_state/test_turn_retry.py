@@ -362,6 +362,7 @@ def synthetic_observed_proposal(monkeypatch):
             self.queries = []
         def execute(self, sql, params):
             self.queries.append((sql, params))
+            if "FROM agent.automatic_retry_grant" in sql: return Result([])
             if "FROM agent.build_proposal_review" in sql: return Result(self.reviews)
             if "FROM agent.build_proposal " in sql: return Result(self.rows)
             raise AssertionError(sql)
@@ -470,7 +471,7 @@ def test_observed_authoring_retry_requires_fresh_page_capability(
         question_only=True if question_only else None)
     intent = BuildGraphIntentV1.model_construct(retry_of=reference, build_write_capability_sha256=None)
     submission = Row(submitted_intent_v2=intent, world_id=parent.world_id,
-        conversation_id=parent.conversation_id, provenance=provenance, user_text=parent.user_text)
+        conversation_id=parent.conversation_id, provenance=provenance, user_text=parent.user_text, idempotency_key=uuid4())
     with pytest.raises(retry.AuthoringRetryRequiredError, match="current page"):
         retry.validate_predecessor(conn, submission, capability=None)
 
