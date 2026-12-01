@@ -1,13 +1,6 @@
 # Port bounded automatic retry admission to serving
 
-ACTIVE under the operator's recovery-through-production objective. Branch
-`codex/recovery-auto-admission-serving` is stacked on serving accounting reader
-[#5330](https://github.com/Drakosfire/DungeonMindBuddy/pull/5330) at
-`5940bfdc107694be88d29be27e50ef0688603d05`, after #5321 and #5293. Merge and
-rebase in that order, then rebase this slice on the actual serving parent and
-repeat exact-head checks and review. Reconcile the actual merged main admission
-[#5307](https://github.com/Drakosfire/DungeonMindBuddy/pull/5307) and its
-parents before delivery; recheck the live image, schema and runtime lease.
+**ACTIVE stacked serving admission.** Under the operator's recovery-through-production objective, `codex/recovery-auto-admission-serving` is rebased on accounting reader #5330 at `4afca9dfa40d3af8018a4ffedfefb06217fa577d`, after #5321 and #5293. Publish and verify #5321, merge and rebase #5293 and #5330 in order, then rebase this slice on its actual serving parent and repeat exact-head checks and review. Main #5307 merged at `bca95c68f4c7b747af8446b0db927e6ba70b31e9`. Recheck the live image, schema and runtime lease before delivery.
 
 Outcome: port the host-issued, scoped successor grant and guarded atomic retry
 admission. The owner rechecks a settled, unapplied failed Build, fresh capability,
