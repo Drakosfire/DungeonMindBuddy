@@ -3,7 +3,7 @@
 REVIEW HOLD after the shared-slot rebase; the user's
 recovery-through-production objective remains active. Branch
 `codex/recovery-automatic-editor` is stacked on #5316 at exact head
-`0a76db78d1687644a8e752bbbf782a946cfd1035`, following #5307, #5274 and #5282.
+`1d447a12ab5faa7c9fad10ecc48e009a325b4092`, following #5307, #5274 and #5282.
 Merge and rebase in that order, repeating exact-head checks. This owner uses the
 existing checkout serially with the parent lanes; the serving port is separate.
 
