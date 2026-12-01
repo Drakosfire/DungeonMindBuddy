@@ -205,5 +205,11 @@ mutation; missing or duplicate instance aliases; stale page, claim and
 access; response lost before/after durable acknowledgment; simultaneous workers;
 restart at each receipt boundary; exhausted budget; and readback/rollback of
 both historical and new records. Check the actual model-visible packet for host
-metadata and run independent exact-head review. Synthetic results must be
-reported separately from real-provider and signed-in production evidence.
+metadata and run independent exact-head review. For reacquisition, exercise
+frozen principal, World, source and time scope; revoked, foreign or missing
+sources; empty, ambiguous and equivalent repeated evidence; timeouts and
+restarts without resetting the budget; and no subsequent writer or page effect
+while an earlier effect is unknown. Prove new reads cannot validate an old
+writer prefix, each later output has its own authorization and receipt, and
+reload or an older reader cannot lose or fabricate provenance. Synthetic results
+must be reported separately from real-provider and signed-in production evidence.
