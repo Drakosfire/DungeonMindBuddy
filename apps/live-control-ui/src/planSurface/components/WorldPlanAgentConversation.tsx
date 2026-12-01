@@ -4484,16 +4484,31 @@ export function WorldPlanAgentConversation({
     const request = stored.request;
     if (verifiedWorldId !== request.owner_scope.world_id || requestRef.current || sending || buildCompose.busy) return;
     try {
-      if (localStorage.getItem(stored.storageKey) !== stored.serialized) throw new Error('The saved request changed. Nothing was retried.');
       if (stored.storageKey === keptTurnKey(stored)) {
-        const current = readPendingPlayTurn(request.owner_scope.world_id);
-        if (current) {
-          setPendingPlayTurn(current);
-          sharedConversation?.setPendingTurn({surface: current.request.surface.surface_id, turnId: current.request.turn_id});
-          throw new Error('Another pending request needs recovery. It was not replaced or retried.');
-        }
-      }
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'The saved request could not be verified. Nothing was retried.'); return; }
+        const retained=stored;
+        stored=await withPendingTurnSlot(request.owner_scope.world_id,()=>{
+          if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.verifiedWorldId!==request.owner_scope.world_id)
+            throw new Error('The World changed. Nothing was retried.');
+          if(localStorage.getItem(retained.storageKey)!==retained.serialized)throw new Error('The saved request changed. Nothing was retried.');
+          const current=readPendingPlayTurn(request.owner_scope.world_id);
+          if(current){
+            setPendingPlayTurn(current);
+            sharedConversation?.setPendingTurn({surface:current.request.surface.surface_id,turnId:current.request.turn_id});
+            throw new Error('Another pending request needs recovery. It was not replaced or retried.');
+          }
+          const storageKey=pendingPlayTurnStorageKey(request.owner_scope.world_id);
+          localStorage.setItem(storageKey,retained.serialized);
+          if(localStorage.getItem(storageKey)!==retained.serialized)throw new Error('The exact saved request could not be reserved. Nothing was retried.');
+          return {storageKey,serialized:retained.serialized,request};
+        });
+        if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.verifiedWorldId!==request.owner_scope.world_id)return;
+        setPendingPlayTurn(stored);
+      } else if(localStorage.getItem(stored.storageKey)!==stored.serialized)throw new Error('The saved request changed. Nothing was retried.');
+    } catch (reason) {
+      if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===request.owner_scope.world_id)
+        setError(reason instanceof Error ? reason.message : 'The saved request could not be verified. Nothing was retried.');
+      return;
+    }
     if(request.surface.surface_id==='build'){
       try{
         const key=rejectedReferenceKey(request as WorldBuildAgentTurnRequestV1),bytes=localStorage.getItem(key);

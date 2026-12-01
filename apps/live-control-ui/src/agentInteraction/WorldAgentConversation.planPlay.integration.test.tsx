@@ -772,7 +772,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(within(retainedRecovery).getByRole('button',{name:'Keep for later'})).toBeEnabled());
     fireEvent.click(within(retainedRecovery).getByRole('button',{name:'Keep for later'}));
     expect(localStorage.getItem(keptKey)).toBe(raw);
-    expect(localStorage.getItem(pendingKey)).toBeNull();
+    await waitFor(()=>expect(localStorage.getItem(pendingKey)).toBeNull());
     expect(input).toHaveValue('Keep my newer independent thought.');
     await waitFor(() => expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled());
   });
@@ -864,6 +864,25 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(get.call(localStorage,keptKey)).toBe(raw);
       expect(await screen.findByText('Another pending request needs recovery. It was not replaced or retried.')).toBeVisible();
     } finally { spy.mockRestore(); }
+  });
+
+  it('does not dispatch a kept retry when another tab reserves the World slot first',async()=>{
+    const request={...nativePlayRequestFixture(),client_thread_id:'11111111-1111-4111-8111-111111111111',turn_id:'22222222-2222-4222-8222-222222222222'};
+    const pendingKey=`dmb:world-play-pending-turn:v1:${WORLD}`,keptKey=`${pendingKey}:retained:${request.turn_id}`;
+    const raw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});localStorage.setItem(keptKey,raw);
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));openConversationOptions();
+    const kept=await screen.findByLabelText('Requests kept for later');fireEvent.click(within(kept).getByText('Kept for later · 1'));
+    fireEvent.click(within(kept).getByRole('button',{name:'Restore request'}));
+    const recovery=await screen.findByLabelText('Saved turn recovery');
+    let release!:()=>void;
+    void navigator.locks.request(`dmb:world-pending-turn:${encodeURIComponent(WORLD)}`,()=>new Promise<void>(resolve=>{release=resolve;}));
+    await waitFor(()=>expect(release).toBeDefined());
+    fireEvent.click(within(recovery).getByRole('button',{name:'Retry exact saved turn'}));
+    const newer=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:{...request,turn_id:'99999999-9999-4999-8999-999999999999',message:'Other tab request'}});
+    localStorage.setItem(pendingKey,newer);await act(async()=>{release();});
+    expect(await screen.findByText('Another pending request needs recovery. It was not replaced or retried.')).toBeInTheDocument();
+    expect(localStorage.getItem(keptKey)).toBe(raw);expect(localStorage.getItem(pendingKey)).toBe(newer);
+    expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
   });
 
   it('does not replace another pending envelope when restoring a kept request', async () => {
