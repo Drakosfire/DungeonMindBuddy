@@ -1173,3 +1173,115 @@ def test_blank_editor_postimage_survives_real_app_save_and_recovery(lane, tmp_pa
     assert BuildProposalReviewService().execute(run.world, record.action_id, confirm) == done
     assert page_text(tmp_path, record.reservation.basis.document_id) == saved_markdown
     assert saved_markdown.count(record.proposal.replacement_markdown) == 1 and len(run.writer.calls) == 1
+
+
+def test_distinct_blank_proposal_saves_conflict_at_real_page_owner(lane, tmp_path, monkeypatch):
+    """Two prepared proposals retain separate receipts; only one stale-basis Save wins."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from application_state.build_proposal.review import BuildProposalReviewService, BuildReviewCommand
+    from application_state.content import pages
+    from application_state.errors import ApplicationStateConflictError
+    from tests.page_fixtures import page_text
+
+    source = inspect.getsource(ordinary._fresh_case)
+    draft = "text = image_markdown + 'An unsaved orchid possibility. Never a played fact. 🌸'"
+    assert source.count(draft) == 1
+    source = source.replace(draft, "text = '\\n'")
+    count = ("if mode:\n                    assert body['input'].count("
+             "json.dumps(expected_draft, ensure_ascii=False)[1:-1]) == 1")
+    assert source.count(count) == 1
+    source = source.replace(count, "if mode:\n                    if expected_draft.strip():\n"
+                            "                        assert body['input'].count("
+                            "json.dumps(expected_draft, ensure_ascii=False)[1:-1]) == 1")
+    namespace = {}
+    exec(compile(source, '<blank-conflict-http-fixture>', 'exec'), ordinary.__dict__, namespace)
+    run = namespace['_fresh_case'](lane, tmp_path, monkeypatch, None, True, False, True,
+        requested_work='write_current_page', message='Write a short timeline on this page.', capture_pending=True)
+    assert run.response.status_code == 200, run.response.text
+    service = BuildProposalService()
+    first, = service.list(run.world, run.turn.conversation_id)
+    # Seed the second proposal through the same real proposal owner; this is a
+    # synthetic second writer response, not a second model or ordinary Send.
+    reservation = first.reservation.model_copy(update={'idempotency_key': uuid4(), 'origin': None})
+    second, created = service.reserve(reservation)
+    assert created and second.action_id != first.action_id
+    second = service.advance(run.world, second.action_id, expected_revision=second.revision,
+        state='authorized', authorization=first.authorization.model_copy(update={'provider_attempt_id': uuid4()}))
+    second = service.advance(run.world, second.action_id, expected_revision=second.revision, state='sdk_entered')
+    raw = json.loads(first.raw_response)
+    raw['replacement_markdown'] = 'A different concurrent timeline.'
+    second = service.advance(run.world, second.action_id, expected_revision=second.revision,
+        state='response_received', raw_response=json.dumps(raw))
+    second = service.advance(run.world, second.action_id, expected_revision=second.revision, state='proposed')
+    assert second.proposal.replacement_markdown != first.proposal.replacement_markdown
+
+    reviews = BuildProposalReviewService()
+    pending = []
+    for index, record in enumerate((first, second)):
+        opened = reviews.execute(run.world, record.action_id, BuildReviewCommand(operation='open', expected_revision=0))
+        text = record.proposal.replacement_markdown + '\n'
+        command = BuildReviewCommand(operation='prepare', expected_revision=opened.revision,
+            apply_id=uuid4(), after_editor_sha256=str(index + 1) * 64,
+            after_draft_sha256=sha256(text.encode()).hexdigest())
+        pending.append((record, reviews.execute(run.world, record.action_id, command), text))
+
+    page_id = first.reservation.basis.document_id
+    basis = pages.snapshot_page(page_id, world_id=run.world)
+    barrier = Barrier(2)
+    def commit(item):
+        barrier.wait(timeout=10)
+        try:
+            pages.commit_page(page_id, item[2], world_id=run.world,
+                expected_revision=basis.page.object_revision,
+                expected_working_copy_revision=basis.working_copy_revision)
+            return 'saved'
+        except ApplicationStateConflictError:
+            return 'conflict'
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(commit, pending))
+    assert sorted(outcomes) == ['conflict', 'saved']
+    winner, loser = outcomes.index('saved'), outcomes.index('conflict')
+    assert page_text(tmp_path, page_id) == pending[winner][2]
+    retained = reviews.get(run.world, pending[loser][0].action_id)
+    assert retained.state == 'applying' and retained.apply == pending[loser][1].apply
+    assert retained.markdown + '\n' == pending[loser][2]
+    assert reviews.get(run.world, pending[winner][0].action_id).state == 'applying'
+    assert pending[loser][2] != pending[winner][2]
+
+
+def test_real_http_history_and_cited_unicode_proposal_bind_automatic_completion(lane, tmp_path, monkeypatch):
+    """Compare the UI's actual canonical check to owner-produced HTTP history."""
+    import os
+    import shutil
+    import subprocess
+    from pathlib import Path
+    from tests.test_surface_native_build_ordinary import STAFL_RECAP
+
+    ui = Path(__file__).resolve().parents[1] / 'apps/live-control-ui'
+    runner = ui / 'node_modules/vite-node/vite-node.mjs'
+    if not runner.is_file() or not shutil.which('node') or not shutil.which('flock'):
+        pytest.skip('HTTP-to-UI completion proof requires locked frontend dependencies and flock')
+    def send(client, _world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+    run = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True,
+        requested_work='write_current_page', message='Summarize Stafl and the early sessions on this page.',
+        native_body='direct_support', native_source_text=STAFL_RECAP, cite_native_recap=True,
+        proposal_markdown='Stafl offers to identify the party’s items.', capture_pending=True, dispatch=send)
+    assert run.response.status_code == 200, run.response.text
+    record, = BuildProposalService().list(run.world, run.turn.conversation_id)
+    assert record.proposal.recap_citations and '’' in record.proposal.replacement_markdown
+    response = run.client.get(f'/api/live/agent/worlds/{run.world}/conversation',
+                              params={'include_turn_correlation':'true'})
+    assert response.status_code == 200, response.text
+    turn, = [row for row in response.json()['turns'] if row['turn_id'] == str(record.reservation.origin.durable_turn_id)]
+    script = ui / 'tests/fixtures/autoCompletionWitness.ts'
+    result = subprocess.run(['flock', '-n', f'/tmp/dungeonmind-frontend-verification-{os.getuid()}.lock',
+        'node', str(runner), str(script)], cwd=ui,
+        input=json.dumps({'record':record.model_dump(mode='json'), 'turn':turn}, ensure_ascii=False),
+        text=True, capture_output=True, check=False)
+    assert result.returncode == 0, result.stderr
+    proof = json.loads(result.stdout)
+    assert proof == {'digest':turn['knowledge_context']['completion']['proposal_result_sha256'],
+                     'correct':True, 'missing':False, 'altered':False}

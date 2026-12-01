@@ -1,7 +1,8 @@
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
+import { canonical } from '../../shared/sourcePassageProtocol';
 import {proposalReview} from '../../api/buildProposalReviewApi';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../api/buildDocumentProposalApi';
 import * as live from '../../api/liveApi';
@@ -69,7 +70,10 @@ it('reopens the proposal recap from the original turn and section', async () => 
 
 let bridge: BuildComposeBridge;
 beforeEach(() => {
-  vi.resetAllMocks();window.localStorage.clear(); bridge = { captureContext:vi.fn(async()=>({schema:'dmb_build_draft_snapshot_v1' as const,
+  vi.resetAllMocks();window.localStorage.clear();window.sessionStorage.clear();
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request:vi.fn((_name:string,optionOrWork:unknown,work?:((lock:unknown)=>unknown))=>
+    work ? work({}) : (optionOrWork as ()=>unknown)())}});
+  bridge = { captureContext:vi.fn(async()=>({schema:'dmb_build_draft_snapshot_v1' as const,
     world_id:basis.world_id,document_id:basis.document_id,registry_revision:basis.registry_revision,
     content_sha256:basis.content_sha256,visibility:basis.visibility,draft_markdown:captured.draftMarkdown,
     draft_sha256:basis.draft_sha256,editor_sha256:basis.editor_sha256,draft_generation:basis.draft_generation})), capture: vi.fn().mockResolvedValue(captured), restore: vi.fn().mockResolvedValue(captured), insert: vi.fn(), insertProposal: vi.fn(), prepareProposal:vi.fn(), applyPrepared:vi.fn(), inspectProposal:vi.fn(), saveProposal:vi.fn() };
@@ -547,4 +551,225 @@ it.each(['World','conversation','hidden'] as const)('discards delayed readonly p
  hook.rerender({world:change==='World'?'other':'world',conversation:change==='conversation'?'other':'conversation',visible:change!=='hidden'});
  await act(async()=>{finish([receipt()]);});
  expect(hook.result.current.items).toHaveLength(0);
+});
+
+function withCompletedAuthoring(base:WorldAgentConversationHistoryResponse, record:api.BuildProposalRecord) {
+ const provider='44444444-4444-4444-8444-444444444444', envelope='d'.repeat(64), receiptHash='e'.repeat(64);
+ record.authorization={provider_attempt_id:provider,provider:'openai',model:'synthetic',api_mode:'responses',payload_sha256:envelope,
+  payload_utf8_bytes:1,evidence_id:null,serializer_version:'openai-sdk-json-v1'};
+ const completion={schema:'dmb_build_authoring_completion_v1',context_receipt_sha256:receiptHash,answer_basis:'prepared_page_proposal',
+  answer_context_status:'proposal_ready',answer_segments:[{kind:'connective',text:'A preview is ready. Review it before inserting it into the page. Nothing has been saved or published.'}],
+  citation_map:null,action_id:record.action_id,reservation_sha256:record.request_fingerprint,
+  proposal_result_sha256:createHash('sha256').update(canonical(record.proposal)).digest('hex'),provider_attempt_id:provider,envelope_sha256:envelope};
+ return {...base,turns:[{turn_id:'durable-turn',sequence:1,lifecycle_status:'completed',
+  knowledge_context:{receipt:{context_receipt_sha256:receiptHash},completion}}]} as unknown as WorldAgentConversationHistoryResponse;
+}
+it('authorizes automatic placement only for the completed fresh turn and unchanged page',async()=>{
+ const blank={...captured,emptyPage:true as const,draftMarkdown:'\n'};
+ vi.mocked(bridge.capture).mockResolvedValue(blank);
+ vi.mocked(bridge.captureContext).mockResolvedValue({...await bridge.captureContext(),draft_markdown:'\n'});
+ const clientTurn='33333333-3333-4333-8333-333333333333';
+ const running={...history,turns:[{turn_id:'durable-turn',sequence:1,lifecycle_status:'running'}]} as WorldAgentConversationHistoryResponse;
+ const hook=renderHook(({snapshot,sourceKey})=>useBuildCompose({worldId:'world',pageDocumentId:'doc',history:snapshot,bridge,enabled:true,onHistory:vi.fn(),sourceKey}),
+  {initialProps:{snapshot:running,sourceKey:'page-1'}});
+ let prepared:Awaited<ReturnType<typeof hook.result.current.prepareHarnessTurn>>|undefined;
+ await act(async()=>{prepared=await hook.result.current.prepareHarnessTurn(clientTurn,false,false,false,undefined,true);});
+ const request={...prepared!.capability!,instruction:'Write this page',origin:{client_turn_id:clientTurn,durable_turn_id:'durable-turn',turn_attempt:1,broker_operation_id:'operation',arguments_sha256:'c'.repeat(64)}};
+ const proposed=receipt(request);const completed=withCompletedAuthoring(running,proposed);
+ vi.mocked(api.listBuildProposals).mockResolvedValue([proposed]);
+ act(()=>hook.result.current.refresh());
+ await waitFor(()=>expect(hook.result.current.pageElement).toBeTruthy());
+ const control=()=>((hook.result.current.pageElement as unknown as {props:{automatic?:{current:()=>boolean;start:()=>boolean;recover:()=>boolean}}}).props.automatic);
+ expect(control()).toBeUndefined();
+ hook.rerender({snapshot:completed,sourceKey:'page-1'});
+ await waitFor(()=>expect(control()).toBeDefined());
+ const selected=control()!;expect(selected.current()).toBe(true);
+ const original=(completed.turns[0] as any).knowledge_context.completion;
+ for(const patch of [{action_id:'55555555-5555-4555-8555-555555555555'}, {reservation_sha256:'f'.repeat(64)},
+  {proposal_result_sha256:'f'.repeat(64)}, {schema:'dmb_build_intentional_response_completion_v1'}, null]) {
+  const changed={...completed,turns:[{...completed.turns[0],knowledge_context:{receipt:{context_receipt_sha256:'e'.repeat(64)},completion:patch&&{...original,...patch}}}]} as unknown as WorldAgentConversationHistoryResponse;
+  hook.rerender({snapshot:changed,sourceKey:'page-1'});expect(selected.current()).toBe(false);
+ }
+ hook.rerender({snapshot:completed,sourceKey:'page-1'});
+ expect(control()!.start()).toBe(true);expect(control()!.start()).toBe(false);
+ hook.rerender({snapshot:completed,sourceKey:'other-page-view'});
+ expect(selected.current()).toBe(false);expect(selected.recover()).toBe(false);
+});
+
+it('never grants automatic placement to an old or unrelated proposal',async()=>{
+ const old=receipt();old.reservation.origin={client_turn_id:'older',durable_turn_id:'durable-turn',turn_attempt:1,broker_operation_id:'operation',arguments_sha256:'c'.repeat(64)};
+ vi.mocked(api.listBuildProposals).mockResolvedValue([old]);
+ const completed={...history,turns:[{turn_id:'durable-turn',sequence:1,lifecycle_status:'completed'}]} as WorldAgentConversationHistoryResponse;
+ const hook=renderHook(()=>useBuildCompose({worldId:'world',pageDocumentId:'doc',history:completed,bridge,enabled:true,onHistory:vi.fn()}));
+ await waitFor(()=>expect(hook.result.current.pageElement).toBeTruthy());
+ expect((hook.result.current.pageElement as unknown as {props:{automatic?:unknown}}).props.automatic).toBeUndefined();
+});
+
+it('invalidates an earlier provisional action when another Send begins',async()=>{
+ const blank={...captured,emptyPage:true as const,draftMarkdown:'\n'};
+ vi.mocked(bridge.capture).mockResolvedValue(blank);
+ vi.mocked(bridge.captureContext).mockResolvedValue({...await bridge.captureContext(),draft_markdown:'\n'});
+ const clientTurn='33333333-3333-4333-8333-333333333333';
+ const running={...history,turns:[{turn_id:'durable-turn',sequence:1,lifecycle_status:'running'}]} as WorldAgentConversationHistoryResponse;
+ const hook=renderHook(({snapshot})=>useBuildCompose({worldId:'world',pageDocumentId:'doc',history:snapshot,bridge,enabled:true,onHistory:vi.fn()}),{initialProps:{snapshot:running}});
+ let first:Awaited<ReturnType<typeof hook.result.current.prepareHarnessTurn>>|undefined;
+ await act(async()=>{first=await hook.result.current.prepareHarnessTurn(clientTurn,false,false,false,undefined,true);});
+ const old=receipt({...first!.capability!,instruction:'Write this page',origin:{client_turn_id:clientTurn,durable_turn_id:'durable-turn',turn_attempt:1,broker_operation_id:'operation',arguments_sha256:'c'.repeat(64)}});
+ const completed=withCompletedAuthoring(running,old);
+ vi.mocked(api.listBuildProposals).mockResolvedValue([old]);act(()=>hook.result.current.refresh());
+ await waitFor(()=>expect(hook.result.current.pageElement).toBeTruthy());
+ hook.rerender({snapshot:completed});
+ await waitFor(()=>expect((hook.result.current.pageElement as any).props.automatic).toBeDefined());
+ const oldControl=(hook.result.current.pageElement as unknown as {props:{automatic:{current:()=>boolean}}}).props.automatic;
+ expect(oldControl.current()).toBe(true);
+ await act(async()=>{await hook.result.current.prepareHarnessTurn('33333333-3333-4333-8333-333333333334',true);});
+ expect(oldControl.current()).toBe(false);
+});
+
+it('places the completed fresh Send into the real blank editor without another click',async()=>{
+ const {Editor}=await import('@tiptap/core');
+ const {DEFAULT_MARKDOWN_EDITOR_EXTENSIONS}=await import('../../tiptap/MarkdownEditorCore');
+ const {PAGE_COMPOSER_EXTENSIONS}=await import('../../tiptap/pageComposer/PageRow');
+ const {createBuildComposeBridge}=await import('../../buildSurface/buildComposeBridge');
+ const editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],content:'<p></p>'});
+ const persist=vi.fn(async()=>undefined);let pending=Promise.resolve();
+ Object.defineProperty(navigator,'locks',{configurable:true,value:{request:vi.fn((_name:string,work:()=>Promise<unknown>)=>{
+  const result=pending.then(work);pending=result.then(()=>undefined,()=>undefined);return result;
+ })}});
+ Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});sessionStorage.clear();
+ const actual=createBuildComposeBridge(()=>({editor,worldId:'world',documentId:'doc',revision:1,
+  contentSha256:'a'.repeat(64),visibility:'internal',draftGeneration:0,selectionGeneration:0,
+  canEdit:true,pagePresentation:null,savedMarkdown:''}),vi.fn(),persist);
+ const clientTurn='33333333-3333-4333-8333-333333333333';
+ let stored:import('../../api/buildProposalReviewApi').BuildProposalReview|undefined;
+ vi.mocked(proposalReview).mockImplementation(async(_world,action,command)=>{
+  if(!stored)throw new Error('Missing synthetic review');
+  if(command?.operation==='prepare')stored={...stored,revision:stored.revision+1,state:'applying',apply:{placement_caret:stored.placement_caret,
+   apply_id:command.apply_id!,before_editor_sha256:blankRecord!.reservation.basis.editor_sha256!,before_draft_sha256:blankRecord!.reservation.basis.draft_sha256,
+   after_editor_sha256:command.after_editor_sha256!,after_draft_sha256:command.after_draft_sha256!,reviewed_sha256:stored.markdown_sha256}};
+  if(command?.operation==='save')stored={...stored,revision:stored.revision+1,markdown:command.markdown!,markdown_sha256:createHash('sha256').update(command.markdown!).digest('hex')};
+  if(command?.operation==='confirm')stored={...stored,revision:stored.revision+1,state:'applied'};
+  expect(action).toBe(blankRecord!.action_id);return structuredClone(stored);
+ });
+ let blankRecord:api.BuildProposalRecord|undefined;
+ function Harness(){
+  const [snapshot,setSnapshot]=useState(history);
+  const compose=useBuildCompose({worldId:'world',pageDocumentId:'doc',history:snapshot,bridge:actual,enabled:true,onHistory:setSnapshot});
+  async function send(){
+   const prepared=await compose.prepareHarnessTurn(clientTurn,false,false,false,undefined,true);
+   const request={...prepared.capability!,instruction:'Write this page',origin:{client_turn_id:clientTurn,durable_turn_id:'durable-turn',turn_attempt:1,broker_operation_id:'operation',arguments_sha256:'c'.repeat(64)}};
+   blankRecord=receipt(request);const completed=withCompletedAuthoring(history,blankRecord);
+   stored={schema:'dmb_build_proposal_review_v2',world_id:'world',action_id:blankRecord.action_id,reservation_sha256:blankRecord.request_fingerprint,
+    placement_caret:request.basis.caret,revision:1,state:'editing',markdown:blankRecord.proposal!.replacement_markdown,
+    markdown_sha256:createHash('sha256').update(blankRecord.proposal!.replacement_markdown).digest('hex'),apply:null,updated_at:''};
+   vi.mocked(api.listBuildProposals).mockResolvedValue([blankRecord]);setSnapshot(completed);compose.refresh();
+  }
+  return <><button onClick={()=>{void send();}}>Send</button>{compose.pageElement}</>;
+ }
+ try{
+  render(<Harness/>);fireEvent.click(screen.getByRole('button',{name:'Send'}));
+  await waitFor(()=>expect(stored?.state).toBe('applied'));
+  expect(editor.getText()).toContain('Nella');expect(persist).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(proposalReview).mock.calls.filter(([, ,cmd])=>cmd?.operation==='prepare')).toHaveLength(1);
+ } finally {editor.destroy();}
+});
+
+it.each([false,true])('fresh Send preserves an older review when edited=%s',async edited=>{
+ const blank={...captured,emptyPage:true as const,draftMarkdown:'\n'};
+ vi.mocked(bridge.capture).mockResolvedValue(blank);
+ vi.mocked(bridge.captureContext).mockResolvedValue({...await bridge.captureContext(),draft_markdown:'\n'});
+ const old=receipt();old.created_at='2026-01-01';
+ vi.mocked(api.listBuildProposals).mockResolvedValue([old]);
+ vi.mocked(proposalReview).mockResolvedValue({schema:'dmb_build_proposal_review_v2',world_id:'world',action_id:old.action_id,
+  reservation_sha256:old.request_fingerprint,placement_caret:1,revision:1,state:'editing',markdown:old.proposal!.replacement_markdown,
+  markdown_sha256:'d'.repeat(64),apply:null,updated_at:''});
+ const running={...history,turns:[{turn_id:'durable-turn',sequence:1,lifecycle_status:'running'}]} as WorldAgentConversationHistoryResponse;
+ const hook=renderHook(({snapshot})=>useBuildCompose({worldId:'world',pageDocumentId:'doc',history:snapshot,bridge,enabled:true,onHistory:vi.fn()}),{initialProps:{snapshot:running}});
+ await waitFor(()=>expect(hook.result.current.items).toHaveLength(1));
+ const view=render(<>{hook.result.current.items.map(item=><Fragment key={item.key}>{item.element}</Fragment>)}</>);
+ fireEvent.click(screen.getByRole('button',{name:'Review suggestion on page'}));
+ if(edited)sessionStorage.setItem(`dmb:proposal-review-draft:v1:world:${old.action_id}`,'retained edited text');
+ const clientTurn='33333333-3333-4333-8333-333333333333';let prepared:Awaited<ReturnType<typeof hook.result.current.prepareHarnessTurn>>|undefined;
+ await act(async()=>{prepared=await hook.result.current.prepareHarnessTurn(clientTurn,false,false,false,undefined,true);});
+ expect((hook.result.current.pageElement as unknown as {props:{record:api.BuildProposalRecord}}).props.record.action_id).toBe(old.action_id);
+ const next=receipt({...prepared!.capability!,instruction:'Write this page',origin:{client_turn_id:clientTurn,durable_turn_id:'durable-turn',turn_attempt:1,broker_operation_id:'operation',arguments_sha256:'c'.repeat(64)}});
+ next.created_at='2026-02-01';const completed=withCompletedAuthoring(running,next);
+ vi.mocked(api.listBuildProposals).mockResolvedValue([old,next]);act(()=>hook.result.current.refresh());
+ hook.rerender({snapshot:completed});
+ await waitFor(()=>expect(hook.result.current.items).toHaveLength(2));
+ const props=()=>((hook.result.current.pageElement as unknown as {props:{record:api.BuildProposalRecord;automatic?:unknown}}).props);
+ if(edited){expect(props().record.action_id).toBe(old.action_id);expect(props().automatic).toBeUndefined();
+  expect(sessionStorage.getItem(`dmb:proposal-review-draft:v1:world:${old.action_id}`)).toBe('retained edited text');}
+ else {await waitFor(()=>expect(props().automatic).toBeDefined());expect(props().record.action_id).toBe(next.action_id);}
+ view.unmount();
+});
+
+it('does not block a new Send on an unavailable older review lookup',async()=>{
+ const blank={...captured,emptyPage:true as const,draftMarkdown:'\n'};
+ vi.mocked(bridge.capture).mockResolvedValue(blank);
+ vi.mocked(bridge.captureContext).mockResolvedValue({...await bridge.captureContext(),draft_markdown:'\n'});
+ const old=receipt();vi.mocked(api.listBuildProposals).mockResolvedValue([old]);
+ vi.mocked(proposalReview).mockImplementation(()=>new Promise(()=>{}));
+ const hook=renderHook(()=>useBuildCompose({worldId:'world',pageDocumentId:'doc',history,bridge,enabled:true,onHistory:vi.fn()}));
+ await waitFor(()=>expect(hook.result.current.items).toHaveLength(1));
+ const view=render(<>{hook.result.current.items.map(item=><Fragment key={item.key}>{item.element}</Fragment>)}</>);
+ fireEvent.click(screen.getByRole('button',{name:'Review suggestion on page'}));
+ let result:Awaited<ReturnType<typeof hook.result.current.prepareHarnessTurn>>|undefined;
+ await act(async()=>{result=await hook.result.current.prepareHarnessTurn('33333333-3333-4333-8333-333333333333',false,false,false,undefined,true);});
+ expect(result?.capability).toBeDefined();expect(proposalReview).not.toHaveBeenCalled();
+ expect((hook.result.current.pageElement as unknown as {props:{record:api.BuildProposalRecord}}).props.record.action_id).toBe(old.action_id);
+ view.unmount();
+});
+
+it.each(['busy','applying','edit-during-check','new-send','equivalent-history','equivalent-proposal'])('handles older review handoff: %s',async scenario=>{
+ const blank={...captured,emptyPage:true as const,draftMarkdown:'\n'};
+ vi.mocked(bridge.capture).mockResolvedValue(blank);
+ vi.mocked(bridge.captureContext).mockResolvedValue({...await bridge.captureContext(),draft_markdown:'\n'});
+ const old=receipt();old.created_at='2026-01-01';vi.mocked(api.listBuildProposals).mockResolvedValue([old]);
+ const prior={schema:'dmb_build_proposal_review_v2' as const,world_id:'world',action_id:old.action_id,reservation_sha256:old.request_fingerprint,
+  placement_caret:old.reservation.basis.caret,revision:1,state:'editing' as const,markdown:old.proposal!.replacement_markdown,
+  markdown_sha256:'d'.repeat(64),apply:null,updated_at:''};
+ let release!: (value:typeof prior)=>void;
+ if(scenario==='busy')Object.defineProperty(navigator,'locks',{configurable:true,value:{request:vi.fn((_name:string,_options:unknown,work:(lock:null)=>unknown)=>work(null))}});
+ else if(scenario==='applying')vi.mocked(proposalReview).mockResolvedValue({...prior,state:'applying'});
+ else vi.mocked(proposalReview).mockImplementation(()=>new Promise(resolve=>{release=resolve;}));
+ const running={...history,turns:[{turn_id:'durable-turn',sequence:1,lifecycle_status:'running'}]} as WorldAgentConversationHistoryResponse;
+ const hook=renderHook(({snapshot})=>useBuildCompose({worldId:'world',pageDocumentId:'doc',history:snapshot,bridge,enabled:true,onHistory:vi.fn()}),{initialProps:{snapshot:running}});
+ await waitFor(()=>expect(hook.result.current.items).toHaveLength(1));
+ const view=render(<>{hook.result.current.items.map(item=><Fragment key={item.key}>{item.element}</Fragment>)}</>);
+ fireEvent.click(screen.getByRole('button',{name:'Review suggestion on page'}));
+ const clientTurn='33333333-3333-4333-8333-333333333333';let prepared:Awaited<ReturnType<typeof hook.result.current.prepareHarnessTurn>>|undefined;
+ await act(async()=>{prepared=await hook.result.current.prepareHarnessTurn(clientTurn,false,false,false,undefined,true);});
+ const next=receipt({...prepared!.capability!,instruction:'Write this page',origin:{client_turn_id:clientTurn,durable_turn_id:'durable-turn',turn_attempt:1,broker_operation_id:'operation',arguments_sha256:'c'.repeat(64)}});
+ next.created_at='2026-02-01';old.created_at='2026-01-01';const completed=withCompletedAuthoring(running,next);
+ vi.mocked(api.listBuildProposals).mockResolvedValue([old,next]);act(()=>hook.result.current.refresh());hook.rerender({snapshot:completed});
+ await waitFor(()=>expect(hook.result.current.items).toHaveLength(2));
+ if(scenario==='busy')await waitFor(()=>expect(navigator.locks.request).toHaveBeenCalled());
+ else await waitFor(()=>expect(proposalReview).toHaveBeenCalled());
+ if(scenario==='edit-during-check'){
+  const props=(hook.result.current.pageElement as unknown as {props:{onLocalEdit:()=>void}}).props;
+  act(()=>props.onLocalEdit());await act(async()=>{release(prior);});
+ } else if(scenario==='equivalent-proposal'){
+  vi.mocked(api.listBuildProposals).mockResolvedValue([old,JSON.parse(JSON.stringify(next))]);
+  act(()=>hook.result.current.refresh());
+  await waitFor(()=>expect(api.listBuildProposals).toHaveBeenCalledTimes(3));
+  await act(async()=>{release(prior);});
+ } else if(scenario==='equivalent-history'){
+  hook.rerender({snapshot:{...completed,turns:completed.turns.map(turn=>({...turn}))}});
+  await act(async()=>{release(prior);});
+ } else if(scenario==='new-send'){
+  await act(async()=>{await hook.result.current.prepareHarnessTurn('33333333-3333-4333-8333-333333333334',true);});
+  await act(async()=>{release(prior);});
+ }
+ await act(async()=>{await Promise.resolve();});
+ if(scenario==='equivalent-history'||scenario==='equivalent-proposal'){
+  await waitFor(()=>expect((hook.result.current.pageElement as unknown as {props:{record:api.BuildProposalRecord}}).props.record.action_id).toBe(next.action_id));
+ }else{
+  expect((hook.result.current.pageElement as unknown as {props:{record:api.BuildProposalRecord}}).props.record.action_id).toBe(old.action_id);
+  if(scenario!=='new-send'){
+   view.rerender(<>{hook.result.current.items.map(item=><Fragment key={item.key}>{item.element}</Fragment>)}</>);
+   expect(screen.getByRole('status')).toHaveTextContent('Finish reviewing the earlier suggestion to add this one.');
+  }
+ }
+ view.unmount();
 });

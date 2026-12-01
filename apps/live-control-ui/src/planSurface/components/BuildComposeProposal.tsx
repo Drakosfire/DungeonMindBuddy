@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { composeBuildProposal, getBuildProposal, getBuildProposalPrompt, listBuildProposals,
   type BuildProposalRecord } from '../../api/buildDocumentProposalApi';
 import { getAgentNativeBodyExcerpt, getWorldAgentConversationHistory, postWorldAgentNewConversation, getWorldAgentNewConversationStatus } from '../../api/liveApi';
-import type { WorldAgentConversationHistoryResponse } from '../../api/types';
+import type { WorldAgentConversationHistoryResponse, WorldAgentConversationHistoryTurn } from '../../api/types';
 import type { BuildComposeBridge, CapturedBuildInsertion } from '../../buildSurface/buildComposeBridge';
 import { admitMarkdownInsertion } from '../../documentEditing/markdownInsertion';
 import { WorldPlanAgentAnswer } from './WorldPlanAgentAnswer';
@@ -17,7 +17,19 @@ import { ResponseEvidenceTabs } from './ResponseEvidenceTabs';
 import { PreparedRequestInspector } from './PreparedRequestInspector';
 import './BuildComposeProposal.css';
 import { buildProposalMarkdown } from '../../buildSurface/buildProposalMarkdown';
+import { canonical } from '../../shared/sourcePassageProtocol';
+import { isBuildAuthoringCompletion } from '../../shared/surfaceNativeProtocol';
 import { guestBuildActive } from '../../guestWorld/guestBuildSession';
+
+export function automaticAuthoringCompletionMatches(record:BuildProposalRecord,turn:WorldAgentConversationHistoryTurn,digest:string) {
+  const origin=record.reservation.origin,auth=record.authorization,context=turn.knowledge_context;
+  const completion=context?.completion,receipt=context?.receipt;
+  return !!origin&&!!auth&&turn.turn_id===origin.durable_turn_id&&turn.lifecycle_status==='completed'&&!!receipt
+    &&isBuildAuthoringCompletion(completion,receipt.context_receipt_sha256)
+    &&completion.action_id===record.action_id&&completion.reservation_sha256===record.request_fingerprint
+    &&completion.proposal_result_sha256===digest&&completion.provider_attempt_id===auth.provider_attempt_id
+    &&completion.envelope_sha256===auth.payload_sha256;
+}
 
 export function useBuildCompose({ worldId, history, bridge, enabled, readHistory = enabled, onHistory, pageDocumentId, onReviewOnPage, onConstructionVisible, sourceKey = '' }: {
   worldId: string; history: WorldAgentConversationHistoryResponse | null; bridge: BuildComposeBridge | null;
@@ -34,6 +46,8 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
     ||constructionView.current.bridge!==bridge||constructionView.current.scope!==constructionScope)
     constructionView.current={sourceKey,pageDocumentId,bridge,scope:constructionScope,epoch:constructionView.current.epoch+1};
   const [records, setRecords] = useState<{ scope: string; values: BuildProposalRecord[] }>({ scope: '', values: [] });
+  const recordsCurrent=useRef(records);recordsCurrent.current=records;
+  const [automaticDigest,setAutomaticDigest]=useState<{action:string;serialized:string;digest:string}|null>(null);
   const [imageRecords,setImageRecords] = useState<{scope:string;values:PreparedImage[]}>({scope:'',values:[]});
   const [construction,setConstruction]=useState<{scope:string;sourceKey:string;viewEpoch:number;progress:BuildObjectConstructionProgress}|null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -41,8 +55,15 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
   const [error, setError] = useState<string | null>(null);
   const running = useRef(false);
   const captures = useRef(new Map<string, CapturedBuildInsertion>());
+  // Provisional authority is confined to this mounted page and this Send. The
+  // durable proposal origin and completed turn must still match before use.
+  const automatic = useRef(new Map<string,{turn:string;scope:string;pointer:number;viewEpoch:number;
+    bridge:BuildComposeBridge;capture:CapturedBuildInsertion;started:boolean;recovered:boolean;yieldAttempted:boolean;yieldedOld?:string}>());
   const [opened,setOpened]=useState<{action:string;generation:number;documentId:string}|null>(null);
+  const openedCurrent=useRef(opened);openedCurrent.current=opened;
+  const yieldingReview=useRef<{action:string}|null>(null);const editedReviews=useRef(new Set<string>());
   const [reviewStatus,setReviewStatus]=useState<Record<string,string>>({});
+  const [automaticNotice,setAutomaticNotice]=useState<string|null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
@@ -68,6 +89,7 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
   async function submit(instruction: string): Promise<boolean> {
     const start = current.current;
     if (running.current || !start.enabled || !start.bridge || !start.history) return false;
+    automatic.current.clear();
     running.current = true; setBusy(true); setError(null);
     let action: string | null = null; let ownerScope = start.scope; let epoch = start.epoch;
     try {
@@ -105,6 +127,7 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
     expectedReferenceImageId?:string,contextualPlacement=false,offerImageMove=false) {
     const start=current.current;
     if(!start.enabled||!start.bridge||!start.history)throw new Error('Open the current page and conversation before sending.');
+    automatic.current.clear();
     const snapshot=await start.bridge.captureContext();
     let captured:CapturedBuildInsertion|undefined;
     let selectedImage = false;
@@ -220,6 +243,15 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
     const useContextualProse = contextualPlacement && !captured?.basis.selection && !requirePassage && !useImageAbove;
     const proposalCapture = captured && (!useContextualProse || captured.contextualProse || captured.emptyPage) ? captured : undefined;
     if(proposalCapture)captures.current.set(action,proposalCapture);
+    if (proposalCapture?.emptyPage && contextualPlacement && !discussionOnly && !requirePassage && !useImageAbove
+      && !proposalCapture.basis.selection && !imageMoveCapture) {
+      const ownerScope=`${start.worldId}:${pointer.conversation_id}`;
+      const expectedScope=JSON.stringify([ownerScope,pointer.active_conversation_id,pointer.pointer_revision]);
+      const view=constructionView.current;
+      automatic.current.set(action,{turn:turnId,scope:ownerScope,pointer:pointer.pointer_revision,
+        viewEpoch:view.epoch+(view.scope===expectedScope?0:1),bridge:start.bridge,capture:proposalCapture,
+        started:false,recovered:false,yieldAttempted:false});
+    }
     return {history:pointer,initializedConversation,imageMoveCapture,draftContext:{snapshot,conversation_id:pointer.conversation_id,expected_pointer_revision:pointer.pointer_revision},
       capability:proposalCapture?{idempotency_key:action,conversation_id:pointer.conversation_id,expected_pointer_revision:pointer.pointer_revision,
         basis:proposalCapture.basis,draft_markdown:proposalCapture.draftMarkdown,
@@ -232,6 +264,76 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
   const selected=opened?.documentId===pageDocumentId?opened:null;
   const latest=[...values].reverse().find(record=>record.proposal&&record.reservation.basis.editor_sha256&&record.reservation.basis.document_id===pageDocumentId);
   const active=values.find(record=>record.action_id===(selected?.action??latest?.action_id)&&record.reservation.basis.document_id===pageDocumentId);
+  const candidate=[...values].reverse().find(record=>automatic.current.has(record.action_id)&&!!record.proposal);
+  const candidateProposalKey=candidate?.proposal?canonical(candidate.proposal):null;
+  useEffect(()=>{
+    if(!candidate?.proposal||!candidateProposalKey)return;
+    let live=true;const action=candidate.action_id,serialized=candidateProposalKey;
+    void crypto.subtle.digest('SHA-256',new TextEncoder().encode(serialized)).then(buffer=>{
+      if(live){const digest=Array.from(new Uint8Array(buffer),v=>v.toString(16).padStart(2,'0')).join('');
+        setAutomaticDigest(previous=>previous?.action===action&&previous.serialized===serialized&&previous.digest===digest?previous:{action,serialized,digest});}
+    }).catch(()=>{if(live)setAutomaticDigest(null);});
+    return()=>{live=false;};
+  },[candidate?.action_id,candidateProposalKey]);
+  function automaticCurrent(record:BuildProposalRecord,allowPrior=false) {
+    const pending=automatic.current.get(record.action_id), now=current.current, origin=record.reservation.origin;
+    if(!pending||!mounted.current||!now.enabled||now.scope!==pending.scope||now.bridge!==pending.bridge
+      ||constructionView.current.epoch!==pending.viewEpoch||now.pageDocumentId!==pending.capture.basis.document_id
+      ||(!allowPrior&&openedCurrent.current!==null&&openedCurrent.current.action!==record.action_id)
+      ||(pending.yieldedOld!==undefined&&editedReviews.current.has(pending.yieldedOld))
+      ||now.history?.conversation_id!==record.reservation.conversation_id
+      ||now.history?.active_conversation_id!==record.reservation.conversation_id
+      ||now.history?.pointer_revision!==pending.pointer||record.reservation.expected_pointer_revision!==pending.pointer
+      ||record.state!=='proposed'||record.inserted_in_draft||!record.proposal||!origin||origin.client_turn_id!==pending.turn
+      ||canonical(record.reservation.basis)!==canonical(pending.capture.basis))return false;
+    const currentRecord=recordsCurrent.current.scope===pending.scope
+      ? recordsCurrent.current.values.find(item=>item.action_id===record.action_id) : undefined;
+    const serialized=canonical(record.proposal),auth=record.authorization;
+    if(!currentRecord?.proposal||currentRecord.state!=='proposed'||currentRecord.inserted_in_draft
+      ||currentRecord.request_fingerprint!==record.request_fingerprint||canonical(currentRecord.proposal)!==serialized
+      ||canonical(currentRecord.reservation)!==canonical(record.reservation)||!auth
+      ||canonical(currentRecord.authorization)!==canonical(auth)
+      ||automaticDigest?.action!==record.action_id||automaticDigest.serialized!==serialized)return false;
+    return now.history.turns.some(turn=>automaticAuthoringCompletionMatches(record,turn,automaticDigest.digest));
+  }
+  const candidateHistoryKey=canonical(history?.turns.find(turn=>turn.turn_id===candidate?.reservation.origin?.durable_turn_id)??null);
+  useEffect(()=>{
+    const old=openedCurrent.current;
+    if(!candidate||!old||old.action===candidate.action_id||!automaticCurrent(candidate,true))return;
+    const pending=automatic.current.get(candidate.action_id);
+    if(!pending)return;
+    const notice=()=>{if(live&&automatic.current.get(candidate.action_id)===pending&&automaticCurrent(candidate,true)&&openedCurrent.current===old)setAutomaticNotice(candidate.action_id);};
+    let live=true;
+    if(pending.yieldAttempted){notice();return;}
+    if(!navigator.locks){notice();return;}
+    pending.yieldAttempted=true;const guard={action:old.action};yieldingReview.current=guard;
+    void navigator.locks.request(`dmb:proposal-review:${worldId}:${old.action}`,{ifAvailable:true},async lock=>{
+      if(!lock){notice();return;}
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      try {
+        const saved=await Promise.race([proposalReview(worldId,old.action),new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),1500);})]);
+        const previous=recordsCurrent.current.values.find(value=>value.action_id===old.action);
+        const cacheKey=`dmb:proposal-review-draft:v1:${worldId}:${old.action}`;
+        if(live&&automatic.current.get(candidate.action_id)===pending&&automaticCurrent(candidate,true)
+          &&openedCurrent.current===old&&!!previous&&!!saved&&!editedReviews.current.has(old.action)
+          &&saved.reservation_sha256===previous.request_fingerprint&&saved.state==='editing'
+          &&saved.revision===1&&!saved.placement&&!saved.apply&&!saved.retired_placements?.length
+          &&saved.placement_caret===previous.reservation.basis.caret
+          &&saved.markdown===previous.proposal?.replacement_markdown&&sessionStorage.getItem(cacheKey)===null){
+          pending.yieldedOld=old.action;openedCurrent.current=null;setAutomaticNotice(null);setOpened(null);
+        }else notice();
+      }catch{notice();}
+      finally{if(timer!==undefined)clearTimeout(timer);}
+    }).catch(()=>{notice();}).finally(()=>{
+      if(yieldingReview.current===guard)yieldingReview.current=null;
+    });
+    return()=>{live=false;};
+  },[candidate?.action_id,candidateProposalKey,automaticDigest?.action,automaticDigest?.serialized,automaticDigest?.digest,opened,candidateHistoryKey,worldId]);
+  const automaticControl=active && automaticCurrent(active) ? {
+    current:()=>automaticCurrent(active),
+    start:()=>{const item=automatic.current.get(active.action_id);if(!item||item.started||!automaticCurrent(active))return false;item.started=true;return true;},
+    recover:()=>{const item=automatic.current.get(active.action_id);if(!item||!item.started||item.recovered||!automaticCurrent(active))return false;item.recovered=true;return true;},
+  } : undefined;
   const building=construction?.scope===scope&&construction.sourceKey===sourceKey&&construction.viewEpoch===constructionView.current.epoch
     &&construction.progress.basis.document_id===pageDocumentId
     &&!values.some(value=>value.action_id===constructionPlacementId(construction.progress)&&value.proposal)?construction.progress:null;
@@ -252,7 +354,8 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
       &&history.pointer_revision===active.reservation.expected_pointer_revision
       // Durable review lifetime follows page identity; its own save advances sourceKey.
       ? <BuildPageProposal key={`${scope}:${active.action_id}`} record={active} bridge={bridge} sourceKey={JSON.stringify([worldId,pageDocumentId])}
-          requestKey={selected?.generation??0} inspector={<BuildPrompt record={active}/>} onStatus={text=>setReviewStatus(previous=>({...previous,[active.action_id]:text}))}
+          requestKey={selected?.generation??0} automatic={automaticControl}
+          canTransact={()=>yieldingReview.current?.action!==active.action_id} onLocalEdit={()=>editedReviews.current.add(active.action_id)} inspector={<BuildPrompt record={active}/>} onStatus={text=>setReviewStatus(previous=>({...previous,[active.action_id]:text}))}
           onComplete={state=>{if(state==='applied')setRecords(previous=>previous.scope===scope?{...previous,values:previous.values.map(value=>value.action_id===active.action_id?{...value,inserted_in_draft:true}:value)}:previous);}}/>:null,
     items: [...values.map(record=>({key:record.action_id,originTurnId:record.proposal&&record.reservation.basis.editor_sha256?record.reservation.origin?.durable_turn_id:undefined,
       details:record.proposal&&record.reservation.origin?<SavedProposalHistory record={record}/>:null,afterSequence:Math.max(record.after_turn_sequence,
@@ -261,6 +364,7 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
         ? <section className="build-compose-proposal" aria-label="Page suggestion">
             <p className="world-plan-agent-conversation__context">Generated suggestion</p>
             <WorldPlanAgentAnswer answer={record.proposal.replacement_markdown}/>
+            {automaticNotice===record.action_id&&selected&&selected.action!==record.action_id&&<p role="status">Finish reviewing the earlier suggestion to add this one.</p>}
       <BuildProposalCitations record={record} />
             {enabled&&bridge&&record.reservation.basis.editor_sha256&&record.reservation.basis.document_id===pageDocumentId&&!record.inserted_in_draft&&reviewStatus[record.action_id]!=='Suggestion discarded'?<button type="button" onClick={()=>{setOpened(previous=>({action:record.action_id,documentId:record.reservation.basis.document_id,generation:(previous?.generation??0)+1}));onReviewOnPage?.();}}>
               {reviewStatus[record.action_id]??'Review suggestion on page'}

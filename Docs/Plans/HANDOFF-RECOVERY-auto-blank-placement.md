@@ -14,6 +14,7 @@ Lane `codex/recovery-auto-blank-placement`, checkout
 `BuildComposeProposal.tsx`, `BuildComposeProposal.test.tsx`, and
 `BuildPageProposal.test.tsx`, `tests/test_native_build_work_view.py` and the
 affected action/benchmark entry; this lane also owns `BuildPageProposal.tsx`,
+the synthetic-only `apps/live-control-ui/tests/fixtures/autoCompletionWitness.ts`,
 and this handoff. No shared conversation
 controller, server schema, provider, retrieval or other lane's file is in scope.
 The frontend verification lock is shared; use task-owned scratch and one
@@ -86,3 +87,16 @@ Update the action and owning benchmark catalogs with the same implementation.
 Require exact-head independent review, applicable hosted checks, compatible
 rollback, and signed-in production verification of the user's Stafl workflow.
 This successor alone does not complete the broader recovery-loop objective.
+
+## Focused verification
+
+The focused UI checks cover fresh automatic placement, local and previously
+edited review preservation, one bounded recovery, Undo, authority changes,
+and an equivalent history refresh while an earlier review lookup is pending.
+The synthetic authenticated App checks cover blank and populated targets,
+joined editor/HTTP save and reopen, competing blank-page saves with the losing
+review retained, and a cited Unicode proposal whose real HTTP history digest
+matches the frontend verifier. Ten selected App cases passed with ten existing
+Pydantic serializer warnings. These scripted-provider and component results
+do not establish real-provider or signed-in production behavior. A full reload
+does not preserve automatic authority; the durable review remains available.

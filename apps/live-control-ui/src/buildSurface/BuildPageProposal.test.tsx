@@ -1,6 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {StrictMode} from 'react';
 import {webcrypto} from 'node:crypto';
 import {Editor} from '@tiptap/core';
 import {DEFAULT_MARKDOWN_EDITOR_EXTENSIONS} from '../tiptap/MarkdownEditorCore';
@@ -67,7 +68,44 @@ beforeEach(async()=>{
 });
 afterEach(()=>{cleanup();editor.destroy();editor.view.dom.remove();Reflect.deleteProperty(Range.prototype,'getClientRects');Reflect.deleteProperty(Range.prototype,'getBoundingClientRect');Reflect.deleteProperty(document,'elementFromPoint');});
 async function writeSuggestion(value:string){const box=await screen.findByRole('textbox',{name:'Suggestion text'});await userEvent.clear(box);await userEvent.type(box,value);}
-function Review({source='doc:1',request=0}:{source?:string;request?:number}){return <BuildPageProposal record={record} bridge={bridge} sourceKey={source} requestKey={request} onStatus={status} onComplete={complete} inspector={<p>Exact captured prompt</p>}/>;}
+function Review({source='doc:1',request=0,automatic}:{source?:string;request?:number;automatic?:{current:()=>boolean;start:()=>boolean;recover:()=>boolean}}){return <BuildPageProposal record={record} bridge={bridge} sourceKey={source} requestKey={request} automatic={automatic} onStatus={status} onComplete={complete} inspector={<p>Exact captured prompt</p>}/>;}
+function automaticControl(){
+ let started=false,recovered=false;
+ return {current:vi.fn(()=>true),start:vi.fn(()=>{if(started)return false;started=true;return true;}),
+  recover:vi.fn(()=>{if(!started||recovered)return false;recovered=true;return true;})};
+}
+async function blankReview(){
+ editor.commands.setContent('<p></p>');editor.commands.setTextSelection(1);
+ state.draftGeneration++;state.pagePresentation=null;state.savedMarkdown='';
+ const captured=await bridge.capture();record.reservation.basis=captured.basis;saved.placement_caret=captured.basis.caret;
+}
+it('automatically saves a fresh blank-page proposal once under StrictMode',async()=>{
+ await blankReview();const automatic=automaticControl();const save=vi.spyOn(bridge,'saveProposal');
+ render(<StrictMode><Review automatic={automatic}/></StrictMode>);
+ await waitFor(()=>expect(saved.state).toBe('applied'));
+ expect(editor.getText().match(/A proposed custom\./g)).toHaveLength(1);
+ expect(save).toHaveBeenCalledTimes(1);
+ expect(vi.mocked(proposalReview).mock.calls.filter(([, ,cmd])=>cmd?.operation==='prepare')).toHaveLength(1);
+});
+it('retains a cached local suggestion instead of saving automatically',async()=>{
+ await blankReview();const automatic=automaticControl();
+ sessionStorage.setItem('dmb:proposal-review-draft:v1:world:action',JSON.stringify({reservation:record.request_fingerprint,revision:1,markdown:saved.markdown}));
+ render(<Review automatic={automatic}/>);await screen.findByRole('button',{name:'Save',exact:true});
+ expect(automatic.start).not.toHaveBeenCalled();expect(saved.state).toBe('editing');expect(editor.getText()).toBe('');
+});
+it('does not automatically save a previously changed review',async()=>{
+ await blankReview();saved.revision=2;const automatic=automaticControl();
+ render(<Review automatic={automatic}/>);await screen.findByRole('button',{name:'Save',exact:true});
+ expect(automatic.start).not.toHaveBeenCalled();expect(saved.state).toBe('editing');expect(editor.getText()).toBe('');
+});
+it('recovers one lost automatic prepare using the original receipt',async()=>{
+ await blankReview();lostPrepare=true;const automatic=automaticControl();
+ render(<Review automatic={automatic}/>);
+ await waitFor(()=>expect(saved.state).toBe('applied'));
+ expect(editor.getText().match(/A proposed custom\./g)).toHaveLength(1);
+ expect(vi.mocked(proposalReview).mock.calls.filter(([, ,cmd])=>cmd?.operation==='prepare')).toHaveLength(1);
+ expect(automatic.recover).toHaveBeenCalled();
+});
 it('sends the offered Build boundary to Prepare and saves only after author review',async()=>{
  editor.commands.setTextSelection(1);
  const original=await bridge.capture();
@@ -783,4 +821,40 @@ it('reconciles a lost image claim acknowledgment without applying or issuing a n
   expect(commandBridge.applyPreparedImageMove).not.toHaveBeenCalled();
   expect(imageMoveReview).toHaveBeenCalledTimes(3);
   expect(vi.mocked(imageMoveReview).mock.calls.filter(call=>call[2]?.operation==='claim')).toHaveLength(1);
+});
+
+it('keeps the editor undoable after an automatic insertion',async()=>{
+ await blankReview();const automatic=automaticControl();render(<Review automatic={automatic}/>);
+ await waitFor(()=>expect(saved.state).toBe('applied'));
+ expect(editor.getText()).toContain('A proposed custom.');
+ expect(editor.commands.undo()).toBe(true);expect(editor.getText()).toBe('');
+});
+it('retains the suggestion if authority changes before automatic prepare',async()=>{
+ await blankReview();const automatic=automaticControl();
+ automatic.start.mockImplementation(()=>{automatic.current.mockReturnValue(false);return true;});
+ render(<Review automatic={automatic}/>);
+ await screen.findByText('The page or suggestion changed. Review the retained suggestion.');
+ expect(saved.state).toBe('editing');expect(editor.getText()).toBe('');
+ expect(vi.mocked(proposalReview).mock.calls.filter(([, ,cmd])=>cmd?.operation==='prepare')).toHaveLength(0);
+});
+it('does not repeat an automatic insertion when confirmation remains unknown',async()=>{
+ await blankReview();lostAck=true;const automatic=automaticControl();render(<Review automatic={automatic}/>);
+ await waitFor(()=>expect(automatic.recover).toHaveReturnedWith(true));
+ await screen.findByRole('button',{name:'Check insertion'});
+ expect(saved.state).toBe('applying');expect(editor.getText().match(/A proposed custom\./g)).toHaveLength(1);
+ expect(vi.mocked(proposalReview).mock.calls.filter(([, ,cmd])=>cmd?.operation==='prepare')).toHaveLength(1);
+});
+
+it('does not overwrite a locally edited suggestion that appears during preparation',async()=>{
+ await blankReview();const automatic=automaticControl();
+ const original=bridge.prepareProposal.bind(bridge);let release!:()=>void;
+ const gate=new Promise<void>(resolve=>{release=resolve;});
+ const prepare=vi.spyOn(bridge,'prepareProposal').mockImplementation(async(...args)=>{await gate;return original(...args);});
+ render(<Review automatic={automatic}/>);await waitFor(()=>expect(prepare).toHaveBeenCalled());
+ const cached=JSON.stringify({reservation:record.request_fingerprint,revision:1,markdown:'New local words'});
+ sessionStorage.setItem('dmb:proposal-review-draft:v1:world:action',cached);release();
+ await screen.findByText('The page or suggestion changed. Review the retained suggestion.');
+ expect(sessionStorage.getItem('dmb:proposal-review-draft:v1:world:action')).toBe(cached);
+ expect(editor.getText()).toBe('');expect(saved.state).toBe('editing');
+ expect(vi.mocked(proposalReview).mock.calls.filter(([, ,cmd])=>cmd?.operation==='prepare')).toHaveLength(0);
 });
