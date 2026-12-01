@@ -560,3 +560,34 @@ def test_play_trail_observes_the_actual_source_owner(monkeypatch, mode):
         assert events[-1].kind == 'native_play_source_settled_v1'
     else:
         assert not frames and not events
+
+
+def test_quiet_stream_keeps_delivery_open_without_an_extra_turn(monkeypatch):
+    monkeypatch.setattr(stream, '_STREAM_HEARTBEAT_SECONDS', .01)
+    release = threading.Event()
+    executions = []
+
+    def execute():
+        executions.append(True)
+        assert release.wait(timeout=3)
+        return {'answer': 'saved'}
+
+    async def run():
+        response = stream.turn_stream(execute, 'quiet', include_retrieval=True)
+        frames = response.body_iterator
+        try:
+            assert await anext(frames) == ': keepalive\n\n'
+            assert await anext(frames) == ': keepalive\n\n'
+            release.set()
+            async for frame in frames:
+                if frame.startswith('data: '):
+                    assert json.loads(frame[6:])['response'] == {'answer': 'saved'}
+                    break
+            else:
+                pytest.fail('Terminal reply was lost')
+        finally:
+            release.set()
+            await frames.aclose()
+        assert executions == [True]
+
+    asyncio.run(run())
