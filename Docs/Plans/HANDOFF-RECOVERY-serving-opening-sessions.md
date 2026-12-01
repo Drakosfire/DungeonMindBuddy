@@ -59,3 +59,15 @@ then re-anchor this candidate to its actual merge and the actual serving parent
 before release. The candidate-scope implementation and test file match the
 main head; the surrounding source navigator differs between lineages, so the
 serving owner must independently review its cumulative diff and focused tests.
+
+
+## Joined blank-page source witness
+
+The existing #5261 blank-page test is extended with one fictional source-backed
+first-sessions request. It exercises the actual editor capture/apply bridge,
+ordinary authenticated HTTP owner with scripted model decisions, retained exact
+source citation and reopening, and page save/reopen. This adds only the focused
+`tests/test_native_build_work_view.py` case to the serving slice's write scope;
+#5261 is merged, and the adjacent #5260 harness remains read-only. It does not
+prove real-model selection, multiple-session coverage, or signed-in production.
+The separately tested #5321 source offer still owns ordering and expansion.
