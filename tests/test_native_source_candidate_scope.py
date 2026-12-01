@@ -208,7 +208,7 @@ def test_episode_resolver_requires_one_observed_edge_with_shared_exact_support(f
         assert result is None
 
 
-@pytest.mark.parametrize("mode", ["episode_focus", "controller_selected", "shared_opening"])
+@pytest.mark.parametrize("mode", ["episode_focus", "controller_selected", "shared_opening", "possessive_only", "literal_s"])
 def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch, mode):
     controller_selected = mode != "episode_focus"
     from types import SimpleNamespace as Row
@@ -248,11 +248,15 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch, 
         candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest, section),
             label=pair[0], kind="Exact source section"))
     search = Row(catalogs=catalogs, matches=matches)
-    if mode == "shared_opening":
+    if mode in {"shared_opening", "possessive_only", "literal_s"}:
         monkeypatch.setattr(native_corpus, "settled_source_discovery_owner", lambda *_: object())
         matches[0].matched_terms = ("happened", "specific")
         matches[1].matched_terms = ("different",)
         matches[1].distinctiveness_rank = 74
+    if mode in {"possessive_only", "literal_s"}:
+        matches[1].matched_terms = ("s",)
+        turn.user_text = ("What happened to the party’s S?"
+                          if mode == "literal_s" else "What happened to the party’s ward?")
     if controller_selected:
         turn.graph_context_receipt = receipt.model_copy(update={"native_query": None})
         document = RetrievalCandidate(
@@ -263,7 +267,7 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch, 
         monkeypatch.setattr(native_corpus, "request_source_discovery_enabled", lambda *_: False)
         assert nav._scoped_offers(offered, None) == tuple(offered)
         ranked = nav._scoped_offers(offered, search)
-        assert ranked[:-1] == tuple(candidates)
+        assert ranked[:-1] == tuple(candidates[:1] if mode == "possessive_only" else candidates)
         assert ranked[-1].handle == "expand"
         nav._expanded = lambda: True
         assert nav._scoped_offers(offered, search) == tuple(offered)

@@ -1,5 +1,6 @@
 """One explicitly selected corpus scan; no prose is added to model context."""
 from hashlib import sha256
+import re
 from contextlib import ExitStack, closing, nullcontext
 from collections import Counter
 from types import SimpleNamespace
@@ -439,6 +440,9 @@ class NativeBodyNavigation:
                 if as_of:
                     narrowed = [row for row in rows if row.handle in as_of or row.handle not in addresses]
                     rank_opening = False
+            if shared_opening and 's' not in terms(re.sub(r"['’]s\b", "", turn.user_text, flags=re.I)):
+                # Tokenization splits possessives into a spurious match on s.
+                narrowed = [row for row in narrowed if hits.get(row.handle) != {'s'}]
             # A positive hit can prioritize known sections. Unknown metadata and
             # all full-document/Graph/Rules choices remain reachable. No literal
             # match is not semantic absence, so retain the current view then.
@@ -452,16 +456,15 @@ class NativeBodyNavigation:
                 leaders = [hits[row.handle] for row in sections
                            if len(hits[row.handle]) == strongest]
                 anchors = []
-                for terms in leaders:
-                    if len(terms) >= 2:
-                        cutoff = sorted(frequency[term] for term in terms)[1]
-                        anchors.append({term for term in terms if frequency[term] <= cutoff})
+                for leader_terms in leaders:
+                    if len(leader_terms) >= 2:
+                        cutoff = sorted(frequency[term] for term in leader_terms)[1]
+                        anchors.append({term for term in leader_terms if frequency[term] <= cutoff})
                 section_handles = {row.handle for row in sections
                                    if len(hits[row.handle]) == strongest
                                    or any(anchor <= hits[row.handle] for anchor in anchors)}
                 # A locally distinctive query pair can identify another episode
                 # that is diluted in the full-question overlap score.
-                import re
                 words = re.findall(r"[^\W\d_]+", turn.user_text.casefold())
                 pair_matches = []
                 for first, second in zip(words, words[1:]):
