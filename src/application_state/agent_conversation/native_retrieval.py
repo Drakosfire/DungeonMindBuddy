@@ -171,8 +171,8 @@ def source_pins(receipt, execution=None):
         authority, query = source
     else:
         authority, query = receipt.source_authority, receipt.native_query
-        from .native_context import NativePlanSourcePendingV1
-        if type(authority) is NativePlanSourcePendingV1 and execution is not None:
+        from .native_context import NativePlanSourcePendingV1, NativePlayWorldPendingV1
+        if type(authority) in (NativePlanSourcePendingV1, NativePlayWorldPendingV1) and execution is not None:
             from .native_execution import effective_native_query
             from .native_plan_graph_need import effective_plan_source_authority
 

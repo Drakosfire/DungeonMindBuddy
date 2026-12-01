@@ -539,9 +539,11 @@ def validate_native_body_events(execution):
         source_authority_sha256 = sha256(canonical(settlements[0].source_authority).encode()).hexdigest()
     else:
         from .native_plan_graph_need import NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1
+        from .native_play_source_settlement import NativePlaySourceSettledV1
 
-        authority = next((event.source_authority for event in execution.events
-                          if type(event) in (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1)), None)
+        authority = next((event.authority if type(event) is NativePlaySourceSettledV1 else event.source_authority
+                          for event in execution.events if type(event) in (
+                              NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1, NativePlaySourceSettledV1)), None)
         source_authority_sha256 = t.canonical_sha256(authority) if authority is not None else None
     def authority_commitment():
         # Legacy policies need this field only for the same search/direct-read

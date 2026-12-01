@@ -1016,3 +1016,89 @@ def test_selected_source_read_rechecks_current_access_and_original_identity(sour
         binding_version=a.binding_version+1,provisioning_id=source_lane.bound.provisioning_id)
     with pytest.raises(ValueError):
         read_authored_source(prepared,ref)
+
+
+@pytest.mark.parametrize("mode", ["source_free", "interrupted", "settled", "wrong_start",
+                                 "early_ballot", "wrong_question", "narrowed_world"])
+def test_pending_play_world_resolution_follows_actual_intent(mode):
+    from application_state.agent_conversation.native_completion import _pending_graph_identity
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+    from application_state.agent_conversation.native_execution import effective_native_query, validate_context_binding
+    from application_state.agent_conversation.native_play_source_settlement import (
+        NativePlaySourceSettledV1,
+        NativePlaySourceStartedV1,
+    )
+    from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
+    from application_state.agent_conversation.native_plan_graph_need import effective_plan_source_authority
+
+    original, record = component("play")
+    assert validate_context_binding(original, record) == record
+    assert effective_native_query(original, record) == original.native_query
+    pending = NativePlayWorldPendingV1(
+        managed_world_id=record.policy.action.intent.world_id, question=record.policy.action.intent.message,
+    )
+    context = SurfaceNativeContextReceiptV1.model_validate_json(json.dumps(seal(
+        original.model_dump(mode="json", by_alias=True) | {
+            "source_authority": pending.model_dump(mode="json", by_alias=True),
+            "native_query": pending.model_dump(mode="json", by_alias=True),
+        })))
+    pin = t.canonical_sha256(pending)
+    assembled = context.assembled_input
+    policy = record.policy.model_copy(update={
+        "native_query_sha256": pin, "source_authority_sha256": pin,
+        "provider_input_accounting": record.policy.provider_input_accounting.model_copy(
+            update={"estimator": assembled.tokenizer_name}),
+    })
+    opening = controller("play", policy).model_copy(update={
+        "play_intent_opening": True, "envelope_sha256": assembled.assembled_input_sha256,
+        "input_tokens": assembled.provider_envelope_input_tokens, "input_estimator": assembled.tokenizer_name,
+        "output_token_reserve": assembled.output_token_reserve,
+    })
+    prefix = execution(context.context_receipt_sha256, policy)
+    assert validate_context_binding(context, prefix) == prefix
+    assert effective_native_query(context, prefix) is None
+    assert effective_plan_source_authority(context, prefix.events) is None
+
+    operation = "finish_retrieval" if mode == "source_free" else "discover_more"
+    choice_record = choice(context, prefix, opening, 3, operation)
+    intent = NativePlayIntentSelectedV1.model_validate_json(json.dumps(
+        choice_record.model_dump(mode="json") | {"kind": "native_play_intent_selected_v1",
+            "requested_work": "clarify_request" if mode == "source_free" else "read_source"}))
+    events = [opening, *outcomes(opening, 1), intent]
+    if mode != "source_free":
+        started = NativePlaySourceStartedV1(event_id=uuid4(), sequence=4,
+            pending_sha256=pin, intent_event_id=uuid4() if mode == "wrong_start" else intent.event_id)
+        events.append(started)
+    if mode in {"settled", "wrong_question", "narrowed_world"}:
+        query = original.native_query
+        if mode == "wrong_question":
+            query = query.model_copy(update={"question": "A different question"})
+        if mode == "narrowed_world":
+            query = query.model_copy(update={"authority": query.authority.model_copy(
+                update={"campaign_id": "campaign:other", "session_id": "session:other"})})
+        events.append(NativePlaySourceSettledV1(event_id=uuid4(), sequence=5, started_event_id=started.event_id,
+            authority=original.source_authority, query=query))
+    if mode == "early_ballot":
+        events.append(controller("play", policy, sequence=5).model_copy(
+            update={"input_estimator": assembled.tokenizer_name}))
+
+    stored = execution(context.context_receipt_sha256, policy, events)
+    if mode in {"wrong_question", "narrowed_world"}:
+        with pytest.raises(ValueError, match="differs from its pending World question"):
+            effective_native_query(context, stored)
+    elif mode in {"wrong_start", "early_ballot"}:
+        with pytest.raises(ValueError, match="Play source preparation|Play retrieval requires settled"):
+            validate_context_binding(context, stored)
+    else:
+        read_back = type(stored).model_validate_json(stored.model_dump_json(by_alias=True))
+        assert validate_context_binding(context, read_back) == stored
+        assert effective_native_query(context, stored) == (original.native_query if mode == "settled" else None)
+        assert effective_plan_source_authority(context, stored.events) == (
+            original.source_authority if mode == "settled" else None)
+        if mode == "settled":
+            authority = original.native_query.authority
+            assert _pending_graph_identity(context, stored) == (
+                authority.managed_world_id, authority.native_world_id, authority.revision_id)
+        else:
+            with pytest.raises(ValueError, match="no admitted Graph settlement"):
+                _pending_graph_identity(context, stored)
