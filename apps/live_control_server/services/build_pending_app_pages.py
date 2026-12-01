@@ -100,7 +100,9 @@ async def acquire_pending_app_pages(adapter, harness):
         catalog = effective_pending_app_catalog(receipt, adapter._broker_execution())
     if direct and any(str(page.document_id) != str(receipt.work_context.source_basis.document_id) for page in catalog):
         raise ValueError('Current-page-only acquisition cannot use another page')
-    if not catalog:
+    from application_state.agent_conversation.build_source_free import shared_build_page_catalog
+
+    if not catalog or shared_build_page_catalog(adapter._broker_execution().events) is not None:
         return
     selections = [event for event in adapter._broker_execution().events if type(event) is RelatedPagesSelection]
     if not selections:

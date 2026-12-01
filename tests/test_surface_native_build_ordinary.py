@@ -765,6 +765,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 or (saved_statblock and c['kind'].startswith('Saved statblock'))
                 or ((failure=='used_rules' or failure=='mixed_questions' and writer.review is not None) and c['kind']=='public_rules_lookup')
                 or (native_body and c['kind'] in ({'Explicit admitted full-source read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Explicit admitted full-source read; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
+            if read_optional_page:
+                selected.update(i for i, candidate in enumerate(candidates)
+                    if candidate['kind'] == 'Saved authored Worldbuilding page'
+                    and candidate['label'] == 'Optional lore')
             if exact_passage:
                 sections = {i for i, candidate in enumerate(candidates)
                     if candidate["kind"] in {"Exact source section", "Select passage from inspected source"}}
@@ -4627,7 +4631,8 @@ def test_background_scope_guidance_reaches_actual_sdk_and_respects_the_offered_c
     from application_state.agent_conversation.build_intentional_response import SOURCE_NEED_GUIDANCE
     case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
         requested_work='discuss', source_need=scope, read_optional_page=True,
-        source_answer_output='typed' if scope == 'source_lookup' else 'creative', message=message)
+        source_answer_output='typed' if scope == 'source_lookup' else 'creative',
+        message=message, finish_after_reads=True)
     assert case.response.status_code == 200, case.response.text
     opening = next(json.loads(call.content) for call in case.decisions.calls
         if 'source_need' in json.loads(call.content)['questions'])
@@ -4637,6 +4642,10 @@ def test_background_scope_guidance_reaches_actual_sdk_and_respects_the_offered_c
     claims = [row for row in case.turn.completion.answer_segments if row.kind == 'related_page_claim']
     if scope == 'source_lookup':
         assert reads and claims
+        kinds = {event.kind for event in case.turn.graph_context_execution.events}
+        assert 'build_app_page_selection_authorized_v1' not in kinds
+        assert 'build_app_coverage_decided_v1' not in kinds
+        assert 'native_read_batch_concluded_v1' in kinds
         opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{claims[0].read_id}')
         assert opened.status_code == 200
         assert opened.json()['markdown'] == 'The local node is proposed to want freedom.'
