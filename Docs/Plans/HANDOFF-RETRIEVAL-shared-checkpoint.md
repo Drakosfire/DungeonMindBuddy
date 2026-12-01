@@ -566,3 +566,17 @@ new event decoding and the full admission and recovery codecs. Retained
 Q01 and Q13 profiles measured 8 and 7 ms respectively in the settlement
 join on sampled appends. Verify existing ordinary Build checkpoint and
 recovery, saved source refusal, and mixed Play writer fixtures locally.
+
+### Resolve Build selection from the validated retrieval prefix
+
+Serial after #5362, base `8e9d825952`, branch
+`codex/reuse-validated-build-selection-prefix`. Owns the Build handoff
+within the shared Jev driver and this record. Delete the second full Turn
+decode when resolving the existing selection. The same validated
+execution now owns both the unresolved-dispatch check and the current
+selection check. Keep original-batch matching, the existing claim and
+durable read checks, and terminal handling. Verify the ordinary Build
+checkpoint fixtures, both source interruption placements, and the
+Stafl final-observation recovery. Retained #5360 Q06 and Q09 each reached
+eight selections, so this removes repeated decoding on a proven
+ordinary continuation path without altering which sources can be selected.
