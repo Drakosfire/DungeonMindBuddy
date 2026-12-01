@@ -962,10 +962,12 @@ class NativeBodyNavigation:
                 reads = []
                 trace = getattr(a, "trace", None)
                 try:
+                    # The entire group has durable grants. Publish all issued
+                    # requests now; completions below describe only settled reads.
+                    observe_native_retrieval_starts(a, operation, tuple((handle, label)
+                        for handle, _, label in body_group), queued=len(catalogs) > 1)
                     for digest, same_body in groupby(body_group, key=lambda row: row[1].catalog_sha256):
                         group = tuple(same_body)
-                        observe_native_retrieval_starts(a, operation, tuple((handle, label)
-                            for handle, _, label in group))
                         if digest not in captures:
                             member = catalogs[digest].source
                             with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():

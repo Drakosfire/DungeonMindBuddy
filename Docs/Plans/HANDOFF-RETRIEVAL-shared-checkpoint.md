@@ -261,3 +261,15 @@ Delete catalog reconstruction from queries with no eligible prior read.
 Keep the exact-revision, extent, selection, historical inspection, and
 before-sequence checks on the surviving reads. Verify retained ordinary
 Build, covered full-source selection, interruption, and Stafl recovery.
+
+### Batch issued passage progress across the durable group
+
+The serial successor to #5329 is `codex/batch-issued-passage-progress` at
+`661bbd1f5d`. It owns shared corpus navigation, its diagnostic progress formatter, the
+UI activity projection, and this handoff. Mark multi-body requests as
+queued to distinguish them from a read currently in progress. Publish
+the exact ordered issued requests together after committing their grants.
+Delete one diagnostic transaction per distinct body within that group. On
+interruption, distinguish issued grants from the prefix that settled. Keep
+the source grant and observation commit boundaries and full-document scope.
+Check ordinary passage progress, failure-prefix recovery, and Stafl.
