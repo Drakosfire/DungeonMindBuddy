@@ -1,8 +1,6 @@
 """Plan-owned actual Jev dispatch. Host bindings never enter model state."""
 from hashlib import sha256
 from contextlib import nullcontext
-from dataclasses import replace
-from functools import lru_cache
 import json
 import httpx2
 from generationengine import GenerationEngineError
@@ -304,8 +302,7 @@ class PlanJevDispatch:
             raise ValueError("Native Build decision counter differs from its actual policy")
         cached = getattr(self, "_dispatch_accounting", None)
         if cached is None or cached[0] is not accounting:
-            # Scope reuse to this ballot and the exact serialized tokenizer input.
-            cached = (accounting, replace(accounting, count_tokens=lru_cache(maxsize=128)(accounting.count_tokens)))
+            cached = (accounting, accounting.for_ballot())
             self._dispatch_accounting = cached
         return cached[1]
 
