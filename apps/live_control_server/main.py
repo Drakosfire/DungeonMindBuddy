@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 import asyncio
+from importlib import import_module
 import logging
 import os
 import re
@@ -550,6 +551,8 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     configure_turn_trace_logging()
     from apps.live_control_server.services.build_jev_runtime import prepare_default_build_runtime
     _application.state.build_jev_runtime_factory = prepare_default_build_runtime()
+    # Load the pinned SDK resources before the first guarded writer request.
+    import_module("openai.resources.responses")
     get_hermes_graph_agent_host()
     evidence_cleanup = None
     stop_cleanup = asyncio.Event()
