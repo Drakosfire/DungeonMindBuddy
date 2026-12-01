@@ -673,7 +673,12 @@ def _writer_replay_request(case, source, source_base, summary, *, case_base):
             or len(writers) != 1 or len(completions) != 1):
         raise ValueError("Replay requires its completed native writer binding")
     writer = writers[0]
-    if frame is None:
+    from application_state.agent_conversation.native_evidence_view import WORLD_EVIDENCE_HEADING
+
+    has_world_prose = isinstance(body.get("input"), list) and any(
+        isinstance(row, dict) and isinstance(row.get('content'), str)
+        and row['content'].startswith(WORLD_EVIDENCE_HEADING) for row in body["input"])
+    if frame is None or has_world_prose:
         from application_state.agent_conversation.types import Turn
         from .context_capture import captured_world_evidence
 

@@ -531,6 +531,22 @@ def _render_evidence_parts(frame, *, heading, compact_graph_qualifications, dedu
     return parts
 
 
+def world_evidence_message(messages, retained_evidence_index):
+    """Bind the prose carrier to its host slot, outside retained dialogue."""
+    if not isinstance(messages, list) or not messages:
+        return None
+    index = -1 if retained_evidence_index is None else retained_evidence_index
+
+    def has_heading(row):
+        return (isinstance(row, dict) and isinstance(row.get('content'), str)
+                and row['content'].startswith(WORLD_EVIDENCE_HEADING))
+
+    selected = messages[index]
+    if any(has_heading(row) for row in messages[:index]):
+        raise ValueError('Unexpected or duplicate World writer evidence')
+    return selected if has_heading(selected) else None
+
+
 def render_world_evidence(frame):
     parts = _render_evidence_parts(
         frame,

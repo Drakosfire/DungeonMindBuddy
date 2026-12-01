@@ -108,7 +108,7 @@ def validate_context_packet(ready, request, terminal, *, writer_transport=None):
 def captured_world_evidence(turn, authorization, payload):
     """Return the admitted evidence and its physically supplied message."""
     from application_state.agent_conversation.native_evidence_view import (
-        WORLD_EVIDENCE_HEADING, render_world_evidence, semantic_frame, semantic_frame_in_request,
+        render_world_evidence, semantic_frame, semantic_frame_in_request, world_evidence_message,
     )
     from application_state.agent_conversation.native_execution import NativeBuildActionV1, NativePlayActionV1
     from application_state.agent_conversation.native_writer import model_frame
@@ -123,10 +123,10 @@ def captured_world_evidence(turn, authorization, payload):
     messages = payload.get('input')
     if not isinstance(messages, list) or not messages:
         raise ValueError("Writer evidence requires its actual message array")
-    message = messages[-1 if index is None else index]
-    if (type(prefix.policy.action) in (NativeBuildActionV1, NativePlayActionV1)
-            and isinstance(message, dict) and isinstance(message.get('content'), str)
-            and message['content'].startswith(WORLD_EVIDENCE_HEADING)):
+    message = world_evidence_message(messages, index) if type(prefix.policy.action) in (
+        NativeBuildActionV1, NativePlayActionV1,
+    ) else None
+    if message is not None:
         semantic_frame_in_request(payload, legacy_schemas=(), prose=True)
         frame = semantic_frame(model_frame(turn.graph_context_receipt, prefix),
             project_managed_images=type(prefix.policy.action) is NativeBuildActionV1,
