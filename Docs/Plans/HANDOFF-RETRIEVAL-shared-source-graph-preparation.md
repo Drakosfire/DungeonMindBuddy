@@ -1,6 +1,8 @@
 # Shared source and Graph preparation
 
-**BLOCKED pending the #5392 recovery integration or an explicit lease transfer from its owner.** The production retrieval assignment authorizes this serial successor. Planning base is `38912a0d304fff88641f7514d3d4dee441e36c78` on `codex/shared-retrieval-dogfood-release`. Start from the verified landing revision of #5392. If #5392 is superseded, re-anchor to the replacement that preserves the live missing-target behavior. The release branch remains the PR target.
+**ACTIVE for deferred Plan and Play only.** The user authorized the non-overlapping preparation slice. The write lease is `apps/live_control_server/services/plan_source_turn.py`, `apps/live_control_server/services/agent_turn_service.py`, and this handoff. Use the current isolated branch `codex/shared-source-graph-preparation` and one disposable PostgreSQL App fixture for verification. No changes to recovery-owned files.
+
+**Build remains BLOCKED pending the #5392 recovery integration or an explicit lease transfer from its owner.** Planning base is `38912a0d304fff88641f7514d3d4dee441e36c78` on `codex/shared-retrieval-dogfood-release`. Start the Build port from the verified landing revision of #5392. If #5392 is superseded, re-anchor to the replacement that preserves the live missing-target behavior. The release branch remains the PR target.
 
 Use the [shared retrieval decision](https://github.com/Drakosfire/DungeonMindBuddy/blob/2b6c62a558/Docs/Design/DECISION-action-and-retrieval.md#intent-before-placement-and-source-preparation).
 
