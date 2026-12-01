@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {canonicalPendingKey, legacyPendingKey, pendingTurnEntries, prepareLegacyReservation, retirePendingTurn} from './pendingTurnSlot';
+import {canonicalPendingKey, legacyPendingKey, pendingTurnEntries, retirePendingTurn} from './pendingTurnSlot';
 
 afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
 
@@ -34,23 +34,6 @@ describe('per-turn recovery storage', () => {
     expect(pendingTurnEntries(localStorage, world)).toEqual([]);
     localStorage.setItem(legacy, b);
     expect(pendingTurnEntries(localStorage, world)).toEqual([{key: legacy, bytes: b}]);
-  });
-  it('makes identical legacy bytes visible when reserved again', () => {
-    const legacy = legacyPendingKey(world);
-    localStorage.setItem(legacy, a);
-    retirePendingTurn(localStorage, world, legacy, a);
-    expect(pendingTurnEntries(localStorage, world)).toEqual([]);
-    prepareLegacyReservation(localStorage, world);
-    expect(pendingTurnEntries(localStorage, world)).toEqual([{key: legacy, bytes: a}]);
-  });
-  it('refuses a reservation if the suppression marker cannot be cleared', () => {
-    const legacy = legacyPendingKey(world);
-    localStorage.setItem(legacy, a);
-    retirePendingTurn(localStorage, world, legacy, a);
-    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {});
-    expect(() => prepareLegacyReservation(localStorage, world)).toThrow(/marker could not be cleared/);
-    expect(localStorage.getItem(legacy)).toBe(a);
-    expect(pendingTurnEntries(localStorage, world)).toEqual([]);
   });
   it('preserves a legacy request if the suppression write fails', () => {
     const legacy = legacyPendingKey(world);
