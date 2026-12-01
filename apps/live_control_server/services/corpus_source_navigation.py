@@ -250,8 +250,7 @@ def _navigation_source_authority(adapter):
     return effective_plan_source_authority(turn.graph_context_receipt, turn.graph_context_execution.events)
 
 
-def _navigation_source_context_matches(adapter, context):
-    authority = _navigation_source_authority(adapter)
+def _navigation_source_context_matches(adapter, context, authority):
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     if adapter.fence is not None and uses_build_source_observation(adapter.fence.turn.graph_context_execution):
         return (context.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
@@ -275,7 +274,7 @@ class NativeBodyNavigation:
         authority = _navigation_source_authority(adapter)
         context = getattr(adapter, "native_corpus_context", None)
         if isinstance(authority, NativeCorpusAuthorityV1) and (
-                not isinstance(context, NativeCorpusContext) or not _navigation_source_context_matches(adapter, context)):
+                not isinstance(context, NativeCorpusContext) or not _navigation_source_context_matches(adapter, context, authority)):
             raise ValueError("Native navigation requires its original trusted source context")
         self.adapter = adapter
         self._source_display = None
@@ -816,7 +815,7 @@ class NativeBodyNavigation:
         )
         a = self.adapter
         context = getattr(a, "native_corpus_context", None)
-        if not isinstance(context, NativeCorpusContext) or not _navigation_source_context_matches(a, context):
+        if not isinstance(context, NativeCorpusContext) or not _navigation_source_context_matches(a, context, _navigation_source_authority(a)):
             raise ValueError("Native navigation requires its original trusted source context")
         reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
 
