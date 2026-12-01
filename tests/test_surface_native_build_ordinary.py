@@ -1479,8 +1479,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 answer_segments=([dict(kind='native_assertion_claim', text='The Graph retains the qualified description.', assertion_handles=handles)] if handles else [])+([dict(kind='saved_source_claim',text='The saved page proposes a conversation.',section_read_ids=read_ids,supporting_quotes=[source_text(r) for r in sections])] if saved else []),
                 limitations=[], requested_detail_gaps=[], collaboration=self.review)
             if future_app_verdict == 'saved_pages_sufficient':
-                candidate['answer_segments'] = [dict(kind='discussion',
-                    text='The saved page was read; nothing was written to the current page.')]
+                related, = work['related_pages']
+                candidate['answer_segments'] = [dict(kind='related_page_claim',
+                    text='The saved source contains the relevant note.', read_id=related['selection'],
+                    supporting_quotes=[related['markdown']])]
             if current_work == "clarify_request":
                 candidate.update(answer_segments=[], collaboration={
                     "kind": "questions", "questions": [{"text": "What should I change?"}],
@@ -4784,6 +4786,8 @@ def test_missing_target_source_records_remain_readable_without_a_write(lane, tmp
                          (build_pending_source, 'prepare_pending_native_source')):
         source = textwrap.dedent(inspect.getsource(getattr(module, name)))
         marker = "if (work.resolution.get('barrier') is not None"
+        if marker not in source:
+            continue  # The separately reviewed producer now supplies this admission.
         start = source.index(marker)
         stop = source.index("):\n", start) + 2
         replacement = ("if not __import__('application_state.agent_conversation.build_source_free', "
@@ -4845,6 +4849,62 @@ def test_missing_target_source_records_remain_readable_without_a_write(lane, tmp
         assert opened.status_code == 200 and opened.json()['content']
     assert not BuildProposalService().list(case.world, case.turn.conversation_id)
     # _fresh_case checks the page snapshot and source head after this request.
+    stored = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.turn.turn_id)
+    assert stored.status == 'completed' and stored.completion == case.turn.completion
+    calls = len(case.decisions.calls), len(case.writer.calls)
+    replay = case.client.post('/api/live/agent/turn', json=case.request)
+    assert replay.status_code == 200 and replay.json()['knowledge_context']['delivery_replay'] is True
+    assert (len(case.decisions.calls), len(case.writer.calls)) == calls
+
+
+@pytest.mark.parametrize('judgment,future_app_verdict', [
+    ('direct_support', None), ('irrelevant', None),
+    ('direct_support', 'native_sources_required'), (None, 'saved_pages_sufficient'),
+])
+def test_missing_target_source_producer_answers_without_page_write(lane, tmp_path, monkeypatch, judgment, future_app_verdict):
+    from application_state.build_proposal.service import BuildProposalService
+    from application_state.agent_conversation.service import AgentConversationService
+
+    def send(client, world, body, decisions):
+        body.pop('build_write_capability', None)
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        message='This page is a timeline of fictional Sable; retrieve the first sessions and summarize her impact.',
+        capture_pending=True, dispatch=send, requested_work='write_current_page', source_need='source_lookup',
+        native_body=judgment, native_source_text='# Session 1\n\nSable saved the bridge.\n', finish_after_reads=True,
+        read_optional_page=bool(future_app_verdict), future_app_verdict=future_app_verdict,
+    )
+    assert case.response.status_code == 200, case.response.text
+    writer_request = json.loads(case.writer.calls[0].content)
+    assert 'Answer the factual source lookup using the admitted evidence' in writer_request['instructions']
+    assert 'nothing was written' in writer_request['instructions']
+    resolution, = [event for event in case.turn.graph_context_execution.events
+                   if type(event) is t.BuildRequestedWorkResolutionV1]
+    assert resolution.requested_work == 'write_current_page'
+    assert resolution.operation == 'answer_from_sources'
+    assert resolution.resolution['barrier'] == 'current_page_target_absent'
+    assert resolution.resolution['source_scope'] == 'source_lookup'
+    if future_app_verdict:
+        from application_state.agent_conversation.build_related_pages import RelatedPageRead
+        from application_state.agent_conversation.build_pending_app_coverage import BuildAppCoverageDecidedV1
+        events = case.turn.graph_context_execution.events
+        assert any(type(event) is RelatedPageRead for event in events)
+        verdict, = [event for event in events if type(event) is BuildAppCoverageDecidedV1]
+        assert verdict.verdict == future_app_verdict
+    if future_app_verdict == 'saved_pages_sufficient':
+        segment, = case.turn.completion.answer_segments
+        assert segment.kind == 'related_page_claim'
+        opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{segment.read_id}')
+        assert opened.status_code == 200 and opened.json()['markdown']
+    assert bool(case.turn.completion.native_body_citations) == (judgment == 'direct_support')
+    if judgment == 'direct_support':
+        url = f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/0'
+        opened = case.client.get(url)
+        assert opened.status_code == 200 and opened.json()['content']
+    assert not BuildProposalService().list(case.world, case.turn.conversation_id)
     stored = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.turn.turn_id)
     assert stored.status == 'completed' and stored.completion == case.turn.completion
     calls = len(case.decisions.calls), len(case.writer.calls)
