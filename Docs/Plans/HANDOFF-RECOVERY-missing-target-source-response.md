@@ -1,0 +1,5 @@
+# Missing page target: compatible reader
+
+ACTIVE · PRIME · serial · `codex/recovery-missing-target-source-response` from main `0259930b14`. The user authorized recovery and production delivery. This first slice permits readers to reconstruct a validated source-lookup settlement for a missing current-page target while retaining the original barrier and never granting a write. Existing producers remain unchanged; no new record is emitted in ordinary operation.
+
+Write scope: existing Build pending-source, App coverage and execution validation owners, focused ordinary HTTP reader tests, and this brief. No schema, new receipt or live provider. Test a synthetic future producer against actual receipt, source, completion, history and replay owners, preserving page and source. Independently review the exact head and run required checks before merge. Deploy a compatible reader and establish a compatible rollback floor before the next serial slice enables source acquisition and useful conversation output; then address current editor target capture and page writing. The merged shared-retrieval serving branch must receive the equivalent reader before producer activation.

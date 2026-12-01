@@ -1543,6 +1543,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                         excerpt_handles=[r['excerpt_handle'] for r in exposed]))
                 elif not exposed:
                     assert all(r.excerpt.text not in json.dumps(frame) for r in acquired)
+                    if current_work == 'write_current_page' and not self.adapter.submitted_intent.build_write_capability_sha256:
+                        candidate['answer_segments'].append(dict(kind='discussion',
+                            text='The retrieved sources do not support a summary, and nothing was written to the page.'))
             if using_prior_citations:
                 exposed = frame["native_body_evidence"]["excerpts"]
                 assert exposed
@@ -4742,3 +4745,75 @@ def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, 
             packet = provider_request.content.decode("utf-8")
             assert automatic_turn_ids[0] not in packet
             assert "automatic_retry_grant" not in packet and "recovery_kind" not in packet
+
+
+@pytest.mark.parametrize('judgment', ['direct_support', 'irrelevant'])
+def test_missing_target_source_records_remain_readable_without_a_write(lane, tmp_path, monkeypatch, judgment):
+    """A missing destination must not discard a separately requested source lookup."""
+    import inspect
+    import textwrap
+    from application_state.build_proposal.service import BuildProposalService
+    from application_state.agent_conversation.service import AgentConversationService
+    from apps.live_control_server.services import build_pending_app_pages, build_pending_source
+
+    from application_state.agent_conversation import build_source_free
+    original_pending_source_work = build_source_free.pending_source_work
+    def future_work(execution, **kwargs):
+        return original_pending_source_work(execution, allow_missing_target=True)
+    monkeypatch.setattr(build_source_free, 'pending_source_work', future_work)
+    monkeypatch.setattr(build_pending_source, 'pending_source_work', future_work)
+
+    # Synthesize a future producer while keeping the shipped producers unchanged.
+    # The actual receipt, source settlement and completed turn use real owners.
+    for module, name in ((build_pending_app_pages, 'acquire_pending_app_pages'),
+                         (build_pending_source, 'prepare_pending_native_source')):
+        source = textwrap.dedent(inspect.getsource(getattr(module, name)))
+        marker = "if (work.resolution.get('barrier') is not None"
+        start = source.index(marker)
+        stop = source.index("):\n", start) + 2
+        replacement = ("if not __import__('application_state.agent_conversation.build_source_free', "
+                       "fromlist=['pending_work_requests_evidence']).pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):")
+        namespace = dict(module.__dict__)
+        namespace['pending_source_work'] = future_work
+        exec(compile(source[:start] + replacement + source[stop:], '<synthetic-producer>', 'exec'), namespace)
+        monkeypatch.setattr(module, name, namespace[name])
+
+    def send(client, world, body, decisions):
+        body.pop('build_write_capability', None)
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        message='This page is a timeline of fictional Sable; retrieve the first sessions and summarize her impact.',
+        capture_pending=True, dispatch=send, requested_work='write_current_page', source_need='source_lookup',
+        native_body=judgment, native_source_text='# Session 1\n\nSable saved the bridge.\n', finish_after_reads=True,
+    )
+    assert case.response.status_code == 200, case.response.text
+    # Return to strict producer admission before reconstructing history and replay.
+    monkeypatch.setattr(build_source_free, 'pending_source_work', original_pending_source_work)
+    monkeypatch.setattr(build_pending_source, 'pending_source_work', original_pending_source_work)
+    resolution, = [event for event in case.turn.graph_context_execution.events
+                   if type(event) is t.BuildRequestedWorkResolutionV1]
+    assert resolution.requested_work == 'write_current_page'
+    assert resolution.operation == 'answer_from_sources'
+    assert resolution.resolution['barrier'] == 'current_page_target_absent'
+    assert resolution.resolution['source_scope'] == 'source_lookup'
+    prefix = case.turn.graph_context_execution.model_copy(update={
+        'events': case.turn.graph_context_execution.events[:resolution.sequence + 1],
+    })
+    with pytest.raises(ValueError, match='does not request evidence acquisition'):
+        original_pending_source_work(prefix)
+    assert bool(case.turn.completion.native_body_citations) == (judgment == 'direct_support')
+    if judgment == 'direct_support':
+        url = f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/0'
+        opened = case.client.get(url)
+        assert opened.status_code == 200 and opened.json()['content']
+    assert not BuildProposalService().list(case.world, case.turn.conversation_id)
+    # _fresh_case checks the page snapshot and source head after this request.
+    stored = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.turn.turn_id)
+    assert stored.status == 'completed' and stored.completion == case.turn.completion
+    calls = len(case.decisions.calls), len(case.writer.calls)
+    replay = case.client.post('/api/live/agent/turn', json=case.request)
+    assert replay.status_code == 200 and replay.json()['knowledge_context']['delivery_replay'] is True
+    assert (len(case.decisions.calls), len(case.writer.calls)) == calls
