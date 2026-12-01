@@ -308,8 +308,28 @@ def _recap_planning_ranges(catalog, markdown, section):
 
 
 def _verify_body_catalog(catalog, markdown):
-    actual = build_native_body_catalog(catalog.authority, catalog.source, markdown, selector_policy=catalog.selector_policy)
-    if actual != catalog:
+    source = catalog.source
+    source.verify_body(markdown)
+    artifact, revision = source.artifact, source.revision
+    geometry = _verified_section_geometry(markdown, artifact.source_artifact_id,
+        revision.source_revision_id, revision.content_sha256, catalog.selector_policy)
+    if (type(catalog) is not NativeCorpusCatalogV1
+            or catalog.schema_version != "dmb_native_body_catalog_v1"
+            or catalog.sections != geometry.sections
+            or any(type(value) is not int for section in catalog.sections for value in (
+                section.line_start, section.line_end, section.char_start, section.char_end,
+                section.byte_start, section.byte_end))
+            or type(catalog.body_chars) is not int
+            or type(catalog.body_bytes) is not int
+            or catalog.body_chars != len(markdown)
+            or catalog.body_bytes != len(markdown.encode("utf-8"))
+            or source.proof_epoch > catalog.authority.acquisition_epoch):
+        raise ValueError("Native catalog differs from the exact source body")
+    payload = catalog.model_dump(mode="json", exclude={"catalog_sha256", "sections"})
+    payload["sections"] = [section.model_dump(mode="json") for section in geometry.sections]
+    if (NativeCorpusAuthorityV1.model_validate(payload["authority"]) != catalog.authority
+            or NativeCorpusMemberV1.model_validate(payload["source"]) != source
+            or sha256(canonical(payload).encode()).hexdigest() != catalog.catalog_sha256):
         raise ValueError("Native catalog differs from the exact source body")
 
 

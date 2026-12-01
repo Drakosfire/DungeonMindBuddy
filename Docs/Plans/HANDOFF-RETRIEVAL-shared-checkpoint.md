@@ -241,3 +241,14 @@ unresolved-grant recovery, and serialized grant and observation events. The
 retained release cohort includes 35 Q01, 103 Q04, and 104 Q09 section
 observations. Use the existing focused selected-batch and interrupted
 ordinary recovery cases on one disposable App clone before merging.
+
+### Verify the retained body catalog directly
+
+The serial successor to #5327 is `codex/verify-retained-body-catalog-directly`
+based on `137d79b130`. It owns native corpus catalog verification and this
+handoff. Delete reconstruction of a second validated catalog at passage
+settlement. Verify the body and original access interval, compare the exact
+selector-derived geometry and lengths, and verify the retained digest and
+proof epoch. Existing retained selectors and serialized catalog commitments
+are unchanged. Verify exact UTF-8 offsets, forged boundaries, and the
+ordinary interrupted batch and Stafl recovery checks.

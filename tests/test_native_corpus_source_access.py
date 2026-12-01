@@ -383,6 +383,15 @@ def test_forged_catalog_boundaries_cannot_select_different_body_text(lane):
     with pytest.raises(ValueError, match="catalog differs"):
         select_native_body_excerpt(forged, body, forged.sections[0].section_id)
 
+    # An unchecked typed copy can compare equal in Python despite different
+    # canonical bytes (False == 0).
+    altered = catalog.sections[0].model_copy(update={"char_start": False})
+    forged = catalog.model_copy(update={"sections": (altered, *catalog.sections[1:])})
+    changed = forged.model_dump(mode="json", exclude={"catalog_sha256"}, warnings=False)
+    forged = forged.model_copy(update={"catalog_sha256": sha256(canonical(changed).encode()).hexdigest()})
+    with pytest.raises(ValueError, match="catalog differs"):
+        select_native_body_excerpt(forged, body, altered.section_id)
+
 
 def test_changed_body_and_unknown_section_refuse(lane):
     from application_state.agent_conversation.native_corpus import (
