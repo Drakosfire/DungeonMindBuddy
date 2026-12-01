@@ -175,15 +175,26 @@ def test_wrong_revision_refuses_instead_of_using_current_head(lane):
 
 
 def test_binding_change_during_capture_refuses(lane):
+    from application_state.world_catalog import service as world_catalog
+
     admit(lane)
-    count = 0
+    scopes = []
+    armed = False
+
     def changing(_):
-        nonlocal count
-        count += 1
-        return lane.bound if count == 1 else SimpleNamespace(**(vars(lane.bound) | {"binding_version": 2}))
-    with pytest.raises(ValueError, match="ownership changed"):
-        capture_native_sources(managed_world_id="managed", principal=GM,
-            repository=lane.repo, resolve_identity=changing)
+        if not armed:
+            return lane.bound
+        scopes.append(world_catalog._world_read_connection.get())
+        if len(scopes) == 1:
+            return lane.bound
+        return SimpleNamespace(**(vars(lane.bound) | {"binding_version": 2}))
+
+    prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
+        repository=lane.repo, resolve_identity=changing)
+    armed = True
+    with pytest.raises(ValueError, match="ownership changed during capture"):
+        capture_native_sources(managed_world_id="managed", principal=GM, prepared=prepared)
+    assert len(scopes) == 2 and scopes[0] is not None and scopes[0] is scopes[1]
 
 
 def test_corrupt_source_body_refuses_at_core_boundary(lane):
