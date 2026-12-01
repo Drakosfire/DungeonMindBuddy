@@ -1303,6 +1303,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                         candidate['requested_detail_gaps'] = [dict(question_phrase="the local node's alliance")]
                 elif source_answer_output in {'uncited', 'creative'}:
                     candidate['answer_segments'] = [dict(kind='discussion', text='The local node wants freedom.' if source_answer_output == 'uncited' else 'We can explore that possibility.')]
+                elif source_answer_output == 'unavailable':
+                    candidate['answer_segments'] = [dict(kind='discussion', text='The session sources are unavailable, so I cannot summarize them. Nothing was written to the page.')]
                 elif source_answer_output == 'empty':
                     candidate['answer_segments'] = []
                     candidate['limitations'] = []
@@ -5863,3 +5865,58 @@ def test_missing_target_source_producer_answers_without_page_write(lane, tmp_pat
     replay = case.client.post('/api/live/agent/turn', json=case.request)
     assert replay.status_code == 200 and replay.json()['knowledge_context']['delivery_replay'] is True
     assert (len(case.decisions.calls), len(case.writer.calls)) == calls
+
+
+@pytest.mark.parametrize('unavailable', ['identity', 'head'])
+def test_missing_target_unavailable_source_records_and_replays_without_write(lane, tmp_path, monkeypatch, unavailable):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services import native_graph_reads
+    from application_state.agent_conversation.build_source_free import BuildSourceObservationV1
+    from application_state.agent_conversation.native_execution import NativeBuildSourceUnavailableV1
+    from application_state.build_proposal.service import BuildProposalService
+
+    def send(client, world, body, decisions):
+        body.pop('build_write_capability', None)
+        body['build_authored_references'] = None
+        def missing(**fields):
+            assert any('source_need' in json.loads(call.content)['questions'] for call in decisions.calls)
+            binding = None if unavailable == 'identity' else dict(
+                managed_world_id=world, native_world_id=world, binding_version=1)
+            return BuildSourceObservationV1(managed_world_id=world, binding=binding,
+                requested_revision_id=fields['revision_id'], observed_head_revision_id=None)
+        with monkeypatch.context() as patch:
+            patch.setattr(native_corpus_source, 'observe_build_source_pointer', missing)
+            patch.setattr(native_graph_reads, 'prepare_query',
+                lambda *args, **kwargs: pytest.fail('Unavailable source unexpectedly prepared a Graph query'))
+            reply = client.post('/api/live/agent/turn', json=body)
+            if reply.status_code == 200:
+                before = len(decisions.calls)
+                replay = client.post('/api/live/agent/turn', json=body)
+                assert replay.status_code == 200 and replay.json()['knowledge_context']['delivery_replay'] is True
+                assert len(decisions.calls) == before
+            return reply
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work='write_current_page', source_need='source_lookup',
+        source_answer_output='unavailable', message=STAFL_REQUEST, capture_pending=True, dispatch=send)
+    assert case.response.status_code == 200, case.response.text
+    event, = [e for e in case.turn.graph_context_execution.events if type(e) is NativeBuildSourceUnavailableV1]
+    assert event.failure_code == 'native_source_' + unavailable + '_unavailable'
+    assert case.turn.status == 'completed'
+    assert not case.turn.completion.native_body_citations
+    assert any('unavailable' in segment.text and 'Nothing was written' in segment.text
+               for segment in case.turn.completion.answer_segments)
+    assert not BuildProposalService().list(case.world, case.turn.conversation_id)
+    assert len(case.writer.calls) == 1
+    assert 'nothing was written' in json.loads(case.writer.calls[0].content)['instructions']
+
+    execution = case.turn.graph_context_execution
+    prefix = execution.events[:event.sequence]
+    wrong_work = event.model_copy(update={'work_event_id': uuid4()})
+    with pytest.raises(ValueError):
+        type(execution).model_validate_json(execution.model_copy(
+            update={'events': [*prefix, wrong_work]}).model_dump_json(by_alias=True))
+    repeated = event.model_copy(update={'event_id': uuid4(), 'sequence': event.sequence + 1})
+    with pytest.raises(ValueError, match='Unavailable source closes further acquisition'):
+        type(execution).model_validate_json(execution.model_copy(
+            update={'events': [*prefix, event, repeated]}).model_dump_json(by_alias=True))

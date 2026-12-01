@@ -1153,7 +1153,8 @@ def _validate_build_request_events(execution):
         elif type(event) is NativeBuildSourceUnavailableV1:
             from .build_source_free import pending_source_work
 
-            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}))
+            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}),
+                                       allow_missing_target=True)
             if (settled or event.pending_context_receipt_sha256 != execution.context_receipt_sha256
                     or event.work_event_id != work.event_id):
                 raise ValueError("Unavailable source requires its exact unsettled source work")
