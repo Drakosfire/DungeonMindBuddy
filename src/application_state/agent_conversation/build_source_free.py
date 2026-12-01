@@ -775,9 +775,10 @@ def pending_native_terminal(execution):
 
 def validate_pending_writer_selection_authorization(execution, event):
     from . import types as t
+    from .native_execution import uses_build_passage_admission
     from .writer_evidence_selection import native_body_catalog
     prefix = execution.model_copy(update={'events': execution.events[:event.sequence]})
-    if (type(event) is not t.ProviderAttemptAuthorizedEventV5
+    if (uses_build_passage_admission(prefix) or type(event) is not t.ProviderAttemptAuthorizedEventV5
             or event.context_phase != 'writer_selection' or pending_native_terminal(prefix) is None
             or (event.provider, event.model, event.api_mode) != execution.policy.provider_roles.controller.identity()
             or not native_body_catalog(prefix)
@@ -788,8 +789,11 @@ def validate_pending_writer_selection_authorization(execution, event):
 
 def validate_pending_writer_selection(execution, event):
     from . import types as t
+    from .native_execution import uses_build_passage_admission
     from .writer_evidence_selection import NATIVE_POLICY, native_body_catalog, digest, close_selection
     from .build_primary_context import validate_selection_origin
+    if uses_build_passage_admission(execution):
+        raise ValueError("Build passage admission cannot accept a writer ballot")
     if event.mode == 'empty_catalog':
         return validate_pending_empty_writer_selection(execution, event)
     prefix = execution.model_copy(update={'events': execution.events[:event.sequence]})

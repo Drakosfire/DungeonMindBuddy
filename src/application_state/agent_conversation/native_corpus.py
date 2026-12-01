@@ -935,10 +935,21 @@ def _is_writer_passage(read, catalog):
 def writer_passage_reads(execution):
     """Keep exploration-only whole recaps out of the citation catalogue."""
     catalogs = acquired_body_catalogs(execution)
-    return tuple(
-        read for read in selected_body_reads(execution)
-        if _is_writer_passage(read, catalogs[read.excerpt.catalog_sha256])
-    )
+    from .native_execution import uses_build_passage_admission
+
+    build_passages = uses_build_passage_admission(execution)
+
+    def eligible(read):
+        catalog = catalogs[read.excerpt.catalog_sha256]
+        if _is_writer_passage(read, catalog):
+            return True
+        if not build_passages:
+            return False
+        return (isinstance(read, NativeAuthoredSourceReadV1)
+                or (len(catalog.sections) == 1
+                    and catalog.source.artifact.source_classification == "dungeonbuddy.source:worldbuilding"))
+
+    return tuple(read for read in selected_body_reads(execution) if eligible(read))
 
 
 def writer_passage_supports(execution, selector):

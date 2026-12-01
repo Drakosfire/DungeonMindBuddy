@@ -165,6 +165,14 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
             (NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1,
              NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1))):
         return None
+    from .native_execution import uses_build_passage_admission
+    if (uses_build_passage_admission(execution)
+            and all(h.startswith(("native-direct-source:", "native-full-document:")) for h in handles)):
+        from .native_corpus import writer_passage_reads
+
+        prefix = execution.model_copy(update={"events": events})
+        if not reads <= {read.event_id for read in writer_passage_reads(prefix)}:
+            return None  # Whole-recap exploration alone cannot seal writer evidence.
     return tuple(sorted(reads, key=str)) if reads else None
 
 
