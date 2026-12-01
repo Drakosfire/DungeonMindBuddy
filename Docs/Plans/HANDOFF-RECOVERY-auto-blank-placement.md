@@ -1,6 +1,21 @@
 # Recovery: automatically write a fresh blank page
 
-**ACTIVE for stacked implementation; no merge or production activation.**
+**ACTIVE for serial release.** The writer prerequisite #5253 is live at
+`1c30d78f68a64fad8bc45b3f659d9cefc8d50bd2`; blank-page capture #5249 is
+live at `03d6bf9919fd892ecdc2f808c13f14d2a4510d45` via
+[deployment run 146](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46556666729),
+with staged/live receipts and public readiness/auth checks. This branch
+incorporates that exact live parent and targets `codex/recovery-live-release`.
+Its runtime and test code remains identical to independently reviewed and
+tested `2be4f75497ad027e7676ba46709ac7d57e4738dc`; the integration changes
+only predecessor and release handoffs. Recheck exact-head independent review,
+applicable checks, actual live source, publisher tip and compatible rollback.
+Use the bounded publisher configuration procedure and restore the prior value
+after source verification without overwriting an observed intervening change.
+After activation verify the ordinary signed-in Stafl request, citations, saved
+page and reopen; retain the broader recovery-loop goal and full-reload gap.
+
+**Earlier stack state (superseded by the serial release above).**
 The user authorized starting writing on the current blank page without another
 placement choice or insertion action. Parent #5253 is pinned at
 `76e3eeb0b7ed231efd82a2eed73d3b087be6eaa2`; parent #5249 is pinned at
