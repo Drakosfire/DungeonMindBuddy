@@ -97,8 +97,9 @@ def selection(execution):
 
 def records(execution, basis=None):
     from .types import ValidatedBuildSectionReadV1
+    from .build_source_free import pending_unavailable_source_terminal
 
-    if not enabled(execution.policy):
+    if not enabled(execution.policy) or pending_unavailable_source_terminal(execution) is not None:
         return ()
     boundary = selection(execution).sequence
     rows = tuple(
