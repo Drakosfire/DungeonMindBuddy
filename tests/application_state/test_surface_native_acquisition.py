@@ -533,7 +533,7 @@ def test_actual_driver_selected_native_support_reads_use_shared_claim(
             driver._read_native(
                 "assertion", [m.assertion_id for m in result.assertion_matches]
             )
-            assert driver._native_object_examined()
+            assert driver._native_object_projection()[1]
 
     def fence_factory(service, turn):
         fence = _ClaimFence(service, turn)
@@ -812,7 +812,7 @@ def test_changed_native_binding_keeps_unresolved_grant_and_cannot_retry(
             with pytest.raises(ValueError, match="cannot be reacquired"):
                 driver._read_native("statement", [result.matches[0].statement_id])
             # No follow-up decision or writer may launder an unsettled grant.
-            driver._native_object_examined()
+            driver._native_object_projection()[1]
 
     with pytest.raises(ValueError, match="must settle"):
         sdk_case(
@@ -861,7 +861,7 @@ def test_unavailable_assertion_settles_as_gap_without_fabricated_evidence(
             )
             assert "native_assertion_support_unavailable" in driver.gaps
             from application_state.agent_conversation.native_plan_assertions import object_record_ids
-            affected = [c for c in driver._native_object_examined()
+            affected = [c for c in driver._native_object_projection()[1]
                 if object_record_ids(result, (c.handle,), assertion=True)]
             assert affected and all(
                 ": partial;" in c.kind or ": unavailable;" in c.kind for c in affected

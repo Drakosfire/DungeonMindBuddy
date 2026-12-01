@@ -18,28 +18,27 @@ def object_read_state(execution):
     return result
 
 
-def object_candidates(catalog, *, statement_attempts, assertion_attempts, examined=False, opened=()):
+def object_candidate_partition(catalog, *, statement_attempts, assertion_attempts, opened=()):
     """Offer or describe native objects from the same frozen catalog and read state."""
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
 
     opened = set(opened)
-    candidates = []
+    offered, examined = [], []
     for unit in catalog.units:
         if not unit.statement_ids and not unit.assertion_ids:
             continue
         remaining = (set(unit.statement_ids) - statement_attempts
                      or set(unit.assertion_ids) - assertion_attempts)
-        if bool(remaining) == examined:
-            continue
-        if examined:
+        if not remaining:
             keys = {(False, identity) for identity in unit.statement_ids}
             keys.update((True, identity) for identity in unit.assertion_ids)
             status = 'opened' if keys <= opened else 'partial' if keys & opened else 'unavailable'
             kind = f'Previously selected native object: {status}; not an answer-sufficiency verdict'
         else:
             kind = 'Native Graph object; open its complete admitted statement and assertion support'
-        candidates.append(RetrievalCandidate(handle=unit.handle, label=unit.label, kind=kind))
-    return tuple(candidates)
+        (offered if remaining else examined).append(
+            RetrievalCandidate(handle=unit.handle, label=unit.label, kind=kind))
+    return tuple(offered), tuple(examined)
 
 def read_selected_objects(adapter, query, catalog, selection):
     """Apply selected Graph support through the surface's existing claim fence."""
