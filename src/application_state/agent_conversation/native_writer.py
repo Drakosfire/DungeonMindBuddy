@@ -366,8 +366,9 @@ def authoring_input(native_context, capability, instruction, operation):
         surface_work=build_work_view(model_work_frame(receipt,execution,**work),execution))
 
 
-def _input_frames(raw,execution,work_schema, *, prose_frame=None, prose_work=None):
+def _input_frames(raw,execution,work_schema, *, decoded=None, prose_frame=None, prose_work=None):
     """One actual producer packet, selected by the stored operation."""
+    body = strict_json(raw) if decoded is None else decoded
     from .native_execution import NativeBuildActionV1
     from .build_intentional_response import placement_question, selected_action
     selected=selected_action(execution) if isinstance(execution.policy.action,NativeBuildActionV1) else None
@@ -376,16 +377,16 @@ def _input_frames(raw,execution,work_schema, *, prose_frame=None, prose_work=Non
         'prepare_build_image':'dmb_build_image_direction_input_v1'}.get(operation)
     if schema is None:
         from .native_evidence_view import semantic_frame_in_request
-        semantic=semantic_frame_in_request(strict_json(raw), legacy_schemas={LEGACY_SCHEMA, SCHEMA},
+        semantic=semantic_frame_in_request(body, legacy_schemas={LEGACY_SCHEMA, SCHEMA},
             prose=prose_frame is not None)
         from .plan_jev_graph_packet import NATIVE_WORK_SCHEMA as PLAN_WORK_SCHEMA
         from .native_plan_work_view import frame_in_request
         from .native_play_work import SCHEMA as PLAY_WORK_SCHEMA
         if work_schema == PLAY_WORK_SCHEMA:
             from .native_play_work import frame_in_request as play_frame
-            work = play_frame(strict_json(raw))
+            work = play_frame(body)
         elif work_schema == PLAN_WORK_SCHEMA:
-            work = frame_in_request(strict_json(raw))
+            work = frame_in_request(body)
             from .native_execution import NativePlanActionV2, NativePlanActionV3
             if prose_work is not None:
                 if work is not None:
@@ -395,11 +396,10 @@ def _input_frames(raw,execution,work_schema, *, prose_frame=None, prose_work=Non
                 raise ValueError('Current Plan saved-page work requires its semantic producer frame')
         else:
             from .native_build_work_view import frame_in_request as build_frame
-            work = build_frame(strict_json(raw))
+            work = build_frame(body)
         semantic = prose_frame if prose_frame is not None else semantic
         return (semantic if semantic is not None else responses_text_frame(raw,schemas={LEGACY_SCHEMA,SCHEMA},label='Native writer'),
             work if work is not None else responses_text_frame(raw,schemas={work_schema},label='Native surface work'))
-    body=strict_json(raw)
     from .build_proposal_input import proposal_packet_text
     packet_text = proposal_packet_text(body) if isinstance(body, dict) else None
     if (not isinstance(body,dict) or packet_text is None or 'messages' in body
@@ -506,7 +506,8 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
     if (authorization.compact_plan_editor_prose or authorization.compact_plan_graph_qualifications
             or authorization.deduplicate_plan_recap_prose) and prose_work is None:
         raise ValueError('Plan compact prose markers require native Plan prose')
-    frame,work_frame = _input_frames(raw,prefix,expected_work['schema'],prose_frame=prose_frame, prose_work=prose_work)
+    frame,work_frame = _input_frames(raw,prefix,expected_work['schema'], decoded=body,
+                                    prose_frame=prose_frame, prose_work=prose_work)
     from .plan_writer_output_schema import offered_generic_limits
     generic_reply_limits = offered_generic_limits(body.get('text', {}).get('format'))
     has_image = isinstance(body.get("input"), list) and proposal_packet_text(body) is not None
@@ -540,7 +541,10 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
     if generic_reply_limits and not semantic_evidence:
         raise ValueError('Generic reply limitations require semantic native evidence')
     expected = host
-    if is_semantic_frame(frame):
+    if frame is prose_frame:
+        # The exact prose has already been reconstructed from this projection.
+        expected = prose_frame
+    elif semantic_evidence:
         project_build_images = isinstance(prefix.policy.action, NativeBuildActionV1)
         expected = expected_semantic_frame(host, frame, project_managed_images=project_build_images,
                                            alias_campaign_scope=bool(authorization.alias_campaign_scope))
