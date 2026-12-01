@@ -1078,8 +1078,14 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
     if not separator:
         return ()
     events = execution.events if before_sequence is None else execution.events[:before_sequence]
-    searches = [e for e in events if isinstance(e, NativeBodySearchObservedV1)]
     inspected_passages = uses_inspected_passage_selection(execution)
+    reads = tuple(e for e in events if isinstance(e, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1))
+        and e.excerpt is not None
+        and (e.sequence > selection.sequence or (
+            inspected_passages and e.excerpt.selector_policy == 'native_full_document_v1')))
+    if not reads:
+        return ()
+    searches = [e for e in events if isinstance(e, NativeBodySearchObservedV1)]
     catalogs = acquired_body_catalogs(execution)
     candidates = searches[0].catalogs if searches else ()
     if inspected_passages:
@@ -1096,11 +1102,8 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
     def identity(c):
         return (c.source.artifact.source_artifact_id,
             c.source.revision.source_revision_id, c.source.revision.content_sha256)
-    return tuple(e.event_id for e in events if isinstance(e, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1))
-        and e.excerpt is not None
-        and (e.sequence > selection.sequence or (
-            inspected_passages and e.excerpt.selector_policy == 'native_full_document_v1'
-            and section.byte_end - section.byte_start < catalog.body_bytes))
+    return tuple(e.event_id for e in reads
+        if (e.sequence > selection.sequence or section.byte_end - section.byte_start < catalog.body_bytes)
         and identity(catalogs[e.excerpt.catalog_sha256]) == identity(catalog)
         and (not require_passage or _is_writer_passage(e, catalogs[e.excerpt.catalog_sha256])
              or (inspected_passages and section.byte_end - section.byte_start < catalog.body_bytes))

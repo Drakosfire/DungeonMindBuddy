@@ -252,3 +252,12 @@ selector-derived geometry and lengths, and verify the retained digest and
 proof epoch. Existing retained selectors and serialized catalog commitments
 are unchanged. Verify exact UTF-8 offsets, forged boundaries, and the
 ordinary interrupted batch and Stafl recovery checks.
+
+### Check prior reads before resolving coverage catalogs
+
+The serial successor to #5328 is `codex/source-coverage-require-prior-read`
+at `df3c003f85`. It owns the shared source coverage check and this handoff.
+Delete catalog reconstruction from queries with no eligible prior read.
+Keep the exact-revision, extent, selection, historical inspection, and
+before-sequence checks on the surviving reads. Verify retained ordinary
+Build, covered full-source selection, interruption, and Stafl recovery.
