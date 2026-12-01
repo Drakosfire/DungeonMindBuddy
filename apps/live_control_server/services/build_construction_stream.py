@@ -208,6 +208,7 @@ class MarkdownStringProgress:
 
 def turn_stream(
     execute: Callable[[], dict], client_turn_id: str, *, include_reply=False, include_retrieval=False,
+    include_construction=True,
 ) -> StreamingResponse:
     """One owned execution, continued after observer disconnect; no replay/cache."""
     async def events():
@@ -266,8 +267,8 @@ def turn_stream(
         def work():
             reply_token = reply_sink.set(publish_reply if include_reply else None)
             retrieval_token = retrieval_sink.set(publish_retrieval if include_retrieval else None)
-            token = construction_sink.set(publish)
-            deferred_token = deferred_construction_sink.set(publish)
+            token = construction_sink.set(publish if include_construction else None)
+            deferred_token = deferred_construction_sink.set(publish if include_construction else None)
             result = {'kind': 'error', 'status': 500, 'detail': {'code': 'turn_stream_failed',
                       'message': 'The saved request needs checking. No automatic retry was sent.'}}
             try:
