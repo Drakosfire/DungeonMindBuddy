@@ -29,3 +29,15 @@ the exact head and required checks. Before delivery, re-anchor the actual live
 parent and prove compatibility with its source owner, preserve existing rollout
 and rollback safeguards, and run the signed-in early-session workflow. A green
 scope helper does not establish a complete answer or deployment.
+
+## Review correction and main reconciliation
+
+Independent review of `2574f7e0a7fd76ce50fcd0e961e95e1282c4dc79` found
+that the merged main hint can hide a verified later recap explicitly named by
+its source label or already opened by the user. This serving slice must preserve
+those explicit sources in the initial offer, keep unknown/stale sources and
+reversible expansion, and test the actual navigator for named and opened cases.
+The correction belongs on main as well: follow this serving change with a serial
+main correction based on current `origin/main`, then independently review and
+reconcile the serving port against that final merged source. No model, character,
+World, or invented source authority may determine the rule.
