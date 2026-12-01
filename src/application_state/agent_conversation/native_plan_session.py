@@ -132,6 +132,14 @@ class _SessionAdmission(AgentConversationService):
         with self._owner._measure("plan_append_binding"):
             return _validate_owned_context_binding(context, candidate)
 
+    def _validate_pending_native_read_owner(self, turn):
+        if turn is not self._owner._committed:
+            raise ApplicationStateIntegrityError("Session source admission requires its guarded prefix")
+        from .build_pending_native import _guarded_pending_native_prefix
+
+        with _guarded_pending_native_prefix(turn):
+            super()._validate_pending_native_read_owner(turn)
+
     def _check_pending_native_read_access(self, authorize, conn, turn, pages):
         from types import SimpleNamespace
 

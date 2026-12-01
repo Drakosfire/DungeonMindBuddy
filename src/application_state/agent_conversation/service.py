@@ -3886,6 +3886,14 @@ class AgentConversationService:
         repo._activate_plan_checkpoint(conn, turn)
         return repo.append_retrieval_checkpoint(conn, turn, execution)
 
+    def _validate_pending_native_read_owner(self, turn):
+        from .build_pending_native import pending_native_owner
+
+        try:
+            pending_native_owner(turn)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise ApplicationStateValidationError(str(exc)) from exc
+
     def _pending_native_read_operation(self, world_id, conversation_id, turn_id, *,
                                        expected_revision, expected_attempt, producer,
                                        authorize_current_access, **arguments):
@@ -3899,7 +3907,6 @@ class AgentConversationService:
             observe_direct_sources_locked,
             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked)
         from .native_batch_completion import conclude_selected_batch
-        from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
@@ -3913,10 +3920,7 @@ class AgentConversationService:
         with self._transaction(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
-            try:
-                pending_native_owner(turn)
-            except (ValueError, TypeError, KeyError, AttributeError) as exc:
-                raise ApplicationStateValidationError(str(exc)) from exc
+            self._validate_pending_native_read_owner(turn)
             pages = pending_writer_access_pages(turn)
             if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize pending native IO')
