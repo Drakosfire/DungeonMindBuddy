@@ -328,3 +328,42 @@ def test_opening_scope_preserves_explicit_named_or_opened_later_sources(question
     rows={'early':display(session='session-2'),'named':display(session='session-12'),'other':display(session='session-29')}
     rows['named']['label']='The Siege of Amber'
     assert preferred_source_pairs(question,rows,opened_reference_pairs=opened)==expected
+
+
+@pytest.mark.parametrize('mode',['no-early-named','focus-named','focus-opened'])
+def test_opening_navigation_keeps_explicit_source_through_all_heuristic_narrowing(monkeypatch,mode):
+    from types import SimpleNamespace as Row
+    from application_state.agent_conversation import native_corpus
+    from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from application_state.agent_conversation.native_plan_assertions import NativeEpisodeCampaignFocusV1
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    early=('early','rev-early'); later=('later','rev-later'); other=('other','rev-other')
+    focus=(NativeEpisodeCampaignFocusV1(predecessor_id='before',successor_id='after',relationship_id='edge',
+        source_artifact_id=early[0],source_revision_id=early[1]) if mode.startswith('focus') else None)
+    receipt=SurfaceNativeContextReceiptV1.model_construct(native_query=Row(episode_campaign_focus=focus,named_recap_bound=None))
+    question='Summarize the first three sessions'
+    if mode.endswith('named'):question+=' and the siege of amber'
+    events=()
+    if mode=='focus-opened':
+        source=Row(artifact=Row(source_artifact_id=later[0]),revision=Row(source_revision_id=later[1]))
+        events=(native_corpus.NativeAuthoredSourceReadV1.model_construct(catalog=Row(source=source)),)
+    turn=Row(graph_context_receipt=receipt,user_text=question,graph_context_execution=Row(events=events))
+    nav=NativeBodyNavigation.__new__(NativeBodyNavigation);nav.adapter=Row(fence=Row(turn=turn))
+    early_display=display('campaign-c1','session-2')
+    if mode=='no-early-named':early_display['status']='unavailable'
+    later_display=display('campaign-c2','session-12');later_display['label']='The Siege of Amber'
+    nav._source_display={early:early_display,later:later_display,other:display('campaign-c1','session-20')}
+    nav._direct_sources={};nav._source_choices=lambda:{};nav.expansion_handle=lambda:'expand'
+    nav._expanded=lambda:False;nav._selected_keywords=lambda:set()
+    monkeypatch.setattr(native_corpus,'request_source_discovery_enabled',lambda *_:True)
+    catalogs=[];matches=[];candidates=[]
+    for index,pair in enumerate((early,later,other)):
+        digest,section=str(index)*64,'a'*64
+        catalogs.append(Row(catalog_sha256=digest,sections=(Row(section_id=section),),
+            source=Row(artifact=Row(source_artifact_id=pair[0]),revision=Row(source_revision_id=pair[1]))))
+        matches.append(Row(catalog_sha256=digest,section_id=section,matched_terms=('unrelated',) if pair==later else ('first','three','sessions'),distinctiveness_rank=3))
+        candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest,section),label=pair[0],kind='Exact source section'))
+    offers=nav._scoped_offers(candidates,Row(catalogs=catalogs,matches=matches))
+    assert candidates[1].handle in {row.handle for row in offers}
