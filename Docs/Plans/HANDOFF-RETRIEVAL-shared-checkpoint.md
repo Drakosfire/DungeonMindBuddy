@@ -343,3 +343,13 @@ Delete reconstruction of the whole committed Turn at each pending Build
 Graph grant and observation. The existing session validates and guards the
 prefix. Both commits remain separate and Core opens only committed grants.
 Verify owned Graph support, scoped mixed acquisition, and Stafl recovery.
+
+### Share session setup across mixed native reads
+
+The serial successor to #5341 is `codex/one-session-for-mixed-native-reads`
+at `8b898fc648`. It owns the ordinary pending Build driver and this handoff.
+Delete the second checkpoint session startup and detach when the same
+acknowledged selection includes Graph and passage reads. Retain Graph-first
+order, separate grant and observation commits, original access checks,
+and the existing independent page, Rules and statblock owners. Verify a
+mixed ordinary turn with exact citations and Stafl settlement and recovery.
