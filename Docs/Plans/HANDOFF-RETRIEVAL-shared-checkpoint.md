@@ -403,3 +403,13 @@ owner. Verify ordinary mixed Build and both Stafl final-batch placements.
 The retained #5337 captures reproduced all ten recorded closure read sets
 in local prefix replay. The duplicate owner reconstruction took 32–62 ms
 per batch in that replay. This is a host CPU observation, not wall-time proof.
+
+### Settle a mixed read batch inside its existing guarded session
+
+The serial successor to #5348 is `codex/settle-mixed-read-inside-session` at
+`604249a1a4`. It owns the shared driver's mixed Build acquisition, its ordinary fixture,
+and this handoff. Delete the detach plus ordinary full Turn reload before recording
+the mixed batch conclusion. Keep separate observation and conclusion commits.
+Rules and statblock selections still require their own processing and cannot
+satisfy the shared closure predicate. Verify ordinary mixed Build, mixed
+continuation, and Stafl recovery from the last committed observation.

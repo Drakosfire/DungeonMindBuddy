@@ -5262,7 +5262,7 @@ def test_pending_build_single_section_world_source_reopens(lane, tmp_path, monke
 
 @pytest.mark.parametrize("mixed", [False, True])
 def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch, mixed):
-    from application_state.agent_conversation.native_plan_session import NativePlanSession
+    from application_state.agent_conversation.native_plan_session import NativePlanSession, PlanSessionCommand
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services import plan_source_turn
 
@@ -5277,6 +5277,16 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
         original(session, expected, **kwargs)
 
     monkeypatch.setattr(NativePlanSession, "__init__", track)
+
+    conclusions_in_session = []
+    execute = NativePlanSession.execute
+
+    def track_conclusion(session, command, **fields):
+        if command is PlanSessionCommand.BATCH_CONCLUSION:
+            conclusions_in_session.append(fields["selection_event_id"])
+        return execute(session, command, **fields)
+
+    monkeypatch.setattr(NativePlanSession, "execute", track_conclusion)
 
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
 
@@ -5305,6 +5315,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     events = case.turn.graph_context_execution.events
     conclusion, = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
     assert conclusion.read_event_ids
+    assert conclusions_in_session == ([conclusion.selection_event_id] if mixed else [])
     if mixed:
         selection = next(event for event in events if event.event_id == conclusion.selection_event_id)
         assert any(handle.startswith("native-object:") for handle in selection.selected_handles)

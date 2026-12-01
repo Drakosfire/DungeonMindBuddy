@@ -907,6 +907,8 @@ class PlanJevDriver:
                 if object_catalog is not None:
                     read_selected_objects(adapter, query, object_catalog, selected)
                 apply_selected_corpus_reads(sources, selected.selected_handles, eligible_reads)
+                if mixed_reads and conclude_final_batch(adapter, selected.event_id):
+                    return None
             if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
                 if previous is None or previous.selection_event != selected:
                     raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')
@@ -921,7 +923,7 @@ class PlanJevDriver:
                         read=lambda *args: _read_statblock(adapter, *args),
                         authorize_current_access=adapter.pending_build_access)
                     acquired_statblocks.add(handle)
-            if conclude_final_batch(adapter, selected.event_id):
+            if not mixed_reads and conclude_final_batch(adapter, selected.event_id):
                 return None
         offers, examined = (), ()
         if object_catalog is not None:
