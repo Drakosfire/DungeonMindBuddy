@@ -98,24 +98,33 @@ def test_selected_saved_page_closure_requires_its_exact_catalog_read(discovery_m
 
     page = PagePointer(world_id="world:one", document_id=uuid4(), registry_revision=2,
                        title="Saved evidence", visibility="internal")
+    authorization = t.ProviderAttemptAuthorizedEventV1.model_construct(
+        event_id=uuid4(), sequence=0, provider_attempt_id=uuid4(),
+    )
     selection = NativePlanOpeningSelectedV2.model_construct(
-        event_id=uuid4(), sequence=0, requested_work="discuss", operation="select_candidates",
+        event_id=uuid4(), sequence=1, requested_work="discuss", operation="select_candidates",
+        controller_attempt_id=authorization.provider_attempt_id,
         post_read_plan="finish_if_selected_reads_succeed", selected_handles=(plan_handle(page),),
     )
     markdown = "A saved source."
-    read = RelatedPageRead(event_id=uuid4(), sequence=1, read_id=uuid4(),
+    read = RelatedPageRead(event_id=uuid4(), sequence=2, read_id=uuid4(),
                            selection_event_id=selection.event_id, markdown=markdown,
                            page=PageReference(**page.model_dump(),
                                               content_sha256=sha256(markdown.encode()).hexdigest()))
     action = NativePlanActionV2.model_construct(related_page_catalog=(page,), source_discovery_mode=discovery_mode)
     policy = SurfaceNativeExecutionPolicyV1.model_construct(action=action)
 
-    def close(*reads):
-        execution = SurfaceNativeExecutionV1.model_construct(policy=policy, events=[selection, *reads])
+    def close(*reads, authorizations=(authorization,)):
+        execution = SurfaceNativeExecutionV1.model_construct(
+            policy=policy, events=[*authorizations, selection, *reads],
+        )
         return selected_read_closure(None, execution, selection.event_id)
 
     assert close(read) == (read.event_id,)
     assert close() is None
+    assert close(read, authorizations=()) is None
+    other_attempt = authorization.model_copy(update={"provider_attempt_id": uuid4()})
+    assert close(read, authorizations=(other_attempt,)) is None
     assert close(read, read.model_copy(update={"event_id": uuid4()})) is None
     assert close(read.model_copy(update={"selection_event_id": uuid4()})) is None
     for mutation in ({"registry_revision": 3}, {"world_id": "world:other"}, {"document_id": uuid4()}):
