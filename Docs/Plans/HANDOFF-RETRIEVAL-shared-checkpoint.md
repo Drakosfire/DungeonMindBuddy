@@ -714,3 +714,13 @@ work, pointer and claim boundary. Record exact scope or verified lack
 of scope. Retained observed receipts and settled retry coordinates
 keep their existing behavior. Verify anchored zero Core access,
 available and unavailable lookup, exact citations, and Stafl recovery.
+
+### Honor the explicit revision on deferred Play source work
+
+Serial after #5372, base `9a6601755e`, branch
+`codex/retain-play-source-revision`. Owns the ordinary Play deferred
+preparation call and the App append guard. Remove implicit current-head
+selection when the submitted request names a revision. Keep preparation
+after intent, require the exact explicit pin at admission, and preserve
+historical readers and duplicate receipt handling. Verify through the
+ordinary Play Graph case, including exact citation reopening.

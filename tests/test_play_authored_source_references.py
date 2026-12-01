@@ -1039,7 +1039,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         surface=dict(surface_id='play',instance_id=intent.surface_instance_id),
         owner_scope=dict(kind='world',world_id=world),client_work_state='saved_clean',
         primary_work=intent.primary_work.model_dump(mode='json'),
-        graph_request=intent.graph_request.model_dump(mode='json'),
+        graph_request=intent.graph_request.model_dump(mode='json') | (
+            {'revision_pin': core.authority.revision_id} if mode == 'graph' else {}),
         play_target=intent.play_target.model_dump(mode='json'),
         **({'authored_references':t.AuthoredReferencesV2(references=references).model_dump(mode='json',by_alias=True)}
           if references else {}))))
@@ -1051,6 +1052,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     source_preparations = []
 
     def prepare_source(world_id, *_args, **_kwargs):
+        if mode == 'graph':
+            assert _kwargs['revision_id'] == core.authority.revision_id
         source_preparations.append(len(decisions.calls))
         return (core, core.authority) if core is not None else (None, t.NativeCorpusUnavailableV1(
             managed_world_id=world_id, failure_code='native_source_head_unavailable'))

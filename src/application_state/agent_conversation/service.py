@@ -2568,6 +2568,12 @@ class AgentConversationService:
             if any(item.sequence != len(execution.events) + index + (1 if native_inclusion is not None else 0)
                     for index, item in enumerate(produced)):
                 raise ApplicationStateConflictError("Graph execution event sequence is stale")
+            from .native_play_source_settlement import NativePlaySourceSettledV1
+
+            if type(event) is NativePlaySourceSettledV1:
+                requested = execution.policy.action.intent.graph_request.revision_pin
+                if requested is not None and getattr(event.authority, "revision_id", None) != requested:
+                    raise ApplicationStateValidationError("Play source settlement changed the requested Graph revision")
             if isinstance(event, ProviderAttemptAuthorizedEventV1):
                 receipt = turn.graph_context_receipt
                 assert receipt is not None
