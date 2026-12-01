@@ -813,7 +813,7 @@ class PlanJevDriver:
         from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
         from application_state.agent_conversation.native_retrieval import (
             NativeReadBatchConcludedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
-            NativeRetrievalSelectedV2, current_selection as build_selection, owner,
+            NativeRetrievalSelectedV2, _current_selection_from_execution, owner,
         )
         from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
         from .build_pending_app_pages import _commit
@@ -840,7 +840,7 @@ class PlanJevDriver:
                        and e.controller_attempt_id == auths[-1].provider_attempt_id]
             if len(choices) != 1:
                 raise ValueError('Pending native dispatch is unresolved and cannot be resent')
-            selected = build_selection(adapter.fence.turn)
+            selected = _current_selection_from_execution(execution)
             if selected.operation == 'finish_retrieval':
                 return None
             if selected.operation != 'select_candidates':
