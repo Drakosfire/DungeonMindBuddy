@@ -146,8 +146,15 @@ def _join_source_settlement(receipt_sha256, observed, settlement, *, validated=F
     if settlement.pending_context_receipt_sha256 != receipt_sha256:
         raise ValueError("Source settlement differs from its pending receipt")
     source = settlement.source_authority
-    binding = observed.binding
     revision = observed.requested_or_observed_revision
+    if observed.resolution_pending:
+        if source.managed_world_id != observed.managed_world_id:
+            raise ValueError("Resolved source settlement belongs to another managed World")
+        if revision is not None and source.revision_id != revision:
+            raise ValueError("Resolved source settlement differs from the explicitly requested revision")
+        return
+
+    binding = observed.binding
     if binding is None or (revision is None and not observed.deferred_head):
         raise ValueError("Unobserved source scope cannot be replaced during settlement")
     if any(getattr(source, key) != getattr(binding, key) for key in (

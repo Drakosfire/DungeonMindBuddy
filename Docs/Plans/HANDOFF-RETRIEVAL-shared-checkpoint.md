@@ -652,3 +652,17 @@ Keep the original serialized bytes for old observations. No runtime
 producer or source authorization changes in this slice. Verify strict
 shape, explicit pin retention, the old codec, and existing missing-scope
 and recovery behavior before consuming the reader from a new producer.
+
+#### Bind the source settlement to the unresolved receipt
+
+Serial after #5367, base `3749818e6f`, branch
+`codex/bind-deferred-build-source-settlement`. Owns App State's
+source-settlement binding and its existing routing tests. Validate
+the managed World and explicit revision against the fresh unresolved
+receipt. Keep exact binding comparison for historical observations.
+The existing live owner still rejects unresolved preparation until
+activation. Browser citation projection needs a settled binding and
+revision because the unresolved receipt has no native coordinates.
+That response change and durable unavailable outcomes belong with
+the producer qualification. Verify both pin modes and refusal of
+foreign World or changed explicit revision.
