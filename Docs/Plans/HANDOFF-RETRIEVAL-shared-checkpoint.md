@@ -295,3 +295,13 @@ a digest from the post-retirement locked image, with every other root and
 owner field still compared. Return the validated execution with the
 acknowledged revision and clock. Verify ordinary writer parity, Plan Rules
 authorization, and Stafl recovery in one disposable App clone.
+
+### Route corpus reads from the admitted ballot
+
+The serial successor to #5334 is `codex/route-admitted-corpus-handles` at
+`750dc1e964`. It owns the shared decision driver, corpus read routing,
+and this handoff. Delete a full source menu reconstruction used solely
+to dispatch an already admitted handle to its owner. The selected
+parent and the source reader's live offer and App grants still gate
+every physical read. Verify mixed selections, exact writer settlement,
+interruption and Stafl recovery on an isolated App clone.

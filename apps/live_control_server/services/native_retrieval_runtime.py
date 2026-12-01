@@ -9,12 +9,13 @@ from application_state.agent_conversation.native_execution import uses_build_sou
 from application_state.errors import ApplicationStateValidationError
 
 
+CORPUS_READ_PREFIXES = ('native-direct-source:', 'native-body:', 'native-full-document:', 'native-corpus-search:')
+
+
 def apply_selected_corpus_reads(sources, handles, offered, *, apply_other=None, on_unavailable=None):
     """Execute contiguous corpus batches in the controller's selected order."""
-    physical = ('native-direct-source:', 'native-body:', 'native-full-document:', 'native-corpus-search:')
-
     def batchable(handle):
-        return handle in offered and handle.startswith(physical)
+        return handle in offered and handle.startswith(CORPUS_READ_PREFIXES)
 
     def read(batch):
         try:

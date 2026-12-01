@@ -332,7 +332,6 @@ class PlanJevDriver:
             offered = {candidate.handle for candidate in dispatch.parent.candidates}
             if not set(selected.selected_handles) <= offered:
                 raise ValueError("Plan selection changed its offered catalog")
-            native_handles = {candidate.handle for candidate in self.native_sources.offered()}
             from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1, selection_handle
             from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
             query = getattr(self.adapter, 'native_query', None)
@@ -382,7 +381,9 @@ class PlanJevDriver:
                         raise ValueError("Plan subject query cannot repeat")
                     self.attempted_queries.add(key)  # consume even when IO fails
                     self._graph_read("search", query=query)
-            from .native_retrieval_runtime import apply_selected_corpus_reads, conclude_final_batch
+            from .native_retrieval_runtime import (
+                CORPUS_READ_PREFIXES, apply_selected_corpus_reads, conclude_final_batch,
+            )
 
             def apply_other(handle):
                 if handle in self.saved_statblocks:
@@ -409,8 +410,10 @@ class PlanJevDriver:
                 elif handle == rules_candidate().handle:
                     if self.rules is None or self.rules.selected: raise ValueError("Plan Rules offer was already used")
                     self.rules.lookup_selected(dispatch.parent.model_dump_json(by_alias=True))
-            corpus_reads = {handle for handle in native_handles
-                            if not handle.startswith(('native-corpus-keyword:', 'native-corpus-expand:'))}
+            # The exact admitted parent already owns this routing decision.
+            # The source reader independently checks the live offer before grants.
+            corpus_reads = {handle for handle in selected.selected_handles
+                            if handle.startswith(CORPUS_READ_PREFIXES)}
             apply_selected_corpus_reads(
                 self.native_sources, selected.selected_handles, corpus_reads, apply_other=apply_other,
                 on_unavailable=lambda: self.native_sources.unavailable('source_navigation_unavailable'),
