@@ -4878,6 +4878,9 @@ def test_missing_target_source_producer_answers_without_page_write(lane, tmp_pat
         read_optional_page=bool(future_app_verdict), future_app_verdict=future_app_verdict,
     )
     assert case.response.status_code == 200, case.response.text
+    writer_request = json.loads(case.writer.calls[0].content)
+    assert 'Answer the factual source lookup using the admitted evidence' in writer_request['instructions']
+    assert 'nothing was written' in writer_request['instructions']
     resolution, = [event for event in case.turn.graph_context_execution.events
                    if type(event) is t.BuildRequestedWorkResolutionV1]
     assert resolution.requested_work == 'write_current_page'

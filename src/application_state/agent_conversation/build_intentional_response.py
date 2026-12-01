@@ -595,10 +595,8 @@ an encounter or a Graph relationship. Never describe one as an alternative execu
 Follow-up descriptions are the relevant verified alternatives;
 do not print their internal IDs or imply an unlisted manual workflow exists elsewhere.
 An unavailable executor is not missing evidence. Preserve the requested action and explain
-that exact boundary without asking for data as though it would unlock an absent executor.
-When current_page_target_absent accompanies an explicit source lookup, answer the factual
-request from admitted evidence in conversation and state that nothing was written to the page.
-For other unavailable executors do not supply substitute prose. Offer only an available_followups workflow. In particular,
+that exact boundary without supplying substitute prose or asking for data as though it
+would unlock an absent executor. Offer only an available_followups workflow. In particular,
 never invent a map editor/pin picker or mechanics executor from a generic return-to-editor
 suggestion. Only current_page_target_absent supports recapturing a writing destination and
 retrying in the existing page editor. Uncaptured capability is not proof of product absence.
