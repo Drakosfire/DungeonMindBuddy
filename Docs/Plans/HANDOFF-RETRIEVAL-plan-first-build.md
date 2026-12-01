@@ -156,3 +156,14 @@ back the latest claim without clearing the durable checkpoint. The ordinary
 Build test witnessed the guarded owner persist a body observation and reopened
 its exact writer citation. Claim-loss and changed-scope controls on the final
 head, end-to-end timing, and extension to the full retrieval loop are open.
+
+On `11697a1d2d`, guarded Q13 covered 3/3 Gold and reopened 38 exact
+handles, with zero fully reintroduced rejected units and 13 overlaps.
+Writer-ready was 28.20 s, up from 25.82 s in the preceding capture.
+Four source appends fell from 4.11 s to 3.81 s. Guard, binding and storage
+acknowledgement totaled 0.52 s inside the guarded appends, leaving most
+time elsewhere in those operations. This was a fresh selection, so the
+two packets differ and the difference is not a causal latency estimate.
+Investigate complete-prefix validation inside the APP read producer, which
+still reparses pending Build work even when the guarded session already
+owns and guards the validated prefix. The disposable clone was removed.
