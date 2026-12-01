@@ -5,9 +5,7 @@ from pathlib import Path
 
 import tiktoken
 
-from .context_capture import validate_context_packet
-from application_state.agent_conversation.native_evidence_view import semantic_frame_in_request
-from application_state.agent_conversation.types import canonical_sha256
+from .context_capture import captured_world_evidence, validate_context_packet
 from application_state.agent_conversation.native_writer import read_evidence_records
 
 def digest(value):
@@ -38,11 +36,7 @@ def score(oracle_path, readback_path, manifest, base):
         if packet['turn'].user_text != gold['question']:
             raise ValueError(f"Authorized writer question differs from oracle for {case}")
         payload = packet['payload']
-        frame = semantic_frame_in_request(payload, legacy_schemas=())
-        if frame is None or canonical_sha256(frame) != packet['authorization'].frame_sha256:
-            raise ValueError(f"Serialized writer evidence differs from authorization for {case}")
-        content = next(message['content'] for message in payload['input']
-                       if semantic_frame_in_request({'input': [message]}, legacy_schemas=()) is not None)
+        frame, content = captured_world_evidence(packet['turn'], packet['authorization'], payload)
         wire = bytes.fromhex(request['body_hex'])
         excerpts = frame['native_body_evidence']['excerpts']
         execution = packet['turn'].graph_context_execution

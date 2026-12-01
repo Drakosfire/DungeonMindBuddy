@@ -356,7 +356,7 @@ def _inline_qualifications(frame):
     } | {'assertions': rows}}
 
 
-def semantic_frame_in_request(body, *, legacy_schemas):
+def semantic_frame_in_request(body, *, legacy_schemas, prose=False):
     """Read only top-level host-assembled message JSON, never nested source text."""
     from .source_writer_output import strict_json
 
@@ -384,7 +384,7 @@ def semantic_frame_in_request(body, *, legacy_schemas):
             if message.get("role") != "user":
                 raise ValueError("Semantic native evidence must remain user data")
             candidates.append(value)
-    if len(candidates) > 1 or candidates and legacy_count:
+    if len(candidates) > 1 or candidates and legacy_count or prose and (candidates or legacy_count):
         raise ValueError("Ambiguous semantic native evidence frame")
     return candidates[0] if candidates else None
 
@@ -437,6 +437,7 @@ def expected_semantic_frame(host, actual, *, project_managed_images=False, alias
 
 
 PLAN_EVIDENCE_HEADING = "# Plan evidence\n\n"
+WORLD_EVIDENCE_HEADING = "# World evidence\n\n"
 
 
 def _recap_prose_key(row):
@@ -457,17 +458,17 @@ def _recap_prose_key(row):
     return row["campaign_scope"], text
 
 
-def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, deduplicate_recap_prose=False):
-    """Render the admitted evidence with the same aliases as the output schema."""
-    def words(value):
-        if isinstance(value, dict):
-            return "; ".join(f"{key.replace('_', ' ')}: {words(item)}"
-                             for key, item in sorted(value.items()) if item is not None)
-        if isinstance(value, (list, tuple)):
-            return "; ".join(words(item) for item in value)
-        return str(value)
+def _evidence_words(value):
+    if isinstance(value, dict):
+        return "; ".join(f"{key.replace('_', ' ')}: {_evidence_words(item)}"
+                         for key, item in sorted(value.items()) if item is not None)
+    if isinstance(value, (list, tuple)):
+        return "; ".join(_evidence_words(item) for item in value)
+    return str(value)
 
-    parts = [PLAN_EVIDENCE_HEADING.rstrip()]
+def _render_evidence_parts(frame, *, heading, compact_graph_qualifications, deduplicate_recap_prose):
+    """Render World evidence with the host's citation aliases."""
+    parts = [heading.rstrip()]
     if frame["input_status"] == "partial":
         parts.append("Some evidence was unavailable.")
     bodies = frame["native_body_evidence"]
@@ -501,7 +502,7 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
     if statements:
         parts.append("## Recorded statements")
         for row in statements:
-            parts.append(f"[{row['statement_handle']}] {words(row['payload'])}")
+            parts.append(f"[{row['statement_handle']}] {_evidence_words(row['payload'])}")
     graph = frame["native_assertions"]
     if graph and graph["assertions"]:
         parts.append("## Graph knowledge")
@@ -518,15 +519,54 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
                 mode = rendered.get("claim_mode")
                 if isinstance(mode, str):
                     rendered["claim_mode"] = mode.removeprefix("dungeonbuddy.claim:")
-            parts.append(words(rendered))
+            parts.append(_evidence_words(rendered))
             for row in rows:
                 claim = row["assertion"]
                 predicate = claim["predicate"].split(":")[-1].replace("_", " ")
                 value = claim["value"]
-                content = value.get("entity") if value["kind"] == "entity_ref" else words({
+                content = value.get("entity") if value["kind"] == "entity_ref" else _evidence_words({
                     key: item for key, item in value.items() if key != "kind"
                 })
                 parts.append(f"[{row['assertion_handle']}] {claim['subject']} · {predicate} · {content}")
+    return parts
+
+
+def world_evidence_message(messages, retained_evidence_index):
+    """Bind the prose carrier to its host slot, outside retained dialogue."""
+    if not isinstance(messages, list) or not messages:
+        return None
+    index = -1 if retained_evidence_index is None else retained_evidence_index
+
+    def has_heading(row):
+        return (isinstance(row, dict) and isinstance(row.get('content'), str)
+                and row['content'].startswith(WORLD_EVIDENCE_HEADING))
+
+    selected = messages[index]
+    if any(has_heading(row) for row in messages[:index]):
+        raise ValueError('Unexpected or duplicate World writer evidence')
+    return selected if has_heading(selected) else None
+
+
+def render_world_evidence(frame):
+    parts = _render_evidence_parts(
+        frame,
+        heading=WORLD_EVIDENCE_HEADING,
+        compact_graph_qualifications=True,
+        deduplicate_recap_prose=True,
+    )
+    parts.extend(("# Question", frame["user_question"]))
+    return "\n\n".join(parts)
+
+
+def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, deduplicate_recap_prose=False):
+    """Render the admitted evidence with the same aliases as the output schema."""
+    parts = _render_evidence_parts(
+        frame,
+        heading=PLAN_EVIDENCE_HEADING,
+        compact_graph_qualifications=compact_graph_qualifications,
+        deduplicate_recap_prose=deduplicate_recap_prose,
+    )
+
     def blocks(rows):
         for row in rows:
             handle = row.get("selection_id")
@@ -542,13 +582,13 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
             blocks(source["text_blocks"])
     if work["dialogue_reference"]:
         parts.append("## Prior dialogue")
-        parts.extend(words(turn) for turn in work["dialogue_reference"])
+        parts.extend(_evidence_words(turn) for turn in work["dialogue_reference"])
     if work.get('citation_policy') == 'supplied_source_references_v1':
         parts.append('## Saved-page citations\nSelect the supplied local page reference. Do not regenerate supporting quotes.')
     for page in work.get("related_authored_pages", {}).get("pages", ()):
         parts.append(f"## Saved reference · [{page['read_id']}] {page['title']}\n{page['markdown']}")
     for key in ("current_page_draft", "focused_edit_target", "selected_references"):
         if work.get(key):
-            parts.append(f"## {key.replace('_', ' ').capitalize()}\n{words(work[key])}")
+            parts.append(f"## {key.replace('_', ' ').capitalize()}\n{_evidence_words(work[key])}")
     parts.extend(("# Question", frame["user_question"]))
     return "\n\n".join(parts)

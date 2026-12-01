@@ -1070,7 +1070,16 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             body=json.loads(wire_request.content)
             frames=[json.loads(row['content']) for row in body['input'] if row['content'].startswith('{')]
             work=next(frame for frame in frames if 'current_play' in frame)
-            evidence=next(frame for frame in frames if 'native_body_evidence' in frame)
+            from application_state.agent_conversation.native_evidence_view import render_world_evidence, semantic_frame
+            from application_state.agent_conversation.native_writer import NATIVE_WRITER_TYPES, model_frame
+
+            turn = self.adapter.fence.turn
+            execution = turn.graph_context_execution
+            authorization = next(event for event in execution.events if type(event) in NATIVE_WRITER_TYPES)
+            prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
+            evidence = semantic_frame(model_frame(turn.graph_context_receipt, prefix),
+                alias_campaign_scope=True)
+            assert body['input'][-1] == {'role': 'user', 'content': render_world_evidence(evidence)}
             selected=next(row for source in work['current_play'] if source['source_kind']=='scene_note'
                 for row in source['text_blocks'])
             answer_segments=[dict(kind='authored_excerpt',selection_id=selected['selection_id'])]
