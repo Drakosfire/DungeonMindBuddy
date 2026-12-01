@@ -248,10 +248,12 @@ def verify_input(turn, auth, proof):
     if (type(parent) is NativeBuildBatchDecisionInputV3) != uses_build_passage_admission(execution):
         raise ValueError("Build passage guidance differs from its frozen admission policy")
 
-    if type(parent) in (NativePlayBatchDecisionInputV1, NativePlayBatchDecisionInputV2):
-        if not play_read_batch_enabled(execution, before_sequence=auth.sequence):
+    if execution.policy.action.surface_id == "play":
+        play_batch = play_read_batch_enabled(execution, before_sequence=auth.sequence)
+        if type(parent) in (NativePlayBatchDecisionInputV1, NativePlayBatchDecisionInputV2) and not play_batch:
             raise ValueError("Play final-read planning requires its admitted source intent")
-        if (type(parent) is NativePlayBatchDecisionInputV2) != uses_bounded_corpus_admission(execution):
+        if (type(parent) is NativePlayBatchDecisionInputV2) != (
+                play_batch and uses_bounded_corpus_admission(execution)):
             raise ValueError("Play passage guidance differs from its frozen admission policy")
     play_opening = type(parent) is NativePlayIntentDecisionInputV1
     if bool(auth.play_intent_opening) != play_opening:
