@@ -9,15 +9,16 @@ private diagnostic identifies `writer_dispatch` and the proposal owner's recap
 citation validation. Read-only inspection of the retained result showed six
 citation `supports` values describing claims rather than copying text from the
 replacement; none matched the replacement verbatim. Reconstructing the
-writer's offered packet showed all six source handles were offered, but all six
+writer's evidence frame showed all six source handles were offered, but all six
 quotes also failed to match their corresponding offered passages exactly.
 Their longest contiguous exact matches were only 7–15 characters for quotes
 of 73–317 characters, so a whitespace or punctuation normalization is not
 sufficient evidence of an intended source quote. The six selected source handles
 pointed to later-session recaps, and all 14 offered recap excerpts were labeled
 sessions 12–28; no first-session recap was offered to the writer. The writer
-was also offered an existing authored chronology page whose text overlaps the
-replacement, but none of the six quoted strings exactly matched that page.
+frame also included an existing authored chronology page whose text overlaps the
+replacement, but none of the six quoted strings exactly matched that page. This
+inspection did not reconstruct and hash the complete serialized writer request.
 This does not establish what the other Graph evidence contained or why retrieval
 made those choices. An authored chronology is not an original session recap.
 The proposal is terminal
@@ -167,9 +168,12 @@ source. Do not change the original source choice. Atomically bind
 3. **Already-admitted source rebinding.** When the writer chose an incorrect
    handle but other evidence was actually offered in its packet, allow an
    independently authorized bounded assessment to select a different already
-   admitted source and exact quote/support spans. Preserve both original and
-   corrected associations, principal, World, exact read receipts, source kind
-   and attribution. Reject unoffered, revoked, foreign or ambiguous sources;
+   admitted source and exact quote/support spans. Require proof that the source
+   appeared in the exact serialized writer request, bound to its read receipt,
+   World, revision, excerpt bytes, source kind and current access; an item merely
+   in a host inventory is insufficient. Preserve both original and corrected
+   citation-instance associations and separate correction authorization. Reject
+   unoffered, revoked, foreign or ambiguous sources;
    do not represent an authored summary as an original recap. Exact matching is
    not semantic proof: where support or coverage is uncertain, qualify, abstain
    or seek review. This is a separate capability requiring its own owner and
@@ -228,8 +232,10 @@ access; response lost before/after durable acknowledgment; simultaneous workers;
 restart at each receipt boundary; exhausted budget; and readback/rollback of
 both historical and new records. Check the actual model-visible packet for host
 metadata and run independent exact-head review. For rebinding, exercise valid alternate admitted related-page and recap sources,
-wrong-source and invented-handle controls, source-kind attribution, revoked
-access, semantic uncertainty, and cross-frame provenance. For reacquisition,
+wrong-source, swapped-instance and unoffered-but-retained source controls,
+same labels across related pages and recaps, source-kind attribution, wrong
+World, revoked access, insufficient or contradictory support, semantic
+uncertainty, and cross-frame provenance. For reacquisition,
 exercise frozen principal, World, source and time scope; revoked, foreign or missing
 sources; empty, ambiguous and equivalent repeated evidence; timeouts and
 restarts without resetting the budget; and no subsequent writer or page effect
