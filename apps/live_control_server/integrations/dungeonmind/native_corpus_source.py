@@ -12,6 +12,7 @@ from typing import Any
 
 from dungeonmind.application.vnext import (
     open_admitted_native_text,
+    open_admitted_native_text_batch,
     open_native_text_source_access_context,
     refresh_native_text_source_access_context,
     refresh_native_text_source_access_scope,
@@ -333,16 +334,23 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         opened_members = []
         unavailable = 0
         if pairs:
+            if prepared.resolve_identity(managed_world_id) != prepared.binding:
+                raise ValueError("Native source ownership changed before capture")
             with access.source_view.read_scope() as source_view:
                 scoped_access = replace(access, source_view=source_view)
-                for pair, candidates in sorted(pairs.items()):
-                    for evidence in sorted(candidates, key=lambda row: row.evidence_ref_id):
-                        opened = open_admitted_native_text(scoped_access, evidence.evidence_ref_id)
+                ordered = [(pair, sorted(candidates, key=lambda row: row.evidence_ref_id))
+                           for pair, candidates in sorted(pairs.items())]
+                first_reads = open_admitted_native_text_batch(scoped_access,
+                    [candidates[0].evidence_ref_id for _, candidates in ordered])
+                for (pair, candidates), opened in zip(ordered, first_reads, strict=True):
+                    evidence = candidates[0]
+                    for fallback in candidates[1:]:
                         if opened.status == "available":
-                            if prepared.resolve_identity(managed_world_id) != prepared.binding:
-                                raise ValueError("Native source ownership changed during opening")
-                            opened_members.append((pair, evidence, opened))
                             break
+                        evidence = fallback
+                        opened = open_admitted_native_text(scoped_access, evidence.evidence_ref_id)
+                    if opened.status == "available":
+                        opened_members.append((pair, evidence, opened))
                     else:
                         unavailable += 1
                 if opened_members:
