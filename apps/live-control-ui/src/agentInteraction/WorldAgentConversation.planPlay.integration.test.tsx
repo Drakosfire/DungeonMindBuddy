@@ -65,8 +65,8 @@ import { ToolHost } from "../surfaceInteraction/toolHost/ToolHost";
 import { LegacyProjectionHostAdapter } from "../planSurface/projection/LegacyProjectionHostAdapter";
 import type { CapturedWorldPlanEditTarget, WorldPlanEditBridge } from "../planSurface/agentEdit/planAgentEditProposal";
 
-import {readDiscussionRetryInput} from '../api/conversationRetryApi';
-vi.mock('../api/conversationRetryApi',async(original)=>({...await original<typeof import('../api/conversationRetryApi')>(),readDiscussionRetryInput:vi.fn()}));
+import {readDiscussionRetryInput,requestAutomaticRetryGrant} from '../api/conversationRetryApi';
+vi.mock('../api/conversationRetryApi',async(original)=>({...await original<typeof import('../api/conversationRetryApi')>(),readDiscussionRetryInput:vi.fn(),requestAutomaticRetryGrant:vi.fn()}));
 
 const selectedWorld = vi.hoisted(() => ({ id: "world-one" }));
 vi.mock("../selectedWorld/SelectedWorldContext", async (importOriginal) => ({
@@ -1731,6 +1731,51 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("My next thought");
     expect(localStorage.getItem(key)).toBe(envelope);
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['success','refused','surface-change'] as const)('handles automatic Build recovery (%s)',async scenario=>{
+    const clientTurn='00000000-0000-4000-8000-000000000022',failedId='22222222-2222-4222-8222-000000000001';
+    const grantedId='33333333-3333-4333-8333-000000000002',cid=history().conversation_id!;
+    const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:clientTurn,
+      surface:{surface_id:'build',instance_id:'build-instance'},owner_scope:{kind:'world',world_id:WORLD},
+      primary_work:{kind:'build',object_id:'source-one',expected_revision:2,expected_content_sha256:SHA},client_work_state:'saved_dirty',
+      graph_request:{mode:'world',world_id:WORLD,campaign_id:null,revision_pin:null,focus:{kind:'none',session_id:null,campaign_id:null}},graph_selection:null,message:'Write a timeline',
+      build_draft_context:{snapshot:draftSnapshot(),conversation_id:cid,expected_pointer_revision:1}};
+    const pendingKey='dmb:world-play-pending-turn:v1:'+WORLD;
+    localStorage.setItem(pendingKey,JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request}));
+    const base=turn('plan',1,''),correlation=await expectedHistoryCorrelationKey(WORLD,clientTurn);
+    const terminal={...base,turn_id:failedId,idempotency_key:correlation,lifecycle_status:'interrupted' as const,user_text:request.message,
+      provenance:{...base.provenance,surface_id:'build',primary_work:{...base.provenance.primary_work,kind:'build',object_id:'source-one',revision:'2',object_revision:2,content_sha256:SHA}},
+      retry_context:{world_id:WORLD,conversation_id:cid,turn_id:failedId,revision:4,root_id:failedId,predecessor_id:null,successor_id:null,ordinal:0,eligible:true,reason:'ready' as const}};
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history([terminal]),schema:'dmb_agent_conversation_history_v3'});
+    const grant={client_turn_id:grantedId,expires_at:'2099-01-01T00:00:00Z'};
+    let resolveGrant!:(value:typeof grant)=>void;
+    if(scenario==='refused')vi.mocked(requestAutomaticRetryGrant).mockRejectedValue(new Error('Recovery unavailable'));
+    else if(scenario==='surface-change')vi.mocked(requestAutomaticRetryGrant).mockImplementation(()=>new Promise(resolve=>{resolveGrant=resolve;}));
+    else vi.mocked(requestAutomaticRetryGrant).mockResolvedValue(grant);
+    vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(()=>{}));
+    const bridge=retryBridge(), mounted=render(<Harness initial="build" buildBridge={bridge}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await waitFor(()=>expect(requestAutomaticRetryGrant).toHaveBeenCalledTimes(1));
+    if(scenario==='refused'){
+      expect(await screen.findByText('Recovery unavailable')).toBeInTheDocument();
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();return;
+    }
+    if(scenario==='surface-change'){
+      fireEvent.click(screen.getByRole('button',{name:'Switch surface'}));
+      await act(async()=>{resolveGrant(grant);});
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();return;
+    }
+    await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    expect(requestAutomaticRetryGrant).toHaveBeenCalledWith(WORLD,cid,failedId,4);
+    const retry=vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
+    expect(retry).toMatchObject({turn_id:grantedId,message:request.message,retry_of:{turn_id:failedId,revision:4},primary_work:{object_id:'source-one'}});
+    expect(retry.build_write_capability).toBeDefined();expect(bridge.capture).toHaveBeenCalledTimes(1);expect(bridge.insert).not.toHaveBeenCalled();
+    mounted.unmount();
+    render(<Harness initial="build" buildBridge={bridge}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await act(async()=>{await new Promise(resolve=>setTimeout(resolve,100));});
+    expect(requestAutomaticRetryGrant).toHaveBeenCalledTimes(1);expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
   it('retains an unknown-outcome original-context retry across reload without automatic resend',async()=>{
