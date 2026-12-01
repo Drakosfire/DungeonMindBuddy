@@ -527,16 +527,6 @@ function assertSavedTurnIdentity(stored: StoredPendingPlayTurn): void {
   }
 }
 
-function retainRejectedReference(stored:StoredPendingPlayTurn,reasonCode:string):RetainedRejectedRequest{
- const request=stored.request as WorldBuildAgentTurnRequestV1,key=rejectedReferenceKey(request);
- const bytes=JSON.stringify({schema:'dmb_rejected_authored_build_request_v1',world_id:request.owner_scope.world_id,document_id:request.primary_work.object_id,turn_id:request.turn_id,reason_code:reasonCode,original_bytes:stored.serialized});
- const receipt=checkedRejectedReference(request.owner_scope.world_id,key,bytes),existing=localStorage.getItem(key);
- if(existing!==null&&existing!==bytes)throw new Error('A different rejection receipt already exists. Both requests were retained.');
- localStorage.setItem(key,bytes);if(localStorage.getItem(key)!==bytes)throw new Error('The original rejected request could not be retained. Its pending copy remains.');
- if(localStorage.getItem(stored.storageKey)!==stored.serialized)throw new Error('The pending request changed. Both recovery copies were retained.');
- return receipt;
-}
-
 interface WorldPlanLocalProposalPosition {
   turnId: string;
   conversationId: string | null;
@@ -3003,7 +2993,6 @@ export function WorldPlanAgentConversation({
   const [referenceRecoveryCopies,setReferenceRecoveryCopies]=useState<{key:string;copies:{key:string;raw:string}[]} |null>(null);
   const [referenceRecoveryBusy,setReferenceRecoveryBusy]=useState(false);
   const referenceRecoveryScope=useRef(referenceScopeKey);referenceRecoveryScope.current=referenceScopeKey;
-  const failedReferenceRetirements=useRef(new Set<string>());
   const composerDraftsRef=useRef(composerDrafts);composerDraftsRef.current=composerDrafts;
   useLayoutEffect(()=>{
     setUnreadableReferenceCopy(null);setReferenceRecoveryCopies(null);
@@ -3030,7 +3019,6 @@ export function WorldPlanAgentConversation({
       const draft=writeComposerReferences(sessionStorage,referenceWorld,referencePage,composerReferenceState.draft.serialized,references,null,referenceSurface);
       composerEditGenerationRef.current+=1;setComposerReferenceState({key:referenceScopeKey,draft,error:null});
     }catch(reason){
-      if(composerReferenceState.draft.submittedTurnId)failedReferenceRetirements.current.add(composerReferenceState.draft.submittedTurnId);
       throw reason;
     }
   }
@@ -4580,7 +4568,39 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function dispatchSavedPlayTurn(stored: StoredPendingPlayTurn, restoreInitialComposerReferences = false, tourDispatch:TourDispatchScope|null=null, sendStartedAt?: number) {
+  function editKeptTurnCopy(stored: StoredPendingPlayTurn) {
+    const request = stored.request;
+    const sameSurface = request.surface.surface_id === 'build'
+      ? isBuild && buildMode?.savedSource?.documentId === request.primary_work.object_id
+      : isReadOnly && playMode?.admittedRun?.runId === request.primary_work.object_id;
+    if (!sameSurface || verifiedWorldId !== request.owner_scope.world_id || composerMessage
+      || sending || requestRef.current !== null || buildCompose.busy || playCompose.busy
+      || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError) return;
+    try {
+      if (localStorage.getItem(keptTurnKey(stored)) !== stored.serialized)
+        throw new Error('The kept request changed. No copy was made.');
+      const refs = request.surface.surface_id === 'play'
+        ? (request as WorldPlayAgentTurnRequestV1).authored_references
+        : (request as WorldBuildAgentTurnRequestV1).build_authored_references;
+      if (!referenceWorld || !referencePage || composerReferenceState.key !== referenceScopeKey
+        || !composerReferenceState.draft || composerReferenceState.draft.references.length)
+        throw new Error('Clear or keep the current references before copying this request.');
+      if (refs) {
+        const draft = writeComposerReferences(sessionStorage, referenceWorld, referencePage,
+          composerReferenceState.draft.serialized, refs.references, null, referenceSurface);
+        setComposerReferenceState({key: referenceScopeKey, draft, error: null});
+      }
+      composerEditGenerationRef.current += 1;
+      setContinuationOfActionId(null);
+      setComposerIntentCorrection(null);
+      setComposerMessage(request.message);
+      setConversationNotice('Editable copy created. The earlier request may have run; sending again can repeat it.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'The kept request could not be copied.');
+    }
+  }
+
+  async function dispatchSavedPlayTurn(stored: StoredPendingPlayTurn, tourDispatch:TourDispatchScope|null=null, sendStartedAt?: number) {
     const request = stored.request;
     if (verifiedWorldId !== request.owner_scope.world_id || requestRef.current || sending || buildCompose.busy) return;
     try {
@@ -4846,70 +4866,21 @@ export function WorldPlanAgentConversation({
         if (await clearSavedPlayTurn(stored,true)) sharedConversation.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
         return;
       }
-      const rejectedBeforeDispatch = reason instanceof LiveApiError
+      const attemptRejectedBeforeDispatch = reason instanceof LiveApiError
         && reason.code !== "local_graph_session_changed"
         && (["play_context_unavailable", "world_owner_unverified", "build_source_unavailable", "build_editor_context_changed", "reviewed_step_unavailable", "build_retry_unavailable"].includes(reason.code ?? "")
           || request.surface.surface_id==='play'&&reason.code==='authored_source_unavailable'
           || reason.status === 401 || reason.status === 403);
-      const staleBuildSource = request.primary_work.kind === 'build'
-        && !(request as WorldBuildAgentTurnRequestV1).reviewed_step
-        && reason instanceof LiveApiError && reason.code === 'build_source_unavailable';
-      const retry = request.primary_work.kind === 'build' ? (request as WorldBuildAgentTurnRequestV1).retry_of : undefined;
-      let preserveRejectedComposer=!!(retry?.retained_snapshot_sha256 || retry?.question_only);
-      if (rejectedBeforeDispatch) {
-        if(request.surface.surface_id==='play'&&(request as WorldPlayAgentTurnRequestV1).authored_references){
-          const refs=(request as WorldPlayAgentTurnRequestV1).authored_references!;
-          try{
-            const world=request.owner_scope.world_id,run=request.primary_work.object_id;
-            const draft=readComposerReferences(sessionStorage,world,run,'play');
-            if(failedReferenceRetirements.current.has(request.turn_id)||draft.submittedTurnId!==request.turn_id)throw new Error('A newer reference draft is present.');
-            const restored=writeComposerReferences(sessionStorage,world,run,draft.serialized,refs.references,null,'play');
-            const key=composerReferenceKey(world,run,'play');
-            if(referenceRecoveryScope.current===key)setComposerReferenceState({key,draft:restored,error:null});
-          }catch{
-            setError('This request was rejected before dispatch. Its original message and references remain in saved-request recovery; your newer draft was kept.');
-            return;
-          }
-        }
-        const refs=request.primary_work.kind==='build'?(request as WorldBuildAgentTurnRequestV1).build_authored_references:undefined;
-        if((refs || staleBuildSource)&&!(request as WorldBuildAgentTurnRequestV1).reviewed_step){
-          if(!(reason instanceof LiveApiError)||!REJECTED_REFERENCE_CODES.includes(reason.code??'')){setError('This rejection needs its original saved-request recovery. Nothing was replaced or resent.');return;}
-          try{retainRejectedReference(stored,reason.code!);}
-          catch(retentionError){
-            try{setPendingPlayTurn(readPendingPlayTurn(request.owner_scope.world_id));}catch(loadError){setPendingPlayTurn(null);setPendingPlayLoadError(String(loadError));}
-            setError(String(retentionError));return;
-          }finally{refreshRejectedRequests(request.owner_scope.world_id);}
-        }
-        if(refs&&!(request as WorldBuildAgentTurnRequestV1).reviewed_step){
-          try{
-            if(!restoreInitialComposerReferences)throw new Error('Recovery did not replace your composer. The saved request and its references are retained.');
-            const world=request.owner_scope.world_id,page=request.primary_work.object_id,key=`build:${page}`;
-            const newer=composerDraftsRef.current[key],draft=readComposerReferences(sessionStorage,world,page);
-            if(failedReferenceRetirements.current.has(request.turn_id)||newer&&newer!==request.message||draft.submittedTurnId!==request.turn_id)throw new Error('A newer composer draft is present. The original request and references remain in saved-request recovery.');
-            const restored=writeComposerReferences(sessionStorage,world,page,draft.serialized,refs.references);
-            if(referenceScopeKey===composerReferenceKey(world,page))setComposerReferenceState({key:referenceScopeKey,draft:restored,error:null});
-          }catch{preserveRejectedComposer=true;}
-        }
-        if (await clearSavedPlayTurn(stored)) {
-          sharedConversation?.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
-          setSubmittedMessage(current => current?.id === request.turn_id ? null : current);
-          if(!preserveRejectedComposer&&!(request.primary_work.kind==='build'&&(request as WorldBuildAgentTurnRequestV1).reviewed_step))setComposerDrafts((drafts) => {
-            const key = `${request.surface.surface_id}:${request.primary_work.object_id}`;
-            return drafts[key] ? drafts : { ...drafts, [key]: request.message };
-          });
-        }
-      }
+      // A rejection of this dispatch does not settle any other attempt with
+      // the same saved identity. Another tab may already have sent it.
       const graphFailure = reason instanceof LiveApiError
         && ["graph_unavailable", "native_binding_invalid", "graph_revision_unavailable", "graph_read_failed"].includes(reason.code ?? "");
-      const notice = buildTargetUnavailable ? reason.message : staleBuildSource
-        ? 'This message was not sent. Reopen the current saved page, then recover the message from Conversation options and send it again.'
-        : rejectedBeforeDispatch
-        ? `This message was not sent. ${localOperatorCredentialFailure(reason, "send this message again")
-          ?? (reason instanceof Error ? reason.message : "Reopen the saved work.")}`
-        : graphFailure
+      const notice = attemptRejectedBeforeDispatch
+        ? `${localOperatorCredentialFailure(reason, 'check the saved request') ?? (reason instanceof Error ? reason.message : 'This attempt was rejected.')} The saved request may have been sent earlier; check World history or keep it for later.`
+        : buildTargetUnavailable ? reason.message : graphFailure
           ? `The World Graph could not be resolved for this message. ${reason.message} Check World history or explicitly retry the exact saved request; Graph context will remain required.`
         : `${reason instanceof Error ? reason.message : "The message outcome is unknown."} Check World history or explicitly retry the saved request with its original IDs.`;
-      uncertainPlayNoticeRef.current = rejectedBeforeDispatch || buildTargetUnavailable
+      uncertainPlayNoticeRef.current = buildTargetUnavailable
         ? null : { turnId: request.turn_id, message: notice };
       setError(notice);
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
@@ -4994,7 +4965,7 @@ export function WorldPlanAgentConversation({
     }
     // The ordinary persisted sender owns dispatch, outcome recovery and idempotency.
     // Retained discussion needs no current editor capture or write grant.
-    if(stored)await dispatchSavedPlayTurn(stored,false,tourDispatch);
+    if(stored)await dispatchSavedPlayTurn(stored,tourDispatch);
     if(authoringRequired){
       const current=historySnapshotRef.current;
       if(!latestRef.current.mounted||!surfaceVisibleRef.current||!latestRef.current.buildSurface
@@ -5151,11 +5122,11 @@ export function WorldPlanAgentConversation({
       if(!explicitRequest&&questionOverride===undefined&&composerEditGenerationRef.current===composerGenerationAtSubmit){
         if(referenceWorld&&referencePage&&referenceDraftAtSubmit&&referenceInput){
           try{const draft=writeComposerReferences(sessionStorage,referenceWorld,referencePage,referenceDraftAtSubmit.serialized,[],request.turn_id);setComposerReferenceState({key:referenceScopeKey,draft,error:null});}
-          catch(reason){failedReferenceRetirements.current.add(request.turn_id);setError(String(reason));}
+          catch(reason){setError(String(reason));}
         }
         setComposerMessage(current => current.trim() === message ? "" : current);
       }
-      await dispatchSavedPlayTurn(stored,!explicitRequest&&questionOverride===undefined,tourDispatch,sendStartedAt);
+      await dispatchSavedPlayTurn(stored,tourDispatch,sendStartedAt);
       return;
     }
 
@@ -5219,11 +5190,11 @@ export function WorldPlanAgentConversation({
     if(composerEditGenerationRef.current===composerGenerationAtSubmit){
       if(referenceWorld&&referencePage&&referenceDraftAtSubmit&&referenceInput){
         try{const draft=writeComposerReferences(sessionStorage,referenceWorld,referencePage,referenceDraftAtSubmit.serialized,[],request.turn_id,'play');setComposerReferenceState({key:referenceScopeKey,draft,error:null});}
-        catch(reason){failedReferenceRetirements.current.add(request.turn_id);setError(String(reason));}
+        catch(reason){setError(String(reason));}
       }
       setComposerMessage((current) => current.trim() === message ? "" : current);
     }
-    await dispatchSavedPlayTurn(stored,false,tourDispatch,sendStartedAt);
+    await dispatchSavedPlayTurn(stored,tourDispatch,sendStartedAt);
   }
 
   function submitReadOnlyComposer(event: FormEvent<HTMLFormElement>) {
@@ -7662,6 +7633,13 @@ export function WorldPlanAgentConversation({
             {refs ? <SurfaceGraphReferenceInput worldId={request.owner_scope.world_id} label="Kept request references" readOnly value={refs.references} onChange={() => {}}/> : null}
             <details><summary>Original request</summary><pre>{stored.serialized}</pre></details>
             <button type="button" onClick={() => restoreKeptTurn(stored)} disabled={sending || requestRef.current !== null || Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError) || buildCompose.busy || playCompose.busy}>Restore request</button>
+            <button type="button" onClick={() => editKeptTurnCopy(stored)} disabled={composerBusy || Boolean(composerMessage)
+              || Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError)
+              || (request.surface.surface_id === 'build'
+                ? !isBuild || buildMode?.savedSource?.documentId !== request.primary_work.object_id
+                : !isReadOnly || playMode?.admittedRun?.runId !== request.primary_work.object_id)
+              || !composerReferenceState.draft || composerReferenceState.key !== referenceScopeKey
+              || Boolean(composerReferenceState.draft.references.length)}>Edit a copy</button>
           </article>;
         })}
       </details> : null}
