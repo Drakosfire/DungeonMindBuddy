@@ -1136,3 +1136,22 @@ def test_automatic_grant_migration_refuses_downgrade_after_expiry(
                     migration.downgrade()
     finally:
         engine.dispose()
+
+
+def test_prior_schema_head_refuses_granted_retry_before_admission(
+    persisted_native_failed_proposal, application_state_dsn, monkeypatch,
+):
+    from uuid import NAMESPACE_URL, uuid5
+    from application_state import cli
+    from application_state.errors import ApplicationStateMigrationError
+    service, parent, _, submission, capability = persisted_native_failed_proposal
+    grant = retry.issue_automatic_retry_grant(parent.world_id, parent.conversation_id, parent.turn_id, parent.revision)
+    key = uuid5(NAMESPACE_URL, f"dmb-agent-turn:{parent.world_id}:{grant['client_turn_id']}")
+    with monkeypatch.context() as prior:
+        prior.setattr(cli, "_alembic_head", lambda: "20261130_0209")
+        with pytest.raises(ApplicationStateMigrationError):
+            service.accept_turn(submission.model_copy(update={"idempotency_key": key}), build_retry_capability=capability)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT consumed_turn_id FROM agent.automatic_retry_grant").fetchone() == (None,)
+        assert conn.execute("SELECT count(*) FROM agent.turn_retry").fetchone()[0] == 0
+        assert conn.execute("SELECT 1 FROM pg_indexes WHERE schemaname='agent' AND indexname='automatic_retry_grant_predecessor'").fetchone() == (1,)
