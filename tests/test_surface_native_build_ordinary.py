@@ -5288,6 +5288,18 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
     )
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
 
+    from application_state.agent_conversation.native_plan_session import NativePlanSession, PlanSessionCommand
+
+    commands = []
+    execute = NativePlanSession.execute
+
+    def record_command(session, command, **fields):
+        result = execute(session, command, **fields)
+        commands.append(command)
+        return result
+
+    monkeypatch.setattr(NativePlanSession, "execute", record_command)
+
     class RestartWorker(Exception):
         pass
 
@@ -5340,3 +5352,6 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
     monkeypatch.setattr(plan_jev_driver.PlanJevDriver, "run", run_and_resume)
     test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, monkeypatch, "page_body")
     assert len(recovered) == 1
+    ballot = (PlanSessionCommand.BUILD_BALLOT, PlanSessionCommand.BUILD_BALLOT_ENTRY,
+              PlanSessionCommand.BUILD_BALLOT_OUTCOME, PlanSessionCommand.BUILD_BALLOT_SELECTION)
+    assert tuple(command for command in commands if command in ballot) == ballot

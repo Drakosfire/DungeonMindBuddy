@@ -967,8 +967,11 @@ class PlanJevDriver:
         async def dispatch(current, client):
             if observe_round is not None:
                 observe_round(current, finished=False)
+            source_session = (getattr(fence, "build_source_batch_session", nullcontext)
+                              if self.settled_build else nullcontext)
             try:
-                with trace.measure_host_work("retrieval_decision") if trace is not None else nullcontext():
+                with source_session(), (trace.measure_host_work("retrieval_decision")
+                        if trace is not None else nullcontext()):
                     await current.run(client=client)
             finally:
                 if current.call is not None:
