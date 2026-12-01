@@ -424,7 +424,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,exact_passage=False,worldbuilding_source=False,stafl_target=None,captured_ballot=None,cite_native_recap=False,native_target_override=None,future_app_verdict=None):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,selected_source_graph=False,selected_source_old_revision=False,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,source_answer_output=None,lore_title="Glass Regent",lore_legacy_menu=False,continue_placement=True,expect_image_forbidden=False,after_image_selection=None,source_free_reply=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,exact_passage=False,worldbuilding_source=False,stafl_target=None,captured_ballot=None,cite_native_recap=False,native_target_override=None,future_app_verdict=None,decline_passage_offers=False,expand_unmatched_source_search=False):
     if failure == 'retry_controller_bad_request':
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         observe = native_corpus_source.observe_build_source_pointer
@@ -781,7 +781,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 selected.update(i for i, candidate in enumerate(candidates)
                     if candidate['kind'] == 'Saved authored Worldbuilding page'
                     and candidate['label'] == 'Optional lore')
-            if exact_passage:
+            if exact_passage and not decline_passage_offers:
                 sections = {i for i, candidate in enumerate(candidates)
                     if candidate["kind"] in {"Exact source section", "Select passage from inspected source"}}
                 selected = sections or selected
@@ -795,7 +795,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if failure == "deferred_graph_citation":
                 graph = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
                 selected = selected | graph if exact_passage else graph
-            if direct_source == 'recap-explore-only' and not selected:
+            if (direct_source == 'recap-explore-only' or expand_unmatched_source_search) and not selected:
                 selected = {i for i, candidate in enumerate(candidates)
                     if candidate['kind'].startswith('Expand to all other admitted native sources')}
             if direct_source == 'covered-batch' and candidates:
@@ -1207,7 +1207,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if (native_body or authored_source) and not using_prior_citations and not placement_question:
                 from application_state.agent_conversation import native_corpus as corpus
                 acquired = corpus.acquired_body_reads(self.adapter._broker_execution())
-                assert acquired
+                if decline_passage_offers:
+                    assert not acquired
+                else:
+                    assert acquired
                 exposed = frame['native_body_evidence']['excerpts']
                 if direct_source != 'recap-explore-only':
                     assert bool(exposed) == (bool(authored_source) or native_body != 'irrelevant')
@@ -5269,7 +5272,7 @@ def test_pending_build_single_section_world_source_reopens(lane, tmp_path, monke
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
         native_body="direct_support", direct_source=True if worldbuilding else "recap-explore-only",
         native_source_text=text, worldbuilding_source=worldbuilding, dispatch=send,
-        capture_pending=True, finish_after_reads=True)
+        capture_pending=True, finish_after_reads=True, expand_unmatched_source_search=worldbuilding)
     assert case.response.status_code == 200, case.response.text
     if not worldbuilding:
         from application_state.agent_conversation import native_corpus
@@ -5616,7 +5619,7 @@ def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, 
     assert len(case.writer.calls) == 2
 
 
-@pytest.mark.parametrize('judgment,future_app_verdict', [('direct_support', None), ('irrelevant', None), ('direct_support', 'native_sources_required'), (None, 'saved_pages_sufficient')])
+@pytest.mark.parametrize('judgment,future_app_verdict', [('direct_support', None), ('no_passage_selected', None), ('direct_support', 'native_sources_required'), (None, 'saved_pages_sufficient')])
 def test_missing_target_source_records_remain_readable_without_a_write(lane, tmp_path, monkeypatch, judgment, future_app_verdict):
     """A missing destination must not discard a separately requested source lookup."""
     import inspect
@@ -5686,11 +5689,13 @@ def test_missing_target_source_records_remain_readable_without_a_write(lane, tmp
 
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, False, False,
-        message='This page is a timeline of fictional Sable; retrieve the first sessions and summarize her impact.',
+        message='This page is a timeline of fictional Sable; retrieve the first several session and summarize her impact.',
         capture_pending=True, dispatch=send, requested_work='write_current_page', source_need='source_lookup',
-        native_body=judgment, native_source_text='# Session 1\n\nSable saved the bridge.\n', finish_after_reads=True,
+        native_body='irrelevant' if judgment == 'no_passage_selected' else judgment,
+        native_source_text=('# Session 1\n\nA lantern flickered.\n' if judgment == 'no_passage_selected'
+            else '# Session 1\n\nSable saved the bridge.\n'), finish_after_reads=True,
         read_optional_page=bool(future_app_verdict), future_app_verdict=future_app_verdict,
-        exact_passage=True,
+        exact_passage=True, decline_passage_offers=judgment == 'no_passage_selected',
     )
     assert case.response.status_code == 200, case.response.text
     # Return to strict producer admission before reconstructing history and replay.
@@ -5729,6 +5734,14 @@ def test_missing_target_source_records_remain_readable_without_a_write(lane, tmp
     })
     with pytest.raises(ValueError, match='does not request evidence acquisition'):
         original_pending_source_work(prefix)
+    if judgment == 'no_passage_selected':
+        from application_state.agent_conversation import native_corpus
+        offers = [candidate for call in case.decisions.calls
+                  for candidate in json.loads(call.content).get('state', {}).get('candidates', [])]
+        assert any(candidate['kind'] == 'Exact source section' for candidate in offers)
+        assert not native_corpus.acquired_body_reads(case.turn.graph_context_execution)
+        assert any(segment.kind == 'discussion' and 'do not support' in segment.text
+                   for segment in case.turn.completion.answer_segments)
     assert bool(case.turn.completion.native_body_citations) == (judgment == 'direct_support')
     if judgment == 'direct_support':
         url = f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/0'
@@ -5786,7 +5799,7 @@ def test_pending_missing_target_guard_keeps_other_scopes_closed(monkeypatch, sou
 
 
 @pytest.mark.parametrize('judgment,future_app_verdict', [
-    ('direct_support', None), ('irrelevant', None),
+    ('direct_support', None), ('no_passage_selected', None),
     ('direct_support', 'native_sources_required'), (None, 'saved_pages_sufficient'),
 ])
 def test_missing_target_source_producer_answers_without_page_write(lane, tmp_path, monkeypatch, judgment, future_app_verdict):
@@ -5802,9 +5815,11 @@ def test_missing_target_source_producer_answers_without_page_write(lane, tmp_pat
         lane, tmp_path, monkeypatch, None, True, False, False,
         message=STAFL_REQUEST,
         capture_pending=True, dispatch=send, requested_work='write_current_page', source_need='source_lookup',
-        native_body=judgment, native_source_text='# Session 1\n\nSable saved the bridge.\n', finish_after_reads=True,
+        native_body='irrelevant' if judgment == 'no_passage_selected' else judgment,
+        native_source_text=('# Session 1\n\nA lantern flickered.\n' if judgment == 'no_passage_selected'
+            else '# Session 1\n\nSable saved the bridge.\n'), finish_after_reads=True,
         read_optional_page=bool(future_app_verdict), future_app_verdict=future_app_verdict,
-        exact_passage=True,
+        exact_passage=True, decline_passage_offers=judgment == 'no_passage_selected',
     )
     assert case.response.status_code == 200, case.response.text
     writer_request = json.loads(case.writer.calls[0].content)
@@ -5828,6 +5843,14 @@ def test_missing_target_source_producer_answers_without_page_write(lane, tmp_pat
         assert segment.kind == 'related_page_claim'
         opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{segment.read_id}')
         assert opened.status_code == 200 and opened.json()['markdown']
+    if judgment == 'no_passage_selected':
+        from application_state.agent_conversation import native_corpus
+        offers = [candidate for call in case.decisions.calls
+                  for candidate in json.loads(call.content).get('state', {}).get('candidates', [])]
+        assert any(candidate['kind'] == 'Exact source section' for candidate in offers)
+        assert not native_corpus.acquired_body_reads(case.turn.graph_context_execution)
+        assert any(segment.kind == 'discussion' and 'do not support' in segment.text
+                   for segment in case.turn.completion.answer_segments)
     assert bool(case.turn.completion.native_body_citations) == (judgment == 'direct_support')
     if judgment == 'direct_support':
         url = f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/0'
