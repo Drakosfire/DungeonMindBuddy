@@ -43,6 +43,8 @@ class PlanSessionCommand(str, Enum):
     BATCH_CONCLUSION = 'conclude_native_read_batch'
     RECORD_GRANT = 'authorize_native_read'
     RECORD_OBSERVATION = 'observe_native_read'
+    BUILD_RECORD_GRANT = 'authorize_pending_native_read'
+    BUILD_RECORD_OBSERVATION = 'observe_pending_native_read'
     DIRECT_GRANTS = 'authorize_native_direct_sources'
     DIRECT_OBSERVATION = 'observe_native_direct_source'
     DIRECT_OBSERVATIONS = 'observe_native_direct_sources'
@@ -366,7 +368,8 @@ class NativePlanSession:
                         rows = owned['grants']
                     elif command in (PlanSessionCommand.BODY_OBSERVATIONS, PlanSessionCommand.DIRECT_OBSERVATIONS):
                         rows = owned['reads']
-                    elif command is PlanSessionCommand.DIRECT_OBSERVATION:
+                    elif command in (PlanSessionCommand.DIRECT_OBSERVATION, PlanSessionCommand.BUILD_RECORD_GRANT,
+                                     PlanSessionCommand.BUILD_RECORD_OBSERVATION):
                         rows = (owned,)
                     else:
                         raise ApplicationStateIntegrityError('Session source export requires a supported native read command')
