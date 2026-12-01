@@ -1,6 +1,6 @@
 # Admit one bounded automatic Build retry
 
-**ACTIVE serial admission slice based on merged main.** The user's recovery-through-production objective remains active. Branch `codex/recovery-automatic-admission` is rebased on #5274's main merge `423168a3f87c9fa87b2af1ed1410282d7f6bdd77`, following #5282. Review and validate this exact rebased head, then merge this slice before #5316 and #5311. The serving ports follow their own serial lineage. The same owner uses the existing checkout serially.
+**SETTLED on main by #5307 at `bca95c68f4c7b747af8446b0db927e6ba70b31e9`; the mainline lease is released.** Original assignment: **ACTIVE serial admission slice based on merged main.** The user's recovery-through-production objective remains active. Branch `codex/recovery-automatic-admission` is rebased on #5274's main merge `423168a3f87c9fa87b2af1ed1410282d7f6bdd77`, following #5282. Review and validate this exact rebased head, then merge this slice before #5316 and #5311. The serving ports follow their own serial lineage. The same owner uses the existing checkout serially.
 
 Outcome: a client that has freshly captured the original Build page can request
 one automatic successor of a verified settled, unapplied writer failure. The
