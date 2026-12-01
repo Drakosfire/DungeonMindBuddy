@@ -741,7 +741,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(localStorage.getItem(pendingKey)).toBeNull());
     expect(localStorage.getItem(keptKey)).toBe(raw);
     expect(input).toHaveValue('Keep my newer independent thought.');
-    expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled());
     expect(post).toHaveBeenCalledTimes(1);
     view.unmount();
     view = render(<Harness initial={surface} buildBridge={surface === 'build' ? retryBridge() : undefined}/>);
@@ -827,7 +827,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(screen.queryByLabelText('Saved turn recovery')).not.toBeInTheDocument());
     expect(vi.mocked(postWorldPlayAgentTurn).mock.calls[0][0]).toEqual(request);
     expect(localStorage.getItem(keptKey)).toBe(raw);
-    expect(localStorage.getItem(pendingKey)).toBeNull();
+    await waitFor(() => expect(localStorage.getItem(pendingKey)).toBeNull());
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
@@ -3201,6 +3201,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(composer).toBeEnabled());
     fireEvent.change(composer, { target: { value: "What happens now?" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1));
     const request = vi.mocked(postWorldPlayAgentTurn).mock.calls[0]?.[0] as WorldPlayAgentTurnRequestV1;
     expect(request).toMatchObject({ surface: { surface_id: "play", instance_id: "play-instance" },
       owner_scope: { kind: "world", world_id: WORLD },
@@ -3648,6 +3649,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(composer, { target: { value: 'What rules apply at this crossing?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
     const key = 'dmb:world-play-pending-turn:v1:' + WORLD;
+    await waitFor(() => expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1));
     if (mode === 'ordinary' || mode === 'mixed' || mode === 'unclaimed') {
       await waitFor(() => expect(window.localStorage.getItem(key)).toBeNull());
       if (mode !== 'unclaimed') await screen.findByText(/Original Play answer/);
