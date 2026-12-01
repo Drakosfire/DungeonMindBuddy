@@ -5387,6 +5387,47 @@ def test_missing_target_source_records_remain_readable_without_a_write(lane, tmp
     assert (len(case.decisions.calls), len(case.writer.calls)) == calls
 
 
+@pytest.mark.parametrize('source_scope', ['current_saved_page', 'uncertain'])
+def test_missing_target_does_not_widen_other_source_scopes(lane, tmp_path, monkeypatch, source_scope):
+    from apps.live_control_server.services import build_pending_app_pages, build_pending_source
+    def no_source(*args, **kwargs):
+        pytest.fail('Unqualified source scope attempted acquisition')
+    monkeypatch.setattr(build_pending_app_pages, 'acquire_pending_app_pages', no_source)
+    monkeypatch.setattr(build_pending_source, 'prepare_pending_native_source', no_source)
+    def send(client, world, body, decisions):
+        body.pop('build_write_capability', None)
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
+        message=STAFL_REQUEST, capture_pending=True, dispatch=send,
+        requested_work='write_current_page', source_need=source_scope)
+    # This fixture uses a SurfaceNative policy, which rejects current_saved_page
+    # during decision validation before the harness can enter its pending path.
+    expected = 503 if source_scope == 'current_saved_page' else 409
+    assert case.response.status_code == expected, case.response.text
+    if expected == 409:
+        assert case.response.json()['detail']['code'] == 'build_contextual_placement_unresolved'
+    assert not case.writer.calls
+
+
+@pytest.mark.parametrize('source_scope', ['current_saved_page', 'uncertain'])
+def test_pending_missing_target_guard_keeps_other_scopes_closed(monkeypatch, source_scope):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+    from application_state.agent_conversation import build_intentional_response, build_source_free
+    monkeypatch.setattr(build_intentional_response, 'placement_question', lambda *args: None)
+    monkeypatch.setattr(build_source_free, 'pending_source_free_terminal', lambda *args: None)
+    selection = SimpleNamespace(resolution={'barrier': 'current_page_target_absent',
+                                            'source_scope': source_scope}, paragraph_placement=None)
+    driver = SimpleNamespace(selection=selection, operation='answer_from_sources')
+    adapter = SimpleNamespace(_broker_execution=lambda: object())
+    with pytest.raises(AgentTurnServiceError) as caught:
+        BuildJevHarness._native_completion(None, adapter, driver)
+    assert caught.value.code == 'build_contextual_placement_unresolved'
+    assert caught.value.status_code == 409
+
+
 @pytest.mark.parametrize('judgment,future_app_verdict', [
     ('direct_support', None), ('irrelevant', None),
     ('direct_support', 'native_sources_required'), (None, 'saved_pages_sufficient'),
