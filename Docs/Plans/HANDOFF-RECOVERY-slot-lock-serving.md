@@ -1,6 +1,6 @@
 # Port the shared World pending-slot lock to serving
 
-**ACTIVE stacked serving lock.** Under the operator's recovery-through-production objective, `codex/recovery-slot-lock-serving` is rebased on serving admission #5332 at `48a7af2df567ebc5440f5614f311b88320023df5`, following #5330, #5293 and #5321. Publish and verify #5321, merge and rebase the parents in order, then rebase and review this port on its actual serving parent. Main #5316 merged at `861413ca40fbba80a0568152798ae5d4abf7531f`. Recheck actual live image, browser clients and runtime lease before delivery.
+**ACTIVE serial serving lock.** Under the operator's recovery-through-production objective, `codex/recovery-slot-lock-serving` is rebased on serving admission #5332, merged at `605ea8e77399809abefbe2c468af96fe7d598528`. The accounting and admission migrations have not yet been deployed. Repeat focused checks and independent review before merge; recheck actual live image, browser clients and runtime lease before delivery. Main #5316 merged at `861413ca40fbba80a0568152798ae5d4abf7531f`.
 
 Outcome: port the reviewed World-scoped browser lock for all pending request
 slot mutations, including Build, Play, retained retry, cleanup and keep-for-later.
