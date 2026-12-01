@@ -3,7 +3,7 @@
 **ACTIVE serving-port slice; draft only until its reviewed main change lands.**
 The operator authorized recovery through production and prioritized the original
 Build request. Source behavior is [#5282](https://github.com/Drakosfire/DungeonMindBuddy/pull/5282)
-at `91139916c127ca7dd78468de45db8403cd98bee6`. The port branch
+at `2f5cc43637fbc1f35c34ec23b9d09dff25d24ef5`. The port branch
 `codex/recovery-observed-retry-serving` starts at the refreshed serving branch
 `codex/recovery-live-release`, `b7f6eebb270d2be3f60f93d917eb5d03d4ce9185`.
 The latest listed successful deployment workflow names that revision; recheck the
@@ -14,7 +14,9 @@ whose writer response and failed, unapplied proposal are proven settled, while
 retaining the serving revision's existing missing-destination recovery. Preserve
 all provider/Rules outcome, original intent, page, access, idempotency, review
 and replay fences. No automatic producer, source-selection policy, citation
-repair, UI change, schema migration, or historical data mutation is included.
+repair, schema migration, or historical data mutation is included. The Build
+retry control uses the existing typed probe to select fresh authoring or
+question-only continuation; other errors stop before dispatch.
 
 Serial topology: #5282 targets main and must merge first. This port targets
 `codex/recovery-live-release`; after the main merge, reconcile the exact merged
@@ -26,7 +28,9 @@ establish eligibility.
 
 Exclusive expected writes: this handoff; `src/application_state/agent_conversation/retry.py`;
 focused tests in `tests/application_state/test_turn_retry.py` and
-`tests/test_surface_native_build_ordinary.py`. The main slice's overlapping
+`tests/test_surface_native_build_ordinary.py`; the Build retry routing region of
+`apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx`
+and its focused retry cases in `apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx`. Preserve #4411 Plan encounter registration, #3824 hosted authorization and #2298 shared fixture/native/history test regions. The main slice's overlapping
 lease is held by this same serial owner; do not edit it concurrently. Recheck
 other open PRs and active leases if expanding this boundary.
 
