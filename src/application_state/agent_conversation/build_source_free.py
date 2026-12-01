@@ -389,11 +389,11 @@ def _join_build_request_identity(receipt, execution, turn, captured):
                 saved_basis=receipt.work_context.source_basis)
 
 
-def pending_source_work(execution):
+def pending_source_work(execution, *, allow_missing_target=False):
     """Select acknowledged work only after App evidence requires further sources."""
     from . import types as t
     from .build_pending_app_coverage import BuildAppCoverageDecidedV1
-    work = _pending_evidence_work(execution)
+    work = _pending_evidence_work(execution, allow_missing_target=allow_missing_target)
     if any(type(event) is t.RelatedPageRead for event in execution.events):
         decisions = [event for event in execution.events if type(event) is BuildAppCoverageDecidedV1]
         if len(decisions) != 1 or decisions[0].verdict != 'native_sources_required':
@@ -401,13 +401,19 @@ def pending_source_work(execution):
     return work
 
 
-def pending_work_requests_evidence(work, policy):
+def pending_work_requests_evidence(work, policy, *, allow_missing_target=False):
     """Keep an unavailable executor barred while allowing an explicit factual lookup."""
     if (work.resolution.get('source_scope') not in {'source_lookup', 'uncertain', 'current_saved_page'}
             or work.requested_work in {'review_blank_lore_page', 'clarify_request', 'clarify_creation'}):
         return False
     barrier = work.resolution.get('barrier')
     if barrier is None:
+        return True
+    if (allow_missing_target and barrier == 'current_page_target_absent'
+            and work.resolution.get('source_scope') == 'source_lookup'
+            and work.requested_work == 'write_current_page' and work.operation == 'answer_from_sources'):
+        from .build_intentional_response import validate_resolution_metadata
+        validate_resolution_metadata(work, policy)
         return True
     from .build_intentional_response import UNAVAILABLE, validate_resolution_metadata
     if (barrier != 'requested_executor_not_offered' or work.requested_work not in UNAVAILABLE
@@ -417,7 +423,7 @@ def pending_work_requests_evidence(work, policy):
     return True
 
 
-def _pending_evidence_work(execution):
+def _pending_evidence_work(execution, *, allow_missing_target=False):
     """Pre-coverage work shape only; never permission for source preparation."""
     from . import types as t
     from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
@@ -440,7 +446,7 @@ def _pending_evidence_work(execution):
     work, = rows
     if any(isinstance(event, t.BuildPriorBodyEvidenceAdmittedV1) for event in execution.events):
         raise ValueError('Pending retained conversation cannot acquire another source scope')
-    if not pending_work_requests_evidence(work, execution.policy):
+    if not pending_work_requests_evidence(work, execution.policy, allow_missing_target=allow_missing_target):
         raise ValueError("Pending source work does not request evidence acquisition")
     return work
 
