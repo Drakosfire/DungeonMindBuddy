@@ -3304,6 +3304,38 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['build', 401, 'local_session_required'], ['build', 403, 'world_owner_unverified'],
+    ['build', 409, 'build_editor_context_changed'], ['play', 401, 'local_session_required'],
+    ['play', 403, 'world_owner_unverified'], ['play', 409, 'authored_source_unavailable'],
+  ] as const)('keeps an unknown %s request when its exact retry is rejected (%s)', async (surface, status, code) => {
+    const send = surface === 'build' ? vi.mocked(postWorldBuildAgentTurn) : vi.mocked(postWorldPlayAgentTurn);
+    send.mockRejectedValueOnce(new Error('First response was lost'));
+    send.mockRejectedValueOnce(new LiveApiError('Retry rejected', status, {code}));
+    const mounted = render(<Harness initial={surface} buildBridge={surface === 'build' ? retryBridge() : undefined} />);
+    fireEvent.click(await screen.findByRole('button', {name: 'Open'}));
+    const input = await screen.findByLabelText('Message DungeonBuddy');
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, {target: {value: 'Original uncertain request'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Send message'}));
+    await screen.findByText(/First response was lost/);
+    const request = send.mock.calls[0]![0];
+    const key = canonicalPendingKey(WORLD, request.turn_id), bytes = localStorage.getItem(key);
+    expect(bytes).not.toBeNull();
+    fireEvent.change(input, {target: {value: 'Newer draft remains'}});
+    mounted.unmount();
+    render(<Harness initial={surface} buildBridge={surface === 'build' ? retryBridge() : undefined} />);
+    fireEvent.click(await screen.findByRole('button', {name: 'Open'}));
+    await waitFor(() => expect(screen.getByLabelText('Message DungeonBuddy')).toHaveValue('Newer draft remains'));
+    openConversationOptions();
+    fireEvent.click(await screen.findByRole('button', {name: 'Retry exact saved turn'}));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByText(/The earlier attempt may still have run/)).toBeInTheDocument());
+    expect(send.mock.calls[1]![0]).toEqual(request);
+    expect(localStorage.getItem(key)).toBe(bytes);
+    expect(screen.getByLabelText('Message DungeonBuddy')).toHaveValue('Newer draft remains');
+  });
+
   it("keeps an unaccepted Play request available for explicit exact-ID retry from Plan", async () => {
     let firstRequest: WorldPlayAgentTurnRequestV1 | null = null;
     vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (request) => {

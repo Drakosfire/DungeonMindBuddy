@@ -4620,7 +4620,7 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function dispatchSavedPlayTurn(stored: StoredPendingPlayTurn, restoreInitialComposerReferences = false, tourDispatch:TourDispatchScope|null=null, sendStartedAt?: number) {
+  async function dispatchSavedPlayTurn(stored: StoredPendingPlayTurn, restoreInitialComposerReferences = false, tourDispatch:TourDispatchScope|null=null, sendStartedAt?: number, initialDispatch = false) {
     const request = stored.request;
     if (verifiedWorldId !== request.owner_scope.world_id || requestRef.current || sending || buildCompose.busy) return;
     try {
@@ -4890,11 +4890,14 @@ export function WorldPlanAgentConversation({
 
         return;
       }
-      const rejectedBeforeDispatch = reason instanceof LiveApiError
+      const attemptRejectedBeforeDispatch = reason instanceof LiveApiError
         && reason.code !== "local_graph_session_changed"
         && (["play_context_unavailable", "world_owner_unverified", "build_source_unavailable", "build_editor_context_changed", "reviewed_step_unavailable", "build_retry_unavailable"].includes(reason.code ?? "")
           || request.surface.surface_id==='play'&&reason.code==='authored_source_unavailable'
           || reason.status === 401 || reason.status === 403);
+      // A rejection of this dispatch does not settle an earlier attempt whose
+      // response was lost. Keep its exact envelope until its owner settles it.
+      const rejectedBeforeDispatch = initialDispatch && attemptRejectedBeforeDispatch;
       const staleBuildSource = request.primary_work.kind === 'build'
         && !(request as WorldBuildAgentTurnRequestV1).reviewed_step
         && reason instanceof LiveApiError && reason.code === 'build_source_unavailable';
@@ -4945,7 +4948,9 @@ export function WorldPlanAgentConversation({
       }
       const graphFailure = reason instanceof LiveApiError
         && ["graph_unavailable", "native_binding_invalid", "graph_revision_unavailable", "graph_read_failed"].includes(reason.code ?? "");
-      const notice = buildTargetUnavailable ? reason.message : staleBuildSource
+      const notice = !initialDispatch && attemptRejectedBeforeDispatch
+        ? 'This retry was not sent. The earlier attempt may still have run; its exact request was kept. Check World history or keep it for later.'
+        : buildTargetUnavailable ? reason.message : staleBuildSource
         ? 'This message was not sent. Reopen the current saved page, then recover the message from Conversation options and send it again.'
         : rejectedBeforeDispatch
         ? `This message was not sent. ${localOperatorCredentialFailure(reason, "send this message again")
@@ -5100,7 +5105,7 @@ export function WorldPlanAgentConversation({
     }
     // The ordinary persisted sender owns dispatch, outcome recovery and idempotency.
     // Retained discussion needs no current editor capture or write grant.
-    if(stored)await dispatchSavedPlayTurn(stored,false,tourDispatch);
+    if(stored)await dispatchSavedPlayTurn(stored,false,tourDispatch,undefined,true);
     if(authoringRequired){
       const current=historySnapshotRef.current;
       if(!latestRef.current.mounted||!surfaceVisibleRef.current||!latestRef.current.buildSurface
@@ -5301,7 +5306,7 @@ export function WorldPlanAgentConversation({
         }
         setComposerMessage(current => current.trim() === message ? "" : current);
       }
-      await dispatchSavedPlayTurn(stored,!explicitRequest&&questionOverride===undefined,tourDispatch,sendStartedAt);
+      await dispatchSavedPlayTurn(stored,!explicitRequest&&questionOverride===undefined,tourDispatch,sendStartedAt,true);
       return;
     }
 
@@ -5369,7 +5374,7 @@ export function WorldPlanAgentConversation({
       }
       setComposerMessage((current) => current.trim() === message ? "" : current);
     }
-    await dispatchSavedPlayTurn(stored,false,tourDispatch,sendStartedAt);
+    await dispatchSavedPlayTurn(stored,false,tourDispatch,sendStartedAt,true);
   }
 
   function submitReadOnlyComposer(event: FormEvent<HTMLFormElement>) {
