@@ -182,7 +182,10 @@ function displayNodeName(node: RetrievalStep['result']['nodes'][number]) {
   return hasRecordedName(node.label) ? node.label : 'Unnamed object'
 }
 
-function layoutTrail(steps: readonly RetrievalStep[]) {
+export function layoutTrail(steps: readonly {
+  hop?: RetrievalStep['hop'];
+  result: Pick<RetrievalStep['result'], 'nodes' | 'discovery_relationship_ids' | 'relationships'>;
+}[], fixedColumns?: number) {
   const objects = new Map<string, { node: RetrievalStep['result']['nodes'][number]; visits: number[]; x: number; y: number }>()
   for (const [position, step] of steps.entries()) {
     for (const node of step.result.nodes) {
@@ -208,7 +211,7 @@ function layoutTrail(steps: readonly RetrievalStep[]) {
       return from && to ? [{ id: edge.relationship_id, from, to, directed: false }] : []
     })
   })
-  const columns = Math.max(1, Math.ceil(Math.sqrt(objects.size * 1.65)))
+  const columns = fixedColumns ?? Math.max(1, Math.ceil(Math.sqrt(objects.size * 1.65)))
   let offset = 0
   for (const object of objects.values()) {
     object.x = 44 + (offset % columns) * 88
@@ -230,14 +233,14 @@ function keepStepVisible(pane: HTMLElement | null) {
 type ReplayIdentity = RetrievalStep['result']['nodes'][number]
 const emptyIdentities: ReadonlyMap<string, ReplayIdentity> = new Map()
 
-const Trail = memo(function Trail({ layout, active, wide, resolve, pruned, reveal, inspect, inspectedId }: {
+export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned, reveal, inspect, inspectedId }: {
   layout: ReturnType<typeof layoutTrail>
   active: number
   wide: boolean
   resolve: (node: ReplayIdentity, position: number) => ReplayIdentity
   pruned: ReadonlySet<string>
   reveal: boolean
-  inspect: (id: string, trigger: SVGGElement) => void
+  inspect?: (id: string, trigger: SVGGElement) => void
   inspectedId: string | null
 }) {
   const arrow = useId()
@@ -263,16 +266,16 @@ const Trail = memo(function Trail({ layout, active, wide, resolve, pruned, revea
         const name = displayNodeName(presentation)
         if (reveal && position > active) return null
         const state = pruned.has(node.node_id) ? 'pruned' : current ? 'current' : position < active ? 'visited' : 'upcoming'
-        const canInspect = position <= active
+        const canInspect = Boolean(inspect) && position <= active
         return <g key={node.node_id} transform={`translate(${x} ${y})`}
-          data-visit={state} data-inspected={inspectedId === node.node_id || undefined} role="button" tabIndex={canInspect ? 0 : -1} aria-disabled={!canInspect || undefined}
-          aria-label={name} aria-description={state === 'pruned' ? 'Excluded' : state === 'current' ? 'In this step' : state === 'visited' ? 'Visited earlier' : 'Appears in a later step'} aria-pressed={current}
+          data-visit={state} data-inspected={inspectedId === node.node_id || undefined} role={inspect ? "button" : "img"} tabIndex={inspect ? (canInspect ? 0 : -1) : undefined} aria-disabled={inspect && !canInspect || undefined}
+          aria-label={name} aria-description={state === 'pruned' ? 'Excluded' : state === 'current' ? 'In this step' : state === 'visited' ? 'Visited earlier' : 'Appears in a later step'} aria-pressed={inspect ? current : undefined}
           aria-haspopup={canInspect ? "dialog" : undefined} onClick={event => {
-            if (canInspect) inspect(node.node_id, event.currentTarget)
+            if (canInspect) inspect?.(node.node_id, event.currentTarget)
           }} onKeyDown={event => {
             if (canInspect && (event.key === 'Enter' || event.key === ' ')) {
               event.preventDefault()
-              inspect(node.node_id, event.currentTarget)
+              inspect?.(node.node_id, event.currentTarget)
             }
           }}>
           <title>{name}</title>
