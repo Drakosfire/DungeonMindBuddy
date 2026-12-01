@@ -825,9 +825,11 @@ class NativeBodyNavigation:
         ))
 
     def select(self, handles):
-        # Close Core's read transport separately from the APP commit's exception
-        # handling. Each observation still owns its original durable boundary.
-        with closing(ExitStack()) as source_session:
+        from application_state.world_catalog.service import reuse_world_read_connection
+
+        # Reuse read transports, with independent registry snapshots. Each
+        # observation still owns its original durable checkpoint boundary.
+        with closing(ExitStack()) as source_session, reuse_world_read_connection():
             batch_session = getattr(self.adapter.fence, "build_source_batch_session", nullcontext)
             with batch_session():
                 return self._select_with_read_session(handles, source_session)
