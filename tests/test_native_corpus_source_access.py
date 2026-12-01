@@ -209,6 +209,27 @@ def test_binding_change_during_capture_refuses(lane):
             repository=lane.repo, resolve_identity=changing)
 
 
+def test_binding_change_after_discovery_batch_refuses_capture(lane, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+
+    admit(lane)
+    changed = SimpleNamespace(**(vars(lane.bound) | {"binding_version": 2}))
+    current = lane.bound
+    prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
+        repository=lane.repo, resolve_identity=lambda _: current)
+    open_batch = owner.open_admitted_native_text_batch
+
+    def change_after_open(access, evidence_ref_ids):
+        nonlocal current
+        opened = open_batch(access, evidence_ref_ids)
+        current = changed
+        return opened
+
+    monkeypatch.setattr(owner, "open_admitted_native_text_batch", change_after_open)
+    with pytest.raises(ValueError, match="ownership changed during capture"):
+        capture(lane, prepared=prepared)
+
+
 def test_corrupt_source_body_refuses_at_core_boundary(lane):
     receipt = admit(lane)
     key = ("world:test", receipt.source_revision_id)
@@ -525,7 +546,7 @@ def test_turn_source_preparation_distinguishes_missing_head_from_binding_changes
         )
 
 
-def test_corpus_batches_provenance_for_verified_sources(lane, monkeypatch):
+def test_corpus_batches_bodies_and_provenance_for_verified_sources(lane, monkeypatch):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
 
     receipts = (admit(lane), admit(lane, "second", body=BODY + "\nA second account.\n"))
@@ -537,14 +558,26 @@ def test_corpus_batches_provenance_for_verified_sources(lane, monkeypatch):
     ]
     view_type = type(prepared.access.source_view)
     original = view_type.get_provenance_snapshot
+    single = view_type.get_native_text_source
     requests = []
+    batch_requests = []
 
     def observe(view, *, artifact_ids, revision_ids):
         requests.append((tuple(artifact_ids), tuple(revision_ids)))
         return original(view, artifact_ids=artifact_ids, revision_ids=revision_ids)
 
+    def observe_batch(view, pins):
+        batch_requests.append(pins)
+        return tuple(single(view, source_artifact_id=artifact, source_revision_id=revision, span_id=span)
+                     for artifact, revision, span in pins)
+
     monkeypatch.setattr(view_type, "get_provenance_snapshot", observe)
+    monkeypatch.setattr(view_type, "get_native_text_sources", observe_batch, raising=False)
+    monkeypatch.setattr(view_type, "get_native_text_source",
+        lambda *_args, **_kwargs: pytest.fail("Discovery opened the first witness individually"))
     result = capture(lane, prepared=prepared)
+    assert batch_requests == [tuple(sorted(
+        (r.source_artifact_id, r.source_revision_id, r.bindings[0].span_id) for r in receipts))]
     assert requests == [
         (tuple(sorted(r.source_artifact_id for r in receipts)),
          tuple(sorted(r.source_revision_id for r in receipts)))
@@ -565,15 +598,18 @@ def test_corpus_uses_next_verified_witness_when_first_is_unavailable(lane, monke
     original = owner.open_admitted_native_text
     opened_ids = []
 
+    def unavailable_batch(_access, evidence_ref_ids):
+        assert evidence_ref_ids == [first]
+        return (SimpleNamespace(status="unavailable"),)
+
     def open_witness(access, evidence_ref_id):
         opened_ids.append(evidence_ref_id)
-        if evidence_ref_id == first:
-            return SimpleNamespace(status="unavailable")
         return original(access, evidence_ref_id)
 
+    monkeypatch.setattr(owner, "open_admitted_native_text_batch", unavailable_batch)
     monkeypatch.setattr(owner, "open_admitted_native_text", open_witness)
     result = capture(lane)
-    assert opened_ids == [first, second]
+    assert opened_ids == [second]
     assert [member.evidence_ref_id for member in result.members] == [second]
     assert result.unavailable_source_count == 0
 
