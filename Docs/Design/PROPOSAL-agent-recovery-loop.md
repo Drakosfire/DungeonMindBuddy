@@ -12,15 +12,26 @@ the DungeonOverMind owner to adopt the contract.
 ## Problem and evidence
 
 Buddy can identify a limitation but terminate the whole reply, including work
-that could still be useful. In the reported Stafl turn, the verified private
-diagnostic reports a missing current-page writing destination. The captured
-intent vote was page writing, source scope was lookup, and no write capability
-was offered. The serving split-decision path used the raw vote rather than the
-existing question-only retry disposition. Current main contains that disposition
-in the split path; whether this particular attempt carried its marker and whether
-the current live path succeeds remain unverified. A proposed mechanism must not
-assume either. A request to research in conversation can proceed without a page
-target; an explicit edit with no target needs a choice, not an invented target.
+that could still be useful. The original Stafl incident exposed a missing
+current-page writing destination and a split-decision retry failure. The user
+later confirmed that the Stafl request completed and populated the page. That
+confirms the observed workflow, not general failure recovery or every possible
+source outcome. The agent should use the active page and existing placement
+tools to resolve a destination when they can; ask only when the available
+capabilities cannot establish the requested target.
+
+The current recovery lane owns turn orchestration, request preservation,
+effect reconciliation and user-visible continuation. Retrieval implementation
+and rollout are outside the lane; use its existing owner boundary without
+claiming changes there. The canonical per-turn request reader and writer were
+deployed, and [#5311](https://github.com/Drakosfire/DungeonMindBuddy/pull/5311)
+merged a bounded Build automatic continuation on main. Its serving ports and
+release candidate exist, but production activation and signed-in recovery
+acceptance remain open. This is one owner-specific retry, not a general recovery
+loop or durable no-progress budget. A focused mounted diagnostic observed three
+refused grant checks over three user-triggered mounts, no successor dispatch,
+and the exact original retained. That observation is not an unattended loop or
+proof of deployed behavior.
 
 Other documented patterns show why a single catch-and-retry is insufficient:
 
@@ -95,13 +106,13 @@ to exercise through the ordinary owner and app, with negative controls.
 
 | Case | Required outcome | Essential negative control |
 | --- | --- | --- |
-| Stafl research, no write target | Answer in chat with admitted citations if the request is research; preserve the page. | Explicit insertion with ambiguous target asks placement; no page mutation. Exercise marked and unmarked split and historical ballots. |
+| Current-page writing destination | Use the active page and offered placement capabilities when they establish the requested target; ask only when they cannot. The user confirmed the Stafl request populated its page. | A changed, unavailable or genuinely ambiguous target cannot authorize a write. Preserve the original request and distinguish historical retry evidence from current workflow success. |
 | Unavailable reminder plus a source question | Answer the supported question with reopened citation and state that scheduling did not occur. | A denied source does not become a factual answer; action-only request causes no unnecessary read. |
 | Source partial, missing or revoked | Use still-authorized evidence with a specific gap, or ask for a source; preserve conflicting evidence. | Revocation or stale revision cannot be reused; no automatic scope widening. |
 | Provider timeout before dispatch versus unknown dispatch | A proven unsent question can retry within limits; unknown outcome is reconciled first. | Missing acknowledgement alone cannot authorize a second effect or assert failure. |
 | Save committed but response lost | Resolve the original receipt or use the owner's bounded exact idempotent replay; show the saved revision and preserve newer typing. | Changed payload, authority, target or stale state cannot replay; repeated recovery makes no second commit. |
 | Interrupted client with a different durable turn ID | Correlate exact bound request and settled history, release only its lock. | Another conversation, changed envelope or newer pending request remains protected. |
-| Repeated source selection or exhausted budget | Stop with a partial result or precise gap; user can choose a next step. | Restart, concurrent workers and repeated unknown outcomes cannot reset attempt or elapsed budgets; no hidden scope expansion or false completion. |
+| Repeated recovery attempts or exhausted budget | Stop with a partial result or precise gap; user can choose a next step. | Restart, concurrent workers and repeated unknown outcomes cannot reset attempt or elapsed budgets; no hidden scope expansion or false completion. |
 | Unseen Play roll or Combat action with uncertain acknowledgement | Query that action owner's receipt and preserve the existing state. | Never reroll, start combat twice, or infer a receipt from chat text. |
 | Clarification after reload | Preserve question, answer and pending work; continue only the selected action. | A stale answer or changed target does not resume an unrelated action. |
 
@@ -110,26 +121,27 @@ to exercise through the ordinary owner and app, with negative controls.
 These are candidate **serial** slices, not activated assignments. Each requires
 an owner-authored pinned handoff, a fresh collision scan, exact parent and lease,
 and a reviewable PR. No successor is dispatched before its predecessor's stated
-gate. Existing work such as [#5241](https://github.com/Drakosfire/DungeonMindBuddy/pull/5241)
-touches shared retrieval and must be reconciled before a lease is allocated.
+gate. Retrieval implementation and rollout are outside this assignment.
 
-1. **Contract and inventory.** Adopt or revise this proposal with DungeonOverMind
-   and Buddy owners; map each surfaced failure to its existing owner, disposition,
-   user-visible action and evidence gap. Update the owning decision and benchmark
-   coverage together if accepted. No runtime change.
-2. **One ordinary read-only path.** Prove a bounded recoverable limitation through
-   the actual Build entry, including Stafl and unseen contrasts, without new effect
-   authority. Exercise source and provider failures, stale access and reload. Keep
-   the original intent and recorded ballots. Review exact cumulative diff and
-   verify through ordinary HTTP and mounted UI, then a signed-in serving smoke.
-3. **Shared disposition adoption.** Extend only after the first path demonstrates
-   a reusable contract; cover Plan and Play, no-progress limits and cancellation.
-   Reuse owners rather than introducing a parallel source or mutation authority.
-4. **Effect reconciliation.** Integrate each existing Save, publication, roll or
-   other effect receipt separately with lost-acknowledgement and stale-CAS tests.
-   Do not auto-repeat an unknown effect. Reader-first migration and a compatible
-   rollback are mandatory if durable records change; prove current, concurrent
-   and rollback readers against in-flight and historical records.
+1. **Settle the existing Build continuation.** Complete its reader-fence and
+   compatible forward-recovery qualification, deploy the reviewed serving
+   candidate, and verify the ordinary signed-in workflow. Preserve the original
+   request and prove the owner result; a merge or image publication alone is not
+   acceptance.
+2. **Adopt a durable recovery budget.** Design and qualify a Buddy-owned episode
+   boundary that accounts for attempts, elapsed time and owner-verified progress
+   across concurrent workers and restarts. Exercise the refused-grant reload
+   witness, admission races, unknown effects and cancellation without weakening
+   the existing request, target or receipt owners. Reader and rollback planning
+   precede any durable producer.
+3. **Extend the shared disposition.** Apply the accepted contract to independently
+   useful Plan and Play continuation and to distinct failure classes. Preserve
+   user intent and currently authorized evidence; do not create a second source
+   or mutation authority.
+4. **Reconcile effects and remove superseded paths.** Integrate Save, publication,
+   roll and other effect owners separately using lost-acknowledgement and stale-CAS
+   controls. Remove redundant recovery scaffolding only after its replacement,
+   rollback compatibility and remaining consumers are verified.
 
 For each slice, fix the baseline, scenarios, sources, scoring and resource
 limits; use focused owner checks and the catalog's ordinary workflow benchmarks.
