@@ -746,3 +746,27 @@ def test_persisted_native_failed_proposal_accepts_and_replays_fresh_retry(
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT predecessor_id,successor_id FROM agent.turn_retry").fetchall() == [(parent.turn_id, accepted.turn_id)]
     assert service.inspect_turn(world_id=parent.world_id, turn_id=parent.turn_id).status == "interrupted"
+
+
+def test_persisted_retry_rejects_fresh_capture_reusing_failed_action_key(
+    persisted_native_failed_proposal,
+):
+    from application_state.agent_conversation import types as t
+
+    service, parent, proposal, submission, capability = persisted_native_failed_proposal
+    basis = capability.basis.model_copy(update={"caret": 1})
+    reused = capability.model_copy(update={"idempotency_key": proposal.action_id, "basis": basis})
+    intent = submission.submitted_intent_v2.model_copy(update={
+        "build_write_capability_sha256": t.canonical_sha256(reused.model_dump(mode="json")),
+    })
+    policy = submission.graph_context_execution.policy
+    action = policy.action.model_copy(update={"intent": intent, "write_capability": reused})
+    from tests.test_surface_native_execution import execution as make_execution
+    execution = make_execution(submission.graph_context_receipt.context_receipt_sha256,
+        policy.model_copy(update={"action": action}), [])
+    request = t.TurnSubmission.model_validate_json(submission.model_copy(update={
+        "submitted_intent_v2": intent, "graph_context_execution": execution,
+    }).model_dump_json(by_alias=True))
+    with pytest.raises(retry.AuthoringRetryRequiredError):
+        service.accept_turn(request, build_retry_capability=reused)
+    assert len(service.list_turns(parent.world_id, parent.conversation_id)) == 1

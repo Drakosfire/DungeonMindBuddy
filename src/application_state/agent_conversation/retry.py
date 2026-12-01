@@ -556,6 +556,7 @@ def validate_predecessor(conn, submission, capability=None):
                 or capability.conversation_id != parent.conversation_id
                 or capability.basis.world_id != parent.world_id
                 or capability.basis.document_id != old.primary_work.object_id
+                or capability.idempotency_key == _native_action(parent.graph_context_execution).write_capability.idempotency_key
                 or intent.build_write_capability_sha256 != digest(capability.model_dump(mode="json"))):
             raise AuthoringRetryRequiredError(
                 "Capture the current page before retrying this authoring request."
