@@ -2,7 +2,7 @@
 
 ACTIVE serial successor to #5285 at serving-source `50d5a43efe87e7822ddad3b0b2939d044591eb77`.
 Scope is pending Build selection proof in App State, its existing protocol
-fixture, and this handoff. The shared retrieval goal authorizes this deletion.
+fixture, trace projection and its PostgreSQL test, and this handoff. The shared retrieval goal authorizes this deletion.
 The parked #5241 draft is outside the slice.
 
 Delete the full trace transfer from pending Build native selection. PostgreSQL

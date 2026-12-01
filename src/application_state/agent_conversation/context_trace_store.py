@@ -32,6 +32,33 @@ from .native_replay import native_assertion_steps, native_discovery_replay
 from .neighborhood_replay import replay_exclusion_steps
 
 
+def native_selection_response_trace(conn, turn, provider_attempt_id):
+    """Return only the trace binding and exact response materials for native selection."""
+    row = conn.execute(
+        """SELECT jsonb_build_object(
+            'world_id', payload->'world_id',
+            'conversation_id', payload->'conversation_id',
+            'turn_id', payload->'turn_id',
+            'attempt', payload->'attempt',
+            'capture_status', payload->'capture_status',
+            'observations', jsonb_build_array(jsonb_build_object(
+                'kind', 'context_snapshot', 'stage', 'after', 'materials', (
+                    SELECT coalesce(jsonb_agg(material), '[]'::jsonb)
+                    FROM jsonb_array_elements(payload->'observations') AS snapshots(snapshot)
+                    CROSS JOIN LATERAL jsonb_array_elements(
+                        CASE WHEN snapshot->'kind' = '"context_snapshot"'::jsonb
+                               AND snapshot->'stage' = '"after"'::jsonb
+                            THEN snapshot->'materials' ELSE '[]'::jsonb END
+                    ) AS materials(material)
+                    WHERE material->'item_id' = to_jsonb(%s::text)
+                )
+            ))
+        ) FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s""",
+        (f"unvalidated-native-retrieval-result:{provider_attempt_id}", turn.turn_id, turn.attempt),
+    ).fetchone()
+    return row[0] if row else None
+
+
 def _load_trace(payload: object) -> TurnContextTraceV1:
     try:
         return TurnContextTraceV1.model_validate(payload)

@@ -331,3 +331,28 @@ def test_observational_snapshot_and_failure_do_not_reconstruct_execution(applica
 
     [readback] = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)
     assert readback.observations == [snapshot, failure]
+
+
+def test_native_selection_response_projection_excludes_malformed_snapshot_markers(application_state_dsn):
+    from application_state.agent_conversation.context_trace_store import native_selection_response_trace
+
+    _, turn, _, trace = _setup_turn()
+    attempt_id = uuid4()
+    item_id = f"unvalidated-native-retrieval-result:{attempt_id}"
+    response = {"item_id": item_id, "text": "Exact SDK response"}
+    snapshot = {"kind": "context_snapshot", "stage": "after", "materials": [response]}
+    payload = trace.model_dump(mode="json", by_alias=True)
+    payload["observations"] = [
+        snapshot | {"kind": ["context_snapshot"]},
+        snapshot | {"stage": ["after"]},
+        snapshot | {"stage": "before"},
+        snapshot | {"materials": [response | {"item_id": [item_id]}]},
+        snapshot,
+        snapshot,
+    ]
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE agent.turn_context_trace SET payload=%s WHERE turn_id=%s",
+                     (Jsonb(payload), turn.turn_id))
+        projection = native_selection_response_trace(conn, turn, attempt_id)
+    assert projection["turn_id"] == str(turn.turn_id)
+    assert projection["observations"] == [snapshot | {"materials": [response, response]}]
