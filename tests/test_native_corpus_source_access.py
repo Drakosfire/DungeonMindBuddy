@@ -293,6 +293,39 @@ def test_frontmatter_catalog_preserves_exact_coordinates_and_legacy_selector(lan
             assert excerpt.text.encode() == body.encode()[section.byte_start:section.byte_end]
 
 
+def test_recap_authority_selector_separates_planning_from_exact_played_prose(lane):
+    from application_state.agent_conversation.native_corpus import (
+        build_native_body_catalog, is_corpus_metadata_section, select_native_body_excerpt,
+    )
+
+    body = (
+        "---\r\nsource_class: observed_session_recap\r\n---\r\n\r\n"
+        "# Arrival\r\nThe party arrives.\r\n\r\n"
+        "# Looking Ahead: Plan the next scene\r\n\r\n"
+        "**Recap:** Éphanna negotiated the agreement.\r\n\r\n"
+        "The party recorded its terms.\r\n"
+    )
+    admit(lane, body=body)
+    captured = capture(lane)
+    member = captured.members[0].model_copy(update={"session_scope": 9})
+    legacy, current = (build_native_body_catalog(captured.authority, member, body, selector_policy=policy)
+                       for policy in ("markdown_sections_v2", "markdown_sections_v3"))
+    assert legacy.sections[-1].label == "Looking Ahead: Plan the next scene"
+    assert legacy.sections[-1].line_end == 12
+    assert [row.label for row in current.sections] == [
+        "Source metadata", "Arrival", "Looking Ahead: Plan the next scene", "Recap",
+    ]
+    assert is_corpus_metadata_section(current, current.sections[0])
+    planned = select_native_body_excerpt(current, body, current.sections[-2].section_id)
+    recap = select_native_body_excerpt(current, body, current.sections[-1].section_id)
+    legacy_excerpt = select_native_body_excerpt(legacy, body, legacy.sections[-1].section_id)
+    assert planned.planning_ranges.lines == ((8, 9),)
+    assert not recap.planning_ranges.lines
+    assert planned.text + recap.text == legacy_excerpt.text
+    assert recap.text == "".join(body.splitlines(keepends=True)[9:])
+    assert recap.text.encode() == body.encode()[recap.section.byte_start:recap.section.byte_end]
+
+
 @pytest.mark.parametrize("body", [
     "---\nTorbin opened the door.\n---\nThe party reunited.\n",
     "Torbin opened the door.\nThe party reunited.\n",

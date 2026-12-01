@@ -15,6 +15,7 @@ from .native_source_scope import source_scope_matches, SCOPE_FIELDS
 
 SELECTOR = "markdown_sections_v1"
 FRONTMATTER_SELECTOR = "markdown_sections_v2"
+RECAP_AUTHORITY_SELECTOR = "markdown_sections_v3"
 FRONTMATTER_LABEL = "Source metadata"
 
 
@@ -65,9 +66,10 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
     for line in lines:
         starts.append(cursor)
         cursor += len(line)
-    if selector_policy not in (SELECTOR, FRONTMATTER_SELECTOR):
+    recap_selector = selector_policy in (FRONTMATTER_SELECTOR, RECAP_AUTHORITY_SELECTOR)
+    if selector_policy != SELECTOR and not recap_selector:
         raise ValueError("Unknown native source selector policy")
-    first_body = _recap_body_start(lines) if selector_policy == FRONTMATTER_SELECTOR else 0
+    first_body = _recap_body_start(lines) if recap_selector else 0
     headings, parents, fence = [], [], None
     previous_plain = None
     for index, raw in enumerate(lines[first_body:], first_body):
@@ -98,7 +100,7 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
         parents.append((level, label))
         headings.append((start, " › ".join(item[1] for item in parents)))
     if (not headings or (len(headings) == 1 and headings[0][0] == first_body)):
-        if selector_policy == FRONTMATTER_SELECTOR and first_body < len(lines):
+        if recap_selector and first_body < len(lines):
             first_label = headings[0][1] if headings else "Passage 1"
             boundaries = [first_body]
             seen_content = False
@@ -117,6 +119,19 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
             headings = [(first_body, "Full source")] if first_body < len(lines) else []
     elif headings[0][0] > first_body:
         headings.insert(0, (first_body, "Introduction"))
+    if selector_policy == RECAP_AUTHORITY_SELECTOR:
+        from graph_memory.extraction.recap_source_authority import recap_planning_lines
+
+        planning_lines = recap_planning_lines(markdown)
+        boundaries = dict(headings)
+        for index in range(first_body + 1, len(lines)):
+            was_planning = index in planning_lines
+            is_planning = index + 1 in planning_lines
+            if is_planning and not was_planning:
+                boundaries.setdefault(index, "Planning notes")
+            elif was_planning and not is_planning:
+                boundaries.setdefault(index, "Recap")
+        headings = sorted(boundaries.items())
     if first_body:
         headings.insert(0, (0, FRONTMATTER_LABEL))
     result = []
