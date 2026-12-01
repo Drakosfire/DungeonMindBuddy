@@ -21,6 +21,7 @@ class RulesPilotProvider(OpenRouterTextProvider):
         self.spend = spend
         self.arm = arm
         self.stage = stage
+        self.reported_usage = {}
 
     async def generate(self, call):
         route = call.provider_route
@@ -46,6 +47,13 @@ class RulesPilotProvider(OpenRouterTextProvider):
         return result
 
     def _settle_reported_charge(self, reservation, response):
+        self.reported_usage = {
+            field: getattr(response, field, None)
+            for field in (
+                "response_model", "provider_response_id", "input_tokens",
+                "cached_input_tokens", "output_tokens", "cost_usd", "pricing_source",
+            )
+        }
         if response.cost_usd is not None and (
             response.pricing_source == "provider_reported:openrouter.usage.cost"
         ):

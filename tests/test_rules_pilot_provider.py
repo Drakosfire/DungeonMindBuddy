@@ -68,6 +68,7 @@ def test_each_pass_reserves_before_dispatch_and_unknown_bill_keeps_reservation(
 def test_runner_serializes_pinned_request_and_records_provider_usage(tmp_path, monkeypatch):
     requests = []
     refuse = False
+    cost = 0.00000001
 
     async def create(**request):
         requests.append(request)
@@ -82,7 +83,7 @@ def test_runner_serializes_pinned_request_and_records_provider_usage(tmp_path, m
                 content=json.dumps({key: []}), refusal="refused" if refuse else None,
             ))],
             usage=SimpleNamespace(
-                prompt_tokens=8, completion_tokens=3, total_tokens=11, cost=0.00000001,
+                prompt_tokens=8, completion_tokens=3, total_tokens=11, cost=cost,
                 prompt_tokens_details=SimpleNamespace(cached_tokens=2),
             ),
         )
@@ -181,3 +182,11 @@ def test_runner_serializes_pinned_request_and_records_provider_usage(tmp_path, m
         assert ledger.execute("SELECT billed FROM dispatch ORDER BY id DESC LIMIT 1").fetchone() == (10,)
     failure = json.loads(receipt.read_text().splitlines()[-1])
     assert failure["cost_usd"] == 0.00000001
+    cost = 0.00000004
+    with pytest.raises(SpendLimitExceeded, match="exceeded its reservation"):
+        runner.extract("mechanics", instructions="Extract rules", user_content="Example")
+    failure = json.loads(receipt.read_text().splitlines()[-1])
+    assert failure["cost_usd"] == cost
+    assert failure["response_model"] == DEEPSEEK_FLASH
+    assert failure["uncached_input_tokens"] == 6
+    assert failure["output_tokens"] == 3

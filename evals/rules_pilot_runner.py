@@ -92,6 +92,10 @@ class RulesPilotRunner:
             observation = getattr(exc, "observation", None)
             if observation is not None:
                 record.update(observation.model_dump(mode="json"))
+            record.update({
+                key: value for key, value in provider.reported_usage.items()
+                if value is not None and record.get(key) is None
+            })
             record["error_type"] = type(exc).__name__
             raise
         finally:
