@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 from application_state.agent_conversation import types as ledger
-from application_state.agent_conversation.build_source_free import build_observations, pending_source_work
+from application_state.agent_conversation.build_source_free import build_observations
 from application_state.agent_conversation.build_pending_native import observed_build_source
 from application_state.agent_conversation.native_execution import uses_build_source_observation
 from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
@@ -82,16 +82,16 @@ class PendingBuildSourcePreparation:
 
     def prepare(self, adapter):
         """Publish host contexts only after the transactional access owner returns."""
-        if not uses_build_source_observation(adapter._broker_execution()):
+        execution = adapter._broker_execution()
+        if not uses_build_source_observation(execution):
             raise ValueError('Pending source owner cannot prepare another action family')
         receipt = adapter._broker_receipt()
         observed, _ = build_observations(receipt)
         if observed.managed_world_id != self.world_id:
             raise ValueError('Pending source preparation belongs to another World')
-        stored = observed_build_source(receipt, adapter._broker_execution())
+        stored = observed_build_source(receipt, execution)
         prepared = []
         if stored is None:
-            pending_source_work(adapter._broker_execution())
             if observed.binding is None or observed.requested_or_observed_revision is None:
                 return False  # No later World/head may substitute for an unobserved scope.
             def materialize(turn):
