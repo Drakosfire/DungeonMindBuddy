@@ -305,3 +305,29 @@ def test_prompt_projection_still_requires_durable_authorization(application_stat
         service.append_context_trace(**identity, observation=observation)
     [trace] = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)
     assert not trace.observations
+
+
+def test_observational_snapshot_and_failure_do_not_reconstruct_execution(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation.context_trace import TraceFailure
+    from application_state.errors import ApplicationStateConflictError
+
+    service, turn, identity, _ = _setup_turn()
+    snapshot = TraceContextSnapshot(sequence=0, elapsed_ms=1, stage="after", snapshot_kind="provider_response",
+        materials=[TraceContextMaterial(item_id="response", state="model_context", role="assistant", text="Result")])
+    failure = TraceFailure(sequence=1, elapsed_ms=2, phase="delivery", code="delivery_error")
+    execute = psycopg.Connection.execute
+
+    def execute_without_reconstruction(conn, query, *args, **kwargs):
+        assert "reconstruct_plan_execution" not in query
+        return execute(conn, query, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(psycopg.Connection, "execute", execute_without_reconstruction)
+        assert service.append_context_trace(**identity, observation=snapshot).observations == [snapshot]
+        assert service.append_context_trace(**identity, observation=failure).observations == [snapshot, failure]
+        with pytest.raises(ApplicationStateConflictError, match="stale or expired claim"):
+            service.append_context_trace(
+                **(identity | {"expected_revision": turn.revision - 1}), observation=snapshot)
+
+    [readback] = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)
+    assert readback.observations == [snapshot, failure]
