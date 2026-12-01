@@ -1195,6 +1195,8 @@ def _ordinary_native_case(
     assert len(opening_auths) == len(opening_choices) == 1
     assert opening_auths[0].provider_attempt_id == opening_choices[0].controller_attempt_id
     request_grants = [e for e in turn.graph_context_execution.events if type(e) is NativePlanRequestSearchAuthorizedV1]
+    if prospective and not authoring and not saved_page_only:
+        assert turn.graph_context_execution.policy.action.source_discovery_mode == 'after_source_intent_v1'
     if controller_selected_source_discovery(turn.graph_context_execution):
         assert not request_grants
         initial_grants = [e for e in turn.graph_context_execution.events
@@ -1207,6 +1209,16 @@ def _ordinary_native_case(
             and e.authorization_event_id == grant.event_id)
         assert grant.sequence < search.sequence < opening_auths[0].sequence < opening_choices[0].sequence
         assert grant.request_manifest_sha256 == turn.graph_context_receipt.assembled_input.manifest_sha256
+        if prospective and not authoring and not saved_page_only:
+            from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+
+            scope, = [event for event in turn.graph_context_execution.events
+                      if type(event) is NativePlanAuthorScopeObservedV1]
+            assert scope.sequence < grant.sequence
+            assert len(decision_requests) == 3
+            ballot = json.loads(decision_requests[-1].content)
+            assert all(row['kind'] != 'Source lexical navigation; not evidence or semantic completeness'
+                       for row in ballot['state']['candidates'])
     if selected_references is not None:
         assert turn.graph_context_execution.events[0].kind == 'build_authored_references_captured_v1'
     if authoring:

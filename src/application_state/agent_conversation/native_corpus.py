@@ -360,13 +360,31 @@ def plan_intent_excludes_source_discovery(events):
                for event in events)
 
 
+def plan_source_discovery_settlement(execution, events):
+    """Find settled source authority for an intent-first discovery grant."""
+    from .native_plan_graph_need import NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1
+    from .native_plan_opening import NativePlanAuthorScopeObservedV1
+
+    if getattr(execution.policy.action, 'source_discovery_mode', None) != 'after_source_intent_v1':
+        return None
+    opening = next((event for event in events if type(event) is NativePlanAuthorScopeObservedV1), None)
+    if (opening is None or opening.scope_observation.source_use != 'source_needed'
+            or opening.scope_observation.requested_work != 'discuss'):
+        return None
+    return next((event for event in events
+                 if type(event) in (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1)
+                 and type(event.source_authority) is NativeCorpusAuthorityV1), None)
+
+
 def request_source_discovery_enabled(context, execution):
     from .native_context import NativePlanRequestAdmissionV1, SurfaceNativeContextReceiptV1
     from .native_execution import NativePlanActionV2, NativePlanActionV3
     return (type(context) is SurfaceNativeContextReceiptV1
         and type(context.assembled_input) is NativePlanRequestAdmissionV1
         and type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)
-        and not controller_selected_source_discovery(execution))
+        and not controller_selected_source_discovery(execution)
+        and (execution.policy.action.source_discovery_mode is None
+             or plan_source_discovery_settlement(execution, execution.events) is not None))
 
 
 def validate_request_source_search(execution, grant):
@@ -374,14 +392,25 @@ def validate_request_source_search(execution, grant):
     from .native_execution import NativePlanActionV2, NativePlanActionV3
     prefix = execution.events[:grant.sequence]
     action = execution.policy.action
+    settlement = plan_source_discovery_settlement(execution, prefix)
+    intent_first = getattr(action, 'source_discovery_mode', None) == 'after_source_intent_v1'
+    expected_authority = (t.canonical_sha256(settlement.source_authority) if settlement is not None
+                          else execution.policy.source_authority_sha256)
+    from .native_retrieval import NativePlanAuthorScopeAuthorizedV1, NativePlanGraphNeedAuthorizedV1
+
     if (type(action) not in (NativePlanActionV2, NativePlanActionV3)
             or controller_selected_source_discovery(execution)
+            or (intent_first and settlement is None)
             or grant.context_receipt_sha256 != execution.context_receipt_sha256
             or grant.execution_policy_sha256 != execution.execution_policy_sha256
-            or t.canonical_sha256(grant.authority) != execution.policy.source_authority_sha256
+            or t.canonical_sha256(grant.authority) != expected_authority
             or grant.query_sha256 != sha256(action.intent.message.encode()).hexdigest()
-            or any(isinstance(e, (t.ProviderAttemptAuthorizedEventV1, NativeBodySearchAuthorizedV1,
-                NativeInitialSourceSearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1)) for e in prefix)):
+            or any(isinstance(e, (NativeBodySearchAuthorizedV1, NativeInitialSourceSearchAuthorizedV1,
+                NativePlanRequestSearchAuthorizedV1))
+                or (isinstance(e, t.ProviderAttemptAuthorizedEventV1) and not (
+                    intent_first and (type(e) is NativePlanGraphNeedAuthorizedV1
+                        or (type(e) is NativePlanAuthorScopeAuthorizedV1 and e.intent_opening))))
+                for e in prefix)):
         raise ValueError('Request discovery requires its actual first admitted Plan request')
 
 

@@ -145,7 +145,7 @@ class NativePlanActionV2(NativePlanActionV1):
     action_version: Literal['plan_saved_authored_pages_v2'] = 'plan_saved_authored_pages_v2'
     related_page_catalog: tuple[PagePointer, ...] | None
     # Absent for every historical action; omitted from its canonical commitment.
-    source_discovery_mode: Literal['controller_selection_v1'] | None = Field(
+    source_discovery_mode: Literal['controller_selection_v1', 'after_source_intent_v1'] | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
     @field_validator("related_page_catalog", mode="before")

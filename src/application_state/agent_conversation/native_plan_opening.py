@@ -999,8 +999,10 @@ def validate_opening_prefix(context, prefix, *, execution, author_scope_event_id
         if grants:
             raise ValueError("Conversation-only Plan intent cannot carry a source discovery grant")
         return
-    from .native_corpus import controller_selected_source_discovery
-    if controller_selected_source_discovery(execution):
+    from .native_corpus import controller_selected_source_discovery, plan_source_discovery_settlement
+    if (controller_selected_source_discovery(execution)
+            or (getattr(execution.policy.action, 'source_discovery_mode', None) == 'after_source_intent_v1'
+                and plan_source_discovery_settlement(execution, original_prefix) is None)):
         if grants:
             raise ValueError('Controller-selected discovery cannot use an automatic request grant')
         return
