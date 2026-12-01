@@ -1864,8 +1864,9 @@ class _ClaimFence:
             if session is not None:
                 with self.renewer._lock:
                     if self.renewer._session is session:
-                        self.renewer._turn = session.detach()
                         self.renewer._session = None
+                        if self.renewer._error is None:
+                            self.renewer._turn = session.detach()
 
     def commit_session_source_events(self, method_name, **fields):
         with self.renewer._lock:

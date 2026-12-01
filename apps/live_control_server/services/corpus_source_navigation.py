@@ -893,7 +893,7 @@ class NativeBodyNavigation:
                         event_id=uuid4(), search_event_id=search_event_id, catalog_sha256=digest,
                         retrieval_kind=kind, section_id=section_id) for _, digest, section_id in extents))
                     from application_state.agent_conversation.build_pending_native import read_source_authority
-                    body_authority = (context.authority if turn is None else
+                    body_authority = (session.source_authority() if turn is None else
                         read_source_authority(turn.graph_context_receipt, turn.graph_context_execution))
                     operation = 'source_document_read' if kind == 'full_document' else 'source_section_read'
                     body_group = tuple((h, g, self._read_label(catalogs[digest], g.section_id))

@@ -2626,6 +2626,26 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from dataclasses import replace
+    selected = NativeBodyNavigation._select_with_read_session
+    advanced = []
+
+    def select_at_newer_epoch(navigation, handles, source_session):
+        adapter = navigation.adapter
+        context = adapter.native_corpus_context
+        if any(handle.startswith("native-body:") for handle in handles):
+            authority = context.authority
+            adapter.native_corpus_context = replace(context, authority=authority.model_copy(
+                update={"acquisition_epoch": authority.acquisition_epoch + 1}))
+            advanced.append(True)
+            try:
+                return selected(navigation, handles, source_session)
+            finally:
+                adapter.native_corpus_context = context
+        return selected(navigation, handles, source_session)
+
+    monkeypatch.setattr(NativeBodyNavigation, "_select_with_read_session", select_at_newer_epoch)
     from application_state.agent_conversation.native_plan_session import _SessionAdmission
     guarded_appends = []
     guarded_append = _SessionAdmission._persist_pending_native_read
@@ -2728,6 +2748,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         return
     assert case.response.status_code == 200, case.response.text
     assert acquired_body_reads(case.turn.graph_context_execution)
+    assert advanced
     assert "native_body_read_observed_v1" in guarded_appends
     events = case.turn.graph_context_execution.events
     assert not any(isinstance(event, t.BuildWriterEvidenceSelectionV1) for event in events)
