@@ -2304,7 +2304,7 @@ async function worldTurnIdempotencyKey(worldId: string, turnId: string): Promise
 
 async function confirmedReadOnlyTurn(page: WorldAgentConversationHistoryResponse, stored: StoredPendingPlayTurn) {
   const request = stored.request;
-  if (page.world_id !== request.owner_scope.world_id || page.conversation_state !== "active" || page.active_conversation_id !== page.conversation_id) return false;
+  if (page.world_id !== request.owner_scope.world_id || page.conversation_state !== "active" || page.active_conversation_id !== page.conversation_id) return null;
   const key = await worldTurnIdempotencyKey(request.owner_scope.world_id, request.turn_id);
   const matching = page.turns.filter(turn => {
     const basis = turn.provenance.primary_work;
@@ -2325,7 +2325,7 @@ async function confirmedReadOnlyTurn(page: WorldAgentConversationHistoryResponse
           && isPlayContextProvenanceBound(receipt, turn.provenance, request.owner_scope.world_id);
       })()));
   });
-  return matching.length === 1;
+  return matching.length === 1 ? matching[0] : null;
 }
 
 function completedHistoryTurnMatchesPendingAsk(
@@ -3611,7 +3611,7 @@ export function WorldPlanAgentConversation({
         if (pendingPlayTurn && readOnlyConfirmed) {
           const staged=await stageAutomaticRecovery(page,pendingPlayTurn);
           if(!active||generation!==historyGenerationRef.current||latestRef.current.verifiedWorldId!==verifiedWorldId)return;
-          const cleared=staged||await clearSavedPlayTurn(pendingPlayTurn,true);
+          const cleared=staged||await clearSavedPlayTurn(pendingPlayTurn,true,readOnlyConfirmed.lifecycle_status !== 'completed');
           if(!active||generation!==historyGenerationRef.current||latestRef.current.verifiedWorldId!==verifiedWorldId)return;
           if(cleared){
             sharedConversation?.setPendingTurn(current => current?.turnId === pendingPlayTurn.request.turn_id ? null : current);
@@ -4503,13 +4503,27 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  function clearSavedPlayTurnUnlocked(stored: StoredPendingPlayTurn, confirmedTerminal = false): boolean {
+  function clearSavedPlayTurnUnlocked(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false): boolean {
     try {
       const current = window.localStorage.getItem(stored.storageKey);
       const terminal = confirmedTerminal || sharedConversation?.history?.turns.some((turn) => turn.turn_id === stored.request.turn_id
         && ["completed", "failed", "interrupted"].includes(turn.lifecycle_status));
       if (current !== stored.serialized && !(current === null && terminal)) {
         throw new Error("The saved request changed. Its recovery record was retained.");
+      }
+      if (retainTerminalFailure) {
+        // A failed or interrupted turn has no successful outcome that makes the
+        // original request disposable. Retain exact bytes before retiring it.
+        const kept = keptTurnKey(stored), existing = window.localStorage.getItem(kept);
+        if (existing !== null && existing !== stored.serialized)
+          throw new Error('A different retained request already uses this identity. Both copies were kept.');
+        if (existing === null) {
+          if (current !== stored.serialized) throw new Error('The failed request changed. Its recovery needs inspection.');
+          window.localStorage.setItem(kept, stored.serialized);
+        }
+        if (window.localStorage.getItem(kept) !== stored.serialized)
+          throw new Error('The failed request could not be retained. Its pending copy was kept.');
+        refreshKeptTurns(stored.request.owner_scope.world_id);
       }
       if (stored.storageKey === keptTurnKey(stored)) {
         if (current !== stored.serialized) throw new Error("The retained request changed. Its recovery copy needs inspection.");
@@ -4552,12 +4566,12 @@ export function WorldPlanAgentConversation({
   }
 
 
-  async function clearSavedPlayTurn(stored: StoredPendingPlayTurn, confirmedTerminal = false): Promise<boolean> {
+  async function clearSavedPlayTurn(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false): Promise<boolean> {
     try {
       return await withPendingTurnSlot(stored.request.owner_scope.world_id, () => {
         if(!latestRef.current.mounted||latestRef.current.verifiedWorldId!==stored.request.owner_scope.world_id)
           throw new Error('The World changed. The saved request was retained.');
-        return clearSavedPlayTurnUnlocked(stored,confirmedTerminal);
+        return clearSavedPlayTurnUnlocked(stored,confirmedTerminal,retainTerminalFailure);
       });
     } catch(reason) {
       if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===stored.request.owner_scope.world_id)
@@ -4916,7 +4930,7 @@ export function WorldPlanAgentConversation({
       if (terminalMatches && sharedConversation) {
         if (buildTargetUnavailable) setError(reason.message);
         const staged=await stageAutomaticRecovery(sharedConversation.history!,stored);
-        const cleared=staged||await clearSavedPlayTurn(stored,true);
+        const cleared=staged||await clearSavedPlayTurn(stored,true,terminalMatches.lifecycle_status !== 'completed');
         if(requestRef.current?.token!==token||!latestRef.current.mounted)return;
         if(cleared)sharedConversation.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
 
