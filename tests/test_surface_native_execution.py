@@ -767,6 +767,9 @@ def test_native_build_decodes_source_scope_bound_to_acknowledged_intent():
 @pytest.mark.parametrize("mode", ["source_free", "interrupted", "settled", "wrong_start",
                                  "early_ballot", "wrong_question", "narrowed_world"])
 def test_pending_play_world_resolution_follows_actual_intent(mode):
+    from types import SimpleNamespace
+
+    from apps.live_control_server.services.corpus_source_navigation import _navigation_query
     from application_state.agent_conversation.native_completion import _pending_graph_identity
     from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
     from application_state.agent_conversation.native_execution import effective_native_query, validate_context_binding
@@ -839,6 +842,9 @@ def test_pending_play_world_resolution_follows_actual_intent(mode):
         read_back = type(stored).model_validate_json(stored.model_dump_json(by_alias=True))
         assert validate_context_binding(context, read_back) == stored
         assert effective_native_query(context, stored) == (original.native_query if mode == "settled" else None)
+        assert _navigation_query(SimpleNamespace(
+            graph_context_receipt=context, graph_context_execution=read_back,
+        )) == (original.native_query if mode == "settled" else None)
         assert effective_plan_source_authority(context, stored.events) == (
             original.source_authority if mode == "settled" else None)
         if mode == "settled":
