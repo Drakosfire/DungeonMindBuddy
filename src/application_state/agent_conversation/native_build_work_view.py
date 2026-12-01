@@ -164,7 +164,7 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
                    variant_passage_review=False, bind_lore_page=False,
                    retained_raw_markdown=False, supplied_source_references=False,
                    typed_source_answer=False, lore_page_limitations=False, lore_request_reference=False, lore_outcome=False,
-                   semantic_reply=False, semantic_edit_target=False):
+                   semantic_reply=False, semantic_edit_target=None):
     from .build_primary_context import NATIVE_WORK_SCHEMA
     from .model_markdown import project_model_markdown, project_retained_source_markdown
 
@@ -249,6 +249,9 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
                 pass
             else:
                 work['lore_page_destination'] = witness.model_dump(mode='json')
+    if semantic_edit_target is None:
+        editor = host.get('captured_editor')
+        semantic_edit_target = editor is not None and 'boundary_editor_json' not in editor
     if semantic_edit_target and 'captured_editor' not in host:
         raise ValueError('Semantic edit target requires the captured editor')
     if 'captured_editor' in host:
