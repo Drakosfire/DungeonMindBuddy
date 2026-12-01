@@ -392,3 +392,14 @@ since Rules may advance inside that transaction before settlement. Preserve the 
 check and transaction ordering. Verify ordinary writer authorization at its
 PostgreSQL boundary with before-commit rollback, after-commit recovery, and
 rejection of an unexpected checkpoint suffix.
+
+### Reuse the acknowledged Turn for the final batch precheck
+
+The serial successor to #5346 is `codex/reuse-acknowledged-final-batch` at
+`52ebd7c8d7`. It owns the shared retrieval runtime helper and this handoff.
+Delete duplicate full Build owner reconstruction before the final batch
+precheck. The existing locked App operation remains the durable closure
+owner. Verify ordinary mixed Build and both Stafl final-batch placements.
+The retained #5337 captures reproduced all ten recorded closure read sets
+in local prefix replay. The duplicate owner reconstruction took 32–62 ms
+per batch in that replay. This is a host CPU observation, not wall-time proof.
