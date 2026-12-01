@@ -977,6 +977,17 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         core=native_owner.prepare_native_source_context(managed_world_id=world,principal=GM,
             repository=source_case.repo,resolve_identity=lambda _:source_case.bound)
         ref=ref.model_copy(update={'managed_world_id':world})
+    if mode == 'graph':
+        from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native_owner
+        from tests.test_native_corpus_source_access import GM
+
+        core = native_owner.prepare_native_source_context(
+            managed_world_id=world, principal=GM, repository=graph_lane.repo,
+            resolve_identity=lambda _: SimpleNamespace(
+                managed_world_id=world, native_world_id=world,
+                binding_version=1, provisioning_id="synthetic-play"),
+        )
+        query_context, query_result = query(graph_lane, scope_mode='world', source_context=core)
     from application_state.agent_conversation.authored_graph_references import AuthoredGraphReferenceV1, AuthoredSourceReferenceV1
     references=()
     if mode in {'selected','source_failure'} or mode in deferred_work:
@@ -1012,6 +1023,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             action='end',expected_revision=0,expected_run_revision=basis.run_revision,
             expected_content_sha256=basis.content_sha256,final_thoughts='Players want more exploration next time.'))
     if mode in {'graph','object','mixed'}:intent=intent.model_copy(update={'message':query_result.question})
+    if mode == 'automatic':
+        intent = intent.model_copy(update={'message': 'What does the source-local episode describe?'})
     if mode=='rules':
         intent=intent.model_copy(update={'message':'Can I end my move in an occupied space?'})
     if mode in deferred_work:
@@ -1035,9 +1048,14 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     monkeypatch.setattr(agent,'_managed_world_root',lambda:tmp_path)
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
         lambda **_:('openai-api','gpt-6-luna','https://api.openai.com/v1'))
-    monkeypatch.setattr('apps.live_control_server.services.plan_source_turn.prepare',
-        lambda world_id,*_args,**_kwargs:(core,core.authority) if core is not None else (None,t.NativeCorpusUnavailableV1(
-            managed_world_id=world_id,failure_code='native_source_head_unavailable')))
+    source_preparations = []
+
+    def prepare_source(world_id, *_args, **_kwargs):
+        source_preparations.append(len(decisions.calls))
+        return (core, core.authority) if core is not None else (None, t.NativeCorpusUnavailableV1(
+            managed_world_id=world_id, failure_code='native_source_head_unavailable'))
+
+    monkeypatch.setattr('apps.live_control_server.services.plan_source_turn.prepare', prepare_source)
     class Decisions(Finish):
         async def handle_async_request(self,request):
             if mode=='unknown':
@@ -1048,9 +1066,21 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             if not opening and mode not in {'automatic','rules','graph'}:
                 return await super().handle_async_request(request)
             self.calls.append(request)
+            if mode == 'automatic' and not opening:
+                assert 'They supply no writer evidence' in body['state']['writer_passage_guidance']
+                assert 'Acquired sources remain available to the writer' not in body['state'].get(
+                    'source_catalogue_guidance', '')
             answers={}
             for name,question in body['questions'].items():
-                include=name.startswith('candidate_') and body['state']['candidates'][int(name.split('_')[1])]['kind']==('public_rules_lookup' if mode=='rules' else 'Native Graph object; open its complete admitted statement and assertion support' if mode=='graph' else 'Explicit admitted full-source read; metadata choice, not evidence') and len(self.calls)==2
+                candidate_kind = {
+                    'rules': 'public_rules_lookup',
+                    'graph': 'Native Graph object; open its complete admitted statement and assertion support',
+                    'automatic': 'Exact source section',
+                }.get(mode)
+                candidates = body['state'].get('candidates', [])
+                target = next((index for index, row in enumerate(candidates)
+                               if row['kind'] == candidate_kind), None)
+                include = name == f'candidate_{target}' and len(self.calls) == 2
                 if opening:
                     choice = (deferred_work[mode][0] if mode in deferred_work else
                               'read_source' if mode in {'automatic','rules','graph'} else 'discuss')
@@ -1070,13 +1100,24 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             body=json.loads(wire_request.content)
             frames=[json.loads(row['content']) for row in body['input'] if row['content'].startswith('{')]
             work=next(frame for frame in frames if 'current_play' in frame)
-            evidence=next(frame for frame in frames if 'native_body_evidence' in frame)
+            from application_state.agent_conversation.native_evidence_view import render_world_evidence, semantic_frame
+            from application_state.agent_conversation.native_writer import NATIVE_WRITER_TYPES, model_frame
+
+            turn = self.adapter.fence.turn
+            execution = turn.graph_context_execution
+            authorization = next(event for event in execution.events if type(event) in NATIVE_WRITER_TYPES)
+            prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
+            evidence = semantic_frame(model_frame(turn.graph_context_receipt, prefix),
+                alias_campaign_scope=True)
+            assert body['input'][-1] == {'role': 'user', 'content': render_world_evidence(evidence)}
             selected=next(row for source in work['current_play'] if source['source_kind']=='scene_note'
                 for row in source['text_blocks'])
             answer_segments=[dict(kind='authored_excerpt',selection_id=selected['selection_id'])]
             if mode in {'selected','automatic','mixed'}:
                 excerpts=evidence['native_body_evidence']['excerpts']
                 assert len(excerpts)==1
+                if mode == 'automatic':
+                    assert excerpts[0]['extent_kind'] == 'section'
                 answer_segments.append(dict(kind='native_body_claim',text=excerpts[0]['text'].strip(),
                     excerpt_handles=[excerpts[0]['excerpt_handle']]))
             if mode in {'graph','object','mixed'}:
@@ -1223,6 +1264,21 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     assert len(decisions.calls) == expected_decisions and len(wire.calls) == 1
     stored=AgentConversationService().list_turns(world,wire.adapter.turn.conversation_id)[-1]
     if mode=='rules':stored=stored.base_projection.turn
+    if mode in {'work', 'automatic'}:
+        from application_state.agent_conversation.native_play_source_settlement import (
+            NativePlaySourceSettledV1, NativePlaySourceStartedV1,
+        )
+        source_events = [event for event in stored.graph_context_execution.events
+                         if type(event) in (NativePlaySourceStartedV1, NativePlaySourceSettledV1)]
+        if mode == 'work':
+            assert source_preparations == []
+            assert source_events == []
+        else:
+            assert source_preparations == [1]
+            started, settled = source_events
+            assert settled.started_event_id == started.event_id
+            assert started.kind in appended and settled.kind in appended
+
     if openings:
         from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
 
@@ -1273,9 +1329,24 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     if mode == "automatic":
         conclusion, = [event for event in stored.graph_context_execution.events
                        if event.kind == "native_read_batch_concluded_v1"]
-        assert appended.index("native_direct_source_observed_v1") < appended.index(conclusion.kind)
-        assert "native_direct_source_authorized_v1" in appended
-        assert "native_direct_source_observed_v1" in appended
+        assert appended.index("native_body_read_observed_v1") < appended.index(conclusion.kind)
+        assert len(conclusion.read_event_ids) == 1
+        events = stored.graph_context_execution.events
+        intent = next(event for event in events if event.kind == "native_play_intent_selected_v1")
+        grant = next(event for event in events if event.kind == "native_plan_request_search_authorized_v1")
+        search = next(event for event in events if event.kind == "native_body_search_observed_v1")
+        ballot = next(event for event in events[search.sequence + 1:]
+                      if event.kind == "native_retrieval_authorized_v1")
+        assert intent.sequence < grant.sequence < search.sequence < ballot.sequence
+        assert grant.source_settlement_event_id == intent.event_id
+        assert search.authorization_event_id == grant.event_id
+        from application_state.agent_conversation.native_retrieval import validate_decision_phases
+
+        for prefix_end in (grant.sequence, search.sequence):
+            prefix = [*events[:prefix_end], ballot.model_copy(update={"sequence": prefix_end})]
+            early = stored.graph_context_execution.model_copy(update={"events": prefix})
+            with pytest.raises(ValueError, match="First Play retrieval requires settled bounded discovery"):
+                validate_decision_phases(early)
         import psycopg
         with psycopg.connect(application_state_dsn) as conn:
             assert conn.execute(
@@ -1301,6 +1372,21 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert choice < next(event.sequence for event in events if isinstance(event, t.NativeAuthoredSourceReadV1))
     if mode=='memory':assert stored.completion.answer_segments[-1].kind=='session_summary'
     if mode in {'graph','object','mixed'}:assert stored.completion.native_assertion_citations
+    if mode == 'graph':
+        from hashlib import sha256
+
+        from apps.live_control_server.services import native_graph_reads
+        from apps.live_control_server.services.native_statement_clause_reads import open_assertion_source
+        from tests.test_native_plan_statements import bound
+
+        monkeypatch.setattr(native_graph_reads, "resolve_managed_world_binding", lambda _: bound(graph_lane))
+        monkeypatch.setattr(native_graph_reads.statements.native, "repository", lambda: graph_lane.repo)
+        citation = stored.completion.native_assertion_citations[0]
+        assert citation.read_revision_id == query_result.authority.revision_id
+        opened = open_assertion_source(world_id=world, turn_id=stored.turn_id, citation_index=0, principal=GM)
+        assert opened.citation == citation
+        assert sha256(opened.content.encode()).hexdigest() == citation.span_sha256
+
     if mode in {'object','mixed'}:
         assert stored.graph_context_execution.policy.action.intent.authored_references.references==references
         events=stored.graph_context_execution.events

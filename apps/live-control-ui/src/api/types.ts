@@ -1248,11 +1248,12 @@ export interface DeferredBuildCitationMembership {
   statements:[string,string][];
   assertions:[string,string][];
   settled_revision_id?:string;
+  settled_graph?:import("./nativeGraphInspection").InspectionPin;
 }
 export interface BuildSourceObservationV1 {
   schema:'dmb_build_source_observation_v1';managed_world_id:string;
   binding:{managed_world_id:string;native_world_id:string;binding_version:number;provisioning_id:string|null}|null;
-  requested_revision_id:string|null;observed_head_revision_id:string|null;deferred_head?:true;
+  requested_revision_id:string|null;observed_head_revision_id:string|null;deferred_head?:true;resolution_pending?:true;
 }
 export interface BuildConversationObservationV1 {
   conversation_id:string;pointer_revision:number;

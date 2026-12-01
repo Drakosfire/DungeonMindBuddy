@@ -388,7 +388,8 @@ it('accepts an inert pending proposal only for its completed receipt without cit
 });
 
 const observedCitationCases = ['valid','missing','root','producer','assertion','extra','revision','native-world',
-  'deferred','deferred-missing-revision','deferred-foreign-revision'];
+  'deferred','deferred-missing-revision','deferred-foreign-revision',
+  'unresolved','unresolved-explicit','unresolved-missing-pin','unresolved-foreign-pin','unresolved-wrong-revision'];
 it.each(observedCitationCases.flatMap(mutation => ([['historical',mutation],['shared',mutation]] as const)))(
   'binds %s Build Graph citations to the settled membership and captured scope: %s', (format,mutation)=>{
     const original=authoredContext(), r=original.receipt, answer=original.completion;
@@ -422,7 +423,23 @@ it.each(observedCitationCases.flatMap(mutation => ([['historical',mutation],['sh
           mutation === 'deferred-foreign-revision' ? 'foreign-revision' : authority.revision_id;
       }
     }
-    const valid = ['valid', 'deferred'].includes(mutation);
+    if (mutation.startsWith('unresolved')) {
+      const observation = c.receipt.source_observation;
+      observation.binding = null;
+      observation.observed_head_revision_id = null;
+      observation.requested_revision_id = mutation === 'unresolved-explicit' ? authority.revision_id
+        : mutation === 'unresolved-wrong-revision' ? 'other-revision' : null;
+      observation.resolution_pending = true;
+      if (mutation !== 'unresolved-missing-pin') {
+        c.deferred_build_citations.settled_graph = {
+          managed_world_id: authority.managed_world_id,
+          native_world_id: mutation === 'unresolved-foreign-pin' ? 'other-native-world' : authority.native_world_id,
+          binding_version: authority.binding_version, revision_id: authority.revision_id,
+          scope_mode: 'world', campaign_id: null,
+        };
+      }
+    }
+    const valid = ['valid', 'deferred', 'unresolved', 'unresolved-explicit'].includes(mutation);
     if (format === 'historical') {
       expect(isBuildPendingContext(c,buildWork,()=>true)).toBe(valid);
     } else {

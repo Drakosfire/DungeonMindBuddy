@@ -65,6 +65,6 @@ def test_captured_session_requires_exact_registered_recap(monkeypatch, change):
     monkeypatch.setattr('dungeonmind.application.vnext.list_admitted_native_text_sources',
                         lambda _: N(sources=[item]))
     name = 'Source name unavailable' if change in {'world', 'revision', 'hash'} else 'Named recap'
-    assert display.captured_source_presentation(prepared.access, 'world') == {
+    assert display.captured_source_presentation(display.source_display_rows(prepared.access, 'world')) == {
         ('source', 'revision', 'hash'): (name, 9 if change == 'exact' else 'unestablished',
                                          metadata['campaign_id'] if change in {'exact', 'opaque'} else None)}

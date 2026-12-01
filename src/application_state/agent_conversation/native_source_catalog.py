@@ -14,6 +14,9 @@ from .native_source_navigation import origin_payload, origin_artifact
 from .native_source_scope import source_scope_matches, SCOPE_FIELDS
 
 SELECTOR = "markdown_sections_v1"
+FRONTMATTER_SELECTOR = "markdown_sections_v2"
+RECAP_AUTHORITY_SELECTOR = "markdown_sections_v3"
+FRONTMATTER_LABEL = "Source metadata"
 
 
 @dataclass(frozen=True)
@@ -28,7 +31,34 @@ class NativeSourceCatalogMaterial:
     markdown: str = field(repr=False)
 
 
-def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, content_sha256):
+def _recap_body_start(lines):
+    """Find this corpus's leading key/value recap metadata without changing offsets."""
+    if lines[0].rstrip("\r\n") != "---":
+        return 0
+    for i, line in enumerate(lines[1:], 1):
+        if line.rstrip("\r\n") in {"---", "..."}:
+            break
+    else:
+        return 0
+    entries = {}
+    for line in lines[1:i]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        key, delimiter, value = line.rstrip("\r\n").partition(":")
+        if not delimiter or not re.fullmatch(r"[A-Za-z_][\w-]*", key):
+            return 0
+        entries[key] = value.strip()
+    if (entries.get("source_class") != "observed_session_recap"
+            and not (entries.get("session") and (entries.get("campaign") or entries.get("campaign_id")))):
+        return 0
+    body = i + 1
+    while body < len(lines) and not lines[body].strip():
+        body += 1
+    return body
+
+
+def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, content_sha256,
+                    selector_policy=SELECTOR):
     if sha256(markdown.encode("utf-8")).hexdigest() != content_sha256 or not markdown.strip():
         raise ValueError("Catalog source bytes differ from immutable revision")
     lines = markdown.splitlines(keepends=True)
@@ -36,9 +66,13 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
     for line in lines:
         starts.append(cursor)
         cursor += len(line)
+    recap_selector = selector_policy in (FRONTMATTER_SELECTOR, RECAP_AUTHORITY_SELECTOR)
+    if selector_policy != SELECTOR and not recap_selector:
+        raise ValueError("Unknown native source selector policy")
+    first_body = _recap_body_start(lines) if recap_selector else 0
     headings, parents, fence = [], [], None
     previous_plain = None
-    for index, raw in enumerate(lines):
+    for index, raw in enumerate(lines[first_body:], first_body):
         line = raw.rstrip("\r\n")
         marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
         if fence is not None:
@@ -65,14 +99,45 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
             parents.pop()
         parents.append((level, label))
         headings.append((start, " › ".join(item[1] for item in parents)))
-    if not headings:
-        headings = [(0, "Full source")]
-    elif headings[0][0] > 0:
-        headings.insert(0, (0, "Introduction"))
+    if (not headings or (len(headings) == 1 and headings[0][0] == first_body)):
+        if recap_selector and first_body < len(lines):
+            first_label = headings[0][1] if headings else "Passage 1"
+            boundaries = [first_body]
+            seen_content = False
+            for i in range(first_body, len(lines)):
+                if lines[i].strip():
+                    if seen_content and not lines[i - 1].strip():
+                        boundaries.append(i)
+                    seen_content = True
+            if len(boundaries) == 1:
+                prose_lines = [i for i in range(first_body, len(lines)) if lines[i].strip()]
+                if len(prose_lines) > 1:
+                    boundaries.append(prose_lines[len(prose_lines) // 2])
+            headings = [(first_body, first_label)] + [
+                (line, f"Passage {n}") for n, line in enumerate(boundaries[1:], 2)]
+        elif not headings:
+            headings = [(first_body, "Full source")] if first_body < len(lines) else []
+    elif headings[0][0] > first_body:
+        headings.insert(0, (first_body, "Introduction"))
+    if selector_policy == RECAP_AUTHORITY_SELECTOR:
+        from graph_memory.extraction.recap_source_authority import recap_planning_lines
+
+        planning_lines = recap_planning_lines(markdown)
+        boundaries = dict(headings)
+        for index in range(first_body + 1, len(lines)):
+            was_planning = index in planning_lines
+            is_planning = index + 1 in planning_lines
+            if is_planning and not was_planning:
+                boundaries.setdefault(index, "Planning notes")
+            elif was_planning and not is_planning:
+                boundaries.setdefault(index, "Recap")
+        headings = sorted(boundaries.items())
+    if first_body:
+        headings.insert(0, (0, FRONTMATTER_LABEL))
     result = []
     for ordinal, (start, label) in enumerate(headings):
         end = headings[ordinal+1][0] if ordinal+1 < len(headings) else len(lines)
-        identity = {"selector_policy": SELECTOR, "source_artifact_id": source_artifact_id,
+        identity = {"selector_policy": selector_policy, "source_artifact_id": source_artifact_id,
             "native_source_revision_id": native_source_revision_id, "content_sha256": content_sha256,
             "line_start": start+1, "line_end": end}
         result.append(t.NativeSourceSectionDescriptorV1(section_id=t._canonical_sha256(identity), label=label,

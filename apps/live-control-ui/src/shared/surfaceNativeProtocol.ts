@@ -98,21 +98,23 @@ export function isSurfaceNativeCompletion(
   const deferredHead=observed?.deferred_head===true;
   let settledRevision:string|undefined;
   let settledGraph:import('../api/nativeGraphInspection').InspectionPin|undefined;
+  const buildNeedsPin=observed?.resolution_pending===true;
   const planNeedsPin=q?.schema==='dmb_native_plan_graph_query_pending_v1'&&q.authority===undefined;
   if(membership!==undefined) {
     if(!pending||!exact(membership,['context_receipt_sha256','producing_provider_attempt_id','statements','assertions',
-      ...(deferredHead?['settled_revision_id']:[]),...(planNeedsPin?['settled_graph']:[])])
+      ...(deferredHead?['settled_revision_id']:[]),...(planNeedsPin||buildNeedsPin?['settled_graph']:[])])
       ||membership.context_receipt_sha256!==r.context_receipt_sha256
       ||membership.producing_provider_attempt_id!==v.producing_provider_attempt_id)return false;
     if(deferredHead) {
       if(!('settled_revision_id' in membership)||!text(membership.settled_revision_id))return false;
       settledRevision=membership.settled_revision_id;
     }
-    if(planNeedsPin) {
+    if(planNeedsPin||buildNeedsPin) {
       const pin='settled_graph' in membership?membership.settled_graph:undefined;
       if(!exact(pin,['managed_world_id','native_world_id','binding_version','revision_id','scope_mode','campaign_id'])
         ||pin.managed_world_id!==nativeWorkWorld(r.work_context)||!text(pin.native_world_id)
-        ||!integer(pin.binding_version,1)||!text(pin.revision_id)||pin.scope_mode!=='world'||pin.campaign_id!==null)return false;
+        ||!integer(pin.binding_version,1)||!text(pin.revision_id)||pin.scope_mode!=='world'||pin.campaign_id!==null
+        ||(buildNeedsPin&&observed.requested_revision_id!==null&&pin.revision_id!==observed.requested_revision_id))return false;
       settledGraph=pin as import('../api/nativeGraphInspection').InspectionPin;
     }
     for(const family of ['statements','assertions'] as const) {
@@ -173,7 +175,10 @@ export function isSurfaceNativeCompletion(
       if(seen.has(key))return false;seen.add(key);
       if(family==='native_body_citations'){if(!sources.has(index)||c.line_end<c.line_start
         ||('prior_reference' in c && (work.surface_id!=='build'||!isLorePageDraft(v.collaboration))))return false;cited.add(index);continue;}
-      if(q===null) {
+      if(q===null&&buildNeedsPin) {
+        if(!settledGraph||c.managed_world_id!==settledGraph.managed_world_id
+          ||c.native_world_id!==settledGraph.native_world_id||c.read_revision_id!==settledGraph.revision_id)return false;
+      } else if(q===null) {
         if(!observed?.binding||c.managed_world_id!==observed.managed_world_id
           ||c.native_world_id!==observed.binding.native_world_id
           ||c.read_revision_id!==(deferredHead?settledRevision:observed.requested_revision_id??observed.observed_head_revision_id))return false;
@@ -372,8 +377,10 @@ export function isSurfaceNativeContext(
 /** Observed pointers do not grant permission to read a source. */
 function isBuildSourceObservation(o:unknown,world:string):o is BuildSourceObservationV1 {
   const deferred=typeof o==='object'&&o!==null&&'deferred_head' in o;
+  const unresolved=typeof o==='object'&&o!==null&&'resolution_pending' in o;
   if(!exact(o,['schema','managed_world_id','binding','requested_revision_id','observed_head_revision_id',
-      ...(deferred?['deferred_head']:[])])
+      ...(deferred?['deferred_head']:[]),...(unresolved?['resolution_pending']:[])])
+    ||unresolved&&(o.resolution_pending!==true||deferred||o.binding!==null||o.observed_head_revision_id!==null)
     ||deferred&&(o.deferred_head!==true||o.binding===null||o.requested_revision_id!==null||o.observed_head_revision_id!==null)
     ||o.schema!=='dmb_build_source_observation_v1'||o.managed_world_id!==world
     ||!(o.requested_revision_id===null||text(o.requested_revision_id))

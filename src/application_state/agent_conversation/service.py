@@ -1855,7 +1855,7 @@ class AgentConversationService:
     def _lock_execution_append_turn(self, conn, world_id, turn_id):
         return repo.lock_turn(conn, world_id, turn_id)
 
-    def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution):
+    def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution, locked_turn=None):
         from .native_execution import BuildPendingExecutionV1, NativeBuildActionV1, NativePlayActionV1, SurfaceNativeExecutionV1
 
         checkpoint_surface = (type(execution) is BuildPendingExecutionV1
@@ -1864,8 +1864,10 @@ class AgentConversationService:
         if checkpoint_surface and conn.execute(
             "SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn_id,),
         ).fetchone() is not None:
-            previous = self._lock_execution_append_turn(conn, world_id, turn_id)
-            if previous is None or previous.revision != expected_revision:
+            # Reuse a turn only while the caller still holds its original lock.
+            previous = locked_turn if locked_turn is not None else self._lock_execution_append_turn(conn, world_id, turn_id)
+            if previous is None or (previous.world_id, previous.turn_id, previous.revision) != (
+                    world_id, turn_id, expected_revision):
                 return None
             return repo.append_retrieval_checkpoint(conn, previous, execution)
         return repo.update_graph_execution(conn, world_id=world_id, turn_id=turn_id,
@@ -2424,13 +2426,14 @@ class AgentConversationService:
             from .native_plan_opening import NativePlanAuthorScopeObservedV1
             if isinstance(event, (PlanJevRetrievalSelectionV1, PlanRequestedWorkSelectedV1,
                     NativePlanAuthorScopeObservedV1)):
+                from .context_trace_store import selection_response_trace
+                from .native_retrieval import NATIVE_RETRIEVAL_SELECTION_TYPES
                 from .plan_jev_decision import verify_selection
                 try:
-                    captured = conn.execute(
-                        "SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s",
-                        (turn.turn_id, turn.attempt),
-                    ).fetchone()
-                    verify_selection(turn, event, plan_jev_selection_proof, captured[0] if captured else None)
+                    label = ("unvalidated-native-retrieval-result" if type(event) in NATIVE_RETRIEVAL_SELECTION_TYPES
+                             else "unvalidated-plan-jev-result")
+                    capture = selection_response_trace(conn, turn, f"{label}:{event.controller_attempt_id}")
+                    verify_selection(turn, event, plan_jev_selection_proof, capture)
                     if isinstance(event, PlanJevRetrievalSelectionV1) and event.operation == "finish_retrieval":
                         from .rules_authority_store import load_turn_rules_locked
                         from .rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
@@ -2665,18 +2668,24 @@ class AgentConversationService:
                 from .native_reads import (_NativeReadOperation, authorize_body_reads_locked,
                     authorize_body_search_locked, authorize_direct_sources_locked,
                     authorize_initial_source_search_locked, authorize_read)
+                from .native_play_source_settlement import NativePlaySourceStartedV1
+
+                starts_source_checkpoint = (
+                    type(event) is NativePlaySourceStartedV1
+                    or type(native_source_materializer) is _NativeReadOperation
+                    and native_source_materializer.producer in (
+                        authorize_read, authorize_body_search_locked, authorize_initial_source_search_locked,
+                        authorize_body_reads_locked, authorize_direct_sources_locked)
+                )
                 if (type(execution) is SurfaceNativeExecutionV1
                         and type(execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1)
-                        and type(native_source_materializer) is _NativeReadOperation
-                        and native_source_materializer.producer in (
-                            authorize_read, authorize_body_search_locked, authorize_initial_source_search_locked,
-                            authorize_body_reads_locked, authorize_direct_sources_locked)):
+                        and starts_source_checkpoint):
                     repo._activate_plan_checkpoint(conn, turn)
                     updated = repo.append_retrieval_checkpoint(conn, turn, updated_execution)
                 else:
                     updated = self._persist_execution_append(
                         conn, world_id=world_id, turn_id=turn_id,
-                        expected_revision=expected_revision, execution=updated_execution,
+                        expected_revision=expected_revision, execution=updated_execution, locked_turn=turn,
                     )
             if (
                 updated is not None and isinstance(event, ValidatedSourceReadEventV2)
@@ -2833,6 +2842,16 @@ class AgentConversationService:
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=selection, duplicate_key="event_id")
 
+    def record_play_source_preparation(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, event):
+        from .native_play_source_settlement import NativePlaySourceSettledV1, NativePlaySourceStartedV1
+
+        if type(event) not in (NativePlaySourceStartedV1, NativePlaySourceSettledV1):
+            raise ApplicationStateValidationError("Play source preparation requires a typed event")
+        return self._append_graph_execution_event(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            event=event, duplicate_key="event_id")
+
     def record_build_plan_output_contract(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event):
         from .types import BuildPlanOutputContractV1
@@ -2953,7 +2972,7 @@ class AgentConversationService:
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending writer claim expired during input verification')
             updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=prospective)
+                expected_revision=expected_revision, execution=prospective, locked_turn=turn)
             if updated is None:
                 raise ApplicationStateConflictError('Pending writer lost its claim before atomic admission')
             return updated, True
@@ -3217,10 +3236,11 @@ class AgentConversationService:
             producer=authorize_initial_source_search_locked, event_id=event_id)
 
     def authorize_native_plan_request_search(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, event_id):
+            expected_revision, expected_attempt, event_id, authorize_current_access=None):
         from .native_reads import authorize_request_source_search_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
+            authorize_current_access=authorize_current_access,
             producer=authorize_request_source_search_locked, event_id=event_id)
 
     def authorize_native_body_search(self, world_id, conversation_id, turn_id, *,
@@ -3448,7 +3468,7 @@ class AgentConversationService:
         perform their own current-access checks.
         """
         from . import types as t
-        from .native_execution import NativeBuildSourceSettledV1
+        from .native_execution import NativeBuildSourceSettledV1, NativeBuildSourceUnavailableV1, uses_build_passage_admission
         from .build_source_free import build_observations, pending_source_work, validate_pending_source_settlement
         from .native_plan_assertions import NativeGraphQueryV4
         from .native_plan_statements import NativePlanQueryUnavailableV1
@@ -3475,7 +3495,9 @@ class AgentConversationService:
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             observed, _ = build_observations(before.graph_context_receipt)
-            if observed.binding is None or observed.requested_or_observed_revision is None:
+            if any(type(event) is NativeBuildSourceUnavailableV1 for event in before.graph_context_execution.events):
+                raise ApplicationStateConflictError('Pending source was already resolved as unavailable')
+            if not observed.resolution_pending and (observed.binding is None or observed.requested_or_observed_revision is None):
                 raise ApplicationStateConflictError('Pending native source has no captured scope to prepare')
             captured_receipt = before.graph_context_receipt
             captured_message, work_event_id = before.user_text, work.event_id
@@ -3486,23 +3508,33 @@ class AgentConversationService:
                       before.submitted_intent_fingerprint_v2)
         # No App transaction/row lock remains held during external source IO.
         prepared = materialize_source(before)
-        if (type(prepared) is not tuple or len(prepared) != 2
-                or type(prepared[0]) is not t.NativeCorpusAuthorityV1
-                or type(prepared[1]) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)):
-            raise ApplicationStateValidationError('Source preparation must return its actual authority and query owner models')
-        try:
-            settlement = NativeBuildSourceSettledV1.model_validate_json(json.dumps({
-                'event_id': str(event_id), 'sequence': event_sequence,
-                'pending_context_receipt_sha256': frozen[0], 'work_event_id': str(work_event_id),
-                'admitted_from_revision': expected_revision,
-                'source_authority': prepared[0].model_dump(mode='json', by_alias=True),
-                'native_query': prepared[1].model_dump(mode='json', by_alias=True)}))
-            validate_pending_source_settlement(captured_receipt, settlement)
-            if getattr(settlement.native_query, 'question', captured_message) != captured_message:
-                raise ValueError('Prepared source query changed the submitted request')
-        except (ValueError, TypeError, KeyError, AttributeError) as exc:
-            raise ApplicationStateValidationError(str(exc)) from exc
-        prepared = (settlement.source_authority, settlement.native_query)
+        if type(prepared) is t.NativeCorpusUnavailableV1:
+            if (not observed.resolution_pending or prepared.managed_world_id != world_id
+                    or prepared.failure_code not in {'native_source_identity_unavailable', 'native_source_head_unavailable'}):
+                raise ApplicationStateValidationError('Only verified deferred source absence may settle as unavailable')
+            settlement = NativeBuildSourceUnavailableV1(event_id=event_id, sequence=event_sequence,
+                pending_context_receipt_sha256=frozen[0], work_event_id=work_event_id,
+                failure_code=prepared.failure_code)
+        else:
+            if (type(prepared) is not tuple or len(prepared) != 2
+                    or type(prepared[0]) is not t.NativeCorpusAuthorityV1
+                    or type(prepared[1]) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)):
+                raise ApplicationStateValidationError('Source preparation must return its actual authority and query owner models')
+            try:
+                settlement = NativeBuildSourceSettledV1.model_validate_json(json.dumps({
+                    'event_id': str(event_id), 'sequence': event_sequence,
+                    'pending_context_receipt_sha256': frozen[0], 'work_event_id': str(work_event_id),
+                    'admitted_from_revision': expected_revision,
+                    **({'build_passage_admission': True, 'bounded_source_opening': True} if getattr(
+                        before.graph_context_execution.policy, 'build_request_opening', None) is True else {}),
+                    'source_authority': prepared[0].model_dump(mode='json', by_alias=True),
+                    'native_query': prepared[1].model_dump(mode='json', by_alias=True)}))
+                validate_pending_source_settlement(captured_receipt, settlement)
+                if getattr(settlement.native_query, 'question', captured_message) != captured_message:
+                    raise ValueError('Prepared source query changed the submitted request')
+            except (ValueError, TypeError, KeyError, AttributeError) as exc:
+                raise ApplicationStateValidationError(str(exc)) from exc
+            prepared = (settlement.source_authority, settlement.native_query)
         with self._transaction(_ready_dsn()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
@@ -3523,8 +3555,12 @@ class AgentConversationService:
                     prior.model_copy(update={'events': [*prior.events, settlement]}))
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=execution)
+            if uses_build_passage_admission(execution):
+                # Keep the large discovered query in the append-only suffix.
+                updated = self._persist_pending_native_read(conn, current, execution)
+            else:
+                updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                    expected_revision=expected_revision, execution=execution, locked_turn=current)
             if updated is None:
                 raise ApplicationStateConflictError('Pending source claim changed before append')
             return updated, True
@@ -3627,7 +3663,11 @@ class AgentConversationService:
             observed = BuildAppPageCatalogObservedV1.model_validate_json(json.dumps({
                 'event_id': str(event_id), 'sequence': sequence, 'work_event_id': str(work_event_id),
                 'pending_context_receipt_sha256': frozen[0], 'admitted_from_revision': expected_revision,
-                'pages': [page.model_dump(mode='json') if type(page) is PagePointer else page for page in pages]}))
+                'pages': [page.model_dump(mode='json') if type(page) is PagePointer else page for page in pages],
+                **({'shared_ballot': True} if (
+                    before.graph_context_execution.policy.build_request_opening is True
+                    and work.requested_work == 'discuss' and work.resolution.get('source_scope') == 'source_lookup'
+                    and work.resolution.get('barrier') is None) else {})}))
             prepared_execution = type(before.graph_context_execution).model_validate_json(json.dumps(
                 before.graph_context_execution.model_dump(mode='json', by_alias=True) | {
                     'events': [event.model_dump(mode='json', by_alias=True)
@@ -3877,6 +3917,21 @@ class AgentConversationService:
         if calls != observed:
             raise ValueError('Pending retrieval cannot finish with an unresolved Rules read')
 
+    def _check_pending_native_read_access(self, authorize, conn, turn, pages):
+        return authorize(conn, turn, pages)
+
+    def _persist_pending_native_read(self, conn, turn, execution):
+        repo._activate_plan_checkpoint(conn, turn)
+        return repo.append_retrieval_checkpoint(conn, turn, execution)
+
+    def _validate_pending_native_read_owner(self, turn):
+        from .build_pending_native import pending_native_owner
+
+        try:
+            pending_native_owner(turn)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise ApplicationStateValidationError(str(exc)) from exc
+
     def _pending_native_read_operation(self, world_id, conversation_id, turn_id, *,
                                        expected_revision, expected_attempt, producer,
                                        authorize_current_access, **arguments):
@@ -3888,14 +3943,13 @@ class AgentConversationService:
         from .native_reads import (_NativeReadOperation, authorize_read,
             observe_selected_read_locked, authorize_direct_sources_locked,
             observe_direct_sources_locked,
-            authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked)
+            authorize_request_source_search_locked, authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked)
         from .native_batch_completion import conclude_selected_batch
-        from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
                              authorize_direct_sources_locked, observe_direct_sources_locked,
-                             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked, conclude_selected_batch))
+                             authorize_request_source_search_locked, authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked, conclude_selected_batch))
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(authorize_current_access)):
@@ -3904,12 +3958,9 @@ class AgentConversationService:
         with self._transaction(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
-            try:
-                pending_native_owner(turn)
-            except (ValueError, TypeError, KeyError, AttributeError) as exc:
-                raise ApplicationStateValidationError(str(exc)) from exc
+            self._validate_pending_native_read_owner(turn)
             pages = pending_writer_access_pages(turn)
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize pending native IO')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired before materialization')
@@ -3918,11 +3969,11 @@ class AgentConversationService:
                     self._require_pending_native_rules_closed(conn, turn)
                 except ValueError as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
-            produced = operation(conn, turn)
+            produced = self._materialize_execution_source(operation, conn, turn)
             events = produced if type(produced) is tuple else (produced,)
             if not events:
                 raise ApplicationStateValidationError('Pending native producer returned no records')
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access changed during pending native IO')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired during materialization')
@@ -3940,8 +3991,7 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired before append')
-            repo._activate_plan_checkpoint(conn, turn)
-            updated = repo.append_retrieval_checkpoint(conn, turn, execution)
+            updated = self._persist_pending_native_read(conn, turn, execution)
             if updated is None:
                 raise ApplicationStateConflictError('Pending native IO lost its claim fence')
             return updated, True
@@ -3984,6 +4034,7 @@ class AgentConversationService:
         This grants dispatch admission only. Core public access and selected-read
         admission remain with their existing IO owners. Exact replay is non-fresh.
         """
+        from .build_pending_native import _guarded_pending_native_prefix
         from .native_retrieval import NativeRetrievalAuthorizedV1, verify_input
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
@@ -4000,13 +4051,14 @@ class AgentConversationService:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             pages = pending_writer_access_pages(turn)
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize native retrieval')
             try:
-                verify_input(turn, authorization, prepared_input_proof)
+                with _guarded_pending_native_prefix(turn):
+                    verify_input(turn, authorization, prepared_input_proof)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access changed during native retrieval proof')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native retrieval claim expired during proof')
@@ -4021,6 +4073,7 @@ class AgentConversationService:
                                         expected_revision, expected_attempt, selection,
                                         producer_proof, authorize_current_access):
         """Join native choices to their protected actual SDK request/response."""
+        from .build_pending_native import _guarded_pending_native_prefix
         from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, verify_selection
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
@@ -4037,17 +4090,24 @@ class AgentConversationService:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             pages = pending_writer_access_pages(turn)
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize native selection')
             try:
-                row = conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',
-                    (turn.turn_id, turn.attempt)).fetchone()
-                verify_selection(turn, selection, producer_proof, row[0] if row else None)
+                from .context_trace_store import selection_response_trace
+                from .native_retrieval import pending_build_response_item_id
+
+                attempt_id = selection.controller_attempt_id
+                response_trace = selection_response_trace(
+                    conn, turn, pending_build_response_item_id(turn.graph_context_receipt, attempt_id),
+                    alternate_item_id=f"unvalidated-native-retrieval-result:{attempt_id}",
+                )
+                with _guarded_pending_native_prefix(turn):
+                    verify_selection(turn, selection, producer_proof, response_trace)
                 if selection.operation == 'finish_retrieval':
                     self._require_pending_native_rules_closed(conn, turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access changed during native selection proof')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native selection claim expired during proof')
@@ -4165,7 +4225,7 @@ class AgentConversationService:
             pages = (pending_writer_access_pages(turn) if writer_selection or type(authorization) is NativeRetrievalAuthorizedV1
                 else tuple(row.page for row in pending_app_coverage_reads(turn.graph_context_receipt, turn.graph_context_execution))
                 if type(authorization) is BuildAppCoverageAuthorizedV1 else None if initial else catalogs[0].pages)
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize SDK entry')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending SDK entry claim expired during access validation')
@@ -4193,7 +4253,7 @@ class AgentConversationService:
         if turn.claim_expires_at <= repo.database_clock(conn):
             raise ApplicationStateConflictError('Pending claim expired before verified append')
         updated = self._persist_execution_append(conn, world_id=turn.world_id, turn_id=turn.turn_id,
-            expected_revision=expected_revision, execution=execution)
+            expected_revision=expected_revision, execution=execution, locked_turn=turn)
         if updated is None:
             raise ApplicationStateConflictError('Pending verified append lost its claim fence')
         return updated, True
@@ -4235,7 +4295,7 @@ class AgentConversationService:
             pages = (pending_writer_access_pages(turn) if writer_selection or type(authorization) is NativeRetrievalAuthorizedV1
                 else tuple(row.page for row in pending_app_coverage_reads(turn.graph_context_receipt, turn.graph_context_execution))
                 if type(authorization) is BuildAppCoverageAuthorizedV1 else None if initial else catalogs[0].pages)
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize pending outcome admission')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending outcome claim expired during access validation')
@@ -4302,7 +4362,8 @@ class AgentConversationService:
         """
         from . import types as t
         from .build_related_pages import PagePointer, PageReference, RelatedPagesSelection, RelatedPageRead
-        from .build_source_free import BuildAppPageCatalogObservedV1
+        from .build_source_free import (BuildAppPageCatalogObservedV1, shared_build_page_catalog,
+            shared_build_page_selection)
         world_id = _world_id(world_id)
         if (any(type(value) is not UUID for value in (document_id, event_id, read_id))
                 or type(expected_revision) is not int or expected_revision < 1
@@ -4312,13 +4373,21 @@ class AgentConversationService:
         with self._transaction(_ready_dsn()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
-            catalogs = [event for event in before.graph_context_execution.events
-                        if type(event) is BuildAppPageCatalogObservedV1]
-            selections = [event for event in before.graph_context_execution.events if type(event) is RelatedPagesSelection]
-            pointers = [page for catalog in catalogs for page in catalog.pages if page.document_id == document_id]
-            if len(selections) != 1 or len(pointers) != 1 or document_id not in selections[0].document_ids:
-                raise ApplicationStateValidationError('Pending page read lacks its actual admitted page choice')
-            pointer, = pointers
+            events = before.graph_context_execution.events
+            if shared_build_page_catalog(events) is not None:
+                try:
+                    pointer, selection = shared_build_page_selection(events, document_id)
+                except ValueError as exc:
+                    raise ApplicationStateValidationError(str(exc)) from exc
+            else:
+                catalogs = [event for event in before.graph_context_execution.events
+                            if type(event) is BuildAppPageCatalogObservedV1]
+                selections = [event for event in before.graph_context_execution.events if type(event) is RelatedPagesSelection]
+                pointers = [page for catalog in catalogs for page in catalog.pages if page.document_id == document_id]
+                if len(selections) != 1 or len(pointers) != 1 or document_id not in selections[0].document_ids:
+                    raise ApplicationStateValidationError('Pending page read lacks its actual admitted page choice')
+                pointer, = pointers
+                selection, = selections
             if authorize_current_access(conn, before, (pointer,)) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize the selected saved page')
             if before.claim_expires_at <= repo.database_clock(conn):
@@ -4332,7 +4401,7 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Pending saved page was already read or read identity was reused')
             if any(event.event_id == event_id for event in before.graph_context_execution.events):
                 raise ApplicationStateConflictError('Pending saved-page event identity is already in use')
-            selection_id, sequence = selections[0].event_id, len(before.graph_context_execution.events)
+            selection_id, sequence = selection.event_id, len(events)
             frozen = (before.graph_context_receipt.context_receipt_sha256,
                       before.graph_context_execution.execution_policy_sha256,
                       t.canonical_sha256(before.graph_context_execution), before.submitted_intent_fingerprint_v2)
@@ -4557,11 +4626,12 @@ class AgentConversationService:
         self, *, world_id: str, conversation_id: UUID, turn_id: UUID,
         expected_revision: int, attempt: int, trace_id: UUID,
         observation: ContextTraceObservation,
+        following_decisions: tuple = (),
     ) -> TurnContextTraceV1:
         return self._trace_store().append(
             world_id=_world_id(world_id), conversation_id=conversation_id,
             turn_id=turn_id, expected_revision=expected_revision, attempt=attempt,
-            trace_id=trace_id, observation=observation,
+            trace_id=trace_id, observation=observation, following_decisions=following_decisions,
         )
 
     def mark_context_trace_incomplete(

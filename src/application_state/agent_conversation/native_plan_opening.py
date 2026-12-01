@@ -32,6 +32,7 @@ from .jev_retrieval_contract import Digest, NativePlanBatchDecisionInputV3, Retr
 class NativePlanOpeningInputV1(PlanRequestedWorkInputV8, NativePlanBatchDecisionInputV3):
     schema_: Literal['dmb_native_plan_opening_input_v1'] = Field(
         default='dmb_native_plan_opening_input_v1', alias='schema')
+    admitted_discussion_event_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     source_requirement_guidance_version: Literal["v1"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     work_choice_guidance_version: Literal['v1'] | None = Field(
@@ -41,6 +42,8 @@ class NativePlanOpeningInputV1(PlanRequestedWorkInputV8, NativePlanBatchDecision
     def guidance_version_matches_opening(self):
         if self.work_choice_guidance_version is not None and type(self) is not NativePlanOpeningInputV1:
             raise ValueError('Work-choice guidance version belongs only to the V1 opening')
+        if self.admitted_discussion_event_id is not None and type(self) is not NativePlanOpeningInputV1:
+            raise ValueError('Admitted discussion belongs only to the non-contextual opening')
         return self
 
 
@@ -771,7 +774,15 @@ def prepare_opening_decision(request):
         'all independent candidate relevance votes exclude', 'all applicable candidate relevance votes exclude')})
         if q.name == 'operation' else q for q in navigation.questions)
     work_questions = work.questions
-    if request.work_choice_guidance_version is not None:
+    if request.admitted_discussion_event_id is not None:
+        if type(request) is not NativePlanOpeningInputV1:
+            raise ValueError('Admitted discussion requires the non-contextual opening')
+        work_questions = ()
+        state['conditional_read_plan_policy'] = (
+            'The current work is discussion. Select the applicable reads for this request. '
+            'Fallback applies only when all candidate votes exclude.'
+        )
+    if request.work_choice_guidance_version is not None and work_questions:
         descriptions = {
             'discuss': 'Answer, explain, or brainstorm in the conversation; a fictional subject alone does not request a page change.',
             'clarify': 'Ask the author when the intended work or placement needs a necessary author decision.',
@@ -859,7 +870,7 @@ def decode_opening_decision(request, result, *, expected_model=None):
         *(f'candidate_{i}' for i in range(len(request.candidates)))}
     if composed:
         expected.update(q.name for q in _composed_work_request(request).questions)
-    else:
+    elif request.admitted_discussion_event_id is None:
         expected.add('requested_work')
         if type(request) is NativePlanOpeningInputV2:
             from .plan_contextual_targets import target_answer_keys
@@ -868,6 +879,8 @@ def decode_opening_decision(request, result, *, expected_model=None):
     if composed:
         selected_work = answers["confirmed_work"]
         actual_work = _composed_opening_fields(request, answers)["requested_work"]
+    elif request.admitted_discussion_event_id is not None:
+        selected_work = actual_work = 'discuss'
     else:
         selected_work = requested_work_choice(request, answers['requested_work'])
         actual_work = work_choice(request, selected_work, **(
@@ -882,6 +895,17 @@ def decode_opening_decision(request, result, *, expected_model=None):
     applicable = frozenset(i for i, c in enumerate(request.candidates)
         if actual_work == 'discuss' or not c.handle.startswith('saved-authored-page:'))
     return selected_work, _selection_from_choices(request, answers, applicable_indexes=applicable)
+
+
+def admitted_source_discussion(prefix, event_id):
+    """Recognize the first acknowledged source-required Plan discussion."""
+    observed = next((event for event in prefix if type(event) is NativePlanAuthorScopeObservedV1
+                     and event.event_id == event_id), None)
+    first = next((event for event in prefix if isinstance(event, t.ProviderAttemptAuthorizedEventV1)), None)
+    return (observed is not None and getattr(first, 'intent_opening', False)
+            and observed.controller_attempt_id == first.provider_attempt_id
+            and observed.scope_observation.requested_work == 'discuss'
+            and observed.scope_observation.source_use == 'source_needed')
 
 
 def validate_opening_parent(context, execution, parent, authorization):
@@ -901,7 +925,10 @@ def validate_opening_parent(context, execution, parent, authorization):
         raise ValueError('Opening SDK parent differs from its actual request/source/dialogue admission')
     prefix = execution.events[:authorization.sequence]
     binding = getattr(parent, 'author_scope_binding', None)
-    event_id = binding.observation_event_id if binding is not None else None
+    event_id = binding.observation_event_id if binding is not None else parent.admitted_discussion_event_id
+    if parent.admitted_discussion_event_id is not None and (
+            type(parent) is not NativePlanOpeningInputV1 or not admitted_source_discussion(prefix, event_id)):
+        raise ValueError('Retrieval-only opening requires its admitted source-required discussion')
     if authorization.author_scope_event_id != event_id:
         raise ValueError('Opening authorization differs from its author scope parent')
     if binding is not None and binding != bind_opening_author_scope(
@@ -972,8 +999,10 @@ def validate_opening_prefix(context, prefix, *, execution, author_scope_event_id
         if grants:
             raise ValueError("Conversation-only Plan intent cannot carry a source discovery grant")
         return
-    from .native_corpus import controller_selected_source_discovery
-    if controller_selected_source_discovery(execution):
+    from .native_corpus import controller_selected_source_discovery, plan_source_discovery_settlement
+    if (controller_selected_source_discovery(execution)
+            or (getattr(execution.policy.action, 'source_discovery_mode', None) == 'after_source_intent_v1'
+                and plan_source_discovery_settlement(execution, original_prefix) is None)):
         if grants:
             raise ValueError('Controller-selected discovery cannot use an automatic request grant')
         return

@@ -305,3 +305,84 @@ def test_prompt_projection_still_requires_durable_authorization(application_stat
         service.append_context_trace(**identity, observation=observation)
     [trace] = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)
     assert not trace.observations
+
+
+def test_observational_snapshot_and_failure_do_not_reconstruct_execution(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation.context_trace import TraceFailure
+    from application_state.errors import ApplicationStateConflictError
+
+    service, turn, identity, _ = _setup_turn()
+    snapshot = TraceContextSnapshot(sequence=0, elapsed_ms=1, stage="after", snapshot_kind="provider_response",
+        materials=[TraceContextMaterial(item_id="response", state="model_context", role="assistant", text="Result")])
+    failure = TraceFailure(sequence=1, elapsed_ms=2, phase="delivery", code="delivery_error")
+    execute = psycopg.Connection.execute
+
+    def execute_without_reconstruction(conn, query, *args, **kwargs):
+        assert "reconstruct_plan_execution" not in query
+        return execute(conn, query, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(psycopg.Connection, "execute", execute_without_reconstruction)
+        assert service.append_context_trace(**identity, observation=snapshot).observations == [snapshot]
+        assert service.append_context_trace(**identity, observation=failure).observations == [snapshot, failure]
+        with pytest.raises(ApplicationStateConflictError, match="stale or expired claim"):
+            service.append_context_trace(
+                **(identity | {"expected_revision": turn.revision - 1}), observation=snapshot)
+
+    [readback] = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)
+    assert readback.observations == [snapshot, failure]
+
+
+@pytest.mark.parametrize("label", ["unvalidated-native-retrieval-result", "unvalidated-plan-jev-result"])
+def test_selection_response_projection_excludes_malformed_snapshot_markers(application_state_dsn, label):
+    from application_state.agent_conversation.context_trace_store import selection_response_trace
+
+    _, turn, _, trace = _setup_turn()
+    attempt_id = uuid4()
+    item_id = f"{label}:{attempt_id}"
+    response = {"item_id": item_id, "text": "Exact SDK response"}
+    snapshot = {"kind": "context_snapshot", "stage": "after", "materials": [response]}
+    payload = trace.model_dump(mode="json", by_alias=True)
+    payload["observations"] = [
+        snapshot | {"kind": ["context_snapshot"]},
+        snapshot | {"stage": ["after"]},
+        snapshot | {"stage": "before"},
+        snapshot | {"materials": [response | {"item_id": [item_id]}]},
+        snapshot,
+        snapshot,
+    ]
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE agent.turn_context_trace SET payload=%s WHERE turn_id=%s",
+                     (Jsonb(payload), turn.turn_id))
+        projection = selection_response_trace(conn, turn, item_id)
+    assert projection["turn_id"] == str(turn.turn_id)
+    assert projection["observations"] == [snapshot | {"materials": [response, response]}]
+
+
+def test_settled_progress_appends_in_order_with_one_trace_write(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import context_trace_store
+    from application_state.agent_conversation.context_trace import TraceContextDecision
+    from application_state.errors import ApplicationStateConflictError
+
+    service, turn, identity, _ = _setup_turn()
+    first, second = (TraceContextDecision(sequence=index, elapsed_ms=10, action="retrieved",
+        item_ids=[f"passage:{index}"], reason_code="question_relevance",
+        policy_version="native_source_section_read_progress_v2") for index in range(2))
+    writes = []
+    save = context_trace_store._save_trace
+
+    def record_save(conn, trace):
+        writes.append(trace)
+        return save(conn, trace)
+
+    monkeypatch.setattr(context_trace_store, "_save_trace", record_save)
+    with pytest.raises(ApplicationStateValidationError, match="contiguous ordered sequences"):
+        service.append_context_trace(**identity, observation=first,
+            following_decisions=(second.model_copy(update={"sequence": 2}),))
+    with pytest.raises(ApplicationStateConflictError, match="stale or expired claim"):
+        service.append_context_trace(**(identity | {"expected_revision": turn.revision - 1}),
+            observation=first, following_decisions=(second,))
+    trace = service.append_context_trace(**identity, observation=first, following_decisions=(second,))
+    assert trace.observations == [first, second]
+    assert service.append_context_trace(**identity, observation=first, following_decisions=(second,)) == trace
+    assert writes == [trace]

@@ -32,6 +32,9 @@ from .native_retrieval import (
     NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1, NativePlanGraphNeedAuthorizedV1, NativeReadBatchConcludedV1,
     NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
 )
+from .native_play_source_settlement import (
+    NativePlaySourceSettledV1, NativePlaySourceStartedV1, play_source_state,
+)
 from .native_plan_opening import (
     NativePlanAuthorScopeObservedV1, NativePlanOpeningScopeBindingV1, bind_opening_author_scope,
     resolve_composed_opening,
@@ -137,6 +140,8 @@ class NativePlanActionV1(Strict):
 class NativePlayActionV1(Strict):
     surface_id: Literal["play"] = "play"
     intent: t.PlayGraphIntentV1
+    bounded_source_opening: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    bounded_passage_admission: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class NativePlanActionV2(NativePlanActionV1):
@@ -144,7 +149,7 @@ class NativePlanActionV2(NativePlanActionV1):
     action_version: Literal['plan_saved_authored_pages_v2'] = 'plan_saved_authored_pages_v2'
     related_page_catalog: tuple[PagePointer, ...] | None
     # Absent for every historical action; omitted from its canonical commitment.
-    source_discovery_mode: Literal['controller_selection_v1'] | None = Field(
+    source_discovery_mode: Literal['controller_selection_v1', 'after_source_intent_v1'] | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
     @field_validator("related_page_catalog", mode="before")
@@ -551,6 +556,9 @@ class NativeBuildSourceSettledV1(Strict):
     source_authority: t.NativeCorpusAuthorityV1
     native_query: NativeGraphQueryV4 | t.NativePlanQueryUnavailableV1
 
+    bounded_source_opening: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    build_passage_admission: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+
     @model_validator(mode="after")
     def same_prepared_source(self):
         source, query = self.source_authority, self.native_query
@@ -568,6 +576,18 @@ class NativeBuildSourceSettledV1(Strict):
         return self
 
 
+
+class NativeBuildSourceUnavailableV1(Strict):
+    """Verified absence after scoped source work, without authority to read."""
+
+    kind: Literal["native_build_source_unavailable_v1"] = "native_build_source_unavailable_v1"
+    event_id: UUID
+    sequence: int = Field(ge=0, strict=True)
+    pending_context_receipt_sha256: Digest
+    work_event_id: UUID
+    failure_code: Literal["native_source_identity_unavailable", "native_source_head_unavailable"]
+
+
 def effective_native_query(context, execution):
     """Return the query admitted by this prefix, or the typed pending commitment."""
     from .native_context import BuildPendingContextReceiptV1, NativeBuildRequestQueryV1
@@ -578,6 +598,9 @@ def effective_native_query(context, execution):
         _, query = prepared_pending_source(context, execution)
         return query
     query = context.native_query
+    from .native_context import NativePlayWorldPendingV1
+
+    play_source = play_source_state(context, execution)
     if type(query) is NativeBuildRequestQueryV1:
         from .build_pending_native import observed_build_source
 
@@ -585,6 +608,8 @@ def effective_native_query(context, execution):
         return source[1] if source is not None else query
     from .native_plan_graph_need import validate_pending_graph
     plan_effective = validate_pending_graph(context, execution)
+    if type(query) is NativePlayWorldPendingV1:
+        return play_source.query if play_source is not None else None
     if type(query) is NativePlanGraphQueryPendingV1:
         return plan_effective
     if type(query) is NativeBuildSelectedSourceQueryPendingV1:
@@ -762,12 +787,13 @@ SurfaceNativeEvent = Annotated[
     | t.BuildGeneratedImageCompletionBindingV1
     | t.BuildImageMoveCompletionBindingV1
     | t.PlanJevRetrievalSelectionV1 | NativeRetrievalSelectedV1 | NativeRetrievalSelectedV2 | NativePlayIntentSelectedV1 | NativeReadBatchConcludedV1 | t.PlanRequestedWorkSelectedV2 | NativePlanRequestedWorkSelectedV3 | NativePlanOpeningSelectedV1 | NativePlanOpeningSelectedV2 | NativePlanOpeningSelectedV3
+    | NativePlaySourceStartedV1 | NativePlaySourceSettledV1
     | t.NativeBodySearchAuthorizedV1 | t.NativeInitialSourceSearchAuthorizedV1 | t.NativePlanRequestSearchAuthorizedV1 | t.NativeBodySearchObservedV1
     | t.NativeBodyReadAuthorizedV1 | t.NativeBodyReadObservedV1 | t.NativeAuthoredSourceReadV1
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
     | t.NativePlanStatementReadAuthorizedV1 | t.NativePlanStatementReadObservedV1
     | t.NativePlanAssertionReadAuthorizedV1 | t.NativePlanAssertionReadObservedV1
-    | t.BuildDraftContextCapturedV1 | NativeBuildQuerySettledV1 | NativeBuildSourceSettledV1 | t.BuildPriorBodyEvidenceAdmittedV1 | t.BuildPriorBodyEvidenceAdmittedV2 | t.BuildPriorBodyEvidenceAdmittedV3
+    | t.BuildDraftContextCapturedV1 | NativeBuildQuerySettledV1 | NativeBuildSourceSettledV1 | NativeBuildSourceUnavailableV1 | t.BuildPriorBodyEvidenceAdmittedV1 | t.BuildPriorBodyEvidenceAdmittedV2 | t.BuildPriorBodyEvidenceAdmittedV3
     | t.BuildSectionReadAuthorizationV1 | t.ValidatedBuildSectionReadV1
     | t.BuildOpeningIntentSelectedV1 | BuildSourceScopeAuthorizedV1
     | t.BuildRequestedWorkResolutionV1 | t.BuildReviewedActionSelectionV2 | t.BuildReviewedActionSelectionV1
@@ -998,7 +1024,7 @@ def _validate_build_request_events(execution):
     validate_native_action_events(execution)
     from .build_source_free import validate_pending_work_records
     validate_pending_work_records(execution)
-    settled = False
+    settled = unavailable = False
     app_catalog_observed = False
     work_selected = False
     intent_selected = False
@@ -1022,6 +1048,8 @@ def _validate_build_request_events(execution):
         if writer is not None and not (type(event) in (t.ProviderOutcomeEventV1, t.CompletionBindingEventV1)
                 and event.provider_attempt_id == writer.provider_attempt_id):
             raise ValueError('Pending writer closes all further acquisition and dispatch')
+        if unavailable and not (type(event) is NativeBuildWriterAuthorizedV2 or writer is not None):
+            raise ValueError("Unavailable source closes further acquisition")
         if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
             if type(event) is NativeBuildWriterAuthorizedV2:
                 from .build_source_free import validate_pending_writer_authorization
@@ -1085,19 +1113,34 @@ def _validate_build_request_events(execution):
             if (event.work_event_id != work.event_id
                     or event.pending_context_receipt_sha256 != execution.context_receipt_sha256):
                 raise ValueError("Pending App catalog differs from its evidence-seeking work")
+            if event.shared_ballot is True and (
+                    work.requested_work != 'discuss' or work.resolution.get('source_scope') != 'source_lookup'
+                    or work.resolution.get('barrier') is not None):
+                raise ValueError('Shared Build page offers require admitted source-required discussion')
             app_catalog_observed = True
             app_catalog = event
         elif type(event) is t.ProviderOutcomeEventV1:
             if page_controller is not None and event.provider_attempt_id == page_controller.provider_attempt_id:
                 page_outcome = event.outcome
         elif type(event) is t.RelatedPagesSelection:
-            if (page_selection is not None or page_controller is None or page_outcome != "response_received"
+            if (app_catalog is None or app_catalog.shared_ballot is True or page_selection is not None
+                    or page_controller is None or page_outcome != "response_received"
                     or event.controller_attempt_id != page_controller.provider_attempt_id
                     or event.controller_envelope_sha256 != page_controller.envelope_sha256
                     or not set(event.document_ids).issubset({page.document_id for page in app_catalog.pages})):
                 raise ValueError("App page selection requires its acknowledged catalog controller and exact choices")
             page_selection = event
         elif type(event) is t.RelatedPageRead:
+            if app_catalog is not None and app_catalog.shared_ballot is True:
+                from .build_source_free import shared_build_page_selection
+
+                pointer, selection = shared_build_page_selection(execution.events[:event.sequence], event.page.document_id)
+                if (not settled or selection.event_id != event.selection_event_id
+                        or event.page.document_id in page_reads
+                        or event.page.model_dump(exclude={'content_sha256'}) != pointer.model_dump()):
+                    raise ValueError('Shared Build page read differs from its exact selected saved pointer')
+                page_reads.add(event.page.document_id)
+                continue
             offered = {page.document_id: page for page in app_catalog.pages} if app_catalog else {}
             if (page_selection is None or event.selection_event_id != page_selection.event_id
                     or event.page.document_id not in page_selection.document_ids
@@ -1107,6 +1150,14 @@ def _validate_build_request_events(execution):
                            for key in PagePointer.model_fields)):
                 raise ValueError("App page read differs from its exact selected saved pointer")
             page_reads.add(event.page.document_id)
+        elif type(event) is NativeBuildSourceUnavailableV1:
+            from .build_source_free import pending_source_work
+
+            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}))
+            if (settled or event.pending_context_receipt_sha256 != execution.context_receipt_sha256
+                    or event.work_event_id != work.event_id):
+                raise ValueError("Unavailable source requires its exact unsettled source work")
+            unavailable = True
         elif type(event) is NativeBuildSourceSettledV1:
             from .build_source_free import pending_source_work
             pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}))
@@ -1139,7 +1190,7 @@ def _validate_build_request_events(execution):
                     raise ValueError("Pending statblock acquisition requires stored passage evidence")
         elif type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
                 t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
-                t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
+                t.NativeBodySearchAuthorizedV1, t.NativePlanRequestSearchAuthorizedV1, t.NativeBodySearchObservedV1,
                 t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
                 t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
                 t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
@@ -1177,11 +1228,11 @@ class SurfaceNativeExecutionV1(Strict):
             if any(type(event) not in (
                     t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
                     t.BuildOpeningIntentSelectedV1, BuildSourceScopeAuthorizedV1, t.BuildRequestedWorkResolutionV1,
-                    NativeBuildSourceSettledV1, BuildSavedStatblockReadV1,
+                    NativeBuildSourceSettledV1, NativeBuildSourceUnavailableV1, BuildSavedStatblockReadV1,
                     NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
                     NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
                     t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
-                    t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
+                    t.NativeBodySearchAuthorizedV1, t.NativePlanRequestSearchAuthorizedV1, t.NativeBodySearchObservedV1,
                     t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
                     t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
                     t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
@@ -1206,7 +1257,7 @@ class SurfaceNativeExecutionV1(Strict):
                     raise ValueError("Shared Build work requires its acknowledged separate source scope")
             return self
         if any(type(event) in (
-                NativeBuildSourceSettledV1, BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,
+                NativeBuildSourceSettledV1, NativeBuildSourceUnavailableV1, BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,
                 BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1,
         ) for event in self.events):
             raise ValueError("Build acquisition event requires its request-owned opening")
@@ -1356,6 +1407,21 @@ class SurfaceNativeExecutionV1(Strict):
         return self
 
 
+def uses_build_passage_admission(execution):
+    """Apply the prospective policy once the native corpus route owns the turn."""
+    return (type(execution) is SurfaceNativeExecutionV1
+            and execution.policy.build_request_opening is True
+            and any(type(event) is NativeBuildSourceSettledV1 and event.build_passage_admission is True
+                    for event in execution.events))
+
+
+def uses_bounded_corpus_admission(execution):
+    action = getattr(getattr(execution, "policy", None), "action", None)
+    if type(action) is NativePlayActionV1:
+        return action.bounded_passage_admission is True
+    return uses_build_passage_admission(execution)
+
+
 def uses_build_source_observation(execution):
     """Both Build execution codecs settle source authority after opening."""
     return (type(execution) is BuildPendingExecutionV1
@@ -1377,7 +1443,7 @@ def _revalidate_context_binding(context, execution):
     return context, _join_context_binding(context, execution)
 
 
-def _validate_owned_context_binding(context, execution):
+def _validate_owned_context_binding(context, execution, *, validated_settlement_prefix=0):
     """Run the complete predicate owners on APP's exclusively owned prefix.
 
     This pure function grants no IO authority. A session caller must prove
@@ -1391,7 +1457,8 @@ def _validate_owned_context_binding(context, execution):
     if len(execution.events) > NATIVE_EXECUTION_EVENT_LIMIT:
         raise ValueError('Native execution exceeds its event bound')
     execution.actual_records()
-    return _join_context_binding(context, execution)
+    return _join_context_binding(context, execution,
+        validated_settlement_prefix=validated_settlement_prefix)
 
 
 def _validate_provider_accounting(assembled, execution, verified_prefix_count):
@@ -1401,7 +1468,7 @@ def _validate_provider_accounting(assembled, execution, verified_prefix_count):
                 execution.model_copy(update={'events': execution.events[:index]}), event)
 
 
-def _join_context_binding(context, execution):
+def _join_context_binding(context, execution, *, validated_settlement_prefix=0):
     """Join components freshly validated by the calling construction owner."""
     action, work = execution.policy.action, context.work_context
     if (action.surface_id != work.surface_id or action.intent.world_id != work_world_id(work)
@@ -1422,7 +1489,8 @@ def _join_context_binding(context, execution):
             from .build_source_free import _join_build_source_observation
 
             _join_build_source_observation(context, execution, context.source_authority,
-                context.native_query.conversation_observation)
+                context.native_query.conversation_observation,
+                validated_settlement_prefix=validated_settlement_prefix)
             return execution
         for event in execution.events:
             if isinstance(event, BuildSavedStatblockReadV1) and event.pdf_support is not None:
@@ -1460,7 +1528,8 @@ def _join_context_binding(context, execution):
     if type(action) is NativePlanActionV3 and type(assembled) is not NativePlanRequestAdmissionV1:
         raise ValueError('Contextual Plan requires current request-owned admission')
     if (not isinstance(assembled, NativePlanRequestAdmissionV1)
-            and any(isinstance(e, t.NativePlanRequestSearchAuthorizedV1) for e in execution.events)):
+            and any(isinstance(e, t.NativePlanRequestSearchAuthorizedV1)
+                    and e.source_settlement_event_id is None for e in execution.events)):
         raise ValueError('Request-owned discovery requires its explicit Plan request-admission codec')
     if isinstance(assembled, NativeReviewedActionInputV1):
         from .reviewed_action import admission_manifest, digest

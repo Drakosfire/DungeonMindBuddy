@@ -395,7 +395,8 @@ def native_conversation_terminal(turn):
 
 
 def native_work_terminal(turn):
-    from .build_source_free import pending_source_free_terminal, pending_native_terminal, validate_pending_execution_binding
+    from .build_source_free import (pending_source_free_terminal, pending_native_terminal,
+        pending_unavailable_source_terminal, validate_pending_execution_binding)
     from .build_pending_app_coverage import pending_app_writer_terminal, pending_app_partial_candidate
     from .native_execution import SurfaceNativeExecutionV1, uses_build_source_observation, validate_context_binding
     from .build_source_free import build_observations
@@ -411,7 +412,7 @@ def native_work_terminal(turn):
     if partial is not None and uses_build_source_observation(execution):
         observed, _ = build_observations(receipt)
         if (partial['reason'] == 'pending_current_page_partial'
-                or observed.binding is None or observed.requested_or_observed_revision is None):
+                or observed.permits_unavailable_scope_terminal):
             if type(execution) is SurfaceNativeExecutionV1:
                 validate_context_binding(receipt, execution)
             else:
@@ -420,6 +421,7 @@ def native_work_terminal(turn):
     return (native_approval_terminal(turn) or native_conversation_terminal(turn)
         or pending_source_free_terminal(turn.graph_context_execution)
         or pending_app_writer_terminal(turn.graph_context_execution)
+        or pending_unavailable_source_terminal(turn.graph_context_execution)
         or pending_native_terminal(turn.graph_context_execution))
 
 

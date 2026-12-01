@@ -182,9 +182,13 @@ def freeze_plan_request(request, work, playable_target, budget, *, authority, na
         raise ValueError('Plan request admission requires its actual native World request and work')
     work_context, action = _native_plan_parts(request, _plan_basis(work), playable_target, submitted_intent,
         defer_catalog=type(native_query) is NativePlanGraphQueryPendingV1)
-    # Only current request-owned admission opts in; the shared legacy freezer
-    # continues to seal its original action without this field.
-    action = action.model_copy(update={'source_discovery_mode': 'controller_selection_v1'})
+    from application_state.agent_conversation.native_execution import NativePlanActionV2
+    discovery_mode = (
+        'after_source_intent_v1'
+        if type(action) is NativePlanActionV2 and type(native_query) is NativePlanGraphQueryPendingV1
+        else 'controller_selection_v1'
+    )
+    action = action.model_copy(update={'source_discovery_mode': discovery_mode})
     roles = t.GraphControllerWriterRolesV1.model_validate(budget['providerRoles'])
     accounting = t.GraphExecutionAccountingV1(kind='conservative_upper_bound', estimator=budget['estimator'])
     # Pure request-manifest sealing, never a placeholder provider envelope.
@@ -461,5 +465,13 @@ def freeze_play(request,work,view,budget,*,authority,native_query,provenance,sub
         provider_envelope_input_tokens=len(raw)+64*(1+_json_node_count(json.loads(raw))),
         output_token_reserve=budget['outputReserveTokens'],context_window_limit=budget['contextLimitTokens'],
         included_history=[],assembled_input_sha256=view['payloadSha256'])
-    return _freeze_native(context,NativePlayActionV1(intent=submitted_intent),assembled,
+    from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
+    from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
+
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+
+    bounded_opening = (type(parent) is NativePlayIntentDecisionInputV1
+                       and type(authority) in (NativeCorpusAuthorityV1, NativePlayWorldPendingV1))
+    return _freeze_native(context, NativePlayActionV1(intent=submitted_intent,
+        bounded_passage_admission=True, bounded_source_opening=True if bounded_opening else None), assembled,
         authority,native_query,provenance,budget,play_context_receipt=work.play_context_receipt)

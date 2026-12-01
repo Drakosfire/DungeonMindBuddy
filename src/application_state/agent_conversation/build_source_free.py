@@ -66,6 +66,7 @@ class BuildAppPageCatalogObservedV1(Strict):
     work_event_id: UUID
     # Use the existing exact App pointer owner; no Core binding or invented source grant.
     pages: tuple[PagePointer, ...]
+    shared_ballot: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def unique_ordered_pages(self):
@@ -92,9 +93,13 @@ class BuildSourceObservationV1(Strict):
     requested_revision_id: str | None = Field(min_length=1, strict=True)
     observed_head_revision_id: str | None = Field(min_length=1, strict=True)
     deferred_head: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
+    resolution_pending: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def observed_scope(self):
+        if self.resolution_pending and (self.binding is not None
+                or self.observed_head_revision_id is not None or self.deferred_head):
+            raise ValueError("Pending source resolution cannot contain observed Core coordinates")
         if self.deferred_head and (self.binding is None or self.requested_revision_id is not None
                                    or self.observed_head_revision_id is not None):
             raise ValueError("Deferred head requires an unpinned World binding")
@@ -104,6 +109,10 @@ class BuildSourceObservationV1(Strict):
         elif self.binding.managed_world_id != self.managed_world_id:
             raise ValueError("Observed source binding belongs to another managed World")
         return self
+
+    @property
+    def permits_unavailable_scope_terminal(self) -> bool:
+        return not self.resolution_pending and (self.binding is None or self.requested_or_observed_revision is None)
 
     @property
     def requested_or_observed_revision(self) -> str | None:
@@ -129,15 +138,23 @@ def validate_pending_source_settlement(receipt, settlement):
     _join_source_settlement(receipt.context_receipt_sha256, observed, settlement)
 
 
-def _join_source_settlement(receipt_sha256, observed, settlement):
+def _join_source_settlement(receipt_sha256, observed, settlement, *, validated=False):
     from .native_execution import NativeBuildSourceSettledV1
 
-    NativeBuildSourceSettledV1.model_validate_json(settlement.model_dump_json(by_alias=True))
+    if not validated:
+        NativeBuildSourceSettledV1.model_validate_json(settlement.model_dump_json(by_alias=True))
     if settlement.pending_context_receipt_sha256 != receipt_sha256:
         raise ValueError("Source settlement differs from its pending receipt")
     source = settlement.source_authority
-    binding = observed.binding
     revision = observed.requested_or_observed_revision
+    if observed.resolution_pending:
+        if source.managed_world_id != observed.managed_world_id:
+            raise ValueError("Resolved source settlement belongs to another managed World")
+        if revision is not None and source.revision_id != revision:
+            raise ValueError("Resolved source settlement differs from the explicitly requested revision")
+        return
+
+    binding = observed.binding
     if binding is None or (revision is None and not observed.deferred_head):
         raise ValueError("Unobserved source scope cannot be replaced during settlement")
     if any(getattr(source, key) != getattr(binding, key) for key in (
@@ -193,10 +210,10 @@ def _join_pending_source(receipt, execution):
         receipt.conversation_observation)
 
 
-def _join_build_source_observation(receipt, execution, observed, captured, *, verified_prefix_count=0):
+def _join_build_source_observation(receipt, execution, observed, captured, *, verified_prefix_count=0, validated_settlement_prefix=0):
     """Bind the original source and pointer observations to an acknowledged opening."""
     from . import types as t
-    from .native_execution import NativeBuildSourceSettledV1, _validate_provider_accounting
+    from .native_execution import NativeBuildSourceSettledV1, NativeBuildSourceUnavailableV1, _validate_provider_accounting
 
     policy, work = execution.policy, receipt.work_context
     _validate_provider_accounting(receipt.assembled_input, execution, verified_prefix_count)
@@ -234,13 +251,16 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
             observed = receipt.source_observation
             if (candidate is None or event.terminal_disposition != candidate
                     or (candidate['reason'] == 'pending_saved_app_pages_native_scope_unobserved'
-                        and observed.binding is not None and observed.requested_or_observed_revision is not None)):
+                        and not observed.permits_unavailable_scope_terminal)):
                 raise ValueError('Pending partial writer requires its exact unobserved native scope')
+    if any(type(event) is NativeBuildSourceUnavailableV1 for event in execution.events) and not observed.resolution_pending:
+        raise ValueError("Unavailable source result requires its unresolved opening receipt")
     settlements = [event for event in execution.events if type(event) is NativeBuildSourceSettledV1]
     if not settlements:
         return None
     settlement, = settlements
-    _join_source_settlement(receipt.context_receipt_sha256, observed, settlement)
+    _join_source_settlement(receipt.context_receipt_sha256, observed, settlement,
+        validated=any(event is settlement for event in execution.events[:validated_settlement_prefix]))
     from .native_batch_completion import selected_read_closure
     from .native_retrieval import NativeReadBatchConcludedV1
 
@@ -468,6 +488,28 @@ def effective_pending_app_catalog(receipt, execution):
     receipt, execution = _validated_app_navigation(receipt, execution)
     rows = [event for event in execution.events if type(event) is BuildAppPageCatalogObservedV1]
     return rows[0].pages if rows else None
+
+
+def shared_build_page_catalog(events):
+    return next((event.pages for event in events
+                 if type(event) is BuildAppPageCatalogObservedV1 and event.shared_ballot is True), None)
+
+
+def shared_build_page_selection(events, document_id):
+    from .build_related_pages import plan_handle
+    from .native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV2
+
+    pages = shared_build_page_catalog(events)
+    pointer = next((page for page in pages or () if page.document_id == document_id), None)
+    authorization = next((event for event in reversed(events)
+                          if type(event) is NativeRetrievalAuthorizedV1), None)
+    selection = next((event for event in reversed(events)
+                      if type(event) is NativeRetrievalSelectedV2), None)
+    if (pointer is None or authorization is None or selection is None
+            or selection.controller_attempt_id != authorization.provider_attempt_id
+            or selection.operation != 'select_candidates' or plan_handle(pointer) not in selection.selected_handles):
+        raise ValueError('Shared Build page read requires its exact acknowledged offer')
+    return pointer, selection
 
 
 def pending_app_page_selection_input(receipt, execution, initial_request_json, *, current_variant=False):
@@ -758,6 +800,16 @@ def pending_source_free_terminal(execution):
     return {'status': 'ready', 'reason': 'pending_source_free_' + work.requested_work}
 
 
+def pending_unavailable_source_terminal(execution):
+    """Project the committed unavailable result without granting any read."""
+    from .native_execution import NativeBuildSourceUnavailableV1, uses_build_source_observation
+
+    if uses_build_source_observation(execution) and any(
+            type(event) is NativeBuildSourceUnavailableV1 for event in execution.events):
+        return {"status": "ready", "reason": "pending_native_source_unavailable"}
+    return None
+
+
 def pending_native_terminal(execution):
     """Classify a stored native finish; never grant IO or writer dispatch."""
     from .native_execution import uses_build_source_observation, NativeBuildSourceSettledV1
@@ -775,9 +827,10 @@ def pending_native_terminal(execution):
 
 def validate_pending_writer_selection_authorization(execution, event):
     from . import types as t
+    from .native_execution import uses_build_passage_admission
     from .writer_evidence_selection import native_body_catalog
     prefix = execution.model_copy(update={'events': execution.events[:event.sequence]})
-    if (type(event) is not t.ProviderAttemptAuthorizedEventV5
+    if (uses_build_passage_admission(prefix) or type(event) is not t.ProviderAttemptAuthorizedEventV5
             or event.context_phase != 'writer_selection' or pending_native_terminal(prefix) is None
             or (event.provider, event.model, event.api_mode) != execution.policy.provider_roles.controller.identity()
             or not native_body_catalog(prefix)
@@ -788,8 +841,11 @@ def validate_pending_writer_selection_authorization(execution, event):
 
 def validate_pending_writer_selection(execution, event):
     from . import types as t
+    from .native_execution import uses_build_passage_admission
     from .writer_evidence_selection import NATIVE_POLICY, native_body_catalog, digest, close_selection
     from .build_primary_context import validate_selection_origin
+    if uses_build_passage_admission(execution):
+        raise ValueError("Build passage admission cannot accept a writer ballot")
     if event.mode == 'empty_catalog':
         return validate_pending_empty_writer_selection(execution, event)
     prefix = execution.model_copy(update={'events': execution.events[:event.sequence]})
@@ -860,13 +916,23 @@ def validate_pending_writer_authorization(execution, event):
     from .native_execution import NativeBuildWriterAuthorizedV2, native_read_event_ids
     prefix = execution.events[:event.sequence]
     selected = [row for row in prefix if type(row) is t.BuildWriterEvidenceSelectionV2]
-    if (type(event) is not NativeBuildWriterAuthorizedV2 or len(selected) != 1
-            or not (any(type(row) is t.BuildPriorBodyEvidenceAdmittedV3 for row in prefix)
-                or pending_source_free_terminal(execution.model_copy(update={'events': prefix}))
-                or pending_app_writer_terminal(execution.model_copy(update={'events': prefix}))
-                or (selected and pending_app_partial_candidate(execution.model_copy(update={'events': prefix}), allow_current_page=True)
-                    == selected[0].terminal_disposition)
-                or pending_native_terminal(execution.model_copy(update={'events': prefix})))
+    terminal_prefix = execution.model_copy(update={'events': prefix})
+    native_finished = pending_native_terminal(terminal_prefix)
+    from .native_execution import uses_build_passage_admission
+
+    if pending_unavailable_source_terminal(terminal_prefix) is not None:
+        valid_terminal = not selected
+    elif uses_build_passage_admission(terminal_prefix):
+        valid_terminal = not selected and native_finished
+    else:
+        valid_terminal = len(selected) == 1 and (
+            native_finished
+            or any(type(row) is t.BuildPriorBodyEvidenceAdmittedV3 for row in prefix)
+            or pending_source_free_terminal(terminal_prefix)
+            or pending_app_writer_terminal(terminal_prefix)
+            or pending_app_partial_candidate(terminal_prefix, allow_current_page=True)
+                == selected[0].terminal_disposition)
+    if (type(event) is not NativeBuildWriterAuthorizedV2 or not valid_terminal
             or (event.provider, event.model, event.api_mode) != execution.policy.provider_roles.writer.identity()
             or event.native_read_event_ids != native_read_event_ids(prefix)
             or any(type(row) is NativeBuildWriterAuthorizedV2 for row in prefix)

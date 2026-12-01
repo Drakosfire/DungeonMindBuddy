@@ -1,7 +1,7 @@
 """Trusted, read-only native corpus composition through existing Core access."""
 from __future__ import annotations
 
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from functools import cached_property
 from types import MappingProxyType
@@ -10,6 +10,7 @@ from typing import Any
 
 from dungeonmind.application.vnext import (
     open_admitted_native_text,
+    open_admitted_native_text_batch,
     open_native_text_source_access_context,
     refresh_native_text_source_access_context,
     refresh_native_text_source_access_scope,
@@ -52,9 +53,15 @@ class NativeCorpusContext:
     selective_query: Any = None
 
     @cached_property
+    def source_display_rows(self):
+        from ...services.native_source_display import source_display_rows
+
+        return source_display_rows(self.access, self.authority.managed_world_id)
+
+    @cached_property
     def source_presentation(self):
         from ...services.native_source_display import captured_source_presentation
-        return MappingProxyType(captured_source_presentation(self.access, self.authority.managed_world_id))
+        return MappingProxyType(captured_source_presentation(self.source_display_rows))
 
 
 def _ref(ref, family):
@@ -203,22 +210,21 @@ def _build_native_corpus_member(prepared, evidence, opened, snapshot):
     artifact, revision = snapshot.get_artifact(pair[0]), snapshot.get_revision(pair[1])
     if artifact is None or revision is None:
         raise ValueError("Authorized native corpus provenance is unavailable")
-    member = NativeCorpusMemberV1(artifact_json=canonical(artifact), revision_json=canonical(revision),
-        evidence_ref_id=evidence.evidence_ref_id, access_span_id=evidence.source_span_ref_id,
-        access_start_byte=opened.span_start_byte, access_end_byte=opened.span_end_byte,
-        access_slice_sha256=opened.span_sha256, proof_epoch=opened.source_authority_epoch)
     if ((opened.source_artifact_id, opened.source_revision_id) != pair
             or artifact.source_artifact_id != pair[0]
             or (revision.source_artifact_id, revision.source_revision_id) != pair
-            or member.proof_epoch > authority.acquisition_epoch):
+            or opened.source_authority_epoch > authority.acquisition_epoch):
         raise ValueError("Native corpus access differs from its coherent selected source")
-    member.verify_body(opened.body_text)
-    # Freeze optional naming only after Core has verified the exact source read.
-    # It is not consulted again during replay or citation reconstruction.
+    # Presentation is frozen on the member. The caller receives it only after
+    # the exact body and original access interval have been verified.
     name, session, campaign = prepared.source_presentation.get(
         (pair[0], pair[1], revision.content_sha256), ('Source name unavailable', 'unestablished', None))
-    member = NativeCorpusMemberV1.model_validate(member.model_dump(mode='json') | {
-        'presentation_name': name, 'session_scope': session, 'registered_campaign_id': campaign})
+    member = NativeCorpusMemberV1(artifact_json=canonical(artifact), revision_json=canonical(revision),
+        evidence_ref_id=evidence.evidence_ref_id, access_span_id=evidence.source_span_ref_id,
+        access_start_byte=opened.span_start_byte, access_end_byte=opened.span_end_byte,
+        access_slice_sha256=opened.span_sha256, proof_epoch=opened.source_authority_epoch,
+        presentation_name=name, session_scope=session, registered_campaign_id=campaign)
+    member.verify_body(opened.body_text)
     return member, opened.body_text
 
 
@@ -285,25 +291,29 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                 and evidence.source_span_ref_id is not None
                 and evidence.can_open_source and evidence.can_highlight_span):
             pairs.setdefault((evidence.source_artifact_id, evidence.source_revision_id), []).append(evidence)
-    from ...services.managed_world_graph_projection import resolve_managed_source_identity
-
-    # Only the production catalog resolver uses the App connection.
-    scope = (reuse_world_read_connection() if pairs and prepared.resolve_identity is resolve_managed_source_identity
-             else nullcontext())
-    with scope:
+    # The lease opens lazily when a resolver reaches the App registry.
+    # Wrapped resolvers still share the transport, with fresh read snapshots.
+    with reuse_world_read_connection():
+        if prepared.resolve_identity(managed_world_id) != prepared.binding:
+            raise ValueError("Native source ownership changed before capture")
         opened_members = []
         unavailable = 0
         if pairs:
             with access.source_view.read_scope() as source_view:
                 scoped_access = replace(access, source_view=source_view)
-                for pair, candidates in sorted(pairs.items()):
-                    for evidence in sorted(candidates, key=lambda row: row.evidence_ref_id):
-                        opened = open_admitted_native_text(scoped_access, evidence.evidence_ref_id)
+                ordered = [(pair, sorted(rows, key=lambda row: row.evidence_ref_id))
+                           for pair, rows in sorted(pairs.items())]
+                first_reads = open_admitted_native_text_batch(scoped_access,
+                    [candidates[0].evidence_ref_id for _, candidates in ordered])
+                for (pair, candidates), opened in zip(ordered, first_reads, strict=True):
+                    evidence = candidates[0]
+                    for fallback in candidates[1:]:
                         if opened.status == "available":
-                            if prepared.resolve_identity(managed_world_id) != prepared.binding:
-                                raise ValueError("Native source ownership changed during opening")
-                            opened_members.append((pair, evidence, opened))
                             break
+                        evidence = fallback
+                        opened = open_admitted_native_text(scoped_access, evidence.evidence_ref_id)
+                    if opened.status == "available":
+                        opened_members.append((pair, evidence, opened))
                     else:
                         unavailable += 1
                 if opened_members:
@@ -349,26 +359,27 @@ def read_native_corpus_member(*, authority, member, principal, prepared):
     """Refresh Core source access while reusing the prepared exact Graph revision."""
     with ExitStack() as scope:
         fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
+        artifact_id = member.artifact.source_artifact_id
+        revision_id = member.revision.source_revision_id
         evidence = fresh.access.parsed.evidence_by_id.get(member.evidence_ref_id)
-        if (evidence is None or evidence.source_artifact_id != member.artifact.source_artifact_id
-                or evidence.source_revision_id != member.revision.source_revision_id
+        if (evidence is None or evidence.source_artifact_id != artifact_id
+                or evidence.source_revision_id != revision_id
                 or evidence.source_span_ref_id != member.access_span_id):
             raise ValueError("Selected native source member differs from original revision membership")
         opened = open_admitted_native_text(fresh.access, member.evidence_ref_id)
+        if opened.status == "available":
+            if (opened.source_artifact_id != artifact_id
+                    or opened.source_revision_id != revision_id
+                    or opened.span_start_byte != member.access_start_byte
+                    or opened.span_end_byte != member.access_end_byte
+                    or opened.span_sha256 != member.access_slice_sha256
+                    or opened.source_authority_epoch > fresh.authority.acquisition_epoch):
+                raise ValueError("Selected native source read differs from its original access proof")
+            member.verify_body(opened.body_text)
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError("Native source ownership changed during the selected read")
         if opened.status != "available":
             return None
-        if (opened.source_artifact_id != member.artifact.source_artifact_id
-                or opened.source_revision_id != member.revision.source_revision_id
-                or opened.span_start_byte != member.access_start_byte
-                or opened.span_end_byte != member.access_end_byte
-                or opened.span_sha256 != member.access_slice_sha256
-                or opened.source_authority_epoch > fresh.authority.acquisition_epoch):
-            raise ValueError("Selected native source read differs from its original access proof")
-        member.verify_body(opened.body_text)
-        if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
-            raise ValueError("Native source ownership changed during the selected read")
         _guest_access(principal, authority.managed_world_id)
         return opened.body_text
 
@@ -396,10 +407,13 @@ def _refresh_native_context(prepared, *, authority, principal, scope: ExitStack 
     return fresh
 
 
-def read_direct_native_source(prepared, *, authority, source_artifact_id, source_revision_id, content_sha256):
+def read_direct_native_source(prepared, *, authority, source_artifact_id, source_revision_id, content_sha256,
+                              frontmatter_aware=False):
     """Read one explicit original catalogue choice through refreshed Core access."""
     from dungeonmind.application.vnext import list_admitted_native_text_sources
-    from application_state.agent_conversation.native_corpus import build_native_body_catalog, select_native_full_document
+    from application_state.agent_conversation.native_corpus import (
+        build_native_body_catalog, corpus_body_selector, select_native_full_document,
+    )
 
     def matches(item):
         return (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id,
@@ -421,7 +435,8 @@ def read_direct_native_source(prepared, *, authority, source_artifact_id, source
         if (member.artifact.source_artifact_id, member.revision.source_revision_id,
                 member.revision.content_sha256) != (source_artifact_id, source_revision_id, content_sha256):
             raise ValueError("Direct source opening changed the exact selected revision")
-        catalog = build_native_body_catalog(fresh.authority, member, body)
+        catalog = build_native_body_catalog(fresh.authority, member, body,
+            selector_policy=corpus_body_selector(member, frontmatter_aware=frontmatter_aware))
         _guest_access(prepared.principal, authority.managed_world_id)
         return catalog, select_native_full_document(catalog, body)
     return None

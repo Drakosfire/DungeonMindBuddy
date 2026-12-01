@@ -171,8 +171,8 @@ def source_pins(receipt, execution=None):
         authority, query = source
     else:
         authority, query = receipt.source_authority, receipt.native_query
-        from .native_context import NativePlanSourcePendingV1
-        if type(authority) is NativePlanSourcePendingV1 and execution is not None:
+        from .native_context import NativePlanSourcePendingV1, NativePlayWorldPendingV1
+        if type(authority) in (NativePlanSourcePendingV1, NativePlayWorldPendingV1) and execution is not None:
             from .native_execution import effective_native_query
             from .native_plan_graph_need import effective_plan_source_authority
 
@@ -192,14 +192,15 @@ def source_expansion_handle(turn):
 
 
 def source_expansion_selected(turn):
-    handle = source_expansion_handle(turn)
-    return any(type(event) in native_selection_types() and
-        event.operation == 'select_candidates' and handle in event.selected_handles
-        for event in turn.graph_context_execution.events)
+    selected_expansions = {
+        handle for event in turn.graph_context_execution.events
+        if type(event) in native_selection_types() and event.operation == 'select_candidates'
+        for handle in event.selected_handles if handle.startswith('native-corpus-expand:')
+    }
+    return bool(selected_expansions and source_expansion_handle(turn) in selected_expansions)
 
 
-def scope_digest(turn):
-    receipt, execution = owner(turn)
+def _scope_digest(turn, receipt, execution, pins):
     value = dict(
         world_id=turn.world_id,
         conversation_id=str(turn.conversation_id),
@@ -207,13 +208,26 @@ def scope_digest(turn):
         product_attempt=turn.attempt,
         context_receipt_sha256=receipt.context_receipt_sha256,
         execution_policy_sha256=execution.execution_policy_sha256,
-        **source_pins(receipt, execution),
+        **pins,
     )
     return sha256(
         json.dumps(
             value, sort_keys=True, separators=(",", ":"), allow_nan=False
         ).encode()
     ).hexdigest()
+
+
+
+def scope_digest(turn):
+    receipt, execution = owner(turn)
+    return _scope_digest(turn, receipt, execution, source_pins(receipt, execution))
+
+
+def retrieval_ballot_scope(turn):
+    """Validate the retrieval owner once and project its exact ballot pins."""
+    receipt, execution = owner(turn)
+    pins = source_pins(receipt, execution)
+    return execution, _scope_digest(turn, receipt, execution, pins), pins
 
 
 def controller_accounting(execution):
@@ -242,11 +256,19 @@ def verify_input(turn, auth, proof):
     parent = parse_native_retrieval_input(strict_json(proof["parent_request_json"]),
         surface_id=execution.policy.action.surface_id)
     from .jev_retrieval_contract import NativePlanBatchDecisionInputV3, NativePlayIntentDecisionInputV1
-    from .jev_retrieval_contract import NativePlayBatchDecisionInputV1
+    from .jev_retrieval_contract import NativeBuildBatchDecisionInputV3, NativePlayBatchDecisionInputV1, NativePlayBatchDecisionInputV2
+    from .native_execution import uses_build_passage_admission, uses_bounded_corpus_admission
 
-    if type(parent) is NativePlayBatchDecisionInputV1 and not play_read_batch_enabled(
-            execution, before_sequence=auth.sequence):
-        raise ValueError("Play final-read planning requires its admitted source intent")
+    if (type(parent) is NativeBuildBatchDecisionInputV3) != uses_build_passage_admission(execution):
+        raise ValueError("Build passage guidance differs from its frozen admission policy")
+
+    if execution.policy.action.surface_id == "play":
+        play_batch = play_read_batch_enabled(execution, before_sequence=auth.sequence)
+        if type(parent) in (NativePlayBatchDecisionInputV1, NativePlayBatchDecisionInputV2) and not play_batch:
+            raise ValueError("Play final-read planning requires its admitted source intent")
+        if (type(parent) is NativePlayBatchDecisionInputV2) != (
+                play_batch and uses_bounded_corpus_admission(execution)):
+            raise ValueError("Play passage guidance differs from its frozen admission policy")
     play_opening = type(parent) is NativePlayIntentDecisionInputV1
     if bool(auth.play_intent_opening) != play_opening:
         raise ValueError("Play intent authorization differs from its exact producer")
@@ -277,15 +299,16 @@ def verify_input(turn, auth, proof):
         from .native_play_work import producing_authored_records
         producing_authored_records(receipt.work_context,turn.provenance,parent.play_work,turn.idempotency_key)
     role = execution.policy.provider_roles.controller
+    pins = source_pins(receipt, execution)
     if (
         parent.digest != auth.parent_request_sha256
         or parent.request_id != auth.decision_request_id
         or parent.question != turn.user_text
         or parent.question != execution.policy.action.intent.message
-        or parent.scope_sha256 != scope_digest(turn)
+        or parent.scope_sha256 != _scope_digest(turn, receipt, execution, pins)
         or parent.parent_attempt_id != auth.provider_attempt_id
         or any(
-            getattr(parent, key) != value for key, value in source_pins(receipt, execution).items()
+            getattr(parent, key) != value for key, value in pins.items()
         )
         or sha256(proof["request_json"].encode()).hexdigest() != auth.envelope_sha256
         or (auth.provider, auth.model, auth.api_mode) != role.identity()
@@ -337,6 +360,10 @@ def exhausts_continuation_offer(parent, selected):
     return None
 
 
+def pending_build_response_item_id(receipt, attempt_id):
+    return f"unvalidated-controller-decision:{attempt_id}:{receipt.context_receipt_sha256}"
+
+
 def verify_selection(turn, event, proof, trace):
     from .source_writer_output import strict_json
     from .jev_retrieval_contract import decode_selection, validate_source_selection
@@ -365,10 +392,10 @@ def verify_selection(turn, event, proof, trace):
         turn, auth, {key: proof[key] for key in ("parent_request_json", "request_json")}
     )
     from .jev_retrieval_contract import (
-        NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1,
+        NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativeBuildBatchDecisionInputV3, NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1, NativePlayBatchDecisionInputV2,
     )
-    batch_input = type(parent) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2,
-                                  NativePlayBatchDecisionInputV1)
+    batch_input = type(parent) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativeBuildBatchDecisionInputV3,
+                                  NativePlayBatchDecisionInputV1, NativePlayBatchDecisionInputV2)
     if (type(event) is NativeRetrievalSelectedV2) != batch_input:
         raise ValueError('Prospective selection requires its exact versioned producer')
     raw = proof["response_json"]
@@ -396,15 +423,19 @@ def verify_selection(turn, event, proof, trace):
         or trace.get("capture_status") != "recording"
     ):
         raise ValueError("Native selection capture belongs to another request")
-    captures = [
-        m
-        for o in trace.get("observations", [])
-        if o.get("kind") == "context_snapshot" and o.get("stage") == "after"
-        for m in o.get("materials", [])
-        if m.get("item_id")
-        == f"unvalidated-native-retrieval-result:{auth.provider_attempt_id}"
-    ]
-    if len(captures) != 1 or captures[0].get("text") != raw:
+    from .native_execution import uses_build_source_observation
+
+    expected_id = f"unvalidated-native-retrieval-result:{auth.provider_attempt_id}"
+    primary_id = (pending_build_response_item_id(receipt, auth.provider_attempt_id)
+                  if uses_build_source_observation(execution) else expected_id)
+    captures = {}
+    for snapshot in trace.get("observations", []):
+        if snapshot.get("kind") == "context_snapshot" and snapshot.get("stage") == "after":
+            for material in snapshot.get("materials", []):
+                item_id = material.get("item_id")
+                if item_id in (primary_id, expected_id):
+                    captures.setdefault(item_id, []).append(material)
+    if not captures or any(len(items) != 1 or items[0].get("text") != raw for items in captures.values()):
         raise ValueError(
             "Native selection differs from its exact protected SDK response"
         )
@@ -665,8 +696,18 @@ def validate_decision_phases(execution):
                     raise ValueError(
                         "Plan controller cannot resume or reuse an admitted decision"
                     )
+                if not retrieval_started:
+                    from .native_corpus import settled_source_discovery_owner
+
+                    settlement = settled_source_discovery_owner(execution, execution.events[:event.sequence])
+                    if settlement is not None and (
+                            type(initial_search) is not t.NativePlanRequestSearchAuthorizedV1
+                            or initial_search.source_settlement_event_id != settlement.event_id
+                            or (type(initial_search), initial_search.event_id) in pending_sources):
+                        raise ValueError(f'First {native_action.surface_id.title()} retrieval requires settled bounded discovery')
                 request_ids.add(event.decision_request_id)
-                if not semantic_auth:
+                if not semantic_auth and not (
+                        play_opening and getattr(native_action, 'bounded_source_opening', None) is True):
                     retrieval_started = True
                 auth, outcome, selected = event, None, None
             else:
@@ -769,12 +810,21 @@ def validate_decision_phases(execution):
                     "Plan destination lacks its unique acknowledged controller and frozen target"
                 )
             intent = event
-            from .native_execution import NATIVE_PLAN_OPENING_SELECTION_TYPES
+            from .native_execution import NATIVE_PLAN_OPENING_SELECTION_TYPES, NativePlanOpeningSelectedV1
             if type(event) in NATIVE_PLAN_OPENING_SELECTION_TYPES:
                 if type(auth) is not NativePlanOpeningAuthorizedV1:
                     raise ValueError('Opening selection requires its actual dual-purpose provider')
                 binding = getattr(event, 'author_scope_binding', None)
-                if auth.author_scope_event_id != (binding.observation_event_id if binding is not None else None):
+                expected_scope_id = binding.observation_event_id if binding is not None else None
+                if type(event) is NativePlanOpeningSelectedV1 and auth.author_scope_event_id is not None:
+                    from .native_plan_opening import admitted_source_discussion
+
+                    if (event.requested_work != 'discuss'
+                            or not admitted_source_discussion(execution.events[:auth.sequence],
+                                                              auth.author_scope_event_id)):
+                        raise ValueError('Opening result lacks its admitted source-required discussion')
+                    expected_scope_id = auth.author_scope_event_id
+                if auth.author_scope_event_id != expected_scope_id:
                     raise ValueError('Opening result differs from its authorized author scope')
                 if event.operation is not None:
                     selected = event
