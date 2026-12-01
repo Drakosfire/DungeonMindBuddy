@@ -590,3 +590,14 @@ and resumed Build retrieval by retaining the exact prepared source returned
 with the validated execution. Keep the original query identity comparison,
 selection checks, live read grants and recovery. Verify ordinary Build
 checkpoint and Stafl final-observation recovery locally.
+
+### Partition Graph offers and examined objects once
+
+Serial after #5364, base `e9906bceb7`, branch
+`codex/share-graph-offer-projection`. Owns the shared runtime object
+projection, its driver callers and related existing assertions. Delete
+the duplicate traversal of object membership when building the next
+ballot. Keep original catalog order and exact candidate bytes, append
+ownership, surface scope and refusal of unsettled observations. Verify
+offer/observation ordering and exact support in ordinary Build and Plan
+fixtures, including a changed Graph binding.
