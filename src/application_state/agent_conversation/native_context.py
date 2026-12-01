@@ -145,6 +145,14 @@ class NativePlanGraphQueryPendingV1(Strict):
     question: str = Field(min_length=1)
 
 
+class NativePlayWorldPendingV1(Strict):
+    """An admitted Play question before Core source resolution."""
+    schema_: Literal["dmb_native_play_world_pending_v1"] = Field(
+        default="dmb_native_play_world_pending_v1", alias="schema")
+    managed_world_id: str = Field(min_length=1)
+    question: str = Field(min_length=1)
+
+
 class NativeBuildQueryPendingV1(Strict):
     """Pinned Graph inputs for a fresh Build decision before catalog assembly."""
     schema_: Literal["dmb_native_build_query_pending_v1"] = Field(
@@ -169,9 +177,9 @@ class SurfaceNativeContextReceiptV1(Strict):
     context_receipt_sha256: Digest
     provenance_sha256: Digest
     work_context: SurfaceWorkContext
-    source_authority: NativeCorpusAuthorityV1 | NativeCorpusUnavailableV1 | NativePlanSourcePendingV1 | BuildSourceObservationV1
+    source_authority: NativeCorpusAuthorityV1 | NativeCorpusUnavailableV1 | NativePlanSourcePendingV1 | NativePlayWorldPendingV1 | BuildSourceObservationV1
     native_query: (NativeGraphQueryV4 | NativeGraphQueryV3 | NativePlanQueryV2 | NativePlanQueryUnavailableV1
-                   | NativeBuildQueryPendingV1 | NativePlanGraphQueryPendingV1 | NativeBuildRequestQueryV1)
+                   | NativeBuildQueryPendingV1 | NativePlanGraphQueryPendingV1 | NativePlayWorldPendingV1 | NativeBuildRequestQueryV1)
     assembled_input: NativeInitialInput
 
     @model_validator(mode="after")
@@ -184,6 +192,13 @@ class SurfaceNativeContextReceiptV1(Strict):
         if isinstance(self.assembled_input, NativePlanRequestAdmissionV1) and not isinstance(self.work_context, PlanWorkContextV1):
             raise ValueError('Plan request admission requires actual Plan work')
         query = self.native_query
+        if type(query) is NativePlayWorldPendingV1 or type(self.source_authority) is NativePlayWorldPendingV1:
+            if (type(self.work_context) is not PlayWorkContextV1
+                    or type(self.assembled_input) is not NativeProviderInputV1
+                    or type(query) is not NativePlayWorldPendingV1
+                    or query != self.source_authority or query.managed_world_id != world):
+                raise ValueError("Pending Play source requires the exact admitted Run question")
+            return self._verify_digest()
         if (type(query) is NativeBuildRequestQueryV1
                 or type(self.source_authority) is BuildSourceObservationV1
                 or type(self.assembled_input) is NativeBuildPendingProviderInputV3):
