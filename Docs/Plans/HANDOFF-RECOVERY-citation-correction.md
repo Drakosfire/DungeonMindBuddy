@@ -9,16 +9,17 @@ private diagnostic identifies `writer_dispatch` and the proposal owner's recap
 citation validation. Read-only inspection of the retained result showed six
 citation `supports` values describing claims rather than copying text from the
 replacement; none matched the replacement verbatim. Reconstructing the
-writer's evidence frame showed all six source handles were offered, but all six
-quotes also failed to match their corresponding offered passages exactly.
+writer's evidence and work frames produced hashes matching their stored writer
+authorization. All six cited source handles appeared in that reconstructed
+evidence frame, but none of the quotes matched its corresponding passage exactly.
 Their longest contiguous exact matches were only 7–15 characters for quotes
-of 73–317 characters, so a whitespace or punctuation normalization is not
-sufficient evidence of an intended source quote. The six selected source handles
-pointed to later-session recaps, and all 14 offered recap excerpts were labeled
-sessions 12–28; no first-session recap was offered to the writer. The writer
-frame also included an existing authored chronology page whose text overlaps the
-replacement, but none of the six quoted strings exactly matched that page. This
-inspection did not reconstruct and hash the complete serialized writer request.
+of 73–317 characters, so whitespace or punctuation normalization is not enough
+to establish an intended quote. The selected handles mapped to later-session
+recaps, and all 14 recap excerpts in that frame were labeled sessions 12–28.
+The reconstructed work frame also included an existing authored chronology page
+whose text overlaps the replacement, but none of the six quoted strings exactly
+matched that page. This inspection did not reconstruct and hash the complete
+serialized writer request, so its exact contents remain unproven.
 This does not establish what the other Graph evidence contained or why retrieval
 made those choices. An authored chronology is not an original session recap.
 The proposal is terminal
