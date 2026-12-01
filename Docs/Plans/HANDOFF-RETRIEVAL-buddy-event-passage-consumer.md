@@ -107,6 +107,33 @@ The ordered broad result export contains source and Graph identities only,
 with SHA-256 `693ac9868afd36afecd6a6eda7edb383c9a62d3d8c4448a4439f50ef95488107`.
 Keep witness-selected pins and Gold local.
 
+### Bounded priority handback
+
+The ordinary Q04 and Q09 requests produced no preferred source subset from
+Buddy's existing explicit name, campaign, session, or cutoff hints. On the
+exact captured bytes, ranking each source by its best existing lexical
+section score put Q04's required source first of 47 and Q09's fifth of 46,
+both without ties. The score used only the ordinary requests and captured
+source bytes. Gold was used locally to check the resulting ranks. This is a
+signal qualification. It does not establish that any priority policy returns
+the required passages.
+
+MIND owns the next Core change. Accept priority over exact authorized pins
+and apply it before both the subject and returned-passage selection limits.
+Use stable tie-breaking and keep the returned identity order deterministic.
+An absent priority preserves the existing behavior. Explicitly reject
+priority outside the exact request scope. Preserve the same proof validation,
+work ceilings and complete, truncated and unavailable dispositions. Return
+the reviewed Core SHA, request semantics, and proof reader compatibility.
+
+Buddy adopts the landed contract in a dependent slice. Reuse the existing
+section scores for host-only source priority, avoiding a second scoring pass
+or a second Core call. The ordinary lexical offers must survive unchanged
+when Event processing truncates. Qualify broad and source-only controls
+without provider calls first, then verify the two ordinary dispatched
+ballots and exact citation reopening. Preserve the integrated cohort and
+serving and rollback gates. The release owner still owns activation.
+
 ## Serving and rollback reader cutover
 
 The [focused Plan recovery fixture](../../tests/application_state/test_surface_native_acquisition.py)
