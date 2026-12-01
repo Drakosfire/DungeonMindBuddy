@@ -1,11 +1,6 @@
 # Continue an eligible failed Build request in the active editor
 
-ACTIVE; independent source review approved `4e2fc2093ddc08d1a9e23f39c1c364b510e9a4ed`. The user's
-recovery-through-production objective remains active. Branch
-`codex/recovery-automatic-editor` is stacked on #5316 at exact head
-`c7c8252be4b2430ce0a1875e419ddafbf0bf1c99`, following #5307, #5274 and #5282.
-Merge and rebase in that order, repeating exact-head checks. This owner uses the
-existing checkout serially with the parent lanes; the serving port is separate.
+**ACTIVE serial editor slice based on merged main.** The user's recovery-through-production objective remains active. Branch `codex/recovery-automatic-editor` is rebased on #5316's main merge `861413ca40fbba80a0568152798ae5d4abf7531f`, following #5307, #5274 and #5282. Repeat exact-head focused verification and independent review. The existing older-tab qualification hold below remains in force. This owner uses the existing checkout serially; the serving port is separate.
 
 Ordinary outcome: while the original Build page and conversation remain active,
 a just-submitted request that history proves failed can receive one server-granted
