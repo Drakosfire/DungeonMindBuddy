@@ -4,9 +4,7 @@ ACTIVE under the operator's recovery-through-production objective and the
 mixed-version counterexample on #5339. Branch
 `codex/recovery-request-backup-reader` is stacked on main editor
 [#5311](https://github.com/Drakosfire/DungeonMindBuddy/pull/5311) at
-`05286be6001ea22b70899bd6ffd585ca6d7c9abc`, after #5316, #5307, #5274 and
-#5282. Merge and rebase those parents in order, then rebase this slice on the
-actual merged main parent and repeat checks and review. A separate serving port
+`9bc47b72ad34c8559c8503292b87c52465b85d1f`, after merged #5316, #5307, #5274 and #5282. The editor parent remains held on old-tab qualification. Merge it only after its hold clears, then rebase this slice on the actual merged main parent and repeat checks and review. A separate serving port
 must follow the equivalent serving stack before any backup producer activates.
 
 Outcome: a reader can discover and inspect exact World-scoped request envelopes
