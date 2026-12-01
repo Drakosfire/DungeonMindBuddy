@@ -314,3 +314,12 @@ the raw-callable identity gate on the existing lazy App read lease.
 The pending Build identity wrapper must reuse the same transport while
 every registry lookup still executes under its own transaction. Verify
 binding-change rejection, batch source identity, and snapshot freshness.
+
+### Reuse World registry transport across selected reads
+
+The serial successor to #5336 is `codex/reuse-selected-read-registry-transport`
+at `8a1017bde9`. It owns the shared corpus reader and this handoff. Reuse
+one lazy APP registry connection across a selected batch while retaining
+fresh transaction snapshots per lookup. Delete connection setup between
+reads. Keep source freshness, access checks, grant and observation order.
+Verify selected read freshness, ordinary mixed settlement, and Stafl recovery.
