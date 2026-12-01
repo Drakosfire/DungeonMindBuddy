@@ -77,7 +77,9 @@ def upgrade_to_head(*, dsn: str | None = None) -> tuple[str, str]:
     if dsn is not None:
         os.environ[APPLICATION_STATE_DSN_ENV] = dsn
         load_runtime_dsn()
-    command.upgrade(alembic_config(), "head")
+    config = alembic_config()
+    config.attributes["bridge_serving_app"] = True
+    command.upgrade(config, "head")
     current, head = _current_and_head(target)
     if current != head:
         raise ApplicationStateMigrationError(

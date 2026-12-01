@@ -44,6 +44,10 @@ def run_migrations_online() -> None:
                 version_table_schema="application_state",
             )
             with context.begin_transaction():
+                if config.attributes.get("bridge_serving_app"):
+                    from application_state.migrations.bridge_serving_0221 import reconcile_serving_0221
+
+                    reconcile_serving_0221(connection, context.get_context())
                 context.run_migrations()
     finally:
         engine.dispose()

@@ -186,6 +186,17 @@ supersedes the source pin. An `0223` source already contains the retry DDL.
 
 ### Forward bridge slice
 
+The bridge is based on main `327df0b711aa29e3aecb7b02ff7103eae65c3d8b`
+and the `0221` serving migration graph at
+`f2fa2aa7cc5d87636d3c6b1561049d9af4e11c8a`.
+[Deployment receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46773547899)
+PostgreSQL parsed the serving CHECKs and canonical trigger predicates on
+the same table shape with identical expressions and column dependencies.
+The two called storage functions still need replacement. The bridge joins
+main immediately before its retry migrations and upgrades to a new forward
+head in the same transaction. Its recognized source is `0221`. A serving
+head change requires a fresh qualification of the actual source.
+
 Use one App-owned PR rooted on fetched `origin/main`. Pin the exact confirmed
 source image and schema and the target main parent in that PR. Scope writes
 to App migration admission, the schema reconciliation, its focused fixtures,
