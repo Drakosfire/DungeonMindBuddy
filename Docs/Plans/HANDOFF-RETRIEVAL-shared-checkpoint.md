@@ -580,3 +580,13 @@ checkpoint fixtures, both source interruption placements, and the
 Stafl final-observation recovery. Retained #5360 Q06 and Q09 each reached
 eight selections, so this removes repeated decoding on a proven
 ordinary continuation path without altering which sources can be selected.
+
+### Keep the prepared source from the shared Build owner
+
+Serial after #5363, base `561cd97c67`, branch
+`codex/reuse-build-source-owner-result`. Owns the Build handoff in the
+shared driver and this record. Delete the second binding pass on initial
+and resumed Build retrieval by retaining the exact prepared source returned
+with the validated execution. Keep the original query identity comparison,
+selection checks, live read grants and recovery. Verify ordinary Build
+checkpoint and Stafl final-observation recovery locally.
