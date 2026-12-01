@@ -15,9 +15,12 @@ Their longest contiguous exact matches were only 7–15 characters for quotes
 of 73–317 characters, so a whitespace or punctuation normalization is not
 sufficient evidence of an intended source quote. The six selected source handles
 pointed to later-session recaps, and all 14 offered recap excerpts were labeled
-sessions 12–28; no first-session recap was offered to the writer. This does not
-establish what the other Graph evidence contained or why retrieval made those
-choices. The proposal is terminal
+sessions 12–28; no first-session recap was offered to the writer. The writer
+was also offered an existing authored chronology page whose text overlaps the
+replacement, but none of the six quoted strings exactly matched that page.
+This does not establish what the other Graph evidence contained or why retrieval
+made those choices. An authored chronology is not an original session recap.
+The proposal is terminal
 `failed`, the page remains unmodified, and this is not a successful production
 acceptance. Do not alter or resend that turn while its recovery path is unknown.
 
@@ -48,9 +51,12 @@ honest recovery state rather than apply a mutation.
 
 Exact substring checks establish identity, not whether a quote entails a claim
 or whether the proposed page is comprehensively supported. Preserve the full
-ordered original citation instances, source identity and multiplicity, and
-retain each original quote as immutable evidence. A corrected quote may differ
-only when it is an exact admitted passage and original-source substring. Assign
+ordered original citation instances, source identity and multiplicity as
+immutable writer evidence. For same-source correction, a corrected quote may
+differ only when it is an exact admitted passage and original-source substring.
+A separately authorized source-rebinding path may instead select a different
+source already offered in the writer packet, with its own exact source proof and
+explicit attribution; it must not rewrite the original citation. Assign
 a unique request-local alias to each citation instance, and reject omitted,
 added, swapped or duplicated instance mappings, exact duplicate normalized
 citation records, and conflicting or ambiguous span mappings. Multiple
@@ -158,7 +164,17 @@ source. Do not change the original source choice. Atomically bind
    at its owner before any retry; never reopen a terminal failed claim by guess.
    Distinguish fresh automatic continuation from deliberate user retry and
    preserve the one-correction limit across process restart and concurrency.
-3. **Bounded evidence reacquisition.** When the selected and admitted source
+3. **Already-admitted source rebinding.** When the writer chose an incorrect
+   handle but other evidence was actually offered in its packet, allow an
+   independently authorized bounded assessment to select a different already
+   admitted source and exact quote/support spans. Preserve both original and
+   corrected associations, principal, World, exact read receipts, source kind
+   and attribution. Reject unoffered, revoked, foreign or ambiguous sources;
+   do not represent an authored summary as an original recap. Exact matching is
+   not semantic proof: where support or coverage is uncertain, qualify, abstain
+   or seek review. This is a separate capability requiring its own owner and
+   proof, not an implicit extension of same-source formatting correction.
+4. **Bounded evidence reacquisition.** When the selected and admitted source
    material cannot substantiate the requested claims, do not force a quote or
    present the correction as grounded. Continue through an independently
    authorized, read-only source-discovery path under the original task and
@@ -175,7 +191,7 @@ source. Do not change the original source choice. Atomically bind
    corpus-, session- or prompt-specific rule. This capability needs its own
    pinned owner, reader/rollback contract and review; it is not silently included
    in the citation-only producer above.
-4. **Production acceptance and generalization.** Qualify the joined ordinary
+5. **Production acceptance and generalization.** Qualify the joined ordinary
    signed-in workflow, original Stafl scenario, a separate unseen case, exact
    source reopening, saved page and fresh reopen, and interruption/uncertainty
    controls. Retrieval time and session relevance are separate observed issues;
@@ -184,7 +200,8 @@ source. Do not change the original source choice. Atomically bind
 
 The slices are serial; neither runtime producer is dispatched until its reader
 and rollback floor are established. The first correction slice cannot be claimed
-to fix a request whose relevant sources were never admitted. Exact base/head, files, leases, reader
+to fix incorrect source selection or a request whose relevant sources were never
+admitted. Exact base/head, files, leases, reader
 shape and owner-specific validation must be pinned before implementation.
 The current live source and the separately advancing retrieval branch must be
 rechecked; publication through the live-based recovery release branch must
@@ -205,8 +222,10 @@ mutation; missing or duplicate instance aliases; stale page, claim and
 access; response lost before/after durable acknowledgment; simultaneous workers;
 restart at each receipt boundary; exhausted budget; and readback/rollback of
 both historical and new records. Check the actual model-visible packet for host
-metadata and run independent exact-head review. For reacquisition, exercise
-frozen principal, World, source and time scope; revoked, foreign or missing
+metadata and run independent exact-head review. For rebinding, exercise valid alternate admitted related-page and recap sources,
+wrong-source and invented-handle controls, source-kind attribution, revoked
+access, semantic uncertainty, and cross-frame provenance. For reacquisition,
+exercise frozen principal, World, source and time scope; revoked, foreign or missing
 sources; empty, ambiguous and equivalent repeated evidence; timeouts and
 restarts without resetting the budget; and no subsequent writer or page effect
 while an earlier effect is unknown. Prove new reads cannot validate an old
