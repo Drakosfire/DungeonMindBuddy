@@ -1,4 +1,4 @@
-import type {WorldBuildAgentTurnRequestV1, WorldPlanAgentTurnResponse} from './types';
+import type {WorldBuildAgentTurnRequestV1, WorldPlanAgentTurnRequestV1, WorldPlayAgentTurnRequestV1, WorldPlanAgentTurnResponse} from './types';
 import type {BuildProposalBasis} from './buildDocumentProposalApi';
 
 export interface BuildConstructionProgress {
@@ -62,11 +62,14 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
     && label(frame.from_label) && label(frame.to_label);
 }
 
+export type StreamedWorldTurn = WorldBuildAgentTurnRequestV1 | WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1;
+export type RetrievalObserver = (frames: RetrievalFrame[]) => void;
+
 /** One POST, one terminal. Missing transport output is uncertainty, never a retry. */
-export async function readBuildConstructionStream(response:Response, request:WorldBuildAgentTurnRequestV1,
+export async function readBuildConstructionStream(response:Response, request:StreamedWorldTurn,
   onProgress:(progress:BuildObjectConstructionProgress)=>void, assertCurrent:()=>void=()=>undefined,
   onReply?:(event:BuildReplyEvent)=>void,
-  onRetrieval?:(frames: RetrievalFrame[])=>void):Promise<WorldPlanAgentTurnResponse> {
+  onRetrieval?:RetrievalObserver):Promise<WorldPlanAgentTurnResponse> {
   if(!response.headers.get('content-type')?.startsWith('text/event-stream')||!response.body)
     throw new Error('The reply stream is unavailable. Check the saved request.');
   const reader=response.body.getReader();const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -94,11 +97,11 @@ export async function readBuildConstructionStream(response:Response, request:Wor
     replyLength += event.text.length;
     try { onReply({kind: "text", sequence: replySequence, text: event.text}); } catch { /* Observation only. */ }
   }
-  const capability=request.build_write_capability;
+  const capability="build_write_capability" in request ? request.build_write_capability : undefined;
   let expectedBasis:string|null=null;
   try{if(capability)expectedBasis=stable(capability.basis);}catch{/* An invalid preview basis cannot discard the saved command result. */}
   let workingHash:string|null=null;
-  try{if(request.build_draft_context)workingHash=await snapshotDigest(request.build_draft_context.snapshot);}catch{/* Preview hashing cannot discard the saved command result. */}
+  try{if("build_draft_context" in request && request.build_draft_context)workingHash=await snapshotDigest(request.build_draft_context.snapshot);}catch{/* Preview hashing cannot discard the saved command result. */}
   let previousSteps:BuildPlanConstructionProgress['steps']=[];let incomplete=false;let previousObjective:string|null=null;
   function progress(value:unknown){
     if(!capability||expectedBasis===null||!value||typeof value!=='object')return;

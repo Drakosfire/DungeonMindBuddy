@@ -3046,8 +3046,9 @@ export function WorldPlanAgentConversation({
   const [buildReply, setBuildReply] = useState<{
     scopeKey: string; conversationId: string | null; turnId: string; text: string; sequence: number;
   } | null>(null);
-  const [buildRetrieval, setBuildRetrieval] = useState<{
+  const [pendingRetrieval, setPendingRetrieval] = useState<{
     scopeKey: string; conversationId: string | null; turnId: string; frames: RetrievalFrame[];
+    surface: "build" | "plan" | "play";
   } | null>(null);
   const [buildReplyTiming, setBuildReplyTiming] = useState<{
     scopeKey: string; conversationId: string | null; measurements: string;
@@ -3060,9 +3061,15 @@ export function WorldPlanAgentConversation({
       && observedBuildConversationId !== observer.conversationId))) {
       buildReplyObserver.current = null;
       setBuildReply(null);
-      setBuildRetrieval(null);
     }
   }, [scopeKey, observedBuildConversationId]);
+  const retrievalSurface = isBuild ? "build" : playMode ? "play" : "plan";
+  useLayoutEffect(() => {
+    setPendingRetrieval(current => current && (current.scopeKey !== scopeKey
+      || current.surface !== retrievalSurface
+      || (observedBuildConversationId !== undefined && current.conversationId !== observedBuildConversationId))
+      ? null : current);
+  }, [scopeKey, retrievalSurface, observedBuildConversationId]);
   const lastVisibleBuildReply = useRef<{ turnId: string; sequence: number } | null>(null);
   const [composing, setComposing] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -4157,7 +4164,15 @@ export function WorldPlanAgentConversation({
       && requestRef.current?.token === token;
 
     try {
-      const response: unknown = await postWorldPlanAgentTurn(envelope.request);
+      const originConversationId = historySnapshotRef.current?.conversation_id ?? null;
+      const response: unknown = await postWorldPlanAgentTurn(envelope.request, frames => {
+        if (!isCurrent() || !surfaceVisibleRef.current
+          || (historySnapshotRef.current?.conversation_id ?? null) !== originConversationId) return;
+        setPendingRetrieval(current => ({
+          scopeKey: originScopeKey, conversationId: originConversationId, turnId: envelope.request.turn_id, surface: "plan",
+          frames: [...(current?.turnId === envelope.request.turn_id ? current.frames : []), ...frames],
+        }));
+      });
       // The captured request is authoritative even when this SPA component has unmounted.
       const validation = await validateWorldPlanResponse(response, envelope.request);
       if (!validation.ok) throw new Error(validation.message);
@@ -4244,6 +4259,7 @@ export function WorldPlanAgentConversation({
         setError(graphNotice);
       }
     } finally {
+      setPendingRetrieval(current => current?.turnId === envelope.request.turn_id ? null : current);
       if (requestRef.current?.token === token) {
         requestRef.current = null;
         setSending(false);
@@ -4638,17 +4654,23 @@ export function WorldPlanAgentConversation({
         if(key)guidance?.recordConversationDispatch(key,tourDispatch);
       }
       void correlation.then(key=>setSubmittedMessage(current=>current?.id===request.turn_id?{...current,idempotencyKey:key}:current));
-      const ownsBuildObservation = () => !(buildReplyObserver.current?.token !== token
-              || requestRef.current?.token !== token || !latestRef.current.mounted
-              || latestRef.current.verifiedWorldId !== request.owner_scope.world_id
-              || !surfaceVisibleRef.current
-              || (historySnapshotRef.current?.conversation_id ?? null) !== originConversationId);
+      const ownsRetrievalObservation = () => requestRef.current?.token === token && latestRef.current.mounted
+        && latestRef.current.verifiedWorldId === request.owner_scope.world_id && surfaceVisibleRef.current
+        && (historySnapshotRef.current?.conversation_id ?? null) === originConversationId;
+      const observeRetrieval = (frames: RetrievalFrame[]) => {
+        if (!ownsRetrievalObservation()) return;
+        setPendingRetrieval(current => ({
+          scopeKey, conversationId: originConversationId, turnId: request.turn_id,
+          surface: request.primary_work.kind === "build" ? "build" : "play",
+          frames: [...(current?.turnId === request.turn_id ? current.frames : []), ...frames],
+        }));
+      };
       const response = await (request.primary_work.kind === "build"
         ? postWorldBuildAgentTurn(request as WorldBuildAgentTurnRequestV1, progress=>{
             if(latestRef.current.buildPlacementEpoch!==constructionEpoch)constructionRetired=true;
             if(!constructionRetired&&requestRef.current?.token===token&&latestRef.current.mounted)buildCompose.observeConstruction(progress);
           }, observeBuildReply ? event => {
-            if (!ownsBuildObservation()) return;
+            if (!ownsRetrievalObservation() || buildReplyObserver.current?.token !== token) return;
             if (event.kind === "context_ready") {
               markBuildReply("context-ready");
               return;
@@ -4658,14 +4680,11 @@ export function WorldPlanAgentConversation({
               text: (current?.turnId === request.turn_id ? current.text : "") + event.text,
               sequence: event.sequence,
             }));
-          } : undefined, observeBuildReply ? frames => {
-            if (!ownsBuildObservation()) return;
-            setBuildRetrieval(current => ({
-              scopeKey, conversationId: originConversationId, turnId: request.turn_id,
-              frames: [...(current?.turnId === request.turn_id ? current.frames : []), ...frames],
-            }));
-          } : undefined)
-        : postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1));
+          } : undefined, observeBuildReply ? observeRetrieval : undefined)
+        : sendStartedAt !== undefined
+          ? postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1, observeRetrieval)
+          : postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1));
+
       if (requestRef.current?.token !== token || !latestRef.current.mounted) return;
       // Measure arrival of the correlated terminal independently of history hydration.
       // The validation below still owns which reply may be treated as saved.
@@ -4898,8 +4917,8 @@ export function WorldPlanAgentConversation({
       if (buildReplyObserver.current?.token === token) buildReplyObserver.current = null;
       if (observeBuildReply) {
         setBuildReply(current => current?.turnId === request.turn_id ? null : current);
-        setBuildRetrieval(current => current?.turnId === request.turn_id ? null : current);
       }
+      setPendingRetrieval(current => current?.turnId === request.turn_id ? null : current);
       if (requestRef.current?.token === token) {
         requestRef.current = null;
         setSending(false);
@@ -4989,7 +5008,7 @@ export function WorldPlanAgentConversation({
   async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault">, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
     freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references']}, retryQuestion?: TurnRetryContext) {
     event?.preventDefault();
-    const sendStartedAt = event && isBuild ? performance.now() : undefined;
+    const sendStartedAt = event ? performance.now() : undefined;
     const tourDispatch=guidance?.captureScope()??null;
     if(surfacePreparationRef.current&&!explicitRequest)return;
     if (questionOverride === undefined) setRetryPresentationOrigin(null);
@@ -5204,7 +5223,7 @@ export function WorldPlanAgentConversation({
       }
       setComposerMessage((current) => current.trim() === message ? "" : current);
     }
-    await dispatchSavedPlayTurn(stored,false,tourDispatch);
+    await dispatchSavedPlayTurn(stored,false,tourDispatch,sendStartedAt);
   }
 
   function submitReadOnlyComposer(event: FormEvent<HTMLFormElement>) {
@@ -7965,10 +7984,11 @@ export function WorldPlanAgentConversation({
             ) : null}
           </article>
         ) : null}
-        {isBuild && visible && sending && buildRetrieval?.scopeKey === scopeKey
-          && buildRetrieval.conversationId === (history?.conversation_id ?? null)
-          && buildRetrieval.frames.some(frame => frame.stage === "native_retrieval")
-          && <LiveRetrieval key={buildRetrieval.turnId} frames={buildRetrieval.frames} />}
+        {visible && sending && pendingRetrieval?.scopeKey === scopeKey
+          && pendingRetrieval.surface === retrievalSurface
+          && pendingRetrieval.conversationId === (history?.conversation_id ?? null)
+          && pendingRetrieval.frames.some(frame => frame.stage === "native_retrieval")
+          && <LiveRetrieval key={pendingRetrieval.turnId} frames={pendingRetrieval.frames} />}
         {visibleBuildReply && (
           <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
             aria-hidden="true" data-build-reply-preview data-build-reply-sequence={visibleBuildReply.sequence}
