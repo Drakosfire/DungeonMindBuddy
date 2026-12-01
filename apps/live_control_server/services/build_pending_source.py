@@ -171,7 +171,6 @@ def prepare_pending_native_source(adapter):
             decisions = [event for event in execution.events if type(event) is BuildAppCoverageDecidedV1]
             if len(decisions) != 1 or decisions[0].verdict != 'native_sources_required':
                 return False
-            pending_source_work(execution)
     owner = adapter.pending_build_source_preparation
     if type(owner) is not PendingBuildSourcePreparation:
         raise ValueError('Pending native preparation has no current host owner')

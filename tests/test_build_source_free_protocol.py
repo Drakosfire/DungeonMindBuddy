@@ -4113,13 +4113,29 @@ def pending_app_coverage_proof_case(verdict='saved_pages_sufficient'):
 
 
 @pytest.mark.parametrize('verdict',['saved_pages_sufficient','native_sources_required'])
-def test_pending_app_coverage_verdict_binds_captured_vote_and_controls_only_further_preparation(verdict):
+def test_pending_app_coverage_verdict_binds_captured_vote_and_controls_only_further_preparation(verdict, monkeypatch):
     from application_state.agent_conversation.build_pending_app_coverage import validate_coverage_result
     from application_state.agent_conversation.build_source_free import pending_source_work
     receipt,execution,decision,proof,trace=pending_app_coverage_proof_case(verdict)
     assert validate_coverage_result(receipt,execution,decision,proof,trace)==verdict
     admitted=pending_execution(receipt,execution.policy,[*execution.events,decision])
     assert type(admitted).model_validate_json(admitted.model_dump_json(by_alias=True))==admitted
+
+    from types import SimpleNamespace
+    from apps.live_control_server.services.build_pending_source import (
+        PendingBuildSourcePreparation, prepare_pending_native_source,
+    )
+
+    owner = object.__new__(PendingBuildSourcePreparation)
+    calls = []
+    monkeypatch.setattr(PendingBuildSourcePreparation, 'prepare',
+        lambda self, adapter: calls.append(adapter) or True)
+    adapter = SimpleNamespace(_broker_receipt=lambda: receipt, _broker_execution=lambda: admitted,
+                              pending_build_source_preparation=owner)
+    wants_native = verdict == 'native_sources_required'
+    assert prepare_pending_native_source(adapter) is wants_native
+    assert calls == ([adapter] if wants_native else [])
+
     if verdict=='saved_pages_sufficient':
         with pytest.raises(ValueError,match='further-source'):
             pending_source_work(admitted)
