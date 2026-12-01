@@ -167,7 +167,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
         return None
     from .native_execution import uses_build_passage_admission
     if uses_build_passage_admission(execution):
-        from .native_corpus import acquired_body_catalogs, writer_passage_supports
+        from .native_corpus import acquired_body_catalogs, catalog_source_identity, writer_passage_supports
 
         exploration = tuple(event for event in after
             if isinstance(event, NativeBodyReadObservedV1) and event.event_id in reads
@@ -175,13 +175,9 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
         if exploration:
             prefix = execution.model_copy(update={"events": events})
             catalogs = acquired_body_catalogs(prefix)
-            def source_identity(catalog):
-                source = catalog.source.revision
-                return source.source_artifact_id, source.source_revision_id, source.content_sha256
-
-            supported_sources = {source_identity(support.catalog)
+            supported_sources = {catalog_source_identity(support.catalog)
                 for support in writer_passage_supports(prefix, lambda read: str(read.event_id))}
-            if any(source_identity(catalogs[read.excerpt.catalog_sha256]) not in supported_sources
+            if any(catalog_source_identity(catalogs[read.excerpt.catalog_sha256]) not in supported_sources
                    for read in exploration):
                 return None  # A different successful read cannot settle exploratory source evidence.
     return tuple(sorted(reads, key=str)) if reads else None

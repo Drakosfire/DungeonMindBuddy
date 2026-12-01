@@ -5112,12 +5112,25 @@ def test_pending_build_single_section_world_source_reopens(lane, tmp_path, monke
         capture_pending=True, finish_after_reads=True)
     assert case.response.status_code == 200, case.response.text
     if not worldbuilding:
-        from application_state.agent_conversation.native_corpus import acquired_body_reads, body_input_partial
+        from application_state.agent_conversation import native_corpus
 
         execution = case.turn.graph_context_execution
-        assert any(read.excerpt.text == text for read in acquired_body_reads(execution))
-        assert body_input_partial(execution)
+        read, = [read for read in native_corpus.acquired_body_reads(execution) if read.excerpt.text == text]
+        assert native_corpus.body_input_partial(execution)
         assert "The party went home." not in case.writer.calls[0].content.decode()
+
+        catalog = native_corpus.acquired_body_catalogs(execution)[read.excerpt.catalog_sha256]
+        # A proven passage from the same exact source may have been admitted
+        # under a different catalog capture epoch.
+        newer_authority = catalog.authority.model_copy(
+            update={"acquisition_epoch": catalog.authority.acquisition_epoch + 1})
+        newer_catalog = native_corpus.build_native_body_catalog(
+            newer_authority, catalog.source, text, selector_policy=catalog.selector_policy)
+        assert newer_catalog.catalog_sha256 != catalog.catalog_sha256
+        monkeypatch.setattr(native_corpus, "acquired_body_reads", lambda _: (read,))
+        monkeypatch.setattr(native_corpus, "writer_passage_supports",
+            lambda *_: (SimpleNamespace(catalog=newer_catalog),))
+        assert not native_corpus.body_input_partial(execution)
         return
     reopened = []
     for index, _ in enumerate(case.turn.completion.native_body_citations):

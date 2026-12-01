@@ -1288,6 +1288,11 @@ def validate_body_support_citations(completion, supports, *, producer, envelope_
             raise ValueError('Native body citation changed its exact source, extent or producer')
 
 
+def catalog_source_identity(catalog):
+    revision = catalog.source.revision
+    return revision.source_artifact_id, revision.source_revision_id, revision.content_sha256
+
+
 def body_input_partial(execution):
     if any(isinstance(event, NativeBodySearchObservedV1) and event.unavailable_source_count > 0
             or isinstance(event, NativeBodyReadObservedV1) and event.excerpt is None
@@ -1299,7 +1304,8 @@ def body_input_partial(execution):
         return False
     catalogs = acquired_body_catalogs(execution)
     explored_recaps = {
-        read.excerpt.catalog_sha256 for read in acquired_body_reads(execution)
+        catalog_source_identity(catalogs[read.excerpt.catalog_sha256])
+        for read in acquired_body_reads(execution)
         if isinstance(read, NativeBodyReadObservedV1)
         and read.excerpt.selector_policy == "native_full_document_v1"
         and catalogs[read.excerpt.catalog_sha256].source.artifact.source_classification
@@ -1310,7 +1316,7 @@ def body_input_partial(execution):
     from .native_writer import body_handle
 
     supported = {
-        support.catalog.catalog_sha256 for support in writer_passage_supports(execution, body_handle)
+        catalog_source_identity(support.catalog) for support in writer_passage_supports(execution, body_handle)
     }
     return not explored_recaps <= supported
 

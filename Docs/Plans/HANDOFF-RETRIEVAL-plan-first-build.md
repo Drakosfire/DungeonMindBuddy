@@ -184,3 +184,8 @@ the actual passage supports. An uncovered recap marks the packet partial
 and its full text remains exploration-only. The ordinary multi-section recap
 case passed through the provider-free transport with the renderer follow-on
 parked. Its terminal writer request omitted the explored recap text.
+
+The follow-up uses artifact ID, revision ID, and content digest for the
+coverage join, the same identity used by prospective batch closure. The
+catalog hash also includes capture authority and can differ across epochs
+for the same exact text.
