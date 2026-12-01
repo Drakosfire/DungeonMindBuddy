@@ -92,7 +92,7 @@ class BuildInsertionTool:
             return self._reply(record)
         except (ValueError, TypeError):
             return {"resultJson": json.dumps({"schema": "dmb_build_insertion_tool_result_v1",
-                "status": "unavailable", "action_id": str(capability.idempotency_key),
+                "status": "unavailable",
                 "message": "The page proposal could not be prepared for this captured target. Nothing was inserted. Ask again from the current editable page."}),
                 "retrievalSession": None}
 
@@ -100,7 +100,7 @@ class BuildInsertionTool:
     def _reply(record):
         return {"resultJson": json.dumps({"schema": "dmb_build_insertion_tool_result_v1",
             "status": "awaiting_approval" if record.state == "proposed" else record.state,
-            "action_id": str(record.action_id), "summary": record.proposal.summary if record.proposal else None,
+            "summary": record.proposal.summary if record.proposal else None,
             "message": "A preview is ready below this conversation. The user must approve Insert into page, then Save. Nothing has been inserted."
                 if record.proposal else "The request has not produced a preview. Do not repeat this tool or regenerate automatically."}),
             "retrievalSession": None}

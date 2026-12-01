@@ -1,7 +1,7 @@
 """Real Harness image dispatch and APP origin fencing, with no inference."""
 
 import json
-from uuid import UUID
+from uuid import UUID, uuid5
 import psycopg
 import pytest
 
@@ -13,7 +13,8 @@ from apps.live_control_server.services.build_image_tool import (
     validate_included_results,
 )
 from apps.live_control_server.services.build_insertion_tool import arguments_digest
-from tests.test_build_insertion_tool import request_case as _request_case, setup_tool
+from tests.page_fixtures import page_text
+from tests.test_build_insertion_tool import request_case as _request_case, setup_tool, assert_safe_continuation, parent_gate_fixture
 
 
 def image_tool(request, monkeypatch):
@@ -39,9 +40,13 @@ def image_tool(request, monkeypatch):
 def test_durable_preparation_reload_and_no_provider(request_case, monkeypatch):
     request, source, root = request_case
     tool, message, wire, _ = image_tool(request, monkeypatch)
-    reply = json.loads(tool.dispatch(message)["resultJson"])
+    raw = tool.dispatch(message)["resultJson"]
+    reply = json.loads(raw)
     assert reply["status"] == "prepared" and wire.calls == []
-    record = BuildImageService().get(UUID(reply["action_id"]), "local_operator")
+    assert_safe_continuation('prepare_build_image', message, raw,
+        [request.idempotency_key, uuid5(request.idempotency_key, 'image'), request.conversation_id], validate_included_results)
+    assert "action_id" not in reply
+    record = BuildImageService().get(uuid5(request.idempotency_key, "image"), "local_operator")
     assert (
         record.prompt == message["arguments"]["prompt"] and record.alt == "Edge at dusk"
     )
@@ -67,7 +72,7 @@ def test_durable_preparation_reload_and_no_provider(request_case, monkeypatch):
         )["status"]
         == "unavailable"
     )
-    assert (root / source.record.target_relpath).read_text() == source.markdown
+    assert page_text(root, source.record.document_id) == source.markdown
     with pytest.raises(ApplicationStateNotFoundError):
         BuildImageService().get(record.action_id, "foreign-owner")
 
@@ -79,7 +84,8 @@ def test_long_image_prompt_is_preserved_in_the_durable_reservation(request_case,
     message["arguments"]["prompt"] = prompt
     reply = json.loads(tool.dispatch(message)["resultJson"])
     assert reply["status"] == "prepared" and wire.calls == []
-    record = BuildImageService().get(UUID(reply["action_id"]), "local_operator")
+    assert "action_id" not in reply
+    record = BuildImageService().get(uuid5(request_case[0].idempotency_key, "image"), "local_operator")
     assert record.prompt == prompt
     assert record.reservation.instruction == prompt
     assert record.reservation.origin.arguments_sha256 == arguments_digest(message["arguments"])
@@ -106,7 +112,10 @@ def test_no_preparation_for_lost_claim_or_forged_target(
             tool.client_turn_id = UUID(int=1)
         else:
             message["arguments"]["document_id"] = "foreign"
-    assert json.loads(tool.dispatch(message)["resultJson"])["status"] == "unavailable"
+    raw = tool.dispatch(message)["resultJson"]
+    assert json.loads(raw)["status"] == "unavailable"
+    assert_safe_continuation('prepare_build_image', message, raw,
+        [request.idempotency_key, uuid5(request.idempotency_key, 'image'), request.conversation_id], validate_included_results)
     assert (
         wire.calls == []
         and BuildImageService().list(
@@ -136,6 +145,21 @@ def test_parent_result_cannot_be_forged():
     body["input"][1]["output"] = '{"status":"generated"}'
     with pytest.raises(ValueError):
         validate_included_results(body, {(arguments_digest(args), output)})
+
+
+def test_real_parent_gate_accepts_only_the_dispatched_image_result(request_case, monkeypatch):
+    from tests.test_agent_turn_service import _denial_call
+
+    request, _, _ = request_case
+    tool, message, wire, _ = image_tool(request, monkeypatch)
+    output = tool.dispatch(message)['resultJson']
+    assert json.loads(output)['status'] == 'prepared'
+    adapter, authorize = parent_gate_fixture(monkeypatch)
+    adapter.build_image_results = {(arguments_digest(message['arguments']), output)}
+    items = _denial_call('prepare_build_image', message['arguments'], output)
+    assert str(uuid5(request.idempotency_key, 'image')) not in json.dumps(items)
+    assert authorize(items)
+    assert wire.calls == []
 
 
 def test_image_tool_crosses_runtime_policy_and_strict_ipc_only_with_captured_capability():
@@ -308,11 +332,10 @@ def test_real_parent_ipc_dispatch_persists_image_action(request_case, monkeypatc
         assert result.status == "ok", (result.error_code, result.error_message)
         reply = json.loads(result.final_response)
         assert reply["status"] == "prepared"
-        assert (
-            BuildImageService().get(UUID(reply["action_id"]), "local_operator").prompt
-            == "Edge beside a quiet swamp"
-        )
-        assert BuildImageService().get(UUID(reply["action_id"]), "local_operator").purpose == "map"
+        assert "action_id" not in reply
+        record = BuildImageService().get(uuid5(request.idempotency_key, "image"), "local_operator")
+        assert record.prompt == "Edge beside a quiet swamp"
+        assert record.purpose == "map"
         assert wire.calls == []
     finally:
         host.shutdown()
@@ -322,7 +345,8 @@ def test_image_preparation_purpose_is_idempotency_bound(request_case, monkeypatc
     from application_state.errors import ApplicationStateConflictError
     tool, message, _, _ = image_tool(request_case[0], monkeypatch)
     reply = json.loads(tool.dispatch(message)["resultJson"])
-    original = BuildImageService().get(UUID(reply["action_id"]), "local_operator")
+    assert "action_id" not in reply
+    original = BuildImageService().get(uuid5(request_case[0].idempotency_key, "image"), "local_operator")
     assert BuildImageService().prepare(
         original.reservation, "local_operator", original.prompt, original.alt,
         writer_proof=original.writer_proof, purpose=original.purpose,
@@ -340,7 +364,8 @@ def test_parent_tool_persists_explicit_purpose(request_case, monkeypatch, purpos
     message["arguments"]["purpose"] = purpose
     reply = json.loads(tool.dispatch(message)["resultJson"])
     assert reply["status"] == "prepared"
-    record = BuildImageService().get(UUID(reply["action_id"]), "local_operator")
+    assert "action_id" not in reply
+    record = BuildImageService().get(uuid5(request_case[0].idempotency_key, "image"), "local_operator")
     assert record.purpose == purpose and wire.calls == []
     assert record.reservation.origin.arguments_sha256 == arguments_digest(message["arguments"])
     assert json.loads(tool.dispatch(message)["resultJson"]) == reply
