@@ -25,14 +25,27 @@ def test_reservations_cover_both_arms_and_retries(tmp_path):
         reservations = [item for item in workers.map(attempt, range(16)) if item is not None]
     assert len(reservations) == 2
     guard = PilotSpend(ledger, cap=44, tariff=tariff)
-    with pytest.raises(ValueError):
-        guard.settle(reservations[0], actual_bill=23)
     assert attempt(17) is None
     guard.settle(reservations[0], actual_bill=0)
     assert attempt(18) is not None
     assert attempt(19) is None
     with pytest.raises(ValueError):
         guard.settle(reservations[0], actual_bill=0)
+
+
+def test_overrun_is_persisted_and_blocks_other_workers(tmp_path):
+    ledger = tmp_path / "spend.sqlite"
+    tariff = PilotTariff(DEEPSEEK_FLASH, 10, 1, 2)
+    guard = PilotSpend(ledger, cap=100, tariff=tariff)
+    worker = PilotSpend(ledger, cap=100, tariff=tariff)
+    reservation = guard.reserve(arm="candidate", stage="mechanics", max_output_tokens=6)
+    with pytest.raises(SpendLimitExceeded, match="exceeded its reservation"):
+        guard.settle(reservation, actual_bill=45)
+    with pytest.raises(ValueError, match="settled"):
+        worker.settle(reservation, actual_bill=0)
+    for instance in (worker, PilotSpend(ledger, cap=100, tariff=tariff)):
+        with pytest.raises(SpendLimitExceeded, match="exceeded its reservation"):
+            instance.reserve(arm="control", stage="edge", max_output_tokens=6)
 
 
 def test_invalid_route_cap_tariff_and_output_limit_refuse_reservation(tmp_path):

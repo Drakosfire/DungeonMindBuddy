@@ -60,9 +60,12 @@ class PilotSpend:
                   + max_output_tokens * self.tariff.output_rate)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            used = db.execute(
-                "SELECT COALESCE(SUM(COALESCE(billed, reserved)), 0) FROM dispatch"
-            ).fetchone()[0]
+            used, overrun = db.execute(
+                """SELECT COALESCE(SUM(COALESCE(billed, reserved)), 0),
+                          MAX(billed > reserved) FROM dispatch"""
+            ).fetchone()
+            if overrun:
+                raise SpendLimitExceeded("a provider charge exceeded its reservation")
             if amount > self.cap - used:
                 raise SpendLimitExceeded("provider request exceeds the remaining run cap")
             cursor = db.execute(
@@ -77,9 +80,13 @@ class PilotSpend:
             raise ValueError("a final nonnegative bill in nanodollars is required")
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            cursor = db.execute(
-                "UPDATE dispatch SET billed = ? WHERE id = ? AND billed IS NULL AND reserved >= ?",
-                (actual_bill, reservation, actual_bill),
-            )
-            if cursor.rowcount != 1:
-                raise ValueError("unknown, settled, or under-reserved provider charge")
+            row = db.execute(
+                "SELECT reserved FROM dispatch WHERE id = ? AND billed IS NULL",
+                (reservation,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("unknown or settled provider charge")
+            db.execute("UPDATE dispatch SET billed = ? WHERE id = ?", (actual_bill, reservation))
+        # Commit the actual charge and block future dispatch before alerting the caller.
+        if actual_bill > row[0]:
+            raise SpendLimitExceeded("a provider charge exceeded its reservation")
