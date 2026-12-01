@@ -49,6 +49,7 @@ def source_adapter(application_state_dsn, monkeypatch, lane, request):
     adapter._test_multi = bool(unique and supplied.get('multi_source'))
     adapter._test_long = bool(unique and supplied.get('long_context'))
     adapter._test_missing = bool(unique and supplied.get('missing_source'))
+    adapter._test_graph_required = bool(unique and supplied.get('graph_required'))
     yield adapter
     if adapter.fence is not None:
         adapter.fence.renewer.stop_and_join()
@@ -572,8 +573,9 @@ HTTP_BODY = HTTP_PASSAGE + '# Other scene\n\nUnselected unrelated private contex
     {'unique_world': True, 'no_source': True, 'sources': [('first', HTTP_BODY)]},
     {'unique_world': True, 'multi_source': True, 'sources': [('first', HTTP_BODY), ('second', HTTP_BODY.replace('Éphanna heard the guard.', 'Éphanna heard the bell.'))]},
     {'unique_world': True, 'no_source': True, 'long_context': True, 'sources': [('first', HTTP_BODY)]},
-    {'unique_world': True, 'missing_source': True, 'sources': [('first', HTTP_BODY)]}],
-    indirect=True, ids=['current-plan-source', 'controller-source', 'controller-creative', 'controller-multi-source', 'controller-long-context', 'controller-missing-source'])
+    {'unique_world': True, 'missing_source': True, 'sources': [('first', HTTP_BODY)]},
+    {'unique_world': True, 'graph_required': True, 'no_source': True, 'sources': [('first', HTTP_BODY)]}],
+    indirect=True, ids=['current-plan-source', 'controller-source', 'controller-creative', 'controller-multi-source', 'controller-long-context', 'controller-missing-source', 'required-graph'])
 @pytest.mark.parametrize("graph_available", [False, True])
 @pytest.mark.parametrize('direct',[False,True])
 def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_adapter, lane, monkeypatch, tmp_path, graph_available,direct, application_state_dsn):
@@ -594,6 +596,8 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     missing = a._test_missing
     graph_required = getattr(a, "_test_graph_required", False)
     graph_recovery = getattr(a, "_test_graph_recovery", False)
+    if graph_required and (direct or not graph_available):
+        pytest.skip('The Graph-required fixture isolates available Graph preparation')
     if missing and direct:
         pytest.skip('Missing-source control covers lexical search')
     if long_context and direct:
@@ -648,7 +652,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     monkeypatch.setattr(native_registry_source, 'repository', read_repository)
     choices = SourceChoices(direct=direct, writer_passages=True, controller_source=True, no_source=creative)
     choices.graph_required = graph_required
-    if creative:
+    if creative and not graph_required:
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         monkeypatch.setattr(native_corpus_source, 'capture_native_sources',
             lambda **_kw: pytest.fail('Creative turn performed a native source scan'))
@@ -759,6 +763,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
             assert decisions[0].choice == 'no_graph'
         if graph_required:
             assert decisions[0].choice == 'require_graph'
+            assert preparation_calls == [True]
         expected_graph_calls = [True] if decisions[0].choice == 'require_graph' else []
         assert graph_calls == expected_graph_calls
         assert receipt['native_query']['schema'] == 'dmb_native_plan_graph_query_pending_v1'
@@ -784,10 +789,12 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
             NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1,
         )
         turn = wire.adapter.turn
-        assert turn.graph_context_execution.policy.action.source_discovery_mode == ('after_source_intent_v1' if graph_available and not graph_required else 'controller_selection_v1')
-        assert not any(isinstance(e, (NativeBodySearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1,
-                                      NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1))
+        assert turn.graph_context_execution.policy.action.source_discovery_mode == ('after_source_intent_v1' if graph_available else 'controller_selection_v1')
+        assert not any(isinstance(e, (NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1))
                        for e in turn.graph_context_execution.events)
+        discovery = [event for event in turn.graph_context_execution.events
+                     if isinstance(event, (NativeBodySearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1))]
+        assert len(discovery) == int(graph_required)
         assert 'Lantern Quay' in turn.assistant_text
         replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
         assert replay.status_code == 200 and replay.json()['plan_context']['delivery_replay']
