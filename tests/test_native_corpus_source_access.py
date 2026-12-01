@@ -68,6 +68,7 @@ def test_unavailable_event_metadata_preserves_native_capture(lane, monkeypatch):
 
     body = BODY + "\n## Afterward\n\nThe watchtower fell."
     admit(lane, body=body)
+    admit(lane, name="ordinary", body=BODY + "\n## Later\n\nThe party returned.")
     monkeypatch.delenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", raising=False)
     calls = []
 
@@ -82,14 +83,15 @@ def test_unavailable_event_metadata_preserves_native_capture(lane, monkeypatch):
     monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1")
     assert capture(lane) == baseline
     request, = calls
-    pin, = request.sources
+    assert len(request.sources) == 2
+    pin, = (pin for pin in request.sources if pin.content_sha256 == sha256(body.encode()).hexdigest())
     assert request.source_priority == ()
-    assert pin.content_sha256 == sha256(body.encode()).hexdigest()
 
     ranked = capture(lane, user_text="What happened to the watchtower?")
     assert ranked.members == baseline.members
     assert ranked.bodies == baseline.bodies
     assert ranked.event_passages is None
+    assert calls[-1].sources == request.sources
     assert calls[-1].source_priority == (pin,)
     assert len(calls) == 2
 
