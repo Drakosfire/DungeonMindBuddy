@@ -32,8 +32,8 @@ from .native_replay import native_assertion_steps, native_discovery_replay
 from .neighborhood_replay import replay_exclusion_steps
 
 
-def native_selection_response_trace(conn, turn, provider_attempt_id):
-    """Return only the trace binding and exact response materials for native selection."""
+def selection_response_trace(conn, turn, response_item_id):
+    """Return the trace binding and matching protected SDK response materials."""
     row = conn.execute(
         """SELECT jsonb_build_object(
             'world_id', payload->'world_id',
@@ -54,7 +54,7 @@ def native_selection_response_trace(conn, turn, provider_attempt_id):
                 )
             ))
         ) FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s""",
-        (f"unvalidated-native-retrieval-result:{provider_attempt_id}", turn.turn_id, turn.attempt),
+        (response_item_id, turn.turn_id, turn.attempt),
     ).fetchone()
     return row[0] if row else None
 
