@@ -7990,7 +7990,7 @@ export function WorldPlanAgentConversation({
         {visible && pendingRetrieval && (awaitingSavedRetrieval || (sending && !pendingRetrieval.interrupted)) && pendingRetrieval.scopeKey === scopeKey
           && pendingRetrieval.surface === retrievalSurface
           && pendingRetrieval.conversationId === (history?.conversation_id ?? null)
-          && pendingRetrieval.frames.some(frame => frame.stage === "native_retrieval")
+          && pendingRetrieval.frames.some(frame => frame.stage === "native_retrieval" || frame.stage === "source")
           && <div key={pendingRetrieval.turnId}>
             {awaitingSavedRetrieval && <p role="status">Connection interrupted. Buddy is checking for the saved reply.</p>}
             <LiveRetrieval frames={pendingRetrieval.frames} />

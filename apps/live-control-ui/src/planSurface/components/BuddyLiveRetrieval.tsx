@@ -34,6 +34,9 @@ export default function BuddyLiveRetrieval({ frames }: { frames: readonly Retrie
         <p>How Buddy will find context</p>
         <RetrievalIntent options={frame.options} selected={frame.selected} />
       </> : frame.stage === 'native_retrieval' ? <p>Searching the World Graph…</p>
+        : frame.stage === 'source' ? <p>{frame.operation === 'search'
+          ? 'Searching saved World sources…'
+          : frame.label ? `Reading ${frame.label}` : 'Reading a saved World source…'}</p>
         : frame.stage === 'pruning' ? <>
           <p>Buddy excluded {frame.total} {frame.total === 1 ? 'candidate' : 'candidates'} during relevance review.</p>
           {frame.labels.length > 0 && <ul>{frame.labels.map((label, position) =>
