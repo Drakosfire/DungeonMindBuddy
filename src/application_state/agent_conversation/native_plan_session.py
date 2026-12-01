@@ -218,18 +218,19 @@ class NativePlanSession:
         self._sealed = False
         self._busy = False
         with self._transaction(_ready_dsn()) as conn:
+            # The image locks the root, reference rows and Rules row until
+            # transaction exit. Reconstruct the turn under those same locks.
             image = repo._lock_plan_session_image(conn, expected.world_id, expected.turn_id)
             current = repo.lock_turn(conn, expected.world_id, expected.turn_id)
             from .native_execution import uses_build_passage_admission
             admitted = current is not None and (
                 (current.status == "running" and uses_build_passage_admission(current.graph_context_execution))
                 if build_source_batch else eligible(current))
-            if (not admitted
+            if (image is None or not admitted
                     or (current.conversation_id, current.revision, current.attempt)
                     != (expected.conversation_id, expected.revision, expected.attempt)
                     or current.claim_expires_at is None
-                    or current.claim_expires_at <= repo.database_clock(conn)
-                    or repo._lock_plan_session_image(conn, expected.world_id, expected.turn_id) != image):
+                    or current.claim_expires_at <= repo.database_clock(conn)):
                 raise ApplicationStateConflictError('Readonly session requires its current classified Plan claim')
             self._checkpoint_base_count = repo._activate_plan_checkpoint(conn, current)
         self._committed, self._image = current, image

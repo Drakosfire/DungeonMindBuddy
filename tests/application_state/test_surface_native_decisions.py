@@ -147,7 +147,7 @@ def test_readonly_session_commits_detached_views_and_finishes_through_real_codec
             expected_attempt=final.attempt, selection=step.selection, producer_proof=step.proof)
 
 
-def test_plan_session_rechecks_transaction_authorization_before_append(application_state_dsn):
+def test_plan_session_rechecks_transaction_authorization_before_append(application_state_dsn, monkeypatch):
     from application_state.agent_conversation.native_plan_session import NativePlanSession, PlanSessionCommand
 
     case = sdk_case(application_state_dsn, native='current', readonly_session=True)
@@ -158,7 +158,19 @@ def test_plan_session_rechecks_transaction_authorization_before_append(applicati
         if not allowed:
             raise ApplicationStateConflictError('guest session expired')
 
-    session = NativePlanSession(case.turn, authorize_transaction=authorize)
+    from application_state.agent_conversation import repository
+
+    read_image = repository._lock_plan_session_image
+    startup_reads = []
+
+    def count_image(conn, world_id, turn_id):
+        startup_reads.append((world_id, turn_id))
+        return read_image(conn, world_id, turn_id)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(repository, "_lock_plan_session_image", count_image)
+        session = NativePlanSession(case.turn, authorize_transaction=authorize)
+    assert startup_reads == [(case.turn.world_id, case.turn.turn_id)]
     allowed = False
     step = case.steps[-1]
     with pytest.raises(ApplicationStateConflictError, match='guest session expired'):
