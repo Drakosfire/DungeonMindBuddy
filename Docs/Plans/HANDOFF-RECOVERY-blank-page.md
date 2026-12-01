@@ -16,9 +16,24 @@ rollback; inherited legacy exposure is a separate required successor. The
 serving parent and publisher constraints remain unresolved.
 Automatic placement and signed-in production acceptance follow separately.
 
+**Stacked successor and lease transfer.** The authorized automatic-placement
+successor may start on this reviewed branch before this PR lands. This lane
+transfers `BuildComposeProposal.tsx`, its focused test, and
+`BuildPageProposal.test.tsx` to `codex/recovery-auto-blank-placement`; it will
+not edit them while that successor is active. The successor additionally owns
+`BuildPageProposal.tsx`, its own handoff, and the affected action/benchmark
+entry after this parent has settled its entry. Scope is fresh-send automatic
+placement into a captured truly blank page using existing review and save
+owners. No shared conversation controller, server schema, provider or retrieval
+file is transferred. Its pinned handoff must define exact authority, lifecycle,
+validation and remaining reload/recovery gaps before code changes. The parent
+is this PR at the commit containing this transfer; the merge/rebase order is
+#5253, this PR, then the automatic-placement successor, with exact-head review
+and the actual serving/publisher/rollback gates re-established at each step.
+The child cannot merge or activate before both predecessors land.
+
 Exclusive expected writes: this handoff; `buildComposeBridge.ts` and its test;
-`BuildComposeProposal.tsx` and its test; focused review/save coverage in
-`BuildPageProposal.test.tsx`; a test-only
+a test-only
 `apps/live-control-ui/tests/fixtures/blankBridgeWitness.ts` for the joined
 editor/App ownership check; the affected action/benchmark entry;
 and focused synthetic HTTP coverage in `test_native_build_work_view.py`, with
