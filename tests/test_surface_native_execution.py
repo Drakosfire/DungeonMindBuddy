@@ -1018,7 +1018,7 @@ def test_selected_source_read_rechecks_current_access_and_original_identity(sour
         read_authored_source(prepared,ref)
 
 
-@pytest.mark.parametrize("mode", ["source_free", "interrupted", "settled", "wrong_start", "early_ballot"])
+@pytest.mark.parametrize("mode", ["source_free", "interrupted", "settled", "wrong_start", "early_ballot", "wrong_question"])
 def test_pending_play_world_resolution_follows_actual_intent(mode):
     from application_state.agent_conversation.native_completion import _pending_graph_identity
     from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
@@ -1068,15 +1068,21 @@ def test_pending_play_world_resolution_follows_actual_intent(mode):
         started = NativePlaySourceStartedV1(event_id=uuid4(), sequence=4,
             pending_sha256=pin, intent_event_id=uuid4() if mode == "wrong_start" else intent.event_id)
         events.append(started)
-    if mode == "settled":
+    if mode in {"settled", "wrong_question"}:
+        query = original.native_query
+        if mode == "wrong_question":
+            query = query.model_copy(update={"question": "A different question"})
         events.append(NativePlaySourceSettledV1(event_id=uuid4(), sequence=5, started_event_id=started.event_id,
-            authority=original.source_authority, query=original.native_query))
+            authority=original.source_authority, query=query))
     if mode == "early_ballot":
         events.append(controller("play", policy, sequence=5).model_copy(
             update={"input_estimator": assembled.tokenizer_name}))
 
     stored = execution(context.context_receipt_sha256, policy, events)
-    if mode in {"wrong_start", "early_ballot"}:
+    if mode == "wrong_question":
+        with pytest.raises(ValueError, match="differs from its pending World question"):
+            effective_native_query(context, stored)
+    elif mode in {"wrong_start", "early_ballot"}:
         with pytest.raises(ValueError, match="Play source preparation|Play retrieval requires settled"):
             validate_context_binding(context, stored)
     else:
