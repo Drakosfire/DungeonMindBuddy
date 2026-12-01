@@ -384,6 +384,8 @@ def test_native_discovery_projects_only_recorded_endpoints_and_short_labels():
 def test_pruning_projects_bounded_actual_exclusions_only():
     from types import SimpleNamespace as Row
 
+    from application_state.agent_conversation.jev_retrieval_contract import retrieval_exclusions_for_replay
+
     candidates = [Row(kind='object', handle=f'entity:{i}', label='x' * 200) for i in range(10)]
     candidates.append(Row(kind='object', handle='included', label='Keep me'))
     answers = {f'candidate_{i}': Row(selected='exclude') for i in range(10)}
@@ -391,8 +393,9 @@ def test_pruning_projects_bounded_actual_exclusions_only():
     frames = []
     token = stream.retrieval_sink.set(frames.append)
     try:
-        stream.observe_retrieval_exclusions(Row(candidates=candidates), Row(answers=answers))
-        stream.observe_retrieval_exclusions(Row(candidates=candidates), Row(answers={}))
+        stream.observe_retrieval_exclusions(
+            retrieval_exclusions_for_replay(Row(candidates=candidates), Row(answers=answers)))
+        stream.observe_retrieval_exclusions(None)
     finally:
         stream.retrieval_sink.reset(token)
 
@@ -402,10 +405,10 @@ def test_pruning_projects_bounded_actual_exclusions_only():
 def test_pruning_without_opt_in_skips_candidate_projection():
     class NoCandidateAccess:
         @property
-        def candidates(self):
-            accesses.append('candidates')
-            return []
+        def total(self):
+            accesses.append('total')
+            return 1
 
     accesses = []
-    stream.observe_retrieval_exclusions(NoCandidateAccess(), None)
+    stream.observe_retrieval_exclusions(NoCandidateAccess())
     assert accesses == []

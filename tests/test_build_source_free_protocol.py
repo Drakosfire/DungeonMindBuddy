@@ -4994,6 +4994,7 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
             selected = current_selection(adapter.fence.turn)
             assert selected == driver.selection_event and selected.operation == operation
             assert selected.selected_handles == ([candidates[0].handle] if operation == 'select_candidates' else [])
+            assert selected.exclusion_replay.total == (operation == 'finish_retrieval')
             assert trail == ([(selected, {'stage': 'pruning', 'total': 1, 'labels': ['Maelthor']})]
                 if operation == 'finish_retrieval' else [])
             assert selected.actual_input_tokens == 23 and selected.actual_output_tokens == 4
