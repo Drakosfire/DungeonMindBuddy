@@ -76,3 +76,15 @@ is coupled to the requested reload/navigation behavior and must be reviewed with
 the editor change. Test crashes/reloads at the copy, marker, slot-release and
 successor-install boundaries; unrelated work while away; concurrent tabs; and
 return without relying on an unverified history row.
+
+## Sequence-fence checkpoint
+
+Independent review of `637704f3f94485adfc7f4f799c30c26c8ff730ae` found a
+same-conversation race: new work can commit while the deferred turn or grant
+is being read. Client-side sequence rechecks narrow the window but cannot close
+it. The server admission owner in #5307 must reject an automatic grant if any
+later turn exists, under its existing conversation lock; rebase #5316 and this
+draft after that change. The deferred scan must also skip superseded markers
+rather than letting the first marker starve later eligible work, and surface
+corrupt markers without deleting the retained bytes. Retest the actual admission
+race, marker ordering, navigation, and cross-tab paths after the parent changes.

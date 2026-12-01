@@ -456,8 +456,9 @@ interface DeferredBuildRecovery {
 function deferredBuildKey(stored:StoredPendingPlayTurn):string {
   return `${pendingPlayTurnStorageKey(stored.request.owner_scope.world_id)}:automatic:${stored.request.turn_id}`;
 }
-function readDeferredBuildRecoveries(world:string,documentId:string):DeferredBuildRecovery[] {
+function readDeferredBuildRecoveries(world:string,documentId:string):{items:DeferredBuildRecovery[];issues:number} {
   const prefix=`${pendingPlayTurnStorageKey(world)}:automatic:`,found:DeferredBuildRecovery[]=[];
+  let issues=0;
   for(let i=0;i<localStorage.length&&found.length<50;i++){
     const markerKey=localStorage.key(i);if(!markerKey?.startsWith(prefix))continue;
     try {
@@ -466,16 +467,16 @@ function readDeferredBuildRecoveries(world:string,documentId:string):DeferredBui
       if(!hasExactKeys(value,['schema','world_id','conversation_id','turn_id','sequence','request_bytes'])
         ||value.schema!=='dmb_deferred_build_recovery_v1'||value.world_id!==world
         ||!commandUuid(value.conversation_id)||!commandUuid(value.turn_id)||!isPositiveRevision(value.sequence)
-        ||typeof value.request_bytes!=='string')continue;
+        ||typeof value.request_bytes!=='string'){issues++;continue;}
       const stored=readPendingPlayTurn(world,value.request_bytes);
-      if(!stored||stored.request.surface.surface_id!=='build'||stored.request.primary_work.object_id!==documentId
-        ||deferredBuildKey(stored)!==markerKey)continue;
+      if(!stored||stored.request.surface.surface_id!=='build'||deferredBuildKey(stored)!==markerKey){issues++;continue;}
+      if(stored.request.primary_work.object_id!==documentId)continue;
       const retainedKey=keptTurnKey(stored);
-      if(localStorage.getItem(retainedKey)!==stored.serialized)continue;
+      if(localStorage.getItem(retainedKey)!==stored.serialized){issues++;continue;}
       found.push({markerKey,markerBytes,retainedKey,stored,conversationId:value.conversation_id,turnId:value.turn_id,sequence:value.sequence});
-    } catch { /* Preserve malformed recovery data for inspection. */ }
+    } catch {issues++; /* Preserve malformed recovery data for inspection. */ }
   }
-  return found;
+  return {items:found,issues};
 }
 
 const REJECTED_REFERENCE_REQUEST_PREFIX='dmb:rejected-authored-build:v1:';
@@ -2915,6 +2916,7 @@ export function WorldPlanAgentConversation({
   const automaticRecoveryActive = useRef<string|null>(null);
   const automaticRecoveryAbort = useRef<AbortController|null>(null);
   const deferredRecoveryScan = useRef<symbol|null>(null);
+  const deferredIssuesReported = useRef(new Set<string>());
   useEffect(()=>()=>automaticRecoveryAbort.current?.abort(),[]);
   const [submittedMessage, setSubmittedMessage] = useState<{
     id: string; scopeKey: string; conversationId: string | null; pointerRevision: number | null;
@@ -4996,7 +4998,7 @@ export function WorldPlanAgentConversation({
   }
 
   async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault">, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
-    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references'];automaticTurnId?:string;originalStored?:StoredPendingPlayTurn;deferred?:DeferredBuildRecovery;onStored?:()=>void}, retryQuestion?: TurnRetryContext) {
+    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references'];automaticTurnId?:string;originalStored?:StoredPendingPlayTurn;deferred?:DeferredBuildRecovery;expectedFailureSequence?:number;onStored?:()=>void}, retryQuestion?: TurnRetryContext) {
     event?.preventDefault();
     const sendStartedAt = event && isBuild ? performance.now() : undefined;
     const tourDispatch=guidance?.captureScope()??null;
@@ -5106,7 +5108,10 @@ export function WorldPlanAgentConversation({
           &&latestRef.current.buildPlacementBridge===bridge
           &&historySnapshotRef.current?.conversation_id===request.build_draft_context?.conversation_id
           &&historySnapshotRef.current?.pointer_revision===request.build_draft_context?.expected_pointer_revision
-          &&(questionOverride!==undefined||composerEditGenerationRef.current===generation);
+          &&(questionOverride!==undefined||composerEditGenerationRef.current===generation)
+          &&(freshBuildRetry?.expectedFailureSequence===undefined||!!messagePageRef.current
+            &&messagePageRef.current.world_id===source.worldId
+            &&!messagePageRef.current.messages.some(row=>row.sequence>freshBuildRetry.expectedFailureSequence!));
         if (!latestRef.current.mounted
           || ![placementFence,expectedPlacementFence].includes(latestRef.current.buildPlacementFenceKey)
           || (latestRef.current.buildPlacementEpoch!==epoch
@@ -6777,28 +6782,40 @@ export function WorldPlanAgentConversation({
     if(!isBuild||!visible||automaticRecoveryBlocked||automaticRecovery||automaticRecoveryActive.current
       ||deferredRecoveryScan.current||!verifiedWorldId||!buildMode?.savedSource||!historySnapshotRef.current)return;
     let candidates:DeferredBuildRecovery[];
-    try {candidates=readDeferredBuildRecoveries(verifiedWorldId,buildMode.savedSource.documentId);}
-    catch {return;}
+    try {
+      const deferred=readDeferredBuildRecoveries(verifiedWorldId,buildMode.savedSource.documentId);
+      candidates=deferred.items;
+      if(deferred.issues&&!deferredIssuesReported.current.has(verifiedWorldId)){
+        deferredIssuesReported.current.add(verifiedWorldId);
+        setConversationNotice('A saved automatic recovery needs inspection. Its local data was kept.');
+      }
+    } catch {return;}
     const current=historySnapshotRef.current;
-    const candidate=candidates.find(item=>item.conversationId===current.conversation_id);
-    if(!candidate||localStorage.getItem(pendingPlayTurnStorageKey(verifiedWorldId))!==null)return;
+    if(!candidates.length||localStorage.getItem(pendingPlayTurnStorageKey(verifiedWorldId))!==null)return;
     const scan=Symbol('deferred-build-recovery'),controller=new AbortController();
     deferredRecoveryScan.current=scan;
     void (async()=>{
-      const key=await worldTurnIdempotencyKey(verifiedWorldId,candidate.stored.request.turn_id);
-      if(!key||automaticRecoverySeen.current.has(key))return;
-      const latest=messagePageRef.current;
-      if(!latest||latest.world_id!==verifiedWorldId||latest.conversation_id!==candidate.conversationId)return;
-      if(latest.messages.some(row=>row.sequence>candidate.sequence)){automaticRecoverySeen.current.add(key);return;}
-      const page=await getWorldAgentConversationHistory(verifiedWorldId,{limit:1,beforeSequence:candidate.sequence+1,includeTurnCorrelation:true,signal:controller.signal});
-      if(controller.signal.aborted||!latestRef.current.mounted||!surfaceVisibleRef.current||!latestRef.current.buildSurface
-        ||latestRef.current.verifiedWorldId!==verifiedWorldId||latestRef.current.buildDocumentId!==candidate.stored.request.primary_work.object_id
-        ||!historySnapshotRef.current||!sameHistoryPointer(current,historySnapshotRef.current)
-        ||!isWorldConversationHistory(page)||!await areHistoryReceiptDigestsBound(page)||!sameHistoryPointer(current,page)
-        ||page.turns.length!==1||page.turns[0].turn_id!==candidate.turnId||page.turns[0].sequence!==candidate.sequence
-        ||localStorage.getItem(candidate.markerKey)!==candidate.markerBytes||localStorage.getItem(candidate.retainedKey)!==candidate.stored.serialized
-        ||localStorage.getItem(pendingPlayTurnStorageKey(verifiedWorldId))!==null)return;
-      if(!await stageAutomaticRecovery(page,candidate.stored,candidate))automaticRecoverySeen.current.add(key);
+      for(const candidate of candidates){
+        if(candidate.conversationId!==current.conversation_id)continue;
+        const key=await worldTurnIdempotencyKey(verifiedWorldId,candidate.stored.request.turn_id);
+        if(!key||automaticRecoverySeen.current.has(key))continue;
+        const latest=messagePageRef.current;
+        if(!latest||latest.world_id!==verifiedWorldId||latest.conversation_id!==candidate.conversationId)return;
+        if(latest.messages.some(row=>row.sequence>candidate.sequence)){automaticRecoverySeen.current.add(key);continue;}
+        const page=await getWorldAgentConversationHistory(verifiedWorldId,{limit:1,beforeSequence:candidate.sequence+1,includeTurnCorrelation:true,signal:controller.signal});
+        if(controller.signal.aborted||!latestRef.current.mounted||!surfaceVisibleRef.current||!latestRef.current.buildSurface
+          ||latestRef.current.verifiedWorldId!==verifiedWorldId||latestRef.current.buildDocumentId!==candidate.stored.request.primary_work.object_id
+          ||!historySnapshotRef.current||!sameHistoryPointer(current,historySnapshotRef.current)
+          ||!isWorldConversationHistory(page)||!await areHistoryReceiptDigestsBound(page)||!sameHistoryPointer(current,page)
+          ||page.turns.length!==1||page.turns[0].turn_id!==candidate.turnId||page.turns[0].sequence!==candidate.sequence
+          ||localStorage.getItem(candidate.markerKey)!==candidate.markerBytes||localStorage.getItem(candidate.retainedKey)!==candidate.stored.serialized
+          ||localStorage.getItem(pendingPlayTurnStorageKey(verifiedWorldId))!==null)return;
+        const after=messagePageRef.current;
+        if(!after||after.world_id!==verifiedWorldId||after.conversation_id!==candidate.conversationId)return;
+        if(after.messages.some(row=>row.sequence>candidate.sequence)){automaticRecoverySeen.current.add(key);continue;}
+        if(await stageAutomaticRecovery(page,candidate.stored,candidate))return;
+        automaticRecoverySeen.current.add(key);
+      }
     })().catch(()=>{/* Keep the retained request and marker for a later explicit or automatic recovery. */}).finally(()=>{
       if(deferredRecoveryScan.current===scan)deferredRecoveryScan.current=null;
     });
@@ -6843,7 +6860,7 @@ export function WorldPlanAgentConversation({
               ||!after||!sameHistoryPointer(current,after))throw new Error('The page or conversation changed while recovering this request.');
             requestRef.current=null;setSending(false);
             const references=pending.turn.authored_references??(pending.context.schema==='dmb_turn_retry_context_row_v2'?pending.context.authored_references:undefined);
-            await submitPlay(undefined,false,pending.turn.user_text,undefined,{context:pending.context,references,automaticTurnId:grant.client_turn_id,originalStored:pending.stored,deferred:pending.deferred,onStored:release});
+            await submitPlay(undefined,false,pending.turn.user_text,undefined,{context:pending.context,references,automaticTurnId:grant.client_turn_id,originalStored:pending.stored,deferred:pending.deferred,expectedFailureSequence:pending.turn.sequence,onStored:release});
             if(pending.deferred?localStorage.getItem(pending.deferred.markerKey)===pending.deferred.markerBytes
               :window.localStorage.getItem(pending.stored.storageKey)===pending.stored.serialized)
               throw new Error('Automatic recovery paused before sending. Retry the saved request when ready.');

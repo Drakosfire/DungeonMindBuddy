@@ -1734,7 +1734,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['success','refused','exhausted','surface-change','surface-return','deferred-reload','deferred-occupied','deferred-newer-turn','deferred-marker-corrupt','deferred-retained-tamper','deferred-marker-remove-fails','deferred-copy-fails','deferred-marker-fails','deferred-remove-fails','grant-reload','capture-reload','lock-contention','manual-race','no-locks'] as const)('handles automatic Build recovery (%s)',async scenario=>{
+  it.each(['success','refused','exhausted','surface-change','surface-return','deferred-reload','deferred-occupied','deferred-newer-turn','deferred-two','deferred-marker-corrupt','deferred-retained-tamper','deferred-marker-remove-fails','deferred-copy-fails','deferred-marker-fails','deferred-remove-fails','grant-reload','capture-reload','lock-contention','manual-race','no-locks'] as const)('handles automatic Build recovery (%s)',async scenario=>{
     const clientTurn='00000000-0000-4000-8000-000000000022',failedId='22222222-2222-4222-8222-000000000001';
     const grantedId='33333333-3333-4333-8333-000000000002',cid=history().conversation_id!;
     const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:clientTurn,
@@ -1809,7 +1809,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       } finally {spy.mockRestore();}
       return;
     }
-    if(scenario==='surface-return'||scenario==='deferred-reload'||scenario==='deferred-occupied'||scenario==='deferred-newer-turn'||scenario==='deferred-marker-corrupt'||scenario==='deferred-retained-tamper'||scenario==='deferred-marker-remove-fails'){
+    if(scenario==='surface-return'||scenario==='deferred-reload'||scenario==='deferred-occupied'||scenario==='deferred-newer-turn'||scenario==='deferred-two'||scenario==='deferred-marker-corrupt'||scenario==='deferred-retained-tamper'||scenario==='deferred-marker-remove-fails'){
       fireEvent.click(screen.getByRole('button',{name:'Switch surface'}));
       await act(async()=>{resolveGrant(grant);});
       await waitFor(()=>expect(localStorage.getItem(pendingKey)).toBeNull());
@@ -1825,6 +1825,21 @@ describe("one App-level World conversation host across Plan and Play", () => {
         await act(async()=>{await new Promise(resolve=>setTimeout(resolve,150));});
         expect(localStorage.getItem(pendingKey)).toBe(other);expect(localStorage.getItem(markerKey)).not.toBeNull();
         expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();return;
+      }
+      if(scenario==='deferred-two'){
+        const secondClient='55555555-5555-4555-8555-555555555555',secondFailure='66666666-6666-4666-8666-666666666666';
+        const secondRequest={...request,turn_id:secondClient,message:'Later timeline'},secondRaw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:secondRequest});
+        const second={...terminal,turn_id:secondFailure,sequence:2,user_text:secondRequest.message,idempotency_key:await expectedHistoryCorrelationKey(WORLD,secondClient),
+          retry_context:{...terminal.retry_context,turn_id:secondFailure,root_id:secondFailure}};
+        localStorage.setItem(`${pendingKey}:retained:${secondClient}`,secondRaw);
+        localStorage.setItem(`${pendingKey}:automatic:${secondClient}`,JSON.stringify({schema:'dmb_deferred_build_recovery_v1',world_id:WORLD,conversation_id:cid,turn_id:secondFailure,sequence:2,request_bytes:secondRaw}));
+        vi.mocked(getWorldAgentConversationHistory).mockImplementation(async (_world,options)=>options?.beforeSequence===3
+          ? {...history([second]),schema:'dmb_agent_conversation_history_v3'}
+          : {...history([terminal,second]),schema:'dmb_agent_conversation_history_v3'});
+        fireEvent.click(screen.getByRole('button',{name:'Switch to Build'}));
+        await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1),{timeout:5000});
+        expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({message:'Later timeline',retry_of:{turn_id:secondFailure}});
+        expect(localStorage.getItem(markerKey)).not.toBeNull();return;
       }
       if(scenario==='deferred-newer-turn'){
         const newer={...turn('plan',2,'A newer answer'),turn_id:'77777777-7777-4777-8777-777777777777',idempotency_key:'88888888-8888-4888-8888-888888888888'};
