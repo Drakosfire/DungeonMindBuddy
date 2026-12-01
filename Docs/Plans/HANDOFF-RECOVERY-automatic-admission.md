@@ -1,6 +1,6 @@
 # Admit one bounded automatic Build retry
 
-REVIEW HOLD at implementation head `66987abf901a360f4c4f57141c198714cf0e859b`.
+ACTIVE redesign after review hold at `66987abf901a360f4c4f57141c198714cf0e859b`.
 The user's recovery-through-production objective remains active. Branch
 `codex/recovery-automatic-admission` is stacked on #5274 at exact head
 `2f567d6e8218c02ed4183e6b172c217fee66f09c`, itself stacked on #5282 at
@@ -60,3 +60,29 @@ schema rollout, mixed-version drain or fail-closed fence, rollback and serialize
 model-facing packets before enabling this behavior. The server decision/grant
 would cross the current lease and is a separate contract decision: amend this
 plan and assign its bounded owner before editing those additional regions.
+
+## Host-owned grant redesign
+
+This owner revises the same slice; no parallel runtime lane is dispatched.
+Use an authenticated server-issued grant tied to a failed turn, revision and
+server-generated successor identity. Store grants in a new additive migration;
+consume the grant and record the automatic edge within ordinary acceptance's
+transaction, after its existing fresh-page and no-effect checks. Ordinary retry
+wire and persisted intent remain unchanged. Reuse an unexpired grant on repeated
+issuance, expire an abandoned one, and refuse stale or cross-scope use. The
+root index still enforces the one-attempt bound. A manual action remains an
+explicit existing request. The future automatic editor path must exclusively
+use the grant; an uncontrolled external client can always initiate a manual
+request and is not evidence of host automatic dispatch.
+
+Expanded write scope, serially owned in this checkout: this handoff; a single
+App migration after #5274's 0209; the automatic grant and admission regions of
+`src/application_state/agent_conversation/retry.py`; the exact authenticated
+retry route in `apps/live_control_server/routes/conversation_library.py`; and
+focused owning and HTTP tests. Remove the previous public marker and its tests.
+This change does not edit #5250's retrieval paths or agent-turn service. Parent
+#5274 must merge first, followed by this PR, then the editor producer and the
+separately based serving ports. Verify real SQL grant/edge atomicity, races,
+replay, expiry, rollback, previous no-effect and fresh-page checks, old wire
+compatibility, access changes, and model-facing packet content. A compatible
+schema/reader floor and mixed-version rollout remain required before activation.
