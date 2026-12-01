@@ -130,10 +130,11 @@ def validate_pending_source_settlement(receipt, settlement):
     _join_source_settlement(receipt.context_receipt_sha256, observed, settlement)
 
 
-def _join_source_settlement(receipt_sha256, observed, settlement):
+def _join_source_settlement(receipt_sha256, observed, settlement, *, validated=False):
     from .native_execution import NativeBuildSourceSettledV1
 
-    NativeBuildSourceSettledV1.model_validate_json(settlement.model_dump_json(by_alias=True))
+    if not validated:
+        NativeBuildSourceSettledV1.model_validate_json(settlement.model_dump_json(by_alias=True))
     if settlement.pending_context_receipt_sha256 != receipt_sha256:
         raise ValueError("Source settlement differs from its pending receipt")
     source = settlement.source_authority
@@ -194,7 +195,7 @@ def _join_pending_source(receipt, execution):
         receipt.conversation_observation)
 
 
-def _join_build_source_observation(receipt, execution, observed, captured, *, verified_prefix_count=0):
+def _join_build_source_observation(receipt, execution, observed, captured, *, verified_prefix_count=0, validated_settlement_prefix=0):
     """Bind the original source and pointer observations to an acknowledged opening."""
     from . import types as t
     from .native_execution import NativeBuildSourceSettledV1, _validate_provider_accounting
@@ -241,7 +242,8 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
     if not settlements:
         return None
     settlement, = settlements
-    _join_source_settlement(receipt.context_receipt_sha256, observed, settlement)
+    _join_source_settlement(receipt.context_receipt_sha256, observed, settlement,
+        validated=any(event is settlement for event in execution.events[:validated_settlement_prefix]))
     from .native_batch_completion import selected_read_closure
     from .native_retrieval import NativeReadBatchConcludedV1
 

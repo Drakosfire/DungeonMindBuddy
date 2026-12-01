@@ -137,7 +137,7 @@ class _SessionAdmission(AgentConversationService):
         candidate = execution.model_copy(update={'events': [*prior.events,
             *(_owned_event(event) for event in execution.events[count:])]})
         with self._owner._measure("plan_append_binding"):
-            return _validate_owned_context_binding(context, candidate)
+            return _validate_owned_context_binding(context, candidate, validated_settlement_prefix=count)
 
     def _validate_pending_native_read_owner(self, turn):
         if turn is not self._owner._committed:
