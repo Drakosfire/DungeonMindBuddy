@@ -1,16 +1,18 @@
 # Read a bounded automatic Build retry lineage
 
-**PARKED; implementation write lease released.** The manual failed-proposal
-retry slice is prioritized independently and will target current Buddy main.
-This reader remains required before a future automatic retry producer; re-anchor,
-reacquire its write lease, and refresh exact-head review and checks before resuming.
-The user's recovery objective and blank-page priority authorize this reader slice. Design context is the
-portable proposed [citation recovery contract](https://github.com/Drakosfire/DungeonMindBuddy/blob/2be871e60fdf5f07562d99b73100e994bfa5d86a/Docs/Plans/HANDOFF-RECOVERY-citation-correction.md);
-its merge is not a start prerequisite. Branch `codex/recovery-auto-retry-reader`
-starts from Buddy main `ea7cd997fa55cc9e7140b98dc73e318ad67308e5` in the
-existing recovery checkout. The currently deployed source is separately pinned
-at `b7f6eebb270d2be3f60f93d917eb5d03d4ce9185`. A serving port and actual live
-parent, compatible rollback and migration procedure must be reviewed later.
+**ACTIVE stacked reader slice.** The user's recovery objective authorizes this
+reader for a future bounded automatic attempt. Branch
+`codex/recovery-auto-retry-reader` is stacked on manual retry
+[#5282](https://github.com/Drakosfire/DungeonMindBuddy/pull/5282) at exact head
+`2f5cc43637fbc1f35c34ec23b9d09dff25d24ef5`; both use the existing checkout
+serially under the same owner. Merge #5282 first, rebase this reader on its
+actual merge, and repeat exact-head review and checks. The automatic producer
+must be a separate reviewed successor and may not emit a marker until compatible
+reader and rollback controls are deployed. The portable
+[citation recovery proposal](https://github.com/Drakosfire/DungeonMindBuddy/blob/2be871e60fdf5f07562d99b73100e994bfa5d86a/Docs/Plans/HANDOFF-RECOVERY-citation-correction.md)
+is design context, not a merge prerequisite. The last recorded serving revision
+is `b7f6eebb270d2be3f60f93d917eb5d03d4ce9185`; its separate migration lineage
+and actual live parent require a serving port and compatibility verification.
 
 Outcome: a host-owned, versioned distinction can identify existing deliberate
 Build retry edges and a future bounded automatic successor across one root.
@@ -27,7 +29,7 @@ Exclusive write set: this handoff; one additive application-state migration;
 in `tests/application_state/test_turn_retry.py`. Do not edit shared conversation
 controllers, `agent_turn_service.py`, the source navigator or producer paths.
 Open #5243/#5244 have marked-question ownership in different files; #5250 is
-parked and retains `agent_turn_service.py`; #3824 owns the conversation UI.
+parked and retains `agent_turn_service.py`; this slice does not edit UI.
 Recheck actual changed-file lists and leases before extending scope.
 
 Candidate storage: a constrained `manual`/`automatic_v1` edge kind with a
