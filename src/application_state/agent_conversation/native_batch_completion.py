@@ -108,13 +108,16 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
         from .build_related_pages import RelatedPageRead, effective_catalog, plan_handle, plan_read_enabled
 
         selection_prefix = execution.model_copy(update={"events": events[:selection.sequence + 1]})
-        if not plan_read_enabled(selection_prefix):
+        from .build_source_free import shared_build_page_catalog
+
+        if not pending_build and not plan_read_enabled(selection_prefix):
             return None
         authorizations = [event for event in before if isinstance(event, t.ProviderAttemptAuthorizedEventV1)]
         if not authorizations or authorizations[-1].provider_attempt_id != selection.controller_attempt_id:
             return None
-        offered = {plan_handle(page): page for page in
-                   (effective_catalog(execution, before_sequence=authorizations[-1].sequence) or ())}
+        pages = (shared_build_page_catalog(events[:authorizations[-1].sequence]) if pending_build
+                 else effective_catalog(execution, before_sequence=authorizations[-1].sequence))
+        offered = {plan_handle(page): page for page in pages or ()}
         fulfilled = set()
         for read in after:
             if not isinstance(read, RelatedPageRead):

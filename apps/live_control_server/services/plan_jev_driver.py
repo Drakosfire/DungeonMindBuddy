@@ -760,7 +760,10 @@ class PlanJevDriver:
 
     def _settled_build_arguments(self, previous):
         """Apply a settled Build decision under its existing APP claim and offer the next round."""
+        from uuid import uuid4
         from application_state.agent_conversation.build_pending_native import prepared_pending_source
+        from application_state.agent_conversation.build_source_free import shared_build_page_catalog
+        from application_state.agent_conversation.build_related_pages import RelatedPageRead, plan_handle
         from application_state.agent_conversation.native_execution import uses_build_passage_admission
         from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
@@ -800,6 +803,8 @@ class PlanJevDriver:
             self.native_sources.discover_initial()
             self.pending_statblocks = _statblock_catalog(adapter, authority)
         sources = self.native_sources
+        pages = {plan_handle(page): page for page in shared_build_page_catalog(execution.events) or ()}
+        read_pages = {plan_handle(read.page) for read in execution.events if type(read) is RelatedPageRead}
         acquired_statblocks = {
             event.handle for event in execution.events if type(event) is BuildSavedStatblockReadV1
         }
@@ -818,9 +823,17 @@ class PlanJevDriver:
             native_offers = {row.handle for row in sources.offered()}
             metadata = set(sources._keyword_catalog()) | {sources.expansion_handle()}
             known = object_handles | native_offers | settled | metadata | ({RULES_HANDLE} if rules is not None else set())
-            known |= self.pending_statblocks.keys() | acquired_statblocks
+            known |= self.pending_statblocks.keys() | acquired_statblocks | pages.keys()
             if not set(selected.selected_handles) <= known:
                 raise ValueError('Pending native selection differs from its actual acquisition catalogue')
+            from .build_related_pages import materialize
+
+            for handle in selected.selected_handles:
+                if handle in pages and handle not in read_pages:
+                    _commit(adapter, 'read_pending_app_page', event_id=uuid4(), read_id=uuid4(),
+                        document_id=pages[handle].document_id, materialize_page=materialize,
+                        authorize_current_access=adapter.pending_build_access)
+                    read_pages.add(handle)
             _read_selected_objects(adapter, query, selected)
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.
@@ -862,6 +875,9 @@ class PlanJevDriver:
                 candidates.append(RetrievalCandidate(
                     handle=handle, label=label, kind='Saved statblock; open its exact stored mechanics revision',
                 ))
+        for handle, page in pages.items():
+            (reviewed if handle in read_pages else candidates).append(RetrievalCandidate(
+                handle=handle, label=page.title, kind='Saved authored Worldbuilding page'))
         if rules is not None:
             (reviewed if rules.selected else candidates).append(rules_candidate())
         return dict(candidates=candidates, dialogue=self.dialogue,

@@ -66,6 +66,7 @@ class BuildAppPageCatalogObservedV1(Strict):
     work_event_id: UUID
     # Use the existing exact App pointer owner; no Core binding or invented source grant.
     pages: tuple[PagePointer, ...]
+    shared_ballot: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def unique_ordered_pages(self):
@@ -468,6 +469,28 @@ def effective_pending_app_catalog(receipt, execution):
     receipt, execution = _validated_app_navigation(receipt, execution)
     rows = [event for event in execution.events if type(event) is BuildAppPageCatalogObservedV1]
     return rows[0].pages if rows else None
+
+
+def shared_build_page_catalog(events):
+    return next((event.pages for event in events
+                 if type(event) is BuildAppPageCatalogObservedV1 and event.shared_ballot is True), None)
+
+
+def shared_build_page_selection(events, document_id):
+    from .build_related_pages import plan_handle
+    from .native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV2
+
+    pages = shared_build_page_catalog(events)
+    pointer = next((page for page in pages or () if page.document_id == document_id), None)
+    authorization = next((event for event in reversed(events)
+                          if type(event) is NativeRetrievalAuthorizedV1), None)
+    selection = next((event for event in reversed(events)
+                      if type(event) is NativeRetrievalSelectedV2), None)
+    if (pointer is None or authorization is None or selection is None
+            or selection.controller_attempt_id != authorization.provider_attempt_id
+            or selection.operation != 'select_candidates' or plan_handle(pointer) not in selection.selected_handles):
+        raise ValueError('Shared Build page read requires its exact acknowledged offer')
+    return pointer, selection
 
 
 def pending_app_page_selection_input(receipt, execution, initial_request_json, *, current_variant=False):

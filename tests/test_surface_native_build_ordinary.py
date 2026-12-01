@@ -765,6 +765,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 or (saved_statblock and c['kind'].startswith('Saved statblock'))
                 or ((failure=='used_rules' or failure=='mixed_questions' and writer.review is not None) and c['kind']=='public_rules_lookup')
                 or (native_body and c['kind'] in ({'Explicit admitted full-source read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Explicit admitted full-source read; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
+            if read_optional_page:
+                selected.update(i for i, candidate in enumerate(candidates)
+                    if candidate['kind'] == 'Saved authored Worldbuilding page'
+                    and candidate['label'] == 'Optional lore')
             if exact_passage:
                 sections = {i for i, candidate in enumerate(candidates)
                     if candidate["kind"] in {"Exact source section", "Select passage from inspected source"}}
@@ -4624,19 +4628,37 @@ def test_current_build_generic_policy_cannot_be_forged_in_recomputed_sdk_packet(
 ])
 def test_background_scope_guidance_reaches_actual_sdk_and_respects_the_offered_choice(
         lane, tmp_path, monkeypatch, scope, message):
-    from application_state.agent_conversation.build_intentional_response import SOURCE_NEED_GUIDANCE
+    from application_state.agent_conversation.build_intentional_response import (
+        FUTURE_RETAINED_CITATION_SOURCE_NEED_GUIDANCE, SOURCE_NEED_GUIDANCE,
+    )
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
     case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
         requested_work='discuss', source_need=scope, read_optional_page=True,
-        source_answer_output='typed' if scope == 'source_lookup' else 'creative', message=message)
+        source_answer_output='typed' if scope == 'source_lookup' else 'creative',
+        message=message, finish_after_reads=True, capture_pending=scope == "source_lookup",
+        dispatch=send if scope == "source_lookup" else None)
     assert case.response.status_code == 200, case.response.text
     opening = next(json.loads(call.content) for call in case.decisions.calls
         if 'source_need' in json.loads(call.content)['questions'])
-    assert opening['questions']['source_need']['instructions'] == SOURCE_NEED_GUIDANCE
+    expected_guidance = (FUTURE_RETAINED_CITATION_SOURCE_NEED_GUIDANCE
+                         if scope == 'source_lookup' else SOURCE_NEED_GUIDANCE)
+    assert opening['questions']['source_need']['instructions'] == expected_guidance
     assert opening['state']['user_question'] == message
     reads = [event for event in case.turn.graph_context_execution.events if event.kind == 'build_related_page_read_v1']
     claims = [row for row in case.turn.completion.answer_segments if row.kind == 'related_page_claim']
     if scope == 'source_lookup':
         assert reads and claims
+        kinds = {event.kind for event in case.turn.graph_context_execution.events}
+        assert 'build_app_page_selection_authorized_v1' not in kinds
+        assert 'build_app_coverage_decided_v1' not in kinds
+        assert 'native_read_batch_concluded_v1' in kinds
+        from application_state.agent_conversation.build_source_free import shared_build_page_selection
+
+        with pytest.raises(ValueError, match='exact acknowledged offer'):
+            shared_build_page_selection(case.turn.graph_context_execution.events, uuid4())
         opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{claims[0].read_id}')
         assert opened.status_code == 200
         assert opened.json()['markdown'] == 'The local node is proposed to want freedom.'
