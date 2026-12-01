@@ -977,6 +977,17 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         core=native_owner.prepare_native_source_context(managed_world_id=world,principal=GM,
             repository=source_case.repo,resolve_identity=lambda _:source_case.bound)
         ref=ref.model_copy(update={'managed_world_id':world})
+    if mode == 'graph':
+        from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native_owner
+        from tests.test_native_corpus_source_access import GM
+
+        core = native_owner.prepare_native_source_context(
+            managed_world_id=world, principal=GM, repository=graph_lane.repo,
+            resolve_identity=lambda _: SimpleNamespace(
+                managed_world_id=world, native_world_id=world,
+                binding_version=1, provisioning_id="synthetic-play"),
+        )
+        query_context, query_result = query(graph_lane, scope_mode='world', source_context=core)
     from application_state.agent_conversation.authored_graph_references import AuthoredGraphReferenceV1, AuthoredSourceReferenceV1
     references=()
     if mode in {'selected','source_failure'} or mode in deferred_work:
@@ -1361,6 +1372,21 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert choice < next(event.sequence for event in events if isinstance(event, t.NativeAuthoredSourceReadV1))
     if mode=='memory':assert stored.completion.answer_segments[-1].kind=='session_summary'
     if mode in {'graph','object','mixed'}:assert stored.completion.native_assertion_citations
+    if mode == 'graph':
+        from hashlib import sha256
+
+        from apps.live_control_server.services import native_graph_reads
+        from apps.live_control_server.services.native_statement_clause_reads import open_assertion_source
+        from tests.test_native_plan_statements import bound
+
+        monkeypatch.setattr(native_graph_reads, "resolve_managed_world_binding", lambda _: bound(graph_lane))
+        monkeypatch.setattr(native_graph_reads.statements.native, "repository", lambda: graph_lane.repo)
+        citation = stored.completion.native_assertion_citations[0]
+        assert citation.read_revision_id == query_result.authority.revision_id
+        opened = open_assertion_source(world_id=world, turn_id=stored.turn_id, citation_index=0, principal=GM)
+        assert opened.citation == citation
+        assert sha256(opened.content.encode()).hexdigest() == citation.span_sha256
+
     if mode in {'object','mixed'}:
         assert stored.graph_context_execution.policy.action.intent.authored_references.references==references
         events=stored.graph_context_execution.events

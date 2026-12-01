@@ -13,3 +13,9 @@ query is nearly 1 MB. No provider payload, selection, or ranking changes.
 
 Verify existing object-catalog ordering and non-object controls and ordinary
 Build, Plan and Play Graph turn boundaries on one disposable evaluator clone.
+
+Ordinary Play Graph verification exposed a missing citation identity
+projection after #5281 deferred the query. Extend this serial slice to
+the shared completion identity helper and existing Play graph fixture.
+Use the exact settled query owner for citation normalization and validation.
+The fixture now prepares the source and query on matching pins.
