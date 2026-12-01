@@ -18,7 +18,7 @@ codec. A compatible reader must be live before activation.
 
 Write scope: Play's action producer, the shared native execution, corpus,
 batch completion, read and writer owners, the common source navigator,
-and focused ordinary Play fixtures. The edited source owners are shared
+the Jev dispatch and input proof owners, and focused ordinary Play fixtures. The edited source owners are shared
 with production Plan and Build. Verify both ordinary Play exploration and
 explicit-source readback, including a denied citation read and the exact
 cited extent. Verify remaining shared-loop and full cohort gates separately.
@@ -34,3 +34,9 @@ plus Graph. The automatic case reopened the selected passage at the exact
 digest, denied the player read, and replayed the saved answer without another
 provider dispatch. Both cases used the same disposable evaluator App clone
 and teardown completed.
+
+Exact-head review found that Play still sent the historical instruction
+that acquired sources remain available to the writer. The new batch
+input version uses the same bounded passage guidance as Build, and APP
+requires it to match the frozen Play policy. The ordinary automatic
+fixture checks the actual provider wire before selecting a section.

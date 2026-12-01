@@ -174,6 +174,12 @@ class NativePlayBatchDecisionInputV1(NativePlayRetrievalDecisionInputV1):
         default="dmb_native_play_batch_decision_input_v1", alias="schema")
 
 
+class NativePlayBatchDecisionInputV2(NativePlayBatchDecisionInputV1):
+    """Play retrieval with explicit passage admission after source exploration."""
+    schema_: Literal["dmb_native_play_batch_decision_input_v2"] = Field(
+        default="dmb_native_play_batch_decision_input_v2", alias="schema")
+
+
 class NativePlayIntentDecisionInputV1(NativePlayRetrievalDecisionInputV1):
     """Run-bound opening with no candidate votes."""
     schema_: Literal["dmb_native_play_intent_decision_input_v1"] = Field(
@@ -212,6 +218,8 @@ def parse_native_retrieval_input(raw, *, surface_id):
         if isinstance(raw, dict) and raw.get("schema") == "dmb_native_plan_batch_decision_input_v3"
         else NativePlayIntentDecisionInputV1
         if isinstance(raw,dict) and raw.get("schema")=="dmb_native_play_intent_decision_input_v1"
+        else NativePlayBatchDecisionInputV2
+        if isinstance(raw, dict) and raw.get("schema") == "dmb_native_play_batch_decision_input_v2"
         else NativePlayBatchDecisionInputV1
         if isinstance(raw, dict) and raw.get("schema") == "dmb_native_play_batch_decision_input_v1"
         else NativePlayRetrievalDecisionInputV1
@@ -273,7 +281,7 @@ class PlannedRetrievalSelection(RetrievalSelection):
 
 
 def _planned_input(request):
-    if type(request) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativeBuildBatchDecisionInputV3, NativePlayBatchDecisionInputV1):
+    if type(request) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV1, NativeBuildBatchDecisionInputV2, NativeBuildBatchDecisionInputV3, NativePlayBatchDecisionInputV1, NativePlayBatchDecisionInputV2):
         return True
     from .native_plan_opening import NATIVE_PLAN_OPENING_INPUT_TYPES
     return type(request) in NATIVE_PLAN_OPENING_INPUT_TYPES
@@ -322,9 +330,9 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         "Explicit admitted full-source read; metadata choice, not evidence",
         "Select passage from inspected source",
     }
-    shared_build_passages = type(request) is NativeBuildBatchDecisionInputV3
+    shared_bounded_passages = type(request) in (NativeBuildBatchDecisionInputV3, NativePlayBatchDecisionInputV2)
     expanded_relevance = (
-        (shared_build_passages or (
+        (shared_bounded_passages or (
             type(request) is NativePlanBatchDecisionInputV3
             and request.expanded_relevance_version == "v1"))
         and any(candidate.kind in navigation_kinds for candidate in request.candidates)
@@ -354,7 +362,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                 "open a broader source only when it has a distinct evidence need."
             )
         if (_candidate.kind.startswith("Native Graph object")
-                and (shared_build_passages or (type(request) is NativePlanBatchDecisionInputV3
+                and (shared_bounded_passages or (type(request) is NativePlanBatchDecisionInputV3
                     and request.graph_relevance_version == "v1"))):
             guidance += (
                 " Include this Graph object only when it is likely to add a requested relationship, "
@@ -412,12 +420,12 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
             "the named choices cannot resolve the requested context or additional discovery is needed. "
             "Acquired sources remain available to the writer; exclude repeated reads of their contents. "
             "Names do not establish source coverage, chronology or factual support.")
-    if type(request) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV3):
+    if type(request) in (NativePlanBatchDecisionInputV3, NativeBuildBatchDecisionInputV3, NativePlayBatchDecisionInputV2):
         state["writer_passage_guidance"] = (
             "Whole recap reads are for exploration. They supply no writer evidence. "
             "Search and select each exact source section that supports the answer before finishing."
         )
-    if type(request) is NativeBuildBatchDecisionInputV3 and "source_catalogue_guidance" in state:
+    if shared_bounded_passages and "source_catalogue_guidance" in state:
         state["source_catalogue_guidance"] = state["source_catalogue_guidance"].replace(
             "Acquired sources remain available to the writer; exclude repeated reads of their contents.",
             "Select exact passages from inspected sources when they support the request.")

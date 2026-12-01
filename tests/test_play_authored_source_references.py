@@ -1048,6 +1048,10 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             if not opening and mode not in {'automatic','rules','graph'}:
                 return await super().handle_async_request(request)
             self.calls.append(request)
+            if mode == 'automatic' and not opening:
+                assert 'They supply no writer evidence' in body['state']['writer_passage_guidance']
+                assert 'Acquired sources remain available to the writer' not in body['state'].get(
+                    'source_catalogue_guidance', '')
             answers={}
             for name,question in body['questions'].items():
                 candidate_kind = {
