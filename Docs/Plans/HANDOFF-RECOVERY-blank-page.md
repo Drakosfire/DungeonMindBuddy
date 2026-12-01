@@ -1,6 +1,22 @@
 # Recovery: start writing on an empty current page
 
-**ACTIVE for stacked implementation only; no merge or deployment.** Parent
+**ACTIVE for serial release.** #5253 is live at
+`1c30d78f68a64fad8bc45b3f659d9cefc8d50bd2` via
+[deployment run 145](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46555899160),
+with matching staged/live receipts and passing public readiness/auth checks.
+This branch incorporates that exact live revision and targets the dedicated
+`codex/recovery-live-release` branch. Its runtime/test tree is unchanged from
+reviewed `df955c1644e48af599b928736cfac9eb1182f3a0`; only the predecessor's
+release handoff changed. Recheck exact-head independent review, applicable
+checks, current live parent and compatible rollback before release. The #5261
+successor follows after this release and must be requalified against its actual
+live parent. Automatic placement and signed-in Stafl acceptance remain open.
+Use the same bounded publisher configuration procedure as the predecessor and
+restore the prior selection after verified source selection; preserve any
+independent intervening configuration change. The newer retrieval branch is
+not part of this release and must later reconcile against the live source.
+
+**Earlier stack state (superseded by the serial release above).** Parent
 [#5253](https://github.com/Drakosfire/DungeonMindBuddy/pull/5253) is pinned at
 `76e3eeb0b7ed231efd82a2eed73d3b087be6eaa2`; this branch merges that exact
 parent without rewriting the prior draft. The parent passed source review and
