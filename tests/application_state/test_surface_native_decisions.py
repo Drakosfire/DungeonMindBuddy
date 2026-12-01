@@ -58,6 +58,10 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
     turn = case.turn
     with psycopg.connect(application_state_dsn) as conn:
         before = repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id)
+        inline = repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id, execution_digest=False)
+        assert dict(before[0])["graph_context_execution"] == sha256(
+            dict(inline[0])["graph_context_execution"]
+        ).digest()
         columns = {row[0] for row in conn.execute(
             "SELECT column_name FROM information_schema.columns "
             "WHERE table_schema='agent' AND table_name='turn'")}
@@ -71,6 +75,8 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
             competing.rollback()
         for statement in (
             "UPDATE agent.turn SET request_fingerprint=repeat('f',64) WHERE turn_id=%s",
+            "UPDATE agent.turn SET graph_context_execution=jsonb_set("
+            "graph_context_execution, '{events,0,sequence}', '0.0'::jsonb) WHERE turn_id=%s",
             "UPDATE agent.turn_reference SET content_sha256=repeat('f',64) "
             "WHERE turn_id=%s AND reference_role='primary'",
         ):
