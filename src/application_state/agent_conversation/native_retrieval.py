@@ -299,15 +299,16 @@ def verify_input(turn, auth, proof):
         from .native_play_work import producing_authored_records
         producing_authored_records(receipt.work_context,turn.provenance,parent.play_work,turn.idempotency_key)
     role = execution.policy.provider_roles.controller
+    pins = source_pins(receipt, execution)
     if (
         parent.digest != auth.parent_request_sha256
         or parent.request_id != auth.decision_request_id
         or parent.question != turn.user_text
         or parent.question != execution.policy.action.intent.message
-        or parent.scope_sha256 != scope_digest(turn)
+        or parent.scope_sha256 != _scope_digest(turn, receipt, execution, pins)
         or parent.parent_attempt_id != auth.provider_attempt_id
         or any(
-            getattr(parent, key) != value for key, value in source_pins(receipt, execution).items()
+            getattr(parent, key) != value for key, value in pins.items()
         )
         or sha256(proof["request_json"].encode()).hexdigest() != auth.envelope_sha256
         or (auth.provider, auth.model, auth.api_mode) != role.identity()

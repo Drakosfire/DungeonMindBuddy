@@ -15,7 +15,7 @@ from application_state.agent_conversation import types as t
 from application_state.agent_conversation.jev_retrieval_contract import (
     MODEL, PROVIDER, NativeBuildBatchDecisionInputV2, NativeBuildBatchDecisionInputV3, RetrievalDecisionInput,
     PlanSourceRetrievalDecisionInputV1, decode_selection,
-    prepare_decision, validate_prepared_decision, validate_wire_body,
+    prepare_decision, validate_prepared_decision, validate_prepared_transport, validate_wire_body,
 )
 from application_state.agent_conversation.plan_jev_decision import scope_digest
 from application_state.agent_conversation.plan_authoring import (
@@ -326,12 +326,15 @@ class PlanJevDispatch:
             author_scope = type(self.parent) is NativePlanAuthorScopeParentV1
             semantic = author_scope or isinstance(self.parent, PlanRequestedWorkInputV1)
             descriptor = self._native_accounting()
+            pending = self._pending_prefix is not None
             if semantic:
                 validate_prepared_requested_work(self.parent,prepared)
+            elif pending:
+                # The locked pending authorization verifies the exact semantic wire.
+                validate_prepared_transport(prepared)
             else:
                 validate_prepared_decision(self.parent,prepared,controller_accounting=descriptor)
             a = self.adapter
-            pending = self._pending_prefix is not None
             if (a.failure is not None or self.prepared is not None
                     or pending and a._broker_execution() != self._pending_prefix
                     or getattr(a, "_build_native_acquisition_services", None) is not None
