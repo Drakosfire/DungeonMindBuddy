@@ -378,7 +378,7 @@ def play_source_discovery_intent(execution, events):
     from .native_execution import NativePlayActionV1
     from .native_retrieval import NativePlayIntentSelectedV1
 
-    action = execution.policy.action
+    action = getattr(execution.policy, "action", None)
     if type(action) is not NativePlayActionV1 or action.bounded_source_opening is not True:
         return None
     from .native_play_source_settlement import NativePlaySourceStartedV1, NativePlaySourceSettledV1
