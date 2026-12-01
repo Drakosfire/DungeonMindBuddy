@@ -483,6 +483,15 @@ class NativeBodySearchObservedV1(NativeBodyEvent):
     event_passage_projection: NativeEventPassageProjectionV1 | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
+    def permits_read(self, catalog_sha256: str, section_id: str | None) -> bool:
+        if any(row.catalog_sha256 == catalog_sha256 and (section_id is None or row.section_id == section_id)
+               for row in self.matches):
+            return True
+        return section_id is not None and self.event_passage_projection is not None and any(
+            (row.catalog_sha256, row.section_id) == (catalog_sha256, section_id)
+            for row in self.event_passage_projection.passages
+        )
+
     @model_validator(mode="after")
     def event_passage_extents(self):
         projection = self.event_passage_projection
@@ -757,9 +766,7 @@ def validate_native_body_events(execution):
             key = (event.catalog_sha256, event.retrieval_kind, event.section_id)
             full = event.retrieval_kind == "full_document"
             handle = native_full_document_handle(event.catalog_sha256) if full else native_body_handle(event.catalog_sha256, event.section_id)
-            eligible = search is not None and (any(row.catalog_sha256 == event.catalog_sha256 for row in search.matches)
-                if full else any((row.catalog_sha256, row.section_id) == (event.catalog_sha256, event.section_id)
-                    for row in search.matches))
+            eligible = search is not None and search.permits_read(event.catalog_sha256, event.section_id)
             if (search is None or writer or outcome != "response_received"
                     or event.provider_attempt_id != provider or event.search_event_id != search.event_id
                     or not selected(handle) or key in selected_sections or not eligible):

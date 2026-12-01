@@ -62,6 +62,29 @@ def capture(lane, **options):
         repository=lane.repo, resolve_identity=lambda _: lane.bound, **options)
 
 
+def test_unavailable_event_metadata_preserves_native_capture(lane, monkeypatch):
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres import selective_query
+
+    admit(lane)
+    monkeypatch.delenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", raising=False)
+    calls = []
+
+    def unavailable(repository, *, passage_request, **_):
+        assert repository is lane.repo
+        calls.append(passage_request)
+        raise PersistenceUnavailableError("No Event proof")
+
+    monkeypatch.setattr(selective_query, "read_selective_event_passages", unavailable)
+    baseline = capture(lane)
+    assert not calls
+    monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1")
+    assert capture(lane) == baseline
+    request, = calls
+    pin, = request.sources
+    assert pin.content_sha256 == sha256(BODY.encode()).hexdigest()
+
+
 def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkeypatch):
     from apps.live_control_server.services import native_source_display as display
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import open_native_corpus_member
