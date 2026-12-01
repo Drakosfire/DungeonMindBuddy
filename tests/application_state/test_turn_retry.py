@@ -846,10 +846,14 @@ def automatic_chain(application_state_dsn):
             failure_code="synthetic_before_dispatch"), interrupted=True)
     def edge(parent, child, root, ordinal, kind="manual"):
         with psycopg.connect(application_state_dsn) as conn:
-            conn.execute("""INSERT INTO agent.turn_retry
-                (predecessor_id,successor_id,root_id,world_id,conversation_id,predecessor_revision,ordinal,recovery_kind)
-                VALUES (%s,%s,%s,'world-one',%s,%s,%s,%s)""",
-                (parent.turn_id,child.turn_id,root.turn_id,conversation,parent.revision,ordinal,kind))
+            if kind == "manual":
+                incoming = None if ordinal == 1 else (root.turn_id, None, ordinal - 1)
+                retry.retain_edge(conn, child, (parent, incoming))
+            else:
+                conn.execute("""INSERT INTO agent.turn_retry
+                    (predecessor_id,successor_id,root_id,world_id,conversation_id,predecessor_revision,ordinal,recovery_kind)
+                    VALUES (%s,%s,%s,'world-one',%s,%s,%s,%s)""",
+                    (parent.turn_id,child.turn_id,root.turn_id,conversation,parent.revision,ordinal,kind))
     return service, conversation, accept, interrupt, edge
 
 
@@ -888,8 +892,9 @@ def test_automatic_retry_accounting_tracks_manual_chain_and_fences_second_edge(a
     edge(automatic, later, parent, 3)
     later = interrupt(later)
     last = accept()
-    with pytest.raises(psycopg.errors.UniqueViolation):
+    with pytest.raises(psycopg.errors.UniqueViolation) as conflict:
         edge(later, last, parent, 4, "automatic_v1")
+    assert conflict.value.diag.constraint_name == "turn_retry_one_automatic_per_root"
     with psycopg.connect(application_state_dsn) as conn:
         assert retry.read_automatic_retry_accounting(conn, world_id="world-one",
             conversation_id=conversation, turn_id=later.turn_id) == (parent.turn_id, True)
@@ -926,7 +931,7 @@ def test_automatic_reader_rejects_corrupt_non_root(automatic_chain, application_
                 raise RuntimeError("rollback corruption")
 
 
-def test_automatic_retry_concurrent_claims_have_one_durable_winner(automatic_chain, application_state_dsn):
+def test_automatic_retry_concurrent_identical_edges_have_one_durable_winner(automatic_chain, application_state_dsn):
     from threading import Barrier
     _, conversation, accept, interrupt, _ = automatic_chain
     parent = interrupt(accept())
