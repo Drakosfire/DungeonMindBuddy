@@ -552,6 +552,7 @@ class NativeBuildSourceSettledV1(Strict):
     source_authority: t.NativeCorpusAuthorityV1
     native_query: NativeGraphQueryV4 | t.NativePlanQueryUnavailableV1
 
+    bounded_source_opening: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     build_passage_admission: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
@@ -1142,7 +1143,7 @@ def _validate_build_request_events(execution):
                     raise ValueError("Pending statblock acquisition requires stored passage evidence")
         elif type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
                 t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
-                t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
+                t.NativeBodySearchAuthorizedV1, t.NativePlanRequestSearchAuthorizedV1, t.NativeBodySearchObservedV1,
                 t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
                 t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
                 t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
@@ -1184,7 +1185,7 @@ class SurfaceNativeExecutionV1(Strict):
                     NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
                     NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
                     t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
-                    t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
+                    t.NativeBodySearchAuthorizedV1, t.NativePlanRequestSearchAuthorizedV1, t.NativeBodySearchObservedV1,
                     t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
                     t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
                     t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
@@ -1478,7 +1479,8 @@ def _join_context_binding(context, execution):
     if type(action) is NativePlanActionV3 and type(assembled) is not NativePlanRequestAdmissionV1:
         raise ValueError('Contextual Plan requires current request-owned admission')
     if (not isinstance(assembled, NativePlanRequestAdmissionV1)
-            and any(isinstance(e, t.NativePlanRequestSearchAuthorizedV1) for e in execution.events)):
+            and any(isinstance(e, t.NativePlanRequestSearchAuthorizedV1)
+                    and e.source_settlement_event_id is None for e in execution.events)):
         raise ValueError('Request-owned discovery requires its explicit Plan request-admission codec')
     if isinstance(assembled, NativeReviewedActionInputV1):
         from .reviewed_action import admission_manifest, digest

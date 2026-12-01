@@ -798,6 +798,7 @@ class PlanJevDriver:
         if self.native_sources is None:
             authority, _ = prepared_pending_source(receipt, execution)
             self.native_sources = navigator(adapter)
+            self.native_sources.discover_initial()
             self.pending_statblocks = _statblock_catalog(adapter, authority)
         sources = self.native_sources
         acquired_statblocks = {
