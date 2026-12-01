@@ -3,12 +3,12 @@
 ACTIVE under the recovery-through-production objective. This reader-only port is
 stacked serially on #5321 → #5293 → #5330 → #5332 → #5338 →
 [#5339](https://github.com/Drakosfire/DungeonMindBuddy/pull/5339), pinned at
-`e0b4a457cf3e1d630db57b55cceb990c27d75de0`. Merge/rebase those parents in
-order, reconcile with the merged main reader #5347, and repeat exact-head
-validation and independent review before delivery.
+`6bfc426a17b29a038451cb9262f166a190f8be2a`. Merge/rebase those parents in
+order, reconcile with the main reader #5347 after it merges, and repeat exact-head
+validation and independent review before delivery. Main editor #5311 remains held on old-tab qualification; this port does not clear that hold.
 
 Port the read-only behavior and tests from #5347 at
-`a16790dd37109a82ec6ac060e87a01a1d352956a`: discover and inspect World-scoped
+`384c4901c327b72c606dd7a23b8c79b308aaa190`: discover and inspect World-scoped
 backup envelopes, flag conflicts and malformed data, and wake the existing
 conversation owner for an orphan. Never create, modify, remove, or dispatch a
 backup. The exclusive scope is this handoff, the shared backup key, activation,
