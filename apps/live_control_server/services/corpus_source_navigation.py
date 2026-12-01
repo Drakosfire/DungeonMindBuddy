@@ -417,11 +417,28 @@ class NativeBodyNavigation:
         addresses = {handle: pair for handle, (pair, _, _) in self._direct_sources.items()}
         if search is not None:
             from application_state.agent_conversation.native_corpus import native_body_handle, native_full_document_handle
-            for catalog in search.catalogs:
-                pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
-                addresses[native_full_document_handle(catalog.catalog_sha256)] = pair
-                addresses.update((native_body_handle(catalog.catalog_sha256, section.section_id), pair)
-                    for section in catalog.sections)
+
+            catalog_pairs = {
+                catalog.catalog_sha256: (
+                    catalog.source.artifact.source_artifact_id,
+                    catalog.source.revision.source_revision_id,
+                )
+                for catalog in search.catalogs
+            }
+            addresses.update((native_full_document_handle(digest), pair)
+                             for digest, pair in catalog_pairs.items())
+            # Chronology uses all retained matches, including those no longer offered.
+            # Inspected passages can also be offered without matching the query.
+            hits = {}
+            for hit in search.matches:
+                handle = native_body_handle(hit.catalog_sha256, hit.section_id)
+                addresses[handle] = catalog_pairs[hit.catalog_sha256]
+                hits[handle] = set(hit.matched_terms)
+            for row in rows:
+                if row.handle not in addresses and row.handle.startswith("native-body:"):
+                    digest, _, _ = row.handle.removeprefix("native-body:").partition(":")
+                    if digest in catalog_pairs:
+                        addresses[row.handle] = catalog_pairs[digest]
         if excluded:
             rows = [row for row in rows if addresses.get(row.handle) not in excluded]
         if self._expanded():
@@ -430,10 +447,7 @@ class NativeBodyNavigation:
         narrowed = [row for row in rows if pairs is None or row.handle not in addresses or
             addresses[row.handle] not in known or addresses[row.handle] in pairs]
         if search is not None:
-            from application_state.agent_conversation.native_corpus import native_body_handle
             from .native_source_candidate_scope import as_of_passage_handles
-            hits = {native_body_handle(hit.catalog_sha256, hit.section_id): set(hit.matched_terms)
-                for hit in search.matches}
             if not keywords:
                 as_of = as_of_passage_handles(turn.user_text, hits, addresses, self._source_display)
                 if as_of:
