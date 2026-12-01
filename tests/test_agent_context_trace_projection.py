@@ -234,3 +234,25 @@ def test_trace_reader_projects_durable_selections_into_the_correct_attempt(monke
     assert result[1].retrieval_intent is None
     assert result[0].retrieval_exclusion_steps is None
     assert result[1].retrieval_exclusion_steps[0].candidates[0].label == 'Mossglade'
+
+
+@pytest.mark.parametrize(("events", "selected"), [
+    ([
+        {"kind": "native_play_intent_selected_v1", "requested_work": "read_source"},
+        {"kind": "native_play_source_started_v1", "intent_event_id": "event-0"},
+        {"kind": "native_play_source_settled_v1", "started_event_id": "event-1"},
+    ], "read_source"),
+    ([
+        {"kind": "native_plan_graph_need_observed_v1", "choice": "require_graph"},
+        {"kind": "native_plan_graph_query_authorized_v1", "need_event_id": "event-0"},
+        {"kind": "native_plan_graph_query_started_v1", "authorization_event_id": "event-1"},
+        {"kind": "native_plan_graph_query_settled_v1", "started_event_id": "event-2"},
+    ], "require_graph"),
+])
+def test_saved_surface_intent_requires_complete_attempt_owned_settlement(events, selected):
+    from application_state.agent_conversation.neighborhood_replay import replay_retrieval_intent
+
+    execution = {"events": [event | {"event_id": f"event-{i}", "sequence": i} for i, event in enumerate(events)]}
+    assert replay_retrieval_intent(execution, start=0, stop=None).selected == selected
+    assert replay_retrieval_intent(execution, start=1, stop=None) is None
+    assert replay_retrieval_intent(execution, start=0, stop=len(events) - 1) is None

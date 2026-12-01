@@ -504,9 +504,9 @@ def test_plan_trail_observes_only_the_admitted_fresh_graph_entry(monkeypatch, mo
         choice = 'no_graph' if mode == 'no_graph' else 'require_graph'
         if mode == 'rejected_start':
             with pytest.raises(ValueError, match='Rejected start'):
-                settle_graph_need(adapter, Row(choice=choice), prepare_graph=acquire)
+                settle_graph_need(adapter, Row(choice=choice), prepare_graph=acquire, graph_resolver_available=True)
         else:
-            settle_graph_need(adapter, Row(choice=choice), prepare_graph=acquire)
+            settle_graph_need(adapter, Row(choice=choice), prepare_graph=acquire, graph_resolver_available=True)
     finally:
         stream.retrieval_sink.reset(token)
 
