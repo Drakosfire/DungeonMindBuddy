@@ -3,7 +3,7 @@
 This module creates no request runner and opens no document body. Its output is
 host-only authority for the existing claim/authorization and navigation owners.
 """
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from dataclasses import replace
 from hashlib import sha256
 from functools import lru_cache
@@ -41,14 +41,14 @@ def prepare(managed_world_id, principal, *, revision_id=None, repository=None, r
     return context, context.authority
 
 
-def prepare_source_and_graph(managed_world_id, principal, *, revision_id=None,
-                             resolve_query=None, phase, source_phase, query_phase):
+def prepare_source_and_graph(prepare_scope, *, resolve_query=None, phase=None,
+                             source_phase=None, query_phase=None):
     """Prepare one admitted source scope and its optional Graph query."""
-    with phase(source_phase):
-        source, authority = prepare(managed_world_id, principal, revision_id=revision_id)
+    with phase(source_phase) if phase is not None else nullcontext():
+        source, authority = prepare_scope()
     context, query = None, None
     if resolve_query is not None:
-        with phase(query_phase):
+        with phase(query_phase) if phase is not None else nullcontext():
             context, query = resolve_query(source)
     return context, query, source, authority
 

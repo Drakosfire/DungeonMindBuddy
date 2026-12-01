@@ -1,0 +1,7 @@
+# Share Build source and Graph preparation
+
+ACTIVE under the production retrieval goal. Serial successor to #5392 and #5394 at release `805943913fb816f0a939e2d0718bfa7dcb8f5358`. Branch `codex/shared-build-preparation` in the current isolated checkout targets `codex/shared-retrieval-dogfood-release`. The release target had no open PRs at activation. Owns the shared preparation helper, its Plan and Play callback wiring, Build preparation, and this handoff. The existing [Plan and Play handoff](HANDOFF-RETRIEVAL-shared-source-graph-preparation.md) records the completed predecessor and deferred architecture.
+
+Ordinary source-required Build enters the same preparation owner after its admitted work and page coverage checks. The Build callbacks preserve the exact observed revision, source identity and Graph query. Check stale identity before Graph preparation, and publish prepared values only after the existing App settlement succeeds. Recovery reopens the recorded query and preserves the stored source authority. Anchored turns skip preparation, including Core and Graph. Preserve missing-target source answers and the intent-before-placement gate for edits.
+
+Use the existing ordinary Build Stafl and anchored fixtures on isolated PostgreSQL with fixture transports. Verify exact citation, interruption and retry, and service-level stale claim and access refusal. Measure matched parent and candidate operation counts and timings. No schema, Core or provider changes. Event-backed offers follow as the next serial slice after merge.

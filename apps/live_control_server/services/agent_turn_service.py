@@ -8007,7 +8007,7 @@ def execute_agent_turn(
                     raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
                         code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
                 return prepare_source_and_graph(
-                    canonical_world_id, native_principal,
+                    lambda: prepare(canonical_world_id, native_principal),
                     resolve_query=resolve_deferred_query, phase=trace.phase,
                     source_phase="play_native_source_authority", query_phase="play_native_statement_query",
                 )
@@ -8022,7 +8022,7 @@ def execute_agent_turn(
                 revision = (retained_authority.revision_id if retained_authority is not None
                             else getattr(request.graph_request, "revision_pin", None))
                 prepared = prepare_source_and_graph(
-                    canonical_world_id, native_principal, revision_id=revision,
+                    lambda: prepare(canonical_world_id, native_principal, revision_id=revision),
                     resolve_query=None if retained_authority is not None or source_only else resolve_deferred_query,
                     phase=trace.phase, source_phase="plan_native_source_authority",
                     query_phase="plan_native_statement_query",
