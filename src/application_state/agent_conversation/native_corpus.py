@@ -1289,8 +1289,23 @@ def validate_body_support_citations(completion, supports, *, producer, envelope_
 
 
 def body_input_partial(execution):
-    return any(isinstance(event, NativeBodySearchObservedV1) and event.unavailable_source_count > 0
-        or isinstance(event, NativeBodyReadObservedV1) and event.excerpt is None for event in execution.events)
+    if any(isinstance(event, NativeBodySearchObservedV1) and event.unavailable_source_count > 0
+            or isinstance(event, NativeBodyReadObservedV1) and event.excerpt is None
+            for event in execution.events):
+        return True
+    from .native_execution import uses_build_passage_admission
+
+    if not uses_build_passage_admission(execution):
+        return False
+    catalogs = acquired_body_catalogs(execution)
+    for read in acquired_body_reads(execution):
+        if not isinstance(read, NativeBodyReadObservedV1) or read.excerpt.selector_policy != "native_full_document_v1":
+            continue
+        catalog = catalogs[read.excerpt.catalog_sha256]
+        if (catalog.source.artifact.source_classification == "dungeonbuddy.source:session_recap"
+                and len(catalog.sections) == 1):
+            return True
+    return False
 
 
 def validate_source_exposure(execution, body_reads):
