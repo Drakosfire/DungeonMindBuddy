@@ -16,7 +16,7 @@ _guarded_build_turn = ContextVar("_guarded_build_turn", default=None)
 
 @contextmanager
 def _guarded_pending_native_prefix(turn):
-    """Expose identity reuse only during the guarded, closed read producer."""
+    """Expose identity reuse only to closed verifiers of the guarded prefix."""
     token = _guarded_build_turn.set(turn)
     try:
         yield
@@ -29,14 +29,19 @@ def observed_build_source(receipt, execution):
     from .native_context import NativeBuildRequestQueryV1, SurfaceNativeContextReceiptV1
     from .native_execution import NativeBuildSourceSettledV1, validate_context_binding
 
+    guarded = _guarded_build_turn.get()
+    guarded_pair = (guarded is not None and receipt is guarded.graph_context_receipt
+                    and execution is guarded.graph_context_execution)
     if type(receipt) is BuildPendingContextReceiptV1:
+        if guarded_pair:
+            from .build_source_free import _join_pending_source
+
+            return _join_pending_source(receipt, execution)
         return effective_pending_source(receipt, execution)
     if (type(receipt) is not SurfaceNativeContextReceiptV1
             or type(receipt.native_query) is not NativeBuildRequestQueryV1):
         raise ValueError('Observed Build source requires its actual Build receipt')
-    guarded = _guarded_build_turn.get()
-    if (guarded is None or receipt is not guarded.graph_context_receipt
-            or execution is not guarded.graph_context_execution):
+    if not guarded_pair:
         execution = validate_context_binding(receipt, execution)
     settlement = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
     return (settlement.source_authority, settlement.native_query) if settlement is not None else None
