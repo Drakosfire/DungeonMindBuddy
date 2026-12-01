@@ -1,14 +1,15 @@
 # Admit a fresh retry after a settled failed Build proposal
 
-**ACTIVE for a stacked implementation slice.** The operator authorized the
-recovery objective through production delivery and prioritized the original
-Build request. Parent [#5274](https://github.com/Drakosfire/DungeonMindBuddy/pull/5274)
-is pinned at `a40e933031d074c01cdc3974fa1f3fe37b8e4123`; this branch
-`codex/recovery-settled-build-retry` is stacked on that head in the existing
-Buddy checkout. Merge #5274 first, rebase this slice on its actual merge and
-repeat exact-head checks/review before merging this slice. No producer may emit
-an automatic retry until the compatible accounting reader and rollback floor
-are delivered and the producer is separately reviewed.
+**ACTIVE for a serial manual-retry slice.** The operator authorized recovery
+through production and prioritized the original Build request. Branch
+`codex/recovery-settled-build-retry` targets Buddy main
+`ea7cd997fa55cc9e7140b98dc73e318ad67308e5` in the existing checkout.
+Accounting reader [#5274](https://github.com/Drakosfire/DungeonMindBuddy/pull/5274)
+is parked at `32d1ffb82db062d6186d62870b716ebef88f1946` and has released its
+write lease. The manual slice does not use its reader or migration. The reader
+must be re-anchored and requalified after this slice before automatic work.
+No producer may emit an automatic retry until compatible accounting and rollback
+controls are delivered and that producer is separately reviewed.
 
 The ordinary outcome is that a failed Build authoring request with a verified,
 settled writer response and provably unapplied failed proposal may be retried
@@ -47,6 +48,6 @@ records, reviewed or inserted state, unknown provider/Rules outcome, foreign
 scope, stale claim or page, exact receipt replay, concurrent admission, and
 historical unaffected cases. Include real ordinary request/UI verification where
 this slice reaches it; unit helpers alone do not establish admission. Review the
-cumulative parent-to-head diff independently at the exact head and run required
+cumulative main-to-head diff independently at the exact head and run required
 checks. This slice does not itself automatically resume, repair citations,
 ensure first-session evidence, or complete the recovery goal.
