@@ -198,8 +198,7 @@ def source_expansion_selected(turn):
         for event in turn.graph_context_execution.events)
 
 
-def scope_digest(turn):
-    receipt, execution = owner(turn)
+def _scope_digest(turn, receipt, execution, pins):
     value = dict(
         world_id=turn.world_id,
         conversation_id=str(turn.conversation_id),
@@ -207,13 +206,26 @@ def scope_digest(turn):
         product_attempt=turn.attempt,
         context_receipt_sha256=receipt.context_receipt_sha256,
         execution_policy_sha256=execution.execution_policy_sha256,
-        **source_pins(receipt, execution),
+        **pins,
     )
     return sha256(
         json.dumps(
             value, sort_keys=True, separators=(",", ":"), allow_nan=False
         ).encode()
     ).hexdigest()
+
+
+
+def scope_digest(turn):
+    receipt, execution = owner(turn)
+    return _scope_digest(turn, receipt, execution, source_pins(receipt, execution))
+
+
+def retrieval_ballot_scope(turn):
+    """Validate the retrieval owner once and project its exact ballot pins."""
+    receipt, execution = owner(turn)
+    pins = source_pins(receipt, execution)
+    return execution, _scope_digest(turn, receipt, execution, pins), pins
 
 
 def controller_accounting(execution):
