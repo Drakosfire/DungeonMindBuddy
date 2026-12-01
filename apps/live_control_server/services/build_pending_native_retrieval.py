@@ -4,23 +4,6 @@ from __future__ import annotations
 import re
 from uuid import UUID
 
-from .native_object_navigation import authorize_graph_read, object_read_state, observe_graph_read
-
-
-def _read_selected_objects(adapter, query, catalog, selection):
-    for family in ('statement', 'assertion'):
-        execution = adapter._broker_execution()
-        grants, observed, attempted, _ = object_read_state(execution)[family]
-        pending = [g for g in grants if g.event_id not in observed]
-        if any(g.provider_attempt_id != selection.controller_attempt_id for g in pending):
-            raise ValueError('Pending native read belongs to another controller')
-        ids = catalog.record_ids(selection.selected_handles, assertion=family == 'assertion', attempted=attempted)
-        if ids:
-            pending.append(authorize_graph_read(adapter, family, ids))
-        for grant in pending:
-            observe_graph_read(adapter, query, family, grant)
-
-
 def _followup_statblock(adapter, authority):
     from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
     from .statblock_saved_revision import published_statblock_reference

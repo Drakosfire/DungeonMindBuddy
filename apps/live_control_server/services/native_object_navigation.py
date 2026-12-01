@@ -39,24 +39,26 @@ def object_candidates(catalog, *, statement_attempts, assertion_attempts, examin
         candidates.append(RetrievalCandidate(handle=unit.handle, label=unit.label, kind=kind))
     return tuple(candidates)
 
-def read_selected_objects(adapter, query, selected_handles):
-    """Acquire each selected object's missing support from the durable read state."""
-    from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
+def read_selected_objects(adapter, query, catalog, selection):
+    """Apply selected Graph support through the surface's existing claim fence."""
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
 
-    if not isinstance(query, NativeGraphQueryV4):
-        return ()
-    state = object_read_state(adapter._broker_execution())
-    if any(grant.event_id not in observed for grants, observed, _, _ in state.values() for grant in grants):
-        raise ValueError('Native Graph read has an unresolved result')
-    if not any(handle.startswith("native-object:") for handle in selected_handles):
-        return ()
-    catalog = object_record_catalog(query)
+    execution = adapter._broker_execution()
+    resumable = uses_build_source_observation(execution)
+    state = object_read_state(execution)
     results = []
-    for family, (_, _, attempted, _) in state.items():
-        ids = catalog.record_ids(selected_handles, assertion=family == 'assertion', attempted=attempted)
+    for family, (grants, observed, attempted, _) in state.items():
+        pending = [grant for grant in grants if grant.event_id not in observed]
+        if pending and (not resumable or any(
+                grant.provider_attempt_id != selection.controller_attempt_id for grant in pending)):
+            raise ValueError('Native Graph read has an unresolved result from an ineligible attempt')
+        ids = catalog.record_ids(selection.selected_handles, assertion=family == 'assertion', attempted=attempted)
         if ids:
-            grant = authorize_graph_read(adapter, family, ids)
-            results.append((family, ids, observe_graph_read(adapter, query, family, grant)))
+            pending.append(authorize_graph_read(adapter, family, ids))
+        for grant in pending:
+            unavailable = observe_graph_read(adapter, query, family, grant)
+            record_ids = grant.statement_ids if family == 'statement' else grant.assertion_ids
+            results.append((family, record_ids, unavailable))
     return tuple(results)
 
 
