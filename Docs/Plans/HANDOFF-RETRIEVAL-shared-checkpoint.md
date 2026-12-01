@@ -446,3 +446,61 @@ the OpenAI SDK in its installed runtime. Startup loads definitions without
 a client, credentials, or provider traffic. Each writer retains its own
 dispatch gate, transport and capture. Verify the API lifespan and guarded
 writer path and check cold construction in an isolated process.
+
+### Event-backed exact passage nomination
+
+Status: BLOCKED on a supported, bounded Core read. This records the
+dependency and grants no Core implementation lease. Buddy owns offer
+construction and selection. Core owns graph membership, visibility,
+source proof, and revision-bound read access.
+
+The #5348 cohort reached writer-ready on 15/15 cases at 8.82 s median,
+with 70/72 local Gold items and 2,389 exactly reopened citations. Q04
+did not offer the passage that contains Lysandra's later request. Q09
+offered the relevant recap section under a generic heading and Jev did
+not choose it. The existing Event names have exact supporting spans
+in those original source revisions. Historic Plan covered the same
+items by sending whole recaps.
+
+Existing query anchors can reach the Lysandra and prison Events through
+participant edges, but expanding the retained Q04 and Q09 anchors would
+visit 1,157 and 1,135 Events. Campaign 1 has 385 observed placements. Its
+session anchors reduce the relevant sessions to 12 and 10 Events when
+scope is known. The ordinary offer sets span 47 and 46 campaign/session
+pairs, and the relevant pairs appear 23rd and 44th. Neither broad
+participant expansion nor a small prefix of current offers is a suitable
+default. This evidence comes from retained captures and read-only Core
+queries, without Gold in product inputs.
+
+1. Core supplies a scoped read over an exact Graph revision and exact
+   source revision digests. It returns lightweight navigation metadata
+   and original cited byte extents for verified Event names with observed
+   timeline placement. The owner applies the same visibility, audience
+   and source membership checks as existing Core reads. The result must
+   have deterministic order, a measured bound, and an explicit incomplete
+   disposition. Cache immutable projection data by revision and scope
+   identity. Recheck current access before reuse. Do not materialize every
+   Event entity or source body on the turn path.
+2. Buddy uses those spans to nominate existing passage handles or label
+   already eligible passages at the one shared offer builder. Join only
+   by exact artifact, revision, content digest and extent containment.
+   Record the projection used for dispatch so recovery can reconstruct
+   that ballot without a new Core read. Keep identifiers and proofs
+   host-side. Let Jev select the exact passages, then use the existing
+   grant, observation, closure, and writer citation owners. Whole recaps
+   remain out of the writer packet and the projection adds no Jev round.
+3. Qualify the Core read before any Buddy implementation that depends on
+   it. Verify scope and revision refusal, exact support spans, bounded
+   cold and warm work, and existing citation reopening. Then qualify
+   the shared Buddy projection with exact historical replay, zero reads
+   on anchored turns, both Stafl cases, Q01 acquisition and Q13
+   productive continuation. The final writer-off gate stays at 15/15,
+   72/72, every delivered citation reopened, and 6.54 s median or less.
+
+Retained local evidence is under the shared-retrieval run directory in
+`merged-5337-full-q15.trn34aai` and `merged-5348-full-q15.q193vzag`.
+The most direct records are `retained-event-source-bindings.json`,
+`retained-event-participant-fanout.json`,
+`retained-event-session-scope.json`, `historical-coverage-mechanism.json`,
+and the #5348 `qualification.json`. Keep the Gold mapping and exact
+benchmark payload bytes local.
