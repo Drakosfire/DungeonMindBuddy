@@ -601,3 +601,43 @@ ballot. Keep original catalog order and exact candidate bytes, append
 ownership, surface scope and refusal of unsettled observations. Verify
 offer/observation ordering and exact support in ordinary Build and Plan
 fixtures, including a changed Graph binding.
+
+### Resolve fresh Build source coordinates after intent
+
+Serial after #5365. The Build part of the shared retrieval goal requires
+deleting `observe_build_source_pointer` from the ordinary fresh opening
+in `agent_turn_service.py`. The runtime slice must include its receipt
+and admission readers together. Reading the Core binding and head before
+Jev is observable even when the accepted scope is anchored. The existing
+startup fixture explicitly asserts that ordering. Build's early check
+still owns App access and the active conversation.
+
+Use a distinct unresolved source observation for a fresh request. Bind
+the managed World and the explicitly requested revision if supplied.
+An unresolved observation has no native binding or observed head. It
+must not satisfy the historical unobserved-source partial terminal.
+After committed source intent, resolve the public Core binding and
+revision under the current App claim and record the outcome exactly
+once. The recorded outcome is either resolved coordinates or verified
+missing scope. Check the original pointer, work and explicit revision
+during admission. A changed binding or revoked claim is a refusal.
+The existing source grant, evidence reads, and writer seal consume the
+resolved coordinates. An anchored turn produces neither outcome and
+does not call Core.
+
+After resolution, retries reopen the recorded coordinates rather than
+consulting the current head. If resolution was never committed, retry
+may resolve it from the original request, subject to the same intent
+and access. Keep readers for all existing observed-head and
+missing-scope receipts. Qualify new receipt readers before production
+activation of the producer where older workers could reopen new rows.
+
+The runtime owners are the Build opening and source-preparation
+adapters, App State receipt and settlement validation, terminal
+projection and citation readback. The owning tests prove zero Core
+callbacks before intent and for an anchored turn, zero preparation on
+refusal, exact pinned and unpinned source reads, unavailable scope
+without false completeness, and recovery after the recorded head moves.
+Verify both Stafl boundaries and exact citations after reopening. The
+15-case coverage and latency gate remains as stated above. This design
+settles the proposed flow, without qualifying a new producer.
