@@ -2833,6 +2833,16 @@ class AgentConversationService:
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=selection, duplicate_key="event_id")
 
+    def record_play_source_preparation(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, event):
+        from .native_play_source_settlement import NativePlaySourceSettledV1, NativePlaySourceStartedV1
+
+        if type(event) not in (NativePlaySourceStartedV1, NativePlaySourceSettledV1):
+            raise ApplicationStateValidationError("Play source preparation requires a typed event")
+        return self._append_graph_execution_event(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            event=event, duplicate_key="event_id")
+
     def record_build_plan_output_contract(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event):
         from .types import BuildPlanOutputContractV1
