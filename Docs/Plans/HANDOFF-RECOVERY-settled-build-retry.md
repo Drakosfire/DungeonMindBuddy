@@ -1,6 +1,6 @@
 # Admit a fresh retry after a settled failed Build proposal
 
-**ACTIVE for a serial manual-retry slice.** The operator authorized recovery
+**SETTLED on main by #5282 at `f4aafee4ef64d2020132eefa58437784d7a1f3da`; the mainline lease is released.** The serving port and production verification remain separate. Original assignment: **ACTIVE for a serial manual-retry slice.** The operator authorized recovery
 through production and prioritized the original Build request. Branch
 `codex/recovery-settled-build-retry` targets Buddy main
 `ea7cd997fa55cc9e7140b98dc73e318ad67308e5` in the existing checkout.
