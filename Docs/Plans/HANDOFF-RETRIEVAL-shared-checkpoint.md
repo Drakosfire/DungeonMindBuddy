@@ -436,3 +436,13 @@ already used by writer settlement. Keep receipt, provenance, Rules, claim,
 checkpoint continuity and writer settlement checks. Terminal restoration
 retains its exact byte comparison. Verify mutated storage rejection, writer
 rollback and recovery, and ordinary mixed Build.
+
+### Load the pinned writer SDK resources at API startup
+
+The serial successor to #5352 is `codex/load-responses-sdk-at-startup` at
+`61dadacf25`. It owns the API lifespan and this handoff. Move the one-time
+Responses resource import out of first-turn writer setup. Buddy already pins
+the OpenAI SDK in its installed runtime. Startup loads definitions without
+a client, credentials, or provider traffic. Each writer retains its own
+dispatch gate, transport and capture. Verify the API lifespan and guarded
+writer path and check cold construction in an isolated process.
