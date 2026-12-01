@@ -71,6 +71,32 @@ On the isolated synthetic fixture, restart-first/repeat timings were 24.50/22.34
 
 Retained broad-scope runs took 210–219 ms warm and truncated at 32 exactly reopened spans each. Witness survival at the cap and the unmatched session-30 source remain open. Verify serving proof publication and dual-format serving and rollback readers before publishing v2 on serving. [Retained qualification](https://github.com/Drakosfire/DungeonMind/pull/322#issuecomment-7320681526)
 
+### Landed-pin witness diagnosis
+
+On the isolated evaluator restore, Buddy's Core pin `1907e876cf25`
+reproduced activation digest
+`ffce154e00de798c7632600b7feff708009a28a709b2ac3da58c0aa619103d49`
+for Graph `rev:5293c1b237a0064bd16fffd080bfa6b1`. The current recap-origin
+join resolved session 30. The full requests contained 47 Q04 pins and 46 Q09
+pins, including the exact witness sources. Each read returned 32 rows and
+reopened them all exactly. Both reads were already incomplete upstream of
+the final output cap. Q04 had 136 eligible passages before that cap and Q09
+had 138. Neither pre-cap set contained a passage from its witness source.
+
+In local source-only controls, Q04 returned 14 rows and Q09 returned 12.
+Both controls were complete and supplied Event support inside both required
+Buddy sections for their case. The broad failure is upstream of final
+output selection. Increasing only the 32-row return limit cannot recover
+these witnesses. This trace did not isolate which upstream limit removed
+the witness sources. Any fix must derive bounded prioritization from ordinary
+request scope without using the evaluator's witness identities. Requalify
+the broad ordinary route before activation.
+
+No baseline or provider was rerun. The disposable Core fixture was removed.
+The ordered broad result export contains source and Graph identities only,
+with SHA-256 `693ac9868afd36afecd6a6eda7edb383c9a62d3d8c4448a4439f50ef95488107`.
+Keep witness-selected pins and Gold local.
+
 ## Serving and rollback reader cutover
 
 The [focused Plan recovery fixture](../../tests/application_state/test_surface_native_acquisition.py)
