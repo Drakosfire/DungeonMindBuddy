@@ -30,7 +30,7 @@ validation and remaining reload/recovery gaps before code changes. The parent
 is this PR at the commit containing this transfer; the merge/rebase order is
 #5253, this PR, then the automatic-placement successor, with exact-head review
 and the actual serving/publisher/rollback gates re-established at each step.
-The child cannot merge or activate before both predecessors land.
+The child cannot merge or activate in production before both predecessors land.
 
 Exclusive expected writes: this handoff; `buildComposeBridge.ts` and its test;
 a test-only
