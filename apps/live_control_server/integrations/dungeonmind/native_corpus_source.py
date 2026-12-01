@@ -210,22 +210,21 @@ def _build_native_corpus_member(prepared, evidence, opened, snapshot):
     artifact, revision = snapshot.get_artifact(pair[0]), snapshot.get_revision(pair[1])
     if artifact is None or revision is None:
         raise ValueError("Authorized native corpus provenance is unavailable")
-    member = NativeCorpusMemberV1(artifact_json=canonical(artifact), revision_json=canonical(revision),
-        evidence_ref_id=evidence.evidence_ref_id, access_span_id=evidence.source_span_ref_id,
-        access_start_byte=opened.span_start_byte, access_end_byte=opened.span_end_byte,
-        access_slice_sha256=opened.span_sha256, proof_epoch=opened.source_authority_epoch)
     if ((opened.source_artifact_id, opened.source_revision_id) != pair
             or artifact.source_artifact_id != pair[0]
             or (revision.source_artifact_id, revision.source_revision_id) != pair
-            or member.proof_epoch > authority.acquisition_epoch):
+            or opened.source_authority_epoch > authority.acquisition_epoch):
         raise ValueError("Native corpus access differs from its coherent selected source")
-    member.verify_body(opened.body_text)
-    # Freeze optional naming only after Core has verified the exact source read.
-    # It is not consulted again during replay or citation reconstruction.
+    # Presentation is frozen on the member. The caller receives it only after
+    # the exact body and original access interval have been verified.
     name, session, campaign = prepared.source_presentation.get(
         (pair[0], pair[1], revision.content_sha256), ('Source name unavailable', 'unestablished', None))
-    member = NativeCorpusMemberV1.model_validate(member.model_dump(mode='json') | {
-        'presentation_name': name, 'session_scope': session, 'registered_campaign_id': campaign})
+    member = NativeCorpusMemberV1(artifact_json=canonical(artifact), revision_json=canonical(revision),
+        evidence_ref_id=evidence.evidence_ref_id, access_span_id=evidence.source_span_ref_id,
+        access_start_byte=opened.span_start_byte, access_end_byte=opened.span_end_byte,
+        access_slice_sha256=opened.span_sha256, proof_epoch=opened.source_authority_epoch,
+        presentation_name=name, session_scope=session, registered_campaign_id=campaign)
+    member.verify_body(opened.body_text)
     return member, opened.body_text
 
 

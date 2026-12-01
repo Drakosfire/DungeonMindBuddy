@@ -218,3 +218,15 @@ Verify the two Stafl turns, interrupted settled-batch recovery and exact
 reopening using isolated App state. Validate reader access to completed
 producer records and recovery ownership of interrupted work before activation.
 No migration or edits to primary data are part of these overlays.
+
+### Single construction of admitted source members
+
+The authorized serial successor to #5325 is
+`codex/native-discovery-member-once` at base `051a9a47cea5c7244d31b12206ee46551642a305`.
+It owns this section and `native_corpus_source.py` in the Buddy DungeonMind
+integration. Construct the final immutable source member directly, deleting
+the temporary member dump and second complete validation. Keep the exact
+artifact, revision, section bytes, original access interval, and registry
+checks. Use the existing native capture and source navigation cases for
+foreign labels, corrupt source, changed binding, and exact labelled wire
+identity. The wire case uses one isolated App fixture clone and tears it down.
