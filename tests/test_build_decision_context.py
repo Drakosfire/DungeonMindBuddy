@@ -270,6 +270,31 @@ def test_clean_navigation_wire_retains_host_capacity_and_dispatch_checks(estimat
         prepared_view(request, value["state"], accounting=policy, host_phase="assess")
 
 
+def test_wide_ballot_reuses_exact_capacity_estimates_and_rejects_changed_wire():
+    counts = []
+
+    def count(text):
+        counts.append(len(text))
+        return 150_000 if "Oversize replacement" in text else len(text) // 8
+
+    original = ExperimentalAccounting("synthetic", count)
+    ballot = original.for_ballot()
+    value = body(original, questions=224)
+    mode = ballot.context_mode(value)
+    request = prepared(value, DecisionContextMode(mode))
+    view = prepared_view(request, value["state"], accounting=ballot)
+    estimate = ballot.estimate(value)
+    assert len(counts) == len(value["questions"]) + 1
+    assert view == prepared_view(request, value["state"], accounting=original)
+    assert estimate == original.estimate(value)
+
+    changed = value | {"questions": dict(value["questions"])}
+    changed["questions"]["q0"] = {"type": "noul", "instructions": "Oversize replacement"}
+    with pytest.raises(DecisionCapacityError):
+        prepared_view(prepared(changed, DecisionContextMode.LONG_CONTEXT),
+                      changed["state"], accounting=ballot)
+
+
 def test_clean_navigation_still_refuses_excess_capacity():
     value = dict(model=MODEL,state={"question":"Find source"},
         questions={"q":{"type":"noul","instructions":"Relevant?"}})
