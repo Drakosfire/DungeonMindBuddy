@@ -54,7 +54,7 @@ def prepared_pending_source(receipt, execution):
     return source
 
 
-def pending_native_owner(turn):
+def pending_native_source_owner(turn):
     """Reconstruct actual stored work before returning its prepared source owner."""
     from .native_execution import uses_build_source_observation
 
@@ -64,7 +64,13 @@ def pending_native_owner(turn):
     current = turn if turn is _guarded_build_turn.get() else ledger.Turn.model_validate_json(
         turn.model_dump_json(by_alias=True))
     receipt, execution = current.graph_context_receipt, current.graph_context_execution
-    prepared_pending_source(receipt, execution)
+    with _guarded_pending_native_prefix(current):
+        source = prepared_pending_source(receipt, execution)
+    return receipt, execution, source
+
+
+def pending_native_owner(turn):
+    receipt, execution, _ = pending_native_source_owner(turn)
     return receipt, execution
 
 

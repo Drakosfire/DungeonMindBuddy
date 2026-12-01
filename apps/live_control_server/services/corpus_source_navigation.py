@@ -238,15 +238,15 @@ class CorpusSourceNavigation:
                  'source_revision': self.revision_metadata(next(h for h,c in owner.catalogs.items() if c.event_id == hit.catalog_event_id))} for hit in matches]}
 
 
-def _navigation_source_authority(adapter):
+def _navigation_source_authority(adapter, turn=None):
     if adapter.fence is None:
         return adapter.native_source_authority
-    turn = adapter.fence.turn
+    turn = adapter.fence.turn if turn is None else turn
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     if uses_build_source_observation(turn.graph_context_execution):
-        from application_state.agent_conversation.build_pending_native import pending_native_owner, prepared_pending_source
-        receipt, execution = pending_native_owner(turn)
-        return prepared_pending_source(receipt, execution)[0]
+        from application_state.agent_conversation.build_pending_native import pending_native_source_owner
+        _, _, (authority, _) = pending_native_source_owner(turn)
+        return authority
     from application_state.agent_conversation.native_plan_graph_need import effective_plan_source_authority
     return effective_plan_source_authority(turn.graph_context_receipt, turn.graph_context_execution.events)
 
@@ -604,9 +604,9 @@ class NativeBodyNavigation:
                 kind='Source lexical navigation; not evidence or semantic completeness'))
             return tuple(rows)
         turn = self.adapter.fence.turn
-        if not isinstance(_navigation_source_authority(self.adapter), NativeCorpusAuthorityV1):
+        if not isinstance(_navigation_source_authority(self.adapter, turn), NativeCorpusAuthorityV1):
             return ()
-        grant, search, auths, reads = self._events()
+        grant, search, auths, reads = self._events(turn)
         from application_state.agent_conversation.native_corpus import (
             NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_required,
             NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled,
@@ -718,13 +718,13 @@ class NativeBodyNavigation:
         if self.adapter.fence is None:
             return ()
         turn = self.adapter.fence.turn
-        authority = _navigation_source_authority(self.adapter)
+        authority = _navigation_source_authority(self.adapter, turn)
         if authority is None:
             return ()
         if not isinstance(authority, NativeCorpusAuthorityV1):
             return (RetrievalCandidate(handle="native-source-unavailable:" + authority.failure_code,
                 label="Native source inspection unavailable", kind=authority.failure_code + "; not evidence of absence"),)
-        grant, search, auths, reads = self._events()
+        grant, search, auths, reads = self._events(turn)
         rows = []
         if grant is not None:
             rows.append(RetrievalCandidate(handle=native_corpus_search_handle(grant.query_sha256),
