@@ -496,10 +496,17 @@ def test_selected_read_batch_reuses_prepared_graph_and_refreshes_each_source_vie
     monkeypatch.setattr(owner.native, "descriptors", forbidden)
     monkeypatch.setattr(lane.repo, "open_native_source_view", fresh_view)
     monkeypatch.setattr(owner, "refresh_native_text_source_access_scope", tracked_scope)
+    bindings = []
+    def resolve_identity(world):
+        bindings.append(world)
+        return lane.bound
+
+    prepared = replace(prepared, resolve_identity=resolve_identity)
     for _ in range(18):
         assert owner.read_native_corpus_member(authority=original.authority,
             member=original.members[0], principal=GM, prepared=prepared) == BODY
     assert len(epochs) == 18 and closed == epochs
+    assert bindings == ["managed"] * 36
 
 
 def test_selected_read_keeps_unavailable_and_corrupt_source_failures(lane, monkeypatch):
@@ -514,6 +521,29 @@ def test_selected_read_keeps_unavailable_and_corrupt_source_failures(lane, monke
     monkeypatch.setattr(owner, "open_admitted_native_text", lambda *args: SimpleNamespace(
         status="available", source_artifact_id="foreign"))
     with pytest.raises(ValueError, match="original access proof"):
+        owner.read_native_corpus_member(authority=original.authority,
+            member=original.members[0], principal=GM, prepared=prepared)
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_selected_read_rejects_binding_drift_during_body_open(lane, monkeypatch, available):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+
+    admit(lane)
+    original = capture(lane)
+    binding = lane.bound
+    prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
+        repository=lane.repo, resolve_identity=lambda _: binding)
+    open_source = owner.open_admitted_native_text
+
+    def open_and_rebind(*args):
+        nonlocal binding
+        result = open_source(*args) if available else SimpleNamespace(status="unavailable")
+        binding = SimpleNamespace(**(vars(lane.bound) | {"binding_version": 2}))
+        return result
+
+    monkeypatch.setattr(owner, "open_admitted_native_text", open_and_rebind)
+    with pytest.raises(ValueError, match="ownership changed during the selected read"):
         owner.read_native_corpus_member(authority=original.authority,
             member=original.members[0], principal=GM, prepared=prepared)
 
