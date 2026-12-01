@@ -33,7 +33,6 @@ jobs:
     env:
       DMB_APPLICATION_STATE_TEST_DATABASE_URL: postgresql://dungeonmind@127.0.0.1:54329/postgres
       DMB_CI_APP_TEMPLATE_DATABASE: dungeonbuddy_app_state_test_seed
-      DMB_CI_WORKSTREAM_ROOT: ${{ runner.temp }}/buddy-ci-app
     permissions:
       contents: read
     steps:
@@ -71,6 +70,8 @@ jobs:
           tests/test_native_recap_preparation.py
 
       - name: Run auth/app integration tests
+        env:
+          DMB_CI_WORKSTREAM_ROOT: ${{ runner.temp }}/buddy-ci-app
         run: uv run --locked python scripts/ci_contract.py run auth-app
 
   production-image-build:
