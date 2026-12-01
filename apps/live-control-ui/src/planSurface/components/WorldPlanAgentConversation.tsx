@@ -2880,9 +2880,10 @@ export function WorldPlanAgentConversation({
   }
   const [retryPresentationOrigin, setRetryPresentationOrigin] = useState<{scopeKey:string;turnId:string}|null>(null);
   const [automaticRecovery, setAutomaticRecovery] = useState<{
-    scopeKey:string; fence:string; epoch:number; turn:WorldAgentConversationHistoryTurn; context:TurnRetryContext;
+    scopeKey:string; fence:string; epoch:number; turn:WorldAgentConversationHistoryTurn; context:TurnRetryContext; stored:StoredPendingPlayTurn;
   }|null>(null);
   const automaticRecoverySeen = useRef(new Set<string>());
+  const automaticRecoveryActive = useRef<string|null>(null);
   const [submittedMessage, setSubmittedMessage] = useState<{
     id: string; scopeKey: string; conversationId: string | null; pointerRevision: number | null;
     message: string; kind: "discuss" | "propose";
@@ -3516,10 +3517,11 @@ export function WorldPlanAgentConversation({
         const readOnlyConfirmed = pendingPlayTurn && await confirmedReadOnlyTurn(page, pendingPlayTurn);
         if (!active || generation !== historyGenerationRef.current) return;
         if (pendingPlayTurn && readOnlyConfirmed) {
-          const cleared=await clearSavedPlayTurn(pendingPlayTurn,true);
+          const staged=await stageAutomaticRecovery(page,pendingPlayTurn);
+          if(!active||generation!==historyGenerationRef.current||latestRef.current.verifiedWorldId!==verifiedWorldId)return;
+          const cleared=staged||await clearSavedPlayTurn(pendingPlayTurn,true);
           if(!active||generation!==historyGenerationRef.current||latestRef.current.verifiedWorldId!==verifiedWorldId)return;
           if(cleared){
-            await stageAutomaticRecovery(page,pendingPlayTurn);
             sharedConversation?.setPendingTurn(current => current?.turnId === pendingPlayTurn.request.turn_id ? null : current);
             if (pendingPlayTurn.request.primary_work.kind === "build") buildCompose.refresh();
           }
@@ -4738,10 +4740,10 @@ export function WorldPlanAgentConversation({
         && (reason.code === "build_compose_target_unavailable" || reason.code === "build_contextual_placement_unresolved");
       if (terminalMatches && sharedConversation) {
         if (buildTargetUnavailable) setError(reason.message);
-        if (await clearSavedPlayTurn(stored)) {
-          await stageAutomaticRecovery(sharedConversation.history!,stored);
-          sharedConversation.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
-        }
+        const staged=await stageAutomaticRecovery(sharedConversation.history!,stored);
+        const cleared=staged||await clearSavedPlayTurn(stored);
+        if(requestRef.current?.token!==token||!latestRef.current.mounted)return;
+        if(cleared)sharedConversation.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
 
         return;
       }
@@ -4826,12 +4828,14 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function stageAutomaticRecovery(page:WorldAgentConversationHistoryResponse, stored:StoredPendingPlayTurn) {
+  async function stageAutomaticRecovery(page:WorldAgentConversationHistoryResponse, stored:StoredPendingPlayTurn):Promise<boolean> {
     const request=stored.request;
+    if(automaticRecoveryActive.current===request.turn_id)return true;
     if(!isBuild||!visible||request.surface.surface_id!=='build'||request.primary_work.kind!=='build'
+      ||stored.storageKey!==pendingPlayTurnStorageKey(request.owner_scope.world_id)
       ||request.owner_scope.world_id!==verifiedWorldId||request.primary_work.object_id!==latestRef.current.buildDocumentId
       ||!buildMode?.composeBridge||('reviewed_step' in request&&request.reviewed_step)
-      ||!page.conversation_id||page.active_conversation_id!==page.conversation_id)return;
+      ||!page.conversation_id||page.active_conversation_id!==page.conversation_id)return false;
     const key=await worldTurnIdempotencyKey(request.owner_scope.world_id,request.turn_id);
     const matches=page.turns.filter(turn=>'idempotency_key' in turn&&turn.idempotency_key===key
       &&['failed','interrupted'].includes(turn.lifecycle_status)&&!turn.assistant_text
@@ -4839,12 +4843,14 @@ export function WorldPlanAgentConversation({
     if(!key||matches.length!==1||!latestRef.current.mounted||!surfaceVisibleRef.current
       ||latestRef.current.verifiedWorldId!==request.owner_scope.world_id
       ||latestRef.current.buildDocumentId!==request.primary_work.object_id
-      ||!historySnapshotRef.current||!sameHistoryPointer(page,historySnapshotRef.current))return;
+      ||!historySnapshotRef.current||!sameHistoryPointer(page,historySnapshotRef.current))return false;
     const turn=matches[0],context=turn.retry_context;
-    if(!context?.eligible||context.author_interaction||context.reference_image_id||automaticRecoverySeen.current.has(key))return;
+    if(!context?.eligible||context.author_interaction||context.reference_image_id||automaticRecoverySeen.current.has(key))return false;
     automaticRecoverySeen.current.add(key);
+    automaticRecoveryActive.current=request.turn_id;
     setAutomaticRecovery({scopeKey,fence:latestRef.current.buildPlacementFenceKey,
-      epoch:latestRef.current.buildPlacementEpoch,turn,context});
+      epoch:latestRef.current.buildPlacementEpoch,turn,context,stored});
+    return true;
   }
 
   async function retryBuildTurn(turn:WorldAgentConversationHistoryTurn) {
@@ -4922,7 +4928,7 @@ export function WorldPlanAgentConversation({
   }
 
   async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault">, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
-    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references'];automaticTurnId?:string}, retryQuestion?: TurnRetryContext) {
+    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references'];automaticTurnId?:string;originalStored?:StoredPendingPlayTurn}, retryQuestion?: TurnRetryContext) {
     event?.preventDefault();
     const sendStartedAt = event && isBuild ? performance.now() : undefined;
     const tourDispatch=guidance?.captureScope()??null;
@@ -4952,7 +4958,8 @@ export function WorldPlanAgentConversation({
       }
       if (!visible || !source || source.worldId !== verifiedWorldId || !historySnapshotRef.current
         || historyLoading || historyError || !message || sending
-        || requestRef.current || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError) return;
+        || requestRef.current || sharedConversation?.pendingTurn
+        || (pendingPlayTurn && pendingPlayTurn.serialized!==freshBuildRetry?.originalStored?.serialized) || pendingPlayLoadError) return;
       if (retryQuestion && (!useWorldGraphForAsk || !buildMode?.composeBridge))
         throw new Error('Open an editable Build page with World context to retry this question.');
       if(freshBuildRetry&&(!useWorldGraphForAsk||!questionOverride||!freshBuildRetry.context.eligible
@@ -5054,12 +5061,17 @@ export function WorldPlanAgentConversation({
       try {
         await withPendingTurnSlot(source.worldId,()=>{
           if(!buildStorageGuard())throw new Error('The page changed. Nothing was sent.');
-          if (window.localStorage.getItem(storageKey) !== null) throw new Error("An earlier request still needs recovery.");
-          window.localStorage.setItem(storageKey, serialized);
-          if (window.localStorage.getItem(storageKey) !== serialized) throw new Error("Could not preserve the exact request.");
+          const existing=window.localStorage.getItem(storageKey);
+          if(freshBuildRetry?.originalStored){
+            if(freshBuildRetry.originalStored.storageKey!==storageKey||existing!==freshBuildRetry.originalStored.serialized)
+              throw new Error('The original recovery request changed. Nothing was sent.');
+          } else if(existing!==null)throw new Error("An earlier request still needs recovery.");
+          window.localStorage.setItem(storageKey,serialized);
+          if(window.localStorage.getItem(storageKey)!==serialized)throw new Error("Could not preserve the exact request.");
         });
       } catch (reason) { if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===source.worldId&&latestRef.current.buildDocumentId===source.documentId)setError(String(reason)); return; }
       if(!buildStorageGuard())return;
+
       if(explicitRequest)acceptSurfaceConversationRequest(explicitRequest.id);
       const stored = { storageKey, serialized, request };
       setPendingPlayTurn(stored);
@@ -6668,8 +6680,9 @@ export function WorldPlanAgentConversation({
 
 
   const automaticRecoveryBlocked = conversationSwitching || surfacePreparing || buildCompose.busy || playCompose.busy || sending
-    || Boolean(sharedConversation?.pendingTurn) || Boolean(pendingPlayTurn) || Boolean(pendingPlayLoadError)
-    || historyLoading || !history || Boolean(historyError) || !currentReadOnlyContext
+    || Boolean(sharedConversation?.pendingTurn)
+    || Boolean(pendingPlayTurn && pendingPlayTurn.serialized!==automaticRecovery?.stored.serialized)
+    || Boolean(pendingPlayLoadError) || historyLoading || !history || Boolean(historyError) || !currentReadOnlyContext
     || Boolean(verifiedWorldId && pendingPlayLoadedWorldId !== verifiedWorldId);
   useEffect(() => {
     const pending=automaticRecovery;
@@ -6691,11 +6704,23 @@ export function WorldPlanAgentConversation({
           ||!after||!sameHistoryPointer(current,after))throw new Error('The page or conversation changed while recovering this request.');
         requestRef.current=null;setSending(false);
         const references=pending.turn.authored_references??(pending.context.schema==='dmb_turn_retry_context_row_v2'?pending.context.authored_references:undefined);
-        await submitPlay(undefined,false,pending.turn.user_text,undefined,{context:pending.context,references,automaticTurnId:grant.client_turn_id});
+        await submitPlay(undefined,false,pending.turn.user_text,undefined,{context:pending.context,references,automaticTurnId:grant.client_turn_id,originalStored:pending.stored});
+        if(window.localStorage.getItem(pending.stored.storageKey)===pending.stored.serialized)
+          throw new Error('Automatic recovery paused before sending. Retry the saved request when ready.');
       } catch(reason) {
-        if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===pending.context.world_id)
-          setError(reason instanceof Error?reason.message:'Automatic recovery could not continue.');
+        const sameScope=latestRef.current.mounted&&surfaceVisibleRef.current
+          &&latestRef.current.verifiedWorldId===pending.context.world_id
+          &&latestRef.current.buildPlacementFenceKey===pending.fence&&latestRef.current.buildPlacementEpoch===pending.epoch;
+        if(sameScope){
+          clearSavedPlayTurn(pending.stored,true);
+          if(!(reason instanceof LiveApiError&&reason.status===409
+            &&reason.message==='Automatic recovery was already attempted for this request'))
+            setError(reason instanceof Error?reason.message:'Automatic recovery could not continue.');
+        } else {
+          void worldTurnIdempotencyKey(pending.context.world_id,pending.stored.request.turn_id).then(key=>{if(key)automaticRecoverySeen.current.delete(key);});
+        }
       } finally {
+        if(automaticRecoveryActive.current===pending.stored.request.turn_id)automaticRecoveryActive.current=null;
         if(requestRef.current?.token===token){requestRef.current=null;setSending(false);}
       }
     })();

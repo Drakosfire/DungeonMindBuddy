@@ -1733,7 +1733,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['success','refused','surface-change'] as const)('handles automatic Build recovery (%s)',async scenario=>{
+  it.each(['success','refused','exhausted','surface-change','grant-reload','capture-reload'] as const)('handles automatic Build recovery (%s)',async scenario=>{
     const clientTurn='00000000-0000-4000-8000-000000000022',failedId='22222222-2222-4222-8222-000000000001';
     const grantedId='33333333-3333-4333-8333-000000000002',cid=history().conversation_id!;
     const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:clientTurn,
@@ -1751,20 +1751,39 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const grant={client_turn_id:grantedId,expires_at:'2099-01-01T00:00:00Z'};
     let resolveGrant!:(value:typeof grant)=>void;
     if(scenario==='refused')vi.mocked(requestAutomaticRetryGrant).mockRejectedValue(new Error('Recovery unavailable'));
-    else if(scenario==='surface-change')vi.mocked(requestAutomaticRetryGrant).mockImplementation(()=>new Promise(resolve=>{resolveGrant=resolve;}));
+    else if(scenario==='exhausted')vi.mocked(requestAutomaticRetryGrant).mockRejectedValue(new LiveApiError('Automatic recovery was already attempted for this request',409));
+    else if(scenario==='surface-change'||scenario==='grant-reload')vi.mocked(requestAutomaticRetryGrant).mockImplementationOnce(()=>new Promise(resolve=>{resolveGrant=resolve;})).mockResolvedValue(grant);
     else vi.mocked(requestAutomaticRetryGrant).mockResolvedValue(grant);
     vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(()=>{}));
-    const bridge=retryBridge(), mounted=render(<Harness initial="build" buildBridge={bridge}/>);
+    const bridge=retryBridge();
+    if(scenario==='capture-reload')vi.mocked(bridge.capture).mockImplementationOnce(()=>new Promise(()=>{}));
+    const mounted=render(<Harness initial="build" buildBridge={bridge}/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     await waitFor(()=>expect(requestAutomaticRetryGrant).toHaveBeenCalledTimes(1));
     if(scenario==='refused'){
       expect(await screen.findByText('Recovery unavailable')).toBeInTheDocument();
       expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();return;
     }
+    if(scenario==='exhausted'){
+      await waitFor(()=>expect(localStorage.getItem(pendingKey)).toBeNull());
+      expect(screen.queryByText('Automatic recovery was already attempted for this request')).not.toBeInTheDocument();
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();return;
+    }
     if(scenario==='surface-change'){
       fireEvent.click(screen.getByRole('button',{name:'Switch surface'}));
       await act(async()=>{resolveGrant(grant);});
       expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();return;
+    }
+    if(scenario==='grant-reload'||scenario==='capture-reload'){
+      if(scenario==='capture-reload')await waitFor(()=>expect(bridge.capture).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(localStorage.getItem(pendingKey)!).request).toEqual(request);
+      mounted.unmount();
+      const freshBridge=retryBridge();render(<Harness initial="build" buildBridge={freshBridge}/>);
+      fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+      await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+      expect(requestAutomaticRetryGrant).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0].turn_id).toBe(grantedId);
+      return;
     }
     await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     expect(requestAutomaticRetryGrant).toHaveBeenCalledWith(WORLD,cid,failedId,4);
