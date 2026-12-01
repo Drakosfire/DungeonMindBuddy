@@ -256,6 +256,40 @@ def test_native_catalog_exact_utf8_crlf_and_existing_markdown_selectors(lane, bo
     assert "assertion_id" not in catalog.model_dump()
 
 
+@pytest.mark.parametrize("headings, labels", [
+    (("# Arrival", "## Departure"), ["Source metadata", "Arrival", "Arrival › Departure"]),
+    (("", ""), ["Source metadata", "Passage 1", "Passage 2"]),
+])
+def test_frontmatter_catalog_preserves_exact_coordinates_and_legacy_selector(lane, headings, labels):
+    from application_state.agent_conversation.native_corpus import (
+        build_native_body_catalog, select_native_body_excerpt, select_native_full_document,
+    )
+
+    first, second = (heading + "\r\n" if heading else "" for heading in headings)
+    body = (
+        "---\r\nsource_class: observed_session_recap\r\n---\r\n\r\n"
+        f"{first}Éphanna waited.\r\n\r\n{second}The party reunited.\r\n"
+    )
+    admit(lane, body=body)
+    captured = capture(lane)
+    legacy = build_native_body_catalog(captured.authority, captured.members[0], body)
+    current = build_native_body_catalog(captured.authority, captured.members[0], body,
+                                        selector_policy="markdown_sections_v2")
+    assert any("source_class:" in section.label for section in legacy.sections)
+    assert [section.label for section in current.sections] == labels
+    assert legacy.catalog_sha256 != current.catalog_sha256
+    for catalog in (legacy, current):
+        assert select_native_full_document(catalog, body).text == body
+        for section in catalog.sections:
+            if catalog is current and section is current.sections[0]:
+                with pytest.raises(ValueError, match="outside the selectable prose"):
+                    select_native_body_excerpt(catalog, body, section.section_id)
+                continue
+            excerpt = select_native_body_excerpt(catalog, body, section.section_id)
+            assert excerpt.selector_policy == catalog.selector_policy
+            assert excerpt.text.encode() == body.encode()[section.byte_start:section.byte_end]
+
+
 def test_selected_body_excerpt_outside_original_evidence_interval_is_distinct(lane):
     from application_state.agent_conversation.native_corpus import (
         build_native_body_catalog, select_native_body_excerpt,

@@ -632,7 +632,11 @@ class NativeBodyNavigation:
                 and not (section_vote and (plan or inspected_passages)
                          and read.excerpt.selector_policy == 'native_full_document_v1')
                 for read, known in acquired)
+        from application_state.agent_conversation.native_corpus import is_corpus_metadata_section
+
         def section_available(catalog, section, handle, *, inspected=False):
+            if is_corpus_metadata_section(catalog, section):
+                return False
             if (section.byte_start, section.byte_end) == (0, catalog.body_bytes):
                 return False
             if inspected:
@@ -798,10 +802,13 @@ class NativeBodyNavigation:
             raise ValueError("Native navigation requires its original trusted source context")
         reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
 
+        from application_state.agent_conversation.native_execution import uses_build_passage_admission
+
+        frontmatter_aware = uses_build_passage_admission(a.fence.turn.graph_context_execution)
         def read_direct(grant):
             return read_direct_native_source(context, authority=grant.authority,
                 source_artifact_id=grant.source_artifact_id, source_revision_id=grant.source_revision_id,
-                content_sha256=grant.content_sha256)
+                content_sha256=grant.content_sha256, frontmatter_aware=frontmatter_aware)
 
         def read_member(authority, member):
             nonlocal reuse_connection

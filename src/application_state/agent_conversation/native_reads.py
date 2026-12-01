@@ -335,6 +335,9 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
             or capture.authority.acquisition_epoch < authority.acquisition_epoch):
         raise ValueError("Native source capture differs from its frozen authority")
     catalog_authority = capture.authority if pending else authority
+    from .native_corpus import corpus_body_selector, is_corpus_metadata_section
+    from .native_execution import uses_build_passage_admission
+    frontmatter_aware = uses_build_passage_admission(execution)
     from collections import Counter
     from math import log1p
     import re
@@ -346,9 +349,12 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
     for member in capture.members:
         key = (member.artifact.source_artifact_id, member.revision.source_revision_id)
         body = capture.bodies[key]
-        catalog = build_native_body_catalog(catalog_authority, member, body)
+        catalog = build_native_body_catalog(catalog_authority, member, body,
+            selector_policy=corpus_body_selector(member, frontmatter_aware=frontmatter_aware))
         catalogs.append(catalog)
         for section in catalog.sections:
+            if is_corpus_metadata_section(catalog, section):
+                continue
             words = Counter(re.findall(r"\w+", body[section.char_start:section.char_end].casefold()))
             matched = tuple(sorted(query & words.keys()))
             eligible = section.byte_start != 0 or section.byte_end != catalog.body_bytes

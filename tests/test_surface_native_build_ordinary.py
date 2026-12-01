@@ -2693,7 +2693,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
         native_body="direct_support", dispatch=send, capture_pending=True,
-        native_source_text="# Opening\nA proposed note.\n# Episode\nThe source describes a source-local episode.\n",
+        native_source_text=("---\nsource_class: observed_session_recap\n---\n\n"
+                            "# Opening\nA proposed note.\n# Episode\nThe source describes a source-local episode.\n"),
         exact_passage=True, finish_after_reads=finish_after_reads)
     if interrupt_after is not None:
         assert case.response.status_code >= 400, case.response.text
@@ -2732,6 +2733,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         assert last_selection.operation == "finish_retrieval"
     writer_event, = inline_writer_events
     sent, = case.writer.calls
+    assert b"source_class: observed_session_recap" not in sent.content
+    assert b"The source describes a source-local episode." in sent.content
     assert sha256(sent.content).hexdigest() == writer_event.envelope_sha256
     assert any("read_authorized" in kind or "source_authorized" in kind for kind in appended)
     assert any("read_observed" in kind or "source_observed" in kind for kind in appended)
