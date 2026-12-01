@@ -17,23 +17,29 @@ never dispatches on its own; a separate editor successor must initiate the retry
 Uncertain or unverified effects, already consumed allowance, stale page, selection
 or image work, and changed conversation stop without a new attempt.
 
-Write scope: this handoff; only `RetryTurnReference` in
-`src/application_state/agent_conversation/types.py`; automatic admission and edge
-retention in `src/application_state/agent_conversation/retry.py`; and focused
-`tests/application_state/test_turn_retry.py` and ordinary-route cases. #5250 is
-parked and owns its separate Plan/Build source preparation and retrieval regions;
-this slice does not edit those regions or `agent_turn_service.py`. #5243/#5244
-cover distinct question-only execution and do not authorize this producer. The
-manual and accounting parent scopes are serialized with this lane.
+Write scope: this handoff; the automatic grant and admission regions of
+`src/application_state/agent_conversation/retry.py`; the exact authenticated
+retry route in `apps/live_control_server/routes/conversation_library.py`; one
+App migration after #5274's 0209; and the focused owning, retry-fixture and
+ordinary-route tests. #5250 is parked and owns separate Plan/Build source
+preparation and retrieval regions; this slice does not edit those regions or
+`agent_turn_service.py`. #5243/#5244 cover distinct question-only execution.
+The manual and accounting parent scopes are serialized with this lane.
 
-The marker is explicit and fingerprinted in the retry reference, omitted for
-ordinary historical requests, and restricted to the supported authoring case.
-Old code must reject the new request rather than treat it as a manual retry. The
-accounting migration's guarded downgrade and old-host schema compatibility must
-be checked before activation; do not activate a producer on an unqualified
-serving or rollback image. A subsequent UI slice supplies fresh captured page
-authority; this slice does not imply automatic production recovery or early-session
-retrieval correctness.
+The host grant binds a verified failure and revision to a server-generated
+successor identity. Ordinary retry wire and persisted intent remain unchanged.
+Issuance and admission each recheck the applicable owner and no-effect conditions;
+consumption and the retry edge share the admission transaction. An expired grant
+identity is retained and refused rather than becoming a manual request. The
+future automatic editor path must use this owner. A manually submitted request
+remains a deliberate existing operation; an uncontrolled external caller cannot
+be proven to be human merely from the request.
+
+A subsequent UI slice supplies fresh captured page authority. This slice does
+not itself initiate recovery, establish early-session retrieval correctness, or
+prove compatible production rollout. The accounting and grant migrations,
+compatible readers, mixed-version behavior and rollback must be qualified before
+activation.
 
 Verify actual PostgreSQL admission, exact replay and changed-key rejection,
 competing attempts, a consumed root through manual descendants, unknown or
@@ -44,22 +50,12 @@ must account for its migration lineage and pass the same boundaries.
 
 ## Review checkpoint
 
-Independent review found the public retry marker is not a host-owned automatic
-initiation authority. A caller can label a deliberate retry automatic or omit
-the marker on an automated retry. The unique index bounds labeled edges, not
-every automatic initiation. Do not merge or activate this draft. Select an
-internal host orchestrator or a scoped server-issued, authenticated, single-use
-grant verified and consumed in the admission transaction; explicitly own all
-automatic dispatch paths. A grant does not by itself distinguish an uncontrolled
-automated caller impersonating a deliberate manual retry.
-
-The marker is also persisted inside execution and draft-capture records, which
-older strict readers reject; manual edge writes in this draft require the new
-column. Qualify the actual old stored-record decoder, the compatible reader and
-schema rollout, mixed-version drain or fail-closed fence, rollback and serialized
-model-facing packets before enabling this behavior. The server decision/grant
-would cross the current lease and is a separate contract decision: amend this
-plan and assign its bounded owner before editing those additional regions.
+Independent review of `66987abf901a360f4c4f57141c198714cf0e859b` found that
+its public marker did not establish host-owned initiation and made older readers
+reject persisted intents. This redesign removes that marker; a fresh independent
+review of the resulting exact head is required. The retained historical review
+also identified the need to verify mixed-version and rollback behavior and
+actual model-facing packet content.
 
 ## Host-owned grant redesign
 
@@ -79,7 +75,8 @@ Expanded write scope, serially owned in this checkout: this handoff; a single
 App migration after #5274's 0209; the automatic grant and admission regions of
 `src/application_state/agent_conversation/retry.py`; the exact authenticated
 retry route in `apps/live_control_server/routes/conversation_library.py`; and
-focused owning and HTTP tests. Remove the previous public marker and its tests.
+focused owning and HTTP tests, including the affected `tests/test_build_turn_retry.py`
+unit fixture. Remove the previous public marker and its tests.
 This change does not edit #5250's retrieval paths or agent-turn service. Parent
 #5274 must merge first, followed by this PR, then the editor producer and the
 separately based serving ports. Verify real SQL grant/edge atomicity, races,

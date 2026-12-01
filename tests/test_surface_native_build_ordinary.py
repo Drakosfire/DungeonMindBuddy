@@ -4653,6 +4653,7 @@ def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, 
     from copy import deepcopy
     from application_state.build_proposal.service import BuildProposalService
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    automatic_turn_ids = []
 
     def dispatch(client, world, body, decisions):
         if observed:
@@ -4697,10 +4698,18 @@ def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, 
             assert len(decisions.calls) == calls
             assert len(service.list_turns(world, conversation.conversation_id)) == 1
         retry = deepcopy(body)
-        retry['turn_id'] = str(uuid4())
-        retry['retry_of'] = {'turn_id': str(failed.turn_id), 'revision': failed.revision}
         if automatic:
-            retry['retry_of']['recovery_kind'] = 'automatic_v1'
+            grant_url = prefix + f'/turns/{failed.turn_id}/automatic-retry-grant'
+            grant = client.post(grant_url, params={'revision': failed.revision})
+            assert grant.status_code == 200, grant.text
+            assert grant.headers['cache-control'] == 'no-store'
+            repeated = client.post(grant_url, params={'revision': failed.revision})
+            assert repeated.status_code == 200 and repeated.json() == grant.json()
+            retry['turn_id'] = grant.json()['client_turn_id']
+            automatic_turn_ids.append(retry['turn_id'])
+        else:
+            retry['turn_id'] = str(uuid4())
+        retry['retry_of'] = {'turn_id': str(failed.turn_id), 'revision': failed.revision}
         retry['build_write_capability']['idempotency_key'] = str(uuid4())
         result = client.post('/api/live/agent/turn', json=retry)
         assert result.status_code == 200, result.text
@@ -4708,6 +4717,7 @@ def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, 
             import psycopg
             with psycopg.connect(application_state_dsn) as conn:
                 assert conn.execute('SELECT recovery_kind FROM agent.turn_retry').fetchall() == [('automatic_v1',)]
+                assert conn.execute('SELECT consumed_turn_id IS NOT NULL FROM agent.automatic_retry_grant').fetchall() == [(True,)]
         recovered = BuildProposalService().get(world, UUID(retry['build_write_capability']['idempotency_key']))
         assert recovered.state == 'proposed' and not recovered.inserted_in_draft
         citation, = recovered.proposal.citations
@@ -4726,3 +4736,9 @@ def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, 
         capture_pending=True, dispatch=dispatch)
     assert case.response.status_code == 200
     assert len(case.writer.calls) == 2
+    if automatic:
+        assert len(automatic_turn_ids) == 1
+        for provider_request in (*case.decisions.calls, *case.writer.calls):
+            packet = provider_request.content.decode("utf-8")
+            assert automatic_turn_ids[0] not in packet
+            assert "automatic_retry_grant" not in packet and "recovery_kind" not in packet

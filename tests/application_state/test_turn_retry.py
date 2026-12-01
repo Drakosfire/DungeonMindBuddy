@@ -748,68 +748,6 @@ def test_persisted_native_failed_proposal_accepts_and_replays_fresh_retry(
     assert service.inspect_turn(world_id=parent.world_id, turn_id=parent.turn_id).status == "interrupted"
 
 
-def test_automatic_authoring_retry_is_atomic_replayable_and_bounded(
-    persisted_native_failed_proposal, application_state_dsn, monkeypatch,
-):
-    from application_state.agent_conversation import types as t
-    from tests.test_surface_native_execution import execution as make_execution
-
-    service, parent, _proposal, submission, capability = persisted_native_failed_proposal
-    reference = submission.submitted_intent_v2.retry_of.model_copy(
-        update={"recovery_kind": "automatic_v1"})
-    intent = submission.submitted_intent_v2.model_copy(update={"retry_of": reference})
-    policy = submission.graph_context_execution.policy
-    action = policy.action.model_copy(update={"intent": intent})
-    execution = make_execution(submission.graph_context_receipt.context_receipt_sha256,
-        policy.model_copy(update={"action": action}), [])
-    request = t.TurnSubmission.model_validate_json(submission.model_copy(update={
-        "submitted_intent_v2": intent, "graph_context_execution": execution,
-    }).model_dump_json(by_alias=True))
-    with pytest.raises(retry.AuthoringRetryRequiredError):
-        service.accept_turn(request, build_retry_capability=None)
-    with monkeypatch.context() as patch:
-        patch.setattr(retry, "_settled_observed_build_proposal", lambda *_args, **_kwargs: False)
-        with pytest.raises(retry.RetryUnavailableError, match="verified ordinary authoring"):
-            service.accept_turn(request, build_retry_capability=capability)
-    with monkeypatch.context() as patch:
-        patch.setattr(retry, "read_automatic_retry_accounting", lambda *_args, **_kwargs: (parent.turn_id, True))
-        with pytest.raises(retry.RetryUnavailableError, match="already attempted"):
-            service.accept_turn(request, build_retry_capability=capability)
-    with psycopg.connect(application_state_dsn) as conn:
-        assert retry.read_automatic_retry_accounting(conn, world_id=parent.world_id,
-            conversation_id=parent.conversation_id, turn_id=parent.turn_id) == (parent.turn_id, False)
-    competing = request.model_copy(update={"idempotency_key": uuid4()})
-    def accept(candidate):
-        try:
-            return service.accept_turn(candidate, build_retry_capability=capability)
-        except ApplicationStateConflictError:
-            return None
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(accept, (request, competing)))
-    assert sum(item is not None for item in results) == 1
-    winner = request if results[0] is not None else competing
-    accepted = next(item for item in results if item is not None)
-    assert service.accept_turn(winner, build_retry_capability=capability) == accepted
-    with psycopg.connect(application_state_dsn) as conn:
-        assert conn.execute("SELECT recovery_kind FROM agent.turn_retry").fetchall() == [("automatic_v1",)]
-        assert retry.read_automatic_retry_accounting(conn, world_id=parent.world_id,
-            conversation_id=parent.conversation_id, turn_id=accepted.turn_id) == (parent.turn_id, True)
-    with pytest.raises(ApplicationStateConflictError):
-        service.accept_turn(submission.model_copy(update={"idempotency_key": winner.idempotency_key}),
-            build_retry_capability=capability)
-
-
-def test_automatic_retry_marker_preserves_historical_wire():
-    from pydantic import ValidationError
-    from uuid import uuid4
-    reference = RetryTurnReference(turn_id=uuid4(), revision=1)
-    assert "recovery_kind" not in reference.model_dump(mode="json")
-    marked = RetryTurnReference(turn_id=reference.turn_id, revision=1, recovery_kind="automatic_v1")
-    assert marked.model_dump(mode="json")["recovery_kind"] == "automatic_v1"
-    with pytest.raises(ValidationError):
-        RetryTurnReference(turn_id=reference.turn_id, revision=1, recovery_kind="automatic_v1", question_only=True)
-
-
 def test_persisted_retry_rejects_fresh_capture_reusing_failed_action_key(
     persisted_native_failed_proposal,
 ):
@@ -1103,5 +1041,98 @@ def test_automatic_reader_migration_round_trip_without_consumed_edges(
             assert connection.exec_driver_sql(
                 "SELECT count(*) FROM agent.turn_retry WHERE recovery_kind='automatic_v1'"
             ).scalar_one() == 0
+    finally:
+        engine.dispose()
+
+
+def test_server_automatic_grant_is_scoped_atomic_and_replayable(
+    persisted_native_failed_proposal, application_state_dsn, monkeypatch,
+):
+    from uuid import NAMESPACE_URL, UUID, uuid5
+    service, parent, _proposal, submission, capability = persisted_native_failed_proposal
+    def issue():
+        return retry.issue_automatic_retry_grant(
+            parent.world_id, parent.conversation_id, parent.turn_id, parent.revision)
+    with pytest.raises(RuntimeError, match="revoked"):
+        retry.issue_automatic_retry_grant(parent.world_id, parent.conversation_id, parent.turn_id,
+            parent.revision, authorize=lambda: (_ for _ in ()).throw(RuntimeError("revoked")))
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM agent.automatic_retry_grant").fetchone()[0] == 0
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = list(pool.map(lambda _: issue(), range(2)))
+    assert first == second
+    client_turn_id = UUID(first["client_turn_id"])
+    key = uuid5(NAMESPACE_URL, f"dmb-agent-turn:{parent.world_id}:{client_turn_id}")
+    request = submission.model_copy(update={"idempotency_key": key})
+    with pytest.raises(retry.AuthoringRetryRequiredError):
+        service.accept_turn(request, build_retry_capability=None)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT consumed_turn_id FROM agent.automatic_retry_grant").fetchone() == (None,)
+        assert conn.execute("SELECT count(*) FROM agent.turn_retry").fetchone()[0] == 0
+    unrelated = request.model_copy(update={"submitted_intent_v2":
+        request.submitted_intent_v2.model_copy(update={"retry_of": None})})
+    with psycopg.connect(application_state_dsn) as conn:
+        with pytest.raises(retry.RetryUnavailableError, match="does not match"):
+            retry.validate_predecessor(conn, unrelated, capability=capability)
+    retain_edge = retry.retain_edge
+    def fail_after_consumption(*args):
+        retain_edge(*args)
+        raise RuntimeError("synthetic post-consumption rollback")
+    with monkeypatch.context() as patch:
+        patch.setattr(retry, "retain_edge", fail_after_consumption)
+        with pytest.raises(RuntimeError, match="post-consumption rollback"):
+            service.accept_turn(request, build_retry_capability=capability)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT consumed_turn_id FROM agent.automatic_retry_grant").fetchone() == (None,)
+        assert conn.execute("SELECT count(*) FROM agent.turn_retry").fetchone()[0] == 0
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: service.accept_turn(request, build_retry_capability=capability), range(2)))
+    assert results[0] == results[1]
+    assert service.accept_turn(request, build_retry_capability=capability) == results[0]
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT recovery_kind FROM agent.turn_retry").fetchall() == [("automatic_v1",)]
+        assert conn.execute("SELECT consumed_turn_id FROM agent.automatic_retry_grant").fetchone() == (results[0].turn_id,)
+    with pytest.raises(retry.RetryUnavailableError):
+        issue()
+
+
+def test_server_automatic_grant_expiry_invalidates_old_identity(
+    persisted_native_failed_proposal, application_state_dsn,
+):
+    from uuid import NAMESPACE_URL, uuid5
+    service, parent, _proposal, submission, capability = persisted_native_failed_proposal
+    issue = lambda: retry.issue_automatic_retry_grant(
+        parent.world_id, parent.conversation_id, parent.turn_id, parent.revision)
+    first = issue()
+    key = uuid5(NAMESPACE_URL, f"dmb-agent-turn:{parent.world_id}:{first['client_turn_id']}")
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE agent.automatic_retry_grant SET expires_at=now()-interval '1 second'")
+    with pytest.raises(retry.RetryUnavailableError, match="expired"):
+        service.accept_turn(submission.model_copy(update={"idempotency_key": key}), build_retry_capability=capability)
+    renewed = issue()
+    assert first["client_turn_id"] != renewed["client_turn_id"]
+    with pytest.raises(retry.RetryUnavailableError, match="expired"):
+        service.accept_turn(submission.model_copy(update={"idempotency_key": key}), build_retry_capability=capability)
+
+
+def test_automatic_grant_migration_refuses_downgrade_after_expiry(
+    persisted_native_failed_proposal, application_state_dsn, monkeypatch,
+):
+    from importlib import import_module
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+    _, parent, _, _, _ = persisted_native_failed_proposal
+    retry.issue_automatic_retry_grant(parent.world_id, parent.conversation_id, parent.turn_id, parent.revision)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE agent.automatic_retry_grant SET expires_at=now()-interval '1 second'")
+    migration = import_module("application_state.migrations.versions.20261130_0210_automatic_retry_grants")
+    engine = create_engine(application_state_dsn.replace("postgresql://", "postgresql+psycopg://", 1))
+    try:
+        with engine.begin() as connection:
+            with monkeypatch.context() as patch:
+                patch.setattr(migration, "op", Operations(MigrationContext.configure(connection)))
+                with pytest.raises(RuntimeError, match="compatible forward reader"):
+                    migration.downgrade()
     finally:
         engine.dispose()
