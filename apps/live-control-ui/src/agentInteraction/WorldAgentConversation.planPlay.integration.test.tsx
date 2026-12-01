@@ -702,6 +702,174 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
+  it.each(['play','build'] as const)('inspects an orphaned %s backup without sending or changing it', async surface => {
+    const turnId='22222222-2222-4222-8222-222222222222';
+    const request = surface === 'play' ? {...nativePlayRequestFixture(),client_thread_id:'11111111-1111-4111-8111-111111111111',turn_id:turnId} : {
+      schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:turnId,
+      surface:{surface_id:'build',instance_id:'build-instance'},owner_scope:{kind:'world',world_id:WORLD},
+      primary_work:{kind:'build',object_id:'source-one',expected_revision:2,expected_content_sha256:SHA},client_work_state:'saved_dirty',
+      graph_request:{mode:'world',world_id:WORLD,campaign_id:null,revision_pin:null,focus:{kind:'none',session_id:null,campaign_id:null}},graph_selection:null,
+      message:'Preserved Build request',build_draft_context:{snapshot:draftSnapshot(),conversation_id:history().conversation_id!,expected_pointer_revision:1}};
+    const raw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
+    const key=`dmb:world-request-backup:v1:${encodeURIComponent(WORLD)}:${turnId}`;
+    localStorage.setItem(key,raw);
+    render(<Harness initial={surface} buildBridge={surface==='build'?retryBridge():undefined}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    openConversationOptions();
+    const backups=await screen.findByLabelText('Saved request backups');
+    expect(backups).toHaveTextContent('Saved request backups · 1');
+    fireEvent.click(within(backups).getByText('Saved request backups · 1'));
+    expect(backups).toHaveTextContent(request.message);
+    fireEvent.click(within(backups).getByText('Original request'));
+    expect(within(backups).getByText(raw)).toBeInTheDocument();
+    expect(localStorage.getItem(key)).toBe(raw);
+    expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+    expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it('does not duplicate a backup already visible as a kept request', async () => {
+    const request={...nativePlayRequestFixture(),client_thread_id:'11111111-1111-4111-8111-111111111111',turn_id:'22222222-2222-4222-8222-222222222222'};
+    const raw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
+    const backup=`dmb:world-request-backup:v1:${encodeURIComponent(WORLD)}:${request.turn_id}`;
+    const kept=`dmb:world-play-pending-turn:v1:${WORLD}:retained:${request.turn_id}`;
+    localStorage.setItem(backup,raw);localStorage.setItem(kept,raw);
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    openConversationOptions();
+    expect(await screen.findByLabelText('Requests kept for later')).toHaveTextContent('Kept for later · 1');
+    expect(screen.queryByLabelText('Saved request backups')).not.toBeInTheDocument();
+    expect(localStorage.getItem(backup)).toBe(raw);expect(localStorage.getItem(kept)).toBe(raw);
+    expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it('shows differing backup and retained copies without choosing or sending either', async () => {
+    const request={...nativePlayRequestFixture(),client_thread_id:'11111111-1111-4111-8111-111111111111',turn_id:'22222222-2222-4222-8222-222222222222'};
+    const backupRaw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
+    const keptRaw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:{...request,message:'Different retained request'}});
+    const backup=`dmb:world-request-backup:v1:${encodeURIComponent(WORLD)}:${request.turn_id}`;
+    const kept=`dmb:world-play-pending-turn:v1:${WORLD}:retained:${request.turn_id}`;
+    localStorage.setItem(backup,backupRaw);localStorage.setItem(kept,keptRaw);
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    openConversationOptions();
+    const backups=await screen.findByLabelText('Saved request backups');
+    fireEvent.click(within(backups).getByText('Saved request backups · 1'));
+    expect(backups).toHaveTextContent('Another saved copy for this request differs');
+    expect(await screen.findByLabelText('Requests kept for later')).toBeInTheDocument();
+    expect(localStorage.getItem(backup)).toBe(backupRaw);expect(localStorage.getItem(kept)).toBe(keptRaw);
+    expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it('shows an orphaned backup after this tab finishes and clears its matching pending request', async () => {
+    const request={...nativePlayRequestFixture(),client_thread_id:'11111111-1111-4111-8111-111111111111',turn_id:'22222222-2222-4222-8222-222222222222'};
+    const raw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
+    const backup=`dmb:world-request-backup:v1:${encodeURIComponent(WORLD)}:${request.turn_id}`;
+    const pending=`dmb:world-play-pending-turn:v1:${WORLD}`;
+    localStorage.setItem(backup,raw);localStorage.setItem(pending,raw);
+    vi.mocked(postWorldPlayAgentTurn).mockImplementation(async actual => playResponse(actual));
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    openConversationOptions();
+    const recovery=await screen.findByLabelText('Saved turn recovery');
+    expect(screen.queryByLabelText('Saved request backups')).not.toBeInTheDocument();
+    fireEvent.click(within(recovery).getByRole('button',{name:'Retry exact saved turn'}));
+    await waitFor(()=>expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1));
+    await waitFor(()=>expect(localStorage.getItem(pending)).toBeNull());
+    const backups=await screen.findByLabelText('Saved request backups');
+    fireEvent.click(within(backups).getByText('Saved request backups · 1'));
+    expect(backups).toHaveTextContent(request.message);
+    expect(localStorage.getItem(backup)).toBe(raw);
+  });
+
+  it('shows an orphaned backup when another tab replaces the pending slot', async () => {
+    const request={...nativePlayRequestFixture(),client_thread_id:'11111111-1111-4111-8111-111111111111',turn_id:'22222222-2222-4222-8222-222222222222'};
+    const raw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
+    const backup=`dmb:world-request-backup:v1:${encodeURIComponent(WORLD)}:${request.turn_id}`;
+    const pending=`dmb:world-play-pending-turn:v1:${WORLD}`;
+    localStorage.setItem(backup,raw);localStorage.setItem(pending,raw);
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    openConversationOptions();
+    await screen.findByLabelText('Saved turn recovery');
+    expect(screen.queryByLabelText('Saved request backups')).not.toBeInTheDocument();
+    const replacement=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:{...request,turn_id:'99999999-9999-4999-8999-999999999999',message:'Other tab request'}});
+    localStorage.setItem(pending,replacement);
+    act(() => window.dispatchEvent(new StorageEvent('storage',{key:pending,storageArea:localStorage})));
+    const backups=await screen.findByLabelText('Saved request backups');
+    fireEvent.click(within(backups).getByText('Saved request backups · 1'));
+    expect(backups).toHaveTextContent(request.message);
+    expect(localStorage.getItem(backup)).toBe(raw);expect(localStorage.getItem(pending)).toBe(replacement);
+    expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it('shows a conflicting pending request and backup without dispatching either', async () => {
+    const request={...nativePlayRequestFixture(),client_thread_id:'11111111-1111-4111-8111-111111111111',turn_id:'22222222-2222-4222-8222-222222222222'};
+    const backupRaw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
+    const pendingRaw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:{...request,message:'Different pending request'}});
+    const backup=`dmb:world-request-backup:v1:${encodeURIComponent(WORLD)}:${request.turn_id}`;
+    const pending=`dmb:world-play-pending-turn:v1:${WORLD}`;
+    localStorage.setItem(backup,backupRaw);localStorage.setItem(pending,pendingRaw);
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    openConversationOptions();
+    const backups=await screen.findByLabelText('Saved request backups');
+    fireEvent.click(within(backups).getByText('Saved request backups · 1'));
+    expect(backups).toHaveTextContent('Another saved copy for this request differs');
+    expect(await screen.findByLabelText('Saved turn recovery')).toHaveTextContent('Different pending request');
+    expect(localStorage.getItem(backup)).toBe(backupRaw);expect(localStorage.getItem(pending)).toBe(pendingRaw);
+    expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it('recognizes an identical rejected Build request without duplicating its backup', async () => {
+    const turnId='22222222-2222-4222-8222-222222222222';
+    const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:turnId,
+      surface:{surface_id:'build',instance_id:'build-instance'},owner_scope:{kind:'world',world_id:WORLD},
+      primary_work:{kind:'build',object_id:'source-one',expected_revision:2,expected_content_sha256:SHA},client_work_state:'saved_dirty',
+      graph_request:{mode:'world',world_id:WORLD,campaign_id:null,revision_pin:null,focus:{kind:'none',session_id:null,campaign_id:null}},graph_selection:null,
+      message:'Rejected Build request',build_draft_context:{snapshot:draftSnapshot(),conversation_id:history().conversation_id!,expected_pointer_revision:1}};
+    const raw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
+    const backup=`dmb:world-request-backup:v1:${encodeURIComponent(WORLD)}:${turnId}`;
+    const rejected=`dmb:rejected-authored-build:v1:${encodeURIComponent(WORLD)}:source-one:${turnId}`;
+    const rejectedRaw=JSON.stringify({schema:'dmb_rejected_authored_build_request_v1',world_id:WORLD,document_id:'source-one',turn_id:turnId,reason_code:'build_source_unavailable',original_bytes:raw});
+    localStorage.setItem(backup,raw);localStorage.setItem(rejected,rejectedRaw);
+    render(<Harness initial="build" buildBridge={retryBridge()}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    openConversationOptions();
+    expect(await screen.findByLabelText('Retained rejected requests')).toHaveTextContent('Rejected messages · 1');
+    expect(screen.queryByLabelText('Saved request backups')).not.toBeInTheDocument();
+    expect(localStorage.getItem(backup)).toBe(raw);expect(localStorage.getItem(rejected)).toBe(rejectedRaw);
+    expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it('reports malformed and mismatched backup keys while ignoring another World', async () => {
+    const request={...nativePlayRequestFixture(),client_thread_id:'11111111-1111-4111-8111-111111111111',turn_id:'22222222-2222-4222-8222-222222222222'};
+    const raw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
+    const malformed=`dmb:world-request-backup:v1:${encodeURIComponent(WORLD)}:broken`;
+    const mismatch=`dmb:world-request-backup:v1:${encodeURIComponent(WORLD)}:99999999-9999-4999-8999-999999999999`;
+    const foreign=`dmb:world-request-backup:v1:another-world:${request.turn_id}`;
+    const foreignPayload=`dmb:world-request-backup:v1:${encodeURIComponent(WORLD)}:33333333-3333-4333-8333-333333333333`;
+    const wrongWorld=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:{...request,turn_id:'33333333-3333-4333-8333-333333333333',owner_scope:{kind:'world',world_id:'another-world'}}});
+    localStorage.setItem(malformed,'not-json');localStorage.setItem(mismatch,raw);localStorage.setItem(foreign,raw);localStorage.setItem(foreignPayload,wrongWorld);
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    openConversationOptions();
+    const backups=await screen.findByLabelText('Saved request backups');
+    fireEvent.click(within(backups).getByText('Saved request backups · 0'));
+    expect(backups).toHaveTextContent('3 backup copies need inspection');
+    expect(localStorage.getItem(malformed)).toBe('not-json');expect(localStorage.getItem(mismatch)).toBe(raw);
+    expect(localStorage.getItem(foreign)).toBe(raw);expect(localStorage.getItem(foreignPayload)).toBe(wrongWorld);expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it('reports a backup read failure without deleting the saved bytes', async () => {
+    const request={...nativePlayRequestFixture(),client_thread_id:'11111111-1111-4111-8111-111111111111',turn_id:'22222222-2222-4222-8222-222222222222'};
+    const key=`dmb:world-request-backup:v1:${encodeURIComponent(WORLD)}:${request.turn_id}`;
+    const raw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});localStorage.setItem(key,raw);
+    const get=Storage.prototype.getItem;
+    const spy=vi.spyOn(Storage.prototype,'getItem').mockImplementation(function(name){if(name===key)throw new Error('read denied');return get.call(this,name);});
+    try {
+      render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+      openConversationOptions();
+      const backups=await screen.findByLabelText('Saved request backups');
+      fireEvent.click(within(backups).getByText('Saved request backups · 0'));
+      expect(backups).toHaveTextContent('1 backup copy needs inspection');
+      expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+    } finally {spy.mockRestore();}
+    expect(localStorage.getItem(key)).toBe(raw);
+  });
+
   it('preserves both envelopes when cleanup waits behind another tab replacing the pending slot',async()=>{
     vi.mocked(postWorldPlayAgentTurn).mockRejectedValue(new Error('Transport interrupted'));
     render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));

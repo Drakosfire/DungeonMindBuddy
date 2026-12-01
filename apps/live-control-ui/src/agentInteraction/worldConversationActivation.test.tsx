@@ -9,6 +9,7 @@ const encoded=encodeURIComponent(world);
 const keys=[`dmb:world-plan-pending-ask:v1:${encoded}:any-document:pending`,
  `dmb:world-agent-new-conversation:v1:${encoded}:command`,
  `dmb:world-play-pending-turn:v1:${encoded}`,
+ `dmb:world-request-backup:v1:${encoded}:turn`,
  `dmb:world-command-resolution:v1:${encoded}:doc:command`];
 
 it.each(keys)('activates on presence alone without reading or modifying %s',key=>{
@@ -21,6 +22,7 @@ it('does not confuse other Worlds, unencoded keys, unrelated keys or suffixed Pl
  for(const key of [`dmb:world-plan-pending-ask:v1:${encoded}extra:doc:turn`,
   `dmb:world-agent-new-conversation:v1:${encoded}extra:command`,
   `dmb:world-play-pending-turn:v1:${encoded}:suffix`,
+  `dmb:world-request-backup:v1:${encoded}extra:turn`,
   `dmb:world-plan-pending-ask:v1:${world}:doc:turn`,'draft:other']) localStorage.setItem(key,'malformed');
  expect(hasWorldConversationRecovery(world)).toBe(false);
 });
@@ -48,11 +50,11 @@ it('handles cross-tab storage and clear events, ignores provable sessionStorage'
  act(()=>window.dispatchEvent(new StorageEvent('storage',{key:null,storageArea:localStorage})));
  expect(view.result.current).toBe(true);
 });
-it('observes relevant malformed marker creation in another tab',()=>{
+it.each([keys[2]!,keys[3]!])('observes relevant malformed marker creation in another tab: %s',key=>{
  const view=renderHook(()=>useWorldConversationActivation(world,false));
- localStorage.setItem(keys[2]!,'{broken');
- act(()=>window.dispatchEvent(new StorageEvent('storage',{key:keys[2],storageArea:localStorage})));
- expect(view.result.current).toBe(true);expect(localStorage.getItem(keys[2]!)).toBe('{broken');
+ localStorage.setItem(key,'{broken');
+ act(()=>window.dispatchEvent(new StorageEvent('storage',{key,storageArea:localStorage})));
+ expect(view.result.current).toBe(true);expect(localStorage.getItem(key)).toBe('{broken');
 });
 it('rescans after listener installation for a marker created between render and passive effects',()=>{
  const view=renderHook(()=>{
