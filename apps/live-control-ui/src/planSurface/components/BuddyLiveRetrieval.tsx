@@ -33,7 +33,7 @@ export default function BuddyLiveRetrieval({ frames }: { frames: readonly Retrie
   const frame = frames[index]
   if (!frame) return null
   return <section className="buddy-retrieval-replay" aria-label="Live retrieval trail">
-    {frame.stage === 'hop' && <Trail layout={layout} active={index} wide={false} resolve={resolve}
+    {layout.objects.size > 0 && frames.slice(0, index + 1).some(item => item.stage === 'hop') && <Trail layout={layout} active={index} wide={false} resolve={resolve}
       pruned={noPruning} reveal inspectedId={null} />}
     <div role="status">
       {frame.stage === 'intent' ? <>
@@ -42,7 +42,12 @@ export default function BuddyLiveRetrieval({ frames }: { frames: readonly Retrie
           {intentLabel(option)}{option === frame.selected && <strong> · Selected</strong>}
         </li>)}</ul>
       </> : frame.stage === 'native_retrieval' ? <p>Searching the World Graph…</p>
-        : <p>Hop {frames.slice(0, index + 1).filter(item => item.stage === 'hop').length}</p>}
+        : frame.stage === 'pruning' ? <>
+          <p>Buddy excluded {frame.total} {frame.total === 1 ? 'candidate' : 'candidates'} during relevance review.</p>
+          {frame.labels.length > 0 && <ul>{frame.labels.map((label, position) =>
+            <li key={position}>{label || 'Unnamed candidate'}</li>)}</ul>}
+          {frame.total > frame.labels.length && <p>{frame.total - frame.labels.length} more excluded.</p>}
+        </> : <p>Hop {frames.slice(0, index + 1).filter(item => item.stage === 'hop').length}</p>}
     </div>
   </section>
 }

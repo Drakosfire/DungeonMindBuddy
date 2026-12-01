@@ -29,6 +29,23 @@ def observe_retrieval(value: dict) -> None:
             pass  # The observer cannot change the owned turn outcome.
 
 
+def observe_retrieval_exclusions(request, result) -> None:
+    if retrieval_sink.get() is None:
+        return
+    try:
+        from application_state.agent_conversation.jev_retrieval_contract import retrieval_exclusions_for_replay
+
+        recorded = retrieval_exclusions_for_replay(request, result)
+        if recorded is not None and recorded.total:
+            observe_retrieval({
+                'stage': 'pruning',
+                'total': recorded.total,
+                'labels': [candidate.label[:128] for candidate in recorded.candidates[:8]],
+            })
+    except Exception:
+        pass  # Projection is optional and runs only after the selection is recorded.
+
+
 def observe_native_discovery(query) -> None:
     if retrieval_sink.get() is None or not getattr(query, 'discovery_hops', ()):
         return

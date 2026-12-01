@@ -38,6 +38,7 @@ export type BuildReplyEvent = {kind: "context_ready"} | {kind: "text"; sequence:
 export type RetrievalFrame =
   | { sequence: number; stage: 'intent'; options: string[]; selected: string }
   | { sequence: number; stage: 'native_retrieval' }
+  | { sequence: number; stage: 'pruning'; total: number; labels: string[] }
   | { sequence: number; stage: 'hop'; from_id: string; to_id: string; from_label: string | null; to_label: string | null };
 
 function isRetrievalFrame(value: unknown, previous: number): value is RetrievalFrame {
@@ -45,6 +46,11 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
   const frame = value as Partial<RetrievalFrame>;
   if (frame.sequence !== previous + 1 || frame.sequence > 40) return false;
   if (frame.stage === 'native_retrieval') return true;
+  if (frame.stage === 'pruning') {
+    return typeof frame.total === 'number' && Number.isSafeInteger(frame.total) && frame.total > 0
+      && Array.isArray(frame.labels) && frame.labels.length <= Math.min(8, frame.total)
+      && frame.labels.every(label => typeof label === 'string' && label.length <= 128);
+  }
   if (frame.stage === 'intent') {
     return Array.isArray(frame.options) && frame.options.length <= 8
       && frame.options.every(option => typeof option === 'string' && option.length <= 64)

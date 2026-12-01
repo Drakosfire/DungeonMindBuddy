@@ -379,3 +379,33 @@ def test_native_discovery_projects_only_recorded_endpoints_and_short_labels():
         {'stage': 'hop', 'from_id': 'start', 'to_id': 'event', 'from_label': 'Caelynn', 'to_label': 'Entered the duel'},
         {'stage': 'hop', 'from_id': 'event', 'to_id': 'clerk', 'from_label': 'Entered the duel', 'to_label': 'Mossglade'},
     ]
+
+
+def test_pruning_projects_bounded_actual_exclusions_only():
+    from types import SimpleNamespace as Row
+
+    candidates = [Row(kind='object', handle=f'entity:{i}', label='x' * 200) for i in range(10)]
+    candidates.append(Row(kind='object', handle='included', label='Keep me'))
+    answers = {f'candidate_{i}': Row(selected='exclude') for i in range(10)}
+    answers['candidate_10'] = Row(selected='include')
+    frames = []
+    token = stream.retrieval_sink.set(frames.append)
+    try:
+        stream.observe_retrieval_exclusions(Row(candidates=candidates), Row(answers=answers))
+        stream.observe_retrieval_exclusions(Row(candidates=candidates), Row(answers={}))
+    finally:
+        stream.retrieval_sink.reset(token)
+
+    assert frames == [{'stage': 'pruning', 'total': 10, 'labels': ['x' * 128] * 8}]
+
+
+def test_pruning_without_opt_in_skips_candidate_projection():
+    class NoCandidateAccess:
+        @property
+        def candidates(self):
+            accesses.append('candidates')
+            return []
+
+    accesses = []
+    stream.observe_retrieval_exclusions(NoCandidateAccess(), None)
+    assert accesses == []
