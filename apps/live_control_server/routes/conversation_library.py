@@ -205,6 +205,20 @@ def retry_context(
     return call(read_context, world, conversation_id, ids)
 
 
+@router.post("/{conversation_id}/turns/{turn_id}/automatic-retry-grant")
+def automatic_retry_grant(world_id: str, conversation_id: UUID, turn_id: UUID,
+                          request: Request, response: Response, revision: int = Query(..., ge=1)):
+    from application_state.agent_conversation.retry import issue_automatic_retry_grant
+
+    world = scope(request, world_id, {"revision"})
+    def recheck_owner():
+        require_conversation_access(request, world, authorize_local=enforce_native_graph_gm)
+    result = call(issue_automatic_retry_grant, world, conversation_id, turn_id, revision,
+                  authorize=recheck_owner)
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
 @router.get("/{conversation_id}/turns/{turn_id}/retry-attempts")
 def retry_attempts(
     world_id: str,
