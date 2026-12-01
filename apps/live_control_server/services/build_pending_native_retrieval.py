@@ -7,17 +7,14 @@ from uuid import UUID
 from .native_object_navigation import authorize_graph_read, object_read_state, observe_graph_read
 
 
-def _read_selected_objects(adapter, query, selection):
-    from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_ids
-    if type(query) is not NativeGraphQueryV4:
-        return
+def _read_selected_objects(adapter, query, catalog, selection):
     for family in ('statement', 'assertion'):
         execution = adapter._broker_execution()
         grants, observed, attempted, _ = object_read_state(execution)[family]
         pending = [g for g in grants if g.event_id not in observed]
         if any(g.provider_attempt_id != selection.controller_attempt_id for g in pending):
             raise ValueError('Pending native read belongs to another controller')
-        ids = object_record_ids(query, selection.selected_handles, assertion=family == 'assertion', attempted=attempted)
+        ids = catalog.record_ids(selection.selected_handles, assertion=family == 'assertion', attempted=attempted)
         if ids:
             pending.append(authorize_graph_read(adapter, family, ids))
         for grant in pending:

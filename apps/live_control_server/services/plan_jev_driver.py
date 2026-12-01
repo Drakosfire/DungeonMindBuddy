@@ -192,7 +192,7 @@ class PlanJevDriver:
         from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
         query = getattr(self.adapter, 'native_query', None)
         if isinstance(query, NativeGraphQueryV4):
-            result.extend(self._native_object_candidates())
+            result.extend(self._native_object_candidates(catalog=object_catalog))
         elif isinstance(query, NativePlanQueryV1):
             result.extend(RetrievalCandidate(handle=selection_handle(query, match), label=match.label,
                 kind='Qualified native source statement; select to open its complete attributed support')
@@ -333,17 +333,17 @@ class PlanJevDriver:
                 raise ValueError("Plan selection changed its offered catalog")
             native_handles = {candidate.handle for candidate in self.native_sources.offered()}
             from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1, selection_handle
-            from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_ids
+            from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
             query = getattr(self.adapter, 'native_query', None)
             if isinstance(query, NativeGraphQueryV4):
-                selected_ids = object_record_ids(query, selected.selected_handles,
-                    assertion=False, attempted=self.native_statement_attempts)
-                assertion_ids = object_record_ids(query, selected.selected_handles,
-                    assertion=True, attempted=self.native_assertion_attempts)
-                if selected_ids:
-                    self._read_native("statement", selected_ids)
-                if assertion_ids:
-                    self._read_native("assertion", assertion_ids)
+                if any(handle.startswith("native-object:") for handle in selected.selected_handles):
+                    catalog = object_record_catalog(query)
+                    for family, attempts in (("statement", self.native_statement_attempts),
+                                             ("assertion", self.native_assertion_attempts)):
+                        ids = catalog.record_ids(selected.selected_handles,
+                            assertion=family == "assertion", attempted=attempts)
+                        if ids:
+                            self._read_native(family, ids)
             elif isinstance(query, NativePlanQueryV1):
                 selected_ids = [m.statement_id for m in query.matches if selection_handle(query, m) in selected.selected_handles]
                 if selected_ids:
@@ -658,18 +658,20 @@ class PlanJevDriver:
         return object_candidates(catalog, statement_attempts=self.native_statement_attempts,
             assertion_attempts=self.native_assertion_attempts, examined=examined, opened=opened)
 
-    def _native_object_examined(self):
+    def _native_object_examined(self, catalog=None):
         """Navigation only after both record families settle under the frozen owner."""
-        from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
+        from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
         from application_state.agent_conversation.native_reads import validate_execution_binding
         from .native_object_navigation import object_read_state
         a = self.adapter
         if a.fence is None or not isinstance(getattr(a, 'native_query', None), NativeGraphQueryV4):
             return ()
+        if catalog is None:
+            catalog = object_record_catalog(a.native_query)
         receipt, execution = a.fence.turn.graph_context_receipt, a._broker_execution()
         validate_execution_binding(receipt, execution)
         from application_state.agent_conversation.native_execution import effective_native_query
-        if effective_native_query(receipt, execution).sha256 != a.native_query.sha256:
+        if effective_native_query(receipt, execution).sha256 != catalog.query_sha256:
             raise ValueError('Native controller query differs from its frozen receipt')
         opened = set()
         state = object_read_state(execution)
@@ -680,7 +682,7 @@ class PlanJevDriver:
                 raise ValueError('Native acquisition must settle before another controller decision')
             attempts.update(attempted)
             opened.update((family == 'assertion', identity) for identity in records)
-        return self._native_object_candidates(examined=True, opened=opened)
+        return self._native_object_candidates(examined=True, opened=opened, catalog=catalog)
 
     def _native_assertion_examined(self):
         from application_state.agent_conversation.native_plan_assertions import (
@@ -778,13 +780,16 @@ class PlanJevDriver:
                 if isinstance(event, BuildSavedStatblockReadV1) and event.handle in self.saved_statblocks
             )
         examined.extend(self.native_sources.examined())
-        from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
-        if isinstance(getattr(self.adapter, 'native_query', None), NativeGraphQueryV4):
-            examined.extend(self._native_object_examined())
+        from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
+        query = getattr(self.adapter, 'native_query', None)
+        object_catalog = None
+        if isinstance(query, NativeGraphQueryV4):
+            object_catalog = object_record_catalog(query)
+            examined.extend(self._native_object_examined(object_catalog))
         else:
             examined.extend(self._native_statement_examined())
             examined.extend(self._native_assertion_examined())
-        candidates = self.offered()
+        candidates = self.offered(object_catalog=object_catalog)
         return dict(candidates=candidates, dialogue=self.dialogue,
             examined_candidates=examined, allowed_operations=operations)
 
@@ -843,9 +848,9 @@ class PlanJevDriver:
         acquired_statblocks = {
             event.handle for event in execution.events if type(event) is BuildSavedStatblockReadV1
         }
+        object_catalog = object_record_catalog(query) if type(query) is NativeGraphQueryV4 else None
         if selected is not None:
-            object_handles = ({u.handle for u in object_record_catalog(query).units}
-                              if type(query) is NativeGraphQueryV4 else set())
+            object_handles = {unit.handle for unit in object_catalog.units} if object_catalog is not None else set()
             grant, search, auths_read, reads = sources._events()
             settled = {sources._handle(g) for g in auths_read if g.event_id in reads}
             if grant is not None and search is not None:
@@ -869,7 +874,8 @@ class PlanJevDriver:
                         document_id=pages[handle].document_id, materialize_page=materialize,
                         authorize_current_access=adapter.pending_build_access)
                     read_pages.add(handle)
-            _read_selected_objects(adapter, query, selected)
+            if object_catalog is not None:
+                _read_selected_objects(adapter, query, object_catalog, selected)
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.
             eligible_reads = native_offers - settled - metadata
@@ -891,14 +897,13 @@ class PlanJevDriver:
             if conclude_final_batch(adapter, selected.event_id):
                 return None
         offers, examined = (), ()
-        if type(query) is NativeGraphQueryV4:
+        if object_catalog is not None:
             state = object_read_state(adapter._broker_execution())
-            catalog = object_record_catalog(query)
             attempts = dict(statement_attempts=state['statement'][2], assertion_attempts=state['assertion'][2])
             opened = {(family == 'assertion', identity) for family, (_, _, _, records) in state.items()
                       for identity in records}
-            offers = object_candidates(catalog, **attempts)
-            examined = object_candidates(catalog, examined=True, opened=opened, **attempts)
+            offers = object_candidates(object_catalog, **attempts)
+            examined = object_candidates(object_catalog, examined=True, opened=opened, **attempts)
         candidates = [*offers, *sources.offered()]
         reviewed = [*examined, *sources.examined()]
         for handle, (label, _, _) in self.pending_statblocks.items():
