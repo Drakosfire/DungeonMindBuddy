@@ -1099,16 +1099,23 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
     if is_corpus_metadata_section(catalog, section):
         return ()
 
-    def identity(c):
-        return (c.source.artifact.source_artifact_id,
-            c.source.revision.source_revision_id, c.source.revision.content_sha256)
-    return tuple(e.event_id for e in reads
-        if (e.sequence > selection.sequence or section.byte_end - section.byte_start < catalog.body_bytes)
-        and identity(catalogs[e.excerpt.catalog_sha256]) == identity(catalog)
-        and (not require_passage or _is_writer_passage(e, catalogs[e.excerpt.catalog_sha256])
-             or (inspected_passages and section.byte_end - section.byte_start < catalog.body_bytes))
-        and e.excerpt.section.byte_start <= section.byte_start
-        and e.excerpt.section.byte_end >= section.byte_end)
+    source_identity = catalog_source_identity(catalog)
+    covering = []
+    for read in reads:
+        if read.sequence <= selection.sequence and section.byte_end - section.byte_start >= catalog.body_bytes:
+            continue
+        excerpt = read.excerpt
+        read_catalog = catalogs[excerpt.catalog_sha256]
+        if not (excerpt.section.byte_start <= section.byte_start
+                and excerpt.section.byte_end >= section.byte_end):
+            continue
+        if catalog_source_identity(read_catalog) != source_identity:
+            continue
+        if (require_passage and not _is_writer_passage(read, read_catalog)
+                and not (inspected_passages and section.byte_end - section.byte_start < catalog.body_bytes)):
+            continue
+        covering.append(read.event_id)
+    return tuple(covering)
 
 
 def body_selection_unit_id(read):
