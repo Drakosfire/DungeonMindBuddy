@@ -5153,7 +5153,7 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
     assert len(recovered) == 1
 
 
-def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, tmp_path, monkeypatch):
+def test_ordinary_eager_failed_citation_retries_with_fresh_authoring_capability(lane, tmp_path, monkeypatch):
     from copy import deepcopy
     from application_state.build_proposal.service import BuildProposalService
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
@@ -5168,6 +5168,9 @@ def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, 
         failed = service.inspect_turn(world_id=world, turn_id=rows[0].turn_id)
         assert failed.status == 'interrupted'
         assert type(failed.graph_context_receipt) is SurfaceNativeContextReceiptV1
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+        # This fixture uses the earlier eager receipt, not the observed-Build path.
+        assert not uses_build_source_observation(failed.graph_context_execution)
         failed_key = UUID(body['build_write_capability']['idempotency_key'])
         proposal = BuildProposalService().get(world, failed_key)
         assert proposal.state == 'failed' and 'fabricated quotation' in proposal.raw_response
