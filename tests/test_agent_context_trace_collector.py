@@ -773,3 +773,18 @@ def test_deferred_body_grant_binds_trace_and_next_commit_without_copying():
     finally:
         fence.renewer._session = None
         fence.stop()
+
+
+def test_progress_batch_keeps_last_trace_slot_and_marks_capacity():
+    from application_state.agent_conversation.context_trace import TraceContextDecision
+
+    capture, store, _ = collector()
+    row = dict(kind="context_decision", action="retrieved", item_ids=["one"],
+               reason_code="question_relevance", policy_version="native_source_section_read_progress_v2")
+    existing = [TraceContextDecision(sequence=index, elapsed_ms=0, **row) for index in range(2047)]
+    capture.trace = store.trace = store.trace.model_copy(update={"observations": existing})
+    capture.observe_progress((row | {"item_ids": ["fits"]}, row | {"item_ids": ["past-limit"]}))
+    assert len(store.trace.observations) == 2048
+    assert store.trace.observations[-1].item_ids == ["fits"]
+    assert store.trace.capture_failure_code == "trace_event_limit"
+    assert len(store.bindings) == 1
