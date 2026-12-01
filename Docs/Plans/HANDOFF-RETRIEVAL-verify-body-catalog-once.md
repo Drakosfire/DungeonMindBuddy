@@ -13,3 +13,9 @@ invalid-body outcomes, group ordering and rollback, and exact replay checks.
 
 Qualify grouped exact, corrupt and rollback cases, plus ordinary Build's
 checkpoint and exact passage reopening with one disposable App clone.
+
+The grouped test used a historical Plan ledger before the body command.
+Keep that policy out of the Play-specific branch, and update the fixture to
+provide a detached search capture instead of a retired callback. With those
+setup fixes, the exact, corrupt and injected second-projection-failure cases
+pass in PostgreSQL. Ordinary Build also passes on the same runtime code.

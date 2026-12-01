@@ -805,7 +805,7 @@ def selected_body_group(lane, dsn, *, two_members=False, full=False):
         second_body='# Other source\nOther context.\n## More\nMore context.\n' if two_members else None)
     grant, _ = append_native(fixture, 'authorize_native_body_search', event_id=uuid4())
     search, _ = append_native(fixture, 'observe_native_body_search', event_id=uuid4(),
-        authorization_event_id=grant.event_id, capture=lambda: capture(lane, revision_id=grant.authority.revision_id))
+        authorization_event_id=grant.event_id, capture=capture(lane, revision_id=grant.authority.revision_id))
     old_search = next(e for e in fixture.ledger.events if isinstance(e, NativeBodySearchObservedV1))
     old_grant = next(e for e in fixture.ledger.events if isinstance(e, NativeBodyReadAuthorizedV1))
     prefix = [*fixture.current.graph_context_execution.events,
