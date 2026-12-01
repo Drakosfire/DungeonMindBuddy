@@ -16,7 +16,7 @@ from .native_corpus import (
     NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled, validate_request_source_search,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySectionMatchV1,
     build_native_body_catalog, native_corpus_search_handle, native_body_handle,
-    native_full_document_handle, select_native_full_document, select_native_body_excerpt,
+    native_full_document_handle,
 )
 from .native_plan_statements import (
     NativePlanQueryV1, NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1,
@@ -474,11 +474,24 @@ def authorize_body_reads_locked(turn, *, grants):
     return proposed
 
 
-def _body_observation(auth, catalog, text, *, event_id, sequence):
+def _body_observation(auth, catalog, text, *, event_id, sequence, verified_catalogs):
     excerpt, failure = None, "native_body_unavailable"
     if text is not None:
         try:
-            excerpt = select_native_full_document(catalog, text) if auth.retrieval_kind == 'full_document' else select_native_body_excerpt(catalog, text, auth.section_id)
+            from .native_corpus import _verified_body_excerpt, _verified_full_document, _verify_body_catalog
+
+            key = (catalog.catalog_sha256, text)
+            if key not in verified_catalogs:
+                try:
+                    _verify_body_catalog(catalog, text)
+                except (ValueError, UnicodeError):
+                    verified_catalogs[key] = False
+                else:
+                    verified_catalogs[key] = True
+            if not verified_catalogs[key]:
+                raise ValueError("Native catalog differs from the exact source body")
+            excerpt = (_verified_full_document(catalog, text) if auth.retrieval_kind == 'full_document'
+                       else _verified_body_excerpt(catalog, text, auth.section_id))
             failure = None
         except (ValueError, UnicodeError):
             failure = "native_body_integrity_error"
@@ -543,6 +556,7 @@ def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
             raise ValueError('Native body owner must return verified text or explicit unavailability')
     elif len(members) != 1:
         raise ValueError('Native body group requires detached captures for multiple members')
+    verified_catalogs = {}
     group_ids = {g.event_id for g in issued}
     observations = tuple(e for e in execution.events
         if type(e) is NativeBodyReadObservedV1 and e.authorization_event_id in group_ids)
@@ -550,7 +564,8 @@ def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
         if priors != observations:
             raise ValueError('Native body observation replay is partial or reordered')
         if grouped_capture and any(
-                _body_observation(grant, catalog, text, event_id=prior.event_id, sequence=prior.sequence) != prior
+                _body_observation(grant, catalog, text, event_id=prior.event_id, sequence=prior.sequence,
+                    verified_catalogs=verified_catalogs) != prior
                 for grant, catalog, text, prior in zip(grants, catalogs[:len(grants)], texts, priors, strict=True)):
             raise ValueError('Native body observation replay changed a stored outcome')
         return priors
@@ -570,7 +585,8 @@ def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
         texts = (text,) * len(grants)
     if reads != tuple(dict(event_id=eid, authorization_event_id=aid) for eid, aid in command):
         raise ValueError('Native body group command changed during physical capture')
-    return tuple(_body_observation(g, catalog, text, event_id=eid, sequence=len(execution.events) + i)
+    return tuple(_body_observation(g, catalog, text, event_id=eid, sequence=len(execution.events) + i,
+                 verified_catalogs=verified_catalogs)
         for i, (g, catalog, text, (eid, _)) in enumerate(zip(grants, catalogs[:len(grants)], texts, command, strict=True)))
 
 

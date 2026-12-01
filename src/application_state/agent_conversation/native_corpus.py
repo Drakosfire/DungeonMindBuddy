@@ -245,11 +245,19 @@ def _recap_planning_ranges(catalog, markdown, section):
     return NativeCorpusPlanningRangesV1(lines=tuple(ranges))
 
 
-def select_native_body_excerpt(catalog, markdown, section_id):
-    """Revalidate the source and catalog before selecting any writer text."""
+def _verify_body_catalog(catalog, markdown):
     actual = build_native_body_catalog(catalog.authority, catalog.source, markdown, selector_policy=catalog.selector_policy)
     if actual != catalog:
         raise ValueError("Native catalog differs from the exact source body")
+
+
+def select_native_body_excerpt(catalog, markdown, section_id):
+    """Revalidate the source and catalog before selecting any writer text."""
+    _verify_body_catalog(catalog, markdown)
+    return _verified_body_excerpt(catalog, markdown, section_id)
+
+
+def _verified_body_excerpt(catalog, markdown, section_id):
     section = next((row for row in catalog.sections if row.section_id == section_id), None)
     if section is None:
         raise ValueError("Selected native body section is not in its catalog")
@@ -302,8 +310,11 @@ def full_document_section(catalog):
 
 def select_native_full_document(catalog, markdown):
     """Only the explicit full-document action may call this producing selector."""
-    if build_native_body_catalog(catalog.authority, catalog.source, markdown, selector_policy=catalog.selector_policy) != catalog:
-        raise ValueError("Native catalog differs from the exact source body")
+    _verify_body_catalog(catalog, markdown)
+    return _verified_full_document(catalog, markdown)
+
+
+def _verified_full_document(catalog, markdown):
     section = full_document_section(catalog)
     return NativeCorpusExcerptV1(catalog_sha256=catalog.catalog_sha256,
         selector_policy="native_full_document_v1", section=section,
