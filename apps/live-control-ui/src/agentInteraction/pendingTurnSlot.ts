@@ -9,7 +9,7 @@ export async function withPendingTurnSlot<T>(worldId: string, mutate: () => T): 
 }
 
 // Cleanup never mutates the legacy shared slot: old clients do not take our lock.
-// This compatibility reader still reserves fresh requests in that legacy slot.
+// New requests use their own per-turn key, separate from legacy clients.
 const CANONICAL_PREFIX = "dmb:world-agent-pending:v2:";
 const LEGACY_PREFIX = "dmb:world-play-pending-turn:v1:";
 const LEGACY_SUPPRESSION_PREFIX = "dmb:world-agent-legacy-handled:v1:";
@@ -47,13 +47,6 @@ export function pendingTurnEntries(storage: Storage, worldId: string): Array<{ k
     entries.push({key: legacyPendingKey(worldId), bytes: legacy});
   }
   return entries;
-}
-
-/** Make a newly reserved legacy request visible even if it repeats handled bytes. */
-export function prepareLegacyReservation(storage: Storage, worldId: string): void {
-  const marker = legacySuppressionKey(worldId);
-  storage.removeItem(marker);
-  if (storage.getItem(marker) !== null) throw new Error("The prior legacy recovery marker could not be cleared.");
 }
 
 /** Retire only the exact owned key; a legacy slot is suppressed, never mutated. */
