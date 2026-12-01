@@ -559,6 +559,10 @@ class PlanJevDispatch:
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     'record_plan_requested_work_selection' if semantic else 'record_plan_jev_retrieval_selection',
                     'selection', event, producer_proof=self.proof))
+            if pending and native and not semantic:
+                from .build_construction_stream import observe_retrieval_exclusions
+
+                observe_retrieval_exclusions(self.parent, result)
             fallback = result.answers.get("operation")
             if (not semantic and selected.operation == "finish_retrieval"
                     and fallback is not None and fallback.selected == "finish_with_gaps"):
