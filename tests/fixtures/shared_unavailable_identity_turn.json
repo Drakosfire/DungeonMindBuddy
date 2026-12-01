@@ -1,0 +1,555 @@
+{
+  "turn_id": "a43f9ab2-8efe-4d2d-9e5b-1754b60e208b",
+  "conversation_id": "8288dc6e-0b02-4b07-81bd-cc01af19960c",
+  "world_id": "statement-fixture-a747fad1f41d44f1ab506d97fe4cf8d2",
+  "idempotency_key": "5c0e7265-d9ff-5d1f-858a-b6e7473b453f",
+  "sequence": 1,
+  "revision": 21,
+  "status": "completed",
+  "user_text": "Summarize the first session for fictional Sable on this page.",
+  "assistant_text": "The session sources are unavailable, so I cannot summarize them. Nothing was written to the page.",
+  "failure_code": null,
+  "provenance": {
+    "world_id": "statement-fixture-a747fad1f41d44f1ab506d97fe4cf8d2",
+    "surface_resolution": "resolved",
+    "surface_id": "build",
+    "surface_instance_id": "a38be372-77ba-43fb-8e87-fbf5bbfa6ae8",
+    "primary_work": {
+      "resolution": "resolved",
+      "kind": "build",
+      "object_id": "a38be372-77ba-43fb-8e87-fbf5bbfa6ae8",
+      "revision": "2",
+      "content_sha256": "ed337f86fe39e9b1d64d0b15ca61fd97889b59a672895ce28ffe093aab42912b",
+      "object_revision": null,
+      "work_revision_id": null,
+      "revision_n": null
+    },
+    "supporting_work": [
+      {
+        "resolution": "resolved",
+        "kind": "dmb_build_source_visibility_v1",
+        "object_id": "internal",
+        "revision": "1",
+        "content_sha256": null,
+        "object_revision": null,
+        "work_revision_id": null,
+        "revision_n": null
+      }
+    ],
+    "selected_object": {
+      "resolution": "absent",
+      "kind": null,
+      "object_id": null,
+      "revision": null,
+      "content_sha256": null,
+      "object_revision": null,
+      "work_revision_id": null,
+      "revision_n": null
+    }
+  },
+  "submitted_intent_fingerprint_v1": null,
+  "submitted_intent_fingerprint_v2": "9745e56fe7a0bf6ee2437951be6fe62e9617d28fd9487ff6fd7d2d54e154a087",
+  "graph_context_receipt": {
+    "schema": "dmb_surface_native_context_receipt_v1",
+    "receipt_serializer_version": "canonical-json-utf8-v1",
+    "context_receipt_sha256": "1fd59cd248e0eaa2fa6ec447182043d0a6da9f9e335b8316163575047b7af7b9",
+    "provenance_sha256": "6ef123e41289bfe603fc945ee1c21aad91c2a4e73406414243437949febd0525",
+    "work_context": {
+      "surface_id": "build",
+      "source_basis": {
+        "world_id": "statement-fixture-a747fad1f41d44f1ab506d97fe4cf8d2",
+        "document_id": "a38be372-77ba-43fb-8e87-fbf5bbfa6ae8",
+        "registry_revision": 2,
+        "content_sha256": "ed337f86fe39e9b1d64d0b15ca61fd97889b59a672895ce28ffe093aab42912b",
+        "visibility": "internal"
+      }
+    },
+    "source_authority": {
+      "schema": "dmb_build_source_observation_v1",
+      "managed_world_id": "statement-fixture-a747fad1f41d44f1ab506d97fe4cf8d2",
+      "binding": null,
+      "requested_revision_id": null,
+      "observed_head_revision_id": null,
+      "resolution_pending": true
+    },
+    "native_query": {
+      "schema": "dmb_native_build_request_query_v1",
+      "question": "Summarize the first session for fictional Sable on this page.",
+      "conversation_observation": {
+        "conversation_id": "8288dc6e-0b02-4b07-81bd-cc01af19960c",
+        "pointer_revision": 1
+      }
+    },
+    "assembled_input": {
+      "assembler_version": "native_build_pending_initial_v3",
+      "provider_model_name": "typesafe-ai/jev-1.14.0",
+      "provider_model_version": "typesafe-ai/jev-1.14.0",
+      "tokenizer_name": "o200k_double_plus_4096_adaptive_context_v4",
+      "tokenizer_version": "synthetic-test",
+      "provider_envelope_input_tokens": 8736,
+      "output_token_reserve": 0,
+      "context_window_limit": 64000,
+      "included_history": [],
+      "assembled_input_sha256": "3b47c2f5e8c8509f91f9f0cbbdfc3fd2f694618852474c4c66c08f7ada39c264"
+    }
+  },
+  "graph_context_execution": {
+    "schema": "dmb_surface_native_execution_v1",
+    "context_receipt_sha256": "1fd59cd248e0eaa2fa6ec447182043d0a6da9f9e335b8316163575047b7af7b9",
+    "execution_policy_sha256": "0c98f506bd006d67358efd005bc5af9dec0e7f3003fabcc5d3812229c1abe82b",
+    "policy": {
+      "policy_version": "surface_native_execution_v1",
+      "action": {
+        "surface_id": "build",
+        "intent": {
+          "schema": "dmb_build_graph_intent_v1",
+          "world_id": "statement-fixture-a747fad1f41d44f1ab506d97fe4cf8d2",
+          "client_thread_id": "03692cbf-1991-4351-8728-5ffa8ab161e8",
+          "message": "Summarize the first session for fictional Sable on this page.",
+          "surface_id": "build",
+          "surface_instance_id": "a38be372-77ba-43fb-8e87-fbf5bbfa6ae8",
+          "client_work_state": "saved_dirty",
+          "primary_work": {
+            "kind": "build",
+            "object_id": "a38be372-77ba-43fb-8e87-fbf5bbfa6ae8",
+            "expected_revision": 2,
+            "expected_revision_n": null,
+            "expected_content_sha256": "ed337f86fe39e9b1d64d0b15ca61fd97889b59a672895ce28ffe093aab42912b",
+            "play_content_basis": null
+          },
+          "playable_target": null,
+          "graph_request": {
+            "mode": "world",
+            "world_id": "statement-fixture-a747fad1f41d44f1ab506d97fe4cf8d2",
+            "campaign_id": null,
+            "revision_pin": null,
+            "focus": {
+              "kind": "none",
+              "session_id": null,
+              "campaign_id": null
+            }
+          },
+          "selected_knowledge": null,
+          "graph_selection": null,
+          "reviewed_step": null,
+          "build_write_capability_sha256": null,
+          "build_draft_context_sha256": "4b8e78289052729a53d1cf3e3a2903c6d893e82e316f26c27b9b186924d6e2bf"
+        },
+        "write_capability": null,
+        "capabilities": {
+          "operations": [
+            "answer_from_sources"
+          ],
+          "reviews": [
+            "questions",
+            "plan",
+            "connected_page",
+            "relationship",
+            "lore_page"
+          ],
+          "plan_surface": false,
+          "author_save": null
+        },
+        "related_page_catalog": null,
+        "saved_source_char_count": 41,
+        "requested_work_menu_sha256": "89aa3222367404284e42919483e7c7fdd6b3e8f0cf5f2b3bf3762e6d48bf2e4d",
+        "response_resolver_sha256": "6316181325a60fe380659757fb9e2b1b874c4a1d2048e7b8cbdbc220c84b8265"
+      },
+      "source_authority_sha256": "0e3257255c14918b4a46f6e240ab8cf353696fd5ac2fab5e6507a8b9445d7c78",
+      "native_query_sha256": "1295fd6e3b0acee855c38329411b54d43b7c398eaaf95e49e479cc9f9fd9c75a",
+      "provider_roles": {
+        "controller": {
+          "provider": "typesafe",
+          "model": "typesafe-ai/jev-1.14.0",
+          "api_mode": "typesafe_decision"
+        },
+        "writer": {
+          "provider": "openai",
+          "model": "gpt-6-luna",
+          "api_mode": "responses"
+        }
+      },
+      "provider_input_accounting": {
+        "kind": "conservative_upper_bound",
+        "estimator": "utf8_json_bytes_plus_64_per_node_v1"
+      },
+      "max_provider_attempts": null,
+      "max_total_provider_input_tokens": null,
+      "max_total_provider_output_tokens": null,
+      "controller_continuation_accounting": {
+        "policy": "o200k_double_plus_4096_adaptive_context_v4",
+        "tokenizer": "tiktoken",
+        "tokenizer_version": "synthetic-test",
+        "encoding": "o200k_base",
+        "multiplier": 2,
+        "reserve": 4096,
+        "raw_wire_limit_bytes": null,
+        "question_limit_tokens": 32000,
+        "request_limit_tokens": 64000,
+        "guaranteed_upper_bound": false,
+        "long_question_limit_tokens": 262000,
+        "long_request_limit_tokens": 262000,
+        "context_selection_policy": "build_acquisition_selection_if_default_exceeded_v2"
+      },
+      "writer_context_budget": {
+        "schema": "dmb_native_writer_estimated_budget_v1",
+        "provider": "openai",
+        "model": "gpt-6-luna",
+        "api_mode": "responses",
+        "estimator": "o200k_double_plus_4096_adaptive_context_v4",
+        "tokenizer_version": "synthetic-test",
+        "context_limit_tokens": null,
+        "output_reserve_tokens": 0
+      },
+      "build_request_opening": true
+    },
+    "events": [
+      {
+        "event_id": "247053c4-772c-4eff-8b22-d02b1df3c33f",
+        "sequence": 0,
+        "kind": "build_draft_context_captured_v1",
+        "record": {
+          "schema": "dmb_build_draft_context_record_v1",
+          "record_id": "4778d8ba-6e17-4adf-b306-6a48c306d0f2",
+          "turn_id": "a43f9ab2-8efe-4d2d-9e5b-1754b60e208b",
+          "conversation_id": "8288dc6e-0b02-4b07-81bd-cc01af19960c",
+          "attempt": 1,
+          "submitted_intent_fingerprint": "9745e56fe7a0bf6ee2437951be6fe62e9617d28fd9487ff6fd7d2d54e154a087",
+          "expected_pointer_revision": 1,
+          "role": "authored_working_draft_not_world_or_played_truth",
+          "snapshot": {
+            "schema": "dmb_build_draft_snapshot_v1",
+            "world_id": "statement-fixture-a747fad1f41d44f1ab506d97fe4cf8d2",
+            "document_id": "a38be372-77ba-43fb-8e87-fbf5bbfa6ae8",
+            "registry_revision": 2,
+            "content_sha256": "ed337f86fe39e9b1d64d0b15ca61fd97889b59a672895ce28ffe093aab42912b",
+            "visibility": "internal",
+            "draft_markdown": "An unsaved orchid possibility. Never a played fact. 🌸",
+            "draft_sha256": "7af75665bcd667a91aa38fdd43e4245f80ab33b103dc0ddaba19cdb11f5a8ec7",
+            "editor_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "draft_generation": 3
+          }
+        }
+      },
+      {
+        "event_id": "d18deae3-0e40-4d5f-8abc-d0e3a26f35b2",
+        "sequence": 1,
+        "kind": "provider_attempt_authorized_v5",
+        "provider_attempt_id": "9672bdb4-92e6-4f15-aa43-5a74da66bd2f",
+        "envelope_sha256": "3b47c2f5e8c8509f91f9f0cbbdfc3fd2f694618852474c4c66c08f7ada39c264",
+        "serializer_version": "typesafe-sdk-json-v1",
+        "provider": "typesafe",
+        "model": "typesafe-ai/jev-1.14.0",
+        "api_mode": "typesafe_decision",
+        "tool_schema_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "input_accounting_kind": "estimated_token_count",
+        "input_estimator": "o200k_double_plus_4096_adaptive_context_v4",
+        "input_tokens": 8736,
+        "output_token_reserve": 0,
+        "included_assertion_ids": [],
+        "included_relationship_ids": [],
+        "included_evidence_ref_ids": [],
+        "included_graph_event_ids": [],
+        "included_source_read_event_ids": [],
+        "context_mode": "default",
+        "context_phase": "select",
+        "max_question_input_tokens": 8736,
+        "dispatch_identity_sha256": "4395b69bd3f1132f42f2cc286d6bc2353a6e5941fc46410b983952211bce7e09"
+      },
+      {
+        "event_id": "ebe01fc0-c3eb-495a-bdee-277d17ab5992",
+        "sequence": 2,
+        "kind": "provider_outcome",
+        "provider_attempt_id": "9672bdb4-92e6-4f15-aa43-5a74da66bd2f",
+        "outcome": "sdk_entered",
+        "status_code": null,
+        "request_id": null,
+        "response_sha256": null
+      },
+      {
+        "event_id": "dc9ecefb-cd5a-4805-bd23-8376aa24f408",
+        "sequence": 3,
+        "kind": "provider_outcome",
+        "provider_attempt_id": "9672bdb4-92e6-4f15-aa43-5a74da66bd2f",
+        "outcome": "response_received",
+        "status_code": 200,
+        "request_id": null,
+        "response_sha256": null
+      },
+      {
+        "event_id": "b24ac32c-531b-4707-b180-935b4fe02c02",
+        "sequence": 4,
+        "kind": "build_opening_intent_selected_v1",
+        "controller_attempt_id": "9672bdb4-92e6-4f15-aa43-5a74da66bd2f",
+        "controller_envelope_sha256": "3b47c2f5e8c8509f91f9f0cbbdfc3fd2f694618852474c4c66c08f7ada39c264",
+        "controller_response_sha256": "3d6193d430bd0c86f33d3271089ce9264f2dea68c0b1783fd99367cd34f0fa38",
+        "requested_work": "write_current_page"
+      },
+      {
+        "event_id": "8fa847c1-98d7-4c4c-9345-b397a279957d",
+        "sequence": 5,
+        "kind": "build_source_scope_authorized_v1",
+        "provider_attempt_id": "18e92196-df2d-488d-bc90-c134835cb6c6",
+        "envelope_sha256": "7a85a83c525b547e1313c036ba8a63e0240c57b6346968c25ba2ed1f1a462770",
+        "serializer_version": "typesafe-sdk-json-v1",
+        "provider": "typesafe",
+        "model": "typesafe-ai/jev-1.14.0",
+        "api_mode": "typesafe_decision",
+        "tool_schema_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "input_accounting_kind": "estimated_token_count",
+        "input_estimator": "o200k_double_plus_4096_adaptive_context_v4",
+        "input_tokens": 5706,
+        "output_token_reserve": 0,
+        "included_assertion_ids": [],
+        "included_relationship_ids": [],
+        "included_evidence_ref_ids": [],
+        "included_graph_event_ids": [],
+        "included_source_read_event_ids": [],
+        "context_mode": "default",
+        "context_phase": "source_scope",
+        "max_question_input_tokens": 5706,
+        "dispatch_identity_sha256": "ad6431150211d58206b3684ae901cdb718532388695c34350a60f6d813435aeb",
+        "opening_intent_event_id": "b24ac32c-531b-4707-b180-935b4fe02c02"
+      },
+      {
+        "event_id": "b1c19ba2-530c-46a4-ae3c-56007b24bf61",
+        "sequence": 6,
+        "kind": "provider_outcome",
+        "provider_attempt_id": "18e92196-df2d-488d-bc90-c134835cb6c6",
+        "outcome": "sdk_entered",
+        "status_code": null,
+        "request_id": null,
+        "response_sha256": null
+      },
+      {
+        "event_id": "a8eeaf25-08e4-485f-9df8-e2103d824540",
+        "sequence": 7,
+        "kind": "provider_outcome",
+        "provider_attempt_id": "18e92196-df2d-488d-bc90-c134835cb6c6",
+        "outcome": "response_received",
+        "status_code": 200,
+        "request_id": null,
+        "response_sha256": null
+      },
+      {
+        "event_id": "cdaffb2b-039e-4157-99fb-5142ceef05c7",
+        "sequence": 8,
+        "kind": "build_requested_work_resolved_v1",
+        "controller_attempt_id": "18e92196-df2d-488d-bc90-c134835cb6c6",
+        "controller_envelope_sha256": "7a85a83c525b547e1313c036ba8a63e0240c57b6346968c25ba2ed1f1a462770",
+        "machine_request_id": "select:e14aedf8a4cf5862946895deee7604b0a4ef35a5fc1903d95461905441694905",
+        "operation": "answer_from_sources",
+        "broker_operation_id": "build-requested-work:f9d936db97efa86d22da4f995eb8f078de73811d213c6f15ed4bd7846842cb73",
+        "capability_sha256": null,
+        "arguments_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "controller_response_sha256": "a81c7dad9e073a1f88bb2fa0f2a077759138f290dd210817f49701ecfba5ba12",
+        "requested_work": "write_current_page",
+        "intent_family": "create",
+        "menu_sha256": "89aa3222367404284e42919483e7c7fdd6b3e8f0cf5f2b3bf3762e6d48bf2e4d",
+        "resolver_sha256": "6316181325a60fe380659757fb9e2b1b874c4a1d2048e7b8cbdbc220c84b8265",
+        "response_capabilities_sha256": "63a605df4dfbba8635f165f3b0f41bfc8bbc94dde543d298591dbf3969faed38",
+        "resolution": {
+          "policy": "build_intentional_response_v2",
+          "barrier": "current_page_target_absent",
+          "purpose": "explain_capability",
+          "operation": "answer_from_sources",
+          "capabilities": {
+            "reviews": [
+              "questions",
+              "plan",
+              "connected_page",
+              "relationship",
+              "lore_page"
+            ],
+            "operations": [
+              "answer_from_sources"
+            ],
+            "author_save": null,
+            "plan_surface": false
+          },
+          "source_scope": "source_lookup",
+          "intent_family": "create",
+          "barrier_detail": "No current-page writing destination was captured. This is a placement limit, not missing inventory or evidence.",
+          "requested_work": "write_current_page",
+          "contract_sha256": "51708e017119d7689d87442c8b8fd309630c4ae613a9c475f4cf18f4aa671bcd",
+          "available_followups": [
+            {
+              "id": "discuss_request",
+              "description": "Talk through the request in conversation; no action is executed."
+            },
+            {
+              "id": "recapture_page_target",
+              "description": "Return to the existing page editor, choose a writing destination, and retry with that captured target."
+            }
+          ]
+        }
+      },
+      {
+        "kind": "build_app_page_catalog_observed_v1",
+        "event_id": "23e4eefc-90ac-42e8-8820-a05f827c7d40",
+        "sequence": 9,
+        "pending_context_receipt_sha256": "1fd59cd248e0eaa2fa6ec447182043d0a6da9f9e335b8316163575047b7af7b9",
+        "admitted_from_revision": 11,
+        "work_event_id": "cdaffb2b-039e-4157-99fb-5142ceef05c7",
+        "pages": [
+          {
+            "world_id": "statement-fixture-a747fad1f41d44f1ab506d97fe4cf8d2",
+            "document_id": "09e139c4-0ecc-4807-abf5-b39727332282",
+            "registry_revision": 2,
+            "title": "Test Source",
+            "visibility": "internal"
+          },
+          {
+            "world_id": "statement-fixture-a747fad1f41d44f1ab506d97fe4cf8d2",
+            "document_id": "a38be372-77ba-43fb-8e87-fbf5bbfa6ae8",
+            "registry_revision": 2,
+            "title": "Working page",
+            "visibility": "internal"
+          }
+        ]
+      },
+      {
+        "event_id": "8ea9b7c2-8d34-4aa6-a93f-02625a93994a",
+        "sequence": 10,
+        "kind": "build_app_page_selection_authorized_v1",
+        "provider_attempt_id": "66745efd-6ac4-4a7d-b271-5f5f7d922605",
+        "envelope_sha256": "f8963e79ce4326c240d60a726dcf239ceabb26f20d1de740c8da3086aa37325b",
+        "serializer_version": "typesafe-sdk-json-v1",
+        "provider": "typesafe",
+        "model": "typesafe-ai/jev-1.14.0",
+        "api_mode": "typesafe_decision",
+        "tool_schema_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "input_accounting_kind": "estimated_token_count",
+        "input_estimator": "o200k_double_plus_4096_adaptive_context_v4",
+        "input_tokens": 4732,
+        "output_token_reserve": 0,
+        "included_assertion_ids": [],
+        "included_relationship_ids": [],
+        "included_evidence_ref_ids": [],
+        "included_graph_event_ids": [],
+        "included_source_read_event_ids": [],
+        "context_mode": "default",
+        "context_phase": "navigate",
+        "max_question_input_tokens": 4540,
+        "dispatch_identity_sha256": "94a2cb5578799a83d95d2a717450d23e9cb20e6b0d111ddd4fdcfe1c640f10fa",
+        "catalog_event_id": "23e4eefc-90ac-42e8-8820-a05f827c7d40",
+        "admitted_from_revision": 12
+      },
+      {
+        "event_id": "1b4a7aa0-e980-4959-846d-1247a20edafa",
+        "sequence": 11,
+        "kind": "provider_outcome",
+        "provider_attempt_id": "66745efd-6ac4-4a7d-b271-5f5f7d922605",
+        "outcome": "sdk_entered",
+        "status_code": null,
+        "request_id": null,
+        "response_sha256": null
+      },
+      {
+        "event_id": "aa8174ad-bc9e-4ac5-ba51-538c9366c690",
+        "sequence": 12,
+        "kind": "provider_outcome",
+        "provider_attempt_id": "66745efd-6ac4-4a7d-b271-5f5f7d922605",
+        "outcome": "response_received",
+        "status_code": 200,
+        "request_id": null,
+        "response_sha256": null
+      },
+      {
+        "kind": "build_related_pages_selected_v1",
+        "event_id": "5cc91502-51d7-45a2-bc21-59844dcf0478",
+        "sequence": 13,
+        "controller_attempt_id": "66745efd-6ac4-4a7d-b271-5f5f7d922605",
+        "controller_envelope_sha256": "f8963e79ce4326c240d60a726dcf239ceabb26f20d1de740c8da3086aa37325b",
+        "controller_response_sha256": "f65acd90d7ab14f408d2626f094f488e2e2ec52230a70b385637052cf5886a0a",
+        "document_ids": []
+      },
+      {
+        "kind": "native_build_source_unavailable_v1",
+        "event_id": "776430e0-1a80-4813-a3a0-f525cdbb36aa",
+        "sequence": 14,
+        "pending_context_receipt_sha256": "1fd59cd248e0eaa2fa6ec447182043d0a6da9f9e335b8316163575047b7af7b9",
+        "work_event_id": "cdaffb2b-039e-4157-99fb-5142ceef05c7",
+        "failure_code": "native_source_identity_unavailable"
+      },
+      {
+        "event_id": "0631085d-36d1-44ad-b3e1-ea80ca6066f3",
+        "sequence": 15,
+        "kind": "native_build_writer_authorized_v2",
+        "provider_attempt_id": "f643e9a5-a335-4c12-8381-7a8ec811e7c4",
+        "envelope_sha256": "326fb4bb79708ee994e6973b8425da398829f94905326255da07f4d5339faaad",
+        "serializer_version": "openai-sdk-json-v1",
+        "provider": "openai",
+        "model": "gpt-6-luna",
+        "api_mode": "responses",
+        "tool_schema_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "input_accounting_kind": "estimated_token_count",
+        "input_estimator": "o200k_double_plus_4096_adaptive_context_v4",
+        "input_tokens": 7014,
+        "output_token_reserve": 0,
+        "included_assertion_ids": [],
+        "included_relationship_ids": [],
+        "included_evidence_ref_ids": [],
+        "included_graph_event_ids": [],
+        "included_source_read_event_ids": [],
+        "frame_sha256": "90014907bb563daca06354d9341e92c6bba0a7594e0f49bd2beffc9e03ba556e",
+        "native_read_event_ids": [],
+        "alias_campaign_scope": true,
+        "work_frame_sha256": "f3a631620add5057d683ee7d185bb449c32df5cc7cef43f30c9ceef92c0a0cd0"
+      },
+      {
+        "event_id": "389ca636-5a88-4e9a-82f6-787fd458f4eb",
+        "sequence": 16,
+        "kind": "provider_outcome",
+        "provider_attempt_id": "f643e9a5-a335-4c12-8381-7a8ec811e7c4",
+        "outcome": "sdk_entered",
+        "status_code": null,
+        "request_id": "generationengine:f643e9a5-a335-4c12-8381-7a8ec811e7c4",
+        "response_sha256": null
+      },
+      {
+        "event_id": "00543f17-5172-4506-8fdf-3cfe8d382d47",
+        "sequence": 17,
+        "kind": "provider_outcome",
+        "provider_attempt_id": "f643e9a5-a335-4c12-8381-7a8ec811e7c4",
+        "outcome": "response_received",
+        "status_code": 200,
+        "request_id": "generationengine:f643e9a5-a335-4c12-8381-7a8ec811e7c4",
+        "response_sha256": "30b9a5f267a2017d4a4f206d63bc5fe0a131ccd858793e2c269d9cab70269262"
+      },
+      {
+        "event_id": "d6996de4-bd7c-4a9b-ab6a-de647e36c227",
+        "sequence": 18,
+        "kind": "completion_binding",
+        "provider_attempt_id": "f643e9a5-a335-4c12-8381-7a8ec811e7c4",
+        "completion_sha256": "676eee9398dafc1d00cd3777b0882e2cdc846359620fcdb0f30997a38589ebd7",
+        "claim_graph_event_ids": {}
+      }
+    ]
+  },
+  "play_context_receipt": null,
+  "completion": {
+    "schema": "dmb_surface_native_completion_v1",
+    "surface_id": "build",
+    "context_receipt_sha256": "1fd59cd248e0eaa2fa6ec447182043d0a6da9f9e335b8316163575047b7af7b9",
+    "producing_provider_attempt_id": "f643e9a5-a335-4c12-8381-7a8ec811e7c4",
+    "answer_basis": "mixed_evidence",
+    "answer_context_status": "discussion",
+    "answer_segments": [
+      {
+        "kind": "discussion",
+        "text": "The session sources are unavailable, so I cannot summarize them. Nothing was written to the page."
+      }
+    ],
+    "collaboration": null,
+    "saved_source_citations": [],
+    "native_body_citations": [],
+    "native_clause_citations": [],
+    "native_assertion_citations": []
+  },
+  "attempt": 1,
+  "claim_expires_at": null,
+  "accepted_at": "2026-12-01T18:45:30.707205Z",
+  "completed_at": "2026-12-01T18:45:32.319240Z",
+  "updated_at": "2026-12-01T18:45:32.319240Z"
+}

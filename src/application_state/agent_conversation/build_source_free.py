@@ -92,9 +92,13 @@ class BuildSourceObservationV1(Strict):
     requested_revision_id: str | None = Field(min_length=1, strict=True)
     observed_head_revision_id: str | None = Field(min_length=1, strict=True)
     deferred_head: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
+    resolution_pending: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def observed_scope(self):
+        if self.resolution_pending and (self.binding is not None
+                or self.observed_head_revision_id is not None or self.deferred_head):
+            raise ValueError("Pending source resolution cannot contain observed Core coordinates")
         if self.deferred_head and (self.binding is None or self.requested_revision_id is not None
                                    or self.observed_head_revision_id is not None):
             raise ValueError("Deferred head requires an unpinned World binding")
@@ -196,7 +200,7 @@ def _join_pending_source(receipt, execution):
 def _join_build_source_observation(receipt, execution, observed, captured, *, verified_prefix_count=0):
     """Bind the original source and pointer observations to an acknowledged opening."""
     from . import types as t
-    from .native_execution import NativeBuildSourceSettledV1, _validate_provider_accounting
+    from .native_execution import NativeBuildSourceSettledV1, NativeBuildSourceUnavailableV1, _validate_provider_accounting
 
     policy, work = execution.policy, receipt.work_context
     _validate_provider_accounting(receipt.assembled_input, execution, verified_prefix_count)
@@ -236,6 +240,8 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
                     or (candidate['reason'] == 'pending_saved_app_pages_native_scope_unobserved'
                         and observed.binding is not None and observed.requested_or_observed_revision is not None)):
                 raise ValueError('Pending partial writer requires its exact unobserved native scope')
+    if any(type(event) is NativeBuildSourceUnavailableV1 for event in execution.events) and not observed.resolution_pending:
+        raise ValueError("Unavailable source result requires its unresolved opening receipt")
     settlements = [event for event in execution.events if type(event) is NativeBuildSourceSettledV1]
     if not settlements:
         return None
@@ -764,6 +770,16 @@ def pending_source_free_terminal(execution):
     return {'status': 'ready', 'reason': 'pending_source_free_' + work.requested_work}
 
 
+def pending_unavailable_source_terminal(execution):
+    """Project the committed unavailable result without granting any read."""
+    from .native_execution import NativeBuildSourceUnavailableV1, uses_build_source_observation
+
+    if uses_build_source_observation(execution) and any(
+            type(event) is NativeBuildSourceUnavailableV1 for event in execution.events):
+        return {"status": "ready", "reason": "pending_native_source_unavailable"}
+    return None
+
+
 def pending_native_terminal(execution):
     """Classify a stored native finish; never grant IO or writer dispatch."""
     from .native_execution import uses_build_source_observation, NativeBuildSourceSettledV1
@@ -866,13 +882,16 @@ def validate_pending_writer_authorization(execution, event):
     from .native_execution import NativeBuildWriterAuthorizedV2, native_read_event_ids
     prefix = execution.events[:event.sequence]
     selected = [row for row in prefix if type(row) is t.BuildWriterEvidenceSelectionV2]
-    if (type(event) is not NativeBuildWriterAuthorizedV2 or len(selected) != 1
-            or not (any(type(row) is t.BuildPriorBodyEvidenceAdmittedV3 for row in prefix)
-                or pending_source_free_terminal(execution.model_copy(update={'events': prefix}))
-                or pending_app_writer_terminal(execution.model_copy(update={'events': prefix}))
-                or (selected and pending_app_partial_candidate(execution.model_copy(update={'events': prefix}), allow_current_page=True)
-                    == selected[0].terminal_disposition)
-                or pending_native_terminal(execution.model_copy(update={'events': prefix})))
+    from .native_execution import NativeBuildSourceUnavailableV1
+    unavailable = any(type(row) is NativeBuildSourceUnavailableV1 for row in prefix)
+    valid_terminal = (not selected if unavailable else len(selected) == 1 and (
+        any(type(row) is t.BuildPriorBodyEvidenceAdmittedV3 for row in prefix)
+        or pending_source_free_terminal(execution.model_copy(update={'events': prefix}))
+        or pending_app_writer_terminal(execution.model_copy(update={'events': prefix}))
+        or (selected and pending_app_partial_candidate(execution.model_copy(update={'events': prefix}), allow_current_page=True)
+            == selected[0].terminal_disposition)
+        or pending_native_terminal(execution.model_copy(update={'events': prefix}))))
+    if (type(event) is not NativeBuildWriterAuthorizedV2 or not valid_terminal
             or (event.provider, event.model, event.api_mode) != execution.policy.provider_roles.writer.identity()
             or event.native_read_event_ids != native_read_event_ids(prefix)
             or any(type(row) is NativeBuildWriterAuthorizedV2 for row in prefix)
