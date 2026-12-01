@@ -26,7 +26,7 @@ import {isAuthoredReferences,authoredReferences,readComposerReferences,writeComp
 import type {AuthoredReference} from '../../api/types';
 import {decodeRetryContext,readDiscussionRetryInput,type TurnRetryContext} from '../../api/conversationRetryApi';
 import {ConversationRetryAttempts} from '../../agentInteraction/ConversationRetryAttempts';
-import {canonicalPendingKey, legacyPendingKey, pendingTurnEntries, prepareLegacyReservation, retirePendingTurn, withPendingTurnSlot} from '../../agentInteraction/pendingTurnSlot';
+import {canonicalPendingKey, legacyPendingKey, pendingTurnEntries, retirePendingTurn, withPendingTurnSlot} from '../../agentInteraction/pendingTurnSlot';
 import {StagedWorkPlan} from '../../surface/workPlans/StagedWorkPlan';
 import {captureWorkPlan} from '../../surface/workPlans/workPlanCapture';
 import {ConversationRelationshipReview} from './ConversationRelationshipReview';
@@ -4570,9 +4570,8 @@ export function WorldPlanAgentConversation({
             sharedConversation?.setPendingTurn({surface:current.request.surface.surface_id,turnId:current.request.turn_id});
             throw new Error('Another pending request needs recovery. It was not replaced or retried.');
           }
-          const storageKey=legacyPendingKey(request.owner_scope.world_id);
+          const storageKey=canonicalPendingKey(request.owner_scope.world_id, request.turn_id);
           assertSavedTurnIdentity({storageKey, serialized: retained.serialized, request});
-          prepareLegacyReservation(localStorage, request.owner_scope.world_id);
           localStorage.setItem(storageKey,retained.serialized);
           if(localStorage.getItem(storageKey)!==retained.serialized)throw new Error('The exact saved request could not be reserved. Nothing was retried.');
           return {storageKey,serialized:retained.serialized,request};
@@ -4932,7 +4931,7 @@ export function WorldPlanAgentConversation({
         retry_of:{turn_id:retry.turn_id,revision:retry.revision,retained_snapshot_sha256:original.snapshot_sha256},
         ...(original.authored_references?{build_authored_references:original.authored_references}:{}),
       };
-      const storageKey=legacyPendingKey(world),serialized=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
+      const storageKey=canonicalPendingKey(world, request.turn_id),serialized=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
       await withPendingTurnSlot(world,()=>{
         if(requestRef.current?.token!==token||!latestRef.current.mounted||!surfaceVisibleRef.current||!latestRef.current.buildSurface
           ||latestRef.current.verifiedWorldId!==world||latestRef.current.buildPlacementFenceKey!==placementFence
@@ -4940,7 +4939,6 @@ export function WorldPlanAgentConversation({
           ||!sameHistoryPointer(originalHistory,historySnapshotRef.current))throw new Error('The page or conversation changed. Nothing was sent.');
         if(readPendingPlayTurn(world)!==null)throw new Error('An earlier request still needs recovery.');
         assertSavedTurnIdentity({storageKey, serialized, request});
-        prepareLegacyReservation(localStorage, world);
         window.localStorage.setItem(storageKey,serialized);
         if(window.localStorage.getItem(storageKey)!==serialized)throw new Error('The exact retry could not be retained. Nothing was sent.');
       });
@@ -5096,14 +5094,13 @@ export function WorldPlanAgentConversation({
       }
       if(explicitRequest&&!ownsSurfaceConversationRequest(explicitRequest))return;
       setBuildPlacementFailure(null);
-      const storageKey = legacyPendingKey(source.worldId);
+      const storageKey = canonicalPendingKey(source.worldId, request.turn_id);
       const serialized = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request });
       try {
         await withPendingTurnSlot(source.worldId,()=>{
           if(!buildStorageGuard())throw new Error('The page changed. Nothing was sent.');
           if (readPendingPlayTurn(source.worldId) !== null) throw new Error("An earlier request still needs recovery.");
           assertSavedTurnIdentity({storageKey, serialized, request});
-          prepareLegacyReservation(localStorage, source.worldId);
           window.localStorage.setItem(storageKey, serialized);
           if (window.localStorage.getItem(storageKey) !== serialized) throw new Error("Could not preserve the exact request.");
         });
@@ -5160,7 +5157,7 @@ export function WorldPlanAgentConversation({
       message,
     };
     const playRunFence = JSON.stringify(admittedRun);
-    const storageKey = legacyPendingKey(admittedRun.worldId);
+    const storageKey = canonicalPendingKey(admittedRun.worldId, request.turn_id);
     const serialized = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request });
     try {
       await withPendingTurnSlot(admittedRun.worldId,()=>{
@@ -5168,7 +5165,6 @@ export function WorldPlanAgentConversation({
           ||latestRef.current.verifiedWorldId!==admittedRun.worldId||latestRef.current.playRunFence!==playRunFence)throw new Error('The session changed. Nothing was sent.');
         if (readPendingPlayTurn(admittedRun.worldId) !== null) throw new Error("An earlier Play request still needs recovery.");
         assertSavedTurnIdentity({storageKey, serialized, request});
-        prepareLegacyReservation(localStorage, admittedRun.worldId);
         window.localStorage.setItem(storageKey, serialized);
         if (window.localStorage.getItem(storageKey) !== serialized) throw new Error("Browser storage did not preserve the exact Play request.");
       });
