@@ -70,7 +70,8 @@ def play_source_state(receipt, execution):
                 or native_authority.managed_world_id != pending.managed_world_id):
             raise ValueError("Play source settlement differs from its exact pending World")
         if isinstance(result.query, NativePlanQueryV2) and (
-                result.query.question != pending.question or native_authority.scope_mode != "world"):
+                result.query.question != pending.question or native_authority.scope_mode != "world"
+                or native_authority.campaign_id is not None or native_authority.session_id is not None):
             raise ValueError("Play Graph settlement differs from its pending World question")
         if isinstance(result.query, NativePlanQueryV2) and (
                 type(result.authority) is not NativeCorpusAuthorityV1
