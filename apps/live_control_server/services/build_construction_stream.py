@@ -17,6 +17,7 @@ deferred_construction_sink: ContextVar[Callable[[Callable[[], dict]], None] | No
 reply_sink: ContextVar[Callable[[str | None], None] | None] = ContextVar("build_reply_sink", default=None)
 retrieval_sink: ContextVar[Callable[[dict], None] | None] = ContextVar('retrieval_sink', default=None)
 _MAX_RETRIEVAL_FRAMES = 40
+_STREAM_HEARTBEAT_SECONDS = 15
 _running: set[asyncio.Task] = set()
 
 
@@ -294,7 +295,14 @@ def turn_stream(
         task.add_done_callback(release)
         try:
             while True:
-                await wake.wait()
+                try:
+                    async with asyncio.timeout(_STREAM_HEARTBEAT_SECONDS):
+                        await wake.wait()
+                except TimeoutError:
+                    # Comments keep idle proxies open without extending retrieval
+                    # playback or entering the user's recorded trace.
+                    yield ': keepalive\n\n'
+                    continue
                 wake.clear()
                 with lock:
                     value, latest = latest, None
