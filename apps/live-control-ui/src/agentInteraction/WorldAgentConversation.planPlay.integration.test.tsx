@@ -2812,7 +2812,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
   it.each(['discuss','prepare_insertion'] as const)('continues %s with its exact capture capability and newer composer text',async(kind)=>{
-    const base=turn('plan',1,'1. Discuss the shop owner.\n2. Prepare the shop description.');
+    const base={...turn('plan',1,'1. Discuss the shop owner.\n2. Prepare the shop description.'),turn_id:'33333333-3333-4333-8333-333333333333'};
     const row={...base,provenance:{...base.provenance,surface_id:'build',surface_instance_id:'build-instance',primary_work:{...base.provenance.primary_work,kind:'build',object_id:'source-one'}}};
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(),schema:'dmb_agent_conversation_history_v3',turns:[{...row,idempotency_key:'11111111-1111-4111-8111-000000000001'}]});
     const stepId='11111111-1111-4111-8111-111111111111',clientId='22222222-2222-4222-8222-222222222222';
