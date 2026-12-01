@@ -33,6 +33,23 @@ ambiguous mapping, stale page, revoked access, a changed conversation or
 unresolved provider outcome must preserve the retained result and expose an
 honest recovery state rather than apply a mutation.
 
+## Two independent proofs
+
+The existing citation owner binds the raw output to the original writer's
+acknowledged response hash, and stored-proposal validation independently
+reconstructs the proposal from that same raw response and authorization.
+Replacing the raw JSON with corrected text would break the original proof;
+leaving it unchanged cannot establish the corrected association. A new reader
+must discriminate historical records from the correction form and verify both:
+the exact original acknowledged bytes and authorization, and the separately
+authorized correction outcome plus its permitted transformation. Proposal
+reconstruction, turn completion, History and citation reopening must agree on
+that same result without weakening either proof. Cover already prepared and
+in-flight work as well as direct decoding. Prove that old readers reject the
+new representation safely, or establish a tested compatible reader floor and
+activation fence before a producer can create it. This is a design requirement,
+not an assertion that the existing reader or rollback image already supports it.
+
 ## Proposed serial slices
 
 1. **Reader and durable contract.** The proposal and turn owners select a
