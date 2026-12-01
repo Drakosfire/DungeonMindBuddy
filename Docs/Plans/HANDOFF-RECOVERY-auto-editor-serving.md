@@ -1,12 +1,6 @@
 # Port bounded editor retry continuation to serving
 
-ACTIVE under the operator's recovery-through-production objective. Branch
-`codex/recovery-auto-editor-serving` is stacked on serving pending-slot lock
-[#5338](https://github.com/Drakosfire/DungeonMindBuddy/pull/5338) at
-`0e6c1e78ca627ed745241f57036186f8cfbb5fa3`, after #5332, #5330, #5293 and
-#5321. Merge and rebase in that order; rebase this port on its actual serving
-parent and repeat exact-head checks and review. Reconcile merged main #5311 and
-its parents before delivery, then recheck the actual live image and schema.
+**ACTIVE stacked serving editor.** Under the operator's recovery-through-production objective, `codex/recovery-auto-editor-serving` is rebased on serving lock #5338 at `f570e352b1917383ffe46948f9a484f678c96e0e`, after #5332, #5330, #5293 and #5321. Publish and verify #5321, merge and rebase parents in order, then rebase this port on its actual serving parent and repeat checks and review. Main #5311 remains a draft held on old-tab qualification; reconcile its final merged implementation before delivery. Recheck live image and schema.
 
 Outcome: port the reviewed editor continuation for a just-submitted, proven
 settled and unapplied Build failure. Obtain the host grant, recapture the active
