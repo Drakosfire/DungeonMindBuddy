@@ -380,14 +380,14 @@ class NativeBodyNavigation:
         if type(turn.graph_context_receipt) not in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1):
             return tuple(rows)
         from .native_source_candidate_scope import (
-            post_cutoff_source_pairs, post_named_recap_source_pairs, preferred_source_pairs,
+            explicit_source_pairs, opening_session_end, post_cutoff_source_pairs, post_named_recap_source_pairs, preferred_source_pairs,
         )
         self._source_choices()
         from application_state.agent_conversation.native_corpus import (
             NativeAuthoredSourceReadV1, request_source_discovery_enabled,
         )
         references = set()
-        if search is None:
+        if search is None or opening_session_end(turn.user_text) is not None:
             references = {(read.catalog.source.artifact.source_artifact_id, read.catalog.source.revision.source_revision_id)
                 for read in turn.graph_context_execution.events if isinstance(read, NativeAuthoredSourceReadV1)}
         pairs = preferred_source_pairs(turn.user_text, self._source_display, opened_reference_pairs=references)
@@ -435,7 +435,10 @@ class NativeBodyNavigation:
             # all full-document/Graph/Rules choices remain reachable. No literal
             # match is not semantic absence, so retain the current view then.
             if keywords and any(keywords & hits.get(row.handle, set()) for row in narrowed):
-                narrowed = [row for row in narrowed if row.handle not in hits or keywords & hits[row.handle]]
+                explicit = (explicit_source_pairs(turn.user_text,self._source_display,references)
+                    if opening_session_end(turn.user_text) is not None else set())
+                narrowed = [row for row in narrowed if row.handle not in hits
+                    or keywords & hits[row.handle] or addresses.get(row.handle) in explicit]
         if rank_opening:
             sections = [row for row in narrowed if row.kind == 'Exact source section']
             strongest = max((len(hits[row.handle]) for row in sections), default=0)
@@ -500,6 +503,13 @@ class NativeBodyNavigation:
                 row for row in narrowed
                 if row.kind != "Exact source section" or addresses.get(row.handle) not in deferred
             ]
+        # Explicitly named or already-opened sources survive every heuristic
+        # narrowing stage. `rows` has already passed the hard cutoff above, so
+        # this cannot reintroduce an excluded or unadmitted candidate.
+        if opening_session_end(turn.user_text) is not None:
+            explicit = explicit_source_pairs(turn.user_text,self._source_display,references)
+            retained_handles = {row.handle for row in narrowed}
+            narrowed = [row for row in rows if row.handle in retained_handles or addresses.get(row.handle) in explicit]
         if len(narrowed) != len(rows):
             narrowed.append(RetrievalCandidate(handle=self.expansion_handle(),
                 label='Expand source search if the currently offered passages cannot establish the requested details',
