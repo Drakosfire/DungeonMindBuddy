@@ -782,6 +782,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 selected = sections or navigation or selected
             if failure == "deferred_graph_citation":
                 selected = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+            if direct_source == 'recap-explore-only' and not selected:
+                selected = {i for i, candidate in enumerate(candidates)
+                    if candidate['kind'].startswith('Expand to all other admitted native sources')}
             if direct_source == 'covered-batch' and candidates:
                 scanned = any(c['kind'].startswith('Navigation scan:')
                     for c in body['state'].get('examined_subjects', []))
@@ -5234,6 +5237,7 @@ def test_pending_build_single_section_world_source_reopens(lane, tmp_path, monke
         assert "The party went home." not in case.writer.calls[0].content.decode()
 
         catalog = native_corpus.acquired_body_catalogs(execution)[read.excerpt.catalog_sha256]
+        assert catalog.selector_policy == "markdown_sections_v3"
         # A proven passage from the same exact source may have been admitted
         # under a different catalog capture epoch.
         newer_authority = catalog.authority.model_copy(
