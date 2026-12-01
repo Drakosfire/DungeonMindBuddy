@@ -2,11 +2,10 @@
 
 **ACTIVE stacked reader slice.** The user's recovery objective authorizes this
 reader for a future bounded automatic attempt. Branch
-`codex/recovery-auto-retry-reader` is stacked on manual retry
-[#5282](https://github.com/Drakosfire/DungeonMindBuddy/pull/5282) at exact head
-`2f5cc43637fbc1f35c34ec23b9d09dff25d24ef5`; both use the existing checkout
-serially under the same owner. Merge #5282 first, rebase this reader on its
-actual merge, and repeat exact-head review and checks. The automatic producer
+`codex/recovery-auto-retry-reader` is rebased on the actual manual retry
+[#5282](https://github.com/Drakosfire/DungeonMindBuddy/pull/5282) merge
+`f4aafee4ef64d2020132eefa58437784d7a1f3da`, in the existing checkout under
+the same serial owner. Repeat exact-head review and focused checks on this base. The automatic producer
 must be a separate reviewed successor and may not emit a marker until compatible
 reader and rollback controls are deployed. The portable
 [citation recovery proposal](https://github.com/Drakosfire/DungeonMindBuddy/blob/2be871e60fdf5f07562d99b73100e994bfa5d86a/Docs/Plans/HANDOFF-RECOVERY-citation-correction.md)
