@@ -5295,7 +5295,7 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
 
     def record_command(session, command, **fields):
         result = execute(session, command, **fields)
-        commands.append(command)
+        commands.append((session, command))
         return result
 
     monkeypatch.setattr(NativePlanSession, "execute", record_command)
@@ -5364,4 +5364,7 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
     assert len(recovered) == 1
     ballot = (PlanSessionCommand.BUILD_BALLOT, PlanSessionCommand.BUILD_BALLOT_ENTRY,
               PlanSessionCommand.BUILD_BALLOT_OUTCOME, PlanSessionCommand.BUILD_BALLOT_SELECTION)
-    assert tuple(command for command in commands if command in ballot) == ballot
+    discovery = (PlanSessionCommand.REQUEST_SEARCH_GRANT, PlanSessionCommand.BODY_SEARCH_OBSERVATION)
+    path = tuple((session, command) for session, command in commands if command in (*discovery, *ballot))
+    assert tuple(command for _, command in path) == (*discovery, *ballot)
+    assert all(session is path[0][0] for session, _ in path)
