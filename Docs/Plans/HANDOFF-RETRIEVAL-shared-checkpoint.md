@@ -413,3 +413,14 @@ the mixed batch conclusion. Keep separate observation and conclusion commits.
 Rules and statblock selections still require their own processing and cannot
 satisfy the shared closure predicate. Verify ordinary mixed Build, mixed
 continuation, and Stafl recovery from the last committed observation.
+
+### Omit the overwritten execution payload from a running Turn lock
+
+The serial successor to #5350 is `codex/omit-overwritten-locked-turn-execution`
+at `8c023b51bf`. It owns the repository Turn lock and this handoff.
+Use the existing lock projection so the first SELECT skips the inline
+execution for running turns. The post-lock query remains the only execution
+materialization for running turns, including rows that have no suffix.
+Retain inline readback for terminal turns and the fresh snapshot required
+when an append commits while a lock waiter is blocked. Verify concurrent
+suffix reconstruction, interruption and ordinary mixed Build.
