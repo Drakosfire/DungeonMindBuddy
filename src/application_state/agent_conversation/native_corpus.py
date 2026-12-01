@@ -363,6 +363,22 @@ def build_source_discovery_settlement(execution, events):
                  and event.bounded_source_opening is True), None)
 
 
+def play_source_discovery_intent(execution, events):
+    from .native_execution import NativePlayActionV1
+    from .native_retrieval import NativePlayIntentSelectedV1
+
+    action = execution.policy.action
+    if type(action) is not NativePlayActionV1 or action.bounded_source_opening is not True:
+        return None
+    return next((event for event in events if type(event) is NativePlayIntentSelectedV1
+                 and event.operation == 'discover_more' and not event.defers_source_reads), None)
+
+
+def settled_source_discovery_owner(execution, events):
+    return (build_source_discovery_settlement(execution, events)
+            or play_source_discovery_intent(execution, events))
+
+
 def controller_selected_source_discovery(execution):
     """New request admission opts into acknowledged source discovery."""
     from .native_execution import NativePlanActionV2, NativePlanActionV3
@@ -397,7 +413,7 @@ def plan_source_discovery_settlement(execution, events):
 def request_source_discovery_enabled(context, execution):
     from .native_context import NativePlanRequestAdmissionV1, SurfaceNativeContextReceiptV1
     from .native_execution import NativePlanActionV2, NativePlanActionV3
-    if build_source_discovery_settlement(execution, execution.events) is not None:
+    if settled_source_discovery_owner(execution, execution.events) is not None:
         return True
     return (type(context) is SurfaceNativeContextReceiptV1
         and type(context.assembled_input) is NativePlanRequestAdmissionV1
@@ -415,16 +431,20 @@ def validate_request_source_search(execution, grant):
     if grant.source_settlement_event_id is not None:
         from .native_retrieval import NativeRetrievalAuthorizedV1
 
-        settled = build_source_discovery_settlement(execution, prefix)
+        settled = settled_source_discovery_owner(execution, prefix)
+        build_settlement = build_source_discovery_settlement(execution, prefix)
+        authority_digest = (t.canonical_sha256(build_settlement.source_authority)
+                            if build_settlement is not None else execution.policy.source_authority_sha256)
         if (settled is None or grant.source_settlement_event_id != settled.event_id
                 or grant.context_receipt_sha256 != execution.context_receipt_sha256
                 or grant.execution_policy_sha256 != execution.execution_policy_sha256
-                or grant.authority != settled.source_authority
+                or t.canonical_sha256(grant.authority) != authority_digest
                 or grant.query_sha256 != sha256(action.intent.message.encode()).hexdigest()
-                or any(isinstance(event, (NativeRetrievalAuthorizedV1, NativeBodySearchAuthorizedV1,
-                    NativeInitialSourceSearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1))
+                or any(isinstance(event, (NativeBodySearchAuthorizedV1, NativeInitialSourceSearchAuthorizedV1,
+                    NativePlanRequestSearchAuthorizedV1))
+                    or (type(event) is NativeRetrievalAuthorizedV1 and not event.play_intent_opening)
                     for event in prefix)):
-            raise ValueError('Initial discovery requires the exact settled Build source authority')
+            raise ValueError('Initial discovery requires the exact settled surface source authority')
         return
     settlement = plan_source_discovery_settlement(execution, prefix)
     intent_first = getattr(action, 'source_discovery_mode', None) == 'after_source_intent_v1'

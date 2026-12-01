@@ -465,5 +465,11 @@ def freeze_play(request,work,view,budget,*,authority,native_query,provenance,sub
         provider_envelope_input_tokens=len(raw)+64*(1+_json_node_count(json.loads(raw))),
         output_token_reserve=budget['outputReserveTokens'],context_window_limit=budget['contextLimitTokens'],
         included_history=[],assembled_input_sha256=view['payloadSha256'])
-    return _freeze_native(context,NativePlayActionV1(intent=submitted_intent, bounded_passage_admission=True),assembled,
+    from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
+    from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
+
+    bounded_opening = (type(parent) is NativePlayIntentDecisionInputV1
+                       and type(authority) is NativeCorpusAuthorityV1)
+    return _freeze_native(context, NativePlayActionV1(intent=submitted_intent,
+        bounded_passage_admission=True, bounded_source_opening=True if bounded_opening else None), assembled,
         authority,native_query,provenance,budget,play_context_receipt=work.play_context_receipt)

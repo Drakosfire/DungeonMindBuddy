@@ -283,10 +283,10 @@ def authorize_request_source_search_locked(turn, *, event_id):
     receipt, execution = _owner(turn, require_source=True)
     if not request_source_discovery_enabled(receipt, execution):
         raise ValueError('Request source discovery requires its actual request-admission protocol')
-    from .native_corpus import build_source_discovery_settlement
+    from .native_corpus import settled_source_discovery_owner
     from .build_pending_native import read_source_authority
 
-    settlement = build_source_discovery_settlement(execution, execution.events)
+    settlement = settled_source_discovery_owner(execution, execution.events)
     binding = ({'source_settlement_event_id': settlement.event_id} if settlement is not None
                else {'request_manifest_sha256': receipt.assembled_input.manifest_sha256})
     prior = _prior_event(execution, event_id, NativePlanRequestSearchAuthorizedV1, **binding)

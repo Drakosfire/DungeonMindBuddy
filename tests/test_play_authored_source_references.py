@@ -1012,6 +1012,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             action='end',expected_revision=0,expected_run_revision=basis.run_revision,
             expected_content_sha256=basis.content_sha256,final_thoughts='Players want more exploration next time.'))
     if mode in {'graph','object','mixed'}:intent=intent.model_copy(update={'message':query_result.question})
+    if mode == 'automatic':
+        intent = intent.model_copy(update={'message': 'What does the source-local episode describe?'})
     if mode=='rules':
         intent=intent.model_copy(update={'message':'Can I end my move in an occupied space?'})
     if mode in deferred_work:
@@ -1057,14 +1059,12 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                 candidate_kind = {
                     'rules': 'public_rules_lookup',
                     'graph': 'Native Graph object; open its complete admitted statement and assertion support',
-                    'automatic': ('Explicit admitted full-source read; metadata choice, not evidence'
-                                  if len(self.calls) == 2 else 'Select passage from inspected source'),
+                    'automatic': 'Exact source section',
                 }.get(mode)
                 candidates = body['state'].get('candidates', [])
                 target = next((index for index, row in enumerate(candidates)
                                if row['kind'] == candidate_kind), None)
-                include = name == f'candidate_{target}' and (
-                    len(self.calls) == 2 or mode == 'automatic' and len(self.calls) == 3)
+                include = name == f'candidate_{target}' and len(self.calls) == 2
                 if opening:
                     choice = (deferred_work[mode][0] if mode in deferred_work else
                               'read_source' if mode in {'automatic','rules','graph'} else 'discuss')
@@ -1225,7 +1225,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     delivered=response.rules_context.base_context if mode=='rules' else response.play_context
     assert type(delivered.receipt) is SurfaceNativeContextReceiptV1
     assert delivered.delivery_replay is False
-    expected_decisions = 3 if mode in {'automatic', 'rules'} else 2 if mode == 'graph' else 1
+    expected_decisions = 3 if mode == 'rules' else 2 if mode in {'automatic', 'graph'} else 1
     assert len(decisions.calls) == expected_decisions
     assert len(wire.calls) == 1
     openings=[json.loads(call.content) for call in decisions.calls
@@ -1298,10 +1298,24 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     if mode == "automatic":
         conclusion, = [event for event in stored.graph_context_execution.events
                        if event.kind == "native_read_batch_concluded_v1"]
-        assert appended.index("native_direct_source_observed_v1") < appended.index(conclusion.kind)
+        assert appended.index("native_body_read_observed_v1") < appended.index(conclusion.kind)
         assert len(conclusion.read_event_ids) == 1
-        assert "native_direct_source_authorized_v1" in appended
-        assert "native_direct_source_observed_v1" in appended
+        events = stored.graph_context_execution.events
+        intent = next(event for event in events if event.kind == "native_play_intent_selected_v1")
+        grant = next(event for event in events if event.kind == "native_plan_request_search_authorized_v1")
+        search = next(event for event in events if event.kind == "native_body_search_observed_v1")
+        ballot = next(event for event in events[search.sequence + 1:]
+                      if event.kind == "native_retrieval_authorized_v1")
+        assert intent.sequence < grant.sequence < search.sequence < ballot.sequence
+        assert grant.source_settlement_event_id == intent.event_id
+        assert search.authorization_event_id == grant.event_id
+        from application_state.agent_conversation.native_retrieval import validate_decision_phases
+
+        for prefix_end in (grant.sequence, search.sequence):
+            prefix = [*events[:prefix_end], ballot.model_copy(update={"sequence": prefix_end})]
+            early = stored.graph_context_execution.model_copy(update={"events": prefix})
+            with pytest.raises(ValueError, match="First Play retrieval requires settled bounded discovery"):
+                validate_decision_phases(early)
         import psycopg
         with psycopg.connect(application_state_dsn) as conn:
             assert conn.execute(

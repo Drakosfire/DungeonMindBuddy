@@ -673,17 +673,18 @@ def validate_decision_phases(execution):
                     raise ValueError(
                         "Plan controller cannot resume or reuse an admitted decision"
                     )
-                if native_build and not retrieval_started:
-                    from .native_corpus import build_source_discovery_settlement
+                if not retrieval_started:
+                    from .native_corpus import settled_source_discovery_owner
 
-                    settlement = build_source_discovery_settlement(execution, execution.events[:event.sequence])
+                    settlement = settled_source_discovery_owner(execution, execution.events[:event.sequence])
                     if settlement is not None and (
                             type(initial_search) is not t.NativePlanRequestSearchAuthorizedV1
                             or initial_search.source_settlement_event_id != settlement.event_id
                             or (type(initial_search), initial_search.event_id) in pending_sources):
-                        raise ValueError('First Build retrieval requires settled bounded discovery')
+                        raise ValueError(f'First {native_action.surface_id.title()} retrieval requires settled bounded discovery')
                 request_ids.add(event.decision_request_id)
-                if not semantic_auth:
+                if not semantic_auth and not (
+                        play_opening and getattr(native_action, 'bounded_source_opening', None) is True):
                     retrieval_started = True
                 auth, outcome, selected = event, None, None
             else:

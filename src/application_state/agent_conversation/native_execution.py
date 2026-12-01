@@ -137,6 +137,7 @@ class NativePlanActionV1(Strict):
 class NativePlayActionV1(Strict):
     surface_id: Literal["play"] = "play"
     intent: t.PlayGraphIntentV1
+    bounded_source_opening: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     bounded_passage_admission: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
