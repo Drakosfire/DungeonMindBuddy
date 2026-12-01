@@ -148,39 +148,71 @@ serving and rollback gates. The release owner still owns activation.
 The [focused Plan recovery fixture](../../tests/application_state/test_surface_native_acquisition.py)
 reopens a committed truncated Event projection in a new host and reconstructs
 the same ballot without a second Core capture. It uses a synthetic Core
-response and a disposable App database. The existing interrupted-grant case
-checks refusal when acquisition started and no observation was committed.
+response and a disposable App database. The interrupted-grant case verifies
+refusal when acquisition started without a committed observation.
 
-The November 30 image deployment receipt records `BUDDY_LIVE` at
-`80030f3bb454f2918af2f6ff9ee74cbd5469b264`, image ID
-`sha256:44f3402fd1f0fab39c44615760ad167e7a91396d6705b1b244846a7c11e0f519`.
-That source lacks the deferred Play and Event observation readers and pins Core
-`85d8835c886aae7ecae08604397f5095f1a47cb0`. Its App migration head is
-`20261130_0221`. This receipt establishes what that workflow activated.
-[Deployment run and receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46509140899)
+### Pinned starting state
 
-Main at `9b0a32895efde820782e8425ffd1a53fb044d2f1` contains both App
-readers and the dual-format Core pin. Event offers default off and the deferred
-Play producer landed later in #5411. This is a candidate source for reader
-qualification. Its App migration graph ends at `20261130_0210` and lacks
-`20261130_0221`. A database stamped at `0221` cannot follow the candidate's
-migration graph. The image receipt alone does not establish the live database
-stamp or the current configured rollback.
+The [December 1 deployment receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46772941696/job/143090925978)
+activated `61d657eb98e5a1eda076ec4f3065fa5507d0217b`, image
+`sha256:903aa326a00c101ec4a9c8f714de64a20d38db54cb85d35369b64047e36a1141`,
+with approved rollback `88cc63423b985c16406a01a7752441fd23c096c6`, image
+`sha256:9ef64c0fde3809d29948fe72b7a0e6648c888bef1b78409c6a417239c8c1021b`.
+Public production readiness passed. The running revision compares the observed
+App stamp against its sole migration head, `20261130_0221`. This establishes
+the stamp at the receipt time. Both images pin Core
+`85d8835c886aae7ecae08604397f5095f1a47cb0` and lack the App Event reader.
+The release owner refreshes the image and stamp evidence before selecting
+the actual cutover parent.
 
-1. The Buddy release owner obtains the current immutable serving and rollback
-   image receipts and the App migration stamp from
-   `application_state.schema_migrations` using the approved read-only operator
-   path. Capture only the version and image identities in the evidence.
-2. If the stamp is on the serving lineage absent from main, reconcile the
-   migration graph on main and qualify the upgrade and recovery on an isolated
-   restore of that exact schema. Use the [App reader-fence procedure](../Runbooks/RUNBOOK-buddy-actions-cutover.md#app-reader-fence-releases)
-   when a compatible image-only rollback cannot be proved. Keep the old schema
-   and retained turns readable until the approved recovery boundary says otherwise.
-3. Qualify the actual reader and rollback images with retained v1 and v2 Core
-   proofs, legacy and Event-bearing App search observations, and deferred Play
-   records at both started and settled checkpoints. Require exact citation
-   reopening. Record a compatible rollback receipt before enabling producers.
-4. Core publication and Buddy activation require the exact serving Graph
-   revision receipt, plus a local comparison of the Q04 and Q09 witness
-   identities against the capped results. Keep Gold local. Only then run
-   signed-in and registered cohort acceptance for the integrated candidate.
+Buddy [#5445](https://github.com/Drakosfire/DungeonMindBuddy/pull/5445) merged
+the Event priority consumer and Core `2206af191f2b494b70f89e6fcbe6e541ced1d428`
+onto main. Event offers default off. Main at
+`8a5119aedf3f147ee5926baa7ae9f9866d5b25cf` ends at `20261130_0210`.
+One disposable App clone was migrated to the exact serving schema, reset
+from the same `0189` evaluator template with its identity preserved, then
+migrated to the exact main schema. The clone was dropped and its absence
+verified. The `agent`, `application_state` and `workspace` comparison
+found four serving-only turn CHECK constraints, two main-only write triggers,
+one main-only trigger function, changed pending Build and Plan clarification
+storage-shape functions, and main-only automatic retry storage. The
+name-only evidence digest is recorded in #5445. This fixture establishes
+endpoint schema differences. Production row compatibility remains open.
+
+Recovery [#5452](https://github.com/Drakosfire/DungeonMindBuddy/pull/5452)
+packaged a separate `0221` to `0223` serving cutover. Its retry migrations
+have the same SQL as main's `0209` and `0210`. Re-anchor if that cutover
+supersedes the source pin. An `0223` source already contains the retry DDL.
+
+### Forward bridge slice
+
+Use one App-owned PR rooted on fetched `origin/main`. Pin the exact confirmed
+source image and schema and the target main parent in that PR. Scope writes
+to App migration admission, the schema reconciliation, its focused fixtures,
+and this handoff. Keep deployment and Event activation in their existing
+release lane.
+
+1. Validate the source stamp and relevant catalog shape under the migration
+   transaction. Converge the serving CHECKs and both storage-shape functions
+   on the canonical final-row guards. Preserve each Graph dependency and
+   validate retained rows against the resulting predicates. Apply missing
+   retry storage once. Verify the resulting schema before advancing to a
+   single new forward head. Preserve the existing main upgrade path.
+2. Qualify in an owned disposable App clone from the exact source schema.
+   Compare the resulting catalog with a canonical main upgrade. Check
+   protected row fingerprints, readiness, allowed and rejected guard
+   transitions, unknown source stamp or shape refusal, and transaction
+   rollback on failure. Reuse the same clone with a verified reset when
+   comparing paths. Clean up the clone and retain the exact source and
+   target receipts.
+3. Verify ordinary Build, Plan and Play retained and interrupted turns under
+   the target reader and the intended recovery reader. Include Core v1 and
+   v2 proofs, legacy and Event-bearing App observations, and deferred Play
+   started and settled records. Require exact citation reopening and stable
+   replay. Use the [App reader-fence procedure](../Runbooks/RUNBOOK-buddy-actions-cutover.md#app-reader-fence-releases)
+   for the protected backup, drain, migration, and forward recovery
+   boundary. The existing image rollback approval applies to the old stamp.
+4. Before enabling Event offers, capture proof publication for the exact
+   serving Graph revision, a compatible recovery receipt, and the signed-in
+   and registered cohort acceptance evidence above. Recheck both capped
+   witnesses locally and keep Gold local.
