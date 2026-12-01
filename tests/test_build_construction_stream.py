@@ -322,3 +322,36 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
             await client.aclose()
 
     asyncio.run(run())
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_retrieval_trail_is_opt_in_ordered_and_bounded(enabled):
+    def work():
+        stream.observe_retrieval({'stage': 'native_retrieval'})
+        for i in range(100):
+            stream.observe_retrieval({'stage': 'hop', 'from_id': str(i), 'to_id': str(i + 1)})
+        return {'status': 'complete'}
+
+    async def run():
+        response = stream.turn_stream(work, 'turn', include_retrieval=enabled)
+        events = [json.loads(item.removeprefix('data: ')) async for item in response.body_iterator]
+        assert events[-1]['kind'] == 'result'
+        assert events[-1]['response'] == {'status': 'complete'}
+        frames = [frame for event in events if event['kind'] == 'retrieval_trail' for frame in event['frames']]
+        if not enabled:
+            assert frames == []
+        else:
+            assert [frame['sequence'] for frame in frames] == list(range(1, 41))
+            assert frames[0]['stage'] == 'native_retrieval'
+            assert [frame['from_id'] for frame in frames[1:]] == [str(i) for i in range(39)]
+    asyncio.run(run())
+
+
+def test_retrieval_observer_failure_cannot_interrupt_reply():
+    def reject(_):
+        raise RuntimeError('observer unavailable')
+
+    token = stream.retrieval_sink.set(reject)
+    try:
+        stream.observe_retrieval({'stage': 'native_retrieval'})
+    finally:
+        stream.retrieval_sink.reset(token)
