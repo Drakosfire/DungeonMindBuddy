@@ -290,6 +290,25 @@ def test_frontmatter_catalog_preserves_exact_coordinates_and_legacy_selector(lan
             assert excerpt.text.encode() == body.encode()[section.byte_start:section.byte_end]
 
 
+@pytest.mark.parametrize("body", [
+    "---\nTorbin opened the door.\n---\nThe party reunited.\n",
+    "Torbin opened the door.\nThe party reunited.\n",
+])
+def test_frontmatter_selector_keeps_prose_without_recap_metadata(lane, body):
+    from application_state.agent_conversation.native_corpus import (
+        build_native_body_catalog, is_corpus_metadata_section, select_native_body_excerpt,
+    )
+
+    admit(lane, body=body)
+    captured = capture(lane)
+    catalog = build_native_body_catalog(captured.authority, captured.members[0], body,
+                                        selector_policy="markdown_sections_v2")
+    assert len(catalog.sections) > 1
+    assert not any(is_corpus_metadata_section(catalog, row) for row in catalog.sections)
+    assert "".join(select_native_body_excerpt(catalog, body, row.section_id).text
+                   for row in catalog.sections) == body
+
+
 def test_selected_body_excerpt_outside_original_evidence_interval_is_distinct(lane):
     from application_state.agent_conversation.native_corpus import (
         build_native_body_catalog, select_native_body_excerpt,

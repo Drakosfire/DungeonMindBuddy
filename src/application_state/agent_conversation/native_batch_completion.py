@@ -166,13 +166,24 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
              NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1))):
         return None
     from .native_execution import uses_build_passage_admission
-    if (uses_build_passage_admission(execution)
-            and all(h.startswith(("native-direct-source:", "native-full-document:")) for h in handles)):
-        from .native_corpus import writer_passage_reads
+    if uses_build_passage_admission(execution):
+        from .native_corpus import acquired_body_catalogs, writer_passage_supports
 
-        prefix = execution.model_copy(update={"events": events})
-        if not reads <= {read.event_id for read in writer_passage_reads(prefix)}:
-            return None  # Whole-recap exploration alone cannot seal writer evidence.
+        exploration = tuple(event for event in after
+            if isinstance(event, NativeBodyReadObservedV1) and event.event_id in reads
+            and event.excerpt is not None and event.excerpt.selector_policy == "native_full_document_v1")
+        if exploration:
+            prefix = execution.model_copy(update={"events": events})
+            catalogs = acquired_body_catalogs(prefix)
+            def source_identity(catalog):
+                source = catalog.source.revision
+                return source.source_artifact_id, source.source_revision_id, source.content_sha256
+
+            supported_sources = {source_identity(support.catalog)
+                for support in writer_passage_supports(prefix, lambda read: str(read.event_id))}
+            if any(source_identity(catalogs[read.excerpt.catalog_sha256]) not in supported_sources
+                   for read in exploration):
+                return None  # A different successful read cannot settle exploratory source evidence.
     return tuple(sorted(reads, key=str)) if reads else None
 
 

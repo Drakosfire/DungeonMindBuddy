@@ -30,6 +30,32 @@ class NativeSourceCatalogMaterial:
     markdown: str = field(repr=False)
 
 
+def _recap_body_start(lines):
+    """Find this corpus's leading key/value recap metadata without changing offsets."""
+    if lines[0].rstrip("\r\n") != "---":
+        return 0
+    for i, line in enumerate(lines[1:], 1):
+        if line.rstrip("\r\n") in {"---", "..."}:
+            break
+    else:
+        return 0
+    entries = {}
+    for line in lines[1:i]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        key, delimiter, value = line.rstrip("\r\n").partition(":")
+        if not delimiter or not re.fullmatch(r"[A-Za-z_][\w-]*", key):
+            return 0
+        entries[key] = value.strip()
+    if (entries.get("source_class") != "observed_session_recap"
+            and not (entries.get("session") and (entries.get("campaign") or entries.get("campaign_id")))):
+        return 0
+    body = i + 1
+    while body < len(lines) and not lines[body].strip():
+        body += 1
+    return body
+
+
 def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, content_sha256,
                     selector_policy=SELECTOR):
     if sha256(markdown.encode("utf-8")).hexdigest() != content_sha256 or not markdown.strip():
@@ -41,13 +67,7 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
         cursor += len(line)
     if selector_policy not in (SELECTOR, FRONTMATTER_SELECTOR):
         raise ValueError("Unknown native source selector policy")
-    first_body = 0
-    if selector_policy == FRONTMATTER_SELECTOR and lines[0].rstrip("\r\n") == "---":
-        first_body = next((i + 1 for i, line in enumerate(lines[1:], 1)
-                           if line.rstrip("\r\n") in {"---", "..."}), 0)
-        if first_body:
-            while first_body < len(lines) and not lines[first_body].strip():
-                first_body += 1
+    first_body = _recap_body_start(lines) if selector_policy == FRONTMATTER_SELECTOR else 0
     headings, parents, fence = [], [], None
     previous_plain = None
     for index, raw in enumerate(lines[first_body:], first_body):
@@ -77,8 +97,9 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
             parents.pop()
         parents.append((level, label))
         headings.append((start, " › ".join(item[1] for item in parents)))
-    if not headings:
-        if first_body and first_body < len(lines):
+    if (not headings or (len(headings) == 1 and headings[0][0] == first_body)):
+        if selector_policy == FRONTMATTER_SELECTOR and first_body < len(lines):
+            first_label = headings[0][1] if headings else "Passage 1"
             boundaries = [first_body]
             seen_content = False
             for i in range(first_body, len(lines)):
@@ -86,8 +107,13 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
                     if seen_content and not lines[i - 1].strip():
                         boundaries.append(i)
                     seen_content = True
-            headings = [(i, f"Passage {n}") for n, i in enumerate(boundaries, 1)]
-        else:
+            if len(boundaries) == 1:
+                prose_lines = [i for i in range(first_body, len(lines)) if lines[i].strip()]
+                if len(prose_lines) > 1:
+                    boundaries.append(prose_lines[len(prose_lines) // 2])
+            headings = [(first_body, first_label)] + [
+                (line, f"Passage {n}") for n, line in enumerate(boundaries[1:], 2)]
+        elif not headings:
             headings = [(first_body, "Full source")] if first_body < len(lines) else []
     elif headings[0][0] > first_body:
         headings.insert(0, (first_body, "Introduction"))
