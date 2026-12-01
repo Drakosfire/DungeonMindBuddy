@@ -280,3 +280,27 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch, 
     assert {row.handle for row in nav._scoped_offers(candidates, search)} == expected
     nav._expanded = lambda: True
     assert nav._scoped_offers(candidates, search) == tuple(candidates)
+
+
+def test_expansion_resolves_exact_scope_only_when_an_expansion_was_selected(monkeypatch):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import native_retrieval
+
+    selected = native_retrieval.NativeRetrievalSelectedV2.model_construct(
+        operation="select_candidates", selected_handles=["native-body:section"],
+    )
+    turn = SimpleNamespace(graph_context_execution=SimpleNamespace(events=[selected]))
+    seen = []
+
+    def exact_handle(value):
+        seen.append(value)
+        return "native-corpus-expand:current"
+
+    monkeypatch.setattr(native_retrieval, "source_expansion_handle", exact_handle)
+    assert not native_retrieval.source_expansion_selected(turn)
+    assert not seen
+    selected.selected_handles = ["native-corpus-expand:stale"]
+    assert not native_retrieval.source_expansion_selected(turn)
+    selected.selected_handles = ["native-corpus-expand:current"]
+    assert native_retrieval.source_expansion_selected(turn)
+    assert seen == [turn, turn]

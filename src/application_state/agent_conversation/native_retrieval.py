@@ -192,10 +192,12 @@ def source_expansion_handle(turn):
 
 
 def source_expansion_selected(turn):
-    handle = source_expansion_handle(turn)
-    return any(type(event) in native_selection_types() and
-        event.operation == 'select_candidates' and handle in event.selected_handles
-        for event in turn.graph_context_execution.events)
+    selected_expansions = {
+        handle for event in turn.graph_context_execution.events
+        if type(event) in native_selection_types() and event.operation == 'select_candidates'
+        for handle in event.selected_handles if handle.startswith('native-corpus-expand:')
+    }
+    return bool(selected_expansions and source_expansion_handle(turn) in selected_expansions)
 
 
 def _scope_digest(turn, receipt, execution, pins):
