@@ -1048,6 +1048,16 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     monkeypatch.setattr(agent,'_managed_world_root',lambda:tmp_path)
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
         lambda **_:('openai-api','gpt-6-luna','https://api.openai.com/v1'))
+    from apps.live_control_server.services import plan_source_turn
+
+    shared_preparations = []
+    prepare_source_and_graph = plan_source_turn.prepare_source_and_graph
+
+    def prepare_and_record(*args, **kwargs):
+        shared_preparations.append(kwargs["resolve_query"] is not None)
+        return prepare_source_and_graph(*args, **kwargs)
+
+    monkeypatch.setattr(plan_source_turn, "prepare_source_and_graph", prepare_and_record)
     source_preparations = []
 
     def prepare_source(world_id, *_args, **_kwargs):
@@ -1271,9 +1281,10 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         source_events = [event for event in stored.graph_context_execution.events
                          if type(event) in (NativePlaySourceStartedV1, NativePlaySourceSettledV1)]
         if mode == 'work':
-            assert source_preparations == []
+            assert shared_preparations == source_preparations == []
             assert source_events == []
         else:
+            assert shared_preparations == [True]
             assert source_preparations == [1]
             started, settled = source_events
             assert settled.started_event_id == started.event_id

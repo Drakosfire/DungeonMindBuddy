@@ -41,6 +41,18 @@ def prepare(managed_world_id, principal, *, revision_id=None, repository=None, r
     return context, context.authority
 
 
+def prepare_source_and_graph(managed_world_id, principal, *, revision_id=None,
+                             resolve_query=None, phase, source_phase, query_phase):
+    """Prepare one admitted source scope and its optional Graph query."""
+    with phase(source_phase):
+        source, authority = prepare(managed_world_id, principal, revision_id=revision_id)
+    context, query = None, None
+    if resolve_query is not None:
+        with phase(query_phase):
+            context, query = resolve_query(source)
+    return context, query, source, authority
+
+
 @lru_cache(maxsize=1)
 def _selective_plan_fact_cache():
     from dungeonmind.infrastructure.postgres.selective_query import SelectiveFactCache
