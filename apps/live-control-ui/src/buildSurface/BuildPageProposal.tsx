@@ -6,8 +6,10 @@ import type {BuildComposeBridge,CapturedBuildInsertion,SavedProposalProjection} 
 import {buildProposalMarkdown} from './buildProposalMarkdown';
 import {SurfacePageProposal,SurfaceProposalReview} from '../surface/SurfacePageProposal';
 
-export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,onComplete,inspector}: {
+export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,onComplete,inspector,automatic,canTransact,onLocalEdit}: {
   record:BuildProposalRecord;bridge:BuildComposeBridge;sourceKey:string;requestKey:number;
+  automatic?:{current:()=>boolean;start:()=>boolean;recover:()=>boolean};
+  canTransact?:()=>boolean;onLocalEdit?:()=>void;
   inspector:ReactNode;onStatus:(text:string)=>void;onComplete:(state:'applied'|'discarded')=>void;
 }) {
   const [review,setReview]=useState<BuildProposalReview|null>(null);
@@ -15,8 +17,10 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
   const [text,setText]=useState('');const [error,setError]=useState<string|null>(null);
   const [inspect,setInspect]=useState(false);const [choosing,setChoosing]=useState(false);
   const [conflict,setConflict]=useState(false);const [busy,setBusy]=useState(false);
+  const [automaticReady,setAutomaticReady]=useState(false);
   const active=useRef(true);const running=useRef<number|null>(null);const epoch=useRef(0);
-  const callbacks=useRef({onStatus,onComplete});callbacks.current={onStatus,onComplete};
+  const localEditGeneration=useRef(0);
+  const callbacks=useRef({onStatus,onComplete,onLocalEdit});callbacks.current={onStatus,onComplete,onLocalEdit};
   const world=record.reservation.basis.world_id;
   function basisFor(saved:BuildProposalReview){return saved.placement?.basis??record.reservation.basis;}
   const wholePage=record.proposal?.target==='page_body';
@@ -67,7 +71,7 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
   function clearCache(){try{sessionStorage.removeItem(cacheKey);}catch{/* The durable review remains authoritative. */}}
   useEffect(()=>{
     active.current=true;const current=++epoch.current;
-    setPlacement(null);setReview(null);setError(null);setConflict(false);setBusy(false);
+    setPlacement(null);setReview(null);setError(null);setConflict(false);setBusy(false);setAutomaticReady(false);
     void (async()=>{
       try{
         const saved=await proposalReview(world,record.action_id,{operation:'open',expected_revision:0});
@@ -78,13 +82,13 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
           clearCache();callbacks.current.onStatus(saved.state==='discarded'?'Suggestion discarded':'Added to page');return;
         }
         callbacks.current.onStatus(saved.state==='applying'?'Check insertion':'Review suggestion on page');
+        try{
+          const raw=sessionStorage.getItem(cacheKey);setAutomaticReady(raw===null);const local=raw?JSON.parse(raw):null;
+          if(saved.state==='editing'&&local?.reservation===record.request_fingerprint&&typeof local.markdown==='string'){
+            setText(local.markdown);setConflict(local.revision!==saved.revision&&local.markdown!==saved.markdown);
+          }
+        }catch{setError('The local suggestion could not be read. The saved review remains available.');}
         if(saved.state==='editing'){
-          try{
-            const raw=sessionStorage.getItem(cacheKey);const local=raw?JSON.parse(raw):null;
-            if(local?.reservation===record.request_fingerprint&&typeof local.markdown==='string'){
-              setText(local.markdown);setConflict(local.revision!==saved.revision&&local.markdown!==saved.markdown);
-            }
-          }catch{setError('The local suggestion could not be read. The saved review remains available.');}
           const captured=await restoreReview(saved);
           if(active.current&&epoch.current===current)setPlacement(captured);
         }
@@ -112,11 +116,13 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
   }
   async function transact(work:(saved:BuildProposalReview,start:number)=>Promise<void>){
     if(!review||running.current===epoch.current||conflict)return;
+    if(canTransact&&!canTransact()){setError('Checking the earlier suggestion. Try again shortly.');return;}
     const start=epoch.current;running.current=start;setBusy(true);setError(null);
     try{
       if(!navigator.locks)throw new Error('This browser cannot coordinate safe suggestion writes between tabs. Your work is retained.');
       await navigator.locks.request(`dmb:proposal-review:${world}:${record.action_id}`,async()=>{
         if(!current(start))return;
+        if(canTransact&&!canTransact())throw new Error('Checking the earlier suggestion. Try again shortly.');
         const latest=await proposalReview(world,record.action_id);
         if(!current(start))return;
         if(latest.revision!==review.revision){await checkSaved(start);throw new Error('This suggestion changed in another tab. Review its current placement before continuing.');}
@@ -142,11 +148,23 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
     // Acknowledgment is safe even if navigation occurred after the exact local transaction.
     if(current(start)){setReview(result);setPlacement(null);clearCache();callbacks.current.onStatus('Saved to page');callbacks.current.onComplete('applied');}
   }
-  function keep(){void transact(async(saved,start)=>{
+  function requireAutomatic() {
+    let empty=false;
+    try { empty=sessionStorage.getItem(cacheKey)===null; } catch { /* No safe automatic action. */ }
+    if(!automatic?.current()||!empty||localEditGeneration.current!==0)throw new Error('The page or suggestion changed. Review the retained suggestion.');
+  }
+  function keep(automaticAttempt=false){void transact(async(saved,start)=>{
     if(saved.state!=='editing')return;
+    if(automaticAttempt){
+      requireAutomatic();
+      if(saved.revision!==1||saved.placement||saved.apply||saved.markdown!==record.proposal?.replacement_markdown
+        ||text!==saved.markdown)throw new Error('The suggestion was already reviewed. Review its current text.');
+    }
     const captured=await restoreReview(saved);
+    if(automaticAttempt)requireAutomatic();
     const prepared=await bridge.prepareProposal(captured,buildProposalMarkdown(text).markdown);
     if(!current(start))return;
+    if(automaticAttempt)requireAutomatic();
     saved=await save(saved,prepared.markdown);
     if(!current(start))return;
     setReview(saved);setText(saved.markdown);clearCache();
@@ -155,22 +173,26 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
       apply_id:crypto.randomUUID(),after_editor_sha256:prepared.afterEditorSha256,after_draft_sha256:prepared.afterDraftSha256});
     if(!current(start))return;
     bodyFor(pending);setReview(pending);
+    if(automaticAttempt)requireAutomatic();
     if (atProse && (pending.apply?.after_editor_sha256 !== prepared.afterEditorSha256
       || pending.apply?.after_draft_sha256 !== prepared.afterDraftSha256
       || pending.apply?.before_editor_sha256 !== captured.basis.editor_sha256
       || pending.apply?.before_draft_sha256 !== captured.basis.draft_sha256))
       throw new Error('The pending Save differs from the prepared paragraph insertion.');
     bridge.applyPrepared(prepared);
+    if(automaticAttempt)requireAutomatic();
     await confirm(pending,start);
   });}
-  function recover(){void transact(async(saved,start)=>{
+  function recover(automaticAttempt=false){void transact(async(saved,start)=>{
     if(saved.state!=='applying'||!saved.apply)return;
+    if(automaticAttempt)requireAutomatic();
     const basis={...basisFor(saved),caret:saved.placement_caret},prose=proseFor(saved);
     const state=prose
       ?await bridge.inspectProposal(basis,saved.apply.after_editor_sha256,saved.apply.after_draft_sha256,prose,
         saved.original_editor_json ? {originalEditorJson:saved.original_editor_json,markdown:saved.markdown} : undefined)
       :await bridge.inspectProposal(basis,saved.apply.after_editor_sha256,saved.apply.after_draft_sha256);
     if(!current(start))return;
+    if(automaticAttempt)requireAutomatic();
     if(state.state==='changed')throw new Error('The current page differs from the earlier insertion snapshots. Its outcome is unresolved. Review the retained text before choosing a new position.');
     if(state.state==='before'){
       const captured=await restoreReview(saved);
@@ -178,10 +200,21 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
       if(!current(start))return;
       if(prepared.afterEditorSha256!==saved.apply.after_editor_sha256||prepared.afterDraftSha256!==saved.apply.after_draft_sha256)
         throw new Error('The prepared insertion differs from its saved receipt. Nothing was inserted.');
+      if(automaticAttempt)requireAutomatic();
       bridge.applyPrepared(prepared);
     }
+    if(automaticAttempt)requireAutomatic();
     await confirm(saved,start,state.savedProjection);
   });}
+  useEffect(()=>{
+    if(!automatic||!review||busy||conflict||!automaticReady)return;
+    if(review.state==='editing'&&placement&&!error&&review.revision===1
+      &&text===review.markdown&&review.markdown===record.proposal?.replacement_markdown&&automatic.start()) {
+      keep(true);
+    } else if(review.state==='applying'&&automatic.recover()) {
+      recover(true);
+    }
+  },[automatic,review,placement,busy,conflict,automaticReady,error,text]);
   function move(position:number){void transact(async(saved,start)=>{
     if(saved.state!=='editing')return;
     // Validate the chosen position against the same original page before persisting it.
@@ -245,9 +278,9 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
       <button type="button" onClick={()=>{setText(review!.markdown);setConflict(false);clearCache();}}>Use saved suggestion</button>
       <button type="button" onClick={()=>{setConflict(false);cache(text,review!.revision);}}>Review my local copy</button>
     </div>:null}
-    <SurfaceProposalReview markdown={text} onChange={value=>{setText(value);cache(value,review!.revision);}}
+    <SurfaceProposalReview markdown={text} onChange={value=>{localEditGeneration.current++;callbacks.current.onLocalEdit?.();setText(value);cache(value,review!.revision);}}
       busy={busy||conflict} error={error}
-      onSave={keep} onDiscard={()=>{void transact(async(saved,start)=>{
+      onSave={()=>keep()} onDiscard={()=>{void transact(async(saved,start)=>{
         const result=await proposalReview(world,record.action_id,{operation:'discard',expected_revision:saved.revision});
         if(current(start)){setReview(result);setPlacement(null);clearCache();callbacks.current.onStatus('Suggestion discarded');}
       });}}/>
@@ -264,7 +297,7 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
     <p>Check that this insertion is saved. Your working copy is retained; the page is checked before anything is inserted again.</p>
     <details><summary>Retained suggestion</summary><blockquote>{review.markdown}</blockquote></details>
     {replacementControls}
-    <button type="button" disabled={busy} onClick={recover}>Check insertion</button>{error?<p role="alert">{error}</p>:null}
+    <button type="button" disabled={busy} onClick={()=>recover()}>Check insertion</button>{error?<p role="alert">{error}</p>:null}
   </section>;
   if(placement&&review?.state==='editing')return <SurfacePageProposal editor={placement.editor} position={placement.proseTarget?.from??(wholePage?0:atEnd?placement.pageEndTarget!.end:placement.basis.caret)}
     editorJson={placement.editorJson} placementId={record.action_id} onMove={fixedTarget||basisFor(review).selection ? undefined : move} busy={busy||conflict} revealKey={requestKey} onStale={()=>{if(running.current!==epoch.current){setPlacement(null);setError('The page changed. The saved suggestion is retained; request a new placement.');}}}>{controls}</SurfacePageProposal>;
