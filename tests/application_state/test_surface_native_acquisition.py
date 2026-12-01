@@ -317,7 +317,10 @@ def test_actual_sdk_selects_multiple_extents_with_one_core_capture_and_complete_
             from application_state.agent_conversation.jev_retrieval_contract import decode_selection
             step = case.steps[-1]
             dispatch = SimpleNamespace(parent=step.parent, authorization=step.auth,
-                selection=decode_selection(step.parent, DecisionResult.model_validate_json(step.proof['response_json'])),
+                selection=decode_selection(
+                    step.parent, DecisionResult.model_validate_json(step.proof['response_json']),
+                    expected_model=step.auth.model,
+                ),
                 selection_event=step.selection)
             driver.current = dispatch
             if interrupted:
