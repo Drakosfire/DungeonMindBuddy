@@ -1,5 +1,6 @@
 """One explicitly selected corpus scan; no prose is added to model context."""
 from hashlib import sha256
+from itertools import groupby
 import re
 from contextlib import ExitStack, closing, nullcontext
 from collections import Counter, defaultdict
@@ -853,7 +854,9 @@ class NativeBodyNavigation:
         if (not handles or len(set(handles)) != len(handles)
                 or any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles)):
             raise ValueError("Native source selection differs from its offered current catalog")
-        from .native_retrieval_activity import observe_native_retrieval, observe_native_retrieval_completions
+        from .native_retrieval_activity import (
+            observe_native_retrieval, observe_native_retrieval_completions, observe_native_retrieval_starts,
+        )
         completed_handles = set()
         for index, handle in enumerate(handles):
             if handle in completed_handles or handle not in offered or self._fulfilled_in_current_selection(handle):
@@ -947,15 +950,17 @@ class NativeBodyNavigation:
                 reads = []
                 trace = getattr(a, "trace", None)
                 try:
-                    for h, grant, label in body_group:
-                        observe_native_retrieval(a, operation, h, label=label)
-                        digest = grant.catalog_sha256
+                    for digest, same_body in groupby(body_group, key=lambda row: row[1].catalog_sha256):
+                        group = tuple(same_body)
+                        observe_native_retrieval_starts(a, operation, tuple((handle, label)
+                            for handle, _, label in group))
                         if digest not in captures:
                             member = catalogs[digest].source
                             with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
                                 text = read_member(body_authority, member)
                             captures[digest] = NativeBodyCapture(body_authority, member, text)
-                        reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id))
+                        reads.extend(dict(event_id=uuid4(), authorization_event_id=grant.event_id)
+                                     for _, grant, _ in group)
                 finally:
                     if reads:
                         results = self._commit('observe_native_body_reads', reads=tuple(reads),
