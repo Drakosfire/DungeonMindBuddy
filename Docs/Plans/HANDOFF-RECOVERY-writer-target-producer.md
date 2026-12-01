@@ -1,7 +1,24 @@
 # Recovery: semantic writer targets
 
-**ACTIVE for serving-tree integration and requalification; no merge or
-activation.** The user authorized
+**ACTIVE: alternate live-based release; earlier release holds below are historical.**
+The user authorized the recovery objective through production and prioritized the
+Stafl blank-page workflow. #5247 is live at `5a5ff8f95ee195444f51fca7e959da481a193c4f`
+([deployment run 144](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46550942590)).
+The configured retrieval serving branch has since advanced with unrelated work.
+The operator runbook supports a configured serving branch; use the dedicated
+`codex/recovery-live-release`, created at that live revision, as #5253's base.
+No retrieval source or branch is reset. Merge and release #5253 first, rebase
+and requalify #5249 against the resulting live release, then #5261 in the same
+way. These are serial releases, not a claim that any slice alone fixes Stafl.
+Before each merge or publication, recheck the actual live image, exact PR head,
+independent review, required checks, rollback, source parent and concurrent
+publisher; verify the alternate branch tip and its first-parent relationship.
+Select the alternate branch in the existing protected publisher configuration
+only for a coordinated publication and restore the previous value afterward;
+never interfere with another in-progress publisher. Test the signed-in Stafl
+workflow after all slices are live. The broader recovery goal remains open.
+
+**Earlier integration state (superseded by the alternate release above).** The user authorized
 the broader recovery and production delivery. The page-offer reader
 [#5254](https://github.com/Drakosfire/DungeonMindBuddy/pull/5254) merged as
 `c3fdd10cd663c8807c8a3c5ea2cb378d554e8f5e` and is live via
