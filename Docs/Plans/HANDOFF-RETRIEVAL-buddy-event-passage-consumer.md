@@ -87,10 +87,20 @@ In local source-only controls, Q04 returned 14 rows and Q09 returned 12.
 Both controls were complete and supplied Event support inside both required
 Buddy sections for their case. The broad failure is upstream of final
 output selection. Increasing only the 32-row return limit cannot recover
-these witnesses. This trace did not isolate which upstream limit removed
-the witness sources. Any fix must derive bounded prioritization from ordinary
-request scope without using the evaluator's witness identities. Requalify
-the broad ordinary route before activation.
+these witnesses. A second two-read trace at the same landed pin and digest
+identified the first exclusion. Both broad requests reached 251 placement
+subjects from 265 Q04 and 266 Q09 source postings. Core kept the first 128
+subjects sorted by identifier before checking labels and passage extents.
+Q04's witness source had one eligible placement subject at that boundary and
+Q09's had three. None reached the retained subject set.
+
+Core owns the subject and result budgets. Buddy owns any ordinary request
+signals used to prioritize within authorized scope. Changing input pin order
+alone cannot fix the landed implementation because Core sorts source keys and
+placement subjects. A successor must demonstrate both required sections in
+the bounded results and then on ordinary ballots, with the existing work
+limits, one read per discovery and the same truncation behavior. Keep Gold
+out of runtime prioritization. Requalify the broad route before activation.
 
 No baseline or provider was rerun. The disposable Core fixture was removed.
 The ordered broad result export contains source and Graph identities only,
