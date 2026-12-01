@@ -338,13 +338,15 @@ class PlanJevDriver:
             query = getattr(self.adapter, 'native_query', None)
             if isinstance(query, NativeGraphQueryV4):
                 if any(handle.startswith("native-object:") for handle in selected.selected_handles):
-                    catalog = object_record_catalog(query)
-                    for family, attempts in (("statement", self.native_statement_attempts),
-                                             ("assertion", self.native_assertion_attempts)):
-                        ids = catalog.record_ids(selected.selected_handles,
-                            assertion=family == "assertion", attempted=attempts)
-                        if ids:
-                            self._read_native(family, ids)
+                    from .native_object_navigation import read_selected_objects
+
+                    attempts = {"statement": self.native_statement_attempts,
+                                "assertion": self.native_assertion_attempts}
+                    for family, ids, unavailable in read_selected_objects(
+                            self.adapter, query, object_record_catalog(query), admitted):
+                        attempts[family].update(ids)
+                        if unavailable:
+                            self.gaps.append(f"native_{family}_support_unavailable")
             elif isinstance(query, NativePlanQueryV1):
                 selected_ids = [m.statement_id for m in query.matches if selection_handle(query, m) in selected.selected_handles]
                 if selected_ids:
@@ -812,8 +814,8 @@ class PlanJevDriver:
         )
         from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
         from .build_pending_app_pages import _commit
-        from .build_pending_native_retrieval import _read_selected_objects, _read_statblock, _statblock_catalog
-        from .native_object_navigation import object_candidates, object_read_state
+        from .build_pending_native_retrieval import _read_statblock, _statblock_catalog
+        from .native_object_navigation import object_candidates, object_read_state, read_selected_objects
         from .native_retrieval_runtime import apply_selected_corpus_reads, conclude_final_batch
         from .native_source_navigation import navigator
 
@@ -884,7 +886,7 @@ class PlanJevDriver:
                         authorize_current_access=adapter.pending_build_access)
                     read_pages.add(handle)
             if object_catalog is not None:
-                _read_selected_objects(adapter, query, object_catalog, selected)
+                read_selected_objects(adapter, query, object_catalog, selected)
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.
             eligible_reads = native_offers - settled - metadata
