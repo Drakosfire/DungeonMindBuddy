@@ -1855,7 +1855,7 @@ class AgentConversationService:
     def _lock_execution_append_turn(self, conn, world_id, turn_id):
         return repo.lock_turn(conn, world_id, turn_id)
 
-    def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution):
+    def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution, locked_turn=None):
         from .native_execution import BuildPendingExecutionV1, NativeBuildActionV1, NativePlayActionV1, SurfaceNativeExecutionV1
 
         checkpoint_surface = (type(execution) is BuildPendingExecutionV1
@@ -1864,8 +1864,10 @@ class AgentConversationService:
         if checkpoint_surface and conn.execute(
             "SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn_id,),
         ).fetchone() is not None:
-            previous = self._lock_execution_append_turn(conn, world_id, turn_id)
-            if previous is None or previous.revision != expected_revision:
+            # Reuse a turn only while the caller still holds its original lock.
+            previous = locked_turn if locked_turn is not None else self._lock_execution_append_turn(conn, world_id, turn_id)
+            if previous is None or (previous.world_id, previous.turn_id, previous.revision) != (
+                    world_id, turn_id, expected_revision):
                 return None
             return repo.append_retrieval_checkpoint(conn, previous, execution)
         return repo.update_graph_execution(conn, world_id=world_id, turn_id=turn_id,
@@ -2682,7 +2684,7 @@ class AgentConversationService:
                 else:
                     updated = self._persist_execution_append(
                         conn, world_id=world_id, turn_id=turn_id,
-                        expected_revision=expected_revision, execution=updated_execution,
+                        expected_revision=expected_revision, execution=updated_execution, locked_turn=turn,
                     )
             if (
                 updated is not None and isinstance(event, ValidatedSourceReadEventV2)
@@ -4226,7 +4228,7 @@ class AgentConversationService:
         if turn.claim_expires_at <= repo.database_clock(conn):
             raise ApplicationStateConflictError('Pending claim expired before verified append')
         updated = self._persist_execution_append(conn, world_id=turn.world_id, turn_id=turn.turn_id,
-            expected_revision=expected_revision, execution=execution)
+            expected_revision=expected_revision, execution=execution, locked_turn=turn)
         if updated is None:
             raise ApplicationStateConflictError('Pending verified append lost its claim fence')
         return updated, True

@@ -627,7 +627,7 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
             **({'native_world_id': 'foreign-native'} if state.foreign_source else {}))
         query = prepared_query(authority).model_copy(update={'question': current.user_text})
         return authority, query
-    def persist(_conn, *, world_id, turn_id, expected_revision, execution):
+    def persist(_conn, *, world_id, turn_id, expected_revision, execution, locked_turn=None):
         assert _conn is conn and state.depth == 1
         if state.cas_failure:
             return None
