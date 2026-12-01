@@ -1457,7 +1457,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     if cite_optional_page:
                         handle, = properties["citations"]["items"]["properties"]["source"]["enum"]
                         candidate["citations"].append({"source": handle,
-                            "quote": "The linen inventory lists six towels.",
+                            "quote": ("A fabricated quotation." if failure == "retry_invalid_citation" and len(self.calls) == 1
+                                      else "The linen inventory lists six towels."),
                             "supports": proposal_markdown if contextual else "| towels | 6 |"})
                 if failure == 'target_unavailable' and len(self.calls) == 1:
                     candidate.update(target='unavailable', replacement_markdown='', summary='Untrusted provider summary.')
@@ -4645,3 +4646,77 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
     assert len(recovered) == 1
     assert len(result.requests) == 2
     assert "Before heading to sleep Stafl asks" in result.source_content
+
+
+@pytest.mark.parametrize('observed', [False, True])
+def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, tmp_path, monkeypatch, application_state_dsn, observed):
+    from copy import deepcopy
+    from application_state.build_proposal.service import BuildProposalService
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+
+    def dispatch(client, world, body, decisions):
+        if observed:
+            body['build_authored_references'] = None
+        first = client.post('/api/live/agent/turn', json=body)
+        assert first.status_code == 503, first.text
+        service = AgentConversationService()
+        conversation = service.get_active_conversation(world)
+        rows = service.list_turns(world, conversation.conversation_id)
+        assert len(rows) == 1
+        failed = service.inspect_turn(world_id=world, turn_id=rows[0].turn_id)
+        assert failed.status == 'interrupted'
+        assert type(failed.graph_context_receipt) is SurfaceNativeContextReceiptV1
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+        assert uses_build_source_observation(failed.graph_context_execution) is observed
+        if observed:
+            import psycopg
+            from application_state.agent_conversation import retry as retry_owner
+            with psycopg.connect(application_state_dsn) as conn:
+                assert retry_owner._settled(conn, failed) == 'ready'
+                with monkeypatch.context() as prior:
+                    prior.setattr(retry_owner, '_settled_observed_build_proposal', lambda *_args, **_kwargs: False)
+                    assert retry_owner._settled(conn, failed) == 'unverified'
+        failed_key = UUID(body['build_write_capability']['idempotency_key'])
+        proposal = BuildProposalService().get(world, failed_key)
+        assert proposal.state == 'failed' and 'fabricated quotation' in proposal.raw_response
+        prefix = f'/api/live/agent/worlds/{world}/conversations/{conversation.conversation_id}'
+        context = client.get(prefix + '/retry-context', params={'turn_ids': str(failed.turn_id)})
+        assert context.status_code == 200 and context.json()['turns'][0]['context']['eligible'], context.text
+        retained = client.get(prefix + f'/turns/{failed.turn_id}/discussion-retry-input', params={'revision': failed.revision})
+        assert retained.status_code == 409 and retained.json()['detail']['code'] == 'build_authoring_retry_required', retained.text
+        if observed:
+            question = deepcopy(body)
+            question['turn_id'] = str(uuid4())
+            question['retry_of'] = {'turn_id': str(failed.turn_id), 'revision': failed.revision,
+                'question_only': True, 'answer_in_conversation': True}
+            question.pop('build_write_capability', None)
+            question.pop('build_authored_references', None)
+            calls = len(decisions.calls)
+            refused = client.post('/api/live/agent/turn', json=question)
+            assert refused.status_code == 409 and refused.json()['detail']['code'] == 'build_retry_unavailable', refused.text
+            assert len(decisions.calls) == calls
+            assert len(service.list_turns(world, conversation.conversation_id)) == 1
+        retry = deepcopy(body)
+        retry['turn_id'] = str(uuid4())
+        retry['retry_of'] = {'turn_id': str(failed.turn_id), 'revision': failed.revision}
+        retry['build_write_capability']['idempotency_key'] = str(uuid4())
+        result = client.post('/api/live/agent/turn', json=retry)
+        assert result.status_code == 200, result.text
+        recovered = BuildProposalService().get(world, UUID(retry['build_write_capability']['idempotency_key']))
+        assert recovered.state == 'proposed' and not recovered.inserted_in_draft
+        citation, = recovered.proposal.citations
+        assert citation.quote == 'The linen inventory lists six towels.'
+        assert citation.supports == '| towels | 6 |'
+        replay = client.post('/api/live/agent/turn', json=retry)
+        assert replay.status_code == 200 and replay.json()['knowledge_context']['delivery_replay'] is True, replay.text
+        assert service.inspect_turn(world_id=world, turn_id=failed.turn_id) == failed
+        assert BuildProposalService().get(world, failed_key) == proposal
+        return result
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, 'retry_invalid_citation', True, False, True,
+        requested_work='write_current_page', source_need='source_lookup',
+        message='Add a supply note using the towel count from Optional lore.',
+        proposal_markdown='| towels | 6 |', read_optional_page=True, cite_optional_page=True,
+        capture_pending=True, dispatch=dispatch)
+    assert case.response.status_code == 200
+    assert len(case.writer.calls) == 2

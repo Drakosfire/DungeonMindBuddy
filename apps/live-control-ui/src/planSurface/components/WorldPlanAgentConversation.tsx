@@ -5068,7 +5068,7 @@ export function WorldPlanAgentConversation({
   async function retrySavedMessage(row: WorldAgentConversationHistoryTurn, originalRequest?: "resume" | "selection") {
     const snapshot = messagePageRef.current ? messagePresentation(messagePageRef.current) : null;
     const generation = historyGenerationRef.current, fence = askPresentationFenceKey;
-    const placementEpoch = buildPlacementEpoch;
+    const placementEpoch = buildPlacementEpoch, placementFence = buildPlacementFenceKey;
     if ((!isBuild && isReadOnly) || !snapshot || !snapshot.turns.some(item => sameSavedMessage(item, row)))
       throw new Error('This saved question is no longer selected. Nothing was sent.');
     const full = await readExactMessageTurn(snapshot, row);
@@ -5087,6 +5087,39 @@ export function WorldPlanAgentConversation({
       if (!originalRequest) {
         if (current.active_conversation_id !== snapshot.conversation_id)
           throw new Error('The conversation changed while checking this question. Nothing was sent.');
+        let authoringRequired = false;
+        if (savedRetry.eligible) {
+          if (requestRef.current || surfacePreparationRef.current || pendingPlayTurn || sharedConversation?.pendingTurn)
+            throw new Error('Another request is already being prepared. Nothing was sent.');
+          const token = Symbol('build-retry-probe');
+          requestRef.current = {token, scopeKey, fenceKey: snapshot.world_id};
+          setSending(true);
+          let probeOwned = false;
+          try {
+            await readDiscussionRetryInput(snapshot.world_id, snapshot.conversation_id!, savedRetry.turn_id, savedRetry.revision);
+          } catch (reason) {
+            if (reason instanceof LiveApiError && reason.status === 409 && reason.code === 'build_authoring_retry_required') authoringRequired = true;
+            else throw reason;
+          } finally {
+            probeOwned = requestRef.current?.token === token;
+            if (probeOwned) { requestRef.current = null; setSending(false); }
+          }
+          const afterProbe = historySnapshotRef.current;
+          if (!probeOwned || !latestRef.current.mounted || !surfaceVisibleRef.current || !latestRef.current.buildSurface
+            || latestRef.current.verifiedWorldId !== snapshot.world_id || generation !== historyGenerationRef.current
+            || latestRef.current.buildPlacementEpoch !== placementEpoch
+            || latestRef.current.buildPlacementFenceKey !== placementFence || !afterProbe
+            || !sameHistoryPointer(afterProbe, snapshot) || afterProbe.active_conversation_id !== snapshot.conversation_id)
+            throw new Error('The page or conversation changed while checking this retry. Nothing was sent.');
+        }
+        if (authoringRequired) {
+          const references = full.authored_references ?? (savedRetry.schema === 'dmb_turn_retry_context_row_v2' ? savedRetry.authored_references : null);
+          if (row.authored_references && canonicalJson(row.authored_references) !== canonicalJson(references))
+            throw new Error('The saved question references could not be verified. Refresh the conversation. Nothing was sent.');
+          setRetryPresentationOrigin({scopeKey,turnId:full.turn_id});
+          await retryBuildTurn(full);
+          return;
+        }
         setRetryPresentationOrigin({scopeKey,turnId:full.turn_id});
         await submitPlay(undefined, false, full.user_text, undefined, undefined, savedRetry);
         return;
@@ -6861,7 +6894,7 @@ export function WorldPlanAgentConversation({
               : turn.provenance.surface_id === 'plan' && turn.provenance.primary_work.object_id === documentId)
             && history?.active_conversation_id === history?.conversation_id
             && <>
-              <ConversationRecovery question={turn.user_text} blocked={composerBusy} onRetry={() => retrySavedMessage(turn)}/>
+              <ConversationRecovery question={turn.user_text} blocked={composerBusy} label={isBuild ? "Retry" : undefined} onRetry={() => retrySavedMessage(turn)}/>
               {isBuild && <details><summary>Original request options</summary>{selectPassage ? passagePrompt(() => retrySavedMessage(turn, "selection"))
                 : <ConversationRecovery question={turn.user_text} blocked={composerBusy}
                     label="Resume original request" onRetry={() => retrySavedMessage(turn, "resume")}/>}</details>}
@@ -7052,7 +7085,7 @@ export function WorldPlanAgentConversation({
           {!historicalAttempt && isBuild && turn.provenance.surface_id==='build'
             && (turn.retry_context?.eligible || turn.retry_context?.reason === 'send_again')
             ? <>
-                <ConversationRecovery question={turn.user_text} blocked={composerBusy} onRetry={() => retrySavedMessage(turn)}/>
+                <ConversationRecovery question={turn.user_text} blocked={composerBusy} label={isBuild ? "Retry" : undefined} onRetry={() => retrySavedMessage(turn)}/>
                 {turn.retry_context?.eligible && <details><summary>Original request options</summary>{selectPassage
                   ? passagePrompt(async () => {setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);})
                   : <ConversationRecovery question={turn.user_text} blocked={composerBusy}

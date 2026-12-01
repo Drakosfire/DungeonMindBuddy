@@ -1,6 +1,6 @@
 # Preserve explicitly requested sources in opening-session offers
 
-ACTIVE under the user's recovery-through-production objective. Branch
+SETTLED on main by #5322 at `def1b769a18ecfdbaf1f61db984e97d1ae7aa48a`; this mainline lease is released. The serving port and production outcome remain separate. The original assignment was ACTIVE under the user's recovery-through-production objective. Branch
 `codex/opening-session-explicit-sources` starts from `origin/main` at
 `ea7cd997fa55cc9e7140b98dc73e318ad67308e5`. This is the main-owner correction
 for review findings on serving port #5321 of merged #5177. This owner uses the
