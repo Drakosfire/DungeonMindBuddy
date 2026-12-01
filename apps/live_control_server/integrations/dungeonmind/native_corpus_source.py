@@ -294,6 +294,8 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
     # The lease opens lazily when a resolver reaches the App registry.
     # Wrapped resolvers still share the transport, with fresh read snapshots.
     with reuse_world_read_connection():
+        if prepared.resolve_identity(managed_world_id) != prepared.binding:
+            raise ValueError("Native source ownership changed before capture")
         opened_members = []
         unavailable = 0
         if pairs:
@@ -311,8 +313,6 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                         evidence = fallback
                         opened = open_admitted_native_text(scoped_access, evidence.evidence_ref_id)
                     if opened.status == "available":
-                        if prepared.resolve_identity(managed_world_id) != prepared.binding:
-                            raise ValueError("Native source ownership changed during opening")
                         opened_members.append((pair, evidence, opened))
                     else:
                         unavailable += 1

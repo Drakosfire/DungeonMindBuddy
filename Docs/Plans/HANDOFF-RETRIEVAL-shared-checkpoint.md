@@ -714,3 +714,14 @@ work, pointer and claim boundary. Record exact scope or verified lack
 of scope. Retained observed receipts and settled retry coordinates
 keep their existing behavior. Verify anchored zero Core access,
 available and unavailable lookup, exact citations, and Stafl recovery.
+
+### Check the App World around initial source capture
+
+Serial after #5372, base `9a6601755e`, branch
+`codex/check-world-binding-once-per-source-batch`. Owns shared Core
+source capture and its focused access tests. Delete the identical App
+World binding lookup after every available source in a coherent batch.
+Check the prepared binding before entering Core and after source
+provenance and exact member validation. Keep per-source Core current
+access, exact bytes and witness fallback. Verify source parity, the
+two-bracket ordering, failure on binding drift, and provenance refusal.

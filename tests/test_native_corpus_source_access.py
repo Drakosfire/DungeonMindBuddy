@@ -632,13 +632,20 @@ def test_corpus_batches_provenance_for_verified_sources(lane, monkeypatch):
     monkeypatch.setattr(view_type, "get_provenance_snapshot", observe)
     original_batch = owner.open_admitted_native_text_batch
     batches = []
+    order = []
+
+    def resolve(world_id):
+        order.append(("binding", world_id))
+        return lane.bound
 
     def observe_batch(access, ids):
+        order.append(("Core open", len(ids)))
         batches.append(tuple(ids))
         return original_batch(access, ids)
 
     monkeypatch.setattr(owner, "open_admitted_native_text_batch", observe_batch)
-    result = capture(lane, prepared=prepared)
+    result = capture(lane, prepared=replace(prepared, resolve_identity=resolve))
+    assert order == [("binding", "managed"), ("Core open", 2), ("binding", "managed")]
     assert batches == [tuple(r.bindings[0].evidence_ref_id for r in sorted(
         receipts, key=lambda receipt: (receipt.source_artifact_id, receipt.source_revision_id)))]
     assert requests == [
