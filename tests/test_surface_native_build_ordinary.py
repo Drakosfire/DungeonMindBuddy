@@ -1182,7 +1182,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                         excerpt_handles=[r['excerpt_handle'] for r in exposed]))
                 else:
                     assert all(r.excerpt.text not in json.dumps(frame) for r in acquired)
-            if using_prior_citations:
+            if using_prior_citations and (source_answer_output != "creative" or frame["native_body_evidence"]["excerpts"]):
                 exposed = frame["native_body_evidence"]["excerpts"]
                 assert exposed
                 retained = next((event for event in self.adapter.turn.graph_context_execution.events
@@ -5441,3 +5441,58 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
     path = tuple((session, command) for session, command in commands if command in (*discovery, *ballot))
     assert tuple(command for _, command in path) == (*discovery, *ballot)
     assert all(session is path[0][0] for session, _ in path)
+
+
+def test_ordinary_anchored_build_never_resolves_core(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services import native_graph_reads
+
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        with monkeypatch.context() as patch:
+            patch.setattr(native_corpus_source, "observe_build_source_pointer",
+                lambda **_: pytest.fail("Anchored Build looked up Core coordinates"))
+            patch.setattr(native_graph_reads, "prepare_query",
+                lambda *args, **kwargs: pytest.fail("Anchored Build prepared a Graph query"))
+            return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work="discuss", source_need="anchored", source_answer_output="creative",
+        message="Discuss this proposed direction without looking anything up.",
+        capture_pending=True, dispatch=send)
+    assert case.response.status_code == 200, case.response.text
+    assert case.turn.graph_context_receipt.source_authority.resolution_pending
+    kinds = {event.kind for event in case.turn.graph_context_execution.events}
+    assert "build_opening_intent_selected_v1" in kinds
+    assert kinds.isdisjoint({"native_build_source_settled_v1", "native_build_source_unavailable_v1",
+                             "native_retrieval_authorized_v1", "build_related_page_read_v1"})
+
+
+def test_ordinary_build_records_missing_core_only_after_source_scope(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services import native_graph_reads
+    from application_state.agent_conversation.build_source_free import BuildSourceObservationV1
+
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+
+        def missing(**fields):
+            assert any("source_need" in json.loads(call.content)["questions"] for call in decisions.calls)
+            return BuildSourceObservationV1(managed_world_id=fields["managed_world_id"], binding=None,
+                requested_revision_id=fields["revision_id"], observed_head_revision_id=None)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(native_corpus_source, "observe_build_source_pointer", missing)
+            patch.setattr(native_graph_reads, "prepare_query",
+                lambda *args, **kwargs: pytest.fail("Missing Core unexpectedly prepared a Graph query"))
+            return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work="discuss", source_need="source_lookup", source_answer_output="creative",
+        message="What do the played sessions establish about the local node?",
+        capture_pending=True, dispatch=send)
+    assert case.response.status_code == 200, case.response.text
+    event, = [e for e in case.turn.graph_context_execution.events if e.kind == "native_build_source_unavailable_v1"]
+    assert event.failure_code == "native_source_identity_unavailable"
+    assert not any(e.kind in {"native_retrieval_authorized_v1", "build_writer_evidence_selection_v2"}
+                   for e in case.turn.graph_context_execution.events)

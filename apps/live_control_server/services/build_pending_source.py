@@ -5,7 +5,7 @@ from uuid import uuid4
 from application_state.agent_conversation import types as ledger
 from application_state.agent_conversation.build_source_free import build_observations
 from application_state.agent_conversation.build_pending_native import observed_build_source
-from application_state.agent_conversation.native_execution import uses_build_source_observation
+from application_state.agent_conversation.native_execution import NativeBuildSourceUnavailableV1, uses_build_source_observation
 from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
 from application_state.agent_conversation.native_plan_statements import NativePlanQueryUnavailableV1
 
@@ -27,9 +27,13 @@ class PendingBuildSourcePreparation:
         self.prepare_source, self.resolve_query = prepare_source, resolve_query
         self.resolve_identity, self.reopen_query = resolve_identity, reopen_query
 
-    def _captured_identity(self, turn, world_id):
-        observed, _ = build_observations(turn.graph_context_receipt)
-        binding = observed.binding
+    def _observe(self, revision):
+        from ..integrations.dungeonmind.native_corpus_source import observe_build_source_pointer
+
+        return observe_build_source_pointer(managed_world_id=self.world_id, principal=self.principal,
+            revision_id=revision)
+
+    def _captured_identity(self, binding, world_id):
         if world_id != self.world_id or binding is None:
             raise ValueError('Pending source identity differs from its captured World')
         current = self.resolve_identity(world_id)
@@ -38,16 +42,30 @@ class PendingBuildSourcePreparation:
             raise ValueError('Pending source ownership changed before preparation')
         return current
 
-    def _authorize(self, conn, turn, prepared):
+    def _authorize(self, conn, turn, prepared, *, unavailable_scope=None):
         if (not uses_build_source_observation(turn.graph_context_execution)
                 or turn.world_id != self.world_id or self.principal.role != 'gm'
                 or getattr(self.principal, 'managed_world_id', self.world_id) != self.world_id
                 or self.app_access(conn, turn, None) is not True):
             return False
         observed, _ = build_observations(turn.graph_context_receipt)
-        binding = observed.binding
-        if binding is None or observed.requested_or_observed_revision is None:
-            return False
+        if observed.resolution_pending:
+            if prepared is None:
+                return True
+            if type(prepared) is ledger.NativeCorpusUnavailableV1:
+                current = self._observe(observed.requested_revision_id)
+                expected = ('native_source_identity_unavailable' if current.binding is None else
+                            'native_source_head_unavailable' if current.requested_or_observed_revision is None else None)
+                return current == unavailable_scope and prepared.failure_code == expected
+            if type(prepared) is not tuple or len(prepared) != 2 or type(prepared[0]) is not ledger.NativeCorpusAuthorityV1:
+                return False
+            binding = prepared[0]
+            if observed.requested_revision_id is not None and binding.revision_id != observed.requested_revision_id:
+                return False
+        else:
+            binding = observed.binding
+            if binding is None or observed.requested_or_observed_revision is None:
+                return False
         current = self.resolve_identity(self.world_id)
         fields = ('managed_world_id', 'native_world_id', 'binding_version', 'provisioning_id')
         if any(getattr(current, field) != getattr(binding, field) for field in fields):
@@ -55,21 +73,22 @@ class PendingBuildSourcePreparation:
         if prepared is not None:
             if (type(prepared) is not tuple or len(prepared) != 2
                     or type(prepared[0]) is not ledger.NativeCorpusAuthorityV1
-                    or prepared[0].revision_id != observed.requested_or_observed_revision
+                    or (not observed.resolution_pending
+                        and prepared[0].revision_id != observed.requested_or_observed_revision)
                     or any(getattr(prepared[0], field) != getattr(binding, field) for field in fields)):
                 return False
         return True
 
-    def _source(self, turn, stored=None):
-        observed, _ = build_observations(turn.graph_context_receipt)
-        revision = observed.requested_or_observed_revision
-        if observed.binding is None or revision is None:
+    def _source(self, observed, stored=None):
+        binding = stored[0] if stored is not None else observed.binding
+        revision = stored[0].revision_id if stored is not None else observed.requested_or_observed_revision
+        if binding is None or revision is None:
             raise ValueError('Pending source has no captured scope to prepare')
         context, authority = self.prepare_source(self.world_id, self.principal, revision_id=revision,
-            resolve_identity=lambda world_id: self._captured_identity(turn, world_id))
+            resolve_identity=lambda world_id: self._captured_identity(binding, world_id))
         if (context is None or type(authority) is not ledger.NativeCorpusAuthorityV1
                 or context.authority != authority or authority.revision_id != revision
-                or any(getattr(authority, field) != getattr(observed.binding, field) for field in (
+                or any(getattr(authority, field) != getattr(binding, field) for field in (
                     'managed_world_id', 'native_world_id', 'binding_version', 'provisioning_id'))):
             raise ValueError('Pending source preparation did not verify the captured revision')
         if stored is not None:
@@ -89,13 +108,24 @@ class PendingBuildSourcePreparation:
         observed, _ = build_observations(receipt)
         if observed.managed_world_id != self.world_id:
             raise ValueError('Pending source preparation belongs to another World')
+        if any(type(event) is NativeBuildSourceUnavailableV1 for event in execution.events):
+            return False
         stored = observed_build_source(receipt, execution)
         prepared = []
         if stored is None:
-            if observed.binding is None or observed.requested_or_observed_revision is None:
-                return False  # No later World/head may substitute for an unobserved scope.
+            if not observed.resolution_pending and observed.permits_unavailable_scope_terminal:
+                return False
+            unavailable_scope = None
+
             def materialize(turn):
-                context, authority = self._source(turn)
+                nonlocal unavailable_scope
+                scope = self._observe(observed.requested_revision_id) if observed.resolution_pending else observed
+                if scope.binding is None or scope.requested_or_observed_revision is None:
+                    unavailable_scope = scope
+                    return ledger.NativeCorpusUnavailableV1(managed_world_id=self.world_id,
+                        failure_code=('native_source_identity_unavailable' if scope.binding is None
+                                      else 'native_source_head_unavailable'))
+                context, authority = self._source(scope)
                 query_context, query = self.resolve_query(turn, context)
                 if (type(query) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)
                         or (type(query) is NativeGraphQueryV4 and (query_context is None or query_context.query != query))
@@ -105,10 +135,14 @@ class PendingBuildSourcePreparation:
                 return authority, query
             from .agent_turn_service import _require_fresh_execution_append
             adapter.turn = _require_fresh_execution_append(adapter.fence.commit('settle_pending_build_source',
-                event_id=uuid4(), materialize_source=materialize, authorize_current_access=self._authorize))
+                event_id=uuid4(), materialize_source=materialize,
+                authorize_current_access=lambda conn, turn, prepared: self._authorize(
+                    conn, turn, prepared, unavailable_scope=unavailable_scope)))
+            if type(adapter._broker_execution().events[-1]) is NativeBuildSourceUnavailableV1:
+                return False
         else:
             def reopen(turn, source):
-                context, _ = self._source(turn, source)
+                context, _ = self._source(observed, source)
                 query = source[1]
                 query_context = self.reopen_query(query, self.principal) if type(query) is NativeGraphQueryV4 else None
                 if query_context is not None and query_context.query != query:

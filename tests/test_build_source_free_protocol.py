@@ -2287,23 +2287,21 @@ def pending_startup_case():
     return kwargs, request, principal
 
 
-def test_pending_startup_observes_metadata_between_live_access_checks(monkeypatch):
+def test_pending_startup_freezes_intent_without_core_metadata(monkeypatch):
     from apps.live_control_server.services.agent_turn_service import _prepare_pending_build_startup
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+
     kwargs, request, principal = pending_startup_case()
     calls = []
-    def authorize(world):
-        calls.append(('access', world))
-    def observe(**fields):
-        calls.append(('metadata', fields))
-        return kwargs['source_observation']
-    monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer', observe)
+    monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer',
+        lambda **_: pytest.fail('Build resolved Core before intent'))
     observed, conversation, access = _prepare_pending_build_startup(request,
-        world_id=kwargs['submitted_intent'].world_id, principal=principal, durable_turn=None, authorize_world=authorize)
-    assert observed == kwargs['source_observation'] and conversation is None and callable(access)
-    assert [kind for kind, _ in calls] == ['access', 'metadata', 'access']
-    assert calls[1][1] == {'managed_world_id': principal.managed_world_id,
-        'principal': principal, 'revision_id': request.graph_request.revision_pin}
+        world_id=kwargs['submitted_intent'].world_id, principal=principal, durable_turn=None,
+        authorize_world=calls.append)
+    assert observed.resolution_pending and observed.binding is None
+    assert observed.requested_revision_id == request.graph_request.revision_pin
+    assert conversation is None and callable(access)
+    assert calls == [principal.managed_world_id] * 2
 
 
 @pytest.mark.parametrize('reason', ['references', 'reviewed', 'selected_knowledge', 'graph_selection', 'retry', 'no_owner', 'not_gm', 'reference_image', 'image_move'])
@@ -2364,22 +2362,19 @@ def test_retained_pending_startup_with_image_capture_fails_closed_before_observa
     assert error.value.provider_dispatched is False
 
 
-@pytest.mark.parametrize('deny_after_metadata', [False, True])
-def test_pending_startup_refuses_denied_or_revoked_world_before_dispatch(monkeypatch, deny_after_metadata):
+@pytest.mark.parametrize('revoke', [False, True])
+def test_pending_startup_refuses_denied_or_revoked_world_before_dispatch(monkeypatch, revoke):
     from apps.live_control_server.services.agent_turn_service import _prepare_pending_build_startup, AgentTurnServiceError
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
-    kwargs, request, principal = pending_startup_case()
-    state = {'observed': 0}
-    def observe(**fields):
-        state['observed'] += 1
-        return kwargs['source_observation']
-    def authorize(world):
-        return None if deny_after_metadata and state['observed'] == 0 else False
-    monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer', observe)
+
+    _, request, principal = pending_startup_case()
+    checks = iter([None, False] if revoke else [False])
+    monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer',
+        lambda **_: pytest.fail('Denied Build resolved Core before intent'))
     with pytest.raises(AgentTurnServiceError) as error:
         _prepare_pending_build_startup(request, world_id=principal.managed_world_id,
-            principal=principal, durable_turn=None, authorize_world=authorize)
-    assert error.value.status_code == 403 and state['observed'] == int(deny_after_metadata)
+            principal=principal, durable_turn=None, authorize_world=lambda _: next(checks))
+    assert error.value.status_code == 403
 
 
 @pytest.mark.parametrize('reject_decision', [False, True])
