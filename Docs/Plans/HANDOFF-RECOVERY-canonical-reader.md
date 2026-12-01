@@ -1,6 +1,8 @@
 # Canonical pending-turn compatibility reader
 
-ACTIVE · PRIME · serial reader slice · `codex/recovery-canonical-reader` based on `origin/main` at `7a360efb9c872df6a30087775677efe2356451b3`. The user authorized the recovery program and deployment; retrieval is outside this lane.
+**Mainline lease SETTLED by #5406 at `4a9808a9584f3fc667beb95f880b4b1d3ddb3f0b`; serving reader #5417 deployed at `c1a00a9b98909ec6217ee897232606fff3a09ed7`.** The writer subsequently deployed; its reader remains the compatibility rollback floor. Signed-in production exercised Build request retention and explicit restoration after reload, not all Build/Play acceptance cases. The broader recovery goal remains open.
+
+Original assignment: ACTIVE · PRIME · serial reader slice · `codex/recovery-canonical-reader` based on `origin/main` at `7a360efb9c872df6a30087775677efe2356451b3`. The user authorized the recovery program and deployment; retrieval is outside this lane.
 
 Outcome: Buddy can find, validate, display, explicitly retry, keep, and retire exact per-turn Build/Play envelopes alongside existing legacy records, including conflicts and multiple pending turns. It continues to write new requests only in the legacy format. New code never deletes or overwrites the legacy pending slot as part of cleanup; exact-byte suppression and immutable Keep copies preserve compatibility with existing clients. This is an independently useful reader and rollback floor, not authorization to enable a new writer or automatic retry.
 

@@ -1,6 +1,8 @@
 # Continue an eligible failed Build request in the active editor
 
-## Current canonical-storage re-anchor
+**Mainline lease SETTLED by #5311 at `2e9213c42a5197e4845ef200bff74b91f57b75a2`.** Serving editor #5437 merged into its staging stack; #5438 produced release candidate `de4ab27fb1d10f2e5ec355398f98beaba5a558fe` from the deployed `849bac` parent. The candidate is published but not deployed: reader-fence qualification, production activation and signed-in acceptance remain open. The general durable no-progress budget is also open.
+
+## Historical canonical-storage re-anchor
 
 The serial editor branch is re-anchored on Buddy main `de39be2a8fc244069bda22dbb2810f10eceeabb0`, after the compatible per-turn reader and writer were delivered. The active write scope remains the editor, retry API, focused tests and this handoff; the action catalog entry also records the changed recovery boundary. The current serving parent is `849bac84263c1d45f1e1f2c389477359919c171d`. The source PR must merge first; its serving port must then be based on the actual current serving parent and qualified before deployment.
 
@@ -8,7 +10,7 @@ Use the canonical per-turn key for automatic continuation. Keep legacy shared-sl
 
 Focused mounted cases exercise canonical success, refusal, legacy handling, refresh, navigation, storage failures and retry races; retry API and storage unit tests cover their own boundaries. Real-browser synthetic rehearsals with the retained old UI and source head `24558fbccb8947155a148a6f919196b49df62426` exercised automatic success and newer old-tab work before grant and after grant/before successor admission, including coexistence of the old legacy and new canonical envelopes. Independent review accepted these results for the specific old-tab/newer-work hold; that hold is released for the tested scope. The old competing turn failed in a synthetic writer fixture, not a successful completion. These checks do not prove every browser crash interleaving, live provider success, rollback compatibility or a general durable no-progress budget. Delivery qualification remains open; no deployment or full-goal completion is implied.
 
-**ACTIVE serial editor slice.** The user's recovery-through-production objective remains active. Branch `codex/recovery-automatic-editor` follows the merged #5316, #5307, #5274 and #5282 predecessors and is re-anchored on the main revision above. Repeat exact-head focused verification and independent review. The specific older-tab qualification hold is settled as described above; the serving and production gates remain. This owner uses the existing checkout serially; the serving port is separate.
+**Original assignment: ACTIVE serial editor slice.** The user's recovery-through-production objective remains active. Branch `codex/recovery-automatic-editor` follows the merged #5316, #5307, #5274 and #5282 predecessors and is re-anchored on the main revision above. Repeat exact-head focused verification and independent review. The specific older-tab qualification hold is settled as described above; the serving and production gates remain. This owner uses the existing checkout serially; the serving port is separate.
 
 Ordinary outcome: while the original Build page and conversation remain active,
 a just-submitted request that history proves failed can receive one server-granted
