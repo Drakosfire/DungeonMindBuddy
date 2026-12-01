@@ -305,3 +305,12 @@ to dispatch an already admitted handle to its owner. The selected
 parent and the source reader's live offer and App grants still gate
 every physical read. Verify mixed selections, exact writer settlement,
 interruption and Stafl recovery on an isolated App clone.
+
+### Reuse registry transport through wrapped resolvers
+
+The serial successor to #5335 is `codex/reuse-wrapped-source-registry-read`
+at `c40c401a0b`. It owns shared corpus capture and this handoff. Delete
+the raw-callable identity gate on the existing lazy App read lease.
+The pending Build identity wrapper must reuse the same transport while
+every registry lookup still executes under its own transaction. Verify
+binding-change rejection, batch source identity, and snapshot freshness.

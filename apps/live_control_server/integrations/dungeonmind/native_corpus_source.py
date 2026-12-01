@@ -1,7 +1,7 @@
 """Trusted, read-only native corpus composition through existing Core access."""
 from __future__ import annotations
 
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from functools import cached_property
 from types import MappingProxyType
@@ -291,12 +291,9 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                 and evidence.source_span_ref_id is not None
                 and evidence.can_open_source and evidence.can_highlight_span):
             pairs.setdefault((evidence.source_artifact_id, evidence.source_revision_id), []).append(evidence)
-    from ...services.managed_world_graph_projection import resolve_managed_source_identity
-
-    # Only the production catalog resolver uses the App connection.
-    scope = (reuse_world_read_connection() if pairs and prepared.resolve_identity is resolve_managed_source_identity
-             else nullcontext())
-    with scope:
+    # The lease opens lazily when a resolver reaches the App registry.
+    # Wrapped resolvers still share the transport, with fresh read snapshots.
+    with reuse_world_read_connection():
         opened_members = []
         unavailable = 0
         if pairs:
