@@ -19,7 +19,7 @@ def apply_selected_corpus_reads(sources, handles, offered, *, apply_other=None, 
 
     def read(batch):
         try:
-            sources.select(batch)
+            sources.select(batch, acknowledged=True)
         except (ValueError, ApplicationStateValidationError):
             if on_unavailable is None:
                 raise

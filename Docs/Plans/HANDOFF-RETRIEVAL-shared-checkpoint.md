@@ -739,3 +739,15 @@ available and unavailable outcomes, stale binding before I/O, access
 epoch advancement, exact bytes and integrity failure. Retained #5374
 evidence remains the qualification reference. This slice changes
 neither durable claims nor checkpoint boundaries.
+
+### Reuse acknowledged source ballot for reads
+
+Active serial successor to #5375, base `c34cac7001`, branch
+`codex/reuse-acknowledged-source-ballot`. Owns the shared source
+navigator, shared batch runtime, ordinary Build tests, and this handoff.
+Delete the full live offer reconstruction inside the reader when the
+shared batch driver already filtered handles against the admitted
+selection. Preserve unresolved grant and discovery barriers, exact
+App selection and extent checks, recovery, and the legacy caller.
+Retained #5374 shows 186 first-ballot Q01 passage options and eleven Q09
+ballots. Verify ordinary selection and Stafl recovery locally.

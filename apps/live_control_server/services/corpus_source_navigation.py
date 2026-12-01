@@ -626,20 +626,7 @@ class NativeBodyNavigation:
         turn = self.adapter.fence.turn
         if not isinstance(_navigation_source_authority(self.adapter, turn), NativeCorpusAuthorityV1):
             return ()
-        grant, search, auths, reads = self._events(turn)
-        from application_state.agent_conversation.native_corpus import (
-            NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_required,
-            NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled,
-        )
-        request_owned = request_source_discovery_enabled(turn.graph_context_receipt, turn.graph_context_execution)
-        expected_grant = NativePlanRequestSearchAuthorizedV1 if request_owned else NativeInitialSourceSearchAuthorizedV1
-        if ((request_owned or initial_source_discovery_required(turn.graph_context_execution))
-                and type(grant) is not expected_grant):
-            raise ValueError("Readonly Plan requires initial source discovery before retrieval preparation")
-        if any(auth.event_id not in reads for auth in auths):
-            raise ValueError("Native source read has an unresolved durable grant")
-        if grant is not None and search is None:
-            raise ValueError("Native source search has an unresolved durable grant")
+        grant, search, auths, reads = self._readable_events(turn)
         attempted = {self._handle(auth) for auth in auths}
         acquired = self._acquired_extents()
         opened_pairs = {(catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
@@ -830,7 +817,24 @@ class NativeBodyNavigation:
             require_passage=uses_inspected_passage_selection(execution),
         ))
 
-    def select(self, handles):
+    def _readable_events(self, turn):
+        grant, search, auths, reads = self._events(turn)
+        from application_state.agent_conversation.native_corpus import (
+            NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_required,
+            NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled,
+        )
+        request_owned = request_source_discovery_enabled(turn.graph_context_receipt, turn.graph_context_execution)
+        expected_grant = NativePlanRequestSearchAuthorizedV1 if request_owned else NativeInitialSourceSearchAuthorizedV1
+        if ((request_owned or initial_source_discovery_required(turn.graph_context_execution))
+                and type(grant) is not expected_grant):
+            raise ValueError("Readonly Plan requires initial source discovery before retrieval preparation")
+        if any(auth.event_id not in reads for auth in auths):
+            raise ValueError("Native source read has an unresolved durable grant")
+        if grant is not None and search is None:
+            raise ValueError("Native source search has an unresolved durable grant")
+        return grant, search, auths, reads
+
+    def select(self, handles, *, acknowledged=False):
         from application_state.world_catalog.service import reuse_world_read_connection
 
         # Reuse read transports, with independent registry snapshots. Each
@@ -838,9 +842,9 @@ class NativeBodyNavigation:
         with closing(ExitStack()) as source_session, reuse_world_read_connection():
             batch_session = getattr(self.adapter.fence, "build_source_batch_session", nullcontext)
             with batch_session():
-                return self._select_with_read_session(handles, source_session)
+                return self._select_with_read_session(handles, source_session, acknowledged=acknowledged)
 
-    def _select_with_read_session(self, handles, source_session):
+    def _select_with_read_session(self, handles, source_session, *, acknowledged=False):
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
         from application_state.agent_conversation.native_reads import NativeBodyCapture
         from ..integrations.dungeonmind.native_corpus_source import (
@@ -870,7 +874,13 @@ class NativeBodyNavigation:
                 authority=authority, member=member, principal=context.principal, prepared=context,
             )
 
-        offered = {row.handle for row in self.offered()}
+        if acknowledged:
+            # The shared driver already intersected with the admitted ballot.
+            # App State still binds each grant to the exact current selection.
+            self._readable_events(a.fence.turn)
+            offered = set(handles)
+        else:
+            offered = {row.handle for row in self.offered()}
         if (not handles or len(set(handles)) != len(handles)
                 or any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles)):
             raise ValueError("Native source selection differs from its offered current catalog")
