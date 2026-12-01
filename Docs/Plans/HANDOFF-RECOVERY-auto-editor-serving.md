@@ -1,6 +1,6 @@
 # Port bounded editor retry continuation to serving
 
-**ACTIVE stacked serving editor.** Under the operator's recovery-through-production objective, `codex/recovery-auto-editor-serving` is rebased on serving lock #5338 at `f570e352b1917383ffe46948f9a484f678c96e0e`, after #5332, #5330, #5293 and #5321. Publish and verify #5321, merge and rebase parents in order, then rebase this port on its actual serving parent and repeat checks and review. Main #5311 remains a draft held on old-tab qualification; reconcile its final merged implementation before delivery. Recheck live image and schema.
+**ACTIVE serial serving editor.** Under the operator's recovery-through-production objective, `codex/recovery-auto-editor-serving` is rebased on serving lock #5338, merged at `b233285f58ade94e32645137ae64eabe7b724e93`. The accounting and admission migrations and the lock have not yet been deployed. Repeat focused checks and independent review; retain the old-tab qualification hold on merge and deployment. Main #5311 remains a draft held on that qualification; reconcile its final merged implementation before delivery. Recheck live image and schema.
 
 Outcome: port the reviewed editor continuation for a just-submitted, proven
 settled and unapplied Build failure. Obtain the host grant, recapture the active
