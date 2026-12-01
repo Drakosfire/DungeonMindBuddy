@@ -4,7 +4,7 @@
 The user authorized starting writing on the current blank page without another
 placement choice or insertion action. Parent #5253 is pinned at
 `76e3eeb0b7ed231efd82a2eed73d3b087be6eaa2`; parent #5249 is pinned at
-`13045be4973d7b8bfd039077385c0a60778b58e6`. The merge/rebase order is #5253,
+`df955c1644e48af599b928736cfac9eb1182f3a0`. The merge/rebase order is #5253,
 #5249, then this successor, with each parent integrated and independently
 requalified at the actual serving revision. The intervening serving-parent
 and publisher gates remain open; the pending release decision is not approval.
@@ -12,8 +12,9 @@ and publisher gates remain open; the pending release decision is not approval.
 Lane `codex/recovery-auto-blank-placement`, checkout
 `/home/drakosfire/Projects/.codex/70b8/DungeonMindBuddy`. #5249 transferred
 `BuildComposeProposal.tsx`, `BuildComposeProposal.test.tsx`, and
-`BuildPageProposal.test.tsx`; this lane also owns `BuildPageProposal.tsx`,
-this handoff and the affected action/benchmark entry. No shared conversation
+`BuildPageProposal.test.tsx`, `tests/test_native_build_work_view.py` and the
+affected action/benchmark entry; this lane also owns `BuildPageProposal.tsx`,
+and this handoff. No shared conversation
 controller, server schema, provider, retrieval or other lane's file is in scope.
 The frontend verification lock is shared; use task-owned scratch and one
 reused disposable App clone if the owning-boundary test requires it. Checked
