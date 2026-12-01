@@ -1,6 +1,6 @@
 # Continue an eligible failed Build request in the active editor
 
-ACTIVE under the user's recovery-through-production objective. Branch
+REVIEW HOLD at `bb3f694e345c77fd027f443ace95e13a9bfa0e35`; the user's recovery-through-production objective remains active. Branch
 `codex/recovery-automatic-editor` is stacked on #5307 at exact head
 `646264439f56be8b311dca96b5b6e621fa7a0c53`, after #5274 and #5282. Merge
 and rebase in that order, repeating exact-head checks. This owner uses the
@@ -31,3 +31,14 @@ manual retry compatibility, stored user drafts/references and no unsolicited
 write. Run UI type checks and focused tests; inspect the exact parent-to-head
 diff and obtain independent review. This slice does not establish earlier-session
 retrieval quality, real-provider success or production deployment.
+
+## Cross-tab checkpoint
+
+Independent review found automatic-only locking insufficient: manual Build and
+Play writes and pending-slot removals do not take that lock and can overwrite or
+delete another tab's exact recovery envelope. Split out shared coordination for
+all mutations of the World pending slot, serially owned and based on #5307.
+Rebase this editor PR onto that reviewed parent and repeat mounted cross-tab,
+crash/reload and scope-away/scope-back tests. Do not merge or deploy this draft
+until the shared owner protocol and older-tab behavior are qualified. The
+server's root budget is not a substitute for preserving exact client envelopes.
