@@ -629,6 +629,69 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
 
 
+  it('preserves another tab’s pending request when a Play send waits for the World lock',async()=>{
+    const key=`dmb:world-play-pending-turn:v1:${encodeURIComponent(WORLD)}`;
+    let release!:()=>void;
+    void navigator.locks.request(`dmb:world-pending-turn:${encodeURIComponent(WORLD)}`,()=>new Promise<void>(resolve=>{release=resolve;}));
+    await waitFor(()=>expect(release).toBeDefined());
+    const other={...nativePlayRequestFixture(),client_thread_id:'11111111-1111-4111-8111-111111111111',turn_id:'22222222-2222-4222-8222-222222222222'};
+    const otherBytes=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:other});
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'My next request'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await act(async()=>{await new Promise(resolve=>setTimeout(resolve,25));});
+    expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+    localStorage.setItem(key,otherBytes);await act(async()=>{release();});
+    expect(await screen.findByText(/An earlier Play request still needs recovery/)).toBeInTheDocument();
+    expect(localStorage.getItem(key)).toBe(otherBytes);expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it('does not save or send a Build request when the page changes while waiting for the World lock',async()=>{
+    let release!:()=>void;
+    void navigator.locks.request(`dmb:world-pending-turn:${encodeURIComponent(WORLD)}`,()=>new Promise<void>(resolve=>{release=resolve;}));
+    await waitFor(()=>expect(release).toBeDefined());
+    const bridge=retryBridge(),view=render(<Harness initial="build" buildBridge={bridge}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'Write a timeline'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(bridge.capture).toHaveBeenCalled());
+    view.rerender(<Harness initial="build" buildBridge={bridge} buildSourceRevision={3}/>);
+    await act(async()=>{release();});
+    expect(await screen.findByText(/The page changed. Nothing was sent/)).toBeInTheDocument();
+    expect(localStorage.getItem(`dmb:world-play-pending-turn:v1:${WORLD}`)).toBeNull();
+    expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unsent Play message when browser locking is unavailable',async()=>{
+    Object.defineProperty(navigator,'locks',{configurable:true,value:undefined});
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'An unsent question'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    expect(await screen.findByText(/Browser locking is required/)).toBeInTheDocument();
+    expect(input).toHaveValue('An unsent question');expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+    expect(localStorage.getItem(`dmb:world-play-pending-turn:v1:${WORLD}`)).toBeNull();
+  });
+
+  it('preserves both envelopes when cleanup waits behind another tab replacing the pending slot',async()=>{
+    vi.mocked(postWorldPlayAgentTurn).mockRejectedValue(new Error('Transport interrupted'));
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'Original question'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    const keep=await screen.findByRole('button',{name:'Keep for later',exact:true});
+    const key=`dmb:world-play-pending-turn:v1:${WORLD}`,original=localStorage.getItem(key)!;
+    const originalRequest=JSON.parse(original).request,retainedKey=`${key}:retained:${originalRequest.turn_id}`;
+    const replacement=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:{...originalRequest,turn_id:'99999999-9999-4999-8999-999999999999',message:'Other tab question'}});
+    let release!:()=>void;
+    void navigator.locks.request(`dmb:world-pending-turn:${encodeURIComponent(WORLD)}`,()=>new Promise<void>(resolve=>{release=resolve;}));
+    await waitFor(()=>expect(release).toBeDefined());
+    fireEvent.click(keep);
+    localStorage.setItem(retainedKey,original);localStorage.setItem(key,replacement);
+    await act(async()=>{release();});
+    expect(await screen.findByText('The pending request changed. Its recovery copy was kept.')).toBeInTheDocument();
+    expect(localStorage.getItem(retainedKey)).toBe(original);expect(localStorage.getItem(key)).toBe(replacement);
+    expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['build', 'play'] as const)('keeps an unresolved %s request with exact references and restores it without dispatch', async surface => {
     const refs = authoredReferences([surface === 'build' ? authoredRef('original-box') : {
       schema:'dmb_authored_source_reference_v1',managed_world_id:WORLD,native_world_id:'native',binding_version:1,
