@@ -2684,7 +2684,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     selected = NativeBodyNavigation._select_with_read_session
     advanced = []
 
-    def select_at_newer_epoch(navigation, handles, source_session):
+    def select_at_newer_epoch(navigation, handles, source_session, *, acknowledged=False):
         adapter = navigation.adapter
         context = adapter.native_corpus_context
         if any(handle.startswith("native-body:") for handle in handles):
@@ -2693,10 +2693,14 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 update={"acquisition_epoch": authority.acquisition_epoch + 1}))
             advanced.append(True)
             try:
-                return selected(navigation, handles, source_session)
+                assert acknowledged
+                with monkeypatch.context() as inside_selection:
+                    inside_selection.setattr(navigation, "offered",
+                        lambda: pytest.fail("Acknowledged read rebuilt the source ballot"))
+                    return selected(navigation, handles, source_session, acknowledged=acknowledged)
             finally:
                 adapter.native_corpus_context = context
-        return selected(navigation, handles, source_session)
+        return selected(navigation, handles, source_session, acknowledged=acknowledged)
 
     monkeypatch.setattr(NativeBodyNavigation, "_select_with_read_session", select_at_newer_epoch)
     from application_state.agent_conversation.native_plan_session import _SessionAdmission
