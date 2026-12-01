@@ -1,4 +1,4 @@
-# Recover a verified writer result with invalid citation support
+# Recover a verified writer result with invalid citation spans
 
 **PROPOSED design slice; no runtime activation or write lease yet.** The
 user authorized the general recovery objective through deployment and the
@@ -8,7 +8,9 @@ and retained its response, but failed while preparing the proposal. The
 private diagnostic identifies `writer_dispatch` and the proposal owner's recap
 citation validation. Read-only inspection of the retained result showed six
 citation `supports` values describing claims rather than copying text from the
-replacement; none matched the replacement verbatim. The proposal is terminal
+replacement; none matched the replacement verbatim. Reconstructing the
+writer's offered packet showed all six source handles were offered, but all six
+quotes also failed to match their corresponding offered passages exactly. The proposal is terminal
 `failed`, the page remains unmodified, and this is not a successful production
 acceptance. Do not alter or resend that turn while its recovery path is unknown.
 
@@ -16,7 +18,8 @@ acceptance. Do not alter or resend that turn while its recovery path is unknown.
 
 A valid generated replacement with an invalid citation association can move
 forward through a bounded correction of the association, preserving the source
-and page evidence checks. A correction may identify exact replacement spans;
+and page evidence checks. A correction may identify exact source quotes and
+exact replacement spans within the originally selected source and replacement;
 it cannot invent source evidence, change the page text, choose another page or
 create page or effect authority. A correction provider call requires its own
 separate authorization. The same mechanism must handle related-page and
@@ -28,8 +31,8 @@ This is not permission to attach a quote to arbitrary page text, drop a failed
 citation while claiming the material is fully sourced, bypass access/claim
 checks, or guess semantic correspondence from wording. Original writer output
 and authorization are immutable. The existing owner requires the admitted source
-handle, exact offered and original quote, and exact replacement support; those
-checks continue to apply to any corrected result. Invalid source, empty or
+handle, quote in both the offered passage and original source, and exact
+replacement support; those checks continue to apply to any corrected result. Invalid source, empty or
 ambiguous mapping, stale page, revoked access, a changed conversation or
 unresolved provider outcome must preserve the retained result and expose an
 honest recovery state rather than apply a mutation.
@@ -38,12 +41,15 @@ honest recovery state rather than apply a mutation.
 
 Exact substring checks establish identity, not whether a quote entails a claim
 or whether the proposed page is comprehensively supported. Preserve the full
-ordered original citation set, source/quote identity and multiplicity. Assign
+ordered original citation instances, source identity and multiplicity, and
+retain each original quote as immutable evidence. A corrected quote may differ
+only when it is an exact admitted passage and original-source substring. Assign
 a unique request-local alias to each citation instance, and reject omitted,
 added, swapped or duplicated instance mappings, exact duplicate normalized
 citation records, and conflicting or ambiguous span mappings. Multiple
 distinct citations may share the same source handle, including related-page and
-recap citations with different quotes or supports. The design must explicitly decide how to handle uncertain or
+recap citations with different quotes or supports. The design must explicitly
+decide how to handle uncertain or
 wrong semantic associations and coverage: abstain, qualify the result, use an
 independently authorized verification, or request review. Do not claim that
 string matching or a model correction alone proves semantic support.
@@ -90,7 +96,8 @@ not an assertion that the existing reader or rollback image already supports it.
    an exact response-received writer result. Use request-local citation aliases
    and meaningful task content; keep host IDs, hashes, receipts and telemetry
    out of model input. The correction may choose only exact nonempty spans from
-   the unchanged replacement for already verified citations. Atomically bind
+   the unchanged replacement and an exact quote from each already-admitted original
+source. Do not change the original source choice. Atomically bind
    the response to the original, rerun the full source/quote/support and page
    checks, and continue through the existing proposal, review and save owners.
    A known-not-sent, unknown, stale or lost-acknowledgment state must reconcile
@@ -118,8 +125,8 @@ Check current ownership again before choosing any shared turn or provider file.
 
 Exercise the real persisted proposal/turn owner and ordinary authenticated
 Build route using controlled provider responses, not only a helper function:
-valid unchanged citations; paraphrased support; one and multiple citations, including distinct citations to one source;
-exact Unicode and Markdown; multiple identical spans; unknown source, altered
+valid unchanged citations; paraphrased quotes, paraphrased support, and both;
+one and multiple citations, including distinct citations to one source; exact Unicode and Markdown; multiple identical spans; unknown source, altered
 quote or replacement; missing or duplicate aliases; stale page, claim and
 access; response lost before/after durable acknowledgment; simultaneous workers;
 restart at each receipt boundary; exhausted budget; and readback/rollback of
