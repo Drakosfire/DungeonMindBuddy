@@ -17,8 +17,10 @@ to that character or World. This is an initial source-offer hint, not evidence
 that a real model actually reads or cites the right passages.
 
 Write scope: this handoff, `apps/live_control_server/services/native_source_candidate_scope.py`,
-and `tests/test_native_source_candidate_scope.py` for the exact #5177 port and
-owning regression tests. No ranker, shared native execution, provider prompts,
+only the opened-reference collection in `_scoped_offers` in
+`apps/live_control_server/services/corpus_source_navigation.py`, and
+`tests/test_native_source_candidate_scope.py` for the #5177 port and owning
+regression tests. No ranker, shared native execution, provider prompts,
 frontend, schema, live data or deployment config. The parked #5250 hybrid lane
 does not change these files; it retains its separate retrieval integration.
 
@@ -41,3 +43,8 @@ The correction belongs on main as well: follow this serving change with a serial
 main correction based on current `origin/main`, then independently review and
 reconcile the serving port against that final merged source. No model, character,
 World, or invented source authority may determine the rule.
+
+The actual navigator currently collects opened authored-source references only
+when no search is present. For opening-session questions, collect those same
+existing admitted references even when a search is present, solely so explicitly
+opened later material remains visible. Leave other query behavior unchanged.
