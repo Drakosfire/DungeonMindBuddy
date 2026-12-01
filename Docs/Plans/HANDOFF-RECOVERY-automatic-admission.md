@@ -83,3 +83,15 @@ separately based serving ports. Verify real SQL grant/edge atomicity, races,
 replay, expiry, rollback, previous no-effect and fresh-page checks, old wire
 compatibility, access changes, and model-facing packet content. A compatible
 schema/reader floor and mixed-version rollout remain required before activation.
+
+## Same-conversation sequence fence
+
+The #5311 deferred-recovery review found that a later turn can commit while an
+automatic grant or fresh page capture is in flight. This server-owner slice also
+checks, under the existing World pointer and conversation locks, that no turn
+with a higher conversation sequence exists both when issuing the grant and when
+admitting its successor. The acceptance check and successor insertion remain in
+one transaction. Manual retry and exact replay retain their existing behavior.
+Exercise a real PostgreSQL newer-turn counterexample and competing admissions;
+client-side history checks alone do not close this race. Rebase and re-review
+#5316 and #5311 after the exact parent changes.
