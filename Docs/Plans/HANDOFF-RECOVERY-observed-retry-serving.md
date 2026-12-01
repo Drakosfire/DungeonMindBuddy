@@ -4,10 +4,11 @@
 The operator authorized recovery through production and prioritized the original
 Build request. Source behavior is [#5282](https://github.com/Drakosfire/DungeonMindBuddy/pull/5282)
 at `2f5cc43637fbc1f35c34ec23b9d09dff25d24ef5`. The port branch
-`codex/recovery-observed-retry-serving` starts at the refreshed serving branch
-`codex/recovery-live-release`, `b7f6eebb270d2be3f60f93d917eb5d03d4ce9185`.
-The latest listed successful deployment workflow names that revision; recheck the
-actual live parent and runtime lease before release.
+`codex/recovery-observed-retry-serving` is stacked on the source-offer serving
+port [#5321](https://github.com/Drakosfire/DungeonMindBuddy/pull/5321) at
+`e36935aea8a362c38c71186ce4f91048f0d967c7`. Its serving base is
+`b7f6eebb270d2be3f60f93d917eb5d03d4ce9185`, the last listed successful
+deployment workflow revision; recheck the actual live parent before release.
 
 Outcome: expose the same manual retry admission for an observed Build request
 whose writer response and failed, unapplied proposal are proven settled, while
@@ -18,10 +19,10 @@ repair, schema migration, or historical data mutation is included. The Build
 retry control uses the existing typed probe to select fresh authoring or
 question-only continuation; other errors stop before dispatch.
 
-Serial topology: #5282 targets main and must merge first. This port targets
-`codex/recovery-live-release`; after the main merge, reconcile the exact merged
-source with this port, repeat affected checks and independent exact-head review,
-then merge the port only when required checks and release gates pass. Any later
+Stacked topology: #5321 precedes this port. Merge #5321, then rebase this port
+on its actual serving merge and repeat exact-head review and checks. #5282
+targets main; reconcile its actual merged source before delivering this port.
+Merge this port only when the applicable review and release checks pass. Any later
 automatic producer still requires its own accounting reader and compatible
 rollback floor. No ordinary request or production data may be replayed merely to
 establish eligibility.
