@@ -66,7 +66,8 @@ def test_unavailable_event_metadata_preserves_native_capture(lane, monkeypatch):
     from dungeonmind.domain.errors import PersistenceUnavailableError
     from dungeonmind.infrastructure.postgres import selective_query
 
-    admit(lane)
+    body = BODY + "\n## Afterward\n\nThe watchtower fell."
+    admit(lane, body=body)
     monkeypatch.delenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", raising=False)
     calls = []
 
@@ -82,7 +83,15 @@ def test_unavailable_event_metadata_preserves_native_capture(lane, monkeypatch):
     assert capture(lane) == baseline
     request, = calls
     pin, = request.sources
-    assert pin.content_sha256 == sha256(BODY.encode()).hexdigest()
+    assert request.source_priority == ()
+    assert pin.content_sha256 == sha256(body.encode()).hexdigest()
+
+    ranked = capture(lane, user_text="What happened to the watchtower?")
+    assert ranked.members == baseline.members
+    assert ranked.bodies == baseline.bodies
+    assert ranked.event_passages is None
+    assert calls[-1].source_priority == (pin,)
+    assert len(calls) == 2
 
 
 def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkeypatch):
