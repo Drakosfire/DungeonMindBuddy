@@ -439,9 +439,13 @@ def validate_pending_graph(context, execution):
 
 def effective_plan_source_authority(receipt, events):
     """Project source authority from an already validated execution prefix."""
-    from .native_context import NativePlanSourcePendingV1
+    from .native_context import NativePlanSourcePendingV1, NativePlayWorldPendingV1
+    from .native_play_source_settlement import NativePlaySourceSettledV1
 
     authority = receipt.source_authority
+    if type(authority) is NativePlayWorldPendingV1:
+        settled = next((event for event in events if type(event) is NativePlaySourceSettledV1), None)
+        return settled.authority if settled is not None else None
     if type(authority) is not NativePlanSourcePendingV1:
         return authority
     settled = next((event for event in events

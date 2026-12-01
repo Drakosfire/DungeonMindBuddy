@@ -179,7 +179,9 @@ def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, pas
     from .retained_conversation import native_frame_rows
     body_frame["excerpts"].extend(native_frame_rows(execution, source_authority, body_handle))
     statement_frame = statements.model_frame_records(query, execution)
-    if isinstance(receipt.native_query, NativePlanGraphQueryPendingV1) and query is None:
+    from .native_context import NativePlayWorldPendingV1
+
+    if isinstance(receipt.native_query, (NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1)) and query is None:
         # No Graph was requested; do not label an unqueried catalog complete.
         statement_frame['status'] = 'not_requested'
     return dict(schema=schema, answer_policy=assertions.POLICY, input_status='partial' if partial else 'complete',

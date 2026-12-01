@@ -370,6 +370,12 @@ def play_source_discovery_intent(execution, events):
     action = execution.policy.action
     if type(action) is not NativePlayActionV1 or action.bounded_source_opening is not True:
         return None
+    from .native_play_source_settlement import NativePlaySourceStartedV1, NativePlaySourceSettledV1
+
+    if any(type(event) is NativePlaySourceStartedV1 for event in events) and not any(
+            type(event) is NativePlaySourceSettledV1 and type(event.authority) is NativeCorpusAuthorityV1
+            for event in events):
+        return None
     return next((event for event in events if type(event) is NativePlayIntentSelectedV1
                  and event.operation == 'discover_more' and not event.defers_source_reads), None)
 
@@ -433,8 +439,13 @@ def validate_request_source_search(execution, grant):
 
         settled = settled_source_discovery_owner(execution, prefix)
         build_settlement = build_source_discovery_settlement(execution, prefix)
-        authority_digest = (t.canonical_sha256(build_settlement.source_authority)
-                            if build_settlement is not None else execution.policy.source_authority_sha256)
+        from .native_play_source_settlement import NativePlaySourceSettledV1
+
+        play_authority = next((event.authority for event in prefix
+                               if type(event) is NativePlaySourceSettledV1), None)
+        authority = build_settlement.source_authority if build_settlement is not None else play_authority
+        authority_digest = (t.canonical_sha256(authority) if authority is not None
+                            else execution.policy.source_authority_sha256)
         if (settled is None or grant.source_settlement_event_id != settled.event_id
                 or grant.context_receipt_sha256 != execution.context_receipt_sha256
                 or grant.execution_policy_sha256 != execution.execution_policy_sha256
@@ -639,9 +650,11 @@ def validate_native_body_events(execution):
         source_authority_sha256 = sha256(canonical(settlements[0].source_authority).encode()).hexdigest()
     else:
         from .native_plan_graph_need import NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1
+        from .native_play_source_settlement import NativePlaySourceSettledV1
 
-        authority = next((event.source_authority for event in execution.events
-                          if type(event) in (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1)), None)
+        authority = next((event.authority if type(event) is NativePlaySourceSettledV1 else event.source_authority
+                          for event in execution.events if type(event) in (
+                              NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1, NativePlaySourceSettledV1)), None)
         source_authority_sha256 = t.canonical_sha256(authority) if authority is not None else None
     def authority_commitment():
         # Legacy policies need this field only for the same search/direct-read

@@ -1,0 +1,83 @@
+"""Read the recorded Play source preparation, never initiate a Core read."""
+
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from .native_corpus import NativeCorpusAuthorityV1
+from .native_context import Digest, NativePlayWorldPendingV1
+from .native_plan_assertions import NativeGraphQueryV4, NativePlanQueryV2
+from .native_plan_statements import NativePlanQueryUnavailableV1
+from .native_statement_input import Strict
+from .types import NativeCorpusUnavailableV1
+from .rules_authority_types import canonical_sha256
+
+
+class NativePlaySourceStartedV1(Strict):
+    kind: Literal["native_play_source_started_v1"] = "native_play_source_started_v1"
+    event_id: UUID
+    sequence: int = Field(ge=0, strict=True)
+    intent_event_id: UUID
+    pending_sha256: Digest
+
+
+class NativePlaySourceSettledV1(Strict):
+    kind: Literal["native_play_source_settled_v1"] = "native_play_source_settled_v1"
+    event_id: UUID
+    sequence: int = Field(ge=0, strict=True)
+    started_event_id: UUID
+    authority: NativeCorpusAuthorityV1 | NativeCorpusUnavailableV1
+    query: NativeGraphQueryV4 | NativePlanQueryV2 | NativePlanQueryUnavailableV1
+
+
+def play_source_state(receipt, execution):
+    """Join the exact pending receipt to settled intent and its Core result."""
+    from .native_retrieval import NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1
+    from .types import ProviderAttemptAuthorizedEventV1
+
+    events = execution.events
+    started = [event for event in events if type(event) is NativePlaySourceStartedV1]
+    settled = [event for event in events if type(event) is NativePlaySourceSettledV1]
+    pending = receipt.native_query
+    if type(pending) is not NativePlayWorldPendingV1:
+        if started or settled:
+            raise ValueError("Play source records require a pending Play request")
+        return None
+    action = execution.policy.action
+    if action.surface_id != "play" or pending.question != action.intent.message:
+        raise ValueError("Pending Play source differs from its submitted question")
+    choices = [event for event in events if type(event) is NativePlayIntentSelectedV1]
+    if len(started) > 1 or len(settled) > 1 or len(choices) > 1:
+        raise ValueError("Play source preparation requires one exact intent and settlement")
+    attempts = [event for event in events if isinstance(event, ProviderAttemptAuthorizedEventV1)]
+    if attempts and (type(attempts[0]) is not NativeRetrievalAuthorizedV1
+                     or attempts[0].play_intent_opening is not True):
+        raise ValueError("Pending Play source requires an intent-only first attempt")
+    if started:
+        start = started[0]
+        if (not choices or start.intent_event_id != choices[0].event_id
+                or start.sequence <= choices[0].sequence or choices[0].defers_source_reads
+                or choices[0].operation != "discover_more"
+                or start.pending_sha256 != canonical_sha256(pending)):
+            raise ValueError("Play source preparation requires its actual source intent")
+    if settled:
+        result = settled[0]
+        native_authority = getattr(result.query, "authority", result.query)
+        if (not started or result.started_event_id != started[0].event_id
+                or result.sequence <= started[0].sequence
+                or result.authority.managed_world_id != pending.managed_world_id
+                or native_authority.managed_world_id != pending.managed_world_id):
+            raise ValueError("Play source settlement differs from its exact pending World")
+        if isinstance(result.query, NativePlanQueryV2) and (
+                type(result.authority) is not NativeCorpusAuthorityV1
+                or any(getattr(result.authority, field) != getattr(native_authority, field) for field in (
+                    "native_world_id", "binding_version", "revision_id", "domain_ref", "profile_ref",
+                    "acquisition_epoch"))):
+            raise ValueError("Play source and Graph settlement pins differ")
+    if len(attempts) > 1:
+        source_free = (choices and choices[0].operation == "finish_retrieval"
+                       and not started and not settled)
+        if not source_free and (not settled or settled[0].sequence >= attempts[1].sequence):
+            raise ValueError("Play retrieval requires settled source preparation")
+    return settled[0] if settled else None
