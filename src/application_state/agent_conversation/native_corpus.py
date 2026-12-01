@@ -615,6 +615,27 @@ class NativeBodySectionMatchV1(Strict):
     distinctiveness_rank: int | None = Field(default=None, gt=0)
 
 
+class NativeEventPassageOfferV1(Strict):
+    catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    section_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    label: str = Field(min_length=1)
+    start_byte: int = Field(ge=0, strict=True)
+    end_byte: int = Field(gt=0, strict=True)
+    slice_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class NativeEventPassageProjectionV1(Strict):
+    graph_revision_id: str = Field(min_length=1)
+    complete: bool = Field(strict=True)
+    passages: tuple[NativeEventPassageOfferV1, ...] = Field(max_length=32)
+
+    @model_validator(mode="after")
+    def bounded_projection(self):
+        if len(canonical(self).encode("utf-8")) > 32_768:
+            raise ValueError("Native Event passage projection exceeds its byte bound")
+        return self
+
+
 class NativeBodySearchObservedV1(NativeBodyEvent):
     kind: Literal["native_body_search_observed_v1"] = "native_body_search_observed_v1"
     authorization_event_id: UUID
@@ -622,6 +643,24 @@ class NativeBodySearchObservedV1(NativeBodyEvent):
     matches: tuple[NativeBodySectionMatchV1, ...]
     unavailable_source_count: int = Field(ge=0, strict=True)
     global_completeness: Literal["not_established"] = "not_established"
+
+    event_passage_projection: NativeEventPassageProjectionV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def event_passage_extents(self):
+        projection = self.event_passage_projection
+        if projection is None:
+            return self
+        sections = {(catalog.catalog_sha256, section.section_id): section
+                    for catalog in self.catalogs for section in catalog.sections}
+        for passage in projection.passages:
+            section = sections.get((passage.catalog_sha256, passage.section_id))
+            if section is None or not (
+                section.byte_start <= passage.start_byte < passage.end_byte <= section.byte_end
+            ):
+                raise ValueError("Native Event passage differs from its exact source section")
+        return self
 
 
 class NativeBodyReadAuthorizedV1(NativeBodyEvent):
@@ -860,6 +899,9 @@ def validate_native_body_events(execution):
                     or writer or (isinstance(grant, NativeBodySearchAuthorizedV1)
                         and (outcome != "response_received" or provider != grant.provider_attempt_id))):
                 raise ValueError("Native search observation lacks its current authorization")
+            projection = event.event_passage_projection
+            if projection is not None and projection.graph_revision_id != grant.authority.revision_id:
+                raise ValueError("Native Event passage projection differs from its authorized Graph revision")
             pairs, catalogs = set(), {}
             for catalog in event.catalogs:
                 pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
