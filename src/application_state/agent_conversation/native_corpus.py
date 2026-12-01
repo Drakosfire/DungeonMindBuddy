@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from dungeonmind.application.vnext.event_passage_reads import EventPassageResult
 from dungeonmind.contracts.vnext.source import SourceArtifactV3, SourceRevisionV2
 from .native_statement_input import NativeAuthorityRefV1, canonical
 
@@ -102,6 +103,7 @@ class NativeCorpusCapture:
     members: tuple[NativeCorpusMemberV1, ...]
     bodies: dict[tuple[str, str], str]
     unavailable_source_count: int
+    event_passages: EventPassageResult | None = None
 
 
 class NativeCorpusSectionV1(Strict):

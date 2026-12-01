@@ -15,6 +15,7 @@ from .native_corpus import (
     NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_enabled, validate_initial_source_search,
     NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled, validate_request_source_search,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySectionMatchV1,
+    NativeEventPassageOfferV1, NativeEventPassageProjectionV1,
     build_native_body_catalog, native_corpus_search_handle, native_body_handle,
     plan_opening_excludes_corpus_discovery,
     native_full_document_handle, select_native_full_document, select_native_body_excerpt,
@@ -300,6 +301,43 @@ def authorize_request_source_search_locked(turn, *, event_id):
     return grant
 
 
+def _event_passage_projection(capture, catalogs):
+    result = capture.event_passages
+    authority = capture.authority
+    if result is None or (result.graph_revision_id, result.source_authority_epoch) != (
+            authority.revision_id, authority.acquisition_epoch):
+        return None
+    by_source = {
+        (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id): catalog
+        for catalog in catalogs
+    }
+    passages = []
+    bodies = {}
+    for row in result.passages:
+        key = (row.source_artifact_id, row.source_revision_id)
+        catalog = by_source.get(key)
+        if catalog is None or catalog.source.revision.content_sha256 != row.content_sha256:
+            return None
+        if key not in bodies:
+            bodies[key] = capture.bodies[key].encode("utf-8")
+        start, end = row.start_byte, row.end_byte
+        if not 0 <= start < end <= catalog.body_bytes:
+            return None
+        if sha256(bodies[key][start:end]).hexdigest() != row.slice_sha256:
+            return None
+        section = next((section for section in catalog.sections
+            if section.byte_start <= start < end <= section.byte_end
+            and (section.byte_start != 0 or section.byte_end != catalog.body_bytes)), None)
+        if section is not None:
+            passages.append(NativeEventPassageOfferV1(
+                catalog_sha256=catalog.catalog_sha256, section_id=section.section_id,
+                label=row.label, start_byte=start, end_byte=end, slice_sha256=row.slice_sha256,
+            ))
+    return NativeEventPassageProjectionV1(
+        graph_revision_id=result.graph_revision_id, complete=result.complete, passages=tuple(passages),
+    )
+
+
 def observe_body_search_locked(turn, *, event_id, authorization_event_id, capture):
     """Settle detached Core discovery against its original committed grant."""
     from .corpus_source_search import terms
@@ -375,7 +413,8 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
     result = NativeBodySearchObservedV1(event_id=event_id,
         sequence=len(execution.events) if prior is None else prior.sequence,
         authorization_event_id=grant.event_id, catalogs=tuple(catalogs), matches=tuple(matches),
-        unavailable_source_count=capture.unavailable_source_count)
+        unavailable_source_count=capture.unavailable_source_count,
+        event_passage_projection=_event_passage_projection(capture, catalogs))
     if prior is not None and result != prior:
         raise ValueError("Native source search replay changed its recorded outcome")
     return result
