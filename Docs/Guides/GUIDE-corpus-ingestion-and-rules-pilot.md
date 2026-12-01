@@ -20,8 +20,9 @@ Before a paid run, record the provider, model, expected call count, price assump
 The historical results below used OpenAI. The DeepSeek successor uses
 `python -m evals.rules_pilot_graph` for object and edge extraction and
 `python -m evals.rules_pilot_mechanics --stage mechanics` or
-`--stage continuation` for the corresponding source packets. Use a fresh
-output directory per arm and stage where outputs would overlap. Use the same
+`--stage continuation --continuation-report <staging-report.json>` for
+staged continuation deltas. For a continuation delta, point `--graph-dir`
+at its staged hint directory. Use a fresh output directory per arm. Use the same
 SQLite ledger and cap across both arms, all four passes, and retries. The cap
 is in nanodollars and token rates are in nanodollars per token. Verify the
 route's billing assumptions and maximum input bound before live dispatch.

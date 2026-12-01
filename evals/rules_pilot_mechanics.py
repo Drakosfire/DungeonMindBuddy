@@ -34,6 +34,7 @@ def main():
     add_paid_arguments(parser)
     parser.add_argument("--stage", choices=("mechanics", "continuation"), required=True)
     parser.add_argument("--graph-dir", type=Path, help="Directory containing page graph receipts")
+    parser.add_argument("--continuation-report", type=Path, help="Saved continuation delta staging report")
     parser.add_argument("page", type=int, nargs="?")
     parser.add_argument("--explicit-branches", action="store_true")
     args = parser.parse_args()
@@ -41,6 +42,16 @@ def main():
     selected = [p for p in packets if args.page is None or p["pdf_page"] == args.page]
     if not selected:
         parser.error("no saved development packet matched")
+    if args.stage == "continuation":
+        if args.continuation_report is None:
+            parser.error("continuation requires a saved delta staging report")
+        staged = {entry["page"]: entry for entry in json.loads(args.continuation_report.read_text())}
+        for packet in selected:
+            page = packet["pdf_page"]
+            entry = staged.get(page)
+            if (not entry or entry["novel_lines"] < 1
+                    or entry["input_bytes"] != len(packet["source_text"].encode())):
+                parser.error(f"page {page} does not match a staged continuation delta")
     args.output.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=4) as workers:
         list(workers.map(lambda packet: propose(packet, args), selected))
@@ -65,13 +76,14 @@ def bind_rules(rules, source, lines, offsets, page):
 def propose(packet, args):
     page = packet["pdf_page"]
     suffix = "-explicit-branches" if args.explicit_branches else ""
-    output = args.output / f"mechanics-page-{page:03}{suffix}.json"
+    output = args.output / f"{args.stage}-page-{page:03}{suffix}.json"
     if output.exists():
         return
     runner = pilot_runner(args, output.with_suffix(".provider.jsonl"))
     graph_dir = args.graph_dir or args.output / "initial"
     receipt = json.loads((graph_dir / f"page-{page:03}.json").read_text())
-    if receipt["status"] != "reviewable":
+    # The frozen continuation stager writes a filtered hint projection without status.
+    if receipt.get("status", "reviewable" if args.stage == "continuation" else None) != "reviewable":
         raise ValueError(f"page {page} graph is not reviewable")
     lines = packet["source_text"].splitlines(keepends=True)
     offsets = [0]

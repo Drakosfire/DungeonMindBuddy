@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sqlite3
 import sys
 from hashlib import sha256
 from types import SimpleNamespace
@@ -16,7 +17,6 @@ from generationengine.providers.openrouter_text import OpenRouterTextProvider
 @pytest.mark.parametrize("module, flags", [
     (rules_pilot_graph, []),
     (rules_pilot_mechanics, ["--stage", "mechanics"]),
-    (rules_pilot_mechanics, ["--stage", "continuation"]),
 ])
 def test_saved_packet_entrypoints_reject_unbounded_input(tmp_path, monkeypatch, module, flags):
     packets = tmp_path / "packets.json"
@@ -67,6 +67,7 @@ def test_each_pass_reserves_before_dispatch_and_unknown_bill_keeps_reservation(
 
 def test_runner_serializes_pinned_request_and_records_provider_usage(tmp_path, monkeypatch):
     requests = []
+    refuse = False
 
     async def create(**request):
         requests.append(request)
@@ -77,7 +78,9 @@ def test_runner_serializes_pinned_request_and_records_provider_usage(tmp_path, m
         )
         return SimpleNamespace(
             id="receipt", model=DEEPSEEK_FLASH,
-            choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({key: []})))],
+            choices=[SimpleNamespace(message=SimpleNamespace(
+                content=json.dumps({key: []}), refusal="refused" if refuse else None,
+            ))],
             usage=SimpleNamespace(
                 prompt_tokens=8, completion_tokens=3, total_tokens=11, cost=0.00000001,
                 prompt_tokens_details=SimpleNamespace(cached_tokens=2),
@@ -158,11 +161,23 @@ def test_runner_serializes_pinned_request_and_records_provider_usage(tmp_path, m
     rules_pilot_graph.main()
     for stage in ("mechanics", "continuation"):
         destination = tmp_path / stage
+        extra = []
+        if stage == "continuation":
+            report = tmp_path / "staging-report.json"
+            report.write_text(json.dumps([{"page": 4, "input_bytes": len(source), "novel_lines": 1}]))
+            extra = ["--continuation-report", str(report)]
         monkeypatch.setattr(sys, "argv", [
             "mechanics", *arguments, "--output", str(destination),
-            "--graph-dir", str(output / "initial"), "--stage", stage, "--explicit-branches",
+            "--graph-dir", str(output / "initial"), "--stage", stage, "--explicit-branches", *extra,
         ])
         rules_pilot_mechanics.main()
-        artifact = destination / "mechanics-page-004-explicit-branches.json"
+        artifact = destination / f"{stage}-page-004-explicit-branches.json"
         assert json.loads(artifact.read_text())["proposals"] == {"rules": []}
     assert len(requests) == 8
+    refuse = True
+    with pytest.raises(Exception, match="refused"):
+        runner.extract("mechanics", instructions="Extract rules", user_content="Example")
+    with sqlite3.connect(tmp_path / "budget.sqlite") as ledger:
+        assert ledger.execute("SELECT billed FROM dispatch ORDER BY id DESC LIMIT 1").fetchone() == (10,)
+    failure = json.loads(receipt.read_text().splitlines()[-1])
+    assert failure["cost_usd"] == 0.00000001

@@ -2,7 +2,7 @@
 
 from decimal import Decimal, ROUND_CEILING
 
-from generationengine.providers.openrouter_text import OpenRouterTextProvider
+from generationengine.providers.openrouter_text import OpenRouterTextProvider, ProviderError
 
 from evals.rules_pilot_spend import DEEPSEEK_FLASH, PilotSpend
 
@@ -35,15 +35,24 @@ class RulesPilotProvider(OpenRouterTextProvider):
         reservation = self.spend.reserve(
             arm=self.arm, stage=self.stage, max_output_tokens=call.max_output_tokens,
         )
-        result = await super().generate(call)
-        if result.cost_usd is not None:
-            bill = Decimal(str(result.cost_usd)) * 1_000_000_000
-            self.spend.settle(
-                reservation, actual_bill=int(bill.to_integral_value(rounding=ROUND_CEILING)),
-            )
+        try:
+            result = await super().generate(call)
+        except ProviderError as exc:
+            self._settle_reported_charge(reservation, exc)
+            raise
+        self._settle_reported_charge(reservation, result)
         if result.response_model != DEEPSEEK_FLASH:
             raise ValueError("provider response did not identify the pinned DeepSeek model")
         return result
+
+    def _settle_reported_charge(self, reservation, response):
+        if response.cost_usd is not None and (
+            response.pricing_source == "provider_reported:openrouter.usage.cost"
+        ):
+            bill = Decimal(str(response.cost_usd)) * 1_000_000_000
+            self.spend.settle(
+                reservation, actual_bill=int(bill.to_integral_value(rounding=ROUND_CEILING)),
+            )
 
     async def stream(self, call):
         raise RuntimeError("rules pilot provider supports guarded non-streaming calls only")
