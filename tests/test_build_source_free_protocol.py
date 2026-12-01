@@ -2335,15 +2335,15 @@ def test_pending_startup_keeps_explicit_or_unowned_requests_on_their_original_pa
 
 
 def test_retained_pending_startup_reuses_original_observations_without_reopening_source(monkeypatch):
-    from types import SimpleNamespace
     from apps.live_control_server.services.agent_turn_service import _prepare_pending_build_startup
-    from apps.live_control_server.services.plan_source_turn import freeze_build
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
-    kwargs, request, principal = pending_startup_case()
-    receipt, _, _ = freeze_build(**kwargs)
+
+    _, request, principal = pending_startup_case()
+    turn = retained(pending_submission(with_source=True))
+    receipt = turn.graph_context_receipt
     monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer', lambda **fields: pytest.fail('Retained source was refreshed'))
     observed, conversation, access = _prepare_pending_build_startup(request, world_id=principal.managed_world_id,
-        principal=principal, durable_turn=SimpleNamespace(graph_context_receipt=receipt), authorize_world=lambda world: None)
+        principal=principal, durable_turn=turn, authorize_world=lambda world: None)
     assert observed == receipt.source_observation and conversation == receipt.conversation_observation and callable(access)
 
 
@@ -6732,3 +6732,24 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
     adapter.native_query = query
     assert asyncio.run(runtime.PlanJevDriver(adapter, settled_build=True).run()) == {}
     assert opened == [selection_id]
+
+
+@pytest.mark.parametrize("revision", [None, "graph:explicit"])
+def test_unresolved_build_source_is_distinct_from_observed_missing_scope(revision):
+    from application_state.agent_conversation.build_source_free import BuildSourceObservationV1
+
+    missing = BuildSourceObservationV1(managed_world_id="world", binding=None,
+        requested_revision_id=revision, observed_head_revision_id=None)
+    assert missing.permits_unavailable_scope_terminal
+    assert "resolution_pending" not in missing.model_dump(by_alias=True)
+
+    pending = BuildSourceObservationV1.model_validate(missing.model_dump(by_alias=True) | {
+        "resolution_pending": True,
+    })
+    assert pending.requested_or_observed_revision == revision
+    assert not pending.permits_unavailable_scope_terminal
+    assert BuildSourceObservationV1.model_validate_json(pending.model_dump_json(by_alias=True)) == pending
+    with pytest.raises(ValueError, match="cannot contain observed Core coordinates"):
+        BuildSourceObservationV1.model_validate(pending.model_dump(by_alias=True) | {
+            "observed_head_revision_id": "graph:head",
+        })

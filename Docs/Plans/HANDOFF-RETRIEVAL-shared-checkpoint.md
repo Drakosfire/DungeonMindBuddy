@@ -641,3 +641,14 @@ without false completeness, and recovery after the recorded head moves.
 Verify both Stafl boundaries and exact citations after reopening. The
 15-case coverage and latency gate remains as stated above. This design
 settles the proposed flow, without qualifying a new producer.
+
+#### Reader for an unresolved Build source
+
+Serial after #5366, base `2d0f7a4361`, branch
+`codex/read-unresolved-build-source`. Owns the existing observation
+codec and the historical missing-scope terminal guard. Add a distinct
+unresolved reader and prevent it from satisfying verified missing scope.
+Keep the original serialized bytes for old observations. No runtime
+producer or source authorization changes in this slice. Verify strict
+shape, explicit pin retention, the old codec, and existing missing-scope
+and recovery behavior before consuming the reader from a new producer.
