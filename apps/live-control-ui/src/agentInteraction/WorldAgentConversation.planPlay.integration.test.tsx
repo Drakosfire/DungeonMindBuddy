@@ -66,8 +66,8 @@ import { ToolHost } from "../surfaceInteraction/toolHost/ToolHost";
 import { LegacyProjectionHostAdapter } from "../planSurface/projection/LegacyProjectionHostAdapter";
 import type { CapturedWorldPlanEditTarget, WorldPlanEditBridge } from "../planSurface/agentEdit/planAgentEditProposal";
 
-import {readDiscussionRetryInput} from '../api/conversationRetryApi';
-vi.mock('../api/conversationRetryApi',async(original)=>({...await original<typeof import('../api/conversationRetryApi')>(),readDiscussionRetryInput:vi.fn()}));
+import {readDiscussionRetryInput,requestAutomaticRetryGrant} from '../api/conversationRetryApi';
+vi.mock('../api/conversationRetryApi',async(original)=>({...await original<typeof import('../api/conversationRetryApi')>(),readDiscussionRetryInput:vi.fn(),requestAutomaticRetryGrant:vi.fn()}));
 
 const selectedWorld = vi.hoisted(() => ({ id: "world-one" }));
 vi.mock("../selectedWorld/SelectedWorldContext", async (importOriginal) => ({
@@ -258,6 +258,7 @@ function Harness({ guided=false,repeatCorrelation,initial = "plan", admitted = t
   return <AgentInteractionProvider><AskPluginSlotProvider>
     <WorldAgentConversationProvider key={world} worldId={world}><TourBoundary enabled={guided} world={world} repeatCorrelation={repeatCorrelation}>
       <button type="button" onClick={() => setSurface(surface === "plan" ? "play" : "plan")}>Switch surface</button>
+      <button type="button" onClick={() => setSurface("build")}>Switch to Build</button>
       <button type="button" onClick={() => setDocumentId(value => value === "plan-one" ? "plan-two" : "plan-one")}>Switch Plan document</button>
       <button type="button" onClick={() => { selectedWorld.id = "world-two"; setWorld("world-two"); }}>Switch World</button>
       <button type="button" onClick={() => setSessionCopy(value => !value)}>Use session copy</button>
@@ -1965,6 +1966,210 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(localStorage.getItem(key)).toBe(envelope);
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['success','refused','exhausted','surface-change','surface-return','deferred-reload','deferred-occupied','deferred-canonical-occupied','deferred-suppressed-legacy','deferred-newer-turn','deferred-two','deferred-many','deferred-marker-corrupt','deferred-retained-tamper','deferred-marker-remove-fails','deferred-copy-fails','deferred-marker-fails','deferred-remove-fails','grant-reload','capture-reload','lock-contention','manual-race','no-locks','legacy'] as const)('handles automatic Build recovery (%s)',async scenario=>{
+    const clientTurn='00000000-0000-4000-8000-000000000022',failedId='22222222-2222-4222-8222-000000000001';
+    const grantedId='33333333-3333-4333-8333-000000000002',cid=history().conversation_id!;
+    const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:clientTurn,
+      surface:{surface_id:'build',instance_id:'build-instance'},owner_scope:{kind:'world',world_id:WORLD},
+      primary_work:{kind:'build',object_id:'source-one',expected_revision:2,expected_content_sha256:SHA},client_work_state:'saved_dirty',
+      graph_request:{mode:'world',world_id:WORLD,campaign_id:null,revision_pin:null,focus:{kind:'none',session_id:null,campaign_id:null}},graph_selection:null,message:'Write a timeline',
+      build_draft_context:{snapshot:draftSnapshot(),conversation_id:cid,expected_pointer_revision:1}};
+    const legacyKey='dmb:world-play-pending-turn:v1:'+WORLD;
+    const pendingKey=scenario==='legacy'?legacyKey:`dmb:world-agent-pending:v2:${encodeURIComponent(WORLD)}:${clientTurn}`;
+    const successorKey=`dmb:world-agent-pending:v2:${encodeURIComponent(WORLD)}:${grantedId}`;
+    localStorage.setItem(pendingKey,JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request}));
+    const base=turn('plan',1,''),correlation=await expectedHistoryCorrelationKey(WORLD,clientTurn);
+    const terminal={...base,turn_id:failedId,idempotency_key:correlation,lifecycle_status:'interrupted' as const,user_text:request.message,
+      provenance:{...base.provenance,surface_id:'build',primary_work:{...base.provenance.primary_work,kind:'build',object_id:'source-one',revision:'2',object_revision:2,content_sha256:SHA}},
+      retry_context:{world_id:WORLD,conversation_id:cid,turn_id:failedId,revision:4,root_id:failedId,predecessor_id:null,successor_id:null,ordinal:0,eligible:true,reason:'ready' as const}};
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history([terminal]),schema:'dmb_agent_conversation_history_v3'});
+    const grant={client_turn_id:grantedId,expires_at:'2099-01-01T00:00:00Z'};
+    let resolveGrant!:(value:typeof grant)=>void;
+    if(scenario==='refused')vi.mocked(requestAutomaticRetryGrant).mockRejectedValue(new Error('Recovery unavailable'));
+    else if(scenario==='exhausted')vi.mocked(requestAutomaticRetryGrant).mockRejectedValue(new LiveApiError('Automatic recovery was already attempted for this request',409));
+    else if(scenario==='surface-change'||scenario==='surface-return'||scenario==='deferred-reload'||scenario==='deferred-occupied'||scenario.startsWith('deferred-')||scenario==='grant-reload')vi.mocked(requestAutomaticRetryGrant).mockImplementationOnce(()=>new Promise(resolve=>{resolveGrant=resolve;})).mockResolvedValue(grant);
+    else vi.mocked(requestAutomaticRetryGrant).mockResolvedValue(grant);
+    vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(()=>{}));
+    const bridge=retryBridge();
+    if(scenario==='capture-reload')vi.mocked(bridge.capture).mockImplementationOnce(()=>new Promise(()=>{}));
+    let releaseLock!:()=>void;
+    if(scenario==='lock-contention'||scenario==='manual-race'){
+      const name=scenario==='lock-contention'?`dmb:auto-build-recovery:${WORLD}`:`dmb:world-pending-turn:${encodeURIComponent(WORLD)}`;
+      void navigator.locks.request(name,()=>new Promise<void>(resolve=>{releaseLock=resolve;}));
+      await waitFor(()=>expect(releaseLock).toBeDefined());
+    }
+    if(scenario==='no-locks')Object.defineProperty(navigator,'locks',{configurable:true,value:undefined});
+    const mounted=render(<Harness initial="build" buildBridge={bridge}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    if(scenario==='legacy'){
+      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,150));});
+      expect(localStorage.getItem(legacyKey)).not.toBeNull();
+      expect(requestAutomaticRetryGrant).not.toHaveBeenCalled();expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();return;
+    }
+    if(scenario==='no-locks'){
+      expect(await screen.findByText('Automatic recovery needs browser locking. Use Retry in the conversation when ready.')).toBeInTheDocument();
+      expect(requestAutomaticRetryGrant).not.toHaveBeenCalled();expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();return;
+    }
+    if(scenario==='lock-contention'){
+      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,100));});
+      expect(requestAutomaticRetryGrant).not.toHaveBeenCalled();expect(JSON.parse(localStorage.getItem(pendingKey)!).request).toEqual(request);
+      await act(async()=>{releaseLock();});
+    }
+    await waitFor(()=>expect(requestAutomaticRetryGrant).toHaveBeenCalledTimes(1),{timeout:5000});
+    if(scenario==='refused'){
+      expect(await screen.findByText('Recovery unavailable')).toBeInTheDocument();
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();return;
+    }
+    if(scenario==='exhausted'){
+      await waitFor(()=>expect(localStorage.getItem(pendingKey)).not.toBeNull());
+      expect(screen.queryByText('Automatic recovery was already attempted for this request')).not.toBeInTheDocument();
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();return;
+    }
+    if(scenario==='surface-change'){
+      fireEvent.click(screen.getByRole('button',{name:'Switch surface'}));
+      await act(async()=>{resolveGrant(grant);});
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();return;
+    }
+    if(scenario==='deferred-copy-fails'||scenario==='deferred-marker-fails'||scenario==='deferred-remove-fails'){
+      const set=Storage.prototype.setItem,remove=Storage.prototype.removeItem;
+      const spy=scenario==='deferred-remove-fails'
+        ?vi.spyOn(Storage.prototype,'removeItem').mockImplementation(function(key){if(key===pendingKey)return;return remove.call(this,key);})
+        :vi.spyOn(Storage.prototype,'setItem').mockImplementation(function(key,value){
+          if(scenario==='deferred-copy-fails'&&key.includes(':retained:')||scenario==='deferred-marker-fails'&&key.includes(':automatic:'))throw new Error('Synthetic storage failure');
+          return set.call(this,key,value);
+        });
+      try {
+        fireEvent.click(screen.getByRole('button',{name:'Switch surface'}));
+        await act(async()=>{resolveGrant(grant);});
+        const target=scenario==='deferred-copy-fails'?':retained:':scenario==='deferred-marker-fails'?':automatic:':pendingKey;
+        await waitFor(()=>expect(spy.mock.calls.some(([key])=>key.includes(target))).toBe(true));
+        expect(JSON.parse(localStorage.getItem(pendingKey)!).request).toEqual(request);
+        expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+      } finally {spy.mockRestore();}
+      return;
+    }
+    if(scenario==='surface-return'||scenario==='deferred-reload'||scenario==='deferred-occupied'||scenario==='deferred-canonical-occupied'||scenario==='deferred-suppressed-legacy'||scenario==='deferred-newer-turn'||scenario==='deferred-two'||scenario==='deferred-many'||scenario==='deferred-marker-corrupt'||scenario==='deferred-retained-tamper'||scenario==='deferred-marker-remove-fails'){
+      fireEvent.click(screen.getByRole('button',{name:'Switch surface'}));
+      await act(async()=>{resolveGrant(grant);});
+      await waitFor(()=>expect(localStorage.getItem(pendingKey)).toBeNull());
+      const retainedKey=`${legacyKey}:retained:${clientTurn}`,markerKey=`${legacyKey}:automatic:${clientTurn}`;
+      expect(JSON.parse(localStorage.getItem(retainedKey)!).request).toEqual(request);
+      expect(localStorage.getItem(markerKey)).not.toBeNull();expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+      fireEvent.change(await screen.findByLabelText('Message DungeonBuddy'),{target:{value:'Unrelated Plan thought'}});
+      await waitFor(()=>expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled());
+      if(scenario==='deferred-occupied'||scenario==='deferred-canonical-occupied'||scenario==='deferred-suppressed-legacy'){
+        const other=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:{...request,turn_id:'99999999-9999-4999-8999-999999999999',message:'Other tab request'}});
+        const otherKey=scenario==='deferred-canonical-occupied'
+          ? `dmb:world-agent-pending:v2:${encodeURIComponent(WORLD)}:99999999-9999-4999-8999-999999999999` : legacyKey;
+        localStorage.setItem(otherKey,other);
+        if(scenario==='deferred-suppressed-legacy')localStorage.setItem(`dmb:world-agent-legacy-handled:v1:${encodeURIComponent(WORLD)}`,other);
+        fireEvent.click(screen.getByRole('button',{name:'Switch to Build'}));
+        if(scenario==='deferred-suppressed-legacy'){
+          await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1),{timeout:5000});
+          expect(localStorage.getItem(legacyKey)).toBe(other);expect(localStorage.getItem(markerKey)).toBeNull();return;
+        }
+        await act(async()=>{await new Promise(resolve=>setTimeout(resolve,150));});
+        expect(localStorage.getItem(otherKey)).toBe(other);expect(localStorage.getItem(markerKey)).not.toBeNull();
+        expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();return;
+      }
+      if(scenario==='deferred-many'){
+        const originalMarker=localStorage.getItem(markerKey)!;localStorage.removeItem(markerKey);
+        for(let i=0;i<55;i++){
+          const oldClient=`77777777-7777-4777-8777-${i.toString(16).padStart(12,'0')}`;
+          const oldRequest={...request,turn_id:oldClient},oldRaw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:oldRequest});
+          localStorage.setItem(`${legacyKey}:retained:${oldClient}`,oldRaw);
+          localStorage.setItem(`${legacyKey}:automatic:${oldClient}`,JSON.stringify({schema:'dmb_deferred_build_recovery_v1',world_id:WORLD,conversation_id:'44444444-4444-4444-8444-444444444444',turn_id:failedId,sequence:1,request_bytes:oldRaw}));
+        }
+        localStorage.setItem(markerKey,originalMarker);
+        fireEvent.click(screen.getByRole('button',{name:'Switch to Build'}));
+        await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1),{timeout:5000});
+        expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0].turn_id).toBe(grantedId);return;
+      }
+      if(scenario==='deferred-two'){
+        const secondClient='55555555-5555-4555-8555-555555555555',secondFailure='66666666-6666-4666-8666-666666666666';
+        const secondRequest={...request,turn_id:secondClient,message:'Later timeline'},secondRaw=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:secondRequest});
+        const second={...terminal,turn_id:secondFailure,sequence:2,user_text:secondRequest.message,idempotency_key:await expectedHistoryCorrelationKey(WORLD,secondClient),
+          retry_context:{...terminal.retry_context,turn_id:secondFailure,root_id:secondFailure}};
+        localStorage.setItem(`${legacyKey}:retained:${secondClient}`,secondRaw);
+        localStorage.setItem(`${legacyKey}:automatic:${secondClient}`,JSON.stringify({schema:'dmb_deferred_build_recovery_v1',world_id:WORLD,conversation_id:cid,turn_id:secondFailure,sequence:2,request_bytes:secondRaw}));
+        vi.mocked(getWorldAgentConversationHistory).mockImplementation(async (_world,options)=>options?.beforeSequence===3
+          ? {...history([second]),schema:'dmb_agent_conversation_history_v3'}
+          : {...history([terminal,second]),schema:'dmb_agent_conversation_history_v3'});
+        fireEvent.click(screen.getByRole('button',{name:'Switch to Build'}));
+        await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1),{timeout:5000});
+        expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({message:'Later timeline',retry_of:{turn_id:secondFailure}});
+        expect(localStorage.getItem(markerKey)).not.toBeNull();return;
+      }
+      if(scenario==='deferred-newer-turn'){
+        const newer={...turn('plan',2,'A newer answer'),turn_id:'77777777-7777-4777-8777-777777777777',idempotency_key:'88888888-8888-4888-8888-888888888888'};
+        vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history([terminal,newer]),schema:'dmb_agent_conversation_history_v3'});
+        fireEvent.click(screen.getByRole('button',{name:'Switch to Build'}));
+        await act(async()=>{await new Promise(resolve=>setTimeout(resolve,150));});
+        expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(localStorage.getItem(markerKey)).not.toBeNull();
+        expect(JSON.parse(localStorage.getItem(retainedKey)!).request).toEqual(request);return;
+      }
+      if(scenario==='deferred-marker-corrupt'||scenario==='deferred-retained-tamper'){
+        const changedKey=scenario==='deferred-marker-corrupt'?markerKey:retainedKey;
+        localStorage.setItem(changedKey,'unreadable recovery copy');
+        fireEvent.click(screen.getByRole('button',{name:'Switch to Build'}));
+        await act(async()=>{await new Promise(resolve=>setTimeout(resolve,150));});
+        expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(localStorage.getItem(changedKey)).toBe('unreadable recovery copy');
+        expect(await screen.findByText('A saved automatic recovery needs inspection. Its local data was kept.')).toBeInTheDocument();return;
+      }
+      if(scenario==='deferred-marker-remove-fails'){
+        const remove=Storage.prototype.removeItem;
+        const spy=vi.spyOn(Storage.prototype,'removeItem').mockImplementation(function(key){if(key===markerKey)return;return remove.call(this,key);});
+        try {
+          fireEvent.click(screen.getByRole('button',{name:'Switch to Build'}));
+          await waitFor(()=>expect(localStorage.getItem(successorKey)).not.toBeNull());
+          expect(JSON.parse(localStorage.getItem(successorKey)!).request.turn_id).toBe(grantedId);
+          expect(localStorage.getItem(markerKey)).not.toBeNull();expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+          openConversationOptions();await screen.findByRole('region',{name:'Saved turn recovery'});
+        } finally {spy.mockRestore();}
+        return;
+      }
+      if(scenario==='deferred-reload'){
+        mounted.unmount();render(<Harness initial="build" buildBridge={retryBridge()}/>);
+        fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+      } else fireEvent.click(screen.getByRole('button',{name:'Switch to Build'}));
+      await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1),{timeout:5000});
+      expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0].turn_id).toBe(grantedId);
+      expect(localStorage.getItem(markerKey)).toBeNull();expect(JSON.parse(localStorage.getItem(retainedKey)!).request).toEqual(request);return;
+    }
+    if(scenario==='manual-race'){
+      await waitFor(()=>expect(bridge.capture).toHaveBeenCalledTimes(1));
+      const original=localStorage.getItem(pendingKey)!,retainedKey=`${legacyKey}:retained:${clientTurn}`;
+      const other=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:{...request,turn_id:'99999999-9999-4999-8999-999999999999',message:'Other tab request'}});
+      localStorage.setItem(retainedKey,original);localStorage.setItem(pendingKey,other);
+      await act(async()=>{releaseLock();});
+      expect(await screen.findByText(/The original recovery request changed/)).toBeInTheDocument();
+      expect(localStorage.getItem(retainedKey)).toBe(original);expect(localStorage.getItem(pendingKey)).toBe(other);
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();return;
+    }
+    if(scenario==='grant-reload'||scenario==='capture-reload'){
+      if(scenario==='capture-reload')await waitFor(()=>expect(bridge.capture).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(localStorage.getItem(pendingKey)!).request).toEqual(request);
+      mounted.unmount();
+      const freshBridge=retryBridge();render(<Harness initial="build" buildBridge={freshBridge}/>);
+      fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+      await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+      expect(requestAutomaticRetryGrant).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0].turn_id).toBe(grantedId);
+      return;
+    }
+    await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    expect(requestAutomaticRetryGrant).toHaveBeenCalledWith(WORLD,cid,failedId,4);
+    const retry=vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
+    expect(retry).toMatchObject({turn_id:grantedId,message:request.message,retry_of:{turn_id:failedId,revision:4},primary_work:{object_id:'source-one'}});
+    expect(retry.build_write_capability).toBeDefined();expect(JSON.parse(localStorage.getItem(`${legacyKey}:retained:${clientTurn}`)!).request).toEqual(request);
+    expect(JSON.parse(localStorage.getItem(successorKey)!).request.turn_id).toBe(grantedId);expect(bridge.capture).toHaveBeenCalledTimes(1);expect(bridge.insert).not.toHaveBeenCalled();
+    mounted.unmount();
+    render(<Harness initial="build" buildBridge={bridge}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await act(async()=>{await new Promise(resolve=>setTimeout(resolve,100));});
+    expect(requestAutomaticRetryGrant).toHaveBeenCalledTimes(1);expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
+  },10000);
 
   it('retains an unknown-outcome original-context retry across reload without automatic resend',async()=>{
     const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:'00000000-0000-4000-8000-000000000022',
