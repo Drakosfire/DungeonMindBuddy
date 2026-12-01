@@ -748,7 +748,7 @@ class NativeBodyNavigation:
         with trace.measure_host_work("native_source_append") if trace is not None else nullcontext():
             if pending:
                 fields['authorize_current_access'] = a.pending_build_access
-            elif method in {'authorize_native_body_reads', 'authorize_native_direct_sources',
+            if method in {'authorize_native_body_reads', 'authorize_native_direct_sources',
                           'observe_native_body_reads', 'observe_native_direct_sources'}:
                 events = a.fence.commit_session_source_events(method, **fields)
                 if events is not None:
@@ -788,7 +788,9 @@ class NativeBodyNavigation:
         # Close Core's read transport separately from the APP commit's exception
         # handling. Each observation still owns its original durable boundary.
         with closing(ExitStack()) as source_session:
-            return self._select_with_read_session(handles, source_session)
+            batch_session = getattr(self.adapter.fence, "build_source_batch_session", nullcontext)
+            with batch_session():
+                return self._select_with_read_session(handles, source_session)
 
     def _select_with_read_session(self, handles, source_session):
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle

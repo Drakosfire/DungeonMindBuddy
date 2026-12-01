@@ -2626,6 +2626,16 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+    from application_state.agent_conversation.native_plan_session import _SessionAdmission
+    guarded_appends = []
+    guarded_append = _SessionAdmission._persist_pending_native_read
+
+    def record_guarded(owner, conn, turn, execution):
+        guarded_appends.extend(event.kind for event in execution.events[len(turn.graph_context_execution.events):])
+        return guarded_append(owner, conn, turn, execution)
+
+    monkeypatch.setattr(_SessionAdmission, "_persist_pending_native_read", record_guarded)
+
     appended = []
     append = repository._append_plan_session_events
 
@@ -2718,6 +2728,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         return
     assert case.response.status_code == 200, case.response.text
     assert acquired_body_reads(case.turn.graph_context_execution)
+    assert "native_body_read_observed_v1" in guarded_appends
     events = case.turn.graph_context_execution.events
     assert not any(isinstance(event, t.BuildWriterEvidenceSelectionV1) for event in events)
     assert not any(isinstance(event, t.ProviderAttemptAuthorizedEventV5)

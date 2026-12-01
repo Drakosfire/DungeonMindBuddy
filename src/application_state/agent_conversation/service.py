@@ -3879,6 +3879,13 @@ class AgentConversationService:
         if calls != observed:
             raise ValueError('Pending retrieval cannot finish with an unresolved Rules read')
 
+    def _check_pending_native_read_access(self, authorize, conn, turn, pages):
+        return authorize(conn, turn, pages)
+
+    def _persist_pending_native_read(self, conn, turn, execution):
+        repo._activate_plan_checkpoint(conn, turn)
+        return repo.append_retrieval_checkpoint(conn, turn, execution)
+
     def _pending_native_read_operation(self, world_id, conversation_id, turn_id, *,
                                        expected_revision, expected_attempt, producer,
                                        authorize_current_access, **arguments):
@@ -3911,7 +3918,7 @@ class AgentConversationService:
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             pages = pending_writer_access_pages(turn)
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize pending native IO')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired before materialization')
@@ -3924,7 +3931,7 @@ class AgentConversationService:
             events = produced if type(produced) is tuple else (produced,)
             if not events:
                 raise ApplicationStateValidationError('Pending native producer returned no records')
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access changed during pending native IO')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired during materialization')
@@ -3942,8 +3949,7 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired before append')
-            repo._activate_plan_checkpoint(conn, turn)
-            updated = repo.append_retrieval_checkpoint(conn, turn, execution)
+            updated = self._persist_pending_native_read(conn, turn, execution)
             if updated is None:
                 raise ApplicationStateConflictError('Pending native IO lost its claim fence')
             return updated, True

@@ -146,3 +146,13 @@ checks. The scope is checkpoint activation in the App repository. The ordinary
 Build checkpoint and Stafl post-observation recovery controls passed on one
 disposable App clone with verified teardown. The larger session port and
 its latency qualification remain open.
+
+Build's contiguous read batches now use the same guarded session owner as
+Plan. The session retains the validated prefix across grants and observations.
+Build's existing transaction still checks the pointer, World and page access,
+lease, and detached Core grant. The access callback gets detached coordinates.
+The session exports only requested source events during the batch and hands
+back the latest claim without clearing the durable checkpoint. The ordinary
+Build test witnessed the guarded owner persist a body observation and reopened
+its exact writer citation. Claim-loss and changed-scope controls on the final
+head, end-to-end timing, and extension to the full retrieval loop are open.
