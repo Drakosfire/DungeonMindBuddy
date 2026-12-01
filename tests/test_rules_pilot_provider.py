@@ -1,13 +1,35 @@
 import asyncio
 import json
+import sys
 from types import SimpleNamespace
 
 import pytest
 
 from evals.rules_pilot_provider import PILOT_ROUTE, PILOT_STAGES, RulesPilotProvider
+from evals import rules_pilot_graph, rules_pilot_mechanics
 from evals.rules_pilot_runner import RulesPilotRunner
 from evals.rules_pilot_spend import DEEPSEEK_FLASH, PilotSpend, PilotTariff, SpendLimitExceeded
 from generationengine.providers.openrouter_text import OpenRouterTextProvider
+
+
+@pytest.mark.parametrize("module, flags", [
+    (rules_pilot_graph, []),
+    (rules_pilot_mechanics, ["--stage", "mechanics"]),
+    (rules_pilot_mechanics, ["--stage", "continuation"]),
+])
+def test_saved_packet_entrypoints_reject_unbounded_input(tmp_path, monkeypatch, module, flags):
+    packets = tmp_path / "packets.json"
+    packets.write_text('[{"pdf_page": 4}]')
+    ledger = tmp_path / "budget.sqlite"
+    monkeypatch.setattr(sys, "argv", [
+        str(module.__file__), "--packets", str(packets), "--output", str(tmp_path / "out"),
+        "--arm", "control", "--ledger", str(ledger), "--cap", "100",
+        "--input-tokens-ceiling", "1", "--input-rate", "2", "--output-rate", "2",
+        "--max-output-tokens", "16", *flags,
+    ])
+    with pytest.raises(ValueError, match="full context"):
+        module.main()
+    assert not ledger.exists()
 
 
 def test_each_pass_reserves_before_dispatch_and_unknown_bill_keeps_reservation(
@@ -85,6 +107,7 @@ def test_runner_serializes_pinned_request_and_records_provider_usage(tmp_path, m
     assert requests[0]["max_completion_tokens"] == 8
     assert requests[0]["extra_body"]["provider"] == {
         "order": [PILOT_ROUTE], "allow_fallbacks": False, "require_parameters": True,
+        "max_price": {"prompt": 0.002, "completion": 0.001},
     }
     runner.extract("continuation", instructions="Extract continuation", user_content="Example")
     for stage in ("object", "edge"):

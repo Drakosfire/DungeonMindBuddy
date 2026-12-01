@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 from evals.rules_pilot_runner import RulesPilotRunner
+from evals.rules_pilot_provider import PILOT_CONTEXT_TOKENS
 from evals.rules_pilot_spend import DEEPSEEK_FLASH, PilotSpend, PilotTariff
 
 
@@ -17,6 +18,8 @@ def add_paid_arguments(parser):
 
 
 def pilot_runner(args, receipt):
+    if args.input_tokens_ceiling < PILOT_CONTEXT_TOKENS:
+        raise ValueError("input reservation must cover the pinned route's full context")
     spend = PilotSpend(
         args.ledger, cap=args.cap,
         tariff=PilotTariff(

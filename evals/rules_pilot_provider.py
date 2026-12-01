@@ -7,6 +7,7 @@ from generationengine.providers.openrouter_text import OpenRouterTextProvider
 from evals.rules_pilot_spend import DEEPSEEK_FLASH, PilotSpend
 
 PILOT_ROUTE = "deepinfra/fp8"
+PILOT_CONTEXT_TOKENS = 1_048_576
 PILOT_STAGES = frozenset(("object", "edge", "mechanics", "continuation"))
 
 
@@ -46,3 +47,12 @@ class RulesPilotProvider(OpenRouterTextProvider):
 
     async def stream(self, call):
         raise RuntimeError("rules pilot provider supports guarded non-streaming calls only")
+
+    def _request_kwargs(self, call, *, streaming=False):
+        kwargs = super()._request_kwargs(call, streaming=streaming)
+        # OpenRouter's routing price filter is USD per million tokens.
+        kwargs["extra_body"]["provider"]["max_price"] = {
+            "prompt": self.spend.tariff.input_rate / 1_000,
+            "completion": self.spend.tariff.output_rate / 1_000,
+        }
+        return kwargs

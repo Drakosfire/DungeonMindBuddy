@@ -111,6 +111,8 @@ def main():
         receipt = output / f"page-{page:03}.json"
         if receipt.exists():
             continue
+        client = MeteredPassClient(pilot_runner(args, output / f"page-{page:03}.provider.jsonl"))
+        client.receipt = output / f"page-{page:03}.usage.jsonl"
         source = NormalizedExtractionSource(
             **{key: value for key, value in packet.items() if key not in {"pdf_page", "outline_export"}},
             campaign_id=None,
@@ -123,8 +125,6 @@ def main():
             uri=source.source_uri,
             content_sha256=source.source_sha256,
         ), source.source_text)
-        client = MeteredPassClient(pilot_runner(args, output / f"page-{page:03}.provider.jsonl"))
-        client.receipt = output / f"page-{page:03}.usage.jsonl"
         start = perf_counter()
         result = run_production_extraction(ProductionExtractionRequest(
             repo_root=output,

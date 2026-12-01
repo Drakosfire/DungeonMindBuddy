@@ -68,6 +68,7 @@ def propose(packet, args):
     output = args.output / f"mechanics-page-{page:03}{suffix}.json"
     if output.exists():
         return
+    runner = pilot_runner(args, output.with_suffix(".provider.jsonl"))
     graph_dir = args.graph_dir or args.output / "initial"
     receipt = json.loads((graph_dir / f"page-{page:03}.json").read_text())
     if receipt["status"] != "reviewable":
@@ -82,7 +83,6 @@ def propose(packet, args):
         "source": {i: line for i, line in enumerate(lines, start=1) if line.strip()},
         "candidate_observations": observations,
     }
-    runner = pilot_runner(args, output.with_suffix(".provider.jsonl"))
     started = perf_counter()
     response = runner.extract(
         args.stage, instructions=PROMPT + (BRANCH_GUIDANCE if args.explicit_branches else ""),
