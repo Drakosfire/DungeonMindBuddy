@@ -805,7 +805,7 @@ def selected_body_group(lane, dsn, *, two_members=False, full=False):
         second_body='# Other source\nOther context.\n## More\nMore context.\n' if two_members else None)
     grant, _ = append_native(fixture, 'authorize_native_body_search', event_id=uuid4())
     search, _ = append_native(fixture, 'observe_native_body_search', event_id=uuid4(),
-        authorization_event_id=grant.event_id, capture=lambda: capture(lane, revision_id=grant.authority.revision_id))
+        authorization_event_id=grant.event_id, capture=capture(lane, revision_id=grant.authority.revision_id))
     old_search = next(e for e in fixture.ledger.events if isinstance(e, NativeBodySearchObservedV1))
     old_grant = next(e for e in fixture.ledger.events if isinstance(e, NativeBodyReadAuthorizedV1))
     prefix = [*fixture.current.graph_context_execution.events,
@@ -825,7 +825,7 @@ def selected_body_group(lane, dsn, *, two_members=False, full=False):
 @pytest.mark.parametrize('outcome', ['actual', 'unavailable', 'corrupt', 'access_changed', 'command_mutated', 'projection_raised', 'sql_raised'])
 def test_same_member_group_has_one_real_capture_and_atomic_exact_observations(
         application_state_dsn, lane, monkeypatch, outcome):
-    from application_state.agent_conversation import AgentConversationService, native_reads
+    from application_state.agent_conversation import AgentConversationService, native_reads, native_corpus
     from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1, select_native_body_excerpt
     from application_state.errors import ApplicationStateValidationError
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import (
@@ -841,6 +841,14 @@ def test_same_member_group_has_one_real_capture_and_atomic_exact_observations(
     context = prepare_native_source_context(managed_world_id='managed', principal=GM,
         revision_id=granted.graph_context_receipt.source_authority.revision_id,
         repository=lane.repo, resolve_identity=lambda _: lane.bound)
+    verified = []
+    verify = native_corpus._verify_body_catalog
+
+    def record_verification(catalog, body):
+        verified.append(catalog.catalog_sha256)
+        return verify(catalog, body)
+
+    monkeypatch.setattr(native_corpus, "_verify_body_catalog", record_verification)
     calls = []
     actual_bodies = []
     def read(authority, member):
@@ -884,6 +892,7 @@ def test_same_member_group_has_one_real_capture_and_atomic_exact_observations(
         assert AgentConversationService().inspect_turn(world_id='managed', turn_id=granted.turn_id) == granted
     else:
         append_native(fixture, 'observe_native_body_reads', reads=rows, read=read)
+        assert verified == ([] if outcome == 'unavailable' else [catalog.catalog_sha256])
         observations = fixture.current.graph_context_execution.events[-len(rows):]
         assert all(type(e) is NativeBodyReadObservedV1 for e in observations)
         assert [e.authorization_event_id for e in observations] == [g.event_id for g in grants]
