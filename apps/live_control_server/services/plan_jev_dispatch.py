@@ -105,18 +105,18 @@ class PlanJevDispatch:
         self._pending_prefix = None
         self.proof = None
         if pending:
-            from application_state.agent_conversation.native_retrieval import owner, scope_digest as pending_scope, source_pins
+            from application_state.agent_conversation.native_retrieval import retrieval_ballot_scope
 
-            receipt, self._pending_prefix = owner(adapter.fence.turn)
+            self._pending_prefix, scope, pins = retrieval_ballot_scope(adapter.fence.turn)
             if getattr(adapter, 'prepare_deferred_build_query', None) is not None:
                 raise ValueError('Pending retrieval cannot race deferred source preparation')
-            fields.update(scope_sha256=pending_scope(adapter.fence.turn),
+            fields.update(scope_sha256=scope,
                 question=self._pending_prefix.policy.action.intent.message)
             from application_state.agent_conversation.native_execution import uses_build_passage_admission
 
             codec = (NativeBuildBatchDecisionInputV3 if uses_build_passage_admission(self._pending_prefix)
                      else NativeBuildBatchDecisionInputV2)
-            self.parent = codec(**fields, **source_pins(receipt, self._pending_prefix))
+            self.parent = codec(**fields, **pins)
         elif adapter.request.surface.surface_id=='play' and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import (
                 NativePlayBatchDecisionInputV1, NativePlayBatchDecisionInputV2, NativePlayIntentDecisionInputV1, NativePlayRetrievalDecisionInputV1,
