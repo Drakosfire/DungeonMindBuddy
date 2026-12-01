@@ -1,7 +1,7 @@
 """Plan parent owns acquisitions; Jev selects semantic catalog entries only."""
 import json
 import re
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
@@ -794,7 +794,7 @@ class PlanJevDriver:
         return dict(candidates=candidates, dialogue=self.dialogue,
             examined_candidates=examined, allowed_operations=operations)
 
-    def _settled_build_arguments(self, previous):
+    def _settled_build_arguments(self, previous, discovery_session):
         """Apply a settled Build decision under its existing APP claim and offer the next round."""
         from uuid import uuid4
         from application_state.agent_conversation.build_pending_native import prepared_pending_source
@@ -842,7 +842,8 @@ class PlanJevDriver:
                 source_session = getattr(adapter.fence, "build_source_batch_session", nullcontext)
                 trace = getattr(adapter, "trace", None)
                 measured = trace is not None and host_work_observer.get() is not None
-                with (trace.measure_host_work("build_initial_source_discovery") if measured else nullcontext()), source_session():
+                with trace.measure_host_work("build_initial_source_discovery") if measured else nullcontext():
+                    discovery_session.enter_context(source_session())
                     self.native_sources.discover_initial()
             self.pending_statblocks = _statblock_catalog(adapter, authority)
         sources = self.native_sources
@@ -948,9 +949,11 @@ class PlanJevDriver:
 
         from .native_retrieval_runtime import run_retrieval_loop
 
+        discovery_session = ExitStack()
+
         def advance(previous):
             if self.settled_build:
-                arguments = self._settled_build_arguments(previous)
+                arguments = self._settled_build_arguments(previous, discovery_session)
                 if arguments is None:
                     self.finished = True
                     return None
@@ -977,12 +980,15 @@ class PlanJevDriver:
                         if trace is not None else nullcontext()):
                     await current.run(client=client)
             finally:
+                discovery_session.close()
                 if current.call is not None:
                     self.calls.append(current.call)
                 if observe_round is not None:
                     observe_round(current, finished=True)
 
-        await run_retrieval_loop(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key)
+        # Also close discovery if candidate preparation returns no ballot or raises.
+        with discovery_session:
+            await run_retrieval_loop(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key)
         return self.proof()
 
     def proof(self):
