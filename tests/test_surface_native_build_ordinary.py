@@ -4648,8 +4648,8 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
     assert "Before heading to sleep Stafl asks" in result.source_content
 
 
-@pytest.mark.parametrize('observed', [False, True])
-def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, tmp_path, monkeypatch, application_state_dsn, observed):
+@pytest.mark.parametrize('observed,automatic', [(False, False), (True, False), (True, True)])
+def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, tmp_path, monkeypatch, application_state_dsn, observed, automatic):
     from copy import deepcopy
     from application_state.build_proposal.service import BuildProposalService
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
@@ -4699,9 +4699,15 @@ def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, 
         retry = deepcopy(body)
         retry['turn_id'] = str(uuid4())
         retry['retry_of'] = {'turn_id': str(failed.turn_id), 'revision': failed.revision}
+        if automatic:
+            retry['retry_of']['recovery_kind'] = 'automatic_v1'
         retry['build_write_capability']['idempotency_key'] = str(uuid4())
         result = client.post('/api/live/agent/turn', json=retry)
         assert result.status_code == 200, result.text
+        if automatic:
+            import psycopg
+            with psycopg.connect(application_state_dsn) as conn:
+                assert conn.execute('SELECT recovery_kind FROM agent.turn_retry').fetchall() == [('automatic_v1',)]
         recovered = BuildProposalService().get(world, UUID(retry['build_write_capability']['idempotency_key']))
         assert recovered.state == 'proposed' and not recovered.inserted_in_draft
         citation, = recovered.proposal.citations

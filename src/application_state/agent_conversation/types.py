@@ -1044,11 +1044,14 @@ class RetryTurnReference(StrictModel):
     retained_snapshot_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     question_only: Literal[True] | None = None
     answer_in_conversation: Literal[True] | None = None
+    recovery_kind: Literal["automatic_v1"] | None = None
 
     @model_validator(mode="after")
     def require_question_retry(self):
         if self.answer_in_conversation and not self.question_only:
             raise ValueError("A conversation answer requires a question-only retry")
+        if self.recovery_kind is not None and (self.question_only or self.retained_snapshot_sha256):
+            raise ValueError("Automatic recovery requires fresh authoring context")
         return self
 
     @model_serializer(mode="wrap")
@@ -1060,6 +1063,8 @@ class RetryTurnReference(StrictModel):
             value.pop("question_only", None)
         if self.answer_in_conversation is None:
             value.pop("answer_in_conversation", None)
+        if self.recovery_kind is None:
+            value.pop("recovery_kind", None)
         return value
 
 

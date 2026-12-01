@@ -748,6 +748,68 @@ def test_persisted_native_failed_proposal_accepts_and_replays_fresh_retry(
     assert service.inspect_turn(world_id=parent.world_id, turn_id=parent.turn_id).status == "interrupted"
 
 
+def test_automatic_authoring_retry_is_atomic_replayable_and_bounded(
+    persisted_native_failed_proposal, application_state_dsn, monkeypatch,
+):
+    from application_state.agent_conversation import types as t
+    from tests.test_surface_native_execution import execution as make_execution
+
+    service, parent, _proposal, submission, capability = persisted_native_failed_proposal
+    reference = submission.submitted_intent_v2.retry_of.model_copy(
+        update={"recovery_kind": "automatic_v1"})
+    intent = submission.submitted_intent_v2.model_copy(update={"retry_of": reference})
+    policy = submission.graph_context_execution.policy
+    action = policy.action.model_copy(update={"intent": intent})
+    execution = make_execution(submission.graph_context_receipt.context_receipt_sha256,
+        policy.model_copy(update={"action": action}), [])
+    request = t.TurnSubmission.model_validate_json(submission.model_copy(update={
+        "submitted_intent_v2": intent, "graph_context_execution": execution,
+    }).model_dump_json(by_alias=True))
+    with pytest.raises(retry.AuthoringRetryRequiredError):
+        service.accept_turn(request, build_retry_capability=None)
+    with monkeypatch.context() as patch:
+        patch.setattr(retry, "_settled_observed_build_proposal", lambda *_args, **_kwargs: False)
+        with pytest.raises(retry.RetryUnavailableError, match="verified ordinary authoring"):
+            service.accept_turn(request, build_retry_capability=capability)
+    with monkeypatch.context() as patch:
+        patch.setattr(retry, "read_automatic_retry_accounting", lambda *_args, **_kwargs: (parent.turn_id, True))
+        with pytest.raises(retry.RetryUnavailableError, match="already attempted"):
+            service.accept_turn(request, build_retry_capability=capability)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert retry.read_automatic_retry_accounting(conn, world_id=parent.world_id,
+            conversation_id=parent.conversation_id, turn_id=parent.turn_id) == (parent.turn_id, False)
+    competing = request.model_copy(update={"idempotency_key": uuid4()})
+    def accept(candidate):
+        try:
+            return service.accept_turn(candidate, build_retry_capability=capability)
+        except ApplicationStateConflictError:
+            return None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(accept, (request, competing)))
+    assert sum(item is not None for item in results) == 1
+    winner = request if results[0] is not None else competing
+    accepted = next(item for item in results if item is not None)
+    assert service.accept_turn(winner, build_retry_capability=capability) == accepted
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT recovery_kind FROM agent.turn_retry").fetchall() == [("automatic_v1",)]
+        assert retry.read_automatic_retry_accounting(conn, world_id=parent.world_id,
+            conversation_id=parent.conversation_id, turn_id=accepted.turn_id) == (parent.turn_id, True)
+    with pytest.raises(ApplicationStateConflictError):
+        service.accept_turn(submission.model_copy(update={"idempotency_key": winner.idempotency_key}),
+            build_retry_capability=capability)
+
+
+def test_automatic_retry_marker_preserves_historical_wire():
+    from pydantic import ValidationError
+    from uuid import uuid4
+    reference = RetryTurnReference(turn_id=uuid4(), revision=1)
+    assert "recovery_kind" not in reference.model_dump(mode="json")
+    marked = RetryTurnReference(turn_id=reference.turn_id, revision=1, recovery_kind="automatic_v1")
+    assert marked.model_dump(mode="json")["recovery_kind"] == "automatic_v1"
+    with pytest.raises(ValidationError):
+        RetryTurnReference(turn_id=reference.turn_id, revision=1, recovery_kind="automatic_v1", question_only=True)
+
+
 def test_persisted_retry_rejects_fresh_capture_reusing_failed_action_key(
     persisted_native_failed_proposal,
 ):

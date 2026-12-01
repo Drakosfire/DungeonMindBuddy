@@ -606,6 +606,17 @@ def validate_predecessor(conn, submission, capability=None):
     observed_authoring = (parent.graph_context_execution is not None
         and uses_build_source_observation(parent.graph_context_execution)
         and _settled_observed_build_proposal(conn, parent, lock=True))
+    if reference.recovery_kind is not None:
+        if (not observed_authoring or reference.question_only
+                or reference.retained_snapshot_sha256 is not None
+                or _native_action(parent.graph_context_execution).intent.build_reference_image_id is not None
+                or author_interaction(old.surface_id, old.primary_work.kind, parent.status, parent.failure_code) == "select_passage"):
+            raise RetryUnavailableError("Automatic recovery requires a verified ordinary authoring failure")
+        _, consumed = read_automatic_retry_accounting(
+            conn, world_id=parent.world_id, conversation_id=parent.conversation_id, turn_id=parent.turn_id
+        )
+        if consumed:
+            raise RetryUnavailableError("Automatic recovery was already attempted for this request")
     if observed_authoring:
         from .build_draft_context import digest
         from application_state.build_proposal.types import BuildWriteCapability
@@ -689,15 +700,18 @@ def validate_predecessor(conn, submission, capability=None):
             + reason
             + ". Refresh history and recover the existing result first."
         )
+    if reference.recovery_kind is not None:
+        return parent, incoming, reference.recovery_kind
     return parent, incoming
 
 
 def retain_edge(conn, admitted, parent):
     if parent is None:
         return
-    predecessor, incoming = parent
+    predecessor, incoming = parent[:2]
+    recovery_kind = parent[2] if len(parent) == 3 else "manual"
     conn.execute(
-        "INSERT INTO agent.turn_retry(predecessor_id,successor_id,root_id,world_id,conversation_id,predecessor_revision,ordinal) VALUES(%s,%s,%s,%s,%s,%s,%s)",
+        "INSERT INTO agent.turn_retry(predecessor_id,successor_id,root_id,world_id,conversation_id,predecessor_revision,ordinal,recovery_kind) VALUES(%s,%s,%s,%s,%s,%s,%s,%s)",
         (
             predecessor.turn_id,
             admitted.turn_id,
@@ -706,6 +720,7 @@ def retain_edge(conn, admitted, parent):
             admitted.conversation_id,
             predecessor.revision,
             (incoming[2] if incoming else 0) + 1,
+            recovery_kind,
         ),
     )
 
