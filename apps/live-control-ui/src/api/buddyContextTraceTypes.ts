@@ -91,6 +91,7 @@ export interface BuddyTurnContextTrace {
     labels: Record<string, string>
     hops: { relationship_id: string; from_node_id: string; to_node_id: string }[]
   } | null
+  retrieval_intent?: { options: string[]; selected: string } | null
   retrieval_exclusion_steps?: {
     sequence: number
     candidates: { handle: string; label: string; kind: string }[]

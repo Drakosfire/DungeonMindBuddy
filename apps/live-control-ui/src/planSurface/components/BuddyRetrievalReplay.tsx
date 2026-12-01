@@ -20,8 +20,28 @@ export type RetrievalStep = Pick<GraphStep, 'sequence' | 'revision_pin' | 'reque
     writerEvidence?: boolean
     frame?: string
     hop?: { relationship_id: string; from_node_id: string; to_node_id: string }
+    intent?: NonNullable<BuddyTurnContextTrace['retrieval_intent']>
     pruning?: { reason: string; total: number; ids: string[] }
   }
+
+const intentLabels: Readonly<Record<string, string>> = {
+  anchored: 'Use the current material',
+  source_lookup: 'Look up World sources',
+  uncertain: 'Ask which context to use',
+  require_graph: 'Look up World Graph facts',
+  no_graph: 'Continue without the World Graph',
+  discuss: 'Discuss the current session',
+  clarify_request: 'Ask for clarification',
+  read_source: 'Consult Rules or saved sources',
+  play_edit: 'Prepare a scene edit',
+  different_destination: 'Use a different workspace',
+}
+
+export function RetrievalIntent({ options, selected }: NonNullable<BuddyTurnContextTrace['retrieval_intent']>) {
+  return <ul>{options.map(option => <li key={option}>
+    {intentLabels[option] ?? 'Other recorded option'}{option === selected && <strong> · Selected</strong>}
+  </li>)}</ul>
+}
 
 export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
   const graph = trace.observations.filter(event => event.kind === 'graph_tool')
@@ -53,7 +73,7 @@ export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
       return {
         sequence: step.sequence, frame: 'Candidate pruning', revision_pin: '',
         request: { operation: 'search', query_text: '', seed_node_ids: [] },
-        pruning: { reason: 'JEV excluded this candidate during relevance selection', total: step.total, ids: nodes.map(node => node.node_id) },
+        pruning: { reason: 'The trace records an exclusion without an individual reason', total: step.total, ids: nodes.map(node => node.node_id) },
         result: {
           outcome: 'enough', graph_revision: '', coverage_status: 'complete', projection_status: 'complete',
           nodes, relationship_ids: [], claim_ids: [], evidence_ref_ids: [],
@@ -66,22 +86,25 @@ export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
   const steps = [...graph, ...native, ...exclusions].sort((left, right) => order(left) - order(right))
     .flatMap(neighborhoodFrames)
   const discovery = trace.native_discovery_replay
-  if (!discovery?.hops.length) return steps
 
   const discoveryFrame = (frame: string, ids: readonly string[], hop?: RetrievalStep['hop']): RetrievalStep => {
-    const nodes = ids.map(id => ({ node_id: id, label: discovery.labels[id] ?? 'Unnamed object', kind: 'object' }))
+    const nodes = ids.map(id => ({ node_id: id, label: discovery?.labels[id] ?? 'Unnamed object', kind: 'object' }))
     const counts = { nodes: nodes.length, relationships: 0, claims: 0, evidence_refs: 0 }
     return {
-      sequence: -1, frame, hop, revision_pin: discovery.revision_id,
+      sequence: -1, frame, hop, revision_pin: discovery?.revision_id ?? '',
       request: { operation: 'search', query_text: '', seed_node_ids: [] },
       result: {
-        outcome: 'enough', graph_revision: discovery.revision_id, coverage_status: 'complete',
+        outcome: 'enough', graph_revision: discovery?.revision_id ?? '', coverage_status: 'complete',
         projection_status: 'complete', nodes, relationship_ids: [], claim_ids: [], evidence_ref_ids: [],
         returned_counts: counts, total_counts: counts, omission_codes: [],
       },
     }
   }
+  const intent = trace.retrieval_intent
+    ? [{ ...discoveryFrame('How Buddy looked for context', []), intent: trace.retrieval_intent }] : []
+  if (!discovery?.hops.length) return [...intent, ...steps]
   return [
+    ...intent,
     discoveryFrame('Starting nodes', discovery.seed_ids),
     ...discovery.hops.map((hop, index) => discoveryFrame(
       `Native discovery hop ${index + 1}`, [hop.from_node_id, hop.to_node_id], hop,
@@ -182,7 +205,10 @@ function displayNodeName(node: RetrievalStep['result']['nodes'][number]) {
   return hasRecordedName(node.label) ? node.label : 'Unnamed object'
 }
 
-function layoutTrail(steps: readonly RetrievalStep[]) {
+export function layoutTrail(steps: readonly {
+  hop?: RetrievalStep['hop'];
+  result: Pick<RetrievalStep['result'], 'nodes' | 'discovery_relationship_ids' | 'relationships'>;
+}[], fixedColumns?: number) {
   const objects = new Map<string, { node: RetrievalStep['result']['nodes'][number]; visits: number[]; x: number; y: number }>()
   for (const [position, step] of steps.entries()) {
     for (const node of step.result.nodes) {
@@ -208,7 +234,7 @@ function layoutTrail(steps: readonly RetrievalStep[]) {
       return from && to ? [{ id: edge.relationship_id, from, to, directed: false }] : []
     })
   })
-  const columns = Math.max(1, Math.ceil(Math.sqrt(objects.size * 1.65)))
+  const columns = fixedColumns ?? Math.max(1, Math.ceil(Math.sqrt(objects.size * 1.65)))
   let offset = 0
   for (const object of objects.values()) {
     object.x = 44 + (offset % columns) * 88
@@ -230,15 +256,14 @@ function keepStepVisible(pane: HTMLElement | null) {
 type ReplayIdentity = RetrievalStep['result']['nodes'][number]
 const emptyIdentities: ReadonlyMap<string, ReplayIdentity> = new Map()
 
-const Trail = memo(function Trail({ layout, active, wide, select, resolve, pruned, reveal, inspect, inspectedId }: {
+export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned, reveal, inspect, inspectedId }: {
   layout: ReturnType<typeof layoutTrail>
   active: number
   wide: boolean
-  select: (position: number) => void
   resolve: (node: ReplayIdentity, position: number) => ReplayIdentity
-  pruned?: readonly string[]
+  pruned: ReadonlySet<string>
   reveal: boolean
-  inspect: (id: string, trigger: SVGGElement) => void
+  inspect?: (id: string, trigger: SVGGElement) => void
   inspectedId: string | null
 }) {
   const arrow = useId()
@@ -263,18 +288,17 @@ const Trail = memo(function Trail({ layout, active, wide, select, resolve, prune
         const presentation = resolve(node, current ? active : position)
         const name = displayNodeName(presentation)
         if (reveal && position > active) return null
-        const state = pruned?.includes(node.node_id) ? 'pruned' : current ? 'current' : position < active ? 'visited' : 'upcoming'
-        const selectVisit = (trigger: SVGGElement) => {
-          inspect(node.node_id, trigger)
-          if (!current) select(visits.find(visit => visit > active) ?? visits.at(-1)!)
-        }
+        const state = pruned.has(node.node_id) ? 'pruned' : current ? 'current' : position < active ? 'visited' : 'upcoming'
+        const canInspect = Boolean(inspect) && position <= active
         return <g key={node.node_id} transform={`translate(${x} ${y})`}
-          data-visit={state} data-inspected={inspectedId === node.node_id || undefined} role="button" tabIndex={wide || current ? 0 : -1}
-          aria-label={name} aria-pressed={current}
-          aria-haspopup="dialog" onClick={event => selectVisit(event.currentTarget)} onKeyDown={event => {
-            if (event.key === 'Enter' || event.key === ' ') {
+          data-visit={state} data-inspected={inspectedId === node.node_id || undefined} role={inspect ? "button" : "img"} tabIndex={inspect ? (canInspect ? 0 : -1) : undefined} aria-disabled={inspect && !canInspect || undefined}
+          aria-label={name} aria-description={state === 'pruned' ? 'Excluded' : state === 'current' ? 'In this step' : state === 'visited' ? 'Visited earlier' : 'Appears in a later step'} aria-pressed={inspect ? current : undefined}
+          aria-haspopup={canInspect ? "dialog" : undefined} onClick={event => {
+            if (canInspect) inspect?.(node.node_id, event.currentTarget)
+          }} onKeyDown={event => {
+            if (canInspect && (event.key === 'Enter' || event.key === ' ')) {
               event.preventDefault()
-              selectVisit(event.currentTarget)
+              inspect?.(node.node_id, event.currentTarget)
             }
           }}>
           <title>{name}</title>
@@ -437,7 +461,7 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
       setExpanded(false)
       setIndex(index + 1)
       if (index + 2 === steps.length) setPlaying(false)
-    }, 1000)
+    }, 500)
     return () => window.clearTimeout(timer)
   }, [index, last, playing, steps.length])
 
@@ -485,6 +509,14 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
       return [{ assertionId, read, position }]
     }))
     .slice(0, 3)
+  const prunedIds = new Set<string>()
+  for (const item of steps.slice(0, index + 1)) {
+    if (item.pruning) {
+      for (const id of item.pruning.ids) prunedIds.add(id)
+    } else if (prunedIds.size) {
+      for (const node of item.result.nodes) prunedIds.delete(node.node_id)
+    }
+  }
   const inspectedPruning = inspectedVisits.filter(position =>
     inspectedId !== null && steps[position].pruning?.ids.includes(inspectedId))
   const { nodes: recordedNodes, relationship_ids, relationships = [], total_counts, projection_status } = step.result
@@ -519,9 +551,9 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
   }
   const replay = (
     <section className="buddy-retrieval-replay" aria-label="Retrieval replay">
-      <div data-wide={spacious}>
-        <Trail layout={rows} active={index} wide={spacious} select={select} resolve={resolve} pruned={step.pruning?.ids} inspect={inspect} inspectedId={inspectedId} reveal={steps.some(item => item.hop || item.pruning)} />
-      </div>
+      {!step.intent && <div data-wide={spacious}>
+        <Trail layout={rows} active={index} wide={spacious} resolve={resolve} pruned={prunedIds} inspect={inspect} inspectedId={inspectedId} reveal={steps.some(item => item.hop || item.pruning)} />
+      </div>}
       <div className="buddy-retrieval-replay__controls">
         <button type="button" aria-label="Play" title="Play" disabled={playing || steps.length < 2} onClick={() => {
           if (last) select(0)
@@ -537,9 +569,24 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
         <span role="status">Step {index + 1} of {steps.length}</span>
       </div>
       {wide && trace && trace.writer_evidence_sequences == null && !steps.some(item => item.writerEvidence) && <p>Writer evidence was unavailable for this attempt.</p>}
-      <p className="buddy-retrieval-replay__caption">
-        {nodes.length === 1 ? displayNodeName(nodes[0]) : nodes.length ? `${nodes.length} objects` : stepLabel(step)}
-      </p>
+      <p className="buddy-retrieval-replay__caption">{readableStep(step, index)}</p>
+      {step.intent && <RetrievalIntent {...step.intent} />}
+      {!step.intent && <p className="buddy-retrieval-replay__legend">
+        <strong>Current step</strong> · Faded: visited · Dashed: excluded
+      </p>}
+      <details>
+        <summary>How playback works</summary>
+        <p>Playback advances at a steady pace. Recorded arrows show discovery hops in their saved order. The replay groups discovery before other activity when the capture does not establish a shared sequence.</p>
+      </details>
+      <ol ref={list} className="buddy-retrieval-replay__steps" aria-label="Recorded retrieval steps">
+        {steps.map((item, position) => (
+          <li key={stepKey(item)} data-replay-active={position === index ? true : undefined}>
+            <button type="button" aria-current={position === index ? 'step' : undefined}
+              onClick={() => select(position)}>{readableStep(item, position)}
+              {!item.native && showsLookupResult(item) && writerObservations.has(item.sequence) && <strong> · Writer evidence</strong>}</button>
+          </li>
+        ))}
+      </ol>
       {showNodeDialog && inspected && inspectedNode && <dialog ref={nodeDialog}
         className="buddy-retrieval-replay__node-details" aria-label="Replay node details"
         onCancel={event => { event.preventDefault(); event.stopPropagation(); dismissNode() }}
@@ -578,13 +625,13 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
         ))}</ul>
         </GraphNodeViewer>
       </dialog>}
-      {step.pruning && <p>{readableStep(step, index)}. {step.pruning.reason}.{step.pruning.total > nodes.length
+      {step.pruning && <p>{step.pruning.reason}.{step.pruning.total > nodes.length
         && ' The capture lists only some of the excluded candidates.'}</p>}
       {wide && trace && !steps.some(item => item.hop || item.result.neighborhood_replay) && <p>Directed traversal was unavailable for this attempt.</p>}
       {wide && trace && trace.retrieval_exclusion_steps == null && !steps.some(item => item.result.neighborhood_replay) && <p>Pruning decisions were unavailable for this attempt.</p>}
-      {spacious && <button type="button" aria-expanded={showDetails}
-        onClick={() => setShowDetails(value => !value)}>{showDetails ? 'Hide replay details' : 'Show replay details'}</button>}
-      {spacious && showDetails && <div className="buddy-retrieval-replay__workspace">
+      <button type="button" aria-expanded={showDetails}
+        onClick={() => setShowDetails(value => !value)}>{showDetails ? 'Hide replay details' : 'Show replay details'}</button>
+      {showDetails && <div className="buddy-retrieval-replay__workspace">
         <section aria-label="Recorded lookup results">
           <h5>{readableStep(step, index)}</h5>
           {(showsLookupResult(step) && (step.native ? step.writerEvidence : writerObservations.has(step.sequence))) && <p><strong>Evidence sent to the answer writer</strong></p>}
@@ -610,13 +657,7 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
             <RecordedAssertions key={stepKey(step)} trace={trace} labelFor={labelForStep(index)} step={step} />}
           {renderStepEvidence(step)}
         </section>
-        <ol ref={list} className="buddy-retrieval-replay__steps" aria-label="Recorded retrieval steps">
-          {steps.map((item, position) => (
-            <li key={stepKey(item)} data-replay-active={position === index ? true : undefined}><button type="button" aria-current={position === index ? 'step' : undefined}
-              onClick={() => select(position)}>{readableStep(item, position)}
-              {(showsLookupResult(item) && (item.native ? item.writerEvidence : writerObservations.has(item.sequence))) && <strong> · Writer evidence</strong>}</button></li>
-          ))}
-        </ol>
+
       </div>}
     </section>
   )

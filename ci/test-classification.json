@@ -14,6 +14,7 @@
       "apps/live-control-ui/src/buildSurface/nativeManualKnowledgeRecovery.test.ts",
       "apps/live-control-ui/src/ingestion/RecapNameReview.test.tsx",
       "apps/live-control-ui/src/planSurface/components/BuddyRetrievalReplay.test.tsx",
+      "apps/live-control-ui/src/planSurface/components/BuddyLiveRetrieval.test.tsx",
       "apps/live-control-ui/src/App.commandAccepted.test.tsx",
       "apps/live-control-ui/src/App.guestHome.test.tsx",
       "apps/live-control-ui/src/App.guestRelease.test.tsx",

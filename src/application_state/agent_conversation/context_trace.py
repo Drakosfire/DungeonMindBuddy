@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from .neighborhood_replay import NeighborhoodReplay, ReplayExclusionStep
+from .neighborhood_replay import NeighborhoodReplay, ReplayExclusionStep, ReplayRetrievalIntent
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
@@ -449,6 +449,7 @@ class TurnContextTraceV1(TraceModel):
     writer_evidence_sequences: list[int] | None = Field(default=None, max_length=2048)
     native_assertion_steps: list[NativeReplayAssertionStep] | None = Field(default=None, max_length=2048)
     native_discovery_replay: NativeDiscoveryReplay | None = Field(default=None, exclude_if=lambda value: value is None)
+    retrieval_intent: ReplayRetrievalIntent | None = Field(default=None, exclude_if=lambda value: value is None)
     retrieval_exclusion_steps: list[ReplayExclusionStep] | None = Field(default=None, max_length=2048, exclude_if=lambda value: value is None)
     graph_replay_order: dict[int, int] | None = Field(default=None, max_length=2048)
 

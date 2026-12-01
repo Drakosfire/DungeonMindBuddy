@@ -164,6 +164,7 @@ def test_stream_route_authenticates_before_starting_owned_execution(monkeypatch)
     def execute(body, request):
         calls.append(body.turn_id)
         stream.observe({'sequence':1})
+        stream.observe_retrieval({'stage':'native_retrieval'})
         reply = stream.reply_sink.get()
         if reply is not None:
             reply(None)
@@ -183,12 +184,13 @@ def test_stream_route_authenticates_before_starting_owned_execution(monkeypatch)
             assert frames[-1]['kind']=='result' and calls==[payload['turn_id']]
             assert [frame["kind"] for frame in frames] == ["construction", "result"]
             enabled = await client.post('/agent/turn', json=payload,
-                headers={'accept': 'text/event-stream', 'x-buddy-reply-stream': '1'})
+                headers={'accept': 'text/event-stream', 'x-buddy-reply-stream': '1', 'x-buddy-retrieval-stream': '1'})
             assert enabled.status_code == 200
             frames = [json.loads(line[6:]) for line in enabled.text.splitlines() if line.startswith('data: ')]
-            assert [frame["kind"] for frame in frames] == [
+            assert [frame["kind"] for frame in frames if frame["kind"] != "retrieval_trail"] == [
                 "construction", "reply_context_ready", "reply_text", "result",
             ]
+            assert [f["frames"] for f in frames if f["kind"] == "retrieval_trail"] == [[{"sequence": 1, "stage": "native_retrieval"}]]
             def deny(_):
                 raise HTTPException(403,detail='forbidden')
             monkeypatch.setattr(agent,'enforce_native_graph_gm',deny)
@@ -322,3 +324,239 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
             await client.aclose()
 
     asyncio.run(run())
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_retrieval_trail_is_opt_in_ordered_and_bounded(enabled):
+    def work():
+        stream.observe_retrieval({'stage': 'native_retrieval'})
+        for i in range(100):
+            stream.observe_retrieval({'stage': 'hop', 'from_id': str(i), 'to_id': str(i + 1)})
+        return {'status': 'complete'}
+
+    async def run():
+        response = stream.turn_stream(work, 'turn', include_retrieval=enabled)
+        events = [json.loads(item.removeprefix('data: ')) async for item in response.body_iterator]
+        assert events[-1]['kind'] == 'result'
+        assert events[-1]['response'] == {'status': 'complete'}
+        frames = [frame for event in events if event['kind'] == 'retrieval_trail' for frame in event['frames']]
+        if not enabled:
+            assert frames == []
+        else:
+            assert [frame['sequence'] for frame in frames] == list(range(1, 41))
+            assert frames[0]['stage'] == 'native_retrieval'
+            assert [frame['from_id'] for frame in frames[1:]] == [str(i) for i in range(39)]
+    asyncio.run(run())
+
+
+def test_retrieval_observer_failure_cannot_interrupt_reply():
+    def reject(_):
+        raise RuntimeError('observer unavailable')
+
+    token = stream.retrieval_sink.set(reject)
+    try:
+        stream.observe_retrieval({'stage': 'native_retrieval'})
+    finally:
+        stream.retrieval_sink.reset(token)
+
+
+def test_native_discovery_projects_only_recorded_endpoints_and_short_labels():
+    from types import SimpleNamespace as Row
+
+    query = Row(
+        object_matches=[Row(entity_id='start', label='Caelynn'), Row(entity_id='unrelated', label='Omitted')],
+        matches=[Row(statement_id='event', label='Entered the duel')],
+        assertion_matches=[Row(subject_entity_id='clerk', label='Mossglade · approved entry')],
+        discovery_hops=[Row(from_node_id='start', to_node_id='event'), Row(from_node_id='event', to_node_id='clerk')],
+    )
+    frames = []
+    token = stream.retrieval_sink.set(frames.append)
+    try:
+        stream.observe_native_discovery(query)
+    finally:
+        stream.retrieval_sink.reset(token)
+
+    assert frames == [
+        {'stage': 'hop', 'from_id': 'start', 'to_id': 'event', 'from_label': 'Caelynn', 'to_label': 'Entered the duel'},
+        {'stage': 'hop', 'from_id': 'event', 'to_id': 'clerk', 'from_label': 'Entered the duel', 'to_label': 'Mossglade'},
+    ]
+
+
+def test_pruning_projects_bounded_actual_exclusions_only():
+    from types import SimpleNamespace as Row
+
+    from application_state.agent_conversation.jev_retrieval_contract import retrieval_exclusions_for_replay
+
+    candidates = [Row(kind='object', handle=f'entity:{i}', label='x' * 200) for i in range(10)]
+    candidates.append(Row(kind='object', handle='included', label='Keep me'))
+    answers = {f'candidate_{i}': Row(selected='exclude') for i in range(10)}
+    answers['candidate_10'] = Row(selected='include')
+    frames = []
+    token = stream.retrieval_sink.set(frames.append)
+    try:
+        stream.observe_retrieval_exclusions(
+            retrieval_exclusions_for_replay(Row(candidates=candidates), Row(answers=answers)))
+        stream.observe_retrieval_exclusions(None)
+    finally:
+        stream.retrieval_sink.reset(token)
+
+    assert frames == [{'stage': 'pruning', 'total': 10, 'labels': ['x' * 128] * 8}]
+
+
+def test_pruning_without_opt_in_skips_candidate_projection():
+    class NoCandidateAccess:
+        @property
+        def total(self):
+            accesses.append('total')
+            return 1
+
+    accesses = []
+    stream.observe_retrieval_exclusions(NoCandidateAccess())
+    assert accesses == []
+
+
+@pytest.mark.parametrize('surface', ['plan', 'play'])
+def test_world_retrieval_route_is_opt_in_and_conversation_authorized(monkeypatch, surface):
+    import httpx
+    from fastapi import FastAPI
+    from apps.live_control_server.routes import agent
+    from tests.test_agent_turn_route import _payload, _play_turn_payload
+
+    app = FastAPI()
+    app.include_router(agent.router)
+    calls = []
+    authorized = True
+
+    def authorize(body, request):
+        if not authorized:
+            raise HTTPException(403, detail='forbidden')
+
+    def execute(body, request):
+        calls.append(body.turn_id)
+        stream.observe({'sequence': 1})
+        stream.observe_retrieval({'stage': 'native_retrieval'})
+        assert stream.reply_sink.get() is None
+        return {'answer': 'saved'}
+
+    monkeypatch.setattr(agent, '_chat_turn_principal', authorize)
+    monkeypatch.setattr(agent, '_execute_agent_turn', execute)
+    payload = _play_turn_payload() if surface == 'play' else {
+        **_payload(), 'surface': {'surface_id': 'plan', 'instance_id': 'plan-main'},
+        'owner_scope': {'kind': 'world', 'world_id': 'managed-world-1'},
+        'primary_work': {'kind': 'plan', 'object_id': 'plan-1', 'expected_revision': 7,
+                         'expected_revision_n': 3, 'expected_content_sha256': 'a' * 64},
+        'client_work_state': 'saved_clean', 'plan_context_policy': {'policy': 'auto_plan_world'},
+    }
+
+    async def run():
+        nonlocal authorized
+        headers = {'accept': 'text/event-stream', 'x-buddy-retrieval-stream': '1', 'x-buddy-reply-stream': '1'}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+            legacy = await client.post('/agent/turn', json=payload)
+            assert legacy.json() == {'answer': 'saved'}
+            unsolicited = await client.post('/agent/turn', json=payload, headers={'accept': 'text/event-stream'})
+            assert unsolicited.status_code == 422
+            enabled = await client.post('/agent/turn', json=payload, headers=headers)
+            assert enabled.status_code == 200
+            frames = [json.loads(line[6:]) for line in enabled.text.splitlines() if line.startswith('data: ')]
+            assert [frame['kind'] for frame in frames] == ['retrieval_trail', 'result']
+            assert frames[-1]['response'] == legacy.json()
+            authorized = False
+            refused = await client.post('/agent/turn', json=payload, headers=headers)
+            assert refused.status_code == 403
+            assert calls == [payload['turn_id']] * 2
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('mode', ['no_graph', 'require_graph', 'rejected_start'])
+def test_plan_trail_observes_only_the_admitted_fresh_graph_entry(monkeypatch, mode):
+    from types import SimpleNamespace as Row
+    from apps.live_control_server.services import agent_turn_service
+    from apps.live_control_server.services.plan_graph_need_dispatch import settle_graph_need
+
+    actions = []
+    frames = []
+
+    def commit(_name, *, action, **_fields):
+        actions.append(action)
+        if mode == 'rejected_start' and action == 'start':
+            raise ValueError('Rejected start')
+        return fence.turn
+
+    monkeypatch.setattr(agent_turn_service, '_require_fresh_execution_append', lambda turn: turn)
+    fence = Row(turn=Row(graph_context_execution=Row(events=[])), commit=commit)
+    adapter = Row(fence=fence, native_source_authority=None)
+    query = Row(object_matches=[], matches=[], assertion_matches=[],
+                discovery_hops=[Row(from_node_id='a', to_node_id='b')])
+
+    def acquire():
+        assert actions == ['authorize', 'start']
+        assert [frame['stage'] for frame in frames] == ['intent', 'native_retrieval']
+        return Row(query=query), query
+
+    def observe(frame):
+        if frame['stage'] == 'hop':
+            assert actions[-1] == 'settle'
+        frames.append(frame)
+
+    token = stream.retrieval_sink.set(observe)
+    try:
+        choice = 'no_graph' if mode == 'no_graph' else 'require_graph'
+        if mode == 'rejected_start':
+            with pytest.raises(ValueError, match='Rejected start'):
+                settle_graph_need(adapter, Row(choice=choice), prepare_graph=acquire, graph_resolver_available=True)
+        else:
+            settle_graph_need(adapter, Row(choice=choice), prepare_graph=acquire, graph_resolver_available=True)
+    finally:
+        stream.retrieval_sink.reset(token)
+
+    assert [frame['stage'] for frame in frames] == (
+        ['intent', 'native_retrieval', 'hop'] if mode == 'require_graph' else [])
+
+
+@pytest.mark.parametrize('mode', ['read_source', 'clarify_request', 'rejected_start'])
+def test_play_trail_observes_the_actual_source_owner(monkeypatch, mode):
+    from types import SimpleNamespace as Row
+    from uuid import uuid4
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+    from apps.live_control_server.services import agent_turn_service
+    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+    from tests.test_surface_native_execution import component
+
+    receipt, _ = component('play')
+    pending = NativePlayWorldPendingV1(managed_world_id='world', question='What happened?')
+    events = []
+    frames = []
+
+    def append(_name, _key, event):
+        if mode == 'rejected_start':
+            raise ValueError('Rejected start')
+        events.append(event)
+        return fence.turn
+
+    monkeypatch.setattr(agent_turn_service, '_require_fresh_execution_append', lambda turn: turn)
+    fence = Row(turn=Row(graph_context_receipt=Row(native_query=pending)), append=append)
+
+    def acquire():
+        assert events[-1].kind == 'native_play_source_started_v1'
+        assert [frame['stage'] for frame in frames] == ['intent', 'native_retrieval']
+        return None, receipt.native_query, None, receipt.source_authority
+
+    adapter = Row(fence=fence, _broker_execution=lambda: Row(events=events), prepare_deferred_play_query=acquire)
+    intent = Row(event_id=uuid4(), requested_work='clarify_request' if mode == 'clarify_request' else 'read_source',
+                 defers_source_reads=mode == 'clarify_request')
+    token = stream.retrieval_sink.set(frames.append)
+    try:
+        if mode == 'rejected_start':
+            with pytest.raises(ValueError, match='Rejected start'):
+                PlanJevDriver._prepare_play_source(Row(adapter=adapter), intent)
+        else:
+            PlanJevDriver._prepare_play_source(Row(adapter=adapter), intent)
+    finally:
+        stream.retrieval_sink.reset(token)
+
+    if mode == 'read_source':
+        assert frames[0]['selected'] == 'read_source'
+        assert events[-1].kind == 'native_play_source_settled_v1'
+    else:
+        assert not frames and not events

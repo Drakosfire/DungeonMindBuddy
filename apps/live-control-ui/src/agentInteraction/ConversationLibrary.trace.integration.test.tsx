@@ -81,3 +81,51 @@ it('reuses the same bounded closed trace snapshot when reopened on its saved tur
  fireEvent.click(screen.getByText('Trace'));await screen.findByRole('heading',{name:'Reply error report'});
  expect(getWorldAgentTurnContextTrace).toHaveBeenCalledTimes(1);
 });
+
+it('opens saved retrieval beside the reply using the same on-demand trace read',async()=>{
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ await screen.findByText('Current question');
+ fireEvent.click(screen.getByRole('button',{name:'Load saved details'}));
+ const trail=await screen.findByText('Retrieval trail');
+ expect(trail.closest('details')).not.toHaveAttribute('open');
+ expect(getWorldAgentTurnContextTrace).not.toHaveBeenCalled();
+ fireEvent.click(trail);
+ expect(await screen.findByText('No retrieval trail was captured for this reply.')).toBeVisible();
+ expect(getWorldAgentTurnContextTrace).toHaveBeenCalledWith('world-one',currentTurn,expect.any(AbortSignal));
+ fireEvent.click(screen.getByText('Trace'));
+ await screen.findByRole('heading',{name:'How Buddy built this reply'});
+ expect(getWorldAgentTurnContextTrace).toHaveBeenCalledTimes(1);
+});
+
+it('renders a compatible saved traversal beside the reply',async()=>{
+ const saved=response(currentTurn,current);
+ saved.attempts[0].native_assertion_steps=[{sequence:1,revision_id:'revision-one',
+  assertion_ids:['assertion-one'],subject_ids:['node-one'],subject_labels:{'node-one':'Mossglade'},
+  unavailable_count:0,writer_evidence:true}];
+ vi.mocked(getWorldAgentTurnContextTrace).mockResolvedValueOnce(saved);
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ await screen.findByText('Current question');
+ fireEvent.click(screen.getByRole('button',{name:'Load saved details'}));
+ fireEvent.click(await screen.findByText('Retrieval trail'));
+ expect(await screen.findByRole('button',{name:'Mossglade'})).toBeVisible();
+ expect(screen.getByText('Trace').closest('details')).not.toHaveAttribute('open');
+});
+
+it('mounts saved replay only while its attempt is expanded',async()=>{
+ const saved=response(currentTurn,current);
+ const first=saved.attempts[0];
+ first.native_assertion_steps=[{sequence:1,revision_id:'revision-one',assertion_ids:[],
+  subject_ids:['node-one'],subject_labels:{'node-one':'Mossglade'},unavailable_count:0,writer_evidence:false}];
+ saved.attempts.push({...first,trace_id:'trace-two',attempt:2});
+ vi.mocked(getWorldAgentTurnContextTrace).mockResolvedValueOnce(saved);
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ await screen.findByText('Current question');
+ fireEvent.click(screen.getByRole('button',{name:'Load saved details'}));
+ fireEvent.click(await screen.findByText('Retrieval trail'));
+ const attempt=await screen.findByText('Attempt 2');
+ expect(screen.queryByRole('group',{name:'Recorded graph nodes',hidden:true})).not.toBeInTheDocument();
+ fireEvent.click(attempt);
+ expect(await screen.findByRole('button',{name:'Mossglade'})).toBeVisible();
+ fireEvent.click(attempt);
+ await waitFor(()=>expect(screen.queryByRole('group',{name:'Recorded graph nodes',hidden:true})).not.toBeInTheDocument());
+});

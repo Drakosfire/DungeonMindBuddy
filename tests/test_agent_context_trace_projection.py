@@ -192,3 +192,67 @@ def test_replay_exclusions_use_applicable_explicit_votes_and_attempt_boundaries(
         for sequence in (1, 3, 5)
     ]
     assert [step.sequence for step in replay_exclusion_steps({"events": events}, start=2, stop=5)] == [3]
+
+
+def test_trace_reader_projects_durable_selections_into_the_correct_attempt(monkeypatch):
+    from contextlib import nullcontext
+    from datetime import UTC, datetime
+    from unittest.mock import Mock
+    from uuid import uuid4
+    from application_state.agent_conversation import context_trace_store, service
+    from application_state.agent_conversation.context_trace import TurnContextTraceV1
+
+    conversation, turn = uuid4(), uuid4()
+    traces = [TurnContextTraceV1(trace_id=uuid4(), world_id='world', conversation_id=conversation,
+              turn_id=turn, attempt=i, execution_start_sequence=start, started_at=datetime.now(UTC),
+              observations=[]) for i, start in ((1, 0), (2, 5))]
+    execution = {'events': [
+        {'kind': 'build_requested_work_resolved_v1', 'sequence': 1, 'event_id': 'work',
+         'resolution': {'source_scope': 'source_lookup'}},
+        {'kind': 'native_retrieval_selected_v1', 'sequence': 2, 'event_id': 'first-choice', 'controller_attempt_id': 'first',
+         'operation': 'select_candidates', 'selected_handles': ['one']},
+        {'kind': 'native_build_source_settled_v1', 'sequence': 3, 'event_id': 'source', 'work_event_id': 'work'},
+        {'kind': 'native_build_source_settled_v1', 'sequence': 5, 'event_id': 'other-source', 'work_event_id': 'work'},
+        {'kind': 'native_retrieval_selected_v1', 'sequence': 6, 'event_id': 'second-choice', 'controller_attempt_id': 'second',
+         'operation': 'finish_retrieval', 'selected_handles': [],
+         'exclusion_replay': {'candidates': [{'handle': 'candidate', 'label': 'Mossglade', 'kind': 'object'}], 'total': 1}},
+    ]}
+    conn = Mock()
+    first, second = Mock(), Mock()
+    first.fetchone.return_value = (execution, conversation, None)
+    second.fetchall.return_value = [(traces[0].model_dump(mode='json', by_alias=True), 1),
+                                    (traces[1].model_dump(mode='json', by_alias=True), 2)]
+    conn.execute.side_effect = [first, second]
+    monkeypatch.setattr(context_trace_store, 'unit_of_work', lambda _: nullcontext(conn))
+    monkeypatch.setattr(service, '_ready_dsn', lambda: 'test')
+    monkeypatch.setattr(context_trace_store, 'native_assertion_steps', lambda *a, **kw: [])
+    monkeypatch.setattr(context_trace_store, 'native_discovery_replay', lambda *a, **kw: None)
+    result = context_trace_store.TurnContextTraceStore().list_attempts(world_id='world', turn_id=turn)
+
+    assert result[0].retrieval_intent.selected == 'source_lookup'
+    assert result[0].retrieval_intent.options == ['anchored', 'source_lookup', 'uncertain']
+    assert result[1].retrieval_intent is None
+    assert result[0].retrieval_exclusion_steps is None
+    assert result[1].retrieval_exclusion_steps[0].candidates[0].label == 'Mossglade'
+
+
+@pytest.mark.parametrize(("events", "selected"), [
+    ([
+        {"kind": "native_play_intent_selected_v1", "requested_work": "read_source"},
+        {"kind": "native_play_source_started_v1", "intent_event_id": "event-0"},
+        {"kind": "native_play_source_settled_v1", "started_event_id": "event-1"},
+    ], "read_source"),
+    ([
+        {"kind": "native_plan_graph_need_observed_v1", "choice": "require_graph"},
+        {"kind": "native_plan_graph_query_authorized_v1", "need_event_id": "event-0"},
+        {"kind": "native_plan_graph_query_started_v1", "authorization_event_id": "event-1"},
+        {"kind": "native_plan_graph_query_settled_v1", "started_event_id": "event-2"},
+    ], "require_graph"),
+])
+def test_saved_surface_intent_requires_complete_attempt_owned_settlement(events, selected):
+    from application_state.agent_conversation.neighborhood_replay import replay_retrieval_intent
+
+    execution = {"events": [event | {"event_id": f"event-{i}", "sequence": i} for i, event in enumerate(events)]}
+    assert replay_retrieval_intent(execution, start=0, stop=None).selected == selected
+    assert replay_retrieval_intent(execution, start=1, stop=None) is None
+    assert replay_retrieval_intent(execution, start=0, stop=len(events) - 1) is None
