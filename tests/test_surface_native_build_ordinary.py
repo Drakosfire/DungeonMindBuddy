@@ -115,7 +115,7 @@ STAFL_RECAP = ("# Intro\n\nA separate recap section.\n\n# Longmont Session 3\n\n
     "and Bonogo all have items.\n")
 
 
-def test_stafl_source_lookup_without_write_destination_returns_placement_guidance(lane, tmp_path, monkeypatch, application_state_dsn):
+def test_historical_missing_target_failure_retains_retry_fences(lane, tmp_path, monkeypatch, application_state_dsn):
     from application_state.build_proposal.service import BuildProposalService
     from apps.live_control_server.services import build_pending_app_pages, build_pending_source
 
@@ -161,6 +161,17 @@ def test_stafl_source_lookup_without_write_destination_returns_placement_guidanc
         body.pop("build_write_capability", None)
         body["build_authored_references"] = None
         return client.post("/api/live/agent/turn", json=body)
+
+    # Historical interrupted turns were created by the old serving guard.
+    # Reproduce that retained failure to preserve its retry/unknown-outcome checks.
+    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+    def historical_guard(self, adapter, work_driver):
+        raise AgentTurnServiceError(
+            "Choose a writing destination in the current page editor, then send again.",
+            code="build_contextual_placement_unresolved", status_code=409,
+        )
+    monkeypatch.setattr(BuildJevHarness, '_native_completion', historical_guard)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
         message=STAFL_REQUEST, capture_pending=True, dispatch=send, captured_ballot=ballot,
@@ -1105,8 +1116,12 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 answer_segments=([dict(kind='native_assertion_claim', text='The Graph retains the qualified description.', assertion_handles=handles)] if handles else [])+([dict(kind='saved_source_claim',text='The saved page proposes a conversation.',section_read_ids=read_ids,**({} if work.get('citation_policy') == 'supplied_source_references_v1' or body['text']['format']['name'] in {'lore_page_response', 'build_reply'} else {'supporting_quotes':[source_text(r) for r in sections]}))] if saved and not source_free else []),
                 limitations=[], requested_detail_gaps=[], collaboration=self.review)
             if future_app_verdict == 'saved_pages_sufficient':
-                candidate['answer_segments'] = [dict(kind='discussion',
-                    text='The saved page was read; nothing was written to the current page.')]
+                related, = work['related_pages']
+                candidate['answer_segments'] = [dict(kind='related_page_claim',
+                    text='The saved source contains the relevant note.', read_id=related['selection'],
+                    **({} if work.get('citation_policy') == 'supplied_source_references_v1'
+                       or body['text']['format']['name'] in {'lore_page_response', 'build_reply'}
+                       else {'supporting_quotes': [related['markdown']]}))]
             if source_free:
                 candidate["answer_segments"] = [
                     dict(kind="discussion", text="The blue lantern remains a proposal.")
@@ -5261,11 +5276,13 @@ def test_missing_target_source_records_remain_readable_without_a_write(lane, tmp
     from apps.live_control_server.services import build_jev_harness
     # Test-only future producer: the serving harness currently stops at the barrier.
     harness_source = textwrap.dedent(inspect.getsource(build_jev_harness.BuildJevHarness._native_completion))
-    first = harness_source.index('        resolution = getattr(work_driver.selection, "resolution", {})')
-    last = harness_source.index('        from .build_pending_retained import admit_pending_conversation', first)
-    namespace = dict(build_jev_harness.__dict__)
-    exec(compile(harness_source[:first] + harness_source[last:], '<synthetic-harness>', 'exec'), namespace)
-    monkeypatch.setattr(build_jev_harness.BuildJevHarness, '_native_completion', namespace['_native_completion'])
+    marker = '        resolution = getattr(work_driver.selection, "resolution", {})'
+    if marker in harness_source:
+        first = harness_source.index(marker)
+        last = harness_source.index('        from .build_pending_retained import admit_pending_conversation', first)
+        namespace = dict(build_jev_harness.__dict__)
+        exec(compile(harness_source[:first] + harness_source[last:], '<synthetic-harness>', 'exec'), namespace)
+        monkeypatch.setattr(build_jev_harness.BuildJevHarness, '_native_completion', namespace['_native_completion'])
     original_evidence = build_source_free.pending_work_requests_evidence
     def future_evidence(work, policy, **kwargs):
         return original_evidence(work, policy, allow_missing_target=True)
@@ -5362,6 +5379,103 @@ def test_missing_target_source_records_remain_readable_without_a_write(lane, tmp
         assert opened.status_code == 200 and opened.json()['content']
     assert not BuildProposalService().list(case.world, case.turn.conversation_id)
     # _fresh_case checks the page snapshot and source head after this request.
+    stored = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.turn.turn_id)
+    assert stored.status == 'completed' and stored.completion == case.turn.completion
+    calls = len(case.decisions.calls), len(case.writer.calls)
+    replay = case.client.post('/api/live/agent/turn', json=case.request)
+    assert replay.status_code == 200 and replay.json()['knowledge_context']['delivery_replay'] is True
+    assert (len(case.decisions.calls), len(case.writer.calls)) == calls
+
+
+@pytest.mark.parametrize('source_scope', ['current_saved_page', 'uncertain'])
+def test_missing_target_does_not_widen_other_source_scopes(lane, tmp_path, monkeypatch, source_scope):
+    from apps.live_control_server.services import build_pending_app_pages, build_pending_source
+    def no_source(*args, **kwargs):
+        pytest.fail('Unqualified source scope attempted acquisition')
+    monkeypatch.setattr(build_pending_app_pages, 'acquire_pending_app_pages', no_source)
+    monkeypatch.setattr(build_pending_source, 'prepare_pending_native_source', no_source)
+    def send(client, world, body, decisions):
+        body.pop('build_write_capability', None)
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, False,
+        message=STAFL_REQUEST, capture_pending=True, dispatch=send,
+        requested_work='write_current_page', source_need=source_scope)
+    # This fixture uses a SurfaceNative policy, which rejects current_saved_page
+    # during decision validation before the harness can enter its pending path.
+    expected = 503 if source_scope == 'current_saved_page' else 409
+    assert case.response.status_code == expected, case.response.text
+    if expected == 409:
+        assert case.response.json()['detail']['code'] == 'build_contextual_placement_unresolved'
+    assert not case.writer.calls
+
+
+@pytest.mark.parametrize('source_scope', ['current_saved_page', 'uncertain'])
+def test_pending_missing_target_guard_keeps_other_scopes_closed(monkeypatch, source_scope):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+    from application_state.agent_conversation import build_intentional_response, build_source_free
+    monkeypatch.setattr(build_intentional_response, 'placement_question', lambda *args: None)
+    monkeypatch.setattr(build_source_free, 'pending_source_free_terminal', lambda *args: None)
+    selection = SimpleNamespace(resolution={'barrier': 'current_page_target_absent',
+                                            'source_scope': source_scope}, paragraph_placement=None)
+    driver = SimpleNamespace(selection=selection, operation='answer_from_sources')
+    adapter = SimpleNamespace(_broker_execution=lambda: object())
+    with pytest.raises(AgentTurnServiceError) as caught:
+        BuildJevHarness._native_completion(None, adapter, driver)
+    assert caught.value.code == 'build_contextual_placement_unresolved'
+    assert caught.value.status_code == 409
+
+
+@pytest.mark.parametrize('judgment,future_app_verdict', [
+    ('direct_support', None), ('irrelevant', None),
+    ('direct_support', 'native_sources_required'), (None, 'saved_pages_sufficient'),
+])
+def test_missing_target_source_producer_answers_without_page_write(lane, tmp_path, monkeypatch, judgment, future_app_verdict):
+    from application_state.build_proposal.service import BuildProposalService
+    from application_state.agent_conversation.service import AgentConversationService
+
+    def send(client, world, body, decisions):
+        body.pop('build_write_capability', None)
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        message=STAFL_REQUEST,
+        capture_pending=True, dispatch=send, requested_work='write_current_page', source_need='source_lookup',
+        native_body=judgment, native_source_text='# Session 1\n\nSable saved the bridge.\n', finish_after_reads=True,
+        read_optional_page=bool(future_app_verdict), future_app_verdict=future_app_verdict,
+    )
+    assert case.response.status_code == 200, case.response.text
+    writer_request = json.loads(case.writer.calls[0].content)
+    assert 'Answer the factual source lookup using the admitted evidence' in writer_request['instructions']
+    assert 'nothing was written' in writer_request['instructions']
+    resolution, = [event for event in case.turn.graph_context_execution.events
+                   if type(event) is t.BuildRequestedWorkResolutionV1]
+    assert resolution.requested_work == 'write_current_page'
+    assert resolution.operation == 'answer_from_sources'
+    assert resolution.resolution['barrier'] == 'current_page_target_absent'
+    assert resolution.resolution['source_scope'] == 'source_lookup'
+    if future_app_verdict:
+        from application_state.agent_conversation.build_related_pages import RelatedPageRead
+        from application_state.agent_conversation.build_pending_app_coverage import BuildAppCoverageDecidedV1
+        events = case.turn.graph_context_execution.events
+        assert any(type(event) is RelatedPageRead for event in events)
+        verdict, = [event for event in events if type(event) is BuildAppCoverageDecidedV1]
+        assert verdict.verdict == future_app_verdict
+    if future_app_verdict == 'saved_pages_sufficient':
+        segment, = case.turn.completion.answer_segments
+        assert segment.kind == 'related_page_claim'
+        opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{segment.read_id}')
+        assert opened.status_code == 200 and opened.json()['markdown']
+    assert bool(case.turn.completion.native_body_citations) == (judgment == 'direct_support')
+    if judgment == 'direct_support':
+        url = f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/0'
+        opened = case.client.get(url)
+        assert opened.status_code == 200 and opened.json()['content']
+    assert not BuildProposalService().list(case.world, case.turn.conversation_id)
     stored = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.turn.turn_id)
     assert stored.status == 'completed' and stored.completion == case.turn.completion
     calls = len(case.decisions.calls), len(case.writer.calls)

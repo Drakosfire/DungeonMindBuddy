@@ -588,12 +588,12 @@ class BuildJevHarness:
         execution = adapter._broker_execution()
         if pending_source_free_terminal(execution) is None:
             resolution = getattr(work_driver.selection, "resolution", {})
-            if resolution.get("barrier") == "current_page_target_absent":
+            if (resolution.get("barrier") == "current_page_target_absent"
+                    and resolution.get("source_scope") != "source_lookup"):
                 from .agent_turn_service import AgentTurnServiceError
                 raise AgentTurnServiceError(
                     "Choose a writing destination in the current page editor, then send again.",
-                    code="build_contextual_placement_unresolved",
-                    status_code=409,
+                    code="build_contextual_placement_unresolved", status_code=409,
                 )
             from .build_pending_retained import admit_pending_conversation
             admit_pending_conversation(adapter)
