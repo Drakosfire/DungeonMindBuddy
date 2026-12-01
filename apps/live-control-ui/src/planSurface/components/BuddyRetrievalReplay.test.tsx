@@ -436,3 +436,24 @@ it('pauses playback when the timeline is hidden and retains the current step', (
     vi.useRealTimers()
   }
 })
+
+it('shows the saved intent before graph replay and advances after half a second', () => {
+  vi.useFakeTimers()
+  try {
+    const trace = {
+      observations: [{ ...lookup(4, 'Mossglade'), kind: 'graph_tool' }],
+      retrieval_intent: { options: ['anchored', 'source_lookup', 'uncertain'], selected: 'source_lookup' },
+    } as BuddyTurnContextTrace
+    render(<BuddyRetrievalReplay steps={replaySteps(trace)} />)
+    expect(screen.getByText('Look up World sources')).toHaveTextContent('Selected')
+    expect(screen.queryByRole('group', { name: 'Recorded graph nodes' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+    act(() => vi.advanceTimersByTime(499))
+    expect(screen.getByText('Look up World sources')).toBeVisible()
+    act(() => vi.advanceTimersByTime(1))
+    expect(screen.getByRole('button', { name: 'Mossglade' })).toBeVisible()
+  } finally {
+    cleanup()
+    vi.useRealTimers()
+  }
+})

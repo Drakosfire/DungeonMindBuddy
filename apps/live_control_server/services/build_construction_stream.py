@@ -29,13 +29,10 @@ def observe_retrieval(value: dict) -> None:
             pass  # The observer cannot change the owned turn outcome.
 
 
-def observe_retrieval_exclusions(request, result) -> None:
+def observe_retrieval_exclusions(recorded) -> None:
     if retrieval_sink.get() is None:
         return
     try:
-        from application_state.agent_conversation.jev_retrieval_contract import retrieval_exclusions_for_replay
-
-        recorded = retrieval_exclusions_for_replay(request, result)
         if recorded is not None and recorded.total:
             observe_retrieval({
                 'stage': 'pruning',
