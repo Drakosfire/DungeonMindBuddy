@@ -348,11 +348,15 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
     query = set(terms(turn.user_text))
     frequency = Counter()
     eligible_count = 0
+    retained_selectors = {
+        (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id):
+            catalog.selector_policy for catalog in prior.catalogs
+    } if prior is not None else {}
     for member in capture.members:
         key = (member.artifact.source_artifact_id, member.revision.source_revision_id)
         body = capture.bodies[key]
-        catalog = build_native_body_catalog(catalog_authority, member, body,
-            selector_policy=corpus_body_selector(member, frontmatter_aware=frontmatter_aware))
+        selector = retained_selectors.get(key) or corpus_body_selector(member, frontmatter_aware=frontmatter_aware)
+        catalog = build_native_body_catalog(catalog_authority, member, body, selector_policy=selector)
         catalogs.append(catalog)
         for section, words, total_words in _verified_catalog_term_counts(catalog, body):
             matched = tuple(sorted(query & words.keys()))

@@ -200,10 +200,10 @@ class NativeCorpusExcerptV1(Strict):
 
 
 def corpus_body_selector(source, *, frontmatter_aware):
-    from .native_source_catalog import FRONTMATTER_SELECTOR, SELECTOR
+    from .native_source_catalog import RECAP_AUTHORITY_SELECTOR, SELECTOR
 
     if frontmatter_aware and source.artifact.source_classification == "dungeonbuddy.source:session_recap":
-        return FRONTMATTER_SELECTOR
+        return RECAP_AUTHORITY_SELECTOR
     return SELECTOR
 
 
