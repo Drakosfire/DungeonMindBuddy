@@ -79,6 +79,18 @@ new representation safely, or establish a tested compatible reader floor and
 activation fence before a producer can create it. This is a design requirement,
 not an assertion that the existing reader or rollback image already supports it.
 
+## Existing provider boundary
+
+The native execution owner requires the configured writer identity to use its
+specific selected-read authorization codec; generic provider authorization
+cannot impersonate that role. The provider fold counts attempts and tokens
+within the accepted execution policy and rejects new attempts after unresolved
+outcomes. The design must select an explicitly authorized correction role and
+codec, account for its budget, and prove its ordering and compatibility with the
+existing writer and completion validators. A second model call is not authorized
+merely because the first response was received, and an exhausted policy cannot
+be reset. Do not assume a generic retry or append is accepted by the turn owner.
+
 ## Proposed serial slices
 
 1. **Reader and durable contract.** The proposal and turn owners select a
