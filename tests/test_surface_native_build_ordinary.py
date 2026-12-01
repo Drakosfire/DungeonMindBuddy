@@ -781,7 +781,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     if c["kind"] == "Source lexical navigation; not evidence or semantic completeness"}
                 selected = sections or navigation or selected
             if failure == "deferred_graph_citation":
-                selected = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+                graph = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+                selected = selected | graph if exact_passage else graph
             if direct_source == 'recap-explore-only' and not selected:
                 selected = {i for i, candidate in enumerate(candidates)
                     if candidate['kind'].startswith('Expand to all other admitted native sources')}
@@ -5259,21 +5260,44 @@ def test_pending_build_single_section_world_source_reopens(lane, tmp_path, monke
     assert text in reopened
 
 
-def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize("mixed", [False, True])
+def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch, mixed):
+    from application_state.agent_conversation.native_plan_session import NativePlanSession
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services import plan_source_turn
 
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
+    monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+    sessions = []
+    original = NativePlanSession.__init__
+
+    def track(session, expected, **kwargs):
+        if kwargs.get("build_source_batch"):
+            sessions.append(tuple(event.event_id for event in expected.graph_context_execution.events))
+        original(session, expected, **kwargs)
+
+    monkeypatch.setattr(NativePlanSession, "__init__", track)
 
     def send(client, world, body, decisions):
         return client.post("/api/live/agent/turn", json=body)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation", False, False, False,
-        message="Describe A and B.", dispatch=send, capture_pending=True, finish_after_reads=True)
+        message="Describe A and B and the copper bell." if mixed else "Describe A and B.",
+        dispatch=send, capture_pending=True, finish_after_reads=True,
+        native_body="direct_support" if mixed else None, exact_passage=mixed,
+        native_source_text="# Opening\nThe group gathered.\n# Episode\nThey rang the copper bell.\n" if mixed else None)
     assert case.response.status_code == 200, case.response.text
     assert case.turn.graph_context_receipt.native_query.schema_ == "dmb_native_build_request_query_v1"
     events = case.turn.graph_context_execution.events
     conclusion, = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
     assert conclusion.read_event_ids
+    if mixed:
+        selection = next(event for event in events if event.event_id == conclusion.selection_event_id)
+        assert any(handle.startswith("native-object:") for handle in selection.selected_handles)
+        assert any(handle.startswith("native-body:") for handle in selection.selected_handles)
+        assert sum(selection.event_id in prefix for prefix in sessions) == 1
+        assert any(event.kind == "native_body_read_observed_v1" for event in events
+                   if event.event_id in conclusion.read_event_ids)
     citations = case.turn.completion.native_assertion_citations
     assert citations and {citation.read_event_id for citation in citations} <= set(conclusion.read_event_ids)
     citation = citations[0]

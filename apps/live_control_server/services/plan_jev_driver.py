@@ -888,12 +888,16 @@ class PlanJevDriver:
                         document_id=pages[handle].document_id, materialize_page=materialize,
                         authorize_current_access=adapter.pending_build_access)
                     read_pages.add(handle)
-            if object_catalog is not None:
-                read_selected_objects(adapter, query, object_catalog, selected)
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.
             eligible_reads = native_offers - settled - metadata
-            apply_selected_corpus_reads(sources, selected.selected_handles, eligible_reads)
+            selected_handles = set(selected.selected_handles)
+            mixed_reads = bool(selected_handles & object_handles and selected_handles & eligible_reads)
+            batch_session = getattr(adapter.fence, "build_source_batch_session", nullcontext)
+            with batch_session() if mixed_reads else nullcontext():
+                if object_catalog is not None:
+                    read_selected_objects(adapter, query, object_catalog, selected)
+                apply_selected_corpus_reads(sources, selected.selected_handles, eligible_reads)
             if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
                 if previous is None or previous.selection_event != selected:
                     raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')
