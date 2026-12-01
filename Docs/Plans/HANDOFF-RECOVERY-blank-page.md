@@ -18,11 +18,14 @@ Automatic placement and signed-in production acceptance follow separately.
 
 **Stacked successor and lease transfer.** The authorized automatic-placement
 successor may start on this reviewed branch before this PR lands. This lane
-transfers `BuildComposeProposal.tsx`, its focused test, and
-`BuildPageProposal.test.tsx` to `codex/recovery-auto-blank-placement`; it will
-not edit them while that successor is active. The successor additionally owns
-`BuildPageProposal.tsx`, its own handoff, and the affected action/benchmark
-entry after this parent has settled its entry. Scope is fresh-send automatic
+transfers `BuildComposeProposal.tsx`, its focused test,
+`BuildPageProposal.test.tsx`, `tests/test_native_build_work_view.py`, and the
+affected action/benchmark entry to
+`codex/recovery-auto-blank-placement`; it will not edit them while that successor
+is active. The test-file transfer permits a focused real App page-owner conflict
+case for distinct simultaneous blank-page proposals. The successor additionally owns
+`BuildPageProposal.tsx` and its own handoff. The parent has settled its
+action/benchmark entry. Scope is fresh-send automatic
 placement into a captured truly blank page using existing review and save
 owners. No shared conversation controller, server schema, provider or retrieval
 file is transferred. Its pinned handoff must define exact authority, lifecycle,
@@ -35,9 +38,8 @@ The child cannot merge or activate in production before both predecessors land.
 Exclusive expected writes: this handoff; `buildComposeBridge.ts` and its test;
 a test-only
 `apps/live-control-ui/tests/fixtures/blankBridgeWitness.ts` for the joined
-editor/App ownership check; the affected action/benchmark entry;
-and focused synthetic HTTP coverage in `test_native_build_work_view.py`, with
-the shared ordinary HTTP fixture only if its test-input seam needs extension.
+editor/App ownership check, with the shared ordinary HTTP fixture read-only while the successor owns the
+focused synthetic HTTP test file.
 Reconcile the prior standalone HTTP test with the existing classified owner
 without dropping its coverage. Do not edit #5250-leased files or activate a new
 server contract. Use the frontend verification lock and one owned disposable App
@@ -46,7 +48,7 @@ read-only and stale controls, each offered target's exact apply, reference
 preservation, replay, Save/reopen and no duplicate insertion at the real owning
 boundary. Record scripted and actual-provider evidence separately. Review the
 exact cumulative head independently. The production workflow remains incomplete.
-The review/save test file is added to verify this same page-placement outcome;
+The review/save test file was added to verify this same page-placement outcome;
 the changed-file lists of #5243, #5244, #5245, #5241, #5250, #3824 and #3867
 show no overlap at the time of this extension. Recheck before integration.
 The uniquely named fixture may only receive synthetic data; run it under the
