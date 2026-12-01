@@ -2665,12 +2665,18 @@ class AgentConversationService:
                 from .native_reads import (_NativeReadOperation, authorize_body_reads_locked,
                     authorize_body_search_locked, authorize_direct_sources_locked,
                     authorize_initial_source_search_locked, authorize_read)
+                from .native_play_source_settlement import NativePlaySourceStartedV1
+
+                starts_source_checkpoint = (
+                    type(event) is NativePlaySourceStartedV1
+                    or type(native_source_materializer) is _NativeReadOperation
+                    and native_source_materializer.producer in (
+                        authorize_read, authorize_body_search_locked, authorize_initial_source_search_locked,
+                        authorize_body_reads_locked, authorize_direct_sources_locked)
+                )
                 if (type(execution) is SurfaceNativeExecutionV1
                         and type(execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1)
-                        and type(native_source_materializer) is _NativeReadOperation
-                        and native_source_materializer.producer in (
-                            authorize_read, authorize_body_search_locked, authorize_initial_source_search_locked,
-                            authorize_body_reads_locked, authorize_direct_sources_locked)):
+                        and starts_source_checkpoint):
                     repo._activate_plan_checkpoint(conn, turn)
                     updated = repo.append_retrieval_checkpoint(conn, turn, updated_execution)
                 else:
