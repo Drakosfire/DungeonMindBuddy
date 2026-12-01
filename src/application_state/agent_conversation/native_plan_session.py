@@ -312,13 +312,14 @@ class NativePlanSession:
             return self._committed.world_id, self._committed.user_text
 
     def source_authority(self):
-        from .build_pending_native import read_source_authority
+        from .build_pending_native import _guarded_pending_native_prefix, read_source_authority
 
         with self._lock:
             self._require_live()
             turn = self._committed
-            return deepcopy(read_source_authority(turn.graph_context_receipt,
-                                                  turn.graph_context_execution))
+            with _guarded_pending_native_prefix(turn):
+                return deepcopy(read_source_authority(turn.graph_context_receipt,
+                                                      turn.graph_context_execution))
 
     def source_batch_catalog(self, catalog_sha256):
         from .native_corpus import NativeBodySearchObservedV1
