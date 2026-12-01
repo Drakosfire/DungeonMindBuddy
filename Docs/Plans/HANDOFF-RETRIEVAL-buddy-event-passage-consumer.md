@@ -1,0 +1,58 @@
+# Buddy Event-backed passage consumer
+
+**BLOCKED pending the MIND chat’s qualified Core read.** Planning pin is release `38912a0d304fff88641f7514d3d4dee441e36c78` on `codex/shared-retrieval-dogfood-release`. Re-anchor at activation. The Core owner supplies the landed revision, callable contract, truncation semantics and limits. Buddy's owner verifies these and assigns an isolated successor with exact paths. Delivery is serial after Core qualification. This brief grants no implementation lane.
+
+## Ordinary route and write boundary
+
+In ordinary Build, Plan and Play the user sends a source-required request. After intent and source scope are settled, verified Event support can nominate an eligible bounded passage or label an existing eligible passage. Jev can select that handle and the eventual citation reopens the exact text.
+
+The existing corpus navigation owner in `apps/live_control_server/services/corpus_source_navigation.py` constructs passage offers through `NativeBodyNavigation.offered`. The driver consumes those offers in `plan_jev_driver.py`. Acquire the Core metadata through the authorized source discovery boundary before constructing the ballot. Bind the result to the existing discovery record or an explicitly reviewed compatible record revision. Recovery reconstructs offers from the committed projection and its existing selection record. Keep metadata in Core and App owners and send only the resulting human-readable label and the existing model-facing handle alias.
+
+Join by artifact, revision, digest and containment of the cited byte extent in an eligible passage. Missing, truncated or mismatched metadata supplies no unsupported offer. Apply the same source scope, deduplication, closure and writer admission on all three surfaces. Keep work to the existing Core adapter, discovery receipt and replay, shared offer construction, and focused tests. Confirm the exact write set and reader compatibility once the Core contract lands.
+
+## Core work bounds and incomplete results
+
+Before activation, MIND must pin numeric limits on the exact reviewed Core revision for admitted source pins per request, postings or rows examined (including rejected rows), and returned Event/span records and bytes. A returned-row limit alone leaves scan work unbounded. Specify what enforces each limit, the stable order of results, and the disposition when each limit is reached. Measure cold and warm latency and actual work at typical scope and the maximum supported scope. Include the retained broad-scope shape of 46–47 campaign/session pairs, using the exact source-pin counts from the captures. If the work cap cuts off that shape, show explicitly what coverage remains. Core owns the numeric limits and qualification. Buddy binds them to the activation pin before relying on them.
+
+- **Complete, including empty.** Core finished the requested bounded scope. An empty result means this projection supplied no eligible support in that scope.
+- **Truncated.** Core inspected only part of the scope or reached its output cap. Buddy may use individually verified returned records and persists the incomplete disposition with them. It treats omitted sources and extents as unexplored. The same ballot retains ordinary eligible offers. Truncation alone triggers neither another Core request nor another Jev round. A later round still requires a specific unresolved need and a useful eligible step under the existing budget.
+- **Unavailable or invalid.** Missing proof, stale scope, or failed authority or identity validation supplies no Event-derived offers from the invalid result. Preserve the existing authorized retrieval path and report unavailable metadata separately from a complete empty result.
+
+MIND’s draft requires version 2 selective-read proofs. Before enabling the consumer, verify proof availability for the exact serving Graph revisions, the Core publication receipt, and compatibility of both serving and rollback readers. On interruption replay the recorded projection and disposition under the original binding. Recheck current access and claim before a new acquisition or effect.
+
+## Checks before release qualification
+
+Capture the actual dispatched ordinary Build ballot with the existing fixture transport. Use paired controls with identical authorized scope, catalog and lexical matches. Vary only the verified Event projection.
+
+1. **Nomination of a nonlexical passage (Q04 shape).** The control ballot lacks the target passage handle. Provide verified Event support wholly contained in that passage, with exact artifact, revision and digest. The ballot must now contain that exact existing passage handle once, even though the section still has no lexical match. Selecting it must use the existing passage grant and observation and reopen the exact citation.
+2. **Label an already eligible passage (Q09 shape).** The control ballot contains one target handle under a generic heading. Provide verified Event support within that passage. The ballot must offer the same handle exactly once with the verified Event name in its label. Selecting it must use the same scoped read and reopen the same exact citation. This check proves what Jev sees. The registered ordinary cohort proves whether it selects the support.
+
+Exercise out-of-scope source, mismatched revision or digest, and an extent crossing the passage boundary through the same dispatched ballot checks. Verify complete-empty, truncated and unavailable results. A truncated positive may supply its verified offer. A truncated omission must preserve ordinary eligibility and cannot be recorded as evidence absence.
+
+- Select and reopen a resulting citation byte for byte. Interrupt after discovery acknowledgement and replay with a Core observer. Require the same ballot and incomplete disposition without a second metadata read. Compare existing records and the candidate with the rollback reader before enabling a new receipt format.
+- Use existing checks for both Stafl paths, Q01 acquisition and a productive Q13 continuation. Check ordinary Plan and Play at the same offer boundary. Verify zero new acquisition on anchored controls and bound confirmation.
+- On one integrated candidate, run the registered cohort with Gold local. Require 15/15 writer-ready, 72/72 required items, every citation reopened and median dispatch-to-writer-ready at or below 6.54 s. Remove already admitted passages from subsequent offers while preserving productive subsection promotion. In a fixed-selection check require one grant and one outcome commit per ordinary batch and count redundant full-prefix decodes or storage image transfers. Record the slowest case, packet sizes, Jev calls, batches and durable commits against the serving parent and qualified baseline. If a witness still fails, trace its first missing boundary before another cohort.
+- After activation, link the serving and rollback revisions, deployment receipt and signed-in Build, Plan and Play traces from the retrieval evidence record. Include a no-read draft, bound confirmation and a successful second hop.
+
+
+## Intent order and preparation timing
+
+Two ordinary Build fixtures passed on the release candidate runtime using disposable PostgreSQL 16, synthetic source and provider boundaries, and temporary timing wrappers. The probe required the recorded opening intent at each placement check. The Stafl edit asked for placement before retrieval. The anchored discussion asked no placement question and made zero Core source resolutions, Graph query preparations or source settlements.
+
+| Source-required Stafl preparation | Observed time |
+|---|---:|
+| Build entry policy checks | 3.0 ms |
+| Source owner work outside App settlement | 5.3 ms |
+| Source observation and preparation, including identity checks | 0.7 ms |
+| Graph query preparation | 2.0 ms |
+| Access callbacks | 0.1 ms |
+| App settlement outside the measured callbacks | 69.8 ms |
+| Total | 80.9 ms |
+
+The anchored control exited in 0.8 ms. These are rounded exclusive buckets from one fresh fixture run. App settlement took 72.5 ms inclusive and its residual has no separate lock, codec, write or commit attribution. The earlier 747 ms Build cohort median remains unallocated by these fixtures. Three identity resolutions occurred inside fresh preparation and were negligible with the fixture source. The probe did not time recovery.
+
+For an affected preparation change, verify through the ordinary turn entry point:
+
+- Assert that the acknowledged opening intent precedes the placement gate. Require clarification before retrieval for a placement-dependent edit with an unresolved target. Verify that an anchored discussion asks no placement question and invokes zero source or Graph preparation or settlement.
+- For a source-required Build turn, preserve the admitted scope and prove that shared preparation leads to an exact reopenable citation. On retry, reuse the committed query binding and prove that changed authority or claim still refuses new acquisition. Check the same source-preparation owner on affected Plan and Play routes.
+- Measure the same source-required and anchored controls on the parent and candidate. Break the App residual down into locked load, codec and validation, write and commit, preserving nested-span attribution. Count repeated identity resolutions and reads. Remove a repeated operation only when the surviving proof covers the same revision, scope and access obligation.
