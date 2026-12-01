@@ -1,6 +1,7 @@
 """Actual APP contract boundaries; no network or retained user data."""
 
 import json
+from hashlib import sha256
 from uuid import uuid4
 import pytest
 from jsonschema import Draft202012Validator
@@ -560,3 +561,153 @@ def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(mo
     ).model_dump()
     with pytest.raises(ValueError, match="requires a question-only retry"):
         RetryTurnReference(turn_id=uuid4(), revision=1, answer_in_conversation=True)
+
+
+@pytest.mark.parametrize("retry_mode,opening,resolved,allowed", [
+    ({}, "discuss", "discuss", True),
+    ({"question_only": True, "answer_in_conversation": True}, "write_current_page", "write_current_page", True),
+    ({"question_only": True, "answer_in_conversation": True}, "write_current_page", "discuss", True),
+    ({"question_only": True}, "write_current_page", "discuss", False),
+    ({"question_only": True, "answer_in_conversation": True}, "prepare_image", "discuss", False),
+])
+def test_split_retry_reader_preserves_opening_and_rejects_unadmitted_mapping(retry_mode, opening, resolved, allowed):
+    from application_state.agent_conversation import repository
+    from tests.test_build_source_free_protocol import shared_build_storage_row
+
+    _, row, references = shared_build_storage_row("settled")
+    turn = repository._turn_from_row(None, row, references=references)
+    execution = turn.graph_context_execution
+    action = execution.policy.action
+    retry = t.RetryTurnReference(turn_id=uuid4(), revision=1, **retry_mode)
+    action = action.model_copy(update={"intent": action.intent.model_copy(update={"retry_of": retry})})
+    policy = execution.policy.model_copy(update={"action": action})
+    events = []
+    for event in execution.events:
+        if type(event) is t.BuildOpeningIntentSelectedV1:
+            event = event.model_copy(update={"requested_work": opening})
+        elif type(event) is t.BuildRequestedWorkResolutionV1:
+            resolution = c.resolution_for(policy, resolved, source_scope="source_lookup")
+            event = event.model_copy(update={"requested_work": resolved,
+                "intent_family": resolution["intent_family"], "operation": resolution["operation"],
+                "resolution": resolution})
+        events.append(event)
+    candidate = execution.model_copy(update={"policy": policy, "events": events})
+    if allowed:
+        c.validate_native_action_events(candidate)
+    else:
+        with pytest.raises(ValueError, match="cannot replace the retained opening intent"):
+            c.validate_native_action_events(candidate)
+
+
+@pytest.mark.parametrize("marked", [True, False])
+def test_split_retry_reader_reconstructs_captured_draft_record(marked):
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.build_draft_context import (
+        BuildDraftContextRecordV1, BuildDraftContextRequestV1, BuildDraftSnapshotV1, digest,
+    )
+    from application_state.errors import ApplicationStateIntegrityError
+    from tests.test_build_source_free_protocol import shared_build_storage_row
+
+    _, row, references = shared_build_storage_row("settled")
+    execution = row["graph_context_execution"]
+    intent = execution["policy"]["action"]["intent"]
+    basis = row["graph_context_receipt"]["work_context"]["source_basis"]
+    pointer_revision = row["graph_context_receipt"]["native_query"]["conversation_observation"]["pointer_revision"]
+    snapshot = BuildDraftSnapshotV1(**basis, draft_markdown="draft",
+        draft_sha256=sha256(b"draft").hexdigest(), editor_sha256="c" * 64, draft_generation=1)
+    request = BuildDraftContextRequestV1(snapshot=snapshot, conversation_id=row["conversation_id"],
+                                         expected_pointer_revision=pointer_revision)
+    intent["build_draft_context_sha256"] = digest(request.model_dump(mode="json", by_alias=True))
+    intent["retry_of"] = {"turn_id": str(uuid4()), "revision": 1, "question_only": True,
+                          **({"answer_in_conversation": True} if marked else {})}
+    fingerprint = t.submitted_turn_intent_fingerprint_v2(t.BuildGraphIntentV1.model_validate(intent))
+    row["submitted_intent_fingerprint_v2"] = fingerprint
+    record = BuildDraftContextRecordV1(record_id=uuid4(), turn_id=row["turn_id"],
+        conversation_id=row["conversation_id"], attempt=1, submitted_intent_fingerprint=fingerprint,
+        expected_pointer_revision=pointer_revision, snapshot=snapshot)
+    capture = t.BuildDraftContextCapturedV1(kind="build_draft_context_captured_v1", event_id=uuid4(),
+                                            sequence=0, record=record)
+    execution["execution_policy_sha256"] = t.canonical_sha256({
+        key: execution[key] for key in ("schema", "context_receipt_sha256", "policy")})
+    for event in execution["events"]:
+        event["sequence"] += 1
+        if "execution_policy_sha256" in event:
+            event["execution_policy_sha256"] = execution["execution_policy_sha256"]
+        if event["kind"] == "build_opening_intent_selected_v1":
+            event["requested_work"] = "write_current_page"
+    execution["events"].insert(0, capture.model_dump(mode="json", by_alias=True))
+    if marked:
+        restored = repository._turn_from_row(None, row, references=references)
+        opening = next(e for e in restored.graph_context_execution.events if type(e) is t.BuildOpeningIntentSelectedV1)
+        resolved = next(e for e in restored.graph_context_execution.events if type(e) is t.BuildRequestedWorkResolutionV1)
+        assert (opening.requested_work, resolved.requested_work) == ("write_current_page", "discuss")
+    else:
+        with pytest.raises(ApplicationStateIntegrityError, match="Stored native context failed typed validation"):
+            repository._turn_from_row(None, row, references=references)
+
+
+@pytest.mark.parametrize('case', ['marked', 'unmarked', 'changed_controller', 'changed_receipt'])
+def test_split_retry_reader_loads_exact_row_from_postgres(case, monkeypatch, application_state_dsn):
+    """The actual turn reader accepts only the marked historical mismatch."""
+    from copy import deepcopy
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.service import AgentConversationService
+    from application_state.errors import ApplicationStateIntegrityError
+
+    marked = case != 'unmarked'
+    captured = []
+    original = repository._turn_from_row
+    def capture(conn, row, **kwargs):
+        captured.append((deepcopy(row), deepcopy(kwargs['references'])))
+        return original(conn, row, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(repository, '_turn_from_row', capture)
+        test_split_retry_reader_reconstructs_captured_draft_record(marked)
+    (row, references), = captured
+    if case == 'changed_controller':
+        resolution = next(event for event in row['graph_context_execution']['events']
+                          if event['kind'] == 'build_requested_work_resolved_v1')
+        resolution['controller_envelope_sha256'] = '0' * 64
+    elif case == 'changed_receipt':
+        resolution = next(event for event in row['graph_context_execution']['events']
+                          if event['kind'] == 'native_build_source_settled_v1')
+        resolution['pending_context_receipt_sha256'] = '0' * 64
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute('''INSERT INTO agent.conversation
+            (conversation_id,world_id,status,revision,next_turn_sequence,created_at,updated_at,archived_at)
+            VALUES (%s,%s,'archived',1,2,%s,%s,%s)''',
+            (row['conversation_id'],row['world_id'],row['accepted_at'],row['updated_at'],row['updated_at']))
+        conn.execute('''INSERT INTO agent.turn
+            (turn_id,conversation_id,world_id,idempotency_key,sequence,revision,status,request_fingerprint,
+             idempotency_fingerprint,user_text,assistant_text,failure_code,surface_resolution,surface_id,
+             surface_instance_id,submitted_intent_fingerprint_v1,submitted_intent_fingerprint_v2,
+             graph_context_receipt,graph_context_execution,completion,attempt,claim_expires_at,
+             accepted_at,completed_at,updated_at)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+            (row['turn_id'],row['conversation_id'],row['world_id'],row['idempotency_key'],row['sequence'],
+             row['revision'],row['status'],'0'*64,'1'*64,row['user_text'],row['assistant_text'],
+             row['failure_code'],row['surface_resolution'],row['surface_id'],row['surface_instance_id'],
+             row['submitted_intent_fingerprint_v1'],row['submitted_intent_fingerprint_v2'],
+             Jsonb(row['graph_context_receipt']),Jsonb(row['graph_context_execution']),None,row['attempt'],
+             row['claim_expires_at'],row['accepted_at'],row['completed_at'],row['updated_at']))
+        primary, supporting, selected = references
+        for role, values in (('primary', [primary]), ('supporting', supporting), ('selected', [selected])):
+            for ordinal, item in enumerate(values):
+                ref = item.model_dump(mode='python')
+                conn.execute('''INSERT INTO agent.turn_reference
+                    (turn_id,reference_role,ordinal,resolution,kind,object_id,revision,content_sha256,
+                     object_revision,work_revision_id,revision_n)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+                    (row['turn_id'],role,ordinal,ref['resolution'],ref['kind'],ref['object_id'],ref['revision'],
+                     ref['content_sha256'],ref['object_revision'],ref['work_revision_id'],ref['revision_n']))
+        conn.commit()
+    service = AgentConversationService()
+    if case == 'marked':
+        loaded = service.inspect_turn(world_id=row['world_id'], turn_id=row['turn_id'])
+        assert loaded.graph_context_execution.model_dump(mode='json', by_alias=True) == row['graph_context_execution']
+        assert loaded.graph_context_receipt.model_dump(mode='json', by_alias=True) == row['graph_context_receipt']
+    else:
+        with pytest.raises(ApplicationStateIntegrityError, match='Stored native context failed typed validation'):
+            service.inspect_turn(world_id=row['world_id'], turn_id=row['turn_id'])
