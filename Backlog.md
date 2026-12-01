@@ -308,12 +308,35 @@ Use one shared vocabulary of semantic color, typography, spacing, focus and inte
 
 ---
 
+## [IDEA] Write onto the page by default, with a proposal toggle — onboarding dogfood, 2026-11-28
+
+**Onboarding:** Put a visible **Write / Propose** toggle by Buddy’s page-writing controls. Default to **Write** on an editable page, so an explicit writing request updates the page without an Accept step. **Propose** uses the existing inline review and leaves the authored page unchanged unless the user accepts. Ordinary questions still return chat answers.
+
+**Expected behavior:** Show which mode is active before Send and bind it to that request; changing the toggle cannot turn an in-flight proposal into a write. Write uses the page editor’s normal edit, undo, and save behavior. Apply only to the intended page and passage at the expected revision. If the target is ambiguous or has changed, ask or let the user select; do not guess a placement or overwrite newer edits. The toggle grants no new permissions and does not publish to Graph or modify the shared Sizzek baseline. Read-only pages stay read-only.
+
+**First proof:** In a fresh onboarding session with an editable example page, ask Buddy to insert one line after a named paragraph without selecting text. In default Write mode, verify the edit appears in the right place without proposal acceptance, and Undo restores the original. In Propose mode, verify that dismissing leaves the original untouched and that accepting applies the edit exactly once. Verify that a stale target does not get overwritten. Start with Build; verify Plan separately against its own editing rules before claiming parity.
+
+---
+
+## [IDEA] Pause and bound Graph research — onboarding dogfood, 2026-11-28
+
+**Onboarding:** Do this as part of onboarding. The operator reported an approximately 800-second (13-minute) Graph crawl during dogfood. The trace and cause are not yet verified. Long unattended research makes the demo less fun and takes the next decision away from the player.
+
+**Expected behavior:** Show a visible Pause action. The runner enforces both a finite automatic turn allowance and a wall-clock deadline; whichever comes first ends the crawl. Count each agent decision to continue as one turn even when it batches multiple retrieval calls. Bound in-flight work by the remaining time; do not let a stuck tool or model call, cleanup, or another model pass for summarization hold the UI open. Pause stops new dispatch and promptly brings the user back to the evidence already gathered. When paused or capped, show the best supported findings so far, with available citations and what is still unknown. Continue only on an explicit user action, from the checkpoint and with another bounded allowance. Choose and verify short onboarding defaults; no numeric limit is implied by the reported duration.
+
+**First proof:** Exercise manual Pause, the turn cap on a question that needs more rounds, and the wall-clock cap with a deliberately slow in-flight call, even when turns remain. Verify the UI reaches a usable partial result by the deadline, no late result silently restarts the crawl, and explicitly continuing preserves evidence without redoing completed turns. Return a supported answer early when possible. Record elapsed time and turns independently.
+
+**Boundary:** This is the user-visible research control, not selection or activation of a new retrieval controller.
+
+---
+
 # Delegated workstreams — pointers only, no root status
 
 The rows below preserve discoverability for capabilities removed from root without creating a second status owner.
 
 | Capability / residual | Status owner | Root disposition / owner health |
 |---|---|---|
+| Onboarding: finish Sizzek first as the place to demo and teach Buddy | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md); [Sizzek demo plan #3960](https://github.com/Drakosfire/DungeonMindBuddy/pull/3960) | Start on Home with **Explore Sizzek**, not Create World or Import. Finish the existing Apprentice slice into a coherent, resettable no-login walkthrough: ask a cited question, inspect the linked Graph and chronology, open an approved Build document, follow the linked Plan into a short Play scene, and reset safely. Keep private signed-in authoring distinct from the released guest content. Verify the path in a fresh signed-out session with no setup; offer World creation after the walkthrough as an optional next step. DEMO-J1 remains separate acceptance for starting a blank World. |
 | Remaining C1/C2 source coverage and the authoring, preparation and Play journey | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) | The [DEMO bounded assignment](Docs/Plans/STEWARDS-HANDOFF-demo.md) describes the mandate. The [old Demo-Ready ladder](Docs/Roadmaps/ROADMAP-demo-ready-c1-c2-to-of-conks.md) and [CON-READY anchor](Docs/Plans/STEWARDS-ANCHOR-con-ready.md) are historical evidence. |
 | Build ready-state Reload / Discard-local actions | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) / Markdown Canvas ownership | Removed from root READY on 2026-09-08. It belongs with the real-material edit/save/reopen dogfood rather than an independent pre-Stage-6 dispatch. |
 | Hermes optimistic transcript + multiline composer | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) / Agent interaction | Removed from root READY on 2026-09-08. Useful UX remains, but Agent-on-Ingest/context/observability sequencing owns when it should ship. |
