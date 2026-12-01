@@ -283,14 +283,18 @@ def authorize_request_source_search_locked(turn, *, event_id):
     receipt, execution = _owner(turn, require_source=True)
     if not request_source_discovery_enabled(receipt, execution):
         raise ValueError('Request source discovery requires its actual request-admission protocol')
-    manifest = receipt.assembled_input.manifest_sha256
-    prior = _prior_event(execution, event_id, NativePlanRequestSearchAuthorizedV1,
-        request_manifest_sha256=manifest)
+    from .native_corpus import build_source_discovery_settlement
+    from .build_pending_native import read_source_authority
+
+    settlement = build_source_discovery_settlement(execution, execution.events)
+    binding = ({'source_settlement_event_id': settlement.event_id} if settlement is not None
+               else {'request_manifest_sha256': receipt.assembled_input.manifest_sha256})
+    prior = _prior_event(execution, event_id, NativePlanRequestSearchAuthorizedV1, **binding)
     if prior is not None:
         return prior
     grant = NativePlanRequestSearchAuthorizedV1(event_id=event_id, sequence=len(execution.events),
-        request_manifest_sha256=manifest, context_receipt_sha256=receipt.context_receipt_sha256,
-        execution_policy_sha256=execution.execution_policy_sha256, authority=effective_plan_source_authority(receipt, execution.events),
+        context_receipt_sha256=receipt.context_receipt_sha256, **binding,
+        execution_policy_sha256=execution.execution_policy_sha256, authority=read_source_authority(receipt, execution),
         query_sha256=sha256(turn.user_text.encode()).hexdigest())
     validate_request_source_search(execution, grant)
     return grant

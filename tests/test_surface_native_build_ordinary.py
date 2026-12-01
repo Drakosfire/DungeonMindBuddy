@@ -2744,6 +2744,28 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         native_source_text=("---\nsource_class: observed_session_recap\n---\n\n"
                             "# Opening\nA proposed note.\n# Episode\nThe source describes a source-local episode.\n"),
         exact_passage=True, finish_after_reads=finish_after_reads)
+    from application_state.agent_conversation.native_corpus import (
+        NativeBodySearchObservedV1, NativePlanRequestSearchAuthorizedV1,
+    )
+    from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+
+    events = case.turn.graph_context_execution.events
+    settlement, = [event for event in events if type(event) is NativeBuildSourceSettledV1]
+    search_grant, = [event for event in events if type(event) is NativePlanRequestSearchAuthorizedV1]
+    search_result, = [event for event in events if type(event) is NativeBodySearchObservedV1]
+    ballot = next(event for event in events if type(event) is NativeRetrievalAuthorizedV1)
+    assert search_grant.source_settlement_event_id == settlement.event_id
+    assert search_result.authorization_event_id == search_grant.event_id
+    assert settlement.sequence < search_grant.sequence < search_result.sequence < ballot.sequence
+    if interrupt_after is None:
+        from application_state.agent_conversation.native_retrieval import validate_decision_phases
+
+        for prefix_end in (search_grant.sequence, search_result.sequence):
+            prefix = [*events[:prefix_end], ballot.model_copy(update={'sequence': prefix_end})]
+            early = case.turn.graph_context_execution.model_copy(update={'events': prefix})
+            with pytest.raises(ValueError, match='First Build retrieval requires settled bounded discovery'):
+                validate_decision_phases(early)
     if interrupt_after is not None:
         assert case.response.status_code >= 400, case.response.text
         events, = committed

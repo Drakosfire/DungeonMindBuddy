@@ -3217,10 +3217,11 @@ class AgentConversationService:
             producer=authorize_initial_source_search_locked, event_id=event_id)
 
     def authorize_native_plan_request_search(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, event_id):
+            expected_revision, expected_attempt, event_id, authorize_current_access=None):
         from .native_reads import authorize_request_source_search_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
+            authorize_current_access=authorize_current_access,
             producer=authorize_request_source_search_locked, event_id=event_id)
 
     def authorize_native_body_search(self, world_id, conversation_id, turn_id, *,
@@ -3495,7 +3496,7 @@ class AgentConversationService:
                 'event_id': str(event_id), 'sequence': event_sequence,
                 'pending_context_receipt_sha256': frozen[0], 'work_event_id': str(work_event_id),
                 'admitted_from_revision': expected_revision,
-                **({'build_passage_admission': True} if getattr(
+                **({'build_passage_admission': True, 'bounded_source_opening': True} if getattr(
                     before.graph_context_execution.policy, 'build_request_opening', None) is True else {}),
                 'source_authority': prepared[0].model_dump(mode='json', by_alias=True),
                 'native_query': prepared[1].model_dump(mode='json', by_alias=True)}))
@@ -3905,13 +3906,13 @@ class AgentConversationService:
         from .native_reads import (_NativeReadOperation, authorize_read,
             observe_selected_read_locked, authorize_direct_sources_locked,
             observe_direct_sources_locked,
-            authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked)
+            authorize_request_source_search_locked, authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked)
         from .native_batch_completion import conclude_selected_batch
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
                              authorize_direct_sources_locked, observe_direct_sources_locked,
-                             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked, conclude_selected_batch))
+                             authorize_request_source_search_locked, authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked, observe_saved_statblock_locked, conclude_selected_batch))
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(authorize_current_access)):

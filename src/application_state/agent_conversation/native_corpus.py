@@ -338,11 +338,29 @@ class NativeInitialSourceSearchAuthorizedV1(NativeBodyEvent):
 class NativePlanRequestSearchAuthorizedV1(NativeBodyEvent):
     """Actual admitted World request authorizes discovery before its first SDK."""
     kind: Literal['native_plan_request_search_authorized_v1'] = 'native_plan_request_search_authorized_v1'
-    request_manifest_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+    request_manifest_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$',
+        exclude_if=lambda value: value is None)
+    source_settlement_event_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     context_receipt_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
     execution_policy_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
     authority: NativeCorpusAuthorityV1
     query_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+
+    @model_validator(mode='after')
+    def one_opening_owner(self):
+        if (self.request_manifest_sha256 is None) == (self.source_settlement_event_id is None):
+            raise ValueError('Initial discovery requires exactly one admitted opening owner')
+        return self
+
+
+def build_source_discovery_settlement(execution, events):
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+
+    if not uses_build_source_observation(execution):
+        return None
+    return next((event for event in events if type(event) is NativeBuildSourceSettledV1
+                 and event.bounded_source_opening is True), None)
 
 
 def controller_selected_source_discovery(execution):
@@ -379,6 +397,8 @@ def plan_source_discovery_settlement(execution, events):
 def request_source_discovery_enabled(context, execution):
     from .native_context import NativePlanRequestAdmissionV1, SurfaceNativeContextReceiptV1
     from .native_execution import NativePlanActionV2, NativePlanActionV3
+    if build_source_discovery_settlement(execution, execution.events) is not None:
+        return True
     return (type(context) is SurfaceNativeContextReceiptV1
         and type(context.assembled_input) is NativePlanRequestAdmissionV1
         and type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)
@@ -392,6 +412,20 @@ def validate_request_source_search(execution, grant):
     from .native_execution import NativePlanActionV2, NativePlanActionV3
     prefix = execution.events[:grant.sequence]
     action = execution.policy.action
+    if grant.source_settlement_event_id is not None:
+        from .native_retrieval import NativeRetrievalAuthorizedV1
+
+        settled = build_source_discovery_settlement(execution, prefix)
+        if (settled is None or grant.source_settlement_event_id != settled.event_id
+                or grant.context_receipt_sha256 != execution.context_receipt_sha256
+                or grant.execution_policy_sha256 != execution.execution_policy_sha256
+                or grant.authority != settled.source_authority
+                or grant.query_sha256 != sha256(action.intent.message.encode()).hexdigest()
+                or any(isinstance(event, (NativeRetrievalAuthorizedV1, NativeBodySearchAuthorizedV1,
+                    NativeInitialSourceSearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1))
+                    for event in prefix)):
+            raise ValueError('Initial discovery requires the exact settled Build source authority')
+        return
     settlement = plan_source_discovery_settlement(execution, prefix)
     intent_first = getattr(action, 'source_discovery_mode', None) == 'after_source_intent_v1'
     expected_authority = (t.canonical_sha256(settlement.source_authority) if settlement is not None
