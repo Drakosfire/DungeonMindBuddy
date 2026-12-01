@@ -632,15 +632,17 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
 
     execution = turn.graph_context_execution
     host = model_frame(turn.graph_context_receipt, execution, passages_only=True)
-    evidence = semantic_frame(host)
+    evidence = semantic_frame(host, alias_campaign_scope=True)
     work = plan_work_view(case.work_frame, execution)
     case.frame = output_frame(host, evidence)
     case.messages = [{"role": "user", "content": render_plan_evidence(evidence, work)}]
     case.fmt = native_output_format(
-        case.frame, case.rule_frame, case.work_frame | work, execution=execution,
+        case.frame, case.rule_frame, case.work_frame | work, execution=execution, generic_reply_limits=True,
     )
     raw = raw_request(case)
-    auth = writer_auth(case, raw).model_copy(update={"frame_sha256": t.canonical_sha256(evidence)})
+    auth = writer_auth(case, raw).model_copy(update={
+        "frame_sha256": t.canonical_sha256(evidence), "alias_campaign_scope": True,
+    })
     fields = dict(
         expected_revision=turn.revision,
         expected_attempt=turn.attempt,

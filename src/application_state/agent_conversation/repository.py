@@ -167,7 +167,7 @@ def _turn_reference_rows(conn, turn_id, *, lock=False):
     return rows
 
 
-def _lock_plan_session_image(conn, world_id, turn_id):
+def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=False):
     """Read the complete storage image without constructing mutable JSON models.
 
     This is a transaction-local guard input, not an admission receipt. Its caller
@@ -178,6 +178,8 @@ def _lock_plan_session_image(conn, world_id, turn_id):
                               "completion", "play_context_receipt"})
     columns = tuple(name.strip() for name in _TURN_BASE_COLS.split(","))
     selected = ", ".join(
+        "pg_catalog.sha256(pg_catalog.jsonb_send(graph_context_execution)) AS graph_context_execution"
+        if execution_digest and name == "graph_context_execution" else
         f"pg_catalog.jsonb_send({name}) AS {name}" if name in json_columns else name
         for name in (*columns, "answer_composition_kind", "request_fingerprint",
                      "idempotency_fingerprint", "submitted_intent_schema"))
@@ -424,7 +426,7 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image):
             "RETURNING revision, updated_at, "
             "pg_catalog.jsonb_send(graph_context_execution) = "
             "pg_catalog.jsonb_send(expected.execution) AS exact, "
-            "pg_catalog.jsonb_send(expected.execution) AS expected",
+            "pg_catalog.sha256(pg_catalog.jsonb_send(expected.execution)) AS expected",
             (Jsonb(execution.model_dump(mode="json", by_alias=True)), turn.world_id,
              turn.turn_id, turn.revision, turn.attempt),
         )
@@ -435,15 +437,18 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image):
         raise ApplicationStateIntegrityError("Plan writer settlement differs from its SQL acknowledgement")
     if not _retire_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt):
         raise ApplicationStateIntegrityError("Plan writer settlement lost its checkpoint")
-    after = _lock_plan_session_image(conn, turn.world_id, turn.turn_id)
+    after = _lock_plan_session_image(conn, turn.world_id, turn.turn_id, execution_digest=True)
     expected = prior | {"revision": ack["revision"], "updated_at": ack["updated_at"],
                         "graph_context_execution": bytes(ack["expected"])}
     if (after is None or dict(after[0]) != expected or after[1:] != before[1:]
             or not started <= ack["updated_at"] <= database_clock(conn)):
         raise ApplicationStateIntegrityError("Plan writer settlement changed its locked storage image")
-    current = lock_turn(conn, turn.world_id, turn.turn_id)
-    if current is None or current.graph_context_execution != execution:
-        raise ApplicationStateIntegrityError("Plan writer settlement did not reopen exactly")
+    from .native_execution import _join_turn_fields, _join_turn_lifecycle
+
+    current = turn.model_copy(update={"revision": ack["revision"], "updated_at": ack["updated_at"],
+                                     "graph_context_execution": execution})
+    _join_turn_fields(current.graph_context_receipt, execution, current.completion, current.assistant_text)
+    _join_turn_lifecycle(current)
     return current
 
 

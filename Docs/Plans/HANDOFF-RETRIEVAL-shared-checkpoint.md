@@ -283,3 +283,15 @@ while the authorization transaction holds its original lock. Use the
 existing append owner's locked-Turn contract. Preserve access checks,
 claim expiry, Rules admission, exact writer frontier settlement and recovery.
 Verify ordinary checkpoint writer parity and Stafl recovery in isolation.
+
+### Compact writer frontier acknowledgement
+
+The serial successor to #5333 is `codex/compact-writer-frontier-ack` at
+`65b7824d6a`. It owns the shared APP writer frontier acknowledgement and
+this handoff. Keep the atomic inline update and retirement. Delete the
+full expected execution response, full after-image execution transfer and
+redundant Turn reload. Compare the exact write inside PostgreSQL and verify
+a digest from the post-retirement locked image, with every other root and
+owner field still compared. Return the validated execution with the
+acknowledged revision and clock. Verify ordinary writer parity, Plan Rules
+authorization, and Stafl recovery in one disposable App clone.
