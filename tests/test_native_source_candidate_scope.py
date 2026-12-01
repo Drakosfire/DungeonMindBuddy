@@ -274,3 +274,34 @@ def test_opening_session_scope_is_a_reversible_hint(question, preferred):
     assert preferred_source_pairs(question, rows) == preferred
     assert post_cutoff_source_pairs(question, rows) == set()
     assert post_cutoff_source_pairs("As of session 5, what did we know?", rows) == {"six", "later"}
+
+
+def test_opening_session_navigation_offers_early_recaps_and_expands_to_later(monkeypatch):
+    """Exercise the source navigator's real offer boundary, not only its hint helper."""
+    from types import SimpleNamespace as Row
+    from application_state.agent_conversation import native_corpus
+    from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    pairs = [(f'artifact-{number}',f'revision-{number}') for number in (1,3,5,12,29)]
+    receipt = SurfaceNativeContextReceiptV1.model_construct(native_query=Row(episode_campaign_focus=None,named_recap_bound=None))
+    turn = Row(graph_context_receipt=receipt, user_text='Summarize the first several session for the player character.',
+        graph_context_execution=Row(events=()))
+    nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    nav.adapter = Row(fence=Row(turn=turn))
+    nav._source_display = {pair:display('campaign-c1',f'session-{number}') for pair,number in zip(pairs,(1,3,5,12,29))}
+    nav._direct_sources = {}; nav._source_choices = lambda: {}; nav.expansion_handle = lambda:'expand'
+    nav._expanded = lambda:False; nav._selected_keywords = lambda:set()
+    monkeypatch.setattr(native_corpus,'request_source_discovery_enabled',lambda *_:True)
+    catalogs,matches,candidates=[],[],[]
+    for index,pair in enumerate(pairs):
+        digest,section=str(index)*64,'a'*64
+        catalogs.append(Row(catalog_sha256=digest,sections=(Row(section_id=section),),
+            source=Row(artifact=Row(source_artifact_id=pair[0]),revision=Row(source_revision_id=pair[1]))))
+        matches.append(Row(catalog_sha256=digest,section_id=section,matched_terms=('player','character'),distinctiveness_rank=1))
+        candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest,section),label=pair[0],kind='Exact source section'))
+    search=Row(catalogs=catalogs,matches=matches)
+    assert {row.handle for row in nav._scoped_offers(candidates,search)}=={*(row.handle for row in candidates[:3]),'expand'}
+    nav._expanded=lambda:True
+    assert nav._scoped_offers(candidates,search)==tuple(candidates)
