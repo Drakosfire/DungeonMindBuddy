@@ -294,6 +294,7 @@ const PENDING_ASK_CLEARED_EVENT = "dmb:world-plan-pending-ask-cleared:v1";
 const PENDING_ASK_ACCEPTED_EVENT = "dmb:world-plan-ask-accepted:v1";
 const PENDING_NEW_CONVERSATION_STORAGE_PREFIX = "dmb:world-agent-new-conversation:v1:";
 const PENDING_PLAY_TURN_STORAGE_PREFIX = "dmb:world-play-pending-turn:v1:";
+const REQUEST_BACKUP_STORAGE_PREFIX = "dmb:world-request-backup:v1:";
 
 interface StoredPendingPlayTurn {
   storageKey: string;
@@ -447,6 +448,44 @@ function readKeptTurns(world: string): { items: StoredPendingPlayTurn[]; issues:
     } catch { issues++; }
   }
   return { items, issues };
+}
+
+interface InspectedRequestBackup { stored: StoredPendingPlayTurn; conflict: boolean }
+function requestBackupPrefix(world: string): string {
+  return `${REQUEST_BACKUP_STORAGE_PREFIX}${encodeURIComponent(world)}:`;
+}
+function requestBackupKey(stored: StoredPendingPlayTurn): string {
+  return `${requestBackupPrefix(stored.request.owner_scope.world_id)}${stored.request.turn_id}`;
+}
+function readRequestBackups(world: string): { items: InspectedRequestBackup[]; issues: number } {
+  const related: StoredPendingPlayTurn[] = [];
+  // Existing recovery owners remain authoritative; unreadable records stay in
+  // their original locations and have their own visible error state.
+  try { const pending = readPendingPlayTurn(world); if (pending) related.push(pending); } catch { /* Existing pending reader reports the problem. */ }
+  related.push(...readKeptTurns(world).items, ...readRejectedReferences(world).items.map(item => item.stored));
+  const relatedByTurn = new Map<string, Set<string>>();
+  for (const item of related) {
+    const values = relatedByTurn.get(item.request.turn_id) ?? new Set<string>();
+    values.add(item.serialized);
+    relatedByTurn.set(item.request.turn_id, values);
+  }
+  const items: InspectedRequestBackup[] = [];
+  let issues = 0;
+  const prefix = requestBackupPrefix(world);
+  for (let index = 0; index < localStorage.length; index++) {
+    const key = localStorage.key(index);
+    if (!key?.startsWith(prefix)) continue;
+    try {
+      const stored = readPendingPlayTurn(world, localStorage.getItem(key));
+      if (!stored || requestBackupKey(stored) !== key) throw new Error('Backup request identity differs.');
+      const sameTurn = relatedByTurn.get(stored.request.turn_id) ?? new Set<string>();
+      const conflict = [...sameTurn].some(bytes => bytes !== stored.serialized);
+      if (conflict || !sameTurn.has(stored.serialized)) {
+        items.push({stored: {...stored, storageKey: key}, conflict});
+      }
+    } catch { issues++; /* Retain malformed or foreign bytes for inspection. */ }
+  }
+  return {items, issues};
 }
 
 interface DeferredBuildRecovery {
@@ -3079,6 +3118,11 @@ export function WorldPlanAgentConversation({
     try{const retained=readRejectedReferences(world);setRejectedRequests({world,items:retained.items});setRejectedRequestError(retained.issues.length?`${retained.issues.length} retained rejection ${retained.issues.length===1?'copy needs':'copies need'} inspection. Their bytes were preserved.`:null);}
     catch(reason){setRejectedRequests(null);setRejectedRequestError(String(reason));}
   }
+  const [requestBackups, setRequestBackups] = useState<{world: string; items: InspectedRequestBackup[]; issues: number} | null>(null);
+  function refreshRequestBackups(world: string) {
+    try { setRequestBackups({world, ...readRequestBackups(world)}); }
+    catch { setRequestBackups({world, items: [], issues: 1}); }
+  }
   const [pendingPlayTurn, setPendingPlayTurn] = useState<StoredPendingPlayTurn | null>(null);
   const [keptTurns, setKeptTurns] = useState<{world: string; items: StoredPendingPlayTurn[]; issues: number} | null>(null);
   function refreshKeptTurns(world: string) {
@@ -3736,10 +3780,27 @@ export function WorldPlanAgentConversation({
         setPendingPlayLoadError(reason instanceof Error ? reason.message : "Saved Play request recovery is unavailable.");
         setPendingPlayLoadedWorldId(verifiedWorldId);
       }
-    } finally { if(active){refreshRejectedRequests(verifiedWorldId); refreshKeptTurns(verifiedWorldId);} }
+    } finally { if(active){refreshRejectedRequests(verifiedWorldId); refreshKeptTurns(verifiedWorldId); refreshRequestBackups(verifiedWorldId);} }
     })();
     return ()=>{active=false;};
   }, [verifiedWorldId, sharedConversation?.setPendingTurn]);
+
+  useEffect(() => {
+    if (!verifiedWorldId) return;
+    const world = verifiedWorldId;
+    const pendingKey = pendingPlayTurnStorageKey(world);
+    const backupPrefix = requestBackupPrefix(world);
+    const rejectedPrefix = REJECTED_REFERENCE_REQUEST_PREFIX + encodeURIComponent(world) + ':';
+    function changed(event: StorageEvent) {
+      try {
+        if (event.storageArea !== localStorage) return;
+        if (event.key === null || event.key === pendingKey || event.key.startsWith(pendingKey + ':retained:')
+          || event.key.startsWith(backupPrefix) || event.key.startsWith(rejectedPrefix)) refreshRequestBackups(world);
+      } catch { setRequestBackups({world, items: [], issues: 1}); }
+    }
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [verifiedWorldId]);
 
   useEffect(() => {
     if (!verifiedWorldId) {
@@ -7719,6 +7780,16 @@ export function WorldPlanAgentConversation({
           })}
         </details>
       )}
+      {requestBackups?.world === verifiedWorldId && (requestBackups.items.length > 0 || requestBackups.issues > 0) ? <details aria-label="Saved request backups">
+        <summary>Saved request backups · {requestBackups.items.length}</summary>
+        <p>These exact copies may have an unknown outcome. Check World history before retrying; inspecting a copy does not send it.</p>
+        {requestBackups.issues > 0 ? <p role="alert">{requestBackups.issues} backup {requestBackups.issues === 1 ? 'copy needs' : 'copies need'} inspection. The original bytes were kept.</p> : null}
+        {requestBackups.items.map(({stored, conflict}) => <article key={stored.storageKey} aria-label={`Saved ${stored.request.surface.surface_id} request backup`}>
+          <p>{stored.request.message}</p>
+          {conflict ? <p role="alert">Another saved copy for this request differs. Both copies were kept; inspect them before retrying.</p> : null}
+          <details><summary>Original request</summary><pre>{stored.serialized}</pre></details>
+        </article>)}
+      </details> : null}
       {keptTurns?.world === verifiedWorldId && (keptTurns.items.length > 0 || keptTurns.issues > 0) ? <details aria-label="Requests kept for later">
         <summary>Kept for later · {keptTurns.items.length}</summary>
         <p>These exact requests remain available for review. Keeping a copy does not cancel or retry it.</p>
