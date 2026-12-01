@@ -7,6 +7,7 @@ import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {listConversations,readConversationName,readConversationTurns,readConversationMessages,renameConversation,type ConversationSummary,type LibraryTurn,type ResumeConversationCommand,type ConversationLifecycleOperation,type ConversationLibraryFilter} from '../api/conversationLibraryApi';
 import {WorldPlanAgentAnswer} from '../planSurface/components/WorldPlanAgentAnswer';
+import {BuddyInlineRetrieval} from '../planSurface/components/BuddyInlineRetrieval';
 import {BuddyContextTraceLoader} from '../planSurface/components/BuddyContextTraceLoader';
 import {BuddyTurnInspection} from '../planSurface/components/BuddyTurnInspection';
 import type {BulkConversationOperation, BulkConversationPlan, BulkConversationResult} from './conversationBulkLifecycle';
@@ -330,5 +331,5 @@ function SavedTurnTrace({worldId,conversationId,turnId,status}:{worldId:string;c
   {open&&(lifecycle?<BuddyContextTraceLoader enabled worldId={worldId} conversationId={conversationId} turnId={turnId}/>
    :<p role="alert">This saved turn has an unsupported status. Its trace cannot be inspected.</p>)}
  </details>;
- return lifecycle?<BuddyTurnInspection worldId={worldId} conversationId={conversationId} turnId={turnId} lifecycle={lifecycle}>{view}</BuddyTurnInspection>:view;
+ return lifecycle?<BuddyTurnInspection worldId={worldId} conversationId={conversationId} turnId={turnId} lifecycle={lifecycle}>{view}{lifecycle!=='accepted'&&lifecycle!=='running'&&<BuddyInlineRetrieval worldId={worldId} conversationId={conversationId} turnId={turnId}/>}</BuddyTurnInspection>:view;
 }
