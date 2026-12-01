@@ -503,6 +503,13 @@ class NativeBodyNavigation:
                 row for row in narrowed
                 if row.kind != "Exact source section" or addresses.get(row.handle) not in deferred
             ]
+        # Explicitly named or already-opened sources survive every heuristic
+        # narrowing stage. `rows` has already passed the hard cutoff above, so
+        # this cannot reintroduce an excluded or unadmitted candidate.
+        if opening_session_end(turn.user_text) is not None:
+            explicit = explicit_source_pairs(turn.user_text,self._source_display,references)
+            retained_handles = {row.handle for row in narrowed}
+            narrowed = [row for row in rows if row.handle in retained_handles or addresses.get(row.handle) in explicit]
         if len(narrowed) != len(rows):
             narrowed.append(RetrievalCandidate(handle=self.expansion_handle(),
                 label='Expand source search if the currently offered passages cannot establish the requested details',
