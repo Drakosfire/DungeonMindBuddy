@@ -151,11 +151,22 @@ def project_native_plan_work(receipt, execution, provenance, submission_idempote
     authoring owner binds that action key when it reserves/commits an edit.
     This pure projection does not authorize a provider or an edit.
     """
+    from .native_context import validate_work_context
+    from .native_execution import validate_context_binding
+
+    validate_context_binding(receipt, execution)
+    validate_work_context(receipt, provenance)
+    return _project_validated_native_plan_work(
+        receipt, execution, provenance, submission_idempotency_key, proof, conversation_id=conversation_id,
+    )
+
+
+def _project_validated_native_plan_work(receipt, execution, provenance, submission_idempotency_key, proof, *, conversation_id):
+    """Project work after the caller validates the same receipt, execution and provenance."""
     from . import types as t
-    from .native_context import PlanWorkContextV1, validate_work_context
-    from .native_execution import NATIVE_PLAN_ACTION_TYPES, NATIVE_PLAN_WORK_SELECTION_TYPES, validate_context_binding
-    validate_context_binding(receipt,execution)
-    validate_work_context(receipt,provenance)
+    from .native_context import PlanWorkContextV1
+    from .native_execution import NATIVE_PLAN_ACTION_TYPES, NATIVE_PLAN_WORK_SELECTION_TYPES
+
     work,action=receipt.work_context,execution.policy.action
     if (type(work) is not PlanWorkContextV1 or type(action) not in NATIVE_PLAN_ACTION_TYPES
             or type(submission_idempotency_key) is not UUID or type(conversation_id) is not UUID

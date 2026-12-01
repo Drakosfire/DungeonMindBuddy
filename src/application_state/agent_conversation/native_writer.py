@@ -288,8 +288,8 @@ def model_work_frame(receipt, execution, *, provenance, idempotency_key, work_pr
         authored = native_writer_context(execution)
         return frame if authored is None else frame | {'authored_references': authored}
     if isinstance(receipt.work_context,PlanWorkContextV1):
-        from .plan_jev_graph_packet import project_native_plan_work, NATIVE_WORK_SCHEMA
-        frame = dict(schema=NATIVE_WORK_SCHEMA,**project_native_plan_work(receipt,execution,provenance,
+        from .plan_jev_graph_packet import _project_validated_native_plan_work, NATIVE_WORK_SCHEMA
+        frame = dict(schema=NATIVE_WORK_SCHEMA,**_project_validated_native_plan_work(receipt,execution,provenance,
             idempotency_key,work_proof,conversation_id=conversation_id))
         from .authored_graph_references import native_writer_context
         authored = native_writer_context(execution)
@@ -443,14 +443,22 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
             (BuildPendingContextReceiptV1, BuildPendingExecutionV1)}
             or type(authorization) not in NATIVE_WRITER_TYPES):
         raise ValueError("Native writer proof requires its concrete shared owner records")
-    _validate_writer_binding(receipt, execution)
+    from .native_execution import (
+        NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1,
+        _revalidate_context_binding,
+    )
+    current_plan = (type(execution) is SurfaceNativeExecutionV1
+                    and type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3))
+    if current_plan:
+        receipt, execution = _revalidate_context_binding(receipt, execution)
+    else:
+        _validate_writer_binding(receipt, execution)
     writers = [event for event in execution.events if type(event) in NATIVE_WRITER_TYPES]
     if writers != [authorization] or execution.events[authorization.sequence] != authorization:
         raise ValueError("Native writer proof differs from its unique stored authorization")
-    # Reparse actual records, not a legacy policy/view. Later outcomes never add
-    # evidence to this producing frame; read owners refuse post-writer acquisition.
-    prefix = type(execution).model_validate_json(execution.model_copy(
-        update={"events": execution.events[:authorization.sequence]}).model_dump_json(by_alias=True))
+    prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
+    if not current_plan:
+        prefix = type(execution).model_validate_json(prefix.model_dump_json(by_alias=True))
     expected_work = model_work_frame(receipt,prefix,provenance=provenance,idempotency_key=idempotency_key,
         work_proof=work_proof,world_id=world_id,conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
         play_context_receipt=play_context_receipt)
@@ -459,7 +467,6 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
         PLAN_EVIDENCE_HEADING, render_plan_evidence,
         render_world_evidence, semantic_frame, world_evidence_message,
     )
-    from .native_execution import NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1
     body = strict_json(raw)
     from .native_plan_work_view import SOURCE_REFERENCE_FORMAT
     plan_source_references = body.get('text', {}).get('format', {}).get('name') == SOURCE_REFERENCE_FORMAT

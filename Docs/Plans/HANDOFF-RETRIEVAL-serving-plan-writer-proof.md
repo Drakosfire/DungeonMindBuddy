@@ -1,0 +1,5 @@
+# Serving Plan writer proof reuse
+
+Active serial successor to #5383 at `5b8e758d01990c6b5e93f39e0f09fe90a6c6d9f3`, authorized by the production shared retrieval goal and its [design contract](https://github.com/Drakosfire/DungeonMindBuddy/blob/501a130881/Docs/Design/DECISION-action-and-retrieval.md#what-every-successor-must-preserve). Branch `codex/serving-plan-writer-proof` targets `codex/shared-retrieval-dogfood-release`. Scope is the Plan writer proof, its work projection and this handoff.
+
+Carry #5213 and #5214 together through the same writer proof boundary. Slice the strictly decoded current Plan execution and project its already validated work. Preserve historical normalization and independent checks for work, evidence, Rules and exact writer input. An ordinary readonly Plan request should produce the same writer request and recover its interrupted checkpoint. Verify the existing focused Plan writer checkpoint cases on one disposable PostgreSQL 16 App fixture and obtain independent review. No provider dispatch or production data is used. Integrated quality and latency qualification follow with the release.
