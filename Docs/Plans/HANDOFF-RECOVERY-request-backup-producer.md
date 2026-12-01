@@ -1,8 +1,8 @@
 # Preserve recoverable request envelopes
 
 ACTIVE under the recovery-through-production objective. This slice is stacked
-on main reader #5347 at `a16790dd37109a82ec6ac060e87a01a1d352956a`; its
-parents #5282 → #5274 → #5307 → #5316 → #5311 → #5347 merge/rebase serially.
+on main reader #5347 at `384c4901c327b72c606dd7a23b8c79b308aaa190`; its
+parents #5282 → #5274 → #5307 → #5316 → #5311 → #5347 merge/rebase serially. #5311 remains held pending old-tab qualification.
 Port separately after serving reader #5349, reconcile with actual merged parents,
 and repeat checks and independent review. Do not activate the producer until a
 compatible reader and the established rollback/forward-recovery path are deployed.
