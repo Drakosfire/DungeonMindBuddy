@@ -66,6 +66,7 @@ import { PlanEditReview } from "./PlanEditReview";
 import { ConversationWorkbook } from "./ConversationWorkbook";
 import { BuddyActivity } from "./BuddyActivity";
 import { BuddyInlineRetrieval } from "./BuddyInlineRetrieval";
+import type { RetrievalFrame } from "../../api/buildConstructionStream";
 import { BuddyContextTraceLoader } from "./BuddyContextTraceLoader";
 import { BuddyTurnInspection } from "./BuddyTurnInspection";
 
@@ -140,6 +141,8 @@ import {
 } from "./agentInteractionHistory";
 import "./WorldPlanAgentConversation.css";
 import "../../agentInteraction/WorldConversationPresentation.css";
+
+const LiveRetrieval = deferredComponent(() => import("./BuddyLiveRetrieval"), "live retrieval trail");
 
 const BUILD_SOURCE_REQUIRED_DESCRIPTION_ID = "world-plan-agent-build-source-required";
 
@@ -3040,6 +3043,9 @@ export function WorldPlanAgentConversation({
   const [buildReply, setBuildReply] = useState<{
     scopeKey: string; conversationId: string | null; turnId: string; text: string; sequence: number;
   } | null>(null);
+  const [buildRetrieval, setBuildRetrieval] = useState<{
+    scopeKey: string; conversationId: string | null; turnId: string; frames: RetrievalFrame[];
+  } | null>(null);
   const [buildReplyTiming, setBuildReplyTiming] = useState<{
     scopeKey: string; conversationId: string | null; measurements: string;
   } | null>(null);
@@ -3051,6 +3057,7 @@ export function WorldPlanAgentConversation({
       && observedBuildConversationId !== observer.conversationId))) {
       buildReplyObserver.current = null;
       setBuildReply(null);
+      setBuildRetrieval(null);
     }
   }, [scopeKey, observedBuildConversationId]);
   const lastVisibleBuildReply = useRef<{ turnId: string; sequence: number } | null>(null);
@@ -4628,16 +4635,17 @@ export function WorldPlanAgentConversation({
         if(key)guidance?.recordConversationDispatch(key,tourDispatch);
       }
       void correlation.then(key=>setSubmittedMessage(current=>current?.id===request.turn_id?{...current,idempotencyKey:key}:current));
+      const ownsBuildObservation = () => !(buildReplyObserver.current?.token !== token
+              || requestRef.current?.token !== token || !latestRef.current.mounted
+              || latestRef.current.verifiedWorldId !== request.owner_scope.world_id
+              || !surfaceVisibleRef.current
+              || (historySnapshotRef.current?.conversation_id ?? null) !== originConversationId);
       const response = await (request.primary_work.kind === "build"
         ? postWorldBuildAgentTurn(request as WorldBuildAgentTurnRequestV1, progress=>{
             if(latestRef.current.buildPlacementEpoch!==constructionEpoch)constructionRetired=true;
             if(!constructionRetired&&requestRef.current?.token===token&&latestRef.current.mounted)buildCompose.observeConstruction(progress);
           }, observeBuildReply ? event => {
-            if (buildReplyObserver.current?.token !== token
-              || requestRef.current?.token !== token || !latestRef.current.mounted
-              || latestRef.current.verifiedWorldId !== request.owner_scope.world_id
-              || !surfaceVisibleRef.current
-              || (historySnapshotRef.current?.conversation_id ?? null) !== originConversationId) return;
+            if (!ownsBuildObservation()) return;
             if (event.kind === "context_ready") {
               markBuildReply("context-ready");
               return;
@@ -4646,6 +4654,12 @@ export function WorldPlanAgentConversation({
               scopeKey, conversationId: originConversationId, turnId: request.turn_id,
               text: (current?.turnId === request.turn_id ? current.text : "") + event.text,
               sequence: event.sequence,
+            }));
+          } : undefined, observeBuildReply ? frames => {
+            if (!ownsBuildObservation()) return;
+            setBuildRetrieval(current => ({
+              scopeKey, conversationId: originConversationId, turnId: request.turn_id,
+              frames: [...(current?.turnId === request.turn_id ? current.frames : []), ...frames],
             }));
           } : undefined)
         : postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1));
@@ -4879,7 +4893,10 @@ export function WorldPlanAgentConversation({
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
     } finally {
       if (buildReplyObserver.current?.token === token) buildReplyObserver.current = null;
-      if (observeBuildReply) setBuildReply(current => current?.turnId === request.turn_id ? null : current);
+      if (observeBuildReply) {
+        setBuildReply(current => current?.turnId === request.turn_id ? null : current);
+        setBuildRetrieval(current => current?.turnId === request.turn_id ? null : current);
+      }
       if (requestRef.current?.token === token) {
         requestRef.current = null;
         setSending(false);
@@ -7882,6 +7899,10 @@ export function WorldPlanAgentConversation({
             ) : null}
           </article>
         ) : null}
+        {isBuild && visible && sending && buildRetrieval?.scopeKey === scopeKey
+          && buildRetrieval.conversationId === (history?.conversation_id ?? null)
+          && buildRetrieval.frames.some(frame => frame.stage === "native_retrieval")
+          && <LiveRetrieval key={buildRetrieval.turnId} frames={buildRetrieval.frames} />}
         {visibleBuildReply && (
           <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
             aria-hidden="true" data-build-reply-preview data-build-reply-sequence={visibleBuildReply.sequence}
