@@ -644,3 +644,70 @@ def test_split_retry_reader_reconstructs_captured_draft_record(marked):
     else:
         with pytest.raises(ApplicationStateIntegrityError, match="Stored native context failed typed validation"):
             repository._turn_from_row(None, row, references=references)
+
+
+@pytest.mark.parametrize('case', ['marked', 'unmarked', 'changed_controller', 'changed_receipt'])
+def test_split_retry_reader_loads_exact_row_from_postgres(case, monkeypatch, application_state_dsn):
+    """The actual turn reader accepts only the marked historical mismatch."""
+    from copy import deepcopy
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.service import AgentConversationService
+    from application_state.errors import ApplicationStateIntegrityError
+
+    marked = case != 'unmarked'
+    captured = []
+    original = repository._turn_from_row
+    def capture(conn, row, **kwargs):
+        captured.append((deepcopy(row), deepcopy(kwargs['references'])))
+        return original(conn, row, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(repository, '_turn_from_row', capture)
+        test_split_retry_reader_reconstructs_captured_draft_record(marked)
+    (row, references), = captured
+    if case == 'changed_controller':
+        resolution = next(event for event in row['graph_context_execution']['events']
+                          if event['kind'] == 'build_requested_work_resolved_v1')
+        resolution['controller_envelope_sha256'] = '0' * 64
+    elif case == 'changed_receipt':
+        resolution = next(event for event in row['graph_context_execution']['events']
+                          if event['kind'] == 'native_build_source_settled_v1')
+        resolution['pending_context_receipt_sha256'] = '0' * 64
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute('''INSERT INTO agent.conversation
+            (conversation_id,world_id,status,revision,next_turn_sequence,created_at,updated_at,archived_at)
+            VALUES (%s,%s,'archived',1,2,%s,%s,%s)''',
+            (row['conversation_id'],row['world_id'],row['accepted_at'],row['updated_at'],row['updated_at']))
+        conn.execute('''INSERT INTO agent.turn
+            (turn_id,conversation_id,world_id,idempotency_key,sequence,revision,status,request_fingerprint,
+             idempotency_fingerprint,user_text,assistant_text,failure_code,surface_resolution,surface_id,
+             surface_instance_id,submitted_intent_fingerprint_v1,submitted_intent_fingerprint_v2,
+             graph_context_receipt,graph_context_execution,completion,attempt,claim_expires_at,
+             accepted_at,completed_at,updated_at)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+            (row['turn_id'],row['conversation_id'],row['world_id'],row['idempotency_key'],row['sequence'],
+             row['revision'],row['status'],'0'*64,'1'*64,row['user_text'],row['assistant_text'],
+             row['failure_code'],row['surface_resolution'],row['surface_id'],row['surface_instance_id'],
+             row['submitted_intent_fingerprint_v1'],row['submitted_intent_fingerprint_v2'],
+             Jsonb(row['graph_context_receipt']),Jsonb(row['graph_context_execution']),None,row['attempt'],
+             row['claim_expires_at'],row['accepted_at'],row['completed_at'],row['updated_at']))
+        primary, supporting, selected = references
+        for role, values in (('primary', [primary]), ('supporting', supporting), ('selected', [selected])):
+            for ordinal, item in enumerate(values):
+                ref = item.model_dump(mode='python')
+                conn.execute('''INSERT INTO agent.turn_reference
+                    (turn_id,reference_role,ordinal,resolution,kind,object_id,revision,content_sha256,
+                     object_revision,work_revision_id,revision_n)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+                    (row['turn_id'],role,ordinal,ref['resolution'],ref['kind'],ref['object_id'],ref['revision'],
+                     ref['content_sha256'],ref['object_revision'],ref['work_revision_id'],ref['revision_n']))
+        conn.commit()
+    service = AgentConversationService()
+    if case == 'marked':
+        loaded = service.inspect_turn(world_id=row['world_id'], turn_id=row['turn_id'])
+        assert loaded.graph_context_execution.model_dump(mode='json', by_alias=True) == row['graph_context_execution']
+        assert loaded.graph_context_receipt.model_dump(mode='json', by_alias=True) == row['graph_context_receipt']
+    else:
+        with pytest.raises(ApplicationStateIntegrityError, match='Stored native context failed typed validation'):
+            service.inspect_turn(world_id=row['world_id'], turn_id=row['turn_id'])

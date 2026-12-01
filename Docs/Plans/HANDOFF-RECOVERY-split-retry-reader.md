@@ -1,32 +1,7 @@
-# Recovery: read marked split question retries
+# Read marked split question retries
 
-**HOLD; write lease released.** Read-only inspection of the reported Stafl turn
-confirmed that it has no `retry_of` marker and no incoming retry edge. This reader
-and producer #5243 address a separate marked-retry case, not that incident.
-Preserve both drafts and their evidence while the owning lane investigates the
-ordinary unmarked path. Re-anchor and explicitly reacquire a lease before resuming.
+ACTIVE · PRIME · serial reader slice · `codex/recovery-split-retry-reader` on deployed Buddy serving parent `15eec2e2690e9c586f9835813f1a1136b68e99c6`. The user authorized comprehensive agent failure recovery and cleanup; retrieval implementation is outside this lane. Existing draft #5244 is adopted rather than replaced with a parallel reader. Its successor is producer #5243, which remains on hold pending this reader, a redesign of its identified image/Graph safety gaps, and its own qualification.
 
-Original ACTIVE serial prerequisite to producer #5243. User authorized the recovery
-goal through production. Owner: this Buddy lane, branch
-`codex/recovery-split-retry-reader`, base serving
-`ebf542fa23a71a537d7c3b8b45fba56302669722`. The producer transfers the two
-paths below in its pinned handoff at commit `90e37de1e7b8`; it remains on HOLD.
-No runtime, port or database is allocated to this reader lane. #5241 owns its
-separate shared retrieval persistence paths.
+A stored split Build execution may retain a page-writing opening vote and resolve to discussion only when its validated retry reference explicitly requests a question-only answer in conversation. Read that exact shape without producing it here. Preserve all other opening/result matching, actual controller proof, source binding, current access, event sequence and historical reconstruction. Unmarked retry, non-question retry, different action and tampered proof remain rejected. No provider, page mutation, external service, schema, or retrieval change.
 
-Read an existing split Build execution whose opening vote is current-page writing
-and whose resolution is discussion only if the stored, validated retry reference
-explicitly marks a question-only answer in conversation. Do not produce that
-shape in this slice. Preserve the raw opening vote, source binding, controller
-outcomes and all metadata checks. Old matching records remain readable; every
-other mismatch, including unmarked retry and different action, remains rejected.
-Raw provider proof remains validated at the existing locked append boundary.
-
-Write lease: `src/application_state/agent_conversation/build_intentional_response.py`,
-`tests/test_build_intentional_response.py`, and this handoff. Verify actual native
-event validation with matched, marked and unmarked shapes, tampered votes and
-readback; test the old reader against producer records before activation. Review
-exact head independently. Re-anchor serving and #5241 before merge or release.
-Deploy this reader first with compatible rollback and signed-in no-change smoke;
-the producer must then rebase and be separately qualified. Neither slice completes
-the broader recovery goal.
+Write scope: the existing `build_intentional_response.py` reader, its focused stored-record and PostgreSQL readback tests, and this handoff. Prove marked and historical matching records read through the owning database boundary, and unmarked/wrong-operation/altered-proof variants fail without rewriting history. Compare the deployed reader against the new stored shape. Obtain exact-head independent review and required checks; merge and deploy the reader before rebasing producer #5243 onto its serving merge. Retain a compatible reader floor once any producer writes the new shape. Complete the successor and retire superseded retry scaffolding as part of the wider recovery goal; this reader alone is not user-visible completion.
