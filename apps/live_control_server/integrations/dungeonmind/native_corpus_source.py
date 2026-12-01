@@ -53,9 +53,15 @@ class NativeCorpusContext:
     selective_query: Any = None
 
     @cached_property
+    def source_display_rows(self):
+        from ...services.native_source_display import source_display_rows
+
+        return source_display_rows(self.access, self.authority.managed_world_id)
+
+    @cached_property
     def source_presentation(self):
         from ...services.native_source_display import captured_source_presentation
-        return MappingProxyType(captured_source_presentation(self.access, self.authority.managed_world_id))
+        return MappingProxyType(captured_source_presentation(self.source_display_rows))
 
 
 def _ref(ref, family):

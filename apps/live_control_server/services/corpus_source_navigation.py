@@ -288,14 +288,10 @@ class NativeBodyNavigation:
         # Existing Core catalogue is metadata only. Source bodies require the
         # later explicit, durable controller selection and refreshed Core read.
         if self._source_display is None:
-            from dungeonmind.application.vnext import list_admitted_native_text_sources
             from application_state.agent_conversation.native_corpus import native_direct_source_handle
-            from .native_source_display import source_display_metadata
             context = self.adapter.native_corpus_context
-            items = list_admitted_native_text_sources(context.access).sources
-            labels = source_display_metadata(items, context.authority.managed_world_id)
             self._source_display, self._direct_sources = {}, {}
-            for item, label in zip(items, labels):
+            for item, label in context.source_display_rows:
                 pair = (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
                 self._source_display[pair] = label
                 handle = native_direct_source_handle(context.authority, *pair, item.source_revision.content_sha256)
