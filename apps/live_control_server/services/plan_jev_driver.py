@@ -800,7 +800,9 @@ class PlanJevDriver:
         if self.native_sources is None:
             authority, _ = prepared_pending_source(receipt, execution)
             self.native_sources = navigator(adapter)
-            self.native_sources.discover_initial()
+            source_session = getattr(adapter.fence, "build_source_batch_session", nullcontext)
+            with source_session():
+                self.native_sources.discover_initial()
             self.pending_statblocks = _statblock_catalog(adapter, authority)
         sources = self.native_sources
         pages = {plan_handle(page): page for page in shared_build_page_catalog(execution.events) or ()}
