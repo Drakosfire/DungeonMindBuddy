@@ -8,7 +8,8 @@ export async function withPendingTurnSlot<T>(worldId: string, mutate: () => T): 
   return navigator.locks.request(pendingTurnSlotLock(worldId), () => mutate());
 }
 
-// New clients never mutate the legacy shared slot: old clients do not take our lock.
+// Cleanup never mutates the legacy shared slot: old clients do not take our lock.
+// This compatibility reader still reserves fresh requests in that legacy slot.
 const CANONICAL_PREFIX = "dmb:world-agent-pending:v2:";
 const LEGACY_PREFIX = "dmb:world-play-pending-turn:v1:";
 const LEGACY_SUPPRESSION_PREFIX = "dmb:world-agent-legacy-handled:v1:";
