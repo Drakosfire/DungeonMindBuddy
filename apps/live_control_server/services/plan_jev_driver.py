@@ -819,7 +819,9 @@ class PlanJevDriver:
         from .build_pending_app_pages import _commit
         from .build_pending_native_retrieval import _read_statblock, _statblock_catalog
         from .native_object_navigation import object_candidates, object_read_state, read_selected_objects
-        from .native_retrieval_runtime import apply_selected_corpus_reads, conclude_final_batch
+        from .native_retrieval_runtime import (
+            CORPUS_READ_PREFIXES, apply_selected_corpus_reads, conclude_final_batch,
+        )
         from .native_source_navigation import navigator
 
         adapter, rules, query = self.adapter, self.rules, self.adapter.native_query
@@ -874,7 +876,14 @@ class PlanJevDriver:
 
                 settled.update(handle for handle in selected.selected_handles
                     if selected_batch_covering_reads(execution, selected, handle, require_passage=True))
-            native_offers = {row.handle for row in sources.offered()}
+            if previous is None:
+                native_offers = {row.handle for row in sources.offered()}
+            else:
+                if (previous.selection_event != selected or previous.parent.request_id != selected.decision_request_id
+                        or previous.parent.digest != selected.parent_request_sha256):
+                    raise ValueError('Pending native selection differs from its admitted ballot')
+                native_offers = {row.handle for row in previous.parent.candidates
+                                 if row.handle.startswith(CORPUS_READ_PREFIXES)}
             metadata = set(sources._keyword_catalog()) | {sources.expansion_handle()}
             known = object_handles | native_offers | settled | metadata | ({RULES_HANDLE} if rules is not None else set())
             known |= self.pending_statblocks.keys() | acquired_statblocks | pages.keys()

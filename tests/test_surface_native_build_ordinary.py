@@ -5278,6 +5278,20 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
 
     monkeypatch.setattr(NativePlanSession, "__init__", track)
 
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    offered_after_selection = []
+    offered = NativeBodyNavigation.offered
+
+    def track_menu(navigation):
+        events = navigation.adapter.fence.turn.graph_context_execution.events
+        selection = next((event for event in reversed(events) if event.kind == "native_retrieval_selected_v2"), None)
+        if selection is not None:
+            offered_after_selection.append(selection.event_id)
+        return offered(navigation)
+
+    monkeypatch.setattr(NativeBodyNavigation, "offered", track_menu)
+
     def send(client, world, body, decisions):
         return client.post("/api/live/agent/turn", json=body)
 
@@ -5296,6 +5310,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
         assert any(handle.startswith("native-object:") for handle in selection.selected_handles)
         assert any(handle.startswith("native-body:") for handle in selection.selected_handles)
         assert sum(selection.event_id in prefix for prefix in sessions) == 1
+        assert offered_after_selection.count(selection.event_id) == 1
         assert any(event.kind == "native_body_read_observed_v1" for event in events
                    if event.event_id in conclusion.read_event_ids)
     citations = case.turn.completion.native_assertion_citations

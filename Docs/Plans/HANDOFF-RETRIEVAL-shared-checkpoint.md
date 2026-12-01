@@ -353,3 +353,13 @@ acknowledged selection includes Graph and passage reads. Retain Graph-first
 order, separate grant and observation commits, original access checks,
 and the existing independent page, Rules and statblock owners. Verify a
 mixed ordinary turn with exact citations and Stafl settlement and recovery.
+
+### Route fresh Build reads from the admitted ballot
+
+The serial successor to #5342 is `codex/reuse-admitted-build-ballot`
+at `80ee8986b5`. It owns the shared driver's fresh Build route and existing
+ordinary mixed-read proof. Delete the source menu rebuild used only to route
+a freshly acknowledged selection. Bind the cached parent and selection by
+request and digest. Keep the live source offer verification at the physical
+read owner and the existing recovery behavior without an in-memory parent.
+Verify one menu check at the selected-read boundary and Stafl recovery.
