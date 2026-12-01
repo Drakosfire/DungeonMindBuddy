@@ -65,6 +65,7 @@ import type { PlanConversationPresentationHosts } from "./PlanConversationDockAd
 import { PlanEditReview } from "./PlanEditReview";
 import { ConversationWorkbook } from "./ConversationWorkbook";
 import { BuddyActivity } from "./BuddyActivity";
+import { BuddyInlineRetrieval } from "./BuddyInlineRetrieval";
 import { BuddyContextTraceLoader } from "./BuddyContextTraceLoader";
 import { BuddyTurnInspection } from "./BuddyTurnInspection";
 
@@ -6961,7 +6962,7 @@ export function WorldPlanAgentConversation({
   const renderReplyDetails = (turn: WorldAgentConversationHistoryTurn, loaded: boolean, content?: React.ReactNode, previewReady = false, savedReview = false) => {
     const key = `${verifiedWorldId}\u001f${turn.turn_id}`;
     const open = Boolean(openedTraceTurns[key]);
-    return <ConversationReplyDetails key={`details:${scopeKey}:${turn.turn_id}`} id={`buddy-details-${turn.turn_id}`}
+    return <><ConversationReplyDetails key={`details:${scopeKey}:${turn.turn_id}`} id={`buddy-details-${turn.turn_id}`}
       open={open} onOpenChange={next => setOpenedTraceTurns(current => current[key] === next ? current : {...current, [key]: next})}
       loaded={loaded} traceAvailable={!guestBuildActive()} load={signal => inspectSavedMessage(turn, signal)} reviewLabel={savedReview ? 'Review new page' : undefined}
       showSources={Boolean(!previewReady && turn.assistant_text && turn.lifecycle_status === 'completed' && !buildCompose.items.some(item => item.originTurnId === turn.turn_id))}>
@@ -6975,7 +6976,10 @@ export function WorldPlanAgentConversation({
         <p className="world-plan-agent-conversation__context">Turn {turn.sequence} · {turn.lifecycle_status} · {historyTurnProvenanceLabel(turn)}</p>
         {turn.lifecycle_status === 'completed' && renderGraphContextHistory(turn)}
       </details></TraceDiagnostics>
-    </ConversationReplyDetails>;
+    </ConversationReplyDetails>
+      {verifiedWorldId && history?.conversation_id && turn.lifecycle_status !== "accepted" && turn.lifecycle_status !== "running" &&
+        <BuddyInlineRetrieval worldId={verifiedWorldId} turnId={turn.turn_id} conversationId={history.conversation_id} />}
+    </>;
   };
   const renderConversationEvent = (event: WorldConversationDisplayEvent,
     previousAttempts: WorldConversationDisplayEvent[] = [], historicalAttempt = false): React.ReactNode => {
