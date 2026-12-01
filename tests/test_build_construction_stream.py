@@ -164,6 +164,7 @@ def test_stream_route_authenticates_before_starting_owned_execution(monkeypatch)
     def execute(body, request):
         calls.append(body.turn_id)
         stream.observe({'sequence':1})
+        stream.observe_retrieval({'stage':'native_retrieval'})
         reply = stream.reply_sink.get()
         if reply is not None:
             reply(None)
@@ -183,12 +184,13 @@ def test_stream_route_authenticates_before_starting_owned_execution(monkeypatch)
             assert frames[-1]['kind']=='result' and calls==[payload['turn_id']]
             assert [frame["kind"] for frame in frames] == ["construction", "result"]
             enabled = await client.post('/agent/turn', json=payload,
-                headers={'accept': 'text/event-stream', 'x-buddy-reply-stream': '1'})
+                headers={'accept': 'text/event-stream', 'x-buddy-reply-stream': '1', 'x-buddy-retrieval-stream': '1'})
             assert enabled.status_code == 200
             frames = [json.loads(line[6:]) for line in enabled.text.splitlines() if line.startswith('data: ')]
-            assert [frame["kind"] for frame in frames] == [
+            assert [frame["kind"] for frame in frames if frame["kind"] != "retrieval_trail"] == [
                 "construction", "reply_context_ready", "reply_text", "result",
             ]
+            assert [f["frames"] for f in frames if f["kind"] == "retrieval_trail"] == [[{"sequence": 1, "stage": "native_retrieval"}]]
             def deny(_):
                 raise HTTPException(403,detail='forbidden')
             monkeypatch.setattr(agent,'enforce_native_graph_gm',deny)
@@ -355,3 +357,25 @@ def test_retrieval_observer_failure_cannot_interrupt_reply():
         stream.observe_retrieval({'stage': 'native_retrieval'})
     finally:
         stream.retrieval_sink.reset(token)
+
+
+def test_native_discovery_projects_only_recorded_endpoints_and_short_labels():
+    from types import SimpleNamespace as Row
+
+    query = Row(
+        object_matches=[Row(entity_id='start', label='Caelynn'), Row(entity_id='unrelated', label='Omitted')],
+        matches=[Row(statement_id='event', label='Entered the duel')],
+        assertion_matches=[Row(subject_entity_id='clerk', label='Mossglade · approved entry')],
+        discovery_hops=[Row(from_node_id='start', to_node_id='event'), Row(from_node_id='event', to_node_id='clerk')],
+    )
+    frames = []
+    token = stream.retrieval_sink.set(frames.append)
+    try:
+        stream.observe_native_discovery(query)
+    finally:
+        stream.retrieval_sink.reset(token)
+
+    assert frames == [
+        {'stage': 'hop', 'from_id': 'start', 'to_id': 'event', 'from_label': 'Caelynn', 'to_label': 'Entered the duel'},
+        {'stage': 'hop', 'from_id': 'event', 'to_id': 'clerk', 'from_label': 'Entered the duel', 'to_label': 'Mossglade'},
+    ]
