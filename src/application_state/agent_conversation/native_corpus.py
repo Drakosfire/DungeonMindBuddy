@@ -131,7 +131,7 @@ class NativeCorpusCatalogV1(Strict):
     schema_version: Literal["dmb_native_body_catalog_v1"] = "dmb_native_body_catalog_v1"
     authority: NativeCorpusAuthorityV1
     source: NativeCorpusMemberV1
-    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v2"] = "markdown_sections_v1"
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v2", "markdown_sections_v3"] = "markdown_sections_v1"
     sections: tuple[NativeCorpusSectionV1, ...]
     body_chars: int = Field(gt=0, strict=True)
     body_bytes: int = Field(gt=0, strict=True)
@@ -174,7 +174,7 @@ class NativeCorpusExcerptV1(Strict):
     """Selected body text; neither an APP source nor an admitted assertion span."""
     schema_version: Literal["dmb_native_body_excerpt_v1"] = "dmb_native_body_excerpt_v1"
     catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v2", "native_full_document_v1"]
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v2", "markdown_sections_v3", "native_full_document_v1"]
     section: NativeCorpusSectionV1
     text: str = Field(min_length=1)
     excerpt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -208,9 +208,9 @@ def corpus_body_selector(source, *, frontmatter_aware):
 
 
 def is_corpus_metadata_section(catalog, section):
-    from .native_source_catalog import FRONTMATTER_LABEL, FRONTMATTER_SELECTOR
+    from .native_source_catalog import FRONTMATTER_LABEL, FRONTMATTER_SELECTOR, RECAP_AUTHORITY_SELECTOR
 
-    return (catalog.selector_policy == FRONTMATTER_SELECTOR
+    return (catalog.selector_policy in (FRONTMATTER_SELECTOR, RECAP_AUTHORITY_SELECTOR)
             and section.byte_start == 0 and section.label == FRONTMATTER_LABEL)
 
 
