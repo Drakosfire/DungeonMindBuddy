@@ -380,14 +380,14 @@ class NativeBodyNavigation:
         if type(turn.graph_context_receipt) not in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1):
             return tuple(rows)
         from .native_source_candidate_scope import (
-            post_cutoff_source_pairs, post_named_recap_source_pairs, preferred_source_pairs,
+            opening_session_end, post_cutoff_source_pairs, post_named_recap_source_pairs, preferred_source_pairs,
         )
         self._source_choices()
         from application_state.agent_conversation.native_corpus import (
             NativeAuthoredSourceReadV1, request_source_discovery_enabled,
         )
         references = set()
-        if search is None:
+        if search is None or opening_session_end(turn.user_text) is not None:
             references = {(read.catalog.source.artifact.source_artifact_id, read.catalog.source.revision.source_revision_id)
                 for read in turn.graph_context_execution.events if isinstance(read, NativeAuthoredSourceReadV1)}
         pairs = preferred_source_pairs(turn.user_text, self._source_display, opened_reference_pairs=references)

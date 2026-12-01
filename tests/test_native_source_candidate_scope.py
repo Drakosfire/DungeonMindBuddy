@@ -276,7 +276,8 @@ def test_opening_session_scope_is_a_reversible_hint(question, preferred):
     assert post_cutoff_source_pairs("As of session 5, what did we know?", rows) == {"six", "later"}
 
 
-def test_opening_session_navigation_offers_early_recaps_and_expands_to_later(monkeypatch):
+@pytest.mark.parametrize('mode', ['ordinary', 'named', 'opened'])
+def test_opening_session_navigation_offers_early_recaps_and_expands_to_later(monkeypatch, mode):
     """Exercise the source navigator's real offer boundary, not only its hint helper."""
     from types import SimpleNamespace as Row
     from application_state.agent_conversation import native_corpus
@@ -291,6 +292,12 @@ def test_opening_session_navigation_offers_early_recaps_and_expands_to_later(mon
     nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
     nav.adapter = Row(fence=Row(turn=turn))
     nav._source_display = {pair:display('campaign-c1',f'session-{number}') for pair,number in zip(pairs,(1,3,5,12,29))}
+    if mode=='named':
+        nav._source_display[pairs[3]]['label']='The Siege of Amber'
+        turn.user_text+=' Include The Siege of Amber.'
+    if mode=='opened':
+        source=Row(artifact=Row(source_artifact_id=pairs[3][0]),revision=Row(source_revision_id=pairs[3][1]))
+        turn.graph_context_execution.events=(native_corpus.NativeAuthoredSourceReadV1.model_construct(catalog=Row(source=source)),)
     nav._direct_sources = {}; nav._source_choices = lambda: {}; nav.expansion_handle = lambda:'expand'
     nav._expanded = lambda:False; nav._selected_keywords = lambda:set()
     monkeypatch.setattr(native_corpus,'request_source_discovery_enabled',lambda *_:True)
@@ -302,6 +309,19 @@ def test_opening_session_navigation_offers_early_recaps_and_expands_to_later(mon
         matches.append(Row(catalog_sha256=digest,section_id=section,matched_terms=('player','character'),distinctiveness_rank=1))
         candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest,section),label=pair[0],kind='Exact source section'))
     search=Row(catalogs=catalogs,matches=matches)
-    assert {row.handle for row in nav._scoped_offers(candidates,search)}=={*(row.handle for row in candidates[:3]),'expand'}
+    expected={*(row.handle for row in candidates[:3]),'expand'}
+    if mode in {'named','opened'}:expected.add(candidates[3].handle)
+    assert {row.handle for row in nav._scoped_offers(candidates,search)}==expected
     nav._expanded=lambda:True
     assert nav._scoped_offers(candidates,search)==tuple(candidates)
+
+
+@pytest.mark.parametrize('question,opened,expected', [
+    ('Summarize the first three sessions and The Siege of Amber',set(),{'early','named'}),
+    ('Summarize the first three sessions',{'named'},{'early','named'}),
+    ('Summarize the first three sessions and session 2',{'named'},{'early','named'}),
+])
+def test_opening_scope_preserves_explicit_named_or_opened_later_sources(question,opened,expected):
+    rows={'early':display(session='session-2'),'named':display(session='session-12'),'other':display(session='session-29')}
+    rows['named']['label']='The Siege of Amber'
+    assert preferred_source_pairs(question,rows,opened_reference_pairs=opened)==expected
