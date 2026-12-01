@@ -6001,3 +6001,28 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
     monkeypatch.setattr(runtime, "PlanJevDispatch", forbidden)
     assert asyncio.run(runtime.PlanJevDriver(adapter, settled_build=True).run()) == {}
     assert opened == [selection_id]
+
+
+@pytest.mark.parametrize('denied', [False, True])
+def test_pending_source_trail_observes_only_fresh_materialization(monkeypatch, denied):
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services.build_construction_stream import retrieval_sink
+    from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
+
+    observed = []
+    token = retrieval_sink.set(observed.append)
+    try:
+        with pending_source_runtime_case(monkeypatch) as (state, adapter, _):
+            state.denied = denied
+            if denied:
+                with pytest.raises(ApplicationStateConflictError, match="Current access does not authorize"):
+                    prepare_pending_native_source(adapter)
+                assert observed == [] and state.query_searches == []
+            else:
+                assert prepare_pending_native_source(adapter)
+                assert [frame['stage'] for frame in observed] == ['intent', 'native_retrieval']
+                assert observed[0]['selected'] in observed[0]['options']
+                assert prepare_pending_native_source(adapter)
+                assert len(observed) == 2 and len(state.query_searches) == 1
+    finally:
+        retrieval_sink.reset(token)
