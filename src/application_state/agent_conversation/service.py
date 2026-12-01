@@ -3468,7 +3468,7 @@ class AgentConversationService:
         perform their own current-access checks.
         """
         from . import types as t
-        from .native_execution import NativeBuildSourceSettledV1
+        from .native_execution import NativeBuildSourceSettledV1, uses_build_passage_admission
         from .build_source_free import build_observations, pending_source_work, validate_pending_source_settlement
         from .native_plan_assertions import NativeGraphQueryV4
         from .native_plan_statements import NativePlanQueryUnavailableV1
@@ -3545,8 +3545,12 @@ class AgentConversationService:
                     prior.model_copy(update={'events': [*prior.events, settlement]}))
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=execution)
+            if uses_build_passage_admission(execution):
+                # Keep the large discovered query in the append-only suffix.
+                updated = self._persist_pending_native_read(conn, current, execution)
+            else:
+                updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                    expected_revision=expected_revision, execution=execution, locked_turn=current)
             if updated is None:
                 raise ApplicationStateConflictError('Pending source claim changed before append')
             return updated, True
