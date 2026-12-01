@@ -2,7 +2,7 @@
 from hashlib import sha256
 import re
 from contextlib import ExitStack, closing, nullcontext
-from collections import Counter
+from collections import Counter, defaultdict
 from types import SimpleNamespace
 from uuid import uuid4
 from application_state.agent_conversation import types as t
@@ -408,13 +408,13 @@ class NativeBodyNavigation:
                         and (controller_selected_source_discovery(turn.graph_context_execution)
                              or request_source_discovery_enabled(
                                  turn.graph_context_receipt, turn.graph_context_execution)))
+        query = _navigation_query(turn)
         excluded = post_cutoff_source_pairs(turn.user_text, self._source_display)
         excluded |= post_named_recap_source_pairs(
-            getattr(_navigation_query(turn), "named_recap_bound", None),
+            getattr(query, "named_recap_bound", None),
             self._source_display,
         )
-        focus = (getattr(_navigation_query(turn), "episode_campaign_focus", None)
-                 if search is not None else None)
+        focus = getattr(query, "episode_campaign_focus", None) if search is not None else None
         if pairs is None and not keywords and not rank_opening and not defer_full_documents and not excluded and focus is None:
             return tuple(rows)
         addresses = {handle: pair for handle, (pair, _, _) in self._direct_sources.items()}
@@ -642,14 +642,23 @@ class NativeBodyNavigation:
                     for handle in selection.selected_handles}
         plan = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None) == "plan"
 
+        def source_identity(catalog):
+            source = catalog.source
+            return (source.artifact.source_artifact_id, source.revision.source_revision_id,
+                    source.revision.content_sha256)
+
+        acquired_by_source = defaultdict(list)
+        for read, catalog in acquired:
+            acquired_by_source[source_identity(catalog)].append(read.excerpt)
+
         def opened(catalog, start, end, *, section_vote=False):
-            return any((known.source.artifact.source_artifact_id, known.source.revision.source_revision_id,
-                            known.source.revision.content_sha256) == (catalog.source.artifact.source_artifact_id,
-                            catalog.source.revision.source_revision_id, catalog.source.revision.content_sha256)
-                and read.excerpt.section.byte_start <= start and read.excerpt.section.byte_end >= end
+            return any(
+                excerpt.section.byte_start <= start and excerpt.section.byte_end >= end
                 and not (section_vote and (plan or inspected_passages)
-                         and read.excerpt.selector_policy == 'native_full_document_v1')
-                for read, known in acquired)
+                         and excerpt.selector_policy == 'native_full_document_v1')
+                for excerpt in acquired_by_source.get(source_identity(catalog), ())
+            )
+
         from application_state.agent_conversation.native_corpus import is_corpus_metadata_section
 
         def section_available(catalog, section, handle, *, inspected=False):
