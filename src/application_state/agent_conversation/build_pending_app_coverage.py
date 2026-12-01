@@ -55,13 +55,13 @@ CAPABILITY_AWARE_COVERAGE_QUESTION = COVERAGE_QUESTION + (
 )
 
 
-def pending_app_coverage_reads(receipt, execution):
+def pending_app_coverage_reads(receipt, execution, *, allow_missing_target=False):
     """Require the complete exact App read phase, never a title-only shortcut."""
     receipt, execution = _validated_app_navigation(receipt, execution)
     authorizations = [row for row in execution.events if type(row) is BuildAppCoverageAuthorizedV1]
     if authorizations:
         execution = execution.model_copy(update={'events': execution.events[:authorizations[0].sequence]})
-    _pending_evidence_work(execution)
+    _pending_evidence_work(execution, allow_missing_target=allow_missing_target)
     selections = [row for row in execution.events if type(row) is t.RelatedPagesSelection]
     reads = [row for row in execution.events if type(row) is t.RelatedPageRead]
     if (len(selections) != 1 or not selections[0].document_ids
@@ -72,9 +72,9 @@ def pending_app_coverage_reads(receipt, execution):
     return tuple(sorted(reads, key=lambda row: str(row.page.document_id)))
 
 
-def pending_app_coverage_input(receipt, execution, initial_request_json, *, capability_aware=False):
+def pending_app_coverage_input(receipt, execution, initial_request_json, *, capability_aware=False, allow_missing_target=False):
     """Full captured semantics plus exact saved content, using only local aliases."""
-    reads = pending_app_coverage_reads(receipt, execution)
+    reads = pending_app_coverage_reads(receipt, execution, allow_missing_target=allow_missing_target)
     # The existing compiler verifies the original captured bytes and projects
     # semantic dialogue/cards without leaking host receipt, request or source IDs.
     original = pending_app_page_selection_input(receipt, execution, initial_request_json)
@@ -93,7 +93,7 @@ def pending_app_coverage_input(receipt, execution, initial_request_json, *, capa
 def validate_coverage_authorization(execution, authorization):
     prefix = execution.model_copy(update={'events': execution.events[:authorization.sequence]})
     # Fresh component decoding belongs to the outer receipt binding owner.
-    _pending_evidence_work(prefix)
+    _pending_evidence_work(prefix, allow_missing_target=True)
     reads = sorted((row for row in prefix.events if type(row) is t.RelatedPageRead),
         key=lambda row: str(row.page.document_id))
     choices = [row for row in prefix.events if type(row) is t.RelatedPagesSelection]
@@ -129,10 +129,10 @@ def validate_coverage_request(receipt, execution, authorization, raw, initial):
     from .source_writer_output import strict_json
     validate_coverage_authorization(execution, authorization)
     prefix = execution.model_copy(update={'events': execution.events[:authorization.sequence]})
-    expected = pending_app_coverage_input(receipt, prefix, initial)
+    expected = pending_app_coverage_input(receipt, prefix, initial, allow_missing_target=True)
     candidate = strict_json(raw)
     if candidate != expected:
-        expected = pending_app_coverage_input(receipt, prefix, initial, capability_aware=True)
+        expected = pending_app_coverage_input(receipt, prefix, initial, capability_aware=True, allow_missing_target=True)
     if candidate != expected:
         raise ValueError('App coverage input differs from its captured dialogue and exact saved reads')
     validate_prepared(authorization, prefix, raw, host_phase='navigate')
