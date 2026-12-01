@@ -3037,6 +3037,8 @@ export function WorldPlanAgentConversation({
   const [pendingRetrieval, setPendingRetrieval] = useState<{
     scopeKey: string; conversationId: string | null; turnId: string; frames: RetrievalFrame[];
     surface: "build" | "plan" | "play";
+    interrupted?: boolean;
+    idempotencyKey: string | null;
   } | null>(null);
   const [buildReplyTiming, setBuildReplyTiming] = useState<{
     scopeKey: string; conversationId: string | null; measurements: string;
@@ -4151,14 +4153,17 @@ export function WorldPlanAgentConversation({
       && latestRef.current.documentId === envelope.origin.documentId
       && requestRef.current?.token === token;
 
+    let retrievalInterrupted = false;
     try {
       const originConversationId = historySnapshotRef.current?.conversation_id ?? null;
+      let idempotencyKey: string | null = null;
+      void pendingPlanAskIdempotencyKey(stored).then(key => { idempotencyKey = key; });
       const response: unknown = await postWorldPlanAgentTurn(envelope.request, frames => {
         if (!isCurrent() || !surfaceVisibleRef.current
           || (historySnapshotRef.current?.conversation_id ?? null) !== originConversationId) return;
         setPendingRetrieval(current => ({
-          scopeKey: originScopeKey, conversationId: originConversationId, turnId: envelope.request.turn_id, surface: "plan",
-          frames: [...(current?.turnId === envelope.request.turn_id ? current.frames : []), ...frames],
+          scopeKey: originScopeKey, conversationId: originConversationId, turnId: envelope.request.turn_id, surface: "plan", idempotencyKey,
+          frames: [...(current?.turnId === envelope.request.turn_id && !current.interrupted ? current.frames : []), ...frames],
         }));
       });
       // The captured request is authoritative even when this SPA component has unmounted.
@@ -4241,13 +4246,15 @@ export function WorldPlanAgentConversation({
           setError(definitivePreDispatchFailure);
         }
       } else if (isCurrent()) {
+        retrievalInterrupted = !(reason instanceof LiveApiError);
         const graphNotice = localOperatorCredentialFailure(reason, "restore authorization so Buddy can check this turn without resending it")
           ?? `The outcome of this Ask is uncertain. Buddy is checking saved history automatically; this message will not be resent. ${reason instanceof Error ? reason.message : ""}`;
         uncertainPlanNoticeRef.current = { turnId: envelope.request.turn_id, message: graphNotice };
         setError(graphNotice);
       }
     } finally {
-      setPendingRetrieval(current => current?.turnId === envelope.request.turn_id ? null : current);
+      setPendingRetrieval(current => current?.turnId === envelope.request.turn_id
+        ? retrievalInterrupted ? {...current, interrupted: true} : null : current);
       if (requestRef.current?.token === token) {
         requestRef.current = null;
         setSending(false);
@@ -4658,6 +4665,7 @@ export function WorldPlanAgentConversation({
       markBuildReply("send", sendStartedAt);
     }
     let constructionRetired=false;
+    let retrievalInterrupted = false;
     requestRef.current = { token, scopeKey: request.owner_scope.world_id, fenceKey: JSON.stringify(request.primary_work) };
     sharedConversation?.setPendingTurn({ surface: request.surface.surface_id, turnId: request.turn_id });
     setSending(true);
@@ -4673,16 +4681,20 @@ export function WorldPlanAgentConversation({
         if(requestRef.current?.token!==token||!latestRef.current.mounted||latestRef.current.verifiedWorldId!==request.owner_scope.world_id)return;
         if(key)guidance?.recordConversationDispatch(key,tourDispatch);
       }
-      void correlation.then(key=>setSubmittedMessage(current=>current?.id===request.turn_id?{...current,idempotencyKey:key}:current));
+      let idempotencyKey: string | null = null;
+      void correlation.then(key => {
+        idempotencyKey = key;
+        setSubmittedMessage(current => current?.id === request.turn_id ? {...current, idempotencyKey: key} : current);
+      });
       const ownsRetrievalObservation = () => requestRef.current?.token === token && latestRef.current.mounted
         && latestRef.current.verifiedWorldId === request.owner_scope.world_id && surfaceVisibleRef.current
         && (historySnapshotRef.current?.conversation_id ?? null) === originConversationId;
       const observeRetrieval = (frames: RetrievalFrame[]) => {
         if (!ownsRetrievalObservation()) return;
         setPendingRetrieval(current => ({
-          scopeKey, conversationId: originConversationId, turnId: request.turn_id,
+          scopeKey, conversationId: originConversationId, turnId: request.turn_id, idempotencyKey,
           surface: request.primary_work.kind === "build" ? "build" : "play",
-          frames: [...(current?.turnId === request.turn_id ? current.frames : []), ...frames],
+          frames: [...(current?.turnId === request.turn_id && !current.interrupted ? current.frames : []), ...frames],
         }));
       };
       const response = await (request.primary_work.kind === "build"
@@ -4880,6 +4892,7 @@ export function WorldPlanAgentConversation({
         : buildTargetUnavailable ? reason.message : graphFailure
           ? `The World Graph could not be resolved for this message. ${reason.message} Check World history or explicitly retry the exact saved request; Graph context will remain required.`
         : `${reason instanceof Error ? reason.message : "The message outcome is unknown."} Check World history or explicitly retry the saved request with its original IDs.`;
+      retrievalInterrupted = !(reason instanceof LiveApiError);
       uncertainPlayNoticeRef.current = buildTargetUnavailable
         ? null : { turnId: request.turn_id, message: notice };
       setError(notice);
@@ -4889,7 +4902,8 @@ export function WorldPlanAgentConversation({
       if (observeBuildReply) {
         setBuildReply(current => current?.turnId === request.turn_id ? null : current);
       }
-      setPendingRetrieval(current => current?.turnId === request.turn_id ? null : current);
+      setPendingRetrieval(current => current?.turnId === request.turn_id
+        ? retrievalInterrupted ? {...current, interrupted: true} : null : current);
       if (requestRef.current?.token === token) {
         requestRef.current = null;
         setSending(false);
@@ -7647,6 +7661,8 @@ export function WorldPlanAgentConversation({
         <p>This request needs recovery. You can check its saved status or retry the exact request.</p>
         <details><summary>Saved request details</summary>
           <p>{pendingPlayTurn.request.message}</p>
+          {uncertainPlayNoticeRef.current?.turnId === pendingPlayTurn.request.turn_id
+            ? <p>{uncertainPlayNoticeRef.current.message}</p> : null}
           {pendingPlayTurn.request.surface.surface_id==='build'&&(pendingPlayTurn.request as WorldBuildAgentTurnRequestV1).build_authored_references&&<SurfaceGraphReferenceInput worldId={pendingPlayTurn.request.owner_scope.world_id} label="Saved request Graph context" readOnly value={(pendingPlayTurn.request as WorldBuildAgentTurnRequestV1).build_authored_references!.references} onChange={()=>{}}/>}
           {pendingPlayTurn.request.surface.surface_id==='play'&&(pendingPlayTurn.request as WorldPlayAgentTurnRequestV1).authored_references&&<SurfaceGraphReferenceInput worldId={pendingPlayTurn.request.owner_scope.world_id} label="Saved request references" readOnly value={(pendingPlayTurn.request as WorldPlayAgentTurnRequestV1).authored_references!.references} onChange={()=>{}}/>}
           <p>Request: {pendingPlayTurn.request.turn_id} · Source: {pendingPlayTurn.request.primary_work.object_id} · Revision: {pendingPlayTurn.request.primary_work.expected_revision}</p>
@@ -7900,6 +7916,15 @@ export function WorldPlanAgentConversation({
     && !displayHistory?.turns.some(turn => turn.assistant_text && turn.user_text === submittedMessage?.message
       && (turn.turn_id === buildReply.turnId || ("idempotency_key" in turn && submittedMessage?.idempotencyKey
         && turn.idempotency_key === submittedMessage.idempotencyKey))) ? buildReply : null;
+  const awaitingSavedRetrieval = pendingRetrieval?.interrupted && !authorizationBlocked
+    && (sharedConversation?.pendingTurn?.turnId === pendingRetrieval.turnId
+      || pendingPlayTurn?.request.turn_id === pendingRetrieval.turnId
+      || pendingAsks.some(item => item.envelope?.request.turn_id === pendingRetrieval.turnId))
+    && displayHistory?.turns.some(turn => turn.provenance.surface_id === pendingRetrieval.surface
+      && (turn.turn_id === pendingRetrieval.turnId
+        || (pendingRetrieval.idempotencyKey && "idempotency_key" in turn
+          && turn.idempotency_key === pendingRetrieval.idempotencyKey))
+      && (turn.lifecycle_status === "accepted" || turn.lifecycle_status === "running"));
   const messages = (
     <div className="world-plan-agent-conversation__body">
       {newConversationError && !hostedNewConversationAuthError ? <p role="alert">{newConversationError}</p> : null}
@@ -7962,11 +7987,14 @@ export function WorldPlanAgentConversation({
             ) : null}
           </article>
         ) : null}
-        {visible && sending && pendingRetrieval?.scopeKey === scopeKey
+        {visible && pendingRetrieval && (awaitingSavedRetrieval || (sending && !pendingRetrieval.interrupted)) && pendingRetrieval.scopeKey === scopeKey
           && pendingRetrieval.surface === retrievalSurface
           && pendingRetrieval.conversationId === (history?.conversation_id ?? null)
           && pendingRetrieval.frames.some(frame => frame.stage === "native_retrieval")
-          && <LiveRetrieval key={pendingRetrieval.turnId} frames={pendingRetrieval.frames} />}
+          && <div key={pendingRetrieval.turnId}>
+            {awaitingSavedRetrieval && <p role="status">Connection interrupted. Buddy is checking for the saved reply.</p>}
+            <LiveRetrieval frames={pendingRetrieval.frames} />
+          </div>}
         {visibleBuildReply && (
           <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
             aria-hidden="true" data-build-reply-preview data-build-reply-sequence={visibleBuildReply.sequence}

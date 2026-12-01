@@ -632,7 +632,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
 
-  it.each(['no retrieval', 'reply completes', 'surface changes'] as const)('keeps pending retrieval scoped when %s', async mode => {
+  it.each(['no retrieval', 'reply completes', 'surface changes', 'stream interrupted'] as const)('keeps pending retrieval scoped when %s', async mode => {
     let current = history();
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
     let resolve!: (response: Awaited<ReturnType<typeof postWorldBuildAgentTurn>>) => void;
@@ -674,6 +674,19 @@ describe("one App-level World conversation host across Plan and Play", () => {
         answer: { ...response.answer, text },
       }));
       expect(await screen.findByText(text)).toBeInTheDocument();
+    } else if (mode === 'stream interrupted') {
+      act(() => observe!([retrieval]));
+      await screen.findByRole('region', { name: 'Live retrieval trail' });
+      const saved = turn("plan", 1, 'Recovered Mossglade reply.');
+      const correlated = { ...saved, turn_id: request.turn_id, user_text: request.message,
+        provenance: { ...saved.provenance, surface_id: "build" as const, surface_instance_id: request.surface.instance_id,
+          primary_work: { ...saved.provenance.primary_work, kind: "build" as const, object_id: "source-one" } } };
+      current = history([{ ...correlated, lifecycle_status: "running", assistant_text: "" }]);
+      await act(async () => finish(new TypeError('Network connection lost')));
+      await screen.findByText('Connection interrupted. Buddy is checking for the saved reply.');
+      expect(region()).toBeInTheDocument();
+      current = history([correlated]);
+      await screen.findByText('Recovered Mossglade reply.', {}, {timeout: 6000});
     } else await act(async () => finish(new LiveApiError('Source changed', 422, { code: 'build_editor_context_changed' })));
     await waitFor(() => expect(region()).toBeNull());
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
