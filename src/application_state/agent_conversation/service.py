@@ -3927,7 +3927,7 @@ class AgentConversationService:
                     self._require_pending_native_rules_closed(conn, turn)
                 except ValueError as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
-            produced = operation(conn, turn)
+            produced = self._materialize_execution_source(operation, conn, turn)
             events = produced if type(produced) is tuple else (produced,)
             if not events:
                 raise ApplicationStateValidationError('Pending native producer returned no records')

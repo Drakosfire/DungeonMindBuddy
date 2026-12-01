@@ -167,3 +167,11 @@ two packets differ and the difference is not a causal latency estimate.
 Investigate complete-prefix validation inside the APP read producer, which
 still reparses pending Build work even when the guarded session already
 owns and guards the validated prefix. The disposable clone was removed.
+
+The guarded source producer now reuses its exact privately owned Turn and
+source binding by object identity. The scope is reset on exit, and changed
+or external objects still pass through their ordinary codecs. Checkpoint,
+interrupted observation and Stafl recovery passed on one disposable App
+clone. A retained Q13 helper check measured source-owner resolution at
+26.0 ms outside the guard and 0.6 ms inside it. This does not establish an
+end-to-end latency gain.

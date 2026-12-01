@@ -104,7 +104,12 @@ class _SessionAdmission(AgentConversationService):
         # Only existing, closed read producers inspect the private materialized
         # prefix. Those owners detach each value passed to an external callback;
         # no generic callback receives the Turn, and no whole-history copy is needed.
-        produced = materialize(conn, turn)
+        if turn is not self._owner._committed:
+            raise ApplicationStateIntegrityError("Session source producer requires its guarded prefix")
+        from .build_pending_native import _guarded_pending_native_prefix
+
+        with _guarded_pending_native_prefix(turn):
+            produced = materialize(conn, turn)
         return tuple(_owned_event(e) for e in produced) if type(produced) is tuple else _owned_event(produced)
 
     def _bind_execution_append(self, context, execution):
