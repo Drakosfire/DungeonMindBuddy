@@ -113,23 +113,32 @@ class ContextTraceCollector:
 
     def observe(self, fields: Mapping[str, Any]) -> None:
         with self.fence.renewer._lock:
-            if self._capture_exhausted():
-                return
-            observation = _OBSERVATION.validate_python({
-                **fields, "sequence": len(self.trace.observations),
-                "elapsed_ms": self.elapsed_ms,
-            })
-            try:
-                self.trace = self._append_observation_locked(observation)
-            except ApplicationStateValidationError:
-                self._mark_incomplete_locked("trace_observation_rejected")
+            self._observe_locked(fields)
+
+    def _observe_locked(self, fields: Mapping[str, Any]) -> None:
+        if self._capture_exhausted():
+            return
+        if len(self.trace.observations) >= 2048:
+            if self.trace.capture_status == "incomplete":
+                self.capture_capacity_exhausted = True
+            else:
+                self._mark_incomplete_locked("trace_event_limit")
+            return
+        observation = _OBSERVATION.validate_python({
+            **fields, "sequence": len(self.trace.observations),
+            "elapsed_ms": self.elapsed_ms,
+        })
+        try:
+            self.trace = self._append_observation_locked(observation)
+        except ApplicationStateValidationError:
+            self._mark_incomplete_locked("trace_observation_rejected")
 
     def observe_progress(self, fields):
         """Append the informational outcomes of one settled source group."""
         with self.fence.renewer._lock:
             if not fields or self._capture_exhausted():
                 return
-            if len(fields) > 1:
+            if 1 < len(fields) <= 2048 - len(self.trace.observations):
                 elapsed = self.elapsed_ms
                 start = len(self.trace.observations)
                 observations = tuple(_OBSERVATION.validate_python({
@@ -144,7 +153,7 @@ class ContextTraceCollector:
                     # per-observation capacity and incomplete-marker handling.
                     pass
             for row in fields:
-                self.observe(row)
+                self._observe_locked(row)
 
     def authored_reference(self, event: Any) -> None:
         """Observe only after its APP append; never create read/provider authority."""

@@ -4,7 +4,7 @@ ACTIVE serial successor to #5291 at `9aab5fbdd1753822d616ce30c2f806f37781c1e8`.
 The shared goal authorizes deleting per-section trace round trips for
 completion observations from one already-settled source-read group. Scope
 covers shared navigation trace calls, collector, App trace store and
-adapter, the existing trace fixture, and this handoff.
+adapter, the existing trace and collector fixtures, and this handoff.
 
 Store the same ordered decisions in one existing trace payload append.
 Keep each grant and observation checkpoint, start progress, trace identity,
