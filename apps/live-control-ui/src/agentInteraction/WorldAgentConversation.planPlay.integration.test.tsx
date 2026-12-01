@@ -960,6 +960,47 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(Object.keys(localStorage).filter(key=>key.startsWith(canonicalPendingPrefix(WORLD)))).toEqual([]);
   });
 
+  it.each([
+    ['failed','canonical'], ['interrupted','canonical'], ['failed','legacy'],
+    ['interrupted','quota'], ['failed','changed'],
+  ] as const)('retains an exact %s Build request before terminal cleanup (%s)', async (status, mode) => {
+    const clientTurn='00000000-0000-4000-8000-000000000022',failedId='22222222-2222-4222-8222-000000000001',cid=history().conversation_id!;
+    const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:clientTurn,
+      surface:{surface_id:'build',instance_id:'build-instance'},owner_scope:{kind:'world',world_id:WORLD},
+      primary_work:{kind:'build',object_id:'source-one',expected_revision:2,expected_content_sha256:SHA},client_work_state:'saved_dirty',
+      graph_request:{mode:'world',world_id:WORLD,campaign_id:null,revision_pin:null,focus:{kind:'none',session_id:null,campaign_id:null}},graph_selection:null,message:'Original failed request',
+      build_draft_context:{snapshot:draftSnapshot(),conversation_id:cid,expected_pointer_revision:1}};
+    const key=mode==='legacy'?legacyPendingKey(WORLD):canonicalPendingKey(WORLD,clientTurn);
+    const kept=`${legacyPendingKey(WORLD)}:retained:${clientTurn}`;
+    const bytes=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});localStorage.setItem(key,bytes);
+    const base=turn('plan',1,''),correlation=await expectedHistoryCorrelationKey(WORLD,clientTurn);
+    const terminal={...base,turn_id:failedId,idempotency_key:correlation,lifecycle_status:status,user_text:request.message,assistant_text:null,
+      provenance:{...base.provenance,surface_id:'build',primary_work:{...base.provenance.primary_work,kind:'build',object_id:'source-one',revision:'2',object_revision:2,content_sha256:SHA}},
+      retry_context:{world_id:WORLD,conversation_id:cid,turn_id:failedId,revision:4,root_id:failedId,predecessor_id:null,successor_id:null,ordinal:0,eligible:false,reason:'send_again' as const}};
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history([terminal]),schema:'dmb_agent_conversation_history_v3'} as WorldAgentConversationHistoryResponse);
+    const originalSet=Storage.prototype.setItem;
+    const changed=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:{...request,message:'Different request bytes'}});
+    const spy=mode==='quota'||mode==='changed'?vi.spyOn(Storage.prototype,'setItem').mockImplementation(function(k,v){
+      if(k===kept){if(mode==='quota')throw new DOMException('Retention denied','QuotaExceededError');originalSet.call(this,k,v);originalSet.call(this,key,changed);return;}
+      return originalSet.call(this,k,v);
+    }):null;
+    try{
+      render(<Harness initial="build" buildBridge={retryBridge()}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+      if(mode==='quota'){
+        await waitFor(()=>expect(spy!.mock.calls.some(([k])=>k===kept)).toBe(true));
+        expect(localStorage.getItem(key)).toBe(bytes);expect(localStorage.getItem(kept)).toBeNull();
+      }else if(mode==='changed'){
+        await waitFor(()=>expect(localStorage.getItem(key)).toBe(changed));
+        expect(localStorage.getItem(kept)).toBe(bytes);
+      }else{
+        await waitFor(()=>expect(localStorage.getItem(kept)).toBe(bytes));
+        if(mode==='legacy')expect(localStorage.getItem(key)).toBe(bytes);
+        else await waitFor(()=>expect(localStorage.getItem(key)).toBeNull());
+      }
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    }finally{spy?.mockRestore();}
+  });
+
   it('does not apply old World history after terminal cleanup waits on a lock',async()=>{
     const clientTurn='00000000-0000-4000-8000-000000000022',failedId='22222222-2222-4222-8222-000000000001',cid=history().conversation_id!;
     const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:clientTurn,
@@ -3213,10 +3254,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(screen.queryByText("Recovered Play answer")).not.toBeInTheDocument();
       await waitFor(() => expect(pendingTurnEntries(localStorage,WORLD)).toEqual([]), { timeout: 7000 });
       expect(window.localStorage.getItem(canonicalPendingKey(WORLD,playTurnId))).toBeNull();
+      expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${playTurnId}`)).toBe(pendingBytes);
     } else if (mode === 'exact' || mode === 'exact-removed') {
       await waitFor(() => expect(screen.getByText("Recovered Play answer")).toBeInTheDocument(), { timeout: 7000 });
       await waitFor(() => expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled());
       expect(screen.queryByText(/Connection lost after submit/)).not.toBeInTheDocument();
+      expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${playTurnId}`)).toBeNull();
       if (mode === "exact-removed") {
         await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
         expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Keep the next Plan question");
