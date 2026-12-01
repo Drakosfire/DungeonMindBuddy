@@ -55,3 +55,24 @@ continuation that preserves the exact original without monopolizing the shared
 World slot while the user is on another surface; it must coordinate with the
 shared lock, allow unrelated work, and resume only after current scope, no-effect
 and grant checks. Repeat cross-tab, reload and return-to-page tests afterward.
+
+## Durable navigation handoff
+
+The same editor slice owns an indivisible durable continuation needed to close
+the observed return-to-page gap. Under #5316's World lock, copy the exact failed
+request to the existing retained-request location and write an explicitly scoped
+automatic-continuation marker before releasing the shared pending slot. This lets
+other surface work proceed. A return to the original Build page reopens the exact
+failed turn and current active conversation, validates the retained bytes and
+server eligibility, then obtains a grant and fresh editor capture. Under the
+same World lock, install the successor only if the pending slot remains empty and
+the continuation and retained bytes still match; retire the marker only after
+the successor is durable. The immutable kept copy remains available for manual
+recovery. A changed conversation, missing or malformed marker, stale source,
+unknown effect, occupied slot or revoked authority must not dispatch.
+
+This adds only a browser-local recovery marker to the existing editor scope; it
+is coupled to the requested reload/navigation behavior and must be reviewed with
+the editor change. Test crashes/reloads at the copy, marker, slot-release and
+successor-install boundaries; unrelated work while away; concurrent tabs; and
+return without relying on an unverified history row.
