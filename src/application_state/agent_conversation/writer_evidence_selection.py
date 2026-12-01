@@ -411,7 +411,7 @@ def native_work_terminal(turn):
     if partial is not None and uses_build_source_observation(execution):
         observed, _ = build_observations(receipt)
         if (partial['reason'] == 'pending_current_page_partial'
-                or observed.binding is None or observed.requested_or_observed_revision is None):
+                or observed.permits_unavailable_scope_terminal):
             if type(execution) is SurfaceNativeExecutionV1:
                 validate_context_binding(receipt, execution)
             else:

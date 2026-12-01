@@ -93,9 +93,13 @@ class BuildSourceObservationV1(Strict):
     requested_revision_id: str | None = Field(min_length=1, strict=True)
     observed_head_revision_id: str | None = Field(min_length=1, strict=True)
     deferred_head: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
+    resolution_pending: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def observed_scope(self):
+        if self.resolution_pending and (self.binding is not None
+                or self.observed_head_revision_id is not None or self.deferred_head):
+            raise ValueError("Pending source resolution cannot contain observed Core coordinates")
         if self.deferred_head and (self.binding is None or self.requested_revision_id is not None
                                    or self.observed_head_revision_id is not None):
             raise ValueError("Deferred head requires an unpinned World binding")
@@ -105,6 +109,10 @@ class BuildSourceObservationV1(Strict):
         elif self.binding.managed_world_id != self.managed_world_id:
             raise ValueError("Observed source binding belongs to another managed World")
         return self
+
+    @property
+    def permits_unavailable_scope_terminal(self) -> bool:
+        return not self.resolution_pending and (self.binding is None or self.requested_or_observed_revision is None)
 
     @property
     def requested_or_observed_revision(self) -> str | None:
@@ -236,7 +244,7 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
             observed = receipt.source_observation
             if (candidate is None or event.terminal_disposition != candidate
                     or (candidate['reason'] == 'pending_saved_app_pages_native_scope_unobserved'
-                        and observed.binding is not None and observed.requested_or_observed_revision is not None)):
+                        and not observed.permits_unavailable_scope_terminal)):
                 raise ValueError('Pending partial writer requires its exact unobserved native scope')
     settlements = [event for event in execution.events if type(event) is NativeBuildSourceSettledV1]
     if not settlements:
