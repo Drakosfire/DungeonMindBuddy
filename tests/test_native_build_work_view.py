@@ -1091,8 +1091,8 @@ def test_blank_draft_offers_reach_native_writer_and_persist_target(lane, tmp_pat
     assert len(run.writer.calls) == 1
 
 
-@pytest.mark.parametrize('target', ['captured', 'page_body', 'page_end'])
-def test_blank_editor_postimage_survives_real_app_save_and_recovery(lane, tmp_path, monkeypatch, target):
+@pytest.mark.parametrize(('target', 'source_backed'), [('captured', False), ('page_body', False), ('page_end', False), ('page_body', True)], ids=['captured', 'page-body', 'page-end', 'source-backed-page-body'])
+def test_blank_editor_postimage_survives_real_app_save_and_recovery(lane, tmp_path, monkeypatch, target, source_backed):
     import os
     import shutil
     import subprocess
@@ -1122,6 +1122,13 @@ def test_blank_editor_postimage_survives_real_app_save_and_recovery(lane, tmp_pa
     source = source.replace(count, "if mode:\n                    if expected_draft.strip():\n"
                             "                        assert body['input'].count("
                             "json.dumps(expected_draft, ensure_ascii=False)[1:-1]) == 1")
+    if source_backed:
+        # Keep private corpus data out of the synthetic owner test. These two
+        # literals are scripted candidate/quote controls, not product rules.
+        assert source.count('Longmont Session 3') == 1
+        assert source.count('Before heading to sleep Stafl asks') == 1
+        source = source.replace('Longmont Session 3', 'Synthetic Session 3')
+        source = source.replace('Before heading to sleep Stafl asks', 'Sable sealed the gate')
     namespace = {}
     exec(compile(source, '<joined-blank-build-http-fixture>', 'exec'), ordinary.__dict__, namespace)
     captures = []
@@ -1134,15 +1141,30 @@ def test_blank_editor_postimage_survives_real_app_save_and_recovery(lane, tmp_pa
         capability['page_body_offer'] = capture['pageBodyOffer']
         capability['page_end_offer'] = capture['pageEndOffer']
         body['build_draft_context']['snapshot']['editor_sha256'] = capture['basis']['editor_sha256']
+        if source_backed:
+            body['build_authored_references'] = None
         captures.append(capture)
         return client.post('/api/live/agent/turn', json=body)
 
+    source_options = dict(native_body='direct_support', cite_native_recap=True,
+        native_source_text='# Intro\n\nA fictional recap.\n\n# Synthetic Session 3\n\nSable sealed the gate before dawn.\n',
+        proposal_markdown='Sable sealed the gate before dawn.', finish_after_reads=True) if source_backed else {}
     run = namespace['_fresh_case'](lane, tmp_path, monkeypatch, None, True, False, True,
-        requested_work='write_current_page', message='Write a short timeline on this page.',
-        native_target_override=target, capture_pending=True, dispatch=send)
+        requested_work='write_current_page', message=('Summarize Sable’s impact in the first several sessions on this page.'
+            if source_backed else 'Write a short timeline on this page.'),
+        native_target_override=target, capture_pending=True, dispatch=send, **source_options)
     assert run.response.status_code == 200, run.response.text
     record, = BuildProposalService().list(run.world, run.turn.conversation_id)
     assert record.proposal.target == target and record.reservation.basis.model_dump(mode='json') == captures[0]['basis']
+    if source_backed:
+        citation, = record.proposal.recap_citations
+        assert citation.quote == 'Sable sealed the gate'
+        assert citation.supports == 'Sable sealed the gate before dawn.'
+        turn_id = record.reservation.origin.durable_turn_id
+        reopened = run.client.get(f'/api/live/agent/worlds/{run.world}/conversation/turns/{turn_id}/native-body-excerpts/0')
+        assert reopened.status_code == 200, reopened.text
+        assert citation.quote in reopened.json()['content']
+        assert reopened.json()['citation']['excerpt_sha256'] == citation.excerpt_sha256
     applied_editor = witness({'mode': 'apply', 'basis': captures[0]['basis'], 'target': target,
                               'replacement': record.proposal.replacement_markdown})
     service = BuildProposalReviewService()

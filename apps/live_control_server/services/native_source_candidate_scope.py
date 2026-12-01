@@ -10,6 +10,15 @@ def _campaign_number(value):
     return int(match[1]) if match else None
 
 
+def explicit_source_pairs(question, displays, opened_reference_pairs=()):
+    """Identify admitted source labels and human-opened references, without granting access."""
+    query=question.casefold()
+    named={pair for pair,display in displays.items() if isinstance(display.get('label'),str)
+        and display['label'].strip()
+        and re.search(r"(?<!\w)"+re.escape(display['label'].casefold())+r"(?!\w)",query)}
+    return named | (set(opened_reference_pairs) & set(displays))
+
+
 def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
     """Return a hinted view, or None when no admitted source positively matches.
 
@@ -33,6 +42,14 @@ def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
     ids = {d['campaign_id'].casefold() for d in displays.values()
         if isinstance(d.get('campaign_id'), str) and d['campaign_id'] and
         re.search(r"(?<!\w)" + re.escape(d['campaign_id'].casefold()) + r"(?!\w)", query)}
+    opening_end = opening_session_end(question)
+    if opening_end is not None and sessions and not hints and not ids:
+        sessions.update(range(1, opening_end + 1))
+    if opening_end is not None and not hints and not sessions and not ids:
+        late = recap_pairs_after(opening_end, displays)
+        if any((session := verified_recap_session(display)) is not None
+                and session <= opening_end for display in displays.values()):
+            return frozenset((set(displays) - late) | explicit_source_pairs(question,displays,opened_reference_pairs))
     if not hints and not sessions and not ids:
         # Successful human reads are an initial navigation hint, not a source
         # restriction. Unknown/stale labels and explicitly named alternatives
@@ -68,27 +85,50 @@ def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
         name = display.get('label')
         named = isinstance(name, str) and bool(name.strip()) and re.search(
             r"(?<!\w)" + re.escape(name.casefold()) + r"(?!\w)", query)
-        if positive or unknown or named:
+        if positive or unknown or named or opening_end is not None and pair in opened_reference_pairs:
             kept.add(pair)
         matched = matched or bool(positive)
     return frozenset(kept) if matched else None
 
 
+def opening_session_end(question):
+    """Recognize a bounded request for the opening sessions of a campaign."""
+    match = re.search(
+        r"\b(?:the\s+)?first\s+(several|one|two|three|four|five|six|seven|eight|nine|ten|[1-9]\d?)\s+sessions?\b",
+        question, re.I,
+    )
+    if match is None:
+        return None
+    if re.search(
+        r"\b(?:later|afterward|afterwards|beyond|onward|except|excluding|"
+        r"compare|contrast|instead|without|not|never|before|after|all sessions|now|today|current|recent|latest)\b",
+        question, re.I,
+    ):
+        return None
+    number = match[1].casefold()
+    if number.isdigit():
+        return int(number)
+    counts = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+    return 5 if number == "several" else counts.index(number) + 1
+
+
+def verified_recap_session(display):
+    if (display.get("kind") != "recap" or display.get("status") != "available"
+            or display.get("origin_matches_current_metadata") is not True):
+        return None
+    session = re.fullmatch(r"session-(\d+)", display.get("session_id") or "")
+    return int(session[1]) if session is not None else None
+
+
+def recap_pairs_after(end, displays):
+    return {pair for pair, display in displays.items()
+            if (session := verified_recap_session(display)) is not None and session > end}
+
+
 def post_cutoff_source_pairs(question, displays):
     """Identify registered recap sessions later than an explicit cutoff."""
     cutoff = session_cutoff(question)
-    if cutoff is None:
-        return set()
-    end = int(cutoff[1])
-    excluded = set()
-    for pair, display in displays.items():
-        if (display.get("kind") != "recap" or display.get("status") != "available"
-                or display.get("origin_matches_current_metadata") is not True):
-            continue
-        session = re.fullmatch(r"session-(\d+)", display.get("session_id") or "")
-        if session is not None and int(session[1]) > end:
-            excluded.add(pair)
-    return excluded
+    return recap_pairs_after(int(cutoff[1]), displays) if cutoff is not None else set()
 
 
 def post_named_recap_source_pairs(bound, displays):
