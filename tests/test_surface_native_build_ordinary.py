@@ -360,6 +360,54 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
     _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, finish_after_reads=True)
 
 
+@pytest.mark.parametrize("lexical", [False, True], ids=["nomination", "relabel"])
+def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypatch, lexical):
+    from dungeonmind.application.vnext.event_passage_reads import EventPassage, EventPassageResult
+    from dungeonmind.infrastructure.postgres import selective_query
+    from application_state.agent_conversation import corpus_source_search
+
+    monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1")
+    if not lexical:
+        monkeypatch.setattr(corpus_source_search, "terms", lambda _: ["no_lexical_match"])
+    label = "The party returns to the inn"
+    captures = []
+    raw = STAFL_RECAP.encode()
+    start = raw.index(b"The party heads back")
+    end = raw.index(b".", start) + 1
+
+    def event_read(repository, *, request, passage_request, **scope):
+        assert repository is lane.repo
+        assert request.revision_id == passage_request.graph_revision_id
+        assert passage_request.terms.label_predicate == "dnd5e:name"
+        assert scope["source_audience_labels"]
+        pins = [pin for pin in passage_request.sources if pin.content_sha256 == sha256(raw).hexdigest()]
+        assert len(pins) == 1
+        pin = pins[0]
+        captures.append(passage_request)
+        return EventPassageResult(request.revision_id, repository.open_native_source_view(request.space_id).epoch, False, (
+            EventPassage("event:test", label, "assertion:test", "timeline:test", "evidence:test",
+                pin.source_artifact_id, pin.source_revision_id, pin.content_sha256,
+                "span:test", start, end, sha256(raw[start:end]).hexdigest()),
+        ))
+
+    monkeypatch.setattr(selective_query, "read_selective_event_passages", event_read)
+    replay = _stafl_placement_replay(lane, tmp_path, monkeypatch, "page_body",
+                                    finish_after_reads=True)
+    assert len(captures) == 1, (replay.measurements,
+        [[row["label"] for row in ballot if "Longmont" in row["label"] or "Search admitted" in row["label"]]
+         for ballot in replay.source_ballots if ballot])
+    section = raw[raw.index(b"# Longmont Session 3"):]
+    assert replay.source_content.encode() == section
+    assert replay.excerpt_sha256 == sha256(section).hexdigest()
+    offered = [row for ballot in replay.source_ballots for row in ballot if f"Event: {label}" in row["label"]]
+    row, = offered
+    assert row["kind"] == "Exact source section"
+    assert ("matched terms:" in row["label"]) is lexical
+    ballot, = [ballot for ballot in replay.source_ballots if row in ballot]
+    assert sum("Longmont Session 3" in candidate["label"] and candidate["kind"] == row["kind"]
+               for candidate in ballot) == 1
+
+
 def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_after_reads,
                             target_recap=STAFL_RECAP, corpus_sources=(), detailed_trace=False):
     from copy import deepcopy
@@ -446,6 +494,9 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
         assert record.state == "proposed" and not record.inserted_in_draft
         assert record.proposal.target == destination
         assert record.proposal.replacement_markdown == timeline
+        assert len(record.proposal.recap_citations) == 1, [
+            json.loads(call.content).get("state", {}).get("candidates") for call in decisions.calls
+        ]
         citation, = record.proposal.recap_citations
         assert citation.supports == detail
         turn_id = record.reservation.origin.durable_turn_id
@@ -556,6 +607,8 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
                         source_searches=sum(event.kind == "native_body_search_observed_v1" for event in events))
     return SimpleNamespace(
         requests=tuple(bytes(request.content) for request in replay.writer.calls),
+        source_ballots=tuple(json.loads(request.content).get("state", {}).get("candidates", ())
+                             for request in replay.decisions.calls),
         source_content=citations["content"],
         excerpt_sha256=citations["citation"]["excerpt_sha256"],
         measurements=measurements,
