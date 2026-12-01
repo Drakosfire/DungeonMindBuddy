@@ -3468,7 +3468,7 @@ class AgentConversationService:
         perform their own current-access checks.
         """
         from . import types as t
-        from .native_execution import NativeBuildSourceSettledV1, uses_build_passage_admission
+        from .native_execution import NativeBuildSourceSettledV1, NativeBuildSourceUnavailableV1, uses_build_passage_admission
         from .build_source_free import build_observations, pending_source_work, validate_pending_source_settlement
         from .native_plan_assertions import NativeGraphQueryV4
         from .native_plan_statements import NativePlanQueryUnavailableV1
@@ -3495,7 +3495,9 @@ class AgentConversationService:
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             observed, _ = build_observations(before.graph_context_receipt)
-            if observed.binding is None or observed.requested_or_observed_revision is None:
+            if any(type(event) is NativeBuildSourceUnavailableV1 for event in before.graph_context_execution.events):
+                raise ApplicationStateConflictError('Pending source was already resolved as unavailable')
+            if not observed.resolution_pending and (observed.binding is None or observed.requested_or_observed_revision is None):
                 raise ApplicationStateConflictError('Pending native source has no captured scope to prepare')
             captured_receipt = before.graph_context_receipt
             captured_message, work_event_id = before.user_text, work.event_id
@@ -3506,25 +3508,33 @@ class AgentConversationService:
                       before.submitted_intent_fingerprint_v2)
         # No App transaction/row lock remains held during external source IO.
         prepared = materialize_source(before)
-        if (type(prepared) is not tuple or len(prepared) != 2
-                or type(prepared[0]) is not t.NativeCorpusAuthorityV1
-                or type(prepared[1]) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)):
-            raise ApplicationStateValidationError('Source preparation must return its actual authority and query owner models')
-        try:
-            settlement = NativeBuildSourceSettledV1.model_validate_json(json.dumps({
-                'event_id': str(event_id), 'sequence': event_sequence,
-                'pending_context_receipt_sha256': frozen[0], 'work_event_id': str(work_event_id),
-                'admitted_from_revision': expected_revision,
-                **({'build_passage_admission': True, 'bounded_source_opening': True} if getattr(
-                    before.graph_context_execution.policy, 'build_request_opening', None) is True else {}),
-                'source_authority': prepared[0].model_dump(mode='json', by_alias=True),
-                'native_query': prepared[1].model_dump(mode='json', by_alias=True)}))
-            validate_pending_source_settlement(captured_receipt, settlement)
-            if getattr(settlement.native_query, 'question', captured_message) != captured_message:
-                raise ValueError('Prepared source query changed the submitted request')
-        except (ValueError, TypeError, KeyError, AttributeError) as exc:
-            raise ApplicationStateValidationError(str(exc)) from exc
-        prepared = (settlement.source_authority, settlement.native_query)
+        if type(prepared) is t.NativeCorpusUnavailableV1:
+            if (not observed.resolution_pending or prepared.managed_world_id != world_id
+                    or prepared.failure_code not in {'native_source_identity_unavailable', 'native_source_head_unavailable'}):
+                raise ApplicationStateValidationError('Only verified deferred source absence may settle as unavailable')
+            settlement = NativeBuildSourceUnavailableV1(event_id=event_id, sequence=event_sequence,
+                pending_context_receipt_sha256=frozen[0], work_event_id=work_event_id,
+                failure_code=prepared.failure_code)
+        else:
+            if (type(prepared) is not tuple or len(prepared) != 2
+                    or type(prepared[0]) is not t.NativeCorpusAuthorityV1
+                    or type(prepared[1]) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)):
+                raise ApplicationStateValidationError('Source preparation must return its actual authority and query owner models')
+            try:
+                settlement = NativeBuildSourceSettledV1.model_validate_json(json.dumps({
+                    'event_id': str(event_id), 'sequence': event_sequence,
+                    'pending_context_receipt_sha256': frozen[0], 'work_event_id': str(work_event_id),
+                    'admitted_from_revision': expected_revision,
+                    **({'build_passage_admission': True, 'bounded_source_opening': True} if getattr(
+                        before.graph_context_execution.policy, 'build_request_opening', None) is True else {}),
+                    'source_authority': prepared[0].model_dump(mode='json', by_alias=True),
+                    'native_query': prepared[1].model_dump(mode='json', by_alias=True)}))
+                validate_pending_source_settlement(captured_receipt, settlement)
+                if getattr(settlement.native_query, 'question', captured_message) != captured_message:
+                    raise ValueError('Prepared source query changed the submitted request')
+            except (ValueError, TypeError, KeyError, AttributeError) as exc:
+                raise ApplicationStateValidationError(str(exc)) from exc
+            prepared = (settlement.source_authority, settlement.native_query)
         with self._transaction(_ready_dsn()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)

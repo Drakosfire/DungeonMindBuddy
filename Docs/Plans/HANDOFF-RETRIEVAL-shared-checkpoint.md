@@ -702,3 +702,15 @@ the exact writer authorization and Rules boundary, and historical
 selection readers. An unresolved receipt alone cannot take this path.
 Verify the stored outcome and writer authorization with the focused
 protocol fixtures. No fresh outcome producer is enabled here.
+
+#### Produce intent-first source outcomes in ordinary Build
+
+Serial after #5371, base `c969b58511`, branch
+`codex/resolve-build-source-after-intent`. Owns the ordinary Build
+opening and source preparation adapters, App settlement and their
+focused boundary tests. Delete pre-intent Core binding and head
+resolution. Resolve the source only under the existing acknowledged
+work, pointer and claim boundary. Record exact scope or verified lack
+of scope. Retained observed receipts and settled retry coordinates
+keep their existing behavior. Verify anchored zero Core access,
+available and unavailable lookup, exact citations, and Stafl recovery.
