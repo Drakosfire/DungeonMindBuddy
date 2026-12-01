@@ -515,3 +515,14 @@ cannot contain the selected passage. Keep prior-attempt exclusions,
 catalog lookup, exact source identity, passage eligibility and selected
 event order. Verify exact retained proof parity, ordinary mixed
 retrieval and both Stafl recovery placements.
+
+### Reuse the guarded session's prepared source authority
+
+Serial after #5357, base `8f185f8418`, branch
+`codex/reuse-guarded-source-authority`. Owns the session authority
+accessor and this handoff. Delete repeated full execution validation
+when projecting the exact source pin from the session's validated
+committed Turn. Only the detached authority leaves the session lock.
+Keep durable source grants, independent source access and Core proof,
+identity checks, and the historical unguarded paths. Verify ordinary
+mixed Build and interruption after the last source observation.
