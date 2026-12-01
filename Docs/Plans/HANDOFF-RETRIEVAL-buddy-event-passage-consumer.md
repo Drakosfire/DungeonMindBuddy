@@ -1,6 +1,6 @@
 # Buddy Event-backed passage consumer
 
-**BLOCKED pending the MIND chat’s qualified Core read.** Planning pin is release `38912a0d304fff88641f7514d3d4dee441e36c78` on `codex/shared-retrieval-dogfood-release`. Re-anchor at activation. The Core owner supplies the landed revision, callable contract, truncation semantics and limits. Buddy's owner verifies these and assigns an isolated successor with exact paths. Delivery is serial after Core qualification. This brief grants no implementation lane.
+**BLOCKED pending serial preparation predecessors and Buddy activation checks.** Core delivered the read and limits below. Planning pin is release `38912a0d304fff88641f7514d3d4dee441e36c78` on `codex/shared-retrieval-dogfood-release`. Re-anchor at activation. Buddy’s owner verifies the Core contract and assigns an isolated successor with exact paths. This brief grants no implementation lane.
 
 ## Ordinary route and write boundary
 
@@ -12,7 +12,7 @@ Join by artifact, revision, digest and containment of the cited byte extent in a
 
 ## Core work bounds and incomplete results
 
-Before activation, MIND must pin numeric limits on the exact reviewed Core revision for admitted source pins per request, postings or rows examined (including rejected rows), and returned Event/span records and bytes. A returned-row limit alone leaves scan work unbounded. Specify what enforces each limit, the stable order of results, and the disposition when each limit is reached. Measure cold and warm latency and actual work at typical scope and the maximum supported scope. Include the retained broad-scope shape of 46–47 campaign/session pairs, using the exact source-pin counts from the captures. If the work cap cuts off that shape, show explicitly what coverage remains. Core owns the numeric limits and qualification. Buddy binds them to the activation pin before relying on them.
+Before activation, verify the numeric limits pinned by MIND on the exact reviewed Core revision for admitted source pins per request, postings or rows examined (including rejected rows), and returned Event/span records and bytes. A returned-row limit alone leaves scan work unbounded. Specify what enforces each limit, the stable order of results, and the disposition when each limit is reached. Measure cold and warm latency and actual work at typical scope and the maximum supported scope. Include the retained broad-scope shape of 46–47 campaign/session pairs, using the exact source-pin counts from the captures. If the work cap cuts off that shape, show explicitly what coverage remains. Core owns the numeric limits and qualification. Buddy binds them to the activation pin before relying on them.
 
 - **Complete, including empty.** Core finished the requested bounded scope. An empty result means this projection supplied no eligible support in that scope.
 - **Truncated.** Core inspected only part of the scope or reached its output cap. Buddy may use individually verified returned records and persists the incomplete disposition with them. It treats omitted sources and extents as unexplored. The same ballot retains ordinary eligible offers. Truncation alone triggers neither another Core request nor another Jev round. A later round still requires a specific unresolved need and a useful eligible step under the existing budget.
