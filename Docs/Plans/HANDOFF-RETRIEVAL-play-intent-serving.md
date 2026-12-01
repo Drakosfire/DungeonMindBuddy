@@ -18,3 +18,9 @@ fixture. The first run stopped at fixture setup before contacting a database
 because an owner receipt was absent. Retain the exact result and independent
 review before merging this prerequisite, then complete and verify the crawler
 overlay cumulatively.
+
+After assigning a disposable PostgreSQL 16 owner, the integration run
+identified that serving lacks main's preparation helper. The port now uses
+the existing serving source preparation and Graph resolver directly. Three
+ordinary Play cases passed in the disposable owner: automatic retrieval,
+preparation failure with no retry, and clarification without retrieval.
