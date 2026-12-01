@@ -338,3 +338,34 @@ def test_semantic_writer_selection_uses_host_phase_and_unchanged_capacity():
     for key in ('phase','context_accounting','decision'):
         changed={**value,'state':{**value['state'],key:'metadata'}}
         with pytest.raises(ValueError):policy.context_mode(changed,host_phase='writer_selection')
+
+
+def test_navigation_dispatch_reuses_exact_counts_only_within_one_ballot():
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+    inputs = []
+
+    def count(text):
+        inputs.append(text)
+        return len(text)
+
+    policy = ExperimentalAccounting("test", count)
+    value = dict(model=MODEL, state={"question": "Find the source"}, questions={
+        "first": {"type": "noul", "instructions": "Relevant?"},
+        "second": {"type": "noul", "instructions": "Enough?"},
+    })
+    request = prepared(value, DecisionContextMode.DEFAULT)
+    dispatch = object.__new__(PlanJevDispatch)
+    dispatch.adapter = SimpleNamespace(_build_jev_accounting=policy)
+
+    accounting = dispatch._accounting_for_dispatch(policy.descriptor)
+    assert accounting.context_mode(value, host_phase="navigate") == "default"
+    view = prepared_view(request, value["state"], accounting=accounting, host_phase="navigate")
+    assert view["payloadJson"].encode() == request.body
+    assert accounting.estimate(value) == 2 * len(inputs[0]) + 4096
+    assert len(inputs) == len(set(inputs)) == 3
+
+    later_dispatch = object.__new__(PlanJevDispatch)
+    later_dispatch.adapter = dispatch.adapter
+    assert later_dispatch._accounting_for_dispatch(policy.descriptor).estimate(value) == accounting.estimate(value)
+    assert len(inputs) == 4

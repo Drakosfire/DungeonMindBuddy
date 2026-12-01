@@ -1,6 +1,8 @@
 """Plan-owned actual Jev dispatch. Host bindings never enter model state."""
 from hashlib import sha256
 from contextlib import nullcontext
+from dataclasses import replace
+from functools import lru_cache
 import json
 import httpx2
 from generationengine import GenerationEngineError
@@ -92,6 +94,7 @@ class PlanJevDispatch:
     """
     def __init__(self, adapter, candidates, *, dialogue=(), examined_candidates=(), allowed_operations=("select_candidates", "discover_more", "finish_retrieval"), play_intent_opening=False):
         self.adapter = adapter
+        self._dispatch_accounting = None
         receipt = adapter.fence.turn.graph_context_receipt if adapter.fence is not None else None
         from application_state.agent_conversation.native_execution import uses_build_source_observation
 
@@ -295,13 +298,23 @@ class PlanJevDispatch:
         from application_state.agent_conversation.jev_retrieval_contract import NativeBuildRetrievalDecisionInputV3
         return "navigate" if isinstance(self.parent, NativeBuildRetrievalDecisionInputV3) else None
 
+    def _accounting_for_dispatch(self, descriptor):
+        accounting = self.adapter._build_jev_accounting
+        if accounting.descriptor != descriptor:
+            raise ValueError("Native Build decision counter differs from its actual policy")
+        cached = getattr(self, "_dispatch_accounting", None)
+        if cached is None or cached[0] is not accounting:
+            # Scope reuse to this ballot and the exact serialized tokenizer input.
+            cached = (accounting, replace(accounting, count_tokens=lru_cache(maxsize=128)(accounting.count_tokens)))
+            self._dispatch_accounting = cached
+        return cached[1]
+
     async def select_context(self, prepared):
         from generationengine.decision_dispatch import DecisionContextMode
-        if self._native_accounting() is None:
+        descriptor = self._native_accounting()
+        if descriptor is None:
             return DecisionContextMode.DEFAULT
-        accounting = self.adapter._build_jev_accounting
-        if accounting.descriptor != self._native_accounting():
-            raise ValueError("Native Build decision counter differs from its actual policy")
+        accounting = self._accounting_for_dispatch(descriptor)
         return DecisionContextMode(accounting.context_mode(json.loads(prepared.body), host_phase=self._host_phase()))
 
     def authorize(self, prepared):
@@ -312,10 +325,11 @@ class PlanJevDispatch:
 
             author_scope = type(self.parent) is NativePlanAuthorScopeParentV1
             semantic = author_scope or isinstance(self.parent, PlanRequestedWorkInputV1)
+            descriptor = self._native_accounting()
             if semantic:
                 validate_prepared_requested_work(self.parent,prepared)
             else:
-                validate_prepared_decision(self.parent,prepared,controller_accounting=self._native_accounting())
+                validate_prepared_decision(self.parent,prepared,controller_accounting=descriptor)
             a = self.adapter
             pending = self._pending_prefix is not None
             if (a.failure is not None or self.prepared is not None
@@ -323,18 +337,17 @@ class PlanJevDispatch:
                     or getattr(a, "_build_native_acquisition_services", None) is not None
                     or getattr(a, "_plan_graph_read_services", None) is not None):
                 return False
-            native_build = self._native_accounting() is not None
+            native_build = descriptor is not None
             view = {"provider": PROVIDER, "model": MODEL, "apiMode": "decision",
                 "payloadJson": prepared.body.decode(), "payloadSha256": prepared.body_sha256,
                 "payloadUtf8Bytes": prepared.body_size}
             if native_build:
                 from .build_jev_dispatch import prepared_view
-                if a._build_jev_accounting.descriptor != self._native_accounting():
-                    raise ValueError("Native Build decision counter differs from its actual policy")
+                accounting = self._accounting_for_dispatch(descriptor)
                 from .build_jev_accounting import DecisionCapacityError
                 try:
                     view = prepared_view(prepared, json.loads(prepared.body)["state"],
-                        accounting=a._build_jev_accounting, host_phase=self._host_phase())
+                        accounting=accounting, host_phase=self._host_phase())
                 except DecisionCapacityError as exc:
                     if not pending:
                         raise
@@ -369,7 +382,7 @@ class PlanJevDispatch:
             self.parent = self.parent.model_copy(update={"parent_attempt_id": UUID(prepared.attempt_id),
                 "scope_sha256": selected_scope(turn)})
             raw = view["payloadJson"]
-            estimate = (a._build_jev_accounting.estimate(json.loads(raw)) if native_build else
+            estimate = (accounting.estimate(json.loads(raw)) if native_build else
                 len(raw.encode()) + 64 * (1 + _json_node_count(json.loads(raw))))
             if not native_build and a.budget["contextLimitTokens"] is not None and estimate + a.budget["outputReserveTokens"] > a.budget["contextLimitTokens"]:
                 raise ValueError("Plan Jev actual request exceeds the existing provider context allowance")
