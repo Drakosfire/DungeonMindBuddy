@@ -2,13 +2,13 @@
 
 ## Current canonical-storage re-anchor
 
-The serial editor branch is re-anchored on Buddy main `f10f34bca8152fb8562aaaa14d611905c5a5aec3`, after the compatible per-turn reader and writer were delivered. The active write scope remains the editor, retry API, focused tests and this handoff; the action catalog entry also records the changed recovery boundary. The current serving parent is `849bac84263c1d45f1e1f2c389477359919c171d`. The source PR must merge first; its serving port must then be based on the actual current serving parent and qualified before deployment.
+The serial editor branch is re-anchored on Buddy main `de39be2a8fc244069bda22dbb2810f10eceeabb0`, after the compatible per-turn reader and writer were delivered. The active write scope remains the editor, retry API, focused tests and this handoff; the action catalog entry also records the changed recovery boundary. The current serving parent is `849bac84263c1d45f1e1f2c389477359919c171d`. The source PR must merge first; its serving port must then be based on the actual current serving parent and qualified before deployment.
 
 Use the canonical per-turn key for automatic continuation. Keep legacy shared-slot recovery manual: old tabs do not participate in the lock, so never replace or remove their shared bytes. Retain the exact original before installing a successor; validate all pending entries and same-ID copies, and retire the original only after the successor is durable. The existing deferred marker retains the original through navigation. Grant, stale scope, unknown effects and consumed root allowance remain server-owned fences. A refused automatic attempt retains the exact request for user recovery.
 
-Focused mounted cases exercise canonical success, refusal, legacy handling, refresh, navigation, storage failures and retry races; retry API and storage unit tests cover their own boundaries. These mocks do not prove mixed-version browser/server owner effects, live provider success, rollback compatibility or a general durable no-progress budget. The old-tab and delivery qualification holds remain; no deployment or full-goal completion is implied.
+Focused mounted cases exercise canonical success, refusal, legacy handling, refresh, navigation, storage failures and retry races; retry API and storage unit tests cover their own boundaries. Real-browser synthetic rehearsals with the retained old UI and source head `24558fbccb8947155a148a6f919196b49df62426` exercised automatic success and newer old-tab work before grant and after grant/before successor admission, including coexistence of the old legacy and new canonical envelopes. Independent review accepted these results for the specific old-tab/newer-work hold; that hold is released for the tested scope. The old competing turn failed in a synthetic writer fixture, not a successful completion. These checks do not prove every browser crash interleaving, live provider success, rollback compatibility or a general durable no-progress budget. Delivery qualification remains open; no deployment or full-goal completion is implied.
 
-**ACTIVE serial editor slice.** The user's recovery-through-production objective remains active. Branch `codex/recovery-automatic-editor` follows the merged #5316, #5307, #5274 and #5282 predecessors and is re-anchored on the main revision above. Repeat exact-head focused verification and independent review. The existing older-tab qualification hold below remains in force. This owner uses the existing checkout serially; the serving port is separate.
+**ACTIVE serial editor slice.** The user's recovery-through-production objective remains active. Branch `codex/recovery-automatic-editor` follows the merged #5316, #5307, #5274 and #5282 predecessors and is re-anchored on the main revision above. Repeat exact-head focused verification and independent review. The specific older-tab qualification hold is settled as described above; the serving and production gates remain. This owner uses the existing checkout serially; the serving port is separate.
 
 Ordinary outcome: while the original Build page and conversation remain active,
 a just-submitted request that history proves failed can receive one server-granted
@@ -45,7 +45,7 @@ all mutations of the World pending slot, serially owned and based on #5307.
 This editor draft is rebased on that reviewed parent and uses its shared lock
 for the final exact-envelope replacement, in addition to an automatic-only lock
 for orchestration. Repeat mounted cross-tab, crash/reload and scope-away/scope-back
-tests. Do not merge or deploy until older-tab behavior is qualified. The
+tests. The older-tab qualification checkpoint is settled for the tested scope above; production delivery still requires the release gates. The
 server's root budget is not a substitute for preserving exact client envelopes.
 
 ## Return-to-page liveness finding

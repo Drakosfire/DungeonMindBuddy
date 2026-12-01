@@ -412,3 +412,151 @@ def test_pruning_without_opt_in_skips_candidate_projection():
     accesses = []
     stream.observe_retrieval_exclusions(NoCandidateAccess())
     assert accesses == []
+
+
+@pytest.mark.parametrize('surface', ['plan', 'play'])
+def test_world_retrieval_route_is_opt_in_and_conversation_authorized(monkeypatch, surface):
+    import httpx
+    from fastapi import FastAPI
+    from apps.live_control_server.routes import agent
+    from tests.test_agent_turn_route import _payload, _play_turn_payload
+
+    app = FastAPI()
+    app.include_router(agent.router)
+    calls = []
+    authorized = True
+
+    def authorize(body, request):
+        if not authorized:
+            raise HTTPException(403, detail='forbidden')
+
+    def execute(body, request):
+        calls.append(body.turn_id)
+        stream.observe({'sequence': 1})
+        stream.observe_retrieval({'stage': 'native_retrieval'})
+        assert stream.reply_sink.get() is None
+        return {'answer': 'saved'}
+
+    monkeypatch.setattr(agent, '_chat_turn_principal', authorize)
+    monkeypatch.setattr(agent, '_execute_agent_turn', execute)
+    payload = _play_turn_payload() if surface == 'play' else {
+        **_payload(), 'surface': {'surface_id': 'plan', 'instance_id': 'plan-main'},
+        'owner_scope': {'kind': 'world', 'world_id': 'managed-world-1'},
+        'primary_work': {'kind': 'plan', 'object_id': 'plan-1', 'expected_revision': 7,
+                         'expected_revision_n': 3, 'expected_content_sha256': 'a' * 64},
+        'client_work_state': 'saved_clean', 'plan_context_policy': {'policy': 'auto_plan_world'},
+    }
+
+    async def run():
+        nonlocal authorized
+        headers = {'accept': 'text/event-stream', 'x-buddy-retrieval-stream': '1', 'x-buddy-reply-stream': '1'}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+            legacy = await client.post('/agent/turn', json=payload)
+            assert legacy.json() == {'answer': 'saved'}
+            unsolicited = await client.post('/agent/turn', json=payload, headers={'accept': 'text/event-stream'})
+            assert unsolicited.status_code == 422
+            enabled = await client.post('/agent/turn', json=payload, headers=headers)
+            assert enabled.status_code == 200
+            frames = [json.loads(line[6:]) for line in enabled.text.splitlines() if line.startswith('data: ')]
+            assert [frame['kind'] for frame in frames] == ['retrieval_trail', 'result']
+            assert frames[-1]['response'] == legacy.json()
+            authorized = False
+            refused = await client.post('/agent/turn', json=payload, headers=headers)
+            assert refused.status_code == 403
+            assert calls == [payload['turn_id']] * 2
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('mode', ['no_graph', 'require_graph', 'rejected_start'])
+def test_plan_trail_observes_only_the_admitted_fresh_graph_entry(monkeypatch, mode):
+    from types import SimpleNamespace as Row
+    from apps.live_control_server.services import agent_turn_service
+    from apps.live_control_server.services.plan_graph_need_dispatch import settle_graph_need
+
+    actions = []
+    frames = []
+
+    def commit(_name, *, action, **_fields):
+        actions.append(action)
+        if mode == 'rejected_start' and action == 'start':
+            raise ValueError('Rejected start')
+        return fence.turn
+
+    monkeypatch.setattr(agent_turn_service, '_require_fresh_execution_append', lambda turn: turn)
+    fence = Row(turn=Row(graph_context_execution=Row(events=[])), commit=commit)
+    adapter = Row(fence=fence, native_source_authority=None)
+    query = Row(object_matches=[], matches=[], assertion_matches=[],
+                discovery_hops=[Row(from_node_id='a', to_node_id='b')])
+
+    def acquire():
+        assert actions == ['authorize', 'start']
+        assert [frame['stage'] for frame in frames] == ['intent', 'native_retrieval']
+        return Row(query=query), query
+
+    def observe(frame):
+        if frame['stage'] == 'hop':
+            assert actions[-1] == 'settle'
+        frames.append(frame)
+
+    token = stream.retrieval_sink.set(observe)
+    try:
+        choice = 'no_graph' if mode == 'no_graph' else 'require_graph'
+        if mode == 'rejected_start':
+            with pytest.raises(ValueError, match='Rejected start'):
+                settle_graph_need(adapter, Row(choice=choice), prepare_graph=acquire)
+        else:
+            settle_graph_need(adapter, Row(choice=choice), prepare_graph=acquire)
+    finally:
+        stream.retrieval_sink.reset(token)
+
+    assert [frame['stage'] for frame in frames] == (
+        ['intent', 'native_retrieval', 'hop'] if mode == 'require_graph' else [])
+
+
+@pytest.mark.parametrize('mode', ['read_source', 'clarify_request', 'rejected_start'])
+def test_play_trail_observes_the_actual_source_owner(monkeypatch, mode):
+    from types import SimpleNamespace as Row
+    from uuid import uuid4
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+    from apps.live_control_server.services import agent_turn_service
+    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+    from tests.test_surface_native_execution import component
+
+    receipt, _ = component('play')
+    pending = NativePlayWorldPendingV1(managed_world_id='world', question='What happened?')
+    events = []
+    frames = []
+
+    def append(_name, _key, event):
+        if mode == 'rejected_start':
+            raise ValueError('Rejected start')
+        events.append(event)
+        return fence.turn
+
+    monkeypatch.setattr(agent_turn_service, '_require_fresh_execution_append', lambda turn: turn)
+    fence = Row(turn=Row(graph_context_receipt=Row(native_query=pending)), append=append)
+
+    def acquire():
+        assert events[-1].kind == 'native_play_source_started_v1'
+        assert [frame['stage'] for frame in frames] == ['intent', 'native_retrieval']
+        return None, receipt.native_query, None, receipt.source_authority
+
+    adapter = Row(fence=fence, _broker_execution=lambda: Row(events=events), prepare_deferred_play_query=acquire)
+    intent = Row(event_id=uuid4(), requested_work='clarify_request' if mode == 'clarify_request' else 'read_source',
+                 defers_source_reads=mode == 'clarify_request')
+    token = stream.retrieval_sink.set(frames.append)
+    try:
+        if mode == 'rejected_start':
+            with pytest.raises(ValueError, match='Rejected start'):
+                PlanJevDriver._prepare_play_source(Row(adapter=adapter), intent)
+        else:
+            PlanJevDriver._prepare_play_source(Row(adapter=adapter), intent)
+    finally:
+        stream.retrieval_sink.reset(token)
+
+    if mode == 'read_source':
+        assert frames[0]['selected'] == 'read_source'
+        assert events[-1].kind == 'native_play_source_settled_v1'
+    else:
+        assert not frames and not events

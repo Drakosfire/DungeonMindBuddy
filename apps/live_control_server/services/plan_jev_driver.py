@@ -280,6 +280,13 @@ class PlanJevDriver:
         )
         adapter.turn = _require_fresh_execution_append(
             fence.append("record_play_source_preparation", "event", start))
+        from .build_construction_stream import observe_native_discovery, observe_retrieval, retrieval_sink
+        if retrieval_sink.get() is not None:
+            from application_state.agent_conversation.surface_action_catalog import opening_action_menu
+
+            observe_retrieval({'stage': 'intent', 'options': list(opening_action_menu('play')),
+                               'selected': intent.requested_work})
+            observe_retrieval({'stage': 'native_retrieval'})
         context, query, source, authority = adapter.prepare_deferred_play_query()
         execution = adapter._broker_execution()
         settlement = NativePlaySourceSettledV1(
@@ -288,6 +295,7 @@ class PlanJevDriver:
         )
         adapter.turn = _require_fresh_execution_append(
             fence.append("record_play_source_preparation", "event", settlement))
+        observe_native_discovery(query)
         adapter.native_query_context, adapter.native_query = context, query
         adapter.native_corpus_context, adapter.native_source_authority = source, authority
 

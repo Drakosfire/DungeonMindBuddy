@@ -1,7 +1,5 @@
 """Host-only provenance for a bounded neighborhood read."""
 
-from typing import Literal
-
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -64,28 +62,48 @@ def replay_exclusion_steps(execution, *, start, stop):
 
 class ReplayRetrievalIntent(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    options: list[Literal["anchored", "source_lookup", "uncertain"]]
-    selected: Literal["anchored", "source_lookup", "uncertain"]
+    options: list[str] = Field(max_length=8)
+    selected: str
 
 
 def replay_retrieval_intent(execution, *, start, stop):
-    """Join a recorded Build source settlement to its exact opening choice."""
+    """Join a saved retrieval settlement to the decision that admitted it."""
     if not isinstance(execution, dict):
         return None
     from .build_intentional_response import SOURCE_NEED_OPTIONS
+    from .native_plan_graph_need import OPTIONS
+    from .surface_action_catalog import opening_action_menu
 
-    events = [event for event in execution.get("events", ())
-              if start <= event["sequence"] and (stop is None or event["sequence"] < stop)]
-    work = {event["event_id"]: event for event in events if event["kind"] == "build_requested_work_resolved_v1"}
-    for event in events:
-        if event["kind"] != "native_build_source_settled_v1":
+    events = {}
+    for event in execution.get("events", ()):
+        if event["sequence"] < start or (stop is not None and event["sequence"] >= stop):
             continue
-        opening = work.get(event["work_event_id"])
-        if opening is None or opening["sequence"] >= event["sequence"]:
-            continue
-        selected = opening["resolution"].get("source_scope")
-        if selected in SOURCE_NEED_OPTIONS:
-            return ReplayRetrievalIntent(options=list(SOURCE_NEED_OPTIONS), selected=selected)
+        kind = event["kind"]
+        if kind == "native_build_source_settled_v1":
+            choice = events.get(event["work_event_id"], {})
+            if choice.get("kind") == "build_requested_work_resolved_v1":
+                selected = choice["resolution"].get("source_scope")
+                if selected in SOURCE_NEED_OPTIONS:
+                    return ReplayRetrievalIntent(options=list(SOURCE_NEED_OPTIONS), selected=selected)
+        elif kind == "native_play_source_settled_v1":
+            started = events.get(event["started_event_id"], {})
+            choice = events.get(started.get("intent_event_id"), {})
+            if started.get("kind") == "native_play_source_started_v1" and choice.get("kind") == "native_play_intent_selected_v1":
+                options = opening_action_menu("play")
+                selected = choice.get("requested_work")
+                if selected in options:
+                    return ReplayRetrievalIntent(options=list(options), selected=selected)
+        elif kind == "native_plan_graph_query_settled_v1":
+            started = events.get(event["started_event_id"], {})
+            grant = events.get(started.get("authorization_event_id"), {})
+            choice = events.get(grant.get("need_event_id"), {})
+            if (started.get("kind") == "native_plan_graph_query_started_v1"
+                    and grant.get("kind") == "native_plan_graph_query_authorized_v1"
+                    and choice.get("kind") == "native_plan_graph_need_observed_v1"
+                    and choice.get("choice") == "require_graph"):
+                return ReplayRetrievalIntent(options=list(OPTIONS), selected="require_graph")
+        if "event_id" in event:
+            events[event["event_id"]] = event
     return None
 
 
