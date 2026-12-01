@@ -208,6 +208,24 @@ it.each([
 })
 
 
+it('shows queued passage requests distinctly from completed reads',async()=>{
+  mount(trace([
+    {kind:'context_decision',action:'expanded',reason_code:'question_relevance',
+      item_ids:['passage-a','Passage A'],policy_version:'native_source_section_read_progress_v3',
+      sequence:0,elapsed_ms:1000},
+    {kind:'context_decision',action:'expanded',reason_code:'question_relevance',
+      item_ids:['passage-b','Passage B'],policy_version:'native_source_section_read_progress_v3',
+      sequence:1,elapsed_ms:1000},
+    {kind:'context_decision',action:'retrieved',reason_code:'question_relevance',
+      item_ids:['passage-a','Passage A'],policy_version:'native_source_section_read_progress_v2',
+      sequence:2,elapsed_ms:2000},
+  ]))
+  fireEvent.click(await screen.findByText('Read Passage A.'))
+  await screen.findByText('Queued Passage B for reading…')
+  expect(screen.queryByText('Reading Passage B…')).not.toBeInTheDocument()
+})
+
+
 it('does not let a named source request conceal the terminal failure',async()=>{
   mount({...trace([
     {kind:'context_decision',action:'expanded',reason_code:'question_relevance',
