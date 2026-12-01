@@ -241,7 +241,13 @@ class CorpusSourceNavigation:
 def _navigation_source_authority(adapter, turn=None):
     if adapter.fence is None:
         return adapter.native_source_authority
-    turn = adapter.fence.turn if turn is None else turn
+    if turn is None:
+        guarded = getattr(adapter.fence, "guarded_source_authority", None)
+        if guarded is not None:
+            authority = guarded()
+            if authority is not None:
+                return authority
+        turn = adapter.fence.turn
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     if uses_build_source_observation(turn.graph_context_execution):
         from application_state.agent_conversation.build_pending_native import pending_native_source_owner

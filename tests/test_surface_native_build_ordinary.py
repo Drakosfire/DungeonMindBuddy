@@ -2725,7 +2725,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     inline_writer_events = []
     settle_writer = repository._persist_plan_writer_frontier
 
-    def compare_writer_settlement(conn, turn, execution, image):
+    def compare_writer_settlement(conn, turn, execution, image=None):
         # Exercise the old full-write storage path with the same validated
         # writer event and exact prepared request identity in a rollback scope.
         with conn.transaction(force_rollback=True):
