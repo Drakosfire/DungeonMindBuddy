@@ -1,11 +1,10 @@
 # Inline crawler serving overlay
 
-Prepared for the December 1 inline crawler goal. The deployment sequence is
-serial. Merge and activate the approved reader-only #5433 revision first.
-Then requalify the Play producer from draft #5432 against that live reader.
-The crawler overlay currently uses the exact draft producer
-`2ff1bcb0ea6bbba382ea36517b29f93e0214aced` for cumulative verification.
-Retarget the overlay after the compatible producer is approved.
+The rollout is serial. The reader-only #5433 is the first image and the
+rollback floor. Once it is live, #5442 carries the Play producer from
+#5432 and the crawler together on the exact reader base
+`282ac19cbbe2e5f33d6abe7dda47bab25613f496`. The runtime and test tree matches
+verified overlay `9cc2e69e4be585010fcc698a8d6c7b01b05be7cb`.
 
 Carry the seven reviewed main crawler changes and their presentation tests.
 Preserve serving's current source preparation, Plan resolver guard and
