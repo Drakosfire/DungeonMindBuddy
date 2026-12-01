@@ -4824,8 +4824,9 @@ def pending_native_dispatch_case(monkeypatch, *, select_rules=False):
                 assert args == (state.turn.turn_id,)
                 return SimpleNamespace(fetchall=lambda: [({'observations': [state.native_prompt] * state.prompt_count},)])
             assert 'jsonb_array_elements(payload' in sql
-            assert args == (f'unvalidated-native-retrieval-result:{auth.provider_attempt_id}',
-                            state.turn.turn_id, state.turn.attempt)
+            assert args == (
+                f'unvalidated-controller-decision:{auth.provider_attempt_id}:{state.turn.graph_context_receipt.context_receipt_sha256}',
+                f'unvalidated-native-retrieval-result:{auth.provider_attempt_id}', state.turn.turn_id, state.turn.attempt)
             return SimpleNamespace(fetchone=lambda: (state.native_trace,))
         state.conn.execute = query
         def call(method, **kwargs):

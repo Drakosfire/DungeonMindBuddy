@@ -359,6 +359,10 @@ def exhausts_continuation_offer(parent, selected):
     return None
 
 
+def pending_build_response_item_id(receipt, attempt_id):
+    return f"unvalidated-controller-decision:{attempt_id}:{receipt.context_receipt_sha256}"
+
+
 def verify_selection(turn, event, proof, trace):
     from .source_writer_output import strict_json
     from .jev_retrieval_contract import decode_selection, validate_source_selection
@@ -418,15 +422,19 @@ def verify_selection(turn, event, proof, trace):
         or trace.get("capture_status") != "recording"
     ):
         raise ValueError("Native selection capture belongs to another request")
-    captures = [
-        m
-        for o in trace.get("observations", [])
-        if o.get("kind") == "context_snapshot" and o.get("stage") == "after"
-        for m in o.get("materials", [])
-        if m.get("item_id")
-        == f"unvalidated-native-retrieval-result:{auth.provider_attempt_id}"
-    ]
-    if len(captures) != 1 or captures[0].get("text") != raw:
+    from .native_execution import uses_build_source_observation
+
+    expected_id = f"unvalidated-native-retrieval-result:{auth.provider_attempt_id}"
+    primary_id = (pending_build_response_item_id(receipt, auth.provider_attempt_id)
+                  if uses_build_source_observation(execution) else expected_id)
+    captures = {}
+    for snapshot in trace.get("observations", []):
+        if snapshot.get("kind") == "context_snapshot" and snapshot.get("stage") == "after":
+            for material in snapshot.get("materials", []):
+                item_id = material.get("item_id")
+                if item_id in (primary_id, expected_id):
+                    captures.setdefault(item_id, []).append(material)
+    if not captures or any(len(items) != 1 or items[0].get("text") != raw for items in captures.values()):
         raise ValueError(
             "Native selection differs from its exact protected SDK response"
         )

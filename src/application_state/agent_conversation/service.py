@@ -4077,8 +4077,13 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Current App access does not authorize native selection')
             try:
                 from .context_trace_store import selection_response_trace
+                from .native_retrieval import pending_build_response_item_id
+
+                attempt_id = selection.controller_attempt_id
                 response_trace = selection_response_trace(
-                    conn, turn, f"unvalidated-native-retrieval-result:{selection.controller_attempt_id}")
+                    conn, turn, pending_build_response_item_id(turn.graph_context_receipt, attempt_id),
+                    alternate_item_id=f"unvalidated-native-retrieval-result:{attempt_id}",
+                )
                 verify_selection(turn, selection, producer_proof, response_trace)
                 if selection.operation == 'finish_retrieval':
                     self._require_pending_native_rules_closed(conn, turn)

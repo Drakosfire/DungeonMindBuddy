@@ -473,9 +473,10 @@ class PlanJevDispatch:
             from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
             native = type(self.authorization) is NativeRetrievalAuthorizedV1
             capture_name = "unvalidated-native-retrieval-result" if native else "unvalidated-plan-jev-result"
-            a.context_capture.observe({"kind": "context_snapshot", "stage": "after", "materials": [{
-                "item_id": f"{capture_name}:{self.authorization.provider_attempt_id}",
-                "state": "model_context", "role": "assistant", "text": raw}]})
+            if not (pending and native):
+                a.context_capture.observe({"kind": "context_snapshot", "stage": "after", "materials": [{
+                    "item_id": f"{capture_name}:{self.authorization.provider_attempt_id}",
+                    "state": "model_context", "role": "assistant", "text": raw}]})
             from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
             if type(self.authorization) is NativePlanAuthorScopeAuthorizedV1:
                 return self._acknowledge_author_scope(result, raw)
