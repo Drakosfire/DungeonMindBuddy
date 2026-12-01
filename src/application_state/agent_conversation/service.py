@@ -4020,6 +4020,7 @@ class AgentConversationService:
         This grants dispatch admission only. Core public access and selected-read
         admission remain with their existing IO owners. Exact replay is non-fresh.
         """
+        from .build_pending_native import _guarded_pending_native_prefix
         from .native_retrieval import NativeRetrievalAuthorizedV1, verify_input
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
@@ -4039,7 +4040,8 @@ class AgentConversationService:
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize native retrieval')
             try:
-                verify_input(turn, authorization, prepared_input_proof)
+                with _guarded_pending_native_prefix(turn):
+                    verify_input(turn, authorization, prepared_input_proof)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, pages) is not True:
@@ -4057,6 +4059,7 @@ class AgentConversationService:
                                         expected_revision, expected_attempt, selection,
                                         producer_proof, authorize_current_access):
         """Join native choices to their protected actual SDK request/response."""
+        from .build_pending_native import _guarded_pending_native_prefix
         from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, verify_selection
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
@@ -4084,7 +4087,8 @@ class AgentConversationService:
                     conn, turn, pending_build_response_item_id(turn.graph_context_receipt, attempt_id),
                     alternate_item_id=f"unvalidated-native-retrieval-result:{attempt_id}",
                 )
-                verify_selection(turn, selection, producer_proof, response_trace)
+                with _guarded_pending_native_prefix(turn):
+                    verify_selection(turn, selection, producer_proof, response_trace)
                 if selection.operation == 'finish_retrieval':
                     self._require_pending_native_rules_closed(conn, turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
