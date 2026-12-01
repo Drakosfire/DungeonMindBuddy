@@ -3,7 +3,7 @@
 ACTIVE; independent source review approved `4e2fc2093ddc08d1a9e23f39c1c364b510e9a4ed`. The user's
 recovery-through-production objective remains active. Branch
 `codex/recovery-automatic-editor` is stacked on #5316 at exact head
-`1d447a12ab5faa7c9fad10ecc48e009a325b4092`, following #5307, #5274 and #5282.
+`c7c8252be4b2430ce0a1875e419ddafbf0bf1c99`, following #5307, #5274 and #5282.
 Merge and rebase in that order, repeating exact-head checks. This owner uses the
 existing checkout serially with the parent lanes; the serving port is separate.
 
