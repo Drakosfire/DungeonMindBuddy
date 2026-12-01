@@ -163,8 +163,14 @@ source. Do not change the original source choice. Atomically bind
    present the correction as grounded. Continue through an independently
    authorized, read-only source-discovery path under the original task and
    current access, scope, claim, budget and citation owners. New evidence must
-   have fresh receipts and be separately bound to any subsequent result. Preserve
-   the original outcome and reconcile unknown effects before any new write.
+   have fresh receipts. The original writer's allowed evidence is derived from
+   its pre-writer execution prefix, so later reads cannot be retroactively
+   attributed to that response. Use a newly authorized, separately bound
+   writer/review or an explicitly verified re-grounding contract that references
+   the new evidence; never copy aliases across frames or mutate the original
+   proof. Preserve the original outcome and reconcile unknown effects before any
+   new write. If no safe output/effect can be authorized, return a qualified
+   limitation and retain the existing draft.
    Explicitly handle unavailable sources and bounded no-progress without a
    corpus-, session- or prompt-specific rule. This capability needs its own
    pinned owner, reader/rollback contract and review; it is not silently included
