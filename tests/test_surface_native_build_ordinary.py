@@ -2641,6 +2641,20 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
     import psycopg
+
+    from apps.live_control_server.services.agent_context_trace_collector import ContextTraceCollector
+
+    starts = []
+    append_progress = ContextTraceCollector._append_observation_locked
+
+    def record_progress(collector, observation, **fields):
+        trace = append_progress(collector, observation, **fields)
+        if (observation.kind == "context_decision" and observation.action == "expanded"
+                and observation.policy_version == "native_source_section_read_progress_v2"):
+            starts.append((observation, *fields.get("following_decisions", ())))
+        return trace
+
+    monkeypatch.setattr(ContextTraceCollector, "_append_observation_locked", record_progress)
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_corpus import acquired_body_reads
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
@@ -2746,7 +2760,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
         native_body="direct_support", dispatch=send, capture_pending=True,
         native_source_text=("---\nsource_class: observed_session_recap\n---\n\n"
-                            "# Opening\nA proposed note.\n# Episode\nThe source describes a source-local episode.\n"),
+                            "# Opening\nA proposed note about this episode.\n# Episode\nThe source describes a source-local episode.\n"),
         exact_passage=True, finish_after_reads=finish_after_reads)
     from application_state.agent_conversation.native_corpus import (
         NativeBodySearchObservedV1, NativePlanRequestSearchAuthorizedV1,
@@ -2806,6 +2820,10 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert case.response.status_code == 200, case.response.text
     assert acquired_body_reads(case.turn.graph_context_execution)
     assert advanced
+    [shared_start] = starts
+    assert len(shared_start) == 2
+    assert shared_start[1].sequence == shared_start[0].sequence + 1
+    assert shared_start[0].elapsed_ms == shared_start[1].elapsed_ms
     assert "native_body_read_observed_v1" in guarded_appends
     events = case.turn.graph_context_execution.events
     assert not any(isinstance(event, t.BuildWriterEvidenceSelectionV1) for event in events)

@@ -9,6 +9,17 @@ def observe_native_retrieval(adapter, operation, target, *, completed=False, una
     capture.observe(_progress(operation, target, label, completed=completed, unavailable=unavailable))
 
 
+def observe_native_retrieval_starts(adapter, operation, selected):
+    if len(selected) == 1:
+        handle, label = selected[0]
+        observe_native_retrieval(adapter, operation, handle, label=label)
+        return
+    capture = getattr(adapter, 'context_capture', None)
+    if capture is not None:
+        capture.observe_progress(tuple(_progress(operation, handle, label, completed=False,
+            unavailable=False) for handle, label in selected))
+
+
 def observe_native_retrieval_completions(adapter, operation, completions):
     capture = getattr(adapter, 'context_capture', None)
     if capture is not None:
