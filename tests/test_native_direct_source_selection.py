@@ -235,7 +235,9 @@ def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failu
         and isinstance(e,t.ProviderAttemptAuthorizedEventV1))
     prefix = execution.model_copy(update={'events':execution.events[:stop]})
     turn = case.turn.model_copy(update={'status':'running','graph_context_execution':prefix})
-    nav = NativeBodyNavigation(SimpleNamespace(fence=SimpleNamespace(turn=turn),
+    from threading import RLock
+    renewer = SimpleNamespace(_lock=RLock(), _session=None)
+    nav = NativeBodyNavigation(SimpleNamespace(fence=SimpleNamespace(turn=turn, renewer=renewer),
         native_corpus_context=case.writer.adapter.native_corpus_context))
     handle = next(h for h in batch.selected_handles if h.startswith('native-body:'))
     assert nav._fulfilled_in_current_selection(handle)
