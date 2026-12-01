@@ -1155,3 +1155,61 @@ def test_prior_schema_head_refuses_granted_retry_before_admission(
         assert conn.execute("SELECT consumed_turn_id FROM agent.automatic_retry_grant").fetchone() == (None,)
         assert conn.execute("SELECT count(*) FROM agent.turn_retry").fetchone()[0] == 0
         assert conn.execute("SELECT 1 FROM pg_indexes WHERE schemaname='agent' AND indexname='automatic_retry_grant_predecessor'").fetchone() == (1,)
+
+
+def _newer_conversation_submission(service, parent):
+    from application_state.agent_conversation.types import TurnSubmission
+    from tests.application_state.test_agent_conversation_service import _provenance, _ref, _submitted_intent
+    message = 'A newer independent task'
+    return TurnSubmission(world_id=parent.world_id, conversation_id=parent.conversation_id,
+        idempotency_key=uuid4(), expected_conversation_revision=service.get_conversation(parent.world_id, parent.conversation_id).revision,
+        user_text=message, provenance=_provenance().model_copy(update={
+            'surface_id':'build', 'primary_work':_ref('build','page-one','r1')}),
+        submitted_intent_v1=_submitted_intent(parent.world_id,message,surface_id='build'))
+
+
+def test_automatic_grant_refuses_a_newer_conversation_turn_but_manual_retry_remains_available(
+    persisted_native_failed_proposal, application_state_dsn,
+):
+    from uuid import NAMESPACE_URL, uuid5
+    service,parent,_proposal,submission,capability=persisted_native_failed_proposal
+    grant=retry.issue_automatic_retry_grant(parent.world_id,parent.conversation_id,parent.turn_id,parent.revision)
+    key=uuid5(NAMESPACE_URL,f"dmb-agent-turn:{parent.world_id}:{grant['client_turn_id']}")
+    later=service.accept_turn(_newer_conversation_submission(service,parent))
+    assert later.sequence>parent.sequence
+    updated=submission.model_copy(update={'idempotency_key':key,
+        'expected_conversation_revision':service.get_conversation(parent.world_id,parent.conversation_id).revision})
+    with pytest.raises(retry.RetryUnavailableError,match='Newer conversation work'):
+        service.accept_turn(updated,build_retry_capability=capability)
+    with pytest.raises(retry.RetryUnavailableError,match='Newer conversation work'):
+        retry.issue_automatic_retry_grant(parent.world_id,parent.conversation_id,parent.turn_id,parent.revision)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute('SELECT consumed_turn_id FROM agent.automatic_retry_grant').fetchone()==(None,)
+        assert conn.execute('SELECT count(*) FROM agent.turn_retry').fetchone()[0]==0
+    manual=updated.model_copy(update={'idempotency_key':uuid4()})
+    assert service.accept_turn(manual,build_retry_capability=capability).sequence>later.sequence
+
+
+def test_automatic_admission_and_newer_turn_cannot_both_win_same_conversation_revision(
+    persisted_native_failed_proposal, application_state_dsn,
+):
+    from threading import Barrier
+    from uuid import NAMESPACE_URL, uuid5
+    service,parent,_proposal,submission,capability=persisted_native_failed_proposal
+    grant=retry.issue_automatic_retry_grant(parent.world_id,parent.conversation_id,parent.turn_id,parent.revision)
+    key=uuid5(NAMESPACE_URL,f"dmb-agent-turn:{parent.world_id}:{grant['client_turn_id']}")
+    automatic=submission.model_copy(update={'idempotency_key':key})
+    newer=_newer_conversation_submission(service,parent)
+    assert automatic.expected_conversation_revision==newer.expected_conversation_revision
+    barrier=Barrier(2)
+    def admit(item):
+        name,request=item
+        barrier.wait(timeout=10)
+        try:return name,service.accept_turn(request,build_retry_capability=capability if name=='automatic' else None)
+        except ApplicationStateConflictError:return name,None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        result=dict(pool.map(admit,(('automatic',automatic),('newer',newer))))
+    assert sum(value is not None for value in result.values())==1
+    with psycopg.connect(application_state_dsn) as conn:
+        edges=conn.execute("SELECT recovery_kind FROM agent.turn_retry").fetchall()
+        assert edges==([('automatic_v1',)] if result['automatic'] is not None else [])

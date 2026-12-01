@@ -78,6 +78,15 @@ def _edges(conn, turn):
     return incoming, outgoing
 
 
+def _require_no_newer_conversation_turn(conn, turn):
+    """Caller holds the conversation lock through automatic admission."""
+    if conn.execute(
+        "SELECT 1 FROM agent.turn WHERE world_id=%s AND conversation_id=%s AND sequence>%s LIMIT 1",
+        (turn.world_id,turn.conversation_id,turn.sequence),
+    ).fetchone():
+        raise RetryUnavailableError("Newer conversation work exists; automatic recovery was not sent")
+
+
 def read_automatic_retry_accounting(conn, *, world_id, conversation_id, turn_id):
     """Resolve a scoped turn's root and observe its consumed automatic edge.
 
@@ -618,6 +627,7 @@ def validate_predecessor(conn, submission, capability=None):
         and uses_build_source_observation(parent.graph_context_execution)
         and _settled_observed_build_proposal(conn, parent, lock=True))
     if grant is not None:
+        _require_no_newer_conversation_turn(conn,parent)
         if (not observed_authoring or reference.question_only
                 or reference.retained_snapshot_sha256 is not None
                 or _native_action(parent.graph_context_execution).intent.build_reference_image_id is not None
@@ -769,6 +779,7 @@ def issue_automatic_retry_grant(world, conversation, turn_id, revision, *, autho
                 or not _settled_observed_build_proposal(conn, parent, lock=True)
                 or _settled(conn, parent, lock=True) != "ready" or _edges(conn, parent)[1]):
             raise RetryUnavailableError("Automatic recovery requires a verified ordinary authoring failure")
+        _require_no_newer_conversation_turn(conn,parent)
         _, consumed = read_automatic_retry_accounting(
             conn, world_id=world, conversation_id=conversation, turn_id=turn_id)
         if consumed:
