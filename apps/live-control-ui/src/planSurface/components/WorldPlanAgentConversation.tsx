@@ -6732,7 +6732,8 @@ export function WorldPlanAgentConversation({
           &&latestRef.current.verifiedWorldId===pending.context.world_id
           &&latestRef.current.buildPlacementFenceKey===pending.fence&&latestRef.current.buildPlacementEpoch===pending.epoch;
         if(sameScope){
-          clearSavedPlayTurn(pending.stored,true);
+          await clearSavedPlayTurn(pending.stored,true);
+          if(!latestRef.current.mounted||latestRef.current.verifiedWorldId!==pending.context.world_id)return;
           if(!(reason instanceof LiveApiError&&reason.status===409
             &&reason.message==='Automatic recovery was already attempted for this request'))
             setError(reason instanceof Error?reason.message:'Automatic recovery could not continue.');

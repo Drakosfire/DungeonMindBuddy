@@ -1,9 +1,10 @@
 # Continue an eligible failed Build request in the active editor
 
-REVIEW HOLD at `bb3f694e345c77fd027f443ace95e13a9bfa0e35`; the user's recovery-through-production objective remains active. Branch
-`codex/recovery-automatic-editor` is stacked on #5307 at exact head
-`646264439f56be8b311dca96b5b6e621fa7a0c53`, after #5274 and #5282. Merge
-and rebase in that order, repeating exact-head checks. This owner uses the
+REVIEW HOLD after the shared-slot rebase; the user's
+recovery-through-production objective remains active. Branch
+`codex/recovery-automatic-editor` is stacked on #5316 at exact head
+`0a76db78d1687644a8e752bbbf782a946cfd1035`, following #5307, #5274 and #5282.
+Merge and rebase in that order, repeating exact-head checks. This owner uses the
 existing checkout serially with the parent lanes; the serving port is separate.
 
 Ordinary outcome: while the original Build page and conversation remain active,
@@ -38,7 +39,19 @@ Independent review found automatic-only locking insufficient: manual Build and
 Play writes and pending-slot removals do not take that lock and can overwrite or
 delete another tab's exact recovery envelope. Split out shared coordination for
 all mutations of the World pending slot, serially owned and based on #5307.
-Rebase this editor PR onto that reviewed parent and repeat mounted cross-tab,
-crash/reload and scope-away/scope-back tests. Do not merge or deploy this draft
-until the shared owner protocol and older-tab behavior are qualified. The
+This editor draft is rebased on that reviewed parent and uses its shared lock
+for the final exact-envelope replacement, in addition to an automatic-only lock
+for orchestration. Repeat mounted cross-tab, crash/reload and scope-away/scope-back
+tests. Do not merge or deploy until older-tab behavior is qualified. The
 server's root budget is not a substitute for preserving exact client envelopes.
+
+## Return-to-page liveness finding
+
+The mounted `surface-return` case fails: after the user leaves Build while a
+grant is pending, the other surface reconciles the terminal original and clears
+its pending envelope, so returning to Build cannot restage recovery. Do not mask
+the test or claim that this draft recovers across navigation. Design a durable
+continuation that preserves the exact original without monopolizing the shared
+World slot while the user is on another surface; it must coordinate with the
+shared lock, allow unrelated work, and resume only after current scope, no-effect
+and grant checks. Repeat cross-tab, reload and return-to-page tests afterward.

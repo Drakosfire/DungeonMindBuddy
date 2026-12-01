@@ -257,6 +257,7 @@ function Harness({ guided=false,repeatCorrelation,initial = "plan", admitted = t
   return <AgentInteractionProvider><AskPluginSlotProvider>
     <WorldAgentConversationProvider key={world} worldId={world}><TourBoundary enabled={guided} world={world} repeatCorrelation={repeatCorrelation}>
       <button type="button" onClick={() => setSurface(surface === "plan" ? "play" : "plan")}>Switch surface</button>
+      <button type="button" onClick={() => setSurface("build")}>Switch to Build</button>
       <button type="button" onClick={() => setDocumentId(value => value === "plan-one" ? "plan-two" : "plan-one")}>Switch Plan document</button>
       <button type="button" onClick={() => { selectedWorld.id = "world-two"; setWorld("world-two"); }}>Switch World</button>
       <button type="button" onClick={() => setSessionCopy(value => !value)}>Use session copy</button>
@@ -1733,7 +1734,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['success','refused','exhausted','surface-change','grant-reload','capture-reload','lock-contention','no-locks'] as const)('handles automatic Build recovery (%s)',async scenario=>{
+  it.each(['success','refused','exhausted','surface-change','surface-return','grant-reload','capture-reload','lock-contention','manual-race','no-locks'] as const)('handles automatic Build recovery (%s)',async scenario=>{
     const clientTurn='00000000-0000-4000-8000-000000000022',failedId='22222222-2222-4222-8222-000000000001';
     const grantedId='33333333-3333-4333-8333-000000000002',cid=history().conversation_id!;
     const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:clientTurn,
@@ -1752,14 +1753,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
     let resolveGrant!:(value:typeof grant)=>void;
     if(scenario==='refused')vi.mocked(requestAutomaticRetryGrant).mockRejectedValue(new Error('Recovery unavailable'));
     else if(scenario==='exhausted')vi.mocked(requestAutomaticRetryGrant).mockRejectedValue(new LiveApiError('Automatic recovery was already attempted for this request',409));
-    else if(scenario==='surface-change'||scenario==='grant-reload')vi.mocked(requestAutomaticRetryGrant).mockImplementationOnce(()=>new Promise(resolve=>{resolveGrant=resolve;})).mockResolvedValue(grant);
+    else if(scenario==='surface-change'||scenario==='surface-return'||scenario==='grant-reload')vi.mocked(requestAutomaticRetryGrant).mockImplementationOnce(()=>new Promise(resolve=>{resolveGrant=resolve;})).mockResolvedValue(grant);
     else vi.mocked(requestAutomaticRetryGrant).mockResolvedValue(grant);
     vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(()=>{}));
     const bridge=retryBridge();
     if(scenario==='capture-reload')vi.mocked(bridge.capture).mockImplementationOnce(()=>new Promise(()=>{}));
     let releaseLock!:()=>void;
-    if(scenario==='lock-contention'){
-      void navigator.locks.request(`dmb:auto-build-recovery:${WORLD}`,()=>new Promise<void>(resolve=>{releaseLock=resolve;}));
+    if(scenario==='lock-contention'||scenario==='manual-race'){
+      const name=scenario==='lock-contention'?`dmb:auto-build-recovery:${WORLD}`:`dmb:world-pending-turn:${encodeURIComponent(WORLD)}`;
+      void navigator.locks.request(name,()=>new Promise<void>(resolve=>{releaseLock=resolve;}));
       await waitFor(()=>expect(releaseLock).toBeDefined());
     }
     if(scenario==='no-locks')Object.defineProperty(navigator,'locks',{configurable:true,value:undefined});
@@ -1788,6 +1790,24 @@ describe("one App-level World conversation host across Plan and Play", () => {
       fireEvent.click(screen.getByRole('button',{name:'Switch surface'}));
       await act(async()=>{resolveGrant(grant);});
       expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();return;
+    }
+    if(scenario==='surface-return'){
+      fireEvent.click(screen.getByRole('button',{name:'Switch surface'}));
+      await act(async()=>{resolveGrant(grant);});
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button',{name:'Switch to Build'}));
+      await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1),{timeout:5000});
+      expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0].turn_id).toBe(grantedId);return;
+    }
+    if(scenario==='manual-race'){
+      await waitFor(()=>expect(bridge.capture).toHaveBeenCalledTimes(1));
+      const original=localStorage.getItem(pendingKey)!,retainedKey=`${pendingKey}:retained:${clientTurn}`;
+      const other=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request:{...request,turn_id:'99999999-9999-4999-8999-999999999999',message:'Other tab request'}});
+      localStorage.setItem(retainedKey,original);localStorage.setItem(pendingKey,other);
+      await act(async()=>{releaseLock();});
+      expect(await screen.findByText(/The original recovery request changed/)).toBeInTheDocument();
+      expect(localStorage.getItem(retainedKey)).toBe(original);expect(localStorage.getItem(pendingKey)).toBe(other);
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();return;
     }
     if(scenario==='grant-reload'||scenario==='capture-reload'){
       if(scenario==='capture-reload')await waitFor(()=>expect(bridge.capture).toHaveBeenCalledTimes(1));
