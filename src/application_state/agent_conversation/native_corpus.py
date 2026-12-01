@@ -104,6 +104,7 @@ class NativeCorpusCapture:
     bodies: dict[tuple[str, str], str]
     unavailable_source_count: int
     event_passages: EventPassageResult | None = None
+    lexical_search: tuple[str, tuple[NativeCorpusCatalogV1, ...], tuple[NativeBodySectionMatchV1, ...]] | None = None
 
 
 class NativeCorpusSectionV1(Strict):

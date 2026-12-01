@@ -587,7 +587,7 @@ class NativeBodyNavigation:
         trace = getattr(self.adapter, "trace", None)
         with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
             capture = capture_native_sources(managed_world_id=world_id,
-                principal=context.principal, prepared=context)
+                principal=context.principal, prepared=context, user_text=self.adapter.fence.turn.user_text)
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
 

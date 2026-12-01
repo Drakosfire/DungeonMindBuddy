@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
+from hashlib import sha256
 import logging
 import os
 from types import MappingProxyType
@@ -261,7 +262,7 @@ def read_authored_source(prepared, reference):
     return catalog, excerpt
 
 
-def _capture_event_passages(prepared, members):
+def _capture_event_passages(prepared, members, source_order=()):
     from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
     from dungeonmind.application.vnext.event_passage_reads import (
         MAX_EVENT_PASSAGE_SOURCES, EventPassageRequest, EventPassageSourcePin, EventPassageTerms,
@@ -274,8 +275,9 @@ def _capture_event_passages(prepared, members):
 
     if not members:
         return None
-    if len(members) > MAX_EVENT_PASSAGE_SOURCES:
-        _log.info("Event passage metadata unavailable: authorized source count exceeds Core limit")
+    partial_scope = len(members) > MAX_EVENT_PASSAGE_SOURCES
+    if partial_scope and not source_order:
+        _log.info("Event passage metadata unavailable: no ranked sources within Core limit")
         return None
     access = prepared.access
     identity = access.parsed.identity
@@ -285,25 +287,31 @@ def _capture_event_passages(prepared, members):
     request = build_dungeonbuddy_projection_request(DungeonBuddyVNextProjectionInput(
         world_id=access.space_id, revision_id=access.revision_id, role="gm", scope_mode="world",
     ), graph_schema=identity.graph_schema)
-    passage_request = EventPassageRequest(graph_revision_id=access.revision_id, sources=tuple(
+    pins = tuple(
         EventPassageSourcePin(source_artifact_id=source.artifact.source_artifact_id,
             source_revision_id=source.revision.source_revision_id,
             content_sha256=source.revision.content_sha256) for source in members
-    ), terms=EventPassageTerms(placement_predicate="dungeonbuddy.custom:on_timeline",
+    )
+    pins_by_pair = {(pin.source_artifact_id, pin.source_revision_id): pin for pin in pins}
+    priority = tuple(pins_by_pair[pair] for pair in source_order[:MAX_EVENT_PASSAGE_SOURCES])
+    passage_request = EventPassageRequest(graph_revision_id=access.revision_id,
+        sources=priority if partial_scope else pins, source_priority=priority,
+        terms=EventPassageTerms(placement_predicate="dungeonbuddy.custom:on_timeline",
         label_predicate="dnd5e:name", observed_claim_mode="dungeonbuddy.claim:observed_event",
         temporal_schema="dungeonbuddy.time:fictional_anchor_v1"))
     try:
-        return read_selective_event_passages(prepared.repository, request=request,
+        result = read_selective_event_passages(prepared.repository, request=request,
             passage_request=passage_request, domain_contract=domain, semantic_profile=profile,
             domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
             source_audience_labels=sorted(access.audience_labels))
+        return replace(result, complete=False) if partial_scope and result.complete else result
     except (PersistenceUnavailableError, PersistenceIntegrityError, ValueError) as exc:
         _log.info("Event passage metadata unavailable: %s", type(exc).__name__)
         return None
 
 
 def capture_native_sources(*, managed_world_id, principal, revision_id=None,
-                           repository=None, resolve_identity=None, prepared=None):
+                           repository=None, resolve_identity=None, prepared=None, user_text=None):
     """Acquire bodies only after the caller has durably authorized source search."""
     if principal is None or principal.role != "gm":
         raise ValueError("GM authority is required for cross-campaign source inspection")
@@ -363,12 +371,33 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             member, text = _build_native_corpus_member(prepared, evidence, opened, snapshot)
             members.append(member)
             bodies[pair] = text
-        event_passages = (_capture_event_passages(prepared, members)
-                          if os.getenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED") == "1" else None)
+        capture = NativeCorpusCapture(authority, tuple(members), bodies, unavailable)
+        if os.getenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED") == "1":
+            source_order = ()
+            if user_text is not None:
+                from application_state.agent_conversation.native_reads import score_native_body_search
+
+                catalogs, matches = score_native_body_search(capture, authority, user_text)
+                pairs_by_catalog = dict(zip(
+                    (catalog.catalog_sha256 for catalog in catalogs), bodies, strict=True,
+                ))
+                ranked = sorted(
+                    (match for match in matches if match.distinctiveness_rank is not None),
+                    key=lambda match: match.distinctiveness_rank,
+                )
+                source_order = tuple(dict.fromkeys(
+                    pairs_by_catalog[match.catalog_sha256] for match in ranked
+                ))
+                capture = replace(capture, lexical_search=(
+                    sha256(user_text.encode()).hexdigest(), catalogs, matches,
+                ))
+            capture = replace(capture, event_passages=_capture_event_passages(
+                prepared, members, source_order,
+            ))
         if prepared.resolve_identity(managed_world_id) != prepared.binding:
             raise ValueError("Native source ownership changed during capture")
         _guest_access(principal, managed_world_id)
-        return NativeCorpusCapture(authority, tuple(members), bodies, unavailable, event_passages)
+        return capture
 
 
 def verify_native_corpus_member_access(*, authority, member, principal, prepared):
