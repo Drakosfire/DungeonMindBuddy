@@ -207,12 +207,15 @@ def test_preparation_does_not_open_body_before_search_authorization(lane, monkey
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
     admit(lane)
     original = owner.open_admitted_native_text
+    original_batch = owner.open_admitted_native_text_batch
     def forbidden(*_):
         pytest.fail("Body acquisition preceded the selected source search")
     monkeypatch.setattr(owner, "open_admitted_native_text", forbidden)
+    monkeypatch.setattr(owner, "open_admitted_native_text_batch", forbidden)
     prepared = owner.prepare_native_source_context(managed_world_id="managed", principal=GM,
         repository=lane.repo, resolve_identity=lambda _: lane.bound)
     monkeypatch.setattr(owner, "open_admitted_native_text", original)
+    monkeypatch.setattr(owner, "open_admitted_native_text_batch", original_batch)
     result = capture(lane, prepared=prepared)
     assert result.authority == prepared.authority
     assert len(result.members) == 1
@@ -574,7 +577,17 @@ def test_corpus_batches_provenance_for_verified_sources(lane, monkeypatch):
         return original(view, artifact_ids=artifact_ids, revision_ids=revision_ids)
 
     monkeypatch.setattr(view_type, "get_provenance_snapshot", observe)
+    original_batch = owner.open_admitted_native_text_batch
+    batches = []
+
+    def observe_batch(access, ids):
+        batches.append(tuple(ids))
+        return original_batch(access, ids)
+
+    monkeypatch.setattr(owner, "open_admitted_native_text_batch", observe_batch)
     result = capture(lane, prepared=prepared)
+    assert batches == [tuple(r.bindings[0].evidence_ref_id for r in sorted(
+        receipts, key=lambda receipt: (receipt.source_artifact_id, receipt.source_revision_id)))]
     assert requests == [
         (tuple(sorted(r.source_artifact_id for r in receipts)),
          tuple(sorted(r.source_revision_id for r in receipts)))
@@ -601,6 +614,8 @@ def test_corpus_uses_next_verified_witness_when_first_is_unavailable(lane, monke
             return SimpleNamespace(status="unavailable")
         return original(access, evidence_ref_id)
 
+    monkeypatch.setattr(owner, "open_admitted_native_text_batch",
+        lambda access, ids: tuple(open_witness(access, identity) for identity in ids))
     monkeypatch.setattr(owner, "open_admitted_native_text", open_witness)
     result = capture(lane)
     assert opened_ids == [first, second]
