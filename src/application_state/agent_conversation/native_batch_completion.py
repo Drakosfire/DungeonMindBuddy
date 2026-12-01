@@ -165,8 +165,8 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
             (NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1,
              NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1))):
         return None
-    from .native_execution import uses_build_passage_admission
-    if uses_build_passage_admission(execution):
+    from .native_execution import uses_bounded_corpus_admission
+    if uses_bounded_corpus_admission(execution):
         from .native_corpus import acquired_body_catalogs, catalog_source_identity, writer_passage_supports
 
         exploration = tuple(event for event in after

@@ -137,6 +137,7 @@ class NativePlanActionV1(Strict):
 class NativePlayActionV1(Strict):
     surface_id: Literal["play"] = "play"
     intent: t.PlayGraphIntentV1
+    bounded_passage_admission: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class NativePlanActionV2(NativePlanActionV1):
@@ -1364,6 +1365,13 @@ def uses_build_passage_admission(execution):
             and execution.policy.build_request_opening is True
             and any(type(event) is NativeBuildSourceSettledV1 and event.build_passage_admission is True
                     for event in execution.events))
+
+
+def uses_bounded_corpus_admission(execution):
+    action = getattr(getattr(execution, "policy", None), "action", None)
+    if type(action) is NativePlayActionV1:
+        return action.bounded_passage_admission is True
+    return uses_build_passage_admission(execution)
 
 
 def uses_build_source_observation(execution):

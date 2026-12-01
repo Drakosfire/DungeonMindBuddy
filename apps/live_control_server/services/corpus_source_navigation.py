@@ -804,9 +804,9 @@ class NativeBodyNavigation:
             raise ValueError("Native navigation requires its original trusted source context")
         reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
 
-        from application_state.agent_conversation.native_execution import uses_build_passage_admission
+        from application_state.agent_conversation.native_execution import uses_bounded_corpus_admission
 
-        frontmatter_aware = uses_build_passage_admission(a.fence.turn.graph_context_execution)
+        frontmatter_aware = uses_bounded_corpus_admission(a.fence.turn.graph_context_execution)
         def read_direct(grant):
             return read_direct_native_source(context, authority=grant.authority,
                 source_artifact_id=grant.source_artifact_id, source_revision_id=grant.source_revision_id,
