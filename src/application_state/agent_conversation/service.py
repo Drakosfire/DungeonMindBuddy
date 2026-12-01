@@ -3538,7 +3538,7 @@ class AgentConversationService:
                     return before, False
                 raise ApplicationStateConflictError('Pending source was already settled')
             try:
-                work = pending_source_work(before.graph_context_execution)
+                work = pending_source_work(before.graph_context_execution, allow_missing_target=True)
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             observed, _ = build_observations(before.graph_context_receipt)
@@ -3680,7 +3680,7 @@ class AgentConversationService:
                     return before, False
                 raise ApplicationStateConflictError('Pending App catalog was already observed')
             try:
-                work = pending_source_work(before.graph_context_execution)
+                work = pending_source_work(before.graph_context_execution, allow_missing_target=True)
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             work_event_id, sequence = work.event_id, len(before.graph_context_execution.events)
@@ -3887,7 +3887,7 @@ class AgentConversationService:
             self._validate_pending_initial_prompt(conn, turn, initial_request_json)
             try:
                 pages = tuple(row.page for row in pending_app_coverage_reads(
-                    turn.graph_context_receipt, turn.graph_context_execution))
+                    turn.graph_context_receipt, turn.graph_context_execution, allow_missing_target=True))
                 if authorize_current_access(conn, turn, pages) is not True:
                     raise ApplicationStateConflictError('Current App access does not authorize coverage')
                 validate_coverage_request(turn.graph_context_receipt, turn.graph_context_execution,
@@ -3928,7 +3928,7 @@ class AgentConversationService:
             self._validate_pending_initial_prompt(conn, turn, producer_proof.get('initial_request_json'))
             try:
                 pages = tuple(row.page for row in pending_app_coverage_reads(
-                    turn.graph_context_receipt, turn.graph_context_execution))
+                    turn.graph_context_receipt, turn.graph_context_execution, allow_missing_target=True))
                 if authorize_current_access(conn, turn, pages) is not True:
                     raise ApplicationStateConflictError('Current App access does not authorize the coverage verdict')
                 prior = [row for row in turn.graph_context_execution.events if type(row) is BuildAppCoverageDecidedV1]
@@ -4244,7 +4244,7 @@ class AgentConversationService:
                         if type(event) is BuildAppPageCatalogObservedV1]
             from .build_pending_app_coverage import pending_writer_access_pages
             pages = (pending_writer_access_pages(turn) if writer_selection or type(authorization) is NativeRetrievalAuthorizedV1
-                else tuple(row.page for row in pending_app_coverage_reads(turn.graph_context_receipt, turn.graph_context_execution))
+                else tuple(row.page for row in pending_app_coverage_reads(turn.graph_context_receipt, turn.graph_context_execution, allow_missing_target=True))
                 if type(authorization) is BuildAppCoverageAuthorizedV1 else None if initial else catalogs[0].pages)
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize SDK entry')
@@ -4316,7 +4316,7 @@ class AgentConversationService:
                         if type(event) is BuildAppPageCatalogObservedV1]
             from .build_pending_app_coverage import pending_writer_access_pages
             pages = (pending_writer_access_pages(turn) if writer_selection or type(authorization) is NativeRetrievalAuthorizedV1
-                else tuple(row.page for row in pending_app_coverage_reads(turn.graph_context_receipt, turn.graph_context_execution))
+                else tuple(row.page for row in pending_app_coverage_reads(turn.graph_context_receipt, turn.graph_context_execution, allow_missing_target=True))
                 if type(authorization) is BuildAppCoverageAuthorizedV1 else None if initial else catalogs[0].pages)
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize pending outcome admission')

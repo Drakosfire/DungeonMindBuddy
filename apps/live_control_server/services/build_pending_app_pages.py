@@ -48,16 +48,15 @@ async def acquire_pending_app_pages(adapter, harness):
     if len(work) != 1:
         raise ValueError('Pending App navigation requires one admitted work decision')
     work, = work
-    if (work.resolution.get('barrier') is not None
-            or work.resolution.get('source_scope') not in {'source_lookup', 'uncertain'}
-            or work.requested_work in {'review_blank_lore_page', 'clarify_request', 'clarify_creation'}):
+    from application_state.agent_conversation.build_source_free import pending_work_requests_evidence
+    if not pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):
         return
     if not callable(adapter.pending_build_access) or adapter.fence is None:
         raise ValueError('Pending App navigation requires its live claim and App access owner')
     receipt = adapter._broker_receipt()
     catalog = effective_pending_app_catalog(receipt, execution)
     if catalog is None:
-        pending_source_work(execution)
+        pending_source_work(execution, allow_missing_target=True)
         from .build_related_pages import discover
         _commit(adapter, 'observe_pending_build_app_catalog', event_id=uuid4(),
             discover_pages=lambda turn: discover(adapter.request),
