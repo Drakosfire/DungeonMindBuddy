@@ -538,3 +538,18 @@ the current source pin. Keep the explicit-Turn and unguarded readers,
 the original native source context match, and the live grant and Core
 checks. Verify ordinary selected acquisition, changed source epoch and
 recovery after a committed observation.
+
+### Send only the writer authorization at the final append
+
+Serial after #5359, base `ed51f7a21f`, branch
+`codex/compact-writer-append-input`. Owns the shared App repository writer
+frontier, its ordinary checkpoint settlement tests and this handoff.
+Remove the full outbound writer execution on integer-only prefixes whose
+host serialization matches the freshly reconstructed PostgreSQL JSONB
+bytes. Retain the existing full comparison when the proof is unavailable
+or disagrees. The SQL owns final image construction, exact acknowledgement,
+and claim expiry enforcement. Retire the checkpoint in the same transaction.
+The retained 15-case SQL proof compared the binary final images and showed
+that the byte comparison distinguishes JSONB numeric scale. Qualify the
+ordinary Build and Play writer paths, exact old-path parity and interrupted
+source recovery in the disposable App evaluator.
