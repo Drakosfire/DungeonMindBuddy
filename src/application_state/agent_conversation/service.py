@@ -4037,14 +4037,14 @@ class AgentConversationService:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             pages = pending_writer_access_pages(turn)
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize native retrieval')
             try:
                 with _guarded_pending_native_prefix(turn):
                     verify_input(turn, authorization, prepared_input_proof)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access changed during native retrieval proof')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native retrieval claim expired during proof')
@@ -4076,7 +4076,7 @@ class AgentConversationService:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             pages = pending_writer_access_pages(turn)
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize native selection')
             try:
                 from .context_trace_store import selection_response_trace
@@ -4093,7 +4093,7 @@ class AgentConversationService:
                     self._require_pending_native_rules_closed(conn, turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access changed during native selection proof')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native selection claim expired during proof')
@@ -4211,7 +4211,7 @@ class AgentConversationService:
             pages = (pending_writer_access_pages(turn) if writer_selection or type(authorization) is NativeRetrievalAuthorizedV1
                 else tuple(row.page for row in pending_app_coverage_reads(turn.graph_context_receipt, turn.graph_context_execution))
                 if type(authorization) is BuildAppCoverageAuthorizedV1 else None if initial else catalogs[0].pages)
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize SDK entry')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending SDK entry claim expired during access validation')
@@ -4281,7 +4281,7 @@ class AgentConversationService:
             pages = (pending_writer_access_pages(turn) if writer_selection or type(authorization) is NativeRetrievalAuthorizedV1
                 else tuple(row.page for row in pending_app_coverage_reads(turn.graph_context_receipt, turn.graph_context_execution))
                 if type(authorization) is BuildAppCoverageAuthorizedV1 else None if initial else catalogs[0].pages)
-            if authorize_current_access(conn, turn, pages) is not True:
+            if self._check_pending_native_read_access(authorize_current_access, conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize pending outcome admission')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending outcome claim expired during access validation')
