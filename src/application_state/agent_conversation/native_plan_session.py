@@ -151,8 +151,10 @@ class _SessionAdmission(AgentConversationService):
         return self._persist_execution_append(conn, world_id=turn.world_id, turn_id=turn.turn_id,
             expected_revision=turn.revision, execution=execution)
 
-    def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution):
+    def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution, locked_turn=None):
         owner = self._owner
+        if locked_turn is not None and locked_turn is not owner._committed:
+            raise ApplicationStateIntegrityError('Session append differs from its guarded turn')
         if expected_revision != owner._committed.revision:
             raise ApplicationStateConflictError('Session append has a stale revision')
         if type(execution.events[-1]) is NativeWriterAuthorizedV1:
