@@ -35,14 +35,43 @@ const stable=(value:unknown):string=>JSON.stringify(normalized(value));
 
 export type BuildReplyEvent = {kind: "context_ready"} | {kind: "text"; sequence: number; text: string};
 
+export type RetrievalFrame =
+  | { sequence: number; stage: 'intent'; options: string[]; selected: string }
+  | { sequence: number; stage: 'native_retrieval' }
+  | { sequence: number; stage: 'pruning'; total: number; labels: string[] }
+  | { sequence: number; stage: 'hop'; from_id: string; to_id: string; from_label: string | null; to_label: string | null };
+
+function isRetrievalFrame(value: unknown, previous: number): value is RetrievalFrame {
+  if (!value || typeof value !== 'object') return false;
+  const frame = value as Partial<RetrievalFrame>;
+  if (frame.sequence !== previous + 1 || frame.sequence > 40) return false;
+  if (frame.stage === 'native_retrieval') return true;
+  if (frame.stage === 'pruning') {
+    return typeof frame.total === 'number' && Number.isSafeInteger(frame.total) && frame.total > 0
+      && Array.isArray(frame.labels) && frame.labels.length <= Math.min(8, frame.total)
+      && frame.labels.every(label => typeof label === 'string' && label.length <= 128);
+  }
+  if (frame.stage === 'intent') {
+    return Array.isArray(frame.options) && frame.options.length <= 8
+      && frame.options.every(option => typeof option === 'string' && option.length <= 64)
+      && typeof frame.selected === 'string' && frame.options.includes(frame.selected);
+  }
+  const id = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 256;
+  const label = (value: unknown) => value === null || typeof value === 'string' && value.length <= 128;
+  return frame.stage === 'hop' && id(frame.from_id) && id(frame.to_id)
+    && label(frame.from_label) && label(frame.to_label);
+}
+
 /** One POST, one terminal. Missing transport output is uncertainty, never a retry. */
 export async function readBuildConstructionStream(response:Response, request:WorldBuildAgentTurnRequestV1,
   onProgress:(progress:BuildObjectConstructionProgress)=>void, assertCurrent:()=>void=()=>undefined,
-  onReply?:(event:BuildReplyEvent)=>void):Promise<WorldPlanAgentTurnResponse> {
+  onReply?:(event:BuildReplyEvent)=>void,
+  onRetrieval?:(frames: RetrievalFrame[])=>void):Promise<WorldPlanAgentTurnResponse> {
   if(!response.headers.get('content-type')?.startsWith('text/event-stream')||!response.body)
     throw new Error('The reply stream is unavailable. Check the saved request.');
   const reader=response.body.getReader();const decoder=new TextDecoder('utf-8',{fatal:true});
   let buffer='';let sequence=0;let identity:string|null=null;
+  let retrievalSequence = 0;
   let replyReady = false;
   let replySequence = 0;
   let replyLength = 0;
@@ -125,6 +154,18 @@ export async function readBuildConstructionStream(response:Response, request:Wor
           throw new Error('The reply stream belongs to another request. Check its saved outcome.');
         if(event.kind==='construction'){progress(event.progress);continue;}
         if(event.kind==='reply_context_ready'||event.kind==='reply_text'){reply(event);continue;}
+        if (event.kind === 'retrieval_trail') {
+          const frames: RetrievalFrame[] = [];
+          if (onRetrieval && Array.isArray(event.frames) && event.frames.length <= 40) {
+            for (const frame of event.frames) {
+              if (!isRetrievalFrame(frame, retrievalSequence)) break;
+              frames.push(frame);
+              retrievalSequence += 1;
+            }
+            if (frames.length) try { onRetrieval(frames); } catch { /* Observation only. */ }
+          }
+          continue;
+        }
         if(event.kind==='error'&&Number.isSafeInteger(event.status))throw new ConstructionStreamError(event.status as number,event.detail);
         if(event.kind==='result'&&event.response&&typeof event.response==='object')return event.response as WorldPlanAgentTurnResponse;
         throw new Error('The reply stream was invalid. Check the saved request.');

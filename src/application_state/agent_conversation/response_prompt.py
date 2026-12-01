@@ -105,6 +105,11 @@ TASKS = {
         'Its objective and siblings are context, including deferred writing. Discuss that task '
         'with useful comparisons or necessary questions. Do not draft a page, prepare another '
         'plan or perform sibling tasks. Use only an offered questions object if an author choice is needed.'),
+    'missing_page_target_source_answer': ResponsePromptComponent('missing_page_target_source_answer_task', '1',
+        'Answer the factual source lookup using the admitted evidence and supporting selectors. '
+        'If the evidence is insufficient, explain the actual limit. State that nothing was written '
+        'to the current page because no writing destination was captured. Do not claim a page edit '
+        'or invent a destination, and do not treat missing placement as missing source evidence.'),
     'explain_capability': ResponsePromptComponent('capability_explanation_task', '1',
         'Explain the selected request limit using the supplied barrier detail and available follow-ups. '
         'Do not turn an unavailable executor into a product-wide claim, invent another workflow '

@@ -1410,7 +1410,7 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
   return Object.fromEntries(Object.entries(headers).filter(([key]) =>
     ["accept", "content-type"].includes(key.toLowerCase())
       || (key.toLowerCase() === "x-pdf-created-at" && HOSTED_PDF_UPLOAD_PATH.test(path))
-      || (key.toLowerCase() === "x-buddy-reply-stream" && path === "/api/live/agent/turn")));
+      || (["x-buddy-reply-stream", "x-buddy-retrieval-stream"].includes(key.toLowerCase()) && path === "/api/live/agent/turn")));
 }
 
 function headerRecord(headers: HeadersInit | undefined): Record<string, string> {
@@ -2864,7 +2864,8 @@ export async function postWorldPlayAgentTurn(
 
 export async function postWorldBuildAgentTurn(request: import("./types").WorldBuildAgentTurnRequestV1,
   onProgress:(progress:BuildObjectConstructionProgress)=>void=()=>undefined,
-  onReply?:(event:import("./buildConstructionStream").BuildReplyEvent)=>void): Promise<WorldPlanAgentTurnResponse> {
+  onReply?:(event:import("./buildConstructionStream").BuildReplyEvent)=>void,
+  onRetrieval?:(frames: import("./buildConstructionStream").RetrievalFrame[])=>void): Promise<WorldPlanAgentTurnResponse> {
   if (guestBuildActive() && import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1") {
     return apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn", {
       method: "POST", body: JSON.stringify(request),
@@ -2874,8 +2875,9 @@ export async function postWorldBuildAgentTurn(request: import("./types").WorldBu
     return await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn",
       {method:"POST",body:JSON.stringify(request),headers: {
         Accept:"text/event-stream", ...(onReply ? {"X-Buddy-Reply-Stream": "1"} : {}),
+        ...(onRetrieval ? {"X-Buddy-Retrieval-Stream": "1"} : {}),
       }},
-      (response,assertCurrent)=>readBuildConstructionStream(response,request,onProgress,assertCurrent,onReply));
+      (response,assertCurrent)=>readBuildConstructionStream(response,request,onProgress,assertCurrent,onReply,onRetrieval));
   }catch(reason){
     if(reason instanceof ConstructionStreamError){
       const detail=reason.detail as {message?:unknown;code?:unknown}|null;

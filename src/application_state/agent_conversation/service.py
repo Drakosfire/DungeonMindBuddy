@@ -2707,6 +2707,15 @@ class AgentConversationService:
                 from .native_reads import (_NativeReadOperation, authorize_body_reads_locked,
                     authorize_body_search_locked, authorize_direct_sources_locked,
                     authorize_initial_source_search_locked, authorize_read)
+                from .native_play_source_settlement import NativePlaySourceStartedV1
+
+                starts_source_checkpoint = (
+                    type(event) is NativePlaySourceStartedV1
+                    or type(native_source_materializer) is _NativeReadOperation
+                    and native_source_materializer.producer in (
+                        authorize_read, authorize_body_search_locked, authorize_initial_source_search_locked,
+                        authorize_body_reads_locked, authorize_direct_sources_locked)
+                )
                 from .native_retrieval import NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1
 
                 if (
@@ -2720,10 +2729,7 @@ class AgentConversationService:
                     updated = repo.acknowledge_plan_opening_outcome(conn, turn, updated_execution)
                 elif (type(execution) is SurfaceNativeExecutionV1
                         and type(execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1)
-                        and type(native_source_materializer) is _NativeReadOperation
-                        and native_source_materializer.producer in (
-                            authorize_read, authorize_body_search_locked, authorize_initial_source_search_locked,
-                            authorize_body_reads_locked, authorize_direct_sources_locked)):
+                        and starts_source_checkpoint):
                     repo._activate_plan_checkpoint(conn, turn)
                     updated = repo.append_retrieval_checkpoint(conn, turn, updated_execution)
                 else:
@@ -2886,6 +2892,16 @@ class AgentConversationService:
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=selection, duplicate_key="event_id")
+
+    def record_play_source_preparation(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, event):
+        from .native_play_source_settlement import NativePlaySourceSettledV1, NativePlaySourceStartedV1
+
+        if type(event) not in (NativePlaySourceStartedV1, NativePlaySourceSettledV1):
+            raise ApplicationStateValidationError("Play source preparation requires a typed event")
+        return self._append_graph_execution_event(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            event=event, duplicate_key="event_id")
 
     def record_build_plan_output_contract(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event):
@@ -3538,7 +3554,7 @@ class AgentConversationService:
                     return before, False
                 raise ApplicationStateConflictError('Pending source was already settled')
             try:
-                work = pending_source_work(before.graph_context_execution)
+                work = pending_source_work(before.graph_context_execution, allow_missing_target=True)
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             observed, _ = build_observations(before.graph_context_receipt)
@@ -3680,7 +3696,7 @@ class AgentConversationService:
                     return before, False
                 raise ApplicationStateConflictError('Pending App catalog was already observed')
             try:
-                work = pending_source_work(before.graph_context_execution)
+                work = pending_source_work(before.graph_context_execution, allow_missing_target=True)
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             work_event_id, sequence = work.event_id, len(before.graph_context_execution.events)
@@ -3887,7 +3903,7 @@ class AgentConversationService:
             self._validate_pending_initial_prompt(conn, turn, initial_request_json)
             try:
                 pages = tuple(row.page for row in pending_app_coverage_reads(
-                    turn.graph_context_receipt, turn.graph_context_execution))
+                    turn.graph_context_receipt, turn.graph_context_execution, allow_missing_target=True))
                 if authorize_current_access(conn, turn, pages) is not True:
                     raise ApplicationStateConflictError('Current App access does not authorize coverage')
                 validate_coverage_request(turn.graph_context_receipt, turn.graph_context_execution,
@@ -3928,7 +3944,7 @@ class AgentConversationService:
             self._validate_pending_initial_prompt(conn, turn, producer_proof.get('initial_request_json'))
             try:
                 pages = tuple(row.page for row in pending_app_coverage_reads(
-                    turn.graph_context_receipt, turn.graph_context_execution))
+                    turn.graph_context_receipt, turn.graph_context_execution, allow_missing_target=True))
                 if authorize_current_access(conn, turn, pages) is not True:
                     raise ApplicationStateConflictError('Current App access does not authorize the coverage verdict')
                 prior = [row for row in turn.graph_context_execution.events if type(row) is BuildAppCoverageDecidedV1]
@@ -4244,7 +4260,7 @@ class AgentConversationService:
                         if type(event) is BuildAppPageCatalogObservedV1]
             from .build_pending_app_coverage import pending_writer_access_pages
             pages = (pending_writer_access_pages(turn) if writer_selection or type(authorization) is NativeRetrievalAuthorizedV1
-                else tuple(row.page for row in pending_app_coverage_reads(turn.graph_context_receipt, turn.graph_context_execution))
+                else tuple(row.page for row in pending_app_coverage_reads(turn.graph_context_receipt, turn.graph_context_execution, allow_missing_target=True))
                 if type(authorization) is BuildAppCoverageAuthorizedV1 else None if initial else catalogs[0].pages)
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize SDK entry')
@@ -4316,7 +4332,7 @@ class AgentConversationService:
                         if type(event) is BuildAppPageCatalogObservedV1]
             from .build_pending_app_coverage import pending_writer_access_pages
             pages = (pending_writer_access_pages(turn) if writer_selection or type(authorization) is NativeRetrievalAuthorizedV1
-                else tuple(row.page for row in pending_app_coverage_reads(turn.graph_context_receipt, turn.graph_context_execution))
+                else tuple(row.page for row in pending_app_coverage_reads(turn.graph_context_receipt, turn.graph_context_execution, allow_missing_target=True))
                 if type(authorization) is BuildAppCoverageAuthorizedV1 else None if initial else catalogs[0].pages)
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize pending outcome admission')

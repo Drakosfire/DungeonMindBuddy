@@ -7493,6 +7493,7 @@ def execute_agent_turn(
     native_corpus_context = native_source_authority = None
     native_query_context = native_query = prepare_deferred_build_query = prepare_deferred_plan_query = None
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
+    prepare_deferred_play_query = None
     retained_pending = getattr(getattr(durable_turn, "graph_context_receipt", None), "native_query", None)
     resumes_deferred = isinstance(retained_pending, NativeBuildQueryPendingV1)
     selected_knowledge_context = None
@@ -7917,7 +7918,7 @@ def execute_agent_turn(
         # Graph query or related-page catalog exists before the work decision.
         graph_result = {"status": "not_requested", "selection_found": None}
     elif native_surface_sources:
-        from .plan_source_turn import prepare, prepare_selective_query
+        from .plan_source_turn import prepare, prepare_selective_query, prepare_source_and_graph
         if native_principal is None or native_principal.role != "gm":
             raise AgentTurnServiceError("Plan source inspection requires GM authority.",
                 code="native_source_access_denied", status_code=403, provider_dispatched=False)
@@ -7932,8 +7933,12 @@ def execute_agent_turn(
             and request.selected_knowledge is None and (request.graph_request.mode == 'none'
                 or request.graph_request.focus.kind == 'none'))
         from application_state.agent_conversation.native_context import (
-            NativePlanGraphQueryPendingV1, NativePlanSourcePendingV1,
+            NativePlanGraphQueryPendingV1, NativePlanSourcePendingV1, NativePlayWorldPendingV1,
         )
+        defer_play = (request.surface.surface_id == 'play' and (
+            durable_turn is None and request.retry_of is None and request.authored_references is None
+            or type(retained_pending) is NativePlayWorldPendingV1
+        ))
         resumes_plan = type(retained_pending) is NativePlanGraphQueryPendingV1
         if resumes_plan:
             can_defer_plan = True
@@ -7952,7 +7957,24 @@ def execute_agent_turn(
                 lambda source: native_graph_query_resolver(request, owner, work, frozen, source),
                 revision_id=source_revision, phase=trace.phase,
             )
-        if defer_source:
+        if defer_play:
+            native_query = native_source_authority = NativePlayWorldPendingV1(
+                managed_world_id=canonical_world_id, question=request.message,
+            )
+
+            def prepare_deferred_play_query():
+                if not callable(native_graph_query_resolver):
+                    raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
+                        code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
+                return prepare_source_and_graph(
+                    lambda: prepare(canonical_world_id, native_principal,
+                        revision_id=getattr(request.graph_request, "revision_pin", None)),
+                    resolve_query=lambda source: native_graph_query_resolver(request, owner, work, frozen, source),
+                    phase=trace.phase, source_phase="play_native_source_authority",
+                    query_phase="play_native_statement_query",
+                )
+
+        elif defer_source:
             native_source_authority = NativePlanSourcePendingV1(managed_world_id=canonical_world_id)
             native_query = NativePlanGraphQueryPendingV1(question=request.message)
 
@@ -7961,17 +7983,21 @@ def execute_agent_turn(
                     return None
                 revision = (retained_authority.revision_id if retained_authority is not None
                             else getattr(request.graph_request, "revision_pin", None))
-                with trace.phase("plan_native_source_authority"):
-                    source, authority = prepare(canonical_world_id, native_principal, revision_id=revision)
+                prepared = prepare_source_and_graph(
+                    lambda: prepare(canonical_world_id, native_principal, revision_id=revision),
+                    resolve_query=(None if retained_authority is not None or source_only
+                        else lambda source: native_graph_query_resolver(request, owner, work, frozen, source)),
+                    phase=trace.phase, source_phase="plan_native_source_authority",
+                    query_phase="plan_native_statement_query",
+                )
+                _, _, source, authority = prepared
                 if retained_authority is not None:
                     if authority != retained_authority:
                         raise ValueError("Retained Plan source authority changed")
                     return source
                 if source_only:
                     return source, authority
-                with trace.phase("plan_native_statement_query"):
-                    context, query = native_graph_query_resolver(request, owner, work, frozen, source)
-                return context, query, source, authority
+                return prepared
 
         elif selective_plan is None:
             with trace.phase("plan_native_source_authority"):
@@ -7983,12 +8009,14 @@ def execute_agent_turn(
         # The source owner is established first. A provisioning-only World has
         # no Graph capability; missing Graph cannot suppress source/Rules work.
         frozen_graph = frozen.graph_capability if isinstance(frozen, graph_types.PlanSourceContextReceiptV1) else None
-        if (_governed_build_turn(request) or request.surface.surface_id=='play' or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2)) and native_graph_query_resolver is None:
+        if (not defer_play and native_graph_query_resolver is None and
+                (_governed_build_turn(request) or request.surface.surface_id == "play"
+                 or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2))):
             raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
                 code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
         # The ordinary request explicitly selects its Graph source. Retained
         # receipts pin that source; no empty-result or error-based fallback.
-        if (native_graph_query_resolver is not None and (
+        if (not defer_play and native_graph_query_resolver is not None and (
                 isinstance(frozen, (graph_types.PlanNativeContextReceiptV1,graph_types.SurfaceNativeContextReceiptV1))
                 or frozen is None and (_governed_build_turn(request) or request.surface.surface_id=='play' or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2)))):
             from application_state.agent_conversation.build_intentional_response import has_explicit_build_graph_reference
@@ -8530,6 +8558,7 @@ def execute_agent_turn(
             adapter.build_image_owner = operator_subject
             return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace)
         if isinstance(selected_runtime, PlanJevHarness):
+            adapter.prepare_deferred_play_query = prepare_deferred_play_query
             adapter.prepare_deferred_plan_query = prepare_deferred_plan_query
             # Jev has no Hermes session memory. Read the canonical conversation
             # once, then share the same reference-only snapshot with every

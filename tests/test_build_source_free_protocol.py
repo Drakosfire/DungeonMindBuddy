@@ -4929,6 +4929,7 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
     import httpx2
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
     from application_state.agent_conversation.native_retrieval import current_selection
+    from apps.live_control_server.services.build_construction_stream import retrieval_sink
     from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
     from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
     monkeypatch.setenv('TYPESAFE_JEV_API_KEY', 'synthetic-only')
@@ -4958,20 +4959,30 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
                 kind='Native Graph object; open its complete admitted support'),)
             driver = PlanJevDispatch(adapter, candidates, dialogue=dialogue,
                 allowed_operations=('select_candidates', 'finish_retrieval'))
+            trail = []
+            def observe(frame):
+                trail.append((current_selection(adapter.fence.turn), frame))
+            def run(dispatch):
+                token = retrieval_sink.set(observe)
+                try:
+                    return asyncio.run(dispatch.run(transport=Transport()))
+                finally:
+                    retrieval_sink.reset(token)
             if failure:
                 from generationengine import GenerationEngineError
                 from application_state.errors import ApplicationStateError
                 with pytest.raises((GenerationEngineError, ApplicationStateError)):
-                    asyncio.run(driver.run(transport=Transport()))
+                    run(driver)
                 assert driver.selection_event is None and len(calls) == 1
                 replacement = PlanJevDispatch(adapter, candidates, dialogue=dialogue,
                     allowed_operations=('select_candidates', 'finish_retrieval'))
                 with pytest.raises((GenerationEngineError, ApplicationStateError, ValueError)):
-                    asyncio.run(replacement.run(transport=Transport()))
+                    run(replacement)
                 assert replacement.selection_event is None and len(calls) == 1
                 assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
+                assert trail == []
                 return
-            asyncio.run(driver.run(transport=Transport()))
+            run(driver)
             assert len(calls) == 1
             assert calls[0]['state']['dialogue_reference'] == list(dialogue)
             raw = json.dumps(calls[0])
@@ -4983,6 +4994,9 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
             selected = current_selection(adapter.fence.turn)
             assert selected == driver.selection_event and selected.operation == operation
             assert selected.selected_handles == ([candidates[0].handle] if operation == 'select_candidates' else [])
+            assert selected.exclusion_replay.total == (operation == 'finish_retrieval')
+            assert trail == ([(selected, {'stage': 'pruning', 'total': 1, 'labels': ['Maelthor']})]
+                if operation == 'finish_retrieval' else [])
             assert selected.actual_input_tokens == 23 and selected.actual_output_tokens == 4
             assert driver.response_received
             assert driver.call['inference_observation']['input_tokens'] == 23
@@ -6001,3 +6015,28 @@ def test_recovered_final_build_batch_closes_before_reopening_source_offers(monke
     monkeypatch.setattr(runtime, "PlanJevDispatch", forbidden)
     assert asyncio.run(runtime.PlanJevDriver(adapter, settled_build=True).run()) == {}
     assert opened == [selection_id]
+
+
+@pytest.mark.parametrize('denied', [False, True])
+def test_pending_source_trail_observes_only_fresh_materialization(monkeypatch, denied):
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services.build_construction_stream import retrieval_sink
+    from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
+
+    observed = []
+    token = retrieval_sink.set(observed.append)
+    try:
+        with pending_source_runtime_case(monkeypatch) as (state, adapter, _):
+            state.denied = denied
+            if denied:
+                with pytest.raises(ApplicationStateConflictError, match="Current access does not authorize"):
+                    prepare_pending_native_source(adapter)
+                assert observed == [] and state.query_searches == []
+            else:
+                assert prepare_pending_native_source(adapter)
+                assert [frame['stage'] for frame in observed] == ['intent', 'native_retrieval']
+                assert observed[0]['selected'] in observed[0]['options']
+                assert prepare_pending_native_source(adapter)
+                assert len(observed) == 2 and len(state.query_searches) == 1
+    finally:
+        retrieval_sink.reset(token)

@@ -81,9 +81,7 @@ it('switches Trace tabs using the keyboard while keeping the selected tab focuse
   const evidence = screen.getByRole('tab', {name: 'Evidence'});
   evidence.focus();
   fireEvent.keyDown(evidence, {key: 'ArrowRight'});
-  const crawler = screen.getByRole('tab', {name: 'Graph crawler'});
-  expect(crawler).toHaveFocus();
-  fireEvent.keyDown(crawler, {key: 'ArrowRight'});
+  expect(screen.queryByRole('tab', {name: 'Graph crawler'})).not.toBeInTheDocument();
   const timeline = screen.getByRole('tab', {name: 'Execution timeline'});
   expect(timeline).toHaveFocus();
   expect(timeline).toHaveAttribute('aria-selected', 'true');
@@ -99,7 +97,7 @@ it('confines saved suggestion review to Evidence when switching Trace tabs', () 
   </ConversationReplyDetails>);
   const suggestion = screen.getByRole('region', {name: 'Saved suggestion review'});
   expect(suggestion).toBeVisible();
-  for (const name of ['Graph crawler', 'Execution timeline', 'Prompt', 'Diagnostics']) {
+  for (const name of ['Execution timeline', 'Prompt', 'Diagnostics']) {
     fireEvent.click(screen.getByRole('tab', {name}));
     expect(suggestion).not.toBeVisible();
   }

@@ -989,7 +989,9 @@ def validate_native_action_events(execution):
                 raise ValueError("Build opening intent differs from its acknowledged controller")
             opening_intent = event
         elif isinstance(event,t.BuildRequestedWorkResolutionV1):
-            if opening_intent is not None and event.requested_work != opening_intent.requested_work:
+            if (opening_intent is not None
+                    and event.requested_work not in {opening_intent.requested_work,
+                        resolve_question_retry_work(execution.policy, opening_intent.requested_work)}):
                 raise ValueError("Build resolution cannot replace the retained opening intent")
             if (selection is not None or latest is None or outcome!='response_received'
                     or latest.provider_attempt_id!=event.controller_attempt_id

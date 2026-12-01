@@ -97,7 +97,11 @@ its topology. Preserve useful work and evidence when superseding a lane.
 
 ## Git and checkout safety
 
-Never work on or leave local `main` checked out. Start from the fetched remote:
+Start every new project and fresh worktree from `main`. For a new repository,
+create `main` and commit the project instructions there before creating feature
+branches. For an existing repository, fetch `origin/main`, read its current
+`AGENTS.md`, and branch from that fetched revision. Never develop on or leave
+local `main` checked out:
 
 ```bash
 git fetch origin main
@@ -105,6 +109,10 @@ git switch -c codex/<slice> origin/main
 # Or allocate a separate checkout:
 git worktree add -b codex/<slice> <path> origin/main
 ```
+
+Use release revisions for release verification and recovery. A release-only fix
+requires an explicit assignment scoped to that fix. Bring the fix back to
+`main` before starting follow-on development.
 
 If this checkout is on `main`, fetch and detach at `origin/main`. Before finishing,
 `git branch --show-current` must not report `main`. Do not remove a checkout used

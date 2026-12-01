@@ -940,7 +940,7 @@ def test_exact_selected_play_source_admits_no_aggregate_token_ceiling(source_cas
     assert updated.graph_context_execution.policy.max_provider_attempts > 0
 
 
-@pytest.mark.parametrize("mode",["work","selected","automatic","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","forged_work","forged_choice","clarify","handoff","scene_edit"])
+@pytest.mark.parametrize("mode",["work","selected","automatic","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","preparation_failure","forged_work","forged_choice","clarify","handoff","scene_edit"])
 def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
     application_state_dsn,monkeypatch,tmp_path,source_case,mode,request,
 ):
@@ -977,6 +977,16 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         core=native_owner.prepare_native_source_context(managed_world_id=world,principal=GM,
             repository=source_case.repo,resolve_identity=lambda _:source_case.bound)
         ref=ref.model_copy(update={'managed_world_id':world})
+    if mode == 'graph':
+        from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native_owner
+        from tests.test_native_corpus_source_access import GM
+
+        core = native_owner.prepare_native_source_context(
+            managed_world_id=world, principal=GM, repository=graph_lane.repo,
+            resolve_identity=lambda _: SimpleNamespace(managed_world_id=world,
+                native_world_id=world, binding_version=1, provisioning_id="synthetic-play"),
+        )
+        query_context, query_result = query(graph_lane, scope_mode='world', source_context=core)
     from application_state.agent_conversation.authored_graph_references import AuthoredGraphReferenceV1, AuthoredSourceReferenceV1
     references=()
     if mode in {'selected','source_failure'} or mode in deferred_work:
@@ -1035,9 +1045,16 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     monkeypatch.setattr(agent,'_managed_world_root',lambda:tmp_path)
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
         lambda **_:('openai-api','gpt-6-luna','https://api.openai.com/v1'))
-    monkeypatch.setattr('apps.live_control_server.services.plan_source_turn.prepare',
-        lambda world_id,*_args,**_kwargs:(core,core.authority) if core is not None else (None,t.NativeCorpusUnavailableV1(
-            managed_world_id=world_id,failure_code='native_source_head_unavailable')))
+    source_preparations = []
+
+    def prepare_source(world_id, *_args, **_kwargs):
+        source_preparations.append(len(decisions.calls))
+        if mode == 'preparation_failure':
+            raise ValueError('Synthetic interruption after Play source preparation starts')
+        return (core, core.authority) if core is not None else (None, t.NativeCorpusUnavailableV1(
+            managed_world_id=world_id, failure_code='native_source_head_unavailable'))
+
+    monkeypatch.setattr('apps.live_control_server.services.plan_source_turn.prepare', prepare_source)
     class Decisions(Finish):
         async def handle_async_request(self,request):
             if mode=='unknown':
@@ -1053,7 +1070,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                 include=name.startswith('candidate_') and body['state']['candidates'][int(name.split('_')[1])]['kind']==('public_rules_lookup' if mode=='rules' else 'Native Graph object; open its complete admitted statement and assertion support' if mode=='graph' else 'Explicit admitted full-source read; metadata choice, not evidence') and len(self.calls)==2
                 if opening:
                     choice = (deferred_work[mode][0] if mode in deferred_work else
-                              'read_source' if mode in {'automatic','rules','graph'} else 'discuss')
+                              'read_source' if mode in {'automatic','rules','graph','preparation_failure'} else 'discuss')
                 else:
                     if name == 'post_read_plan':
                         choice = 'finish_if_selected_reads_succeed'
@@ -1136,7 +1153,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             return original(turn, event, proof, trace)
 
         monkeypatch.setattr(native_retrieval, "verify_selection", verify_forged_choice)
-    if mode in {'unknown','writer_failure','source_failure','forged_work','forged_choice'}:
+    if mode in {'unknown','writer_failure','source_failure','preparation_failure','forged_work','forged_choice'}:
         from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
         with pytest.raises(AgentTurnServiceError):execute_agent_turn(request,**kwargs)
         kept=service.list_turns(world,wire.adapter.fence.turn.conversation_id)[-1]
@@ -1152,6 +1169,11 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         before=(len(decisions.calls),len(wire.calls))
         with pytest.raises(AgentTurnServiceError):execute_agent_turn(request,**kwargs)
         assert before==(len(decisions.calls),len(wire.calls))
+        if mode == 'preparation_failure':
+            kinds = [event.kind for event in kept.graph_context_execution.events]
+            assert kinds.count('native_play_source_started_v1') == 1
+            assert 'native_play_source_settled_v1' not in kinds
+            assert source_preparations == [1]
         return
     from application_state.agent_conversation import repository
 
@@ -1195,6 +1217,21 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     assert len(decisions.calls) == expected_decisions and len(wire.calls) == 1
     stored=AgentConversationService().list_turns(world,wire.adapter.turn.conversation_id)[-1]
     if mode=='rules':stored=stored.base_projection.turn
+    if mode in {'work', 'automatic', 'graph'}:
+        from application_state.agent_conversation.native_play_source_settlement import (
+            NativePlaySourceSettledV1, NativePlaySourceStartedV1,
+        )
+        source_events = [event for event in stored.graph_context_execution.events
+                         if type(event) in (NativePlaySourceStartedV1, NativePlaySourceSettledV1)]
+        if mode == 'work':
+            assert source_preparations == []
+            assert source_events == []
+        else:
+            assert source_preparations == [1]
+            started, settled = source_events
+            assert settled.started_event_id == started.event_id
+            assert started.kind in appended and settled.kind in appended
+
     if openings:
         from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
 

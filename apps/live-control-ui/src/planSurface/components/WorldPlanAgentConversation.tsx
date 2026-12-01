@@ -26,7 +26,7 @@ import {isAuthoredReferences,authoredReferences,readComposerReferences,writeComp
 import type {AuthoredReference} from '../../api/types';
 import {decodeRetryContext,readDiscussionRetryInput,requestAutomaticRetryGrant,type TurnRetryContext} from '../../api/conversationRetryApi';
 import {ConversationRetryAttempts} from '../../agentInteraction/ConversationRetryAttempts';
-import {withPendingTurnSlot} from '../../agentInteraction/pendingTurnSlot';
+import {canonicalPendingKey, legacyPendingKey, pendingTurnEntries, retirePendingTurn, withPendingTurnSlot} from '../../agentInteraction/pendingTurnSlot';
 import {StagedWorkPlan} from '../../surface/workPlans/StagedWorkPlan';
 import {captureWorkPlan} from '../../surface/workPlans/workPlanCapture';
 import {ConversationRelationshipReview} from './ConversationRelationshipReview';
@@ -65,6 +65,8 @@ import type { PlanConversationPresentationHosts } from "./PlanConversationDockAd
 import { PlanEditReview } from "./PlanEditReview";
 import { ConversationWorkbook } from "./ConversationWorkbook";
 import { BuddyActivity } from "./BuddyActivity";
+import { BuddyInlineRetrieval } from "./BuddyInlineRetrieval";
+import type { RetrievalFrame } from "../../api/buildConstructionStream";
 import { BuddyContextTraceLoader } from "./BuddyContextTraceLoader";
 import { BuddyTurnInspection } from "./BuddyTurnInspection";
 
@@ -139,6 +141,8 @@ import {
 } from "./agentInteractionHistory";
 import "./WorldPlanAgentConversation.css";
 import "../../agentInteraction/WorldConversationPresentation.css";
+
+const LiveRetrieval = deferredComponent(() => import("./BuddyLiveRetrieval"), "live retrieval trail");
 
 const BUILD_SOURCE_REQUIRED_DESCRIPTION_ID = "world-plan-agent-build-source-required";
 
@@ -355,8 +359,7 @@ function isStoredBuildDraftContext(value:unknown,request:Record<string,unknown>)
     &&capability.basis.editor_sha256===snapshot.editor_sha256&&capability.basis.draft_generation===snapshot.draft_generation);
 }
 
-function readPendingPlayTurn(worldId: string, serialized: string|null = window.localStorage.getItem(pendingPlayTurnStorageKey(worldId))): StoredPendingPlayTurn | null {
-  const storageKey = pendingPlayTurnStorageKey(worldId);
+function parsePendingPlayTurn(worldId: string, serialized: string|null, storageKey = pendingPlayTurnStorageKey(worldId)): StoredPendingPlayTurn | null {
   if (serialized === null) return null;
   const value: unknown = JSON.parse(serialized);
   if (!hasExactKeys(value, ["schema", "request"]) || value.schema !== "dmb_world_play_pending_turn_v1"
@@ -429,6 +432,30 @@ function readPendingPlayTurn(worldId: string, serialized: string|null = window.l
   return { storageKey, serialized, request: value.request as unknown as WorldPlayAgentTurnRequestV1 | WorldBuildAgentTurnRequestV1 };
 }
 
+/** Read every current record before choosing one; never silently hide a conflict. */
+function readPendingPlayTurn(worldId: string, serialized?: string|null): StoredPendingPlayTurn | null {
+  if (serialized !== undefined) return parsePendingPlayTurn(worldId, serialized);
+  const storage = window.localStorage;
+  const entries = pendingTurnEntries(storage, worldId);
+  const items = entries.map(({key, bytes}) => {
+    const stored = parsePendingPlayTurn(worldId, bytes, key);
+    if (!stored || (key !== legacyPendingKey(worldId) && key !== canonicalPendingKey(worldId, stored.request.turn_id)))
+      throw new Error('A saved request has an invalid storage identity. Its bytes were kept.');
+    return stored;
+  });
+  // Even an already-handled legacy record can conflict with a new same-ID request.
+  const legacyBytes = storage.getItem(legacyPendingKey(worldId));
+  const legacy = legacyBytes === null ? null : parsePendingPlayTurn(worldId, legacyBytes);
+  const all = legacy && !items.some(item => item.storageKey === legacy.storageKey) ? [...items, legacy] : items;
+  for (const item of all) {
+    if (all.some(other => other !== item && other.request.turn_id === item.request.turn_id
+        && other.serialized !== item.serialized))
+      throw new Error('Different saved requests use the same identity. Both copies were kept.');
+    assertSavedTurnIdentity(item);
+  }
+  return items[0] ?? null;
+}
+
 // Retained copies use the existing exact pending envelope, without another wire format.
 function keptTurnKey(stored: StoredPendingPlayTurn): string {
   return `${pendingPlayTurnStorageKey(stored.request.owner_scope.world_id)}:retained:${stored.request.turn_id}`;
@@ -468,7 +495,8 @@ function readDeferredBuildRecoveries(world:string,documentId:string,conversation
         ||value.schema!=='dmb_deferred_build_recovery_v1'||value.world_id!==world
         ||!commandUuid(value.conversation_id)||!commandUuid(value.turn_id)||!isPositiveRevision(value.sequence)
         ||typeof value.request_bytes!=='string'){issues++;continue;}
-      const stored=readPendingPlayTurn(world,value.request_bytes);
+      const parsed=readPendingPlayTurn(world,value.request_bytes);
+      const stored=parsed&&{...parsed,storageKey:canonicalPendingKey(world,parsed.request.turn_id)};
       if(!stored||stored.request.surface.surface_id!=='build'||deferredBuildKey(stored)!==markerKey){issues++;continue;}
       if(stored.request.primary_work.object_id!==documentId||value.conversation_id!==conversationId)continue;
       const retainedKey=keptTurnKey(stored);
@@ -498,6 +526,35 @@ function readRejectedReferences(world:string):{items:RetainedRejectedRequest[];i
   catch{issues.push('A retained rejected request could not be displayed. Its bytes were preserved.');}
  }
  return {items:items.sort((a,b)=>a.storageKey.localeCompare(b.storageKey)),issues};
+}
+
+// Check every retained same-ID record, including rejections for another page.
+// Unrelated damaged records remain independently inspectable and do not block this turn.
+function assertSavedTurnIdentity(stored: StoredPendingPlayTurn): void {
+  const world = stored.request.owner_scope.world_id;
+  // A handled legacy slot may remain present and an exact turn can also have a
+  // canonical copy. Neither is safe to replace with different same-ID bytes.
+  const legacyBytes = localStorage.getItem(legacyPendingKey(world));
+  if (legacyBytes !== null) {
+    const legacy = parsePendingPlayTurn(world, legacyBytes);
+    if (legacy?.request.turn_id === stored.request.turn_id && legacy.serialized !== stored.serialized)
+      throw new Error('Different saved requests use the same identity. Both copies were kept.');
+  }
+  const canonical = localStorage.getItem(canonicalPendingKey(world, stored.request.turn_id));
+  if (canonical !== null && canonical !== stored.serialized)
+    throw new Error('Different saved requests use the same identity. Both copies were kept.');
+  const kept = localStorage.getItem(keptTurnKey(stored));
+  if (kept !== null && kept !== stored.serialized)
+    throw new Error('A retained request uses the same identity with different bytes. Both copies were kept.');
+  const prefix = REJECTED_REFERENCE_REQUEST_PREFIX + encodeURIComponent(world) + ':';
+  const suffix = ':' + stored.request.turn_id;
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key?.startsWith(prefix) || !key.endsWith(suffix)) continue;
+    const bytes = localStorage.getItem(key);
+    if (bytes === null || checkedRejectedReference(world, key, bytes).stored.serialized !== stored.serialized)
+      throw new Error('A retained rejection differs from this request. Both copies were kept.');
+  }
 }
 
 function retainRejectedReference(stored:StoredPendingPlayTurn,reasonCode:string):RetainedRejectedRequest{
@@ -3026,6 +3083,9 @@ export function WorldPlanAgentConversation({
   const [buildReply, setBuildReply] = useState<{
     scopeKey: string; conversationId: string | null; turnId: string; text: string; sequence: number;
   } | null>(null);
+  const [buildRetrieval, setBuildRetrieval] = useState<{
+    scopeKey: string; conversationId: string | null; turnId: string; frames: RetrievalFrame[];
+  } | null>(null);
   const [buildReplyTiming, setBuildReplyTiming] = useState<{
     scopeKey: string; conversationId: string | null; measurements: string;
   } | null>(null);
@@ -3037,6 +3097,7 @@ export function WorldPlanAgentConversation({
       && observedBuildConversationId !== observer.conversationId))) {
       buildReplyObserver.current = null;
       setBuildReply(null);
+      setBuildRetrieval(null);
     }
   }, [scopeKey, observedBuildConversationId]);
   const lastVisibleBuildReply = useRef<{ turnId: string; sequence: number } | null>(null);
@@ -3724,7 +3785,7 @@ export function WorldPlanAgentConversation({
           if(own.stored.serialized!==stored.serialized)throw new Error('The retained rejection differs from the pending request. Both copies were preserved.');
           if(!await clearSavedPlayTurn(stored))throw new Error('The rejected request is retained. Check its pending-copy cleanup before sending.');
           if(!active)return;
-          const turnId=stored.request.turn_id;sharedConversation?.setPendingTurn(current=>current?.turnId===turnId?null:current);stored=null;
+          stored=readPendingPlayTurn(verifiedWorldId);
         }
       }
       setPendingPlayTurn(stored);
@@ -4443,14 +4504,35 @@ export function WorldPlanAgentConversation({
         if (current !== stored.serialized) throw new Error("The retained request changed. Its recovery copy needs inspection.");
         // A kept envelope is immutable. Ending its local review never removes it.
       } else {
-        if (stored.storageKey !== pendingPlayTurnStorageKey(stored.request.owner_scope.world_id)) throw new Error("Unknown request recovery location.");
-        if (current === stored.serialized) window.localStorage.removeItem(stored.storageKey);
-        if (window.localStorage.getItem(stored.storageKey) !== null) {
-          throw new Error("The pending recovery copy could not be cleared. It was retained.");
+        const world = stored.request.owner_scope.world_id;
+        if (stored.storageKey !== legacyPendingKey(world) && stored.storageKey !== canonicalPendingKey(world, stored.request.turn_id))
+          throw new Error("Unknown request recovery location.");
+        if (current === stored.serialized) {
+          // Older tabs can resend unchanged legacy bytes. Unless the owner has
+          // confirmed a terminal turn, retain an inspectable copy before hiding it.
+          if (stored.storageKey === legacyPendingKey(world) && !confirmedTerminal) {
+            const kept = keptTurnKey(stored), existing = window.localStorage.getItem(kept);
+            if (existing !== null && existing !== stored.serialized) throw new Error("A different retained request already uses this identity.");
+            if (existing === null) window.localStorage.setItem(kept, stored.serialized);
+            if (window.localStorage.getItem(kept) !== stored.serialized) throw new Error("The legacy request could not be retained.");
+          }
+          retirePendingTurn(window.localStorage, world, stored.storageKey, stored.serialized);
         }
       }
-      setPendingPlayTurn(null);
-      setPendingPlayLoadError(null);
+      // Failure to inspect a later request must not undo a successful retirement
+      // or prevent a caller from restoring the rejected request's composer.
+      try {
+        const next = readPendingPlayTurn(stored.request.owner_scope.world_id);
+        setPendingPlayTurn(next);
+        sharedConversation?.setPendingTurn(current => {
+          if (current && current.turnId !== stored.request.turn_id) return current;
+          return next ? {surface: next.request.surface.surface_id, turnId: next.request.turn_id} : null;
+        });
+        setPendingPlayLoadError(null);
+      } catch (reason) {
+        setPendingPlayTurn(null);
+        setPendingPlayLoadError(reason instanceof Error ? reason.message : "Saved requests need inspection.");
+      }
       return true;
     } catch (reason) {
       setPendingPlayLoadError(reason instanceof Error ? reason.message : "Could not clear the saved Play request.");
@@ -4504,7 +4586,7 @@ export function WorldPlanAgentConversation({
       || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || buildCompose.busy || playCompose.busy) return;
     try {
       if (localStorage.getItem(keptTurnKey(stored)) !== stored.serialized) throw new Error('The retained request changed. No request was restored.');
-      if (localStorage.getItem(pendingPlayTurnStorageKey(stored.request.owner_scope.world_id)) !== null) throw new Error('Another pending request needs recovery. It was not replaced.');
+      if (readPendingPlayTurn(stored.request.owner_scope.world_id) !== null) throw new Error('Another pending request needs recovery. It was not replaced.');
       // Review the verified retained envelope directly. Writing it into the
       // shared pending slot could race a different tab's newly saved request.
       setPendingPlayTurn(stored);
@@ -4538,7 +4620,8 @@ export function WorldPlanAgentConversation({
             sharedConversation?.setPendingTurn({surface:current.request.surface.surface_id,turnId:current.request.turn_id});
             throw new Error('Another pending request needs recovery. It was not replaced or retried.');
           }
-          const storageKey=pendingPlayTurnStorageKey(request.owner_scope.world_id);
+          const storageKey=canonicalPendingKey(request.owner_scope.world_id, request.turn_id);
+          assertSavedTurnIdentity({storageKey, serialized: retained.serialized, request});
           localStorage.setItem(storageKey,retained.serialized);
           if(localStorage.getItem(storageKey)!==retained.serialized)throw new Error('The exact saved request could not be reserved. Nothing was retried.');
           return {storageKey,serialized:retained.serialized,request};
@@ -4595,16 +4678,17 @@ export function WorldPlanAgentConversation({
         if(key)guidance?.recordConversationDispatch(key,tourDispatch);
       }
       void correlation.then(key=>setSubmittedMessage(current=>current?.id===request.turn_id?{...current,idempotencyKey:key}:current));
+      const ownsBuildObservation = () => !(buildReplyObserver.current?.token !== token
+              || requestRef.current?.token !== token || !latestRef.current.mounted
+              || latestRef.current.verifiedWorldId !== request.owner_scope.world_id
+              || !surfaceVisibleRef.current
+              || (historySnapshotRef.current?.conversation_id ?? null) !== originConversationId);
       const response = await (request.primary_work.kind === "build"
         ? postWorldBuildAgentTurn(request as WorldBuildAgentTurnRequestV1, progress=>{
             if(latestRef.current.buildPlacementEpoch!==constructionEpoch)constructionRetired=true;
             if(!constructionRetired&&requestRef.current?.token===token&&latestRef.current.mounted)buildCompose.observeConstruction(progress);
           }, observeBuildReply ? event => {
-            if (buildReplyObserver.current?.token !== token
-              || requestRef.current?.token !== token || !latestRef.current.mounted
-              || latestRef.current.verifiedWorldId !== request.owner_scope.world_id
-              || !surfaceVisibleRef.current
-              || (historySnapshotRef.current?.conversation_id ?? null) !== originConversationId) return;
+            if (!ownsBuildObservation()) return;
             if (event.kind === "context_ready") {
               markBuildReply("context-ready");
               return;
@@ -4613,6 +4697,12 @@ export function WorldPlanAgentConversation({
               scopeKey, conversationId: originConversationId, turnId: request.turn_id,
               text: (current?.turnId === request.turn_id ? current.text : "") + event.text,
               sequence: event.sequence,
+            }));
+          } : undefined, observeBuildReply ? frames => {
+            if (!ownsBuildObservation()) return;
+            setBuildRetrieval(current => ({
+              scopeKey, conversationId: originConversationId, turnId: request.turn_id,
+              frames: [...(current?.turnId === request.turn_id ? current.frames : []), ...frames],
             }));
           } : undefined)
         : postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1));
@@ -4763,7 +4853,7 @@ export function WorldPlanAgentConversation({
         }
       }
       if (requestRef.current?.token !== token || !latestRef.current.mounted) return;
-      if (await clearSavedPlayTurn(stored)) sharedConversation?.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
+      if (await clearSavedPlayTurn(stored,true)) sharedConversation?.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
     } catch (reason) {
       if (requestRef.current?.token !== token || !latestRef.current.mounted) return;
@@ -4775,7 +4865,7 @@ export function WorldPlanAgentConversation({
       if (terminalMatches && sharedConversation) {
         if (buildTargetUnavailable) setError(reason.message);
         const staged=await stageAutomaticRecovery(sharedConversation.history!,stored);
-        const cleared=staged||await clearSavedPlayTurn(stored);
+        const cleared=staged||await clearSavedPlayTurn(stored,true);
         if(requestRef.current?.token!==token||!latestRef.current.mounted)return;
         if(cleared)sharedConversation.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
 
@@ -4811,7 +4901,7 @@ export function WorldPlanAgentConversation({
           if(!(reason instanceof LiveApiError)||!REJECTED_REFERENCE_CODES.includes(reason.code??'')){setError('This rejection needs its original saved-request recovery. Nothing was replaced or resent.');return;}
           try{retainRejectedReference(stored,reason.code!);}
           catch(retentionError){
-            try{setPendingPlayTurn(readPendingPlayTurn(request.owner_scope.world_id));}catch(loadError){setPendingPlayLoadError(String(loadError));}
+            try{setPendingPlayTurn(readPendingPlayTurn(request.owner_scope.world_id));}catch(loadError){setPendingPlayTurn(null);setPendingPlayLoadError(String(loadError));}
             setError(String(retentionError));return;
           }finally{refreshRejectedRequests(request.owner_scope.world_id);}
         }
@@ -4850,7 +4940,10 @@ export function WorldPlanAgentConversation({
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
     } finally {
       if (buildReplyObserver.current?.token === token) buildReplyObserver.current = null;
-      if (observeBuildReply) setBuildReply(current => current?.turnId === request.turn_id ? null : current);
+      if (observeBuildReply) {
+        setBuildReply(current => current?.turnId === request.turn_id ? null : current);
+        setBuildRetrieval(current => current?.turnId === request.turn_id ? null : current);
+      }
       if (requestRef.current?.token === token) {
         requestRef.current = null;
         setSending(false);
@@ -4877,8 +4970,7 @@ export function WorldPlanAgentConversation({
         localStorage.setItem(markerKey,markerBytes);
         if(localStorage.getItem(markerKey)!==markerBytes)throw new Error('The recovery continuation could not be verified.');
         if(localStorage.getItem(stored.storageKey)!==stored.serialized)return false;
-        localStorage.removeItem(stored.storageKey);
-        if(localStorage.getItem(stored.storageKey)!==null)throw new Error('The original pending request could not be released.');
+        retirePendingTurn(localStorage,world,stored.storageKey,stored.serialized);
         return true;
       });
       if(saved&&latestRef.current.mounted&&latestRef.current.verifiedWorldId===world){
@@ -4899,7 +4991,7 @@ export function WorldPlanAgentConversation({
     const request=stored.request;
     if(automaticRecoveryActive.current===request.turn_id)return true;
     if(request.surface.surface_id!=='build'||request.primary_work.kind!=='build'
-      ||stored.storageKey!==pendingPlayTurnStorageKey(request.owner_scope.world_id)
+      ||stored.storageKey!==canonicalPendingKey(request.owner_scope.world_id,request.turn_id)
       ||request.owner_scope.world_id!==verifiedWorldId||('reviewed_step' in request&&request.reviewed_step)
       ||!page.conversation_id||page.active_conversation_id!==page.conversation_id)return false;
     const key=await worldTurnIdempotencyKey(request.owner_scope.world_id,request.turn_id);
@@ -4910,7 +5002,9 @@ export function WorldPlanAgentConversation({
       ||latestRef.current.verifiedWorldId!==request.owner_scope.world_id
       ||!historySnapshotRef.current||!sameHistoryPointer(page,historySnapshotRef.current))return false;
     const turn=matches[0],context=turn.retry_context;
-    if(!context?.eligible||context.author_interaction||context.reference_image_id||automaticRecoverySeen.current.has(key))return false;
+    if(!context?.eligible||context.author_interaction||context.reference_image_id)return false;
+    // A refresh while recovery is active or already refused must not retire its original.
+    if(automaticRecoverySeen.current.has(key))return true;
     if(!isBuild||!visible||!surfaceVisibleRef.current||request.primary_work.object_id!==latestRef.current.buildDocumentId||!buildMode?.composeBridge){
       if(!deferred)await deferAutomaticRecovery(stored,turn,page.conversation_id);
       // An eligible request must remain pending if the durable handoff fails.
@@ -4963,13 +5057,14 @@ export function WorldPlanAgentConversation({
         retry_of:{turn_id:retry.turn_id,revision:retry.revision,retained_snapshot_sha256:original.snapshot_sha256},
         ...(original.authored_references?{build_authored_references:original.authored_references}:{}),
       };
-      const storageKey=pendingPlayTurnStorageKey(world),serialized=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
+      const storageKey=canonicalPendingKey(world, request.turn_id),serialized=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
       await withPendingTurnSlot(world,()=>{
         if(requestRef.current?.token!==token||!latestRef.current.mounted||!surfaceVisibleRef.current||!latestRef.current.buildSurface
           ||latestRef.current.verifiedWorldId!==world||latestRef.current.buildPlacementFenceKey!==placementFence
           ||latestRef.current.buildPlacementEpoch!==placementEpoch||!originalHistory||!historySnapshotRef.current
           ||!sameHistoryPointer(originalHistory,historySnapshotRef.current))throw new Error('The page or conversation changed. Nothing was sent.');
-        if(window.localStorage.getItem(storageKey)!==null)throw new Error('An earlier request still needs recovery.');
+        if(readPendingPlayTurn(world)!==null)throw new Error('An earlier request still needs recovery.');
+        assertSavedTurnIdentity({storageKey, serialized, request});
         window.localStorage.setItem(storageKey,serialized);
         if(window.localStorage.getItem(storageKey)!==serialized)throw new Error('The exact retry could not be retained. Nothing was sent.');
       });
@@ -5129,27 +5224,38 @@ export function WorldPlanAgentConversation({
       }
       if(explicitRequest&&!ownsSurfaceConversationRequest(explicitRequest))return;
       setBuildPlacementFailure(null);
-      const storageKey = pendingPlayTurnStorageKey(source.worldId);
+      const storageKey = canonicalPendingKey(source.worldId, request.turn_id);
       const serialized = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request });
       try {
         await withPendingTurnSlot(source.worldId,()=>{
           if(!buildStorageGuard())throw new Error('The page changed. Nothing was sent.');
-          const existing=window.localStorage.getItem(storageKey);
-          if(freshBuildRetry?.deferred){
-            const deferred=freshBuildRetry.deferred;
-            if(existing!==null||localStorage.getItem(deferred.markerKey)!==deferred.markerBytes
+          const original=freshBuildRetry?.originalStored;
+          const deferred=freshBuildRetry?.deferred;
+          const entries=pendingTurnEntries(window.localStorage,source.worldId);
+          if(deferred){
+            if(entries.length || localStorage.getItem(deferred.markerKey)!==deferred.markerBytes
               ||localStorage.getItem(deferred.retainedKey)!==deferred.stored.serialized)
               throw new Error('The original recovery request changed. Nothing was sent.');
-          } else if(freshBuildRetry?.originalStored){
-            if(freshBuildRetry.originalStored.storageKey!==storageKey||existing!==freshBuildRetry.originalStored.serialized)
+          } else if(original){
+            if(original.storageKey!==canonicalPendingKey(source.worldId,original.request.turn_id)
+              ||localStorage.getItem(original.storageKey)!==original.serialized
+              ||entries.some(entry=>entry.key!==original.storageKey||entry.bytes!==original.serialized))
               throw new Error('The original recovery request changed. Nothing was sent.');
-          } else if(existing!==null)throw new Error("An earlier request still needs recovery.");
+            assertSavedTurnIdentity(original);
+            const kept=keptTurnKey(original),existing=localStorage.getItem(kept);
+            if(existing!==null&&existing!==original.serialized)throw new Error('A different retained request already exists.');
+            localStorage.setItem(kept,original.serialized);
+            if(localStorage.getItem(kept)!==original.serialized)throw new Error('The original request could not be retained.');
+          } else if(entries.length)throw new Error("An earlier request still needs recovery.");
+          assertSavedTurnIdentity({storageKey,serialized,request});
           window.localStorage.setItem(storageKey,serialized);
           if(window.localStorage.getItem(storageKey)!==serialized)throw new Error("Could not preserve the exact request.");
-          if(freshBuildRetry?.deferred){
-            localStorage.removeItem(freshBuildRetry.deferred.markerKey);
-            if(localStorage.getItem(freshBuildRetry.deferred.markerKey)!==null)throw new Error('The recovery continuation could not be retired.');
+          if(original&&!deferred)retirePendingTurn(window.localStorage,source.worldId,original.storageKey,original.serialized);
+          if(deferred){
+            localStorage.removeItem(deferred.markerKey);
+            if(localStorage.getItem(deferred.markerKey)!==null)throw new Error('The recovery continuation could not be retired.');
           }
+
         });
       } catch (reason) {
         if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===source.worldId&&latestRef.current.buildDocumentId===source.documentId){
@@ -5217,13 +5323,14 @@ export function WorldPlanAgentConversation({
       message,
     };
     const playRunFence = JSON.stringify(admittedRun);
-    const storageKey = pendingPlayTurnStorageKey(admittedRun.worldId);
+    const storageKey = canonicalPendingKey(admittedRun.worldId, request.turn_id);
     const serialized = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request });
     try {
       await withPendingTurnSlot(admittedRun.worldId,()=>{
         if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
           ||latestRef.current.verifiedWorldId!==admittedRun.worldId||latestRef.current.playRunFence!==playRunFence)throw new Error('The session changed. Nothing was sent.');
-        if (window.localStorage.getItem(storageKey) !== null) throw new Error("An earlier Play request still needs recovery.");
+        if (readPendingPlayTurn(admittedRun.worldId) !== null) throw new Error("An earlier Play request still needs recovery.");
+        assertSavedTurnIdentity({storageKey, serialized, request});
         window.localStorage.setItem(storageKey, serialized);
         if (window.localStorage.getItem(storageKey) !== serialized) throw new Error("Browser storage did not preserve the exact Play request.");
       });
@@ -6873,7 +6980,8 @@ export function WorldPlanAgentConversation({
           &&latestRef.current.verifiedWorldId===pending.context.world_id
           &&latestRef.current.buildPlacementFenceKey===pending.fence&&latestRef.current.buildPlacementEpoch===pending.epoch;
         if(sameScope){
-          if(!pending.deferred)await clearSavedPlayTurn(pending.stored,true);
+          // Keep the exact request available when grant or capture fails; a
+          // terminal server turn alone does not preserve its local envelope.
           if(!latestRef.current.mounted||latestRef.current.verifiedWorldId!==pending.context.world_id)return;
           if(!(reason instanceof LiveApiError&&reason.status===409
             &&reason.message==='Automatic recovery was already attempted for this request'))
@@ -7109,7 +7217,7 @@ export function WorldPlanAgentConversation({
   const renderReplyDetails = (turn: WorldAgentConversationHistoryTurn, loaded: boolean, content?: React.ReactNode, previewReady = false, savedReview = false) => {
     const key = `${verifiedWorldId}\u001f${turn.turn_id}`;
     const open = Boolean(openedTraceTurns[key]);
-    return <ConversationReplyDetails key={`details:${scopeKey}:${turn.turn_id}`} id={`buddy-details-${turn.turn_id}`}
+    return <><ConversationReplyDetails key={`details:${scopeKey}:${turn.turn_id}`} id={`buddy-details-${turn.turn_id}`}
       open={open} onOpenChange={next => setOpenedTraceTurns(current => current[key] === next ? current : {...current, [key]: next})}
       loaded={loaded} load={signal => inspectSavedMessage(turn, signal)} reviewLabel={savedReview ? 'Review new page' : undefined}
       showSources={Boolean(!previewReady && turn.assistant_text && turn.lifecycle_status === 'completed' && !buildCompose.items.some(item => item.originTurnId === turn.turn_id))}>
@@ -7123,7 +7231,10 @@ export function WorldPlanAgentConversation({
         <p className="world-plan-agent-conversation__context">Turn {turn.sequence} · {turn.lifecycle_status} · {historyTurnProvenanceLabel(turn)}</p>
         {turn.lifecycle_status === 'completed' && renderGraphContextHistory(turn)}
       </details></TraceDiagnostics>
-    </ConversationReplyDetails>;
+    </ConversationReplyDetails>
+      {verifiedWorldId && history?.conversation_id && turn.lifecycle_status !== "accepted" && turn.lifecycle_status !== "running" &&
+        <BuddyInlineRetrieval worldId={verifiedWorldId} turnId={turn.turn_id} conversationId={history.conversation_id} />}
+    </>;
   };
   const renderConversationEvent = (event: WorldConversationDisplayEvent,
     previousAttempts: WorldConversationDisplayEvent[] = [], historicalAttempt = false): React.ReactNode => {
@@ -8055,6 +8166,10 @@ export function WorldPlanAgentConversation({
             ) : null}
           </article>
         ) : null}
+        {isBuild && visible && sending && buildRetrieval?.scopeKey === scopeKey
+          && buildRetrieval.conversationId === (history?.conversation_id ?? null)
+          && buildRetrieval.frames.some(frame => frame.stage === "native_retrieval")
+          && <LiveRetrieval key={buildRetrieval.turnId} frames={buildRetrieval.frames} />}
         {visibleBuildReply && (
           <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
             aria-hidden="true" data-build-reply-preview data-build-reply-sequence={visibleBuildReply.sequence}

@@ -31,7 +31,7 @@ from application_state.errors import (
 from application_state.unit_of_work import unit_of_work
 from .native_replay import native_assertion_steps, native_discovery_replay
 from .neighborhood_replay import effective_retrieval_selections
-from .neighborhood_replay import replay_exclusion_steps
+from .neighborhood_replay import replay_exclusion_steps, replay_retrieval_intent
 
 
 def _load_trace(payload: object) -> TurnContextTraceV1:
@@ -529,6 +529,7 @@ class TurnContextTraceStore:
                 "effective_retrieval_selections": effective_retrieval_selections(turn[0], start=trace.execution_start_sequence, stop=next_start) or None,
                 "native_assertion_steps": native_steps or None,
                 "native_discovery_replay": native_discovery_replay(turn[2], turn[0], stop=next_start) if trace.attempt == 1 else None,
+                "retrieval_intent": replay_retrieval_intent(turn[0], start=trace.execution_start_sequence, stop=next_start),
                 "retrieval_exclusion_steps": exclusion_steps or None,
                 "graph_replay_order": graph_order,
             })

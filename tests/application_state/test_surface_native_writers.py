@@ -668,6 +668,19 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
             raise RuntimeError(failure)
 
     with monkeypatch.context() as patch:
+        from application_state.agent_conversation import repository
+
+        statement_modes = []
+        execute = psycopg.Cursor.execute
+
+        def observe_settlement(cursor, query, *args, **kwargs):
+            if isinstance(query, str) and "UPDATE agent.turn SET graph_context_execution=expected.execution" in query:
+                statement_modes.append("compact" if query.startswith("WITH prefix AS MATERIALIZED") else "full")
+            return execute(cursor, query, *args, **kwargs)
+
+        patch.setattr(psycopg.Cursor, "execute", observe_settlement)
+        if failure == "after_commit":
+            patch.setattr(repository, "_writer_prefix_digest", lambda _prefix: b"\x00" * 32)
         if failure:
             patch.setattr(service, "unit_of_work", write_fault)
             if failure == "extra_suffix":
@@ -677,14 +690,27 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
                 with pytest.raises(RuntimeError, match=failure):
                     session.execute(PlanSessionCommand.WRITER, **fields)
         else:
-            from application_state.agent_conversation import repository
-
             def unexpected_reopen(*args, **kwargs):
                 pytest.fail("Writer settlement decoded the Turn again")
 
+            lock_image = repository._lock_plan_session_image
+            compact_sizes = []
+
+            def observe_compact_image(conn, world_id, turn_id, *, execution_digest=False):
+                image = lock_image(conn, world_id, turn_id, execution_digest=execution_digest)
+                if execution_digest:
+                    compact_sizes.append(len(dict(image[0])["graph_context_execution"]))
+                return image
+
             patch.setattr(repository, "lock_turn", unexpected_reopen)
+            patch.setattr(repository, "_lock_plan_session_image", observe_compact_image)
             updated, fresh = session.execute(PlanSessionCommand.WRITER, **fields)
             assert fresh
+            assert compact_sizes == [32]
+    if failure is None:
+        assert statement_modes == ["compact"]
+    elif failure == "after_commit":
+        assert statement_modes == ["compact", "full"]
     with pytest.raises(ApplicationStateConflictError, match="sealed"):
         session.execute(PlanSessionCommand.WRITER, **fields)
     reopened = AgentConversationService().inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)

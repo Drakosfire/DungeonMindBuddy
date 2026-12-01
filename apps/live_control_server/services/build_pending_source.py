@@ -83,6 +83,9 @@ class PendingBuildSourcePreparation:
 
     def prepare(self, adapter):
         """Publish host contexts only after the transactional access owner returns."""
+        from .plan_source_turn import prepare_source_and_graph
+        from .build_construction_stream import observe_native_discovery, observe_retrieval, retrieval_sink
+
         if not uses_build_source_observation(adapter._broker_execution()):
             raise ValueError('Pending source owner cannot prepare another action family')
         receipt = adapter._broker_receipt()
@@ -92,13 +95,22 @@ class PendingBuildSourcePreparation:
         stored = observed_build_source(receipt, adapter._broker_execution())
         prepared = []
         if stored is None:
-            pending_source_work(adapter._broker_execution())
+            pending_source_work(adapter._broker_execution(), allow_missing_target=True)
             if (observed.binding is None or (observed.requested_or_observed_revision is None
                                              and not observed.deferred_head)):
                 return False  # No later World/head may substitute for an unobserved scope.
             def materialize(turn):
-                context, authority = self._source(turn)
-                query_context, query = self.resolve_query(turn, context)
+                if retrieval_sink.get() is not None:
+                    from application_state.agent_conversation.build_intentional_response import SOURCE_NEED_OPTIONS
+                    work = next((event for event in adapter._broker_execution().events
+                                 if type(event) is ledger.BuildRequestedWorkResolutionV1), None)
+                    scope = work.resolution.get('source_scope') if work is not None else None
+                    if scope in SOURCE_NEED_OPTIONS:
+                        observe_retrieval({'stage': 'intent', 'options': SOURCE_NEED_OPTIONS, 'selected': scope})
+                    observe_retrieval({'stage': 'native_retrieval'})
+                query_context, query, context, authority = prepare_source_and_graph(
+                    lambda: self._source(turn), resolve_query=lambda source: self.resolve_query(turn, source),
+                )
                 if (type(query) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)
                         or (type(query) is NativeGraphQueryV4 and (query_context is None or query_context.query != query))
                         or (type(query) is NativePlanQueryUnavailableV1 and query_context is not None)):
@@ -110,9 +122,15 @@ class PendingBuildSourcePreparation:
                 event_id=uuid4(), materialize_source=materialize, authorize_current_access=self._authorize))
         else:
             def reopen(turn, source):
-                context, _ = self._source(turn, source)
                 query = source[1]
-                query_context = self.reopen_query(query, self.principal) if type(query) is NativeGraphQueryV4 else None
+
+                def reopen_recorded_query(_):
+                    context = self.reopen_query(query, self.principal) if type(query) is NativeGraphQueryV4 else None
+                    return context, query
+
+                query_context, _, context, _ = prepare_source_and_graph(
+                    lambda: self._source(turn, source), resolve_query=reopen_recorded_query,
+                )
                 if query_context is not None and query_context.query != query:
                     raise ValueError('Pending query reopening changed its original discovery')
                 if type(query) is NativeGraphQueryV4 and query_context is None:
@@ -131,6 +149,8 @@ class PendingBuildSourcePreparation:
             raise ValueError('Pending host contexts differ from the admitted authority and query')
         adapter.native_corpus_context, adapter.native_source_authority = context, authority
         adapter.native_query_context, adapter.native_query = query_context, query
+        if stored is None:
+            observe_native_discovery(query)
         return True
 
 
@@ -151,9 +171,8 @@ def prepare_pending_native_source(adapter):
         if len(work) != 1:
             raise ValueError('Pending preparation requires one admitted work decision')
         work, = work
-        if (work.resolution.get('barrier') is not None
-                or work.resolution.get('source_scope') not in {'source_lookup', 'uncertain'}
-                or work.requested_work in {'review_blank_lore_page', 'clarify_request', 'clarify_creation'}):
+        from application_state.agent_conversation.build_source_free import pending_work_requests_evidence
+        if not pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):
             return False
         from application_state.agent_conversation.build_related_pages import RelatedPageRead
         if any(type(event) is RelatedPageRead for event in execution.events):
@@ -161,7 +180,7 @@ def prepare_pending_native_source(adapter):
             decisions = [event for event in execution.events if type(event) is BuildAppCoverageDecidedV1]
             if len(decisions) != 1 or decisions[0].verdict != 'native_sources_required':
                 return False
-            pending_source_work(execution)
+            pending_source_work(execution, allow_missing_target=True)
     owner = adapter.pending_build_source_preparation
     if type(owner) is not PendingBuildSourcePreparation:
         raise ValueError('Pending native preparation has no current host owner')

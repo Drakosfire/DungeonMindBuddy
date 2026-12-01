@@ -1,6 +1,14 @@
 # Continue an eligible failed Build request in the active editor
 
-**ACTIVE serial editor slice based on merged main.** The user's recovery-through-production objective remains active. Branch `codex/recovery-automatic-editor` is rebased on #5316's main merge `861413ca40fbba80a0568152798ae5d4abf7531f`, following #5307, #5274 and #5282. Repeat exact-head focused verification and independent review. The existing older-tab qualification hold below remains in force. This owner uses the existing checkout serially; the serving port is separate.
+## Current canonical-storage re-anchor
+
+The serial editor branch is re-anchored on Buddy main `f10f34bca8152fb8562aaaa14d611905c5a5aec3`, after the compatible per-turn reader and writer were delivered. The active write scope remains the editor, retry API, focused tests and this handoff; the action catalog entry also records the changed recovery boundary. The current serving parent is `849bac84263c1d45f1e1f2c389477359919c171d`. The source PR must merge first; its serving port must then be based on the actual current serving parent and qualified before deployment.
+
+Use the canonical per-turn key for automatic continuation. Keep legacy shared-slot recovery manual: old tabs do not participate in the lock, so never replace or remove their shared bytes. Retain the exact original before installing a successor; validate all pending entries and same-ID copies, and retire the original only after the successor is durable. The existing deferred marker retains the original through navigation. Grant, stale scope, unknown effects and consumed root allowance remain server-owned fences. A refused automatic attempt retains the exact request for user recovery.
+
+Focused mounted cases exercise canonical success, refusal, legacy handling, refresh, navigation, storage failures and retry races; retry API and storage unit tests cover their own boundaries. These mocks do not prove mixed-version browser/server owner effects, live provider success, rollback compatibility or a general durable no-progress budget. The old-tab and delivery qualification holds remain; no deployment or full-goal completion is implied.
+
+**ACTIVE serial editor slice.** The user's recovery-through-production objective remains active. Branch `codex/recovery-automatic-editor` follows the merged #5316, #5307, #5274 and #5282 predecessors and is re-anchored on the main revision above. Repeat exact-head focused verification and independent review. The existing older-tab qualification hold below remains in force. This owner uses the existing checkout serially; the serving port is separate.
 
 Ordinary outcome: while the original Build page and conversation remain active,
 a just-submitted request that history proves failed can receive one server-granted

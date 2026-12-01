@@ -513,7 +513,7 @@ class PlanJevDispatch:
                 selected_fields.update(operation=first_batch.operation if first_batch is not None else None,
                     selected_handles=list(first_batch.selected_handles) if first_batch is not None else [],
                     post_read_plan=first_batch.post_read_plan if first_batch is not None else None)
-            if not pending and (opening or not semantic):
+            if (not pending and (opening or not semantic)) or (pending and native and not semantic):
                 from application_state.agent_conversation.jev_retrieval_contract import retrieval_exclusions_for_replay
                 selected_fields["exclusion_replay"] = retrieval_exclusions_for_replay(
                     self.parent, result, requested_work=selected_fields.get("requested_work") if opening else None,
@@ -561,6 +561,10 @@ class PlanJevDispatch:
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     'record_plan_requested_work_selection' if semantic else 'record_plan_jev_retrieval_selection',
                     'selection', event, producer_proof=self.proof))
+            if pending and native and not semantic:
+                from .build_construction_stream import observe_retrieval_exclusions
+
+                observe_retrieval_exclusions(event.exclusion_replay)
             fallback = result.answers.get("operation")
             if (not semantic and selected.operation == "finish_retrieval"
                     and fallback is not None and fallback.selected == "finish_with_gaps"):

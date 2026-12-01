@@ -33,6 +33,9 @@ from .native_retrieval import (
     NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1, NativePlanGraphNeedAuthorizedV1, NativeReadBatchConcludedV1,
     NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
 )
+from .native_play_source_settlement import (
+    NativePlaySourceSettledV1, NativePlaySourceStartedV1, play_source_state,
+)
 from .native_plan_opening import (
     NativePlanAuthorScopeObservedV1, NativePlanOpeningScopeBindingV1, bind_opening_author_scope,
     resolve_composed_opening,
@@ -563,6 +566,9 @@ def effective_native_query(context, execution):
         _, query = prepared_pending_source(context, execution)
         return query
     query = context.native_query
+    from .native_context import NativePlayWorldPendingV1
+
+    play_source = play_source_state(context, execution)
     if type(query) is NativeBuildRequestQueryV1:
         from .build_pending_native import observed_build_source
 
@@ -570,6 +576,8 @@ def effective_native_query(context, execution):
         return source[1] if source is not None else query
     from .native_plan_graph_need import validate_pending_graph
     plan_effective = validate_pending_graph(context, execution)
+    if type(query) is NativePlayWorldPendingV1:
+        return play_source.query if play_source is not None else None
     if type(query) is NativePlanGraphQueryPendingV1:
         return plan_effective
     settlements = [e for e in execution.events if type(e) is NativeBuildQuerySettledV1]
@@ -663,6 +671,7 @@ SurfaceNativeEvent = Annotated[
     | t.BuildGeneratedImageCompletionBindingV1
     | t.BuildImageMoveCompletionBindingV1
     | t.PlanJevRetrievalSelectionV1 | NativeRetrievalSelectedV1 | NativeRetrievalSelectedV2 | NativePlayIntentSelectedV1 | NativeReadBatchConcludedV1 | t.PlanRequestedWorkSelectedV2 | NativePlanRequestedWorkSelectedV3 | NativePlanOpeningSelectedV1 | NativePlanOpeningSelectedV2 | NativePlanOpeningSelectedV3
+    | NativePlaySourceStartedV1 | NativePlaySourceSettledV1
     | t.NativeBodySearchAuthorizedV1 | t.NativeInitialSourceSearchAuthorizedV1 | t.NativePlanRequestSearchAuthorizedV1 | t.NativeBodySearchObservedV1
     | t.NativeBodyReadAuthorizedV1 | t.NativeBodyReadObservedV1 | t.NativeAuthoredSourceReadV1
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
@@ -859,7 +868,7 @@ def _validate_build_request_events(execution):
             from .build_source_free import pending_source_work
             if app_catalog_observed or settled:
                 raise ValueError("Pending App catalog may be observed once before native settlement")
-            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}))
+            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}), allow_missing_target=True)
             if (event.work_event_id != work.event_id
                     or event.pending_context_receipt_sha256 != execution.context_receipt_sha256):
                 raise ValueError("Pending App catalog differs from its evidence-seeking work")
@@ -887,15 +896,12 @@ def _validate_build_request_events(execution):
             page_reads.add(event.page.document_id)
         elif type(event) is NativeBuildSourceSettledV1:
             from .build_source_free import pending_source_work
-            pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}))
+            pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}), allow_missing_target=True)
             work = [e for e in execution.events[:event.sequence]
                     if type(e) is t.BuildRequestedWorkResolutionV1]
             if (settled or len(work) != 1
                     or event.pending_context_receipt_sha256 != execution.context_receipt_sha256
-                    or event.work_event_id != work[0].event_id
-                    or work[0].resolution.get("barrier") is not None
-                    or work[0].resolution.get("source_scope") not in {"source_lookup", "uncertain"}
-                    or work[0].requested_work in {"review_blank_lore_page", "clarify_request", "clarify_creation"}):
+                    or event.work_event_id != work[0].event_id):
                 raise ValueError("Source settlement requires its unique evidence-seeking work decision")
             if (isinstance(event.native_query, NativeGraphQueryV4)
                     and event.native_query.question != execution.policy.action.intent.message):

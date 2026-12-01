@@ -4,12 +4,15 @@ from __future__ import annotations
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
+import logging
+import os
 from types import MappingProxyType
 from collections.abc import Callable
 from typing import Any
 
 from dungeonmind.application.vnext import (
     open_admitted_native_text,
+    open_admitted_native_text_batch,
     open_native_text_source_access_context,
     refresh_native_text_source_access_context,
     refresh_native_text_source_access_scope,
@@ -30,6 +33,7 @@ from . import native_registry_source as native
 
 # One exact immutable proof and parsed revision per worker. The source view is request-owned.
 _turn_revision_proof = VerifiedKnowledgeRevisionCache(max_bytes=64 * 1024 * 1024)
+_log = logging.getLogger(__name__)
 turn_parsed_revision_cache = NativeParsedRevisionCache(
     retain_evicted_records=True, max_evicted_payload_bytes=16_000_000,
 )
@@ -257,6 +261,47 @@ def read_authored_source(prepared, reference):
     return catalog, excerpt
 
 
+def _capture_event_passages(prepared, members):
+    from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
+    from dungeonmind.application.vnext.event_passage_reads import (
+        MAX_EVENT_PASSAGE_SOURCES, EventPassageRequest, EventPassageSourcePin, EventPassageTerms,
+    )
+    from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres.selective_query import read_selective_event_passages
+    from graph_memory.vnext.domain_runtime import (
+        DUNGEONBUDDY_POLICY_ID, DungeonBuddyVNextProjectionInput, build_dungeonbuddy_projection_request,
+    )
+
+    if not members:
+        return None
+    if len(members) > MAX_EVENT_PASSAGE_SOURCES:
+        _log.info("Event passage metadata unavailable: authorized source count exceeds Core limit")
+        return None
+    access = prepared.access
+    identity = access.parsed.identity
+    domain, profile = resolve_dungeonbuddy_descriptors(
+        domain_ref=identity.domain_contract_ref, profile_ref=identity.semantic_profile_ref,
+    )
+    request = build_dungeonbuddy_projection_request(DungeonBuddyVNextProjectionInput(
+        world_id=access.space_id, revision_id=access.revision_id, role="gm", scope_mode="world",
+    ), graph_schema=identity.graph_schema)
+    passage_request = EventPassageRequest(graph_revision_id=access.revision_id, sources=tuple(
+        EventPassageSourcePin(source_artifact_id=source.artifact.source_artifact_id,
+            source_revision_id=source.revision.source_revision_id,
+            content_sha256=source.revision.content_sha256) for source in members
+    ), terms=EventPassageTerms(placement_predicate="dungeonbuddy.custom:on_timeline",
+        label_predicate="dnd5e:name", observed_claim_mode="dungeonbuddy.claim:observed_event",
+        temporal_schema="dungeonbuddy.time:fictional_anchor_v1"))
+    try:
+        return read_selective_event_passages(prepared.repository, request=request,
+            passage_request=passage_request, domain_contract=domain, semantic_profile=profile,
+            domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
+            source_audience_labels=sorted(access.audience_labels))
+    except (PersistenceUnavailableError, PersistenceIntegrityError, ValueError) as exc:
+        _log.info("Event passage metadata unavailable: %s", type(exc).__name__)
+        return None
+
+
 def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                            repository=None, resolve_identity=None, prepared=None):
     """Acquire bodies only after the caller has durably authorized source search."""
@@ -289,16 +334,23 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         opened_members = []
         unavailable = 0
         if pairs:
+            if prepared.resolve_identity(managed_world_id) != prepared.binding:
+                raise ValueError("Native source ownership changed before capture")
             with access.source_view.read_scope() as source_view:
                 scoped_access = replace(access, source_view=source_view)
-                for pair, candidates in sorted(pairs.items()):
-                    for evidence in sorted(candidates, key=lambda row: row.evidence_ref_id):
-                        opened = open_admitted_native_text(scoped_access, evidence.evidence_ref_id)
+                ordered = [(pair, sorted(candidates, key=lambda row: row.evidence_ref_id))
+                           for pair, candidates in sorted(pairs.items())]
+                first_reads = open_admitted_native_text_batch(scoped_access,
+                    [candidates[0].evidence_ref_id for _, candidates in ordered])
+                for (pair, candidates), opened in zip(ordered, first_reads, strict=True):
+                    evidence = candidates[0]
+                    for fallback in candidates[1:]:
                         if opened.status == "available":
-                            if prepared.resolve_identity(managed_world_id) != prepared.binding:
-                                raise ValueError("Native source ownership changed during opening")
-                            opened_members.append((pair, evidence, opened))
                             break
+                        evidence = fallback
+                        opened = open_admitted_native_text(scoped_access, evidence.evidence_ref_id)
+                    if opened.status == "available":
+                        opened_members.append((pair, evidence, opened))
                     else:
                         unavailable += 1
                 if opened_members:
@@ -311,10 +363,12 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             member, text = _build_native_corpus_member(prepared, evidence, opened, snapshot)
             members.append(member)
             bodies[pair] = text
+        event_passages = (_capture_event_passages(prepared, members)
+                          if os.getenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED") == "1" else None)
         if prepared.resolve_identity(managed_world_id) != prepared.binding:
             raise ValueError("Native source ownership changed during capture")
         _guest_access(principal, managed_world_id)
-        return NativeCorpusCapture(authority, tuple(members), bodies, unavailable)
+        return NativeCorpusCapture(authority, tuple(members), bodies, unavailable, event_passages)
 
 
 def verify_native_corpus_member_access(*, authority, member, principal, prepared):

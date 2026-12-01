@@ -313,6 +313,10 @@ def _conversation_response_task(execution):
         if contract is None or contract['operation'] != 'answer_from_sources':
             return None
         if contract['purpose'] == 'explain_capability':
+            if (contract['requested_work'] == 'write_current_page'
+                    and contract.get('barrier') == 'current_page_target_absent'
+                    and selected.resolution.get('source_scope') == 'source_lookup'):
+                return 'missing_page_target_source_answer'
             return 'explain_capability'
         if contract['purpose'] == 'clarify':
             return 'clarify'

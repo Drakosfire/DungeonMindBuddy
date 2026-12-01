@@ -2,11 +2,10 @@ import { TraceTabContext } from './ConversationReplyDetails'
 import { nativeRetrievalActivity } from './nativeRetrievalActivity'
 import './BuddyEvidence.css'
 import './BuddyContextTrace.css'
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useState } from 'react'
 import { BuddyPromptInspector, CapturedPrompt } from './BuddyPromptInspector'
 import { traceCostEstimate } from './traceCostEstimate'
 import { authoredTraceLabel, buddyTraceText, traceSnapshotLabel } from './buddyTraceText'
-import { BuddyRetrievalReplay, replaySteps } from './BuddyRetrievalReplay'
 import { BuddyHistoricalSourcePassage } from './BuddyHistoricalSourcePassage'
 import type { BuddyTraceMaterial, BuddyTraceObservation, BuddyTraceSourcePassage, BuddyTracePromptReference, BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
 export type { BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
@@ -191,17 +190,6 @@ function CopyTrace({ trace }: { trace: BuddyTurnContextTrace }) {
     <span role="status">{status === 'copied' ? 'Trace copied.' : status === 'failed' ? 'Couldn’t copy the trace. Try again or allow clipboard access.' : ''}</span></div>
 }
 
-function RetrievalReplayDetails({ trace, initialOpen, active = true }: { trace: BuddyTurnContextTrace; initialOpen: boolean; active?: boolean }) {
-  const steps = replaySteps(trace)
-  const [replayOpen, setReplayOpen] = useState(initialOpen)
-  if (!steps.length) return null
-  return <details open={replayOpen} onToggle={event => setReplayOpen(event.currentTarget.open)}>
-    <summary>Replay retrieval</summary>
-    {replayOpen && <BuddyRetrievalReplay key={`${trace.trace_id}:${trace.attempt}`}
-      trace={trace} steps={steps} active={active} />}
-  </details>
-}
-
 function ReplyTraceOverview({ trace, passages, ownerActive }: {
   trace: BuddyTurnContextTrace; passages: BuddyTraceSourcePassage[]; ownerActive: boolean
 }) {
@@ -254,8 +242,6 @@ function ReplyTraceOverview({ trace, passages, ownerActive }: {
 export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: { trace: BuddyTurnContextTrace | null; ownerActive: boolean; replyDetails?: boolean }) {
   const [promptOpen, setPromptOpen] = useState(false)
   const tab = useContext(TraceTabContext)
-  const [visitedCrawler, setVisitedCrawler] = useState(false)
-  useEffect(() => { if (tab === 'crawler') setVisitedCrawler(true) }, [tab])
   if (!trace) return <p className="buddy-context-trace__muted">No execution trace was captured for this turn.</p>
   const failed = trace.terminal_status === 'failed' || trace.terminal_status === 'interrupted'
   const failures = trace.observations.filter((event): event is Extract<BuddyTraceObservation, {kind: 'failure'}> => event.kind === 'failure' && event.phase !== 'trace_capture')
@@ -281,8 +267,6 @@ export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: 
     {replyDetails && <div hidden={tab !== null && tab !== 'evidence'}><ReplyTraceOverview trace={trace} passages={passages} ownerActive={ownerActive} /></div>}
     {!replyDetails && <>{traceHeader}{diagnostics}</>}
     {replyDetails && failed && <p role="alert">This attempt stopped before completing a reply.</p>}
-    {replyDetails && tab !== null && <div hidden={tab !== 'crawler'}>{visitedCrawler && (replaySteps(trace).length ? <BuddyRetrievalReplay key={`${trace.trace_id}:${trace.attempt}`} trace={trace} steps={replaySteps(trace)} active={tab === 'crawler'} /> : <p>This trace contains no recorded Graph traversal. The reply may still cite other sources.</p>)}</div>}
-    {replyDetails && tab === null && <RetrievalReplayDetails trace={trace} initialOpen />}
     {replyDetails && <div hidden={tab !== null && tab !== 'timeline'}>{tab === null ? <details><summary>Execution timeline</summary>{timeline}</details> : timeline}</div>}
     {replyDetails && tab === 'prompt' && <BuddyPromptInspector trace={trace} />}
     {replyDetails && (tab === null
@@ -298,7 +282,6 @@ export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: 
       <p>Trace capture status is separate from whether the reply succeeded.</p>
     </section>}
     {!replyDetails && trace.capture_status === 'incomplete' && <p role="alert" className="buddy-context-trace__failure">Some execution evidence is missing. {trace.capture_failure_code}</p>}
-    {!replyDetails && <RetrievalReplayDetails trace={trace} initialOpen={false} />}
     {!replyDetails && <details open><summary>Execution timeline</summary>{timeline}</details>}
   </section>
 }

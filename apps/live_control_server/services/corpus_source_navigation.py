@@ -260,8 +260,11 @@ def _navigation_source_context_matches(adapter, context):
 
 
 def _navigation_query(turn):
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
     from application_state.agent_conversation.native_execution import effective_native_query, uses_build_source_observation
-    if uses_build_source_observation(turn.graph_context_execution):
+
+    if (type(turn.graph_context_receipt.native_query) is NativePlayWorldPendingV1
+            or uses_build_source_observation(turn.graph_context_execution)):
         return effective_native_query(turn.graph_context_receipt, turn.graph_context_execution)
     return turn.graph_context_receipt.native_query
 
@@ -375,7 +378,7 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.native_retrieval import source_expansion_selected
         return source_expansion_selected(self.adapter.fence.turn)
 
-    def _scoped_offers(self, rows, search):
+    def _scoped_offers(self, rows, search, *, event_nominations=frozenset()):
         turn = self.adapter.fence.turn
         if type(turn.graph_context_receipt) not in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1):
             return tuple(rows)
@@ -429,7 +432,11 @@ class NativeBodyNavigation:
             if not keywords:
                 as_of = as_of_passage_handles(turn.user_text, hits, addresses, self._source_display)
                 if as_of:
-                    narrowed = [row for row in rows if row.handle in as_of or row.handle not in addresses]
+                    as_of_pairs = {addresses[handle] for handle in as_of}
+                    preferred = {row.handle for row in narrowed}
+                    narrowed = [row for row in rows if row.handle in as_of or row.handle not in addresses
+                        or (row.handle in event_nominations and addresses[row.handle] in as_of_pairs
+                            and row.handle in preferred)]
                     rank_opening = False
             # A positive hit can prioritize known sections. Unknown metadata and
             # all full-document/Graph/Rules choices remain reachable. No literal
@@ -440,7 +447,8 @@ class NativeBodyNavigation:
                 narrowed = [row for row in narrowed if row.handle not in hits
                     or keywords & hits[row.handle] or addresses.get(row.handle) in explicit]
         if rank_opening:
-            sections = [row for row in narrowed if row.kind == 'Exact source section']
+            sections = [row for row in narrowed if row.kind == 'Exact source section'
+                        and row.handle not in event_nominations]
             strongest = max((len(hits[row.handle]) for row in sections), default=0)
             if strongest:
                 frequency = Counter(term for terms in hits.values() for term in terms)
@@ -495,7 +503,8 @@ class NativeBodyNavigation:
                     {row.handle: hits[row.handle] for row in sections}, addresses, self._source_display))
                 # The existing expansion action still exposes full-document navigation.
                 narrowed = [row for row in narrowed
-                            if row.handle in section_handles or row.handle not in addresses]
+                            if row.handle in section_handles or row.handle not in addresses
+                            or row.handle in event_nominations]
         if focus is not None and (focus.source_artifact_id, focus.source_revision_id) in addresses.values():
             from .native_source_candidate_scope import episode_campaign_source_pairs
             deferred = episode_campaign_source_pairs(focus, self._source_display)
@@ -510,7 +519,8 @@ class NativeBodyNavigation:
             explicit = explicit_source_pairs(turn.user_text,self._source_display,references)
             retained_handles = {row.handle for row in narrowed}
             narrowed = [row for row in rows if row.handle in retained_handles or addresses.get(row.handle) in explicit]
-        if len(narrowed) != len(rows):
+        if (sum(row.handle not in event_nominations for row in narrowed)
+                != sum(row.handle not in event_nominations for row in rows)):
             narrowed.append(RetrievalCandidate(handle=self.expansion_handle(),
                 label='Expand source search if the currently offered passages cannot establish the requested details',
                 kind='Expand to all other admitted native sources and matching sections; no source text is read by this choice'))
@@ -661,11 +671,19 @@ class NativeBodyNavigation:
                          and read.excerpt.selector_policy == 'native_full_document_v1')
                 for read, known in acquired)
         hits = {(row.catalog_sha256, row.section_id): row.matched_terms for row in search.matches}
+        event_labels = {}
+        if search.event_passage_projection is not None:
+            for support in search.event_passage_projection.passages:
+                event_labels.setdefault((support.catalog_sha256, support.section_id), support.label)
+        event_nominations = set()
         direct_pairs = {pair for pair, _, _ in direct.values()}
         for catalog in search.catalogs:
             name = self._source_name(catalog)
             matched = [row for row in catalog.sections if (catalog.catalog_sha256, row.section_id) in hits]
-            for section in matched:
+            for section in catalog.sections:
+                key = (catalog.catalog_sha256, section.section_id)
+                if key not in hits and key not in event_labels:
+                    continue
                 # A degenerate one-section document offers only its explicit
                 # full-document action, never an implicit whole-body section.
                 if section.byte_start == 0 and section.byte_end == catalog.body_bytes:
@@ -675,8 +693,14 @@ class NativeBodyNavigation:
                     label = section.label
                     if plan:
                         label += f" · lines {section.line_start}–{section.line_end}"
+                    if key in event_labels:
+                        label += " · Event: " + event_labels[key]
+                    if key in hits:
+                        label += " · matched terms: " + ", ".join(hits[key])
+                    else:
+                        event_nominations.add(handle)
                     rows.append(RetrievalCandidate(handle=handle,
-                        label=name + " · " + label + " · matched terms: " + ", ".join(hits[(catalog.catalog_sha256, section.section_id)]),
+                        label=name + " · " + label,
                         kind="Exact source section"))
             handle = native_full_document_handle(catalog.catalog_sha256)
             pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
@@ -686,7 +710,7 @@ class NativeBodyNavigation:
                 rows.append(RetrievalCandidate(handle=handle,
                     label="Read full document: " + name + " · matched terms: " + ", ".join(terms),
                     kind="Explicit full-document read"))
-        return self._scoped_offers(rows, search)
+        return self._scoped_offers(rows, search, event_nominations=event_nominations)
 
     def examined(self):
         from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1, native_corpus_search_handle
