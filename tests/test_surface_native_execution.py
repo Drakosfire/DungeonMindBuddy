@@ -778,6 +778,7 @@ def test_pending_play_world_resolution_follows_actual_intent(mode):
         NativePlaySourceStartedV1,
     )
     from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
+    from application_state.agent_conversation.native_replay import _replay_query
     from application_state.agent_conversation.native_plan_graph_need import effective_plan_source_authority
 
     original, record = component("play")
@@ -842,6 +843,11 @@ def test_pending_play_world_resolution_follows_actual_intent(mode):
         read_back = type(stored).model_validate_json(stored.model_dump_json(by_alias=True))
         assert validate_context_binding(context, read_back) == stored
         assert effective_native_query(context, stored) == (original.native_query if mode == "settled" else None)
+        receipt_data = context.model_dump(mode="json", by_alias=True)
+        ledger_data = stored.model_dump(mode="json", by_alias=True)
+        assert _replay_query(receipt_data, ledger_data) == (
+            original.native_query.model_dump(mode="json", by_alias=True) if mode == "settled" else None)
+        assert _replay_query(receipt_data, ledger_data, stop=5) is None
         assert _navigation_query(SimpleNamespace(
             graph_context_receipt=context, graph_context_execution=read_back,
         )) == (original.native_query if mode == "settled" else None)

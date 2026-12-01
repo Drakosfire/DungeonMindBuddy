@@ -581,6 +581,12 @@ def test_typed_execution_settles_exact_graph_query_and_rejects_late_failure():
     retained = execution(context.context_receipt_sha256, record.policy, events)
     assert validate_context_binding(context, retained) == retained
     assert effective_native_query(context, retained) == query
+    from application_state.agent_conversation.native_replay import _replay_query
+
+    receipt_data = context.model_dump(mode="json", by_alias=True)
+    ledger_data = retained.model_dump(mode="json", by_alias=True)
+    assert _replay_query(receipt_data, ledger_data) == query.model_dump(mode="json", by_alias=True)
+    assert _replay_query(receipt_data, ledger_data, stop=6) is None
     failure = NativePlanGraphQueryFailedV1(event_id=uuid4(), sequence=7,
         started_event_id=start.event_id, reason='uncertain_owner_result')
     with pytest.raises(ValueError):
