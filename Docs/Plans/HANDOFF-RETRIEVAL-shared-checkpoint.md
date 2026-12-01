@@ -273,3 +273,13 @@ Delete one diagnostic transaction per distinct body within that group. On
 interruption, distinguish issued grants from the prefix that settled. Keep
 the source grant and observation commit boundaries and full-document scope.
 Check ordinary passage progress, failure-prefix recovery, and Stafl.
+
+### Reuse the locked Turn for writer admission
+
+The serial successor to #5331 is `codex/reuse-locked-writer-admission-turn`
+at `b4bb7ba88c`. It owns the pending Build writer admission call site and
+this handoff. Delete a second reconstruction of the same running Turn
+while the authorization transaction holds its original lock. Use the
+existing append owner's locked-Turn contract. Preserve access checks,
+claim expiry, Rules admission, exact writer frontier settlement and recovery.
+Verify ordinary checkpoint writer parity and Stafl recovery in isolation.
