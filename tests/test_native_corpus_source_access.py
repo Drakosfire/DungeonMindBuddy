@@ -96,6 +96,34 @@ def test_unavailable_event_metadata_preserves_native_capture(lane, monkeypatch):
     assert len(calls) == 2
 
 
+def test_event_scope_cap_does_not_truncate_ordinary_capture(lane, monkeypatch):
+    from dungeonmind.application.vnext import event_passage_reads
+    from dungeonmind.infrastructure.postgres import selective_query
+
+    preferred = BODY + "\n## Afterward\n\nThe watchtower fell."
+    admit(lane, body=preferred)
+    admit(lane, name="ordinary", body=BODY + "\n## Later\n\nThe party returned.")
+    monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1")
+    monkeypatch.setattr(event_passage_reads, "MAX_EVENT_PASSAGE_SOURCES", 1)
+
+    calls = []
+
+    def complete(_repository, *, passage_request, **_):
+        calls.append(passage_request)
+        return event_passage_reads.EventPassageResult(
+            passage_request.graph_revision_id, 0, True, (),
+        )
+
+    monkeypatch.setattr(selective_query, "read_selective_event_passages", complete)
+    captured = capture(lane, user_text="What happened to the watchtower?")
+    request, = calls
+    pin, = request.sources
+    assert request.source_priority == (pin,)
+    assert pin.content_sha256 == sha256(preferred.encode()).hexdigest()
+    assert set(captured.bodies.values()) == {preferred, BODY + "\n## Later\n\nThe party returned."}
+    assert captured.event_passages is not None and not captured.event_passages.complete
+
+
 def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkeypatch):
     from apps.live_control_server.services import native_source_display as display
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import open_native_corpus_member

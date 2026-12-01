@@ -118,6 +118,15 @@ source bytes. Gold was used locally to check the resulting ranks. This is a
 signal qualification. It does not establish that any priority policy returns
 the required passages.
 
+The corresponding durable Build observations each contain 71 source catalogs.
+The 47 and 46 pins above describe visible ballot sources. Across the full
+observations, the existing lexical scores rank the required source first for
+Q04 and fourth for Q09. When the authorized capture exceeds Core's 48-pin
+limit, use up to 48 ranked pins for the optional Event read and mark its
+coverage incomplete. Keep the entire capture available to ordinary lexical
+offers. Empty priority cannot select a subset, so an over-limit capture
+without ranked sources performs no Event read.
+
 MIND owns the next Core change. Accept priority over exact authorized pins
 and apply it before both the subject and returned-passage selection limits.
 Use stable tie-breaking and keep the returned identity order deterministic.

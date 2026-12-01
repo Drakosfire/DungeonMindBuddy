@@ -275,8 +275,9 @@ def _capture_event_passages(prepared, members, source_order=()):
 
     if not members:
         return None
-    if len(members) > MAX_EVENT_PASSAGE_SOURCES:
-        _log.info("Event passage metadata unavailable: authorized source count exceeds Core limit")
+    partial_scope = len(members) > MAX_EVENT_PASSAGE_SOURCES
+    if partial_scope and not source_order:
+        _log.info("Event passage metadata unavailable: no ranked sources within Core limit")
         return None
     access = prepared.access
     identity = access.parsed.identity
@@ -292,16 +293,18 @@ def _capture_event_passages(prepared, members, source_order=()):
             content_sha256=source.revision.content_sha256) for source in members
     )
     pins_by_pair = {(pin.source_artifact_id, pin.source_revision_id): pin for pin in pins}
-    passage_request = EventPassageRequest(graph_revision_id=access.revision_id, sources=pins,
-        source_priority=tuple(pins_by_pair[pair] for pair in source_order),
+    priority = tuple(pins_by_pair[pair] for pair in source_order[:MAX_EVENT_PASSAGE_SOURCES])
+    passage_request = EventPassageRequest(graph_revision_id=access.revision_id,
+        sources=priority if partial_scope else pins, source_priority=priority,
         terms=EventPassageTerms(placement_predicate="dungeonbuddy.custom:on_timeline",
         label_predicate="dnd5e:name", observed_claim_mode="dungeonbuddy.claim:observed_event",
         temporal_schema="dungeonbuddy.time:fictional_anchor_v1"))
     try:
-        return read_selective_event_passages(prepared.repository, request=request,
+        result = read_selective_event_passages(prepared.repository, request=request,
             passage_request=passage_request, domain_contract=domain, semantic_profile=profile,
             domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
             source_audience_labels=sorted(access.audience_labels))
+        return replace(result, complete=False) if partial_scope and result.complete else result
     except (PersistenceUnavailableError, PersistenceIntegrityError, ValueError) as exc:
         _log.info("Event passage metadata unavailable: %s", type(exc).__name__)
         return None
