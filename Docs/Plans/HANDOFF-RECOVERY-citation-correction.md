@@ -198,10 +198,15 @@ source. Do not change the original source choice. Atomically bind
    do not claim they are solved by citation repair. The broader general-purpose
    recovery loop, including reload and durable no-progress limits, remains open.
 
-The slices are serial; neither runtime producer is dispatched until its reader
-and rollback floor are established. The first correction slice cannot be claimed
+The slices are serial; each runtime capability requires its own pinned owner,
+reader/rollback floor and authorization before activation. The first correction
+slice cannot be claimed
 to fix incorrect source selection or a request whose relevant sources were never
-admitted. Exact base/head, files, leases, reader
+admitted. The one-correction limit must compose across same-source correction,
+rebinding and reacquisition: select a durable per-original-turn recovery budget,
+or explicitly scoped separately authorized budgets, before any producer is
+enabled. Strategy changes, ambiguous outcomes, concurrent workers and restarts
+must not reset or multiply that budget. Exact base/head, files, leases, reader
 shape and owner-specific validation must be pinned before implementation.
 The current live source and the separately advancing retrieval branch must be
 rechecked; publication through the live-based recovery release branch must
