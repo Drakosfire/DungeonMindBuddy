@@ -800,6 +800,16 @@ def pending_source_free_terminal(execution):
     return {'status': 'ready', 'reason': 'pending_source_free_' + work.requested_work}
 
 
+def pending_unavailable_source_terminal(execution):
+    """Project the committed unavailable result without granting any read."""
+    from .native_execution import NativeBuildSourceUnavailableV1, uses_build_source_observation
+
+    if uses_build_source_observation(execution) and any(
+            type(event) is NativeBuildSourceUnavailableV1 for event in execution.events):
+        return {"status": "ready", "reason": "pending_native_source_unavailable"}
+    return None
+
+
 def pending_native_terminal(execution):
     """Classify a stored native finish; never grant IO or writer dispatch."""
     from .native_execution import uses_build_source_observation, NativeBuildSourceSettledV1
@@ -910,7 +920,9 @@ def validate_pending_writer_authorization(execution, event):
     native_finished = pending_native_terminal(terminal_prefix)
     from .native_execution import uses_build_passage_admission
 
-    if uses_build_passage_admission(terminal_prefix):
+    if pending_unavailable_source_terminal(terminal_prefix) is not None:
+        valid_terminal = not selected
+    elif uses_build_passage_admission(terminal_prefix):
         valid_terminal = not selected and native_finished
     else:
         valid_terminal = len(selected) == 1 and (
