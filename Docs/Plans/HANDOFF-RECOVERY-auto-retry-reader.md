@@ -32,8 +32,9 @@ Candidate storage: a constrained `manual`/`automatic_v1` edge kind with a
 for automatic edges. The actual schema and read contract must not assume that
 legacy readers enforce the new distinction. Existing predecessor/successor,
 World/conversation FKs, revision checks, immutability and erasure protections
-remain intact. The new reader must reject foreign or nonexistent roots rather
-than turn absence into available authority. A database-level bound is not the
+remain intact. The new reader accepts a scoped turn, resolves any descendant to its durable
+root, verifies the root is itself a root, and rejects foreign, missing or
+inconsistent lineage rather than turning absence into available authority. A database-level bound is not the
 broader multi-strategy, elapsed-time or no-progress budget; that owner remains
 unselected. Before any producer emits an automatic edge, qualify or deploy a
 compatible reader/rollback floor or reviewed fail-closed fence. In particular,
@@ -41,8 +42,9 @@ old code ignoring the marker cannot be assumed to enforce a consumed budget.
 
 Validate at real PostgreSQL: unchanged default manual insertion/readback and
 history; one synthetic automatic edge across manual descendants; competing
-attempts under one root and unrelated-root independence; wrong World or
-conversation, unknown root and malformed kind; immutable edge behavior;
+attempts under one root and unrelated-root independence; descendant lookup,
+wrong World or conversation, unknown turn, inconsistent root and malformed
+kind; immutable edge behavior;
 transaction rollback/lost acknowledgment; old reader queries and conversation
 erasure. Use one explicitly owned disposable App clone, the managed pytest
 wrapper and targeted tests. Verify migration upgrade and its guarded downgrade;
