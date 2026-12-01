@@ -646,10 +646,16 @@ class NativeBodyNavigation:
                     for handle in selection.selected_handles}
         plan = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None) == "plan"
 
+        identities = {}
+
         def source_identity(catalog):
             source = catalog.source
-            return (source.artifact.source_artifact_id, source.revision.source_revision_id,
-                    source.revision.content_sha256)
+            key = (source.artifact_json, source.revision_json)
+            if key not in identities:
+                revision = source.revision
+                identities[key] = (source.artifact.source_artifact_id,
+                                   revision.source_revision_id, revision.content_sha256)
+            return identities[key]
 
         acquired_by_source = defaultdict(list)
         for read, catalog in acquired:

@@ -751,3 +751,15 @@ selection. Preserve unresolved grant and discovery barriers, exact
 App selection and extent checks, recovery, and the legacy caller.
 Retained #5374 shows 186 first-ballot Q01 passage options and eleven Q09
 ballots. Verify ordinary selection and Stafl recovery locally.
+
+### Reuse exact source identities within one offer projection
+
+Active serial successor to #5376 at `9e8b344b4b`, branch
+`codex/reuse-source-identity-in-offers`. Owns the shared source
+navigator and this handoff. Delete repeated JSON decoding of immutable
+source metadata for containment checks within the same offer projection.
+Retain the same exact artifact, revision and digest lookup, scoped offer
+order, admission and read grants. The retained #5376 pairs show Q04
+never offered its adjacent witness and Q09 offered its missing witness
+ten times. This change preserves those presentation semantics. Verify
+candidate scope and ordinary exact citation reopening.
