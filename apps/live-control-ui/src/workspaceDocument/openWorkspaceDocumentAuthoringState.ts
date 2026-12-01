@@ -159,7 +159,13 @@ export function openWorkspaceDocumentAuthoringState(
   if (presentation != null && !chosen.exportedMarkdownAuthoritative && !reconciliation.localState?.page_presentation_pending) {
     // Invalid composed state is a load error, never silently flattened. Caller
     // retains original local bytes and the immutable server revision.
-    chosen.tiptapJson = hydratePresentation(chosen.exportedMarkdown, presentation);
+    // A saved presentation is bound to the exact saved bytes, including an
+    // empty Markdown body. The empty-page starter is only a fallback when
+    // there is no authoritative presentation to hydrate.
+    const presentationMarkdown = reconciliation.kind === "dirty-match"
+      ? chosen.exportedMarkdown : args.snapshot.markdown;
+    chosen.tiptapJson = hydratePresentation(presentationMarkdown, presentation);
+    chosen.exportedMarkdown = presentationMarkdown;
   }
   const now = new Date().toISOString();
   const localState: WorkspaceDocumentLocalState = {

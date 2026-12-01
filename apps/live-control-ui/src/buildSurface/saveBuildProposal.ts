@@ -21,14 +21,20 @@ export async function saveBuildProposal(getCurrent:()=>SaveOwner|null,basis:Buil
     throw new Error('Open the original page to finish saving this insertion.');
   const documentId=owner.documentId;
   const doc=editor.getJSON(),json=JSON.stringify(doc);
-  const body=tiptapJsonToSemanticMarkdown(proseTarget ? flattenPresentation(doc) : doc);
+  // A recovered blank-page insertion can now be a populated v2 sidecar.
+  // Keep verifying that sidecar after a lost acknowledgement or reload.
+  const retainedPresentation = snapshot.page_presentation?.schema_version === 'dmb_page_presentation_v2';
+  const verifyLayout = Boolean(proseTarget || retainedPresentation);
+  const body=tiptapJsonToSemanticMarkdown(verifyLayout ? flattenPresentation(doc) : doc);
   const markdown=preserveLeadingYamlFrontmatter(snapshot.markdown,body);
   let expectedLayoutHash: string | null | undefined;
-  if (proseTarget) {
+  if (verifyLayout) {
+    if (retainedPresentation && (snapshot.page_presentation_sha256 ?? null) !== presentationFingerprint(snapshot.page_presentation))
+      throw new Error('The saved page layout cannot be verified. Your working copy is retained.');
     const retained = snapshot.page_presentation?.items.every(item => item.kind === 'block') === true;
     const original = snapshot.page_presentation ? hydratePresentation(snapshot.markdown, snapshot.page_presentation)
       : markdownToTiptapDoc(snapshot.markdown).doc;
-    const presentation = retained || hasPresentation(doc)
+    const presentation = retained || retainedPresentation || hasPresentation(doc)
       ? projectPresentation(doc, snapshot.markdown, original, snapshot.page_presentation, retained).presentation : null;
     expectedLayoutHash = presentationFingerprint(presentation);
   }
@@ -38,9 +44,11 @@ export async function saveBuildProposal(getCurrent:()=>SaveOwner|null,basis:Buil
     ||JSON.stringify(editor.getJSON())!==json||current.snapshot!==snapshot||(savedProjection?editorSha!==savedProjection.editorSha256:editorSha!==afterEditor)||bodySha!==afterDraft)
     throw new Error('The page changed before saving. Your working copy and insertion receipt are retained.');
   savedProjection?.assertCurrent();
-  if(savedProjection && snapshot.content_sha256!==fullSha)throw new Error("The intended insertion is not already saved. No page write was attempted.");
+  const layoutChanged = expectedLayoutHash !== undefined && (snapshot.page_presentation_sha256 ?? null) !== expectedLayoutHash;
+  if(savedProjection && (snapshot.content_sha256!==fullSha || layoutChanged))
+    throw new Error("The intended insertion is not already saved. No page write was attempted.");
   // Reload after a committed save/lost acknowledgment must not issue another write.
-  if(!savedProjection && snapshot.content_sha256!==fullSha)await current.saveMarkdown();
+  if(!savedProjection && (snapshot.content_sha256!==fullSha || layoutChanged))await current.saveMarkdown();
   const saved=await getCommittedPageSnapshot(basis.document_id);
   savedProjection?.assertCurrent();
   const now=getCurrent();

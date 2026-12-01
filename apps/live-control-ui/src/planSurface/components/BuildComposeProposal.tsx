@@ -244,7 +244,7 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
     const proposalCapture = captured && (!useContextualProse || captured.contextualProse || captured.emptyPage) ? captured : undefined;
     if(proposalCapture)captures.current.set(action,proposalCapture);
     if (proposalCapture?.emptyPage && contextualPlacement && !discussionOnly && !requirePassage && !useImageAbove
-      && !proposalCapture.basis.selection && !imageMoveCapture) {
+      && !proposalCapture.basis.selection && !imageMoveCapture && start.bridge.canAutomaticallyApply?.() !== false) {
       const ownerScope=`${start.worldId}:${pointer.conversation_id}`;
       const expectedScope=JSON.stringify([ownerScope,pointer.active_conversation_id,pointer.pointer_revision]);
       const view=constructionView.current;
@@ -278,6 +278,7 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
   function automaticCurrent(record:BuildProposalRecord,allowPrior=false) {
     const pending=automatic.current.get(record.action_id), now=current.current, origin=record.reservation.origin;
     if(!pending||!mounted.current||!now.enabled||now.scope!==pending.scope||now.bridge!==pending.bridge
+      ||now.bridge?.canAutomaticallyApply?.() === false
       ||constructionView.current.epoch!==pending.viewEpoch||now.pageDocumentId!==pending.capture.basis.document_id
       ||(!allowPrior&&openedCurrent.current!==null&&openedCurrent.current.action!==record.action_id)
       ||(pending.yieldedOld!==undefined&&editedReviews.current.has(pending.yieldedOld))

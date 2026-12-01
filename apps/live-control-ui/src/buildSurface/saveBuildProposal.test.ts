@@ -9,7 +9,7 @@ import type {WorkspaceDocumentSnapshot} from '../api/types';
 import {saveBuildProposal} from './saveBuildProposal';
 import {createBuildComposeBridge} from './buildComposeBridge';
 import {PAGE_COMPOSER_EXTENSIONS} from '../tiptap/pageComposer/PageRow';
-import {admittedPresentationBlocks,hydratePresentation,presentationFingerprint,type PagePresentation} from '../tiptap/pageComposer/presentation';
+import {admittedPresentationBlocks,hydratePresentation,presentationFingerprint,projectPresentation,type PagePresentation} from '../tiptap/pageComposer/presentation';
 import type {BuildProseBoundaryTarget} from '../api/buildDocumentProposalApi';
 vi.mock('../api/liveApi',()=>({getCommittedPageSnapshot:vi.fn()}));
 let editor:Editor;
@@ -131,3 +131,41 @@ it.each(['editor','snapshot','admission','document'] as const)('refuses %s chang
  const rejected=expect(pending).rejects.toThrow();release(x.saved);await rejected;
  expect(x.saveMarkdown).not.toHaveBeenCalled();
 });
+
+
+it.each(['exact','omitted','corrupted','recovered','sidecar-only'] as const)(
+ 'verifies blank-page retained identities on %s save readback', async mode => {
+  editor.destroy();
+  const original:PagePresentation={schema_version:'dmb_page_presentation_v2',markdown_sha256:await digest(''),
+   items:[{kind:'empty_paragraph',id:'blank-a'},{kind:'empty_paragraph',id:'blank-b'}]};
+  editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],
+   content:hydratePresentation('',original)});
+  const beforeEditor=editor.getJSON();
+  const record=fixtureWorkspaceDocumentRecord({document_id:'doc',world_id:'world',kind:'worldbuilding_source',revision:1,content_status:'committed'});
+  const before:WorkspaceDocumentSnapshot={schema_version:'dmb_workspace_document_snapshot_v1',record,markdown:'',
+   content_sha256:await digest(''),file_fingerprint:'before',file_exists:true,loaded_revision:1,
+   page_presentation:original,page_presentation_sha256:presentationFingerprint(original)};
+  const bridge=createBuildComposeBridge(()=>({editor,documentId:'doc',worldId:'world',revision:1,
+   contentSha256:before.content_sha256,visibility:'internal',draftGeneration:0,selectionGeneration:0,
+   canEdit:true,pagePresentation:original,savedMarkdown:''}),()=>undefined);
+  const capture=await bridge.capture(),prepared=await bridge.prepareProposal(capture,'The first timeline entry.');
+  bridge.applyPrepared(prepared);
+  const projected=projectPresentation(editor.getJSON(),'',beforeEditor,original);
+  expect(projected.presentation).not.toBeNull();
+  const saved:WorkspaceDocumentSnapshot={...before,record:{...record,revision:2},loaded_revision:2,
+   markdown:projected.markdown,content_sha256:await digest(projected.markdown),file_fingerprint:'after',
+   page_presentation:projected.presentation,page_presentation_sha256:presentationFingerprint(projected.presentation)};
+  const saveMarkdown=vi.fn(async()=>undefined);
+  const priorLayout={...projected.presentation!,items:projected.presentation!.items.map((item,index)=>
+   index===0?{...item,id:'old-inserted'}:item)};
+  const sameMarkdownDifferentLayout={...saved,page_presentation:priorLayout,page_presentation_sha256:presentationFingerprint(priorLayout)};
+  const owner={documentId:'doc',editor,snapshot:mode==='recovered'?saved:mode==='sidecar-only'?sameMarkdownDifferentLayout:before,saveMarkdown};
+  const returned=mode==='omitted'?{...saved,page_presentation:undefined,page_presentation_sha256:null}
+   :mode==='corrupted'?{...saved,page_presentation:{...projected.presentation!,items:[]}}:saved;
+  vi.mocked(getCommittedPageSnapshot).mockResolvedValue(returned);
+  const projection=mode==='recovered'?{editorSha256:prepared.afterEditorSha256,assertCurrent:vi.fn()}:undefined;
+  const attempt=saveBuildProposal(()=>owner,capture.basis,prepared.afterEditorSha256,prepared.afterDraftSha256,projection);
+  if(mode==='exact'||mode==='recovered'||mode==='sidecar-only')await expect(attempt).resolves.toBeUndefined();
+  else await expect(attempt).rejects.toThrow('saved layout differs');
+  expect(saveMarkdown).toHaveBeenCalledTimes(mode==='recovered'?0:1);
+ });

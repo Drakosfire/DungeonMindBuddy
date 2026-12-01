@@ -22,7 +22,7 @@ vi.mock('../selectedWorld/SelectedWorldContext', async original => ({
   useSelectedWorld: () => ({ kind: 'managed', worldId: 'elderwyld' }),
 }));
 vi.mock('../api/liveApi', async original => ({ ...await original<typeof api>(), getWorkspaceDocumentSnapshot: vi.fn(),
-  prepareTiptapMarkdownWrite: vi.fn(), commitTiptapMarkdownWrite: vi.fn(), getBuildSourceNavigation: vi.fn(), getWorldAgentConversationHistory: vi.fn(), postWorldBuildAgentTurn: vi.fn() }));
+  prepareTiptapMarkdownWrite: vi.fn(), commitTiptapMarkdownWrite: vi.fn(), getCommittedPageSnapshot: vi.fn(), getBuildSourceNavigation: vi.fn(), getWorldAgentConversationHistory: vi.fn(), postWorldBuildAgentTurn: vi.fn() }));
 vi.mock('../api/conversationLibraryApi', async original => ({ ...await original<typeof conversationApi>(), readActiveConversationMessages: vi.fn() }));
 vi.mock('../api/buildProposalReviewApi',()=>({proposalReview:vi.fn()}));
 vi.mock('../api/buildDocumentProposalApi', async original => ({ ...await original<typeof proposals>(),
@@ -394,4 +394,74 @@ it('reviews and inserts a guest proposal in the existing Build editor, then save
     expect(session.editor!.state.doc.textContent).toContain('Nella');
     expect(session.editor!.state.doc.textContent).toContain('A fort town.');
   } finally { guest.mockRestore(); vi.unstubAllEnvs(); }
+});
+
+it('sends the current caret for a blank page with retained empty-paragraph layout',async()=>{
+ const {presentationFingerprint}=await import('../tiptap/pageComposer/presentation');
+ const emptyHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(''))),
+  byte=>byte.toString(16).padStart(2,'0')).join('');
+ const layout={schema_version:'dmb_page_presentation_v2' as const,markdown_sha256:emptyHash,
+  items:[{kind:'empty_paragraph' as const,id:'blank-a'},{kind:'empty_paragraph' as const,id:'blank-b'}]};
+ stored={...stored,markdown:'',committed_markdown:'',content_sha256:emptyHash,committed_content_sha256:emptyHash,
+  page_presentation:layout,page_presentation_sha256:presentationFingerprint(layout),layout_writer_profile:'dmb_page_layout_writer_v1'};
+ vi.mocked(api.getWorldAgentConversationHistory).mockResolvedValue(history);
+ vi.mocked(api.postWorldBuildAgentTurn).mockImplementation(()=>new Promise(()=>{}));
+ render(<AgentInteractionProvider><AskPluginSlotProvider><WorldAgentConversationProvider worldId="elderwyld">
+  <BuildCanvasTestProvider documentId={DOC}><BuildSurfaceShell /><OpenConversation /></BuildCanvasTestProvider>
+  <WorldAgentConversation surface="build" worldId="elderwyld" worldName="Elderwyld" />
+ </WorldAgentConversationProvider></AskPluginSlotProvider></AgentInteractionProvider>);
+ await waitFor(()=>expect(session.editor).not.toBeNull());
+ fireEvent.click(screen.getByRole('button',{name:'Open conversation'}));
+ const composer=await screen.findByLabelText('Message DungeonBuddy');
+ fireEvent.change(composer,{target:{value:'Summarize the early sessions as a timeline on this page.'}});
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Send message'})).not.toBeDisabled());
+ fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+ await waitFor(()=>expect(api.postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+ const request=vi.mocked(api.postWorldBuildAgentTurn).mock.calls[0]![0];
+ expect(request.build_draft_context?.snapshot.draft_markdown.trim()).toBe('');
+ expect(request.build_write_capability?.basis.document_id).toBe(DOC);
+ expect(request.build_write_capability?.page_body_offer).toBeUndefined();
+ expect(request.build_write_capability?.page_end_offer).toBeUndefined();
+});
+
+
+it('inserts on a retained blank page, saves exact identities, and reopens',async()=>{
+ const {presentationFingerprint}=await import('../tiptap/pageComposer/presentation');
+ const digest=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),
+  byte=>byte.toString(16).padStart(2,'0')).join('');
+ const emptyHash=await digest('');
+ const layout={schema_version:'dmb_page_presentation_v2' as const,markdown_sha256:emptyHash,
+  items:[{kind:'empty_paragraph' as const,id:'blank-a'},{kind:'empty_paragraph' as const,id:'blank-b'}]};
+ stored={...stored,markdown:'',committed_markdown:'',content_sha256:emptyHash,committed_content_sha256:emptyHash,
+  page_presentation:layout,page_presentation_sha256:presentationFingerprint(layout),layout_writer_profile:'dmb_page_layout_writer_v1'};
+ let request:Parameters<typeof api.prepareTiptapMarkdownWrite>[0];
+ vi.mocked(api.prepareTiptapMarkdownWrite).mockImplementation(async value=>{request=value;return {writer_ok:true,writer_confirm_token:'synthetic'} as never;});
+ vi.mocked(api.commitTiptapMarkdownWrite).mockImplementation(async()=>{
+  const presentation=request.page_presentation!,contentSha=await digest(request.markdown);
+  stored={...stored,record:{...stored.record,revision:2},loaded_revision:2,markdown:request.markdown,
+   committed_markdown:request.markdown,content_sha256:contentSha,committed_content_sha256:contentSha,
+   page_presentation:presentation,page_presentation_sha256:presentationFingerprint(presentation),layout_writer_profile:request.layout_writer_profile};
+  return {document_id:DOC,committed_revision:2,committed_record:stored.record,normalized_content_sha256:contentSha,
+   file_fingerprint:'fp2',writer_ok:true,page_presentation_sha256:stored.page_presentation_sha256,
+   layout_writer_profile:request.layout_writer_profile} as never;
+ });
+ vi.mocked(api.getCommittedPageSnapshot).mockImplementation(async()=>structuredClone(stored));
+ exposedBridge=null;
+ const view=render(<ImagePlacementHarness/>);
+ await waitFor(()=>expect(session.editor).not.toBeNull());
+ await waitFor(()=>expect(exposedBridge).not.toBeNull());
+ const capture=await exposedBridge!.capture();
+ expect(capture.emptyPage).toBe(true);
+ const prepared=await exposedBridge!.prepareProposal(capture,'# Early sessions\n\nThe party crossed the bridge.');
+ act(()=>exposedBridge!.applyPrepared(prepared));
+ await waitFor(()=>expect(session.dirty).toBe(true));
+ const expected=session.editor!.getJSON();
+ await act(async()=>{await exposedBridge!.saveProposal(capture.basis,prepared.afterEditorSha256,prepared.afterDraftSha256);});
+ await waitFor(()=>expect(session.dirty).toBe(false));
+ expect(stored.markdown).toContain('The party crossed the bridge.');
+ expect(stored.page_presentation?.items.map(item=>item.id)).toEqual(expect.arrayContaining(['blank-a','blank-b']));
+ view.unmount();localStorage.clear();exposedBridge=null;
+ render(<ImagePlacementHarness/>);
+ await waitFor(()=>expect(session.editor).not.toBeNull());
+ expect(session.editor!.getJSON()).toEqual(expected);
 });
