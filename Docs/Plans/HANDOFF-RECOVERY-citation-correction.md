@@ -126,8 +126,10 @@ Check current ownership again before choosing any shared turn or provider file.
 Exercise the real persisted proposal/turn owner and ordinary authenticated
 Build route using controlled provider responses, not only a helper function:
 valid unchanged citations; paraphrased quotes, paraphrased support, and both;
-one and multiple citations, including distinct citations to one source; exact Unicode and Markdown; multiple identical spans; unknown source, altered
-quote or replacement; missing or duplicate aliases; stale page, claim and
+one and multiple citations, including distinct citations to one source; exact Unicode and Markdown; multiple identical spans; unknown or swapped
+source; an authorized exact corrected quote versus quote or replacement
+tampering after proof, a quote outside the offered span, or original-output
+mutation; missing or duplicate instance aliases; stale page, claim and
 access; response lost before/after durable acknowledgment; simultaneous workers;
 restart at each receipt boundary; exhausted budget; and readback/rollback of
 both historical and new records. Check the actual model-visible packet for host
