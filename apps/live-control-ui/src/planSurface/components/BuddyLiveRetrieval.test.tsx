@@ -38,3 +38,15 @@ it('holds each visible beat and stops its timer when the pending reply ends', ()
   expect(screen.getByText('Reply ready')).toBeTruthy()
   expect(vi.getTimerCount()).toBe(0)
 })
+
+it('shows saved-source operations before any recorded graph hop', () => {
+  vi.useFakeTimers()
+  const pending = render(<BuddyLiveRetrieval frames={[
+    { sequence: 1, stage: 'source', operation: 'search', label: null },
+    { sequence: 2, stage: 'source', operation: 'read', label: 'Session 1 recap' },
+  ]} />)
+  expect(screen.getByText('Searching saved World sources…')).toBeTruthy()
+  act(() => vi.advanceTimersByTime(500))
+  expect(screen.getByText('Reading Session 1 recap')).toBeTruthy()
+  expect(pending.container.querySelectorAll('line')).toHaveLength(0)
+})
