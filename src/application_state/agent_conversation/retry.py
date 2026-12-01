@@ -78,6 +78,63 @@ def _edges(conn, turn):
     return incoming, outgoing
 
 
+def read_automatic_retry_accounting(conn, *, world_id, conversation_id, turn_id):
+    """Resolve a scoped turn's root and observe its consumed automatic edge.
+
+    This snapshot is accounting only: it does not lock the root, prove that an
+    effect is absent, or authorize a successor. A future producer must perform
+    admission and consume the allowance in its own guarded transaction.
+    """
+    from application_state.errors import ApplicationStateIntegrityError
+
+    row = conn.execute(
+        """
+        SELECT COALESCE(incoming.root_id, turn_row.turn_id),
+            EXISTS (
+                SELECT 1 FROM agent.turn_retry root_incoming
+                WHERE root_incoming.world_id = turn_row.world_id
+                  AND root_incoming.conversation_id = turn_row.conversation_id
+                  AND root_incoming.successor_id = COALESCE(incoming.root_id, turn_row.turn_id)
+            ),
+            EXISTS (
+                SELECT 1 FROM agent.turn_retry automatic
+                WHERE automatic.world_id = turn_row.world_id
+                  AND automatic.conversation_id = turn_row.conversation_id
+                  AND automatic.root_id = COALESCE(incoming.root_id, turn_row.turn_id)
+                  AND automatic.recovery_kind = 'automatic_v1'
+            )
+        FROM agent.turn turn_row
+        JOIN agent.turn_reference primary_work
+          ON primary_work.turn_id = turn_row.turn_id
+         AND primary_work.reference_role = 'primary'
+         AND primary_work.resolution = 'resolved' AND primary_work.kind = 'build'
+        LEFT JOIN agent.turn_retry incoming
+          ON incoming.world_id = turn_row.world_id
+         AND incoming.conversation_id = turn_row.conversation_id
+         AND incoming.successor_id = turn_row.turn_id
+        JOIN agent.turn root_turn
+          ON root_turn.turn_id = COALESCE(incoming.root_id, turn_row.turn_id)
+         AND root_turn.world_id = turn_row.world_id
+         AND root_turn.conversation_id = turn_row.conversation_id
+         AND root_turn.surface_resolution = 'resolved' AND root_turn.surface_id = 'build'
+        JOIN agent.turn_reference root_work
+          ON root_work.turn_id = root_turn.turn_id
+         AND root_work.reference_role = 'primary'
+         AND root_work.resolution = 'resolved' AND root_work.kind = 'build'
+        WHERE turn_row.world_id = %s AND turn_row.conversation_id = %s
+          AND turn_row.turn_id = %s AND turn_row.surface_resolution = 'resolved'
+          AND turn_row.surface_id = 'build'
+        """,
+        (world_id, conversation_id, turn_id),
+    ).fetchone()
+    if row is None:
+        raise ApplicationStateNotFoundError("Retry turn unavailable in this conversation")
+    root_id, root_has_predecessor, consumed = row
+    if root_has_predecessor:
+        raise ApplicationStateIntegrityError("Retry lineage root has a predecessor")
+    return root_id, consumed
+
+
 def _native_action(execution):
     from .build_draft_context import native_build_action
     return native_build_action(execution) if execution is not None else None
