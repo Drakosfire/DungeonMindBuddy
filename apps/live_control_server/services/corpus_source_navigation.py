@@ -384,7 +384,8 @@ class NativeBodyNavigation:
         )
         self._source_choices()
         from application_state.agent_conversation.native_corpus import (
-            NativeAuthoredSourceReadV1, controller_selected_source_discovery, request_source_discovery_enabled,
+            NativeAuthoredSourceReadV1, controller_selected_source_discovery, plan_source_discovery_settlement,
+            request_source_discovery_enabled, settled_source_discovery_owner,
         )
         references = set()
         if search is None:
@@ -394,7 +395,13 @@ class NativeBodyNavigation:
         keywords = self._selected_keywords() if search is not None else set()
         # An unfiltered catalogue is presentation, not an acknowledged action.
         # Require execution ownership only when a hint can actually affect it.
-        rank_opening = (search is not None and pairs is None and not keywords
+        execution = turn.graph_context_execution
+        shared_opening = search is not None and (
+            settled_source_discovery_owner(execution, execution.events) is not None
+            or plan_source_discovery_settlement(execution, execution.events) is not None
+        )
+        defer_full_documents = shared_opening and pairs is None
+        rank_opening = (not shared_opening and search is not None and pairs is None and not keywords
                         and (controller_selected_source_discovery(turn.graph_context_execution)
                              or request_source_discovery_enabled(
                                  turn.graph_context_receipt, turn.graph_context_execution)))
@@ -405,7 +412,7 @@ class NativeBodyNavigation:
         )
         focus = (getattr(_navigation_query(turn), "episode_campaign_focus", None)
                  if search is not None else None)
-        if pairs is None and not keywords and not rank_opening and not excluded and focus is None:
+        if pairs is None and not keywords and not rank_opening and not defer_full_documents and not excluded and focus is None:
             return tuple(rows)
         addresses = {handle: pair for handle, (pair, _, _) in self._direct_sources.items()}
         if search is not None:
@@ -494,6 +501,11 @@ class NativeBodyNavigation:
                 # The existing expansion action still exposes full-document navigation.
                 narrowed = [row for row in narrowed
                             if row.handle in section_handles or row.handle not in addresses]
+        if defer_full_documents:
+            narrowed = [
+                row for row in narrowed
+                if not row.handle.startswith(('native-direct-source:', 'native-full-document:'))
+            ]
         if focus is not None and (focus.source_artifact_id, focus.source_revision_id) in addresses.values():
             from .native_source_candidate_scope import episode_campaign_source_pairs
             deferred = episode_campaign_source_pairs(focus, self._source_display)

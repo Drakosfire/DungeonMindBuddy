@@ -208,8 +208,9 @@ def test_episode_resolver_requires_one_observed_edge_with_shared_exact_support(f
         assert result is None
 
 
-@pytest.mark.parametrize("controller_selected", [False, True])
-def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch, controller_selected):
+@pytest.mark.parametrize("mode", ["episode_focus", "controller_selected", "shared_opening"])
+def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch, mode):
+    controller_selected = mode != "episode_focus"
     from types import SimpleNamespace as Row
     from application_state.agent_conversation import native_corpus
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
@@ -247,6 +248,11 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch, 
         candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest, section),
             label=pair[0], kind="Exact source section"))
     search = Row(catalogs=catalogs, matches=matches)
+    if mode == "shared_opening":
+        monkeypatch.setattr(native_corpus, "settled_source_discovery_owner", lambda *_: object())
+        matches[0].matched_terms = ("happened", "specific")
+        matches[1].matched_terms = ("different",)
+        matches[1].distinctiveness_rank = 74
     if controller_selected:
         turn.graph_context_receipt = receipt.model_copy(update={"native_query": None})
         document = RetrievalCandidate(
