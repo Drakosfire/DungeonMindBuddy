@@ -4075,9 +4075,24 @@ class AgentConversationService:
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize native selection')
             try:
-                row = conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',
-                    (turn.turn_id, turn.attempt)).fetchone()
-                verify_selection(turn, selection, producer_proof, row[0] if row else None)
+                response_trace = conn.execute(
+                    '''SELECT jsonb_build_object(
+                        'world_id', payload->'world_id',
+                        'conversation_id', payload->'conversation_id',
+                        'turn_id', payload->'turn_id',
+                        'attempt', payload->'attempt',
+                        'capture_status', payload->'capture_status',
+                        'observations', jsonb_build_array(jsonb_build_object(
+                            'kind', 'context_snapshot', 'stage', 'after', 'materials',
+                            jsonb_path_query_array(payload,
+                                '$.observations[*] ? (@.kind == "context_snapshot" && @.stage == "after").materials[*] ? (@.item_id == $item_id)',
+                                jsonb_build_object('item_id', %s::text))
+                        ))
+                    ) FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s''',
+                    (f"unvalidated-native-retrieval-result:{selection.controller_attempt_id}",
+                     turn.turn_id, turn.attempt),
+                ).fetchone()
+                verify_selection(turn, selection, producer_proof, response_trace[0] if response_trace else None)
                 if selection.operation == 'finish_retrieval':
                     self._require_pending_native_rules_closed(conn, turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
