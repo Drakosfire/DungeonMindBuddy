@@ -295,3 +295,547 @@ def test_accepted_retry_receipt_survives_archive_but_new_retry_cannot_switch_con
     changed = request.model_copy(update={"idempotency_key": uuid4()})
     with pytest.raises(ApplicationStateConflictError):
         service.accept_turn(changed)
+
+
+@pytest.fixture
+def synthetic_observed_proposal(monkeypatch):
+    """Synthetic owner inputs; integration admission is exercised separately."""
+    import json
+    from datetime import datetime, timedelta, timezone
+    from hashlib import sha256
+    from types import SimpleNamespace as Row
+    from uuid import NAMESPACE_URL, uuid5
+    from application_state.agent_conversation import build_draft_context, build_intentional_response
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from application_state.agent_conversation.native_execution import NativeBuildWriterAuthorizedV2
+    from application_state.agent_conversation.types import ProviderOutcomeEventV1
+    from application_state.build_proposal.types import (
+        BuildProposalOrigin, BuildProposalRecord, BuildProposalReservation,
+        BuildProviderAuthorization, BuildWriteCapability,
+    )
+
+    world, conversation, turn_id, client_id = "world-one", uuid4(), uuid4(), uuid4()
+    action_id, provider_id = uuid4(), uuid4()
+    raw = '{"replacement_markdown":"Synthetic result"}'
+    origin = BuildProposalOrigin(client_turn_id=client_id, durable_turn_id=turn_id,
+        turn_attempt=1, broker_operation_id="operation-one", arguments_sha256="a" * 64)
+    capability = BuildWriteCapability(idempotency_key=action_id, conversation_id=conversation,
+        expected_pointer_revision=1, basis={"world_id": world, "document_id": "page-one",
+        "registry_revision": 1, "content_sha256": "b" * 64, "visibility": "internal",
+        "draft_sha256": sha256(b"draft").hexdigest(), "editor_sha256": "c" * 64,
+        "caret": 0, "draft_generation": 0, "selection_generation": 0}, draft_markdown="draft")
+    reservation = BuildProposalReservation.model_validate_json(json.dumps(
+        capability.model_dump(mode="json", exclude={"instruction", "origin", "draft_markdown", "boundary_editor_json"})
+        | {"instruction": "Write a summary", "origin": origin.model_dump(mode="json")}))
+    now = datetime.now(timezone.utc)
+    auth = BuildProviderAuthorization(provider_attempt_id=provider_id, model="synthetic-writer",
+        payload_sha256="d" * 64, payload_utf8_bytes=42)
+    record = BuildProposalRecord(action_id=action_id, reservation=reservation,
+        request_fingerprint=reservation.fingerprint, after_turn_sequence=0, revision=1,
+        state="failed", created_at=now, updated_at=now, claim_expires_at=now + timedelta(minutes=1),
+        authorization=auth, raw_response=raw)
+    writer = NativeBuildWriterAuthorizedV2.model_construct(provider_attempt_id=provider_id,
+        envelope_sha256="d" * 64, provider="openai", model="synthetic-writer", api_mode="responses")
+    outcome = ProviderOutcomeEventV1.model_construct(kind="provider_outcome", provider_attempt_id=provider_id,
+        outcome="response_received", response_sha256=sha256(raw.encode()).hexdigest())
+    receipt = SurfaceNativeContextReceiptV1.model_construct(context_receipt_sha256="e" * 64)
+    execution = Row(context_receipt_sha256="e" * 64, events=[writer, outcome],
+        policy=Row(provider_roles=Row(writer=Row(provider="openai", model="synthetic-writer", api_mode="responses"),
+            controller=Row(identity=lambda: ("synthetic", "controller", "responses")))))
+    turn = Row(world_id=world, conversation_id=conversation, turn_id=turn_id, attempt=1,
+        idempotency_key=uuid5(NAMESPACE_URL, f"dmb-agent-turn:{world}:{client_id}"),
+        user_text="Write a summary", graph_context_execution=execution, graph_context_receipt=receipt)
+    native = Row(write_capability=capability, intent=Row(build_reference_image_id=None))
+    monkeypatch.setattr(retry, "_native_action", lambda _: native)
+    monkeypatch.setattr(build_draft_context, "context_record", lambda _: Row(record=object()))
+    monkeypatch.setattr(build_draft_context, "validate_record", lambda *_: None)
+    monkeypatch.setattr(build_intentional_response, "selected_action", lambda _: Row(
+        operation="propose_build_insertion", broker_operation_id="operation-one", arguments_sha256="a" * 64))
+
+    class Result:
+        def __init__(self, rows): self.rows = rows
+        def fetchall(self): return self.rows
+        def fetchone(self): return self.rows[0] if self.rows else None
+    class Connection:
+        def __init__(self):
+            self.rows = [(action_id, action_id, record.model_dump(mode="json"))]
+            self.reviews = []
+            self.queries = []
+        def execute(self, sql, params):
+            self.queries.append((sql, params))
+            if "FROM agent.build_proposal_review" in sql: return Result(self.reviews)
+            if "FROM agent.build_proposal " in sql: return Result(self.rows)
+            raise AssertionError(sql)
+    return turn, native, writer, outcome, record, Connection()
+
+
+def test_observed_proposal_requires_exact_owner_and_response(synthetic_observed_proposal):
+    from copy import deepcopy
+    turn, native, writer, outcome, record, conn = synthetic_observed_proposal
+    assert retry._settled_observed_build_proposal(conn, turn, lock=True)
+    assert all("FOR UPDATE" in sql for sql, _ in conn.queries)
+    original = deepcopy(conn.rows)
+    for mutation in ("missing", "duplicate", "row_action", "row_key", "payload_action",
+                     "provider_model", "response_hash", "inserted", "review"):
+        conn.rows = deepcopy(original)
+        conn.reviews = []
+        if mutation == "missing": conn.rows = []
+        elif mutation == "duplicate": conn.rows *= 2
+        elif mutation == "row_action": conn.rows[0] = (uuid4(), conn.rows[0][1], conn.rows[0][2])
+        elif mutation == "row_key": conn.rows[0] = (conn.rows[0][0], uuid4(), conn.rows[0][2])
+        elif mutation == "payload_action": conn.rows[0][2]["action_id"] = str(uuid4())
+        elif mutation == "provider_model": conn.rows[0][2]["authorization"]["model"] = "different"
+        elif mutation == "response_hash": conn.rows[0][2]["raw_response"] = "different"
+        elif mutation == "inserted": conn.rows[0][2]["inserted_in_draft"] = True
+        elif mutation == "review": conn.reviews = [(1,)]
+        assert not retry._settled_observed_build_proposal(conn, turn), mutation
+
+
+@pytest.mark.parametrize("mutation", ["missing_writer", "duplicate_writer", "missing_response",
+    "duplicate_response", "wrong_writer_model", "missing_capability", "reference_image",
+    "foreign_conversation", "wrong_attempt", "pending_receipt"])
+def test_observed_proposal_rejects_unsupported_or_changed_turn(synthetic_observed_proposal, mutation):
+    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+    turn, native, writer, outcome, record, conn = synthetic_observed_proposal
+    if mutation == "missing_writer": turn.graph_context_execution.events = [outcome]
+    elif mutation == "duplicate_writer": turn.graph_context_execution.events.append(writer)
+    elif mutation == "missing_response": turn.graph_context_execution.events = [writer]
+    elif mutation == "duplicate_response": turn.graph_context_execution.events.append(outcome)
+    elif mutation == "wrong_writer_model":
+        turn.graph_context_execution.events[0] = writer.model_copy(update={"model": "different"})
+    elif mutation == "missing_capability": native.write_capability = None
+    elif mutation == "reference_image": native.intent.build_reference_image_id = uuid4()
+    elif mutation == "foreign_conversation": turn.conversation_id = uuid4()
+    elif mutation == "wrong_attempt": turn.attempt = 2
+    elif mutation == "pending_receipt":
+        turn.graph_context_receipt = BuildPendingContextReceiptV1.model_construct(context_receipt_sha256="e" * 64)
+    assert not retry._settled_observed_build_proposal(conn, turn)
+
+
+def test_observed_proposal_locks_actual_row_against_concurrent_review(
+    synthetic_observed_proposal, application_state_dsn
+):
+    from psycopg.types.json import Jsonb
+    from tests.application_state.test_conversation_library import new
+
+    turn, native, writer, outcome, record, _ = synthetic_observed_proposal
+    conversation = new(AgentConversationService())
+    turn.conversation_id = conversation
+    native.write_capability = native.write_capability.model_copy(update={"conversation_id": conversation})
+    reservation = record.reservation.model_copy(update={"conversation_id": conversation})
+    record = record.model_copy(update={"reservation": reservation, "request_fingerprint": reservation.fingerprint})
+    payload = record.model_dump(mode="json")
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO agent.build_proposal
+            (action_id,world_id,conversation_id,idempotency_key,revision,payload)
+            VALUES (%s,%s,%s,%s,%s,%s)""", (record.action_id, turn.world_id,
+            conversation, record.action_id, record.revision, Jsonb(payload)))
+    review = {"schema": "dmb_build_proposal_review_v2", "action_id": str(record.action_id),
+        "world_id": turn.world_id, "revision": 1, "state": "draft", "markdown": "",
+        "markdown_sha256": "a" * 64, "reservation_sha256": "b" * 64, "placement_caret": 0}
+    def try_review():
+        try:
+            with psycopg.connect(application_state_dsn) as other:
+                other.execute("SET LOCAL lock_timeout = '300ms'")
+                other.execute("""INSERT INTO agent.build_proposal_review(action_id,world_id,revision,payload)
+                    VALUES (%s,%s,1,%s)""", (record.action_id, turn.world_id, Jsonb(review)))
+        except psycopg.errors.LockNotAvailable:
+            return "blocked"
+        return "inserted"
+    with psycopg.connect(application_state_dsn) as conn:
+        assert retry._settled_observed_build_proposal(conn, turn, lock=True)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            assert pool.submit(try_review).result(timeout=5) == "blocked"
+    assert try_review() == "inserted"
+    with psycopg.connect(application_state_dsn) as conn:
+        assert not retry._settled_observed_build_proposal(conn, turn, lock=True)
+
+
+@pytest.mark.parametrize("question_only", [False, True])
+def test_observed_authoring_retry_requires_fresh_page_capability(
+    synthetic_observed_proposal, monkeypatch, question_only
+):
+    from types import SimpleNamespace as Row
+    from application_state.agent_conversation import native_execution, repository
+    from application_state.agent_conversation.types import BuildGraphIntentV1, Turn
+
+    original, native, _, _, _, conn = synthetic_observed_proposal
+    provenance = Row(surface_id="build", primary_work=Row(kind="build", object_id="page-one"))
+    parent = Turn.model_construct(world_id=original.world_id, conversation_id=original.conversation_id,
+        turn_id=original.turn_id, revision=3, attempt=original.attempt, idempotency_key=original.idempotency_key,
+        user_text=original.user_text, provenance=provenance, status="interrupted", completion=None,
+        graph_context_execution=original.graph_context_execution, graph_context_receipt=original.graph_context_receipt)
+    monkeypatch.setattr(repository, "lock_turn", lambda *_: parent)
+    monkeypatch.setattr(native_execution, "uses_build_source_observation", lambda _: True)
+    reference = RetryTurnReference(turn_id=parent.turn_id, revision=parent.revision,
+        question_only=True if question_only else None)
+    intent = BuildGraphIntentV1.model_construct(retry_of=reference, build_write_capability_sha256=None)
+    submission = Row(submitted_intent_v2=intent, world_id=parent.world_id,
+        conversation_id=parent.conversation_id, provenance=provenance, user_text=parent.user_text)
+    with pytest.raises(retry.AuthoringRetryRequiredError, match="current page"):
+        retry.validate_predecessor(conn, submission, capability=None)
+
+
+@pytest.mark.parametrize("concurrent", [False, True])
+def test_observed_authoring_retry_service_accepts_once_with_fresh_capability(
+    synthetic_observed_proposal, application_state_dsn, monkeypatch, concurrent
+):
+    """Exercise APP acceptance with synthetic owner evidence; real capture remains separate."""
+    from types import SimpleNamespace as Row
+    from psycopg.types.json import Jsonb
+    from application_state.agent_conversation import native_execution, repository
+    from application_state.agent_conversation.build_draft_context import digest
+    from application_state.agent_conversation.types import BuildGraphIntentV1, TurnFailure, TurnSubmission
+    from tests.application_state.test_agent_conversation_service import _provenance, _ref, _submitted_intent
+    from tests.application_state.test_conversation_library import new
+
+    original, native, _, _, record, _ = synthetic_observed_proposal
+    service = AgentConversationService()
+    conversation = new(service)
+    provenance = _provenance().model_copy(update={"surface_id": "build",
+        "primary_work": _ref("build", "page-one", "r1")})
+    submission = TurnSubmission(world_id=original.world_id, conversation_id=conversation,
+        idempotency_key=original.idempotency_key,
+        expected_conversation_revision=service.get_conversation(original.world_id, conversation).revision,
+        user_text=original.user_text, provenance=provenance,
+        submitted_intent_v1=_submitted_intent(original.world_id, original.user_text, surface_id="build"))
+    parent = service.accept_turn(submission)
+    running = service.begin_turn(original.world_id, conversation, parent.turn_id, expected_revision=parent.revision)
+    parent = service.fail_turn(TurnFailure(world_id=original.world_id, conversation_id=conversation,
+        turn_id=parent.turn_id, expected_revision=running.revision, failure_code="synthetic_before_dispatch"), interrupted=True)
+    original.conversation_id, original.turn_id = conversation, parent.turn_id
+    native.write_capability = native.write_capability.model_copy(update={"conversation_id": conversation})
+    native.intent.build_write_capability_sha256 = digest(native.write_capability.model_dump(mode="json"))
+    origin = record.reservation.origin.model_copy(update={"durable_turn_id": parent.turn_id})
+    reservation = record.reservation.model_copy(update={"conversation_id": conversation, "origin": origin})
+    record = record.model_copy(update={"reservation": reservation, "request_fingerprint": reservation.fingerprint})
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO agent.build_proposal
+            (action_id,world_id,conversation_id,idempotency_key,revision,payload)
+            VALUES (%s,%s,%s,%s,%s,%s)""", (record.action_id, parent.world_id,
+            conversation, record.action_id, record.revision, Jsonb(record.model_dump(mode="json"))))
+    real_lock = repository.lock_turn
+    def lock_with_synthetic_proof(conn, world, turn_id):
+        actual = real_lock(conn, world, turn_id)
+        if turn_id == parent.turn_id:
+            return actual.model_copy(update={"graph_context_execution": original.graph_context_execution,
+                "graph_context_receipt": original.graph_context_receipt})
+        return actual
+    monkeypatch.setattr(repository, "lock_turn", lock_with_synthetic_proof)
+    monkeypatch.setattr(native_execution, "uses_build_source_observation",
+        lambda execution: execution is original.graph_context_execution)
+    monkeypatch.setattr(retry, "validate_reference_retry", lambda *_: None)
+    fresh = native.write_capability.model_copy(update={"idempotency_key": uuid4()})
+    intent = BuildGraphIntentV1(world_id=original.world_id, client_thread_id="synthetic-thread",
+        message=original.user_text, surface_id="build", surface_instance_id="build-main",
+        client_work_state="saved_clean", primary_work={"kind": "build", "object_id": "page-one",
+        "expected_revision": 1, "expected_content_sha256": "b" * 64},
+        graph_request={"mode": "world", "world_id": original.world_id, "focus": {"kind": "none"}},
+        retry_of=RetryTurnReference(turn_id=parent.turn_id, revision=parent.revision),
+        build_write_capability_sha256=digest(fresh.model_dump(mode="json")), build_draft_context_sha256="f" * 64)
+    # This test isolates the retry transaction; native capture validation is
+    # exercised at its owning boundary, not simulated by this synthetic proof.
+    from application_state.agent_conversation import types as turn_types
+    monkeypatch.setattr(turn_types, "_validate_build_submission", lambda _: None)
+    request = TurnSubmission(world_id=original.world_id, conversation_id=conversation, idempotency_key=uuid4(),
+        expected_conversation_revision=service.get_conversation(original.world_id, conversation).revision,
+        user_text=original.user_text, provenance=provenance, submitted_intent_v2=intent)
+    if not concurrent:
+        changed_basis = fresh.basis.model_copy(update={"document_id": "different-page"})
+        changed_capability = fresh.model_copy(update={"basis": changed_basis})
+        with pytest.raises(retry.AuthoringRetryRequiredError):
+            service.accept_turn(request, build_retry_capability=changed_capability)
+        unknown = original.graph_context_execution.events[-1].model_copy(
+            update={"outcome": "outcome_unknown", "response_sha256": None})
+        original.graph_context_execution.events.append(unknown)
+        with pytest.raises(retry.RetryUnavailableError, match="unknown_outcome"):
+            service.accept_turn(request, build_retry_capability=fresh)
+        original.graph_context_execution.events.pop()
+        assert len(service.list_turns(original.world_id, conversation)) == 1
+    if concurrent:
+        competing = request.model_copy(update={"idempotency_key": uuid4()})
+        def accept(value):
+            try:
+                return service.accept_turn(value, build_retry_capability=fresh)
+            except ApplicationStateConflictError:
+                return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(accept, (request, competing)))
+        assert sum(result is not None for result in results) == 1
+        accepted = next(result for result in results if result is not None)
+        receipt = request if results[0] is not None else competing
+    else:
+        receipt = request
+        accepted = service.accept_turn(request, build_retry_capability=fresh)
+    assert service.accept_turn(receipt, build_retry_capability=fresh) == accepted
+    changed_intent = receipt.submitted_intent_v2.model_copy(update={
+        "retry_of": RetryTurnReference(turn_id=uuid4(), revision=parent.revision)})
+    changed_receipt = receipt.model_copy(update={"submitted_intent_v2": changed_intent})
+    with pytest.raises(ApplicationStateConflictError):
+        service.accept_turn(changed_receipt, build_retry_capability=fresh)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT predecessor_id,successor_id FROM agent.turn_retry").fetchall() == [(parent.turn_id, accepted.turn_id)]
+
+
+@pytest.fixture
+def persisted_native_failed_proposal(application_state_dsn, monkeypatch):
+    """Synthetic ledger seeded after real App admission and draft capture.
+
+    The complete typed ledger and writer proof are validated before the seed;
+    selected controller events are not individually dispatched by App APIs.
+    """
+    import json
+    from hashlib import sha256
+    from types import SimpleNamespace
+    from psycopg.types.json import Jsonb
+    from application_state.agent_conversation import service as service_module, types as t
+    from application_state.agent_conversation.build_intentional_response import resolution_for
+    from application_state.agent_conversation.build_source_free import pending_source_free_terminal
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from application_state.agent_conversation.native_execution import (
+        NativeBuildWriterAuthorizedV2, SurfaceNativeExecutionV1, validate_context_binding,
+    )
+    from application_state.agent_conversation.native_writer import (
+        json_container_count, model_input_frame, model_work_frame, verify_input_records,
+    )
+    from application_state.agent_conversation.writer_evidence_selection import NATIVE_POLICY, close_selection, digest
+    from application_state.build_proposal.service import BuildProposalService
+    from application_state.build_proposal.types import BuildProviderAuthorization
+    from apps.live_control_server.models.build_document_proposal import BuildDocumentProposalRequest
+    from apps.live_control_server.services.build_document_proposal import _writer_request
+    from tests.application_state.test_conversation_library import new
+    from tests.test_build_source_free_protocol import shared_build_wire, split_legacy_opening_fixture
+    from tests.test_build_source_free_routing import pending_execution, pending_execution_pair, seal_pending_receipt
+    from tests.test_surface_native_authoring import native_case
+    from tests.test_surface_native_execution import execution as make_execution, native_writer
+
+    service = AgentConversationService()
+    conversation = new(service)
+    pointer = service.get_world_pointer("world-one")
+    draft = "Synthetic draft."
+    proposal_request = BuildDocumentProposalRequest(idempotency_key=uuid4(), conversation_id=conversation,
+        expected_pointer_revision=pointer.revision, instruction="Summarize the synthetic source.", draft_markdown=draft,
+        basis=dict(world_id="world-one", document_id="page-one", registry_revision=1,
+            content_sha256="a" * 64, visibility="internal", draft_sha256=sha256(draft.encode()).hexdigest(),
+            caret=0, draft_generation=0, selection_generation=0))
+    proposal_request, capability, (old_context, old_execution, work) = native_case(
+        proposal_request, "propose_build_insertion")
+    receipt, policy = pending_execution_pair(with_source=True,
+        captured_case=(old_context, old_execution, old_execution.events[0]))
+    receipt_wire = receipt.model_dump(mode="json", by_alias=True)
+    receipt_wire.pop("context_receipt_sha256")
+    receipt = seal_pending_receipt(receipt_wire | {"provenance_sha256": t.canonical_sha256(work["provenance"])})
+    events = list(old_execution.events[:5])
+    events[-1] = events[-1].model_copy(update={
+        "resolution": resolution_for(policy, "write_current_page", source_scope="anchored")})
+    pending = pending_execution(receipt, policy, events)
+    row = {"user_text": proposal_request.instruction,
+        "graph_context_receipt": receipt.model_dump(mode="json", by_alias=True),
+        "graph_context_execution": pending.model_dump(mode="json", by_alias=True), "completion": None}
+    shared_build_wire(row)
+    split_legacy_opening_fixture(row["graph_context_execution"]["events"])
+    context = SurfaceNativeContextReceiptV1.model_validate_json(json.dumps(row["graph_context_receipt"]))
+    prefix = SurfaceNativeExecutionV1.model_validate_json(json.dumps(row["graph_context_execution"]))
+    validate_context_binding(context, prefix)
+    terminal = pending_source_free_terminal(prefix)
+    controller = next(event for event in reversed(prefix.events) if isinstance(event, t.ProviderAttemptAuthorizedEventV1))
+    selection = t.BuildWriterEvidenceSelectionV2(kind="build_writer_evidence_selection_v2", event_id=uuid4(),
+        sequence=len(prefix.events), policy=NATIVE_POLICY, mode="empty_catalog",
+        controller_attempt_id=controller.provider_attempt_id, controller_envelope_sha256=controller.envelope_sha256,
+        controller_response_sha256=None, catalog_sha256=digest({}), basis_sha256="a" * 64,
+        terminal_disposition=terminal, judgments={}, **close_selection({}, {}))
+    wire = prefix.model_dump(mode="json", by_alias=True)
+    wire["events"].append(selection.model_dump(mode="json", by_alias=True))
+    prefix = SurfaceNativeExecutionV1.model_validate_json(json.dumps(wire))
+    expected = _writer_request(proposal_request, SimpleNamespace(record=SimpleNamespace(title="Synthetic page")),
+        prefix.policy.provider_roles.writer.model, frozen_history=(), _native_context=(context, prefix, work))
+    raw = json.dumps(expected, ensure_ascii=False, separators=(",", ":"))
+    frame, work_frame = model_input_frame(context, prefix), model_work_frame(context, prefix, **work)
+    writer_base = native_writer("build", prefix.policy, sequence=len(prefix.events))
+    writer_wire = writer_base.model_dump(mode="json", by_alias=True) | {
+        "kind": "native_build_writer_authorized_v2", "envelope_sha256": sha256(raw.encode()).hexdigest(),
+        "frame_sha256": t.canonical_sha256(frame), "work_frame_sha256": t.canonical_sha256(work_frame),
+        "tool_schema_sha256": t.canonical_sha256([]),
+        "input_tokens": len(raw.encode()) + 64 * (1 + json_container_count(expected)),
+        "output_token_reserve": expected["max_output_tokens"]}
+    writer = NativeBuildWriterAuthorizedV2.model_validate_json(json.dumps(writer_wire))
+    wire = prefix.model_dump(mode="json", by_alias=True)
+    wire["events"].append(writer.model_dump(mode="json", by_alias=True))
+    authorized = SurfaceNativeExecutionV1.model_validate_json(json.dumps(wire))
+    verify_input_records(context, authorized, writer, raw, **work)
+    response = json.dumps(dict(target="captured", destination="current_page", replacement_markdown="Synthetic output.",
+        summary="Fixture", assumptions=[]))
+    for index, outcome in enumerate(("sdk_entered", "response_received")):
+        event = t.ProviderOutcomeEventV1(kind="provider_outcome", event_id=uuid4(),
+            sequence=len(authorized.events) + index, provider_attempt_id=writer.provider_attempt_id, outcome=outcome,
+            response_sha256=sha256(response.encode()).hexdigest() if outcome == "response_received" else None)
+        wire["events"].append(event.model_dump(mode="json", by_alias=True))
+    finished = SurfaceNativeExecutionV1.model_validate_json(json.dumps(wire))
+    validate_context_binding(context, finished)
+    empty = make_execution(context.context_receipt_sha256, prefix.policy, [])
+    submission = t.TurnSubmission(world_id=work["world_id"], conversation_id=work["conversation_id"],
+        idempotency_key=work["idempotency_key"], expected_conversation_revision=service.get_conversation(
+            work["world_id"], work["conversation_id"]).revision, user_text=proposal_request.instruction,
+        provenance=work["provenance"], submitted_intent_v2=prefix.policy.action.intent,
+        graph_context_receipt=context, graph_context_execution=empty)
+    with monkeypatch.context() as patch:
+        patch.setattr(service_module, "uuid4", lambda: work["turn_id"])
+        admitted = service.accept_turn(submission)
+    claim = service.claim_turn(work["world_id"], conversation, work["turn_id"], expected_revision=admitted.revision)
+    captured, fresh = service.record_build_draft_context(work["world_id"], conversation, work["turn_id"],
+        expected_revision=claim.turn.revision, expected_attempt=claim.turn.attempt, event=finished.events[0])
+    assert fresh
+    # The validated historical controller/writer events are seeded only into the
+    # disposable fixture; native App admission and retry are not monkeypatched.
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE agent.turn SET graph_context_execution=%s, revision=revision+1 WHERE world_id=%s AND turn_id=%s",
+            (Jsonb(finished.model_dump(mode="json", by_alias=True)), work["world_id"], work["turn_id"]))
+    current = service.inspect_turn(world_id=work["world_id"], turn_id=work["turn_id"])
+    store = BuildProposalService()
+    proposal, created = store.reserve(proposal_request.reservation_only())
+    assert created
+    authorization = BuildProviderAuthorization(provider_attempt_id=writer.provider_attempt_id, provider=writer.provider,
+        model=writer.model, api_mode=writer.api_mode, payload_sha256=writer.envelope_sha256, payload_utf8_bytes=len(raw.encode()))
+    for state, fields in (("authorized", {"authorization": authorization}), ("sdk_entered", {}),
+        ("response_received", {"raw_response": response}), ("failed", {"failure_code": "synthetic_invalid_citation"})):
+        proposal = store.advance(work["world_id"], proposal.action_id, expected_revision=proposal.revision, state=state, **fields)
+    parent = service.fail_turn(t.TurnFailure(world_id=work["world_id"], conversation_id=conversation,
+        turn_id=work["turn_id"], expected_revision=current.revision, failure_code="synthetic_build_failure"), interrupted=True)
+    fresh_capability = capability.model_copy(update={"idempotency_key": uuid4()})
+    fresh_intent = prefix.policy.action.intent.model_copy(update={
+        "retry_of": t.RetryTurnReference(turn_id=parent.turn_id, revision=parent.revision),
+        "build_write_capability_sha256": t.canonical_sha256(fresh_capability.model_dump(mode="json"))})
+    fresh_action = prefix.policy.action.model_copy(update={"intent": fresh_intent, "write_capability": fresh_capability})
+    fresh_execution = make_execution(context.context_receipt_sha256, prefix.policy.model_copy(update={"action": fresh_action}), [])
+    fresh_submission = t.TurnSubmission(world_id=work["world_id"], conversation_id=conversation, idempotency_key=uuid4(),
+        expected_conversation_revision=service.get_conversation(work["world_id"], conversation).revision,
+        user_text=proposal_request.instruction, provenance=work["provenance"], submitted_intent_v2=fresh_intent,
+        graph_context_receipt=context, graph_context_execution=fresh_execution)
+    return service, parent, proposal, fresh_submission, fresh_capability
+
+
+@pytest.mark.parametrize("concurrent", [False, True])
+def test_persisted_native_failed_proposal_accepts_and_replays_fresh_retry(
+    persisted_native_failed_proposal, application_state_dsn, concurrent
+):
+    service, parent, proposal, submission, capability = persisted_native_failed_proposal
+    with psycopg.connect(application_state_dsn) as conn:
+        assert retry._settled(conn, parent, lock=True) == "ready"
+    if not concurrent:
+        with pytest.raises(retry.AuthoringRetryRequiredError):
+            service.accept_turn(submission, build_retry_capability=None)
+        changed_basis = capability.basis.model_copy(update={"document_id": "different-page"})
+        changed_capability = capability.model_copy(update={"basis": changed_basis})
+        with pytest.raises(retry.AuthoringRetryRequiredError):
+            service.accept_turn(submission, build_retry_capability=changed_capability)
+        assert len(service.list_turns(parent.world_id, parent.conversation_id)) == 1
+        accepted = service.accept_turn(submission, build_retry_capability=capability)
+        receipt = submission
+    else:
+        competing = submission.model_copy(update={"idempotency_key": uuid4()})
+        def accept(request):
+            try:
+                return service.accept_turn(request, build_retry_capability=capability)
+            except ApplicationStateConflictError:
+                return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(accept, (submission, competing)))
+        assert sum(result is not None for result in results) == 1
+        accepted = next(result for result in results if result is not None)
+        receipt = submission if results[0] is not None else competing
+    assert service.accept_turn(receipt, build_retry_capability=capability) == accepted
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT predecessor_id,successor_id FROM agent.turn_retry").fetchall() == [(parent.turn_id, accepted.turn_id)]
+    assert service.inspect_turn(world_id=parent.world_id, turn_id=parent.turn_id).status == "interrupted"
+
+
+def test_persisted_retry_rejects_fresh_capture_reusing_failed_action_key(
+    persisted_native_failed_proposal,
+):
+    from application_state.agent_conversation import types as t
+
+    service, parent, proposal, submission, capability = persisted_native_failed_proposal
+    basis = capability.basis.model_copy(update={"caret": 1})
+    reused = capability.model_copy(update={"idempotency_key": proposal.action_id, "basis": basis})
+    intent = submission.submitted_intent_v2.model_copy(update={
+        "build_write_capability_sha256": t.canonical_sha256(reused.model_dump(mode="json")),
+    })
+    policy = submission.graph_context_execution.policy
+    action = policy.action.model_copy(update={"intent": intent, "write_capability": reused})
+    from tests.test_surface_native_execution import execution as make_execution
+    execution = make_execution(submission.graph_context_receipt.context_receipt_sha256,
+        policy.model_copy(update={"action": action}), [])
+    request = t.TurnSubmission.model_validate_json(submission.model_copy(update={
+        "submitted_intent_v2": intent, "graph_context_execution": execution,
+    }).model_dump_json(by_alias=True))
+    with pytest.raises(retry.AuthoringRetryRequiredError):
+        service.accept_turn(request, build_retry_capability=reused)
+    assert len(service.list_turns(parent.world_id, parent.conversation_id)) == 1
+
+
+@pytest.mark.parametrize('scope_outcome, expected', [
+    ('response_received', 'send_again'),
+    ('outcome_unknown', 'unknown_outcome'),
+])
+def test_serving_split_placement_refusal_keeps_its_retry_classification(monkeypatch, scope_outcome, expected):
+    from types import SimpleNamespace as Row
+    from unittest.mock import Mock
+    from application_state.agent_conversation import build_draft_context, types as t
+    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+    from application_state.agent_conversation.native_execution import (
+        BuildPendingExecutionPolicyV1, BuildPendingExecutionV1, BuildSourceScopeAuthorizedV1, NativeBuildActionV1,
+    )
+    opening_id, scope_id, event_id = uuid4(), uuid4(), uuid4()
+    capture = t.BuildDraftContextCapturedV1.model_construct(kind='build_draft_context_captured_v1', record=object(), sequence=0)
+    opening = t.ProviderAttemptAuthorizedEventV5.model_construct(kind='provider_attempt_authorized_v5', sequence=1, provider_attempt_id=opening_id,
+        context_phase='select', provider='provider', model='controller', api_mode='responses', envelope_sha256='a' * 64)
+    first_outcome = t.ProviderOutcomeEventV1.model_construct(kind='provider_outcome', sequence=2, provider_attempt_id=opening_id, outcome='response_received')
+    intent = t.BuildOpeningIntentSelectedV1.model_construct(kind='build_opening_intent_selected_v1', sequence=3, event_id=event_id,
+        controller_attempt_id=opening_id, controller_envelope_sha256='a' * 64, requested_work='write_current_page')
+    scope = BuildSourceScopeAuthorizedV1.model_construct(sequence=4, provider_attempt_id=scope_id,
+        opening_intent_event_id=event_id, provider='provider', model='controller', api_mode='responses', envelope_sha256='b' * 64)
+    second_outcome = t.ProviderOutcomeEventV1.model_construct(kind='provider_outcome', sequence=5, provider_attempt_id=scope_id, outcome=scope_outcome)
+    decision = t.BuildRequestedWorkResolutionV1.model_construct(kind='build_requested_work_resolved_v1', sequence=6, controller_attempt_id=scope_id,
+        controller_envelope_sha256='b' * 64, requested_work='write_current_page', operation='answer_from_sources',
+        resolution={'barrier': 'current_page_target_absent'})
+    native = NativeBuildActionV1.model_construct(write_capability=None, intent=Row(build_reference_image_id=None))
+    policy = BuildPendingExecutionPolicyV1.model_construct(action=native,
+        provider_roles=Row(controller=Row(identity=lambda: ('provider', 'controller', 'responses'))))
+    execution = BuildPendingExecutionV1.model_construct(context_receipt_sha256='c' * 64, policy=policy,
+        events=[capture, opening, first_outcome, intent, scope, second_outcome, decision])
+    parent = retry.Turn.model_construct(status='interrupted', completion=None, world_id='world-one',
+        conversation_id=uuid4(), turn_id=uuid4(), graph_context_execution=execution,
+        graph_context_receipt=BuildPendingContextReceiptV1.model_construct(context_receipt_sha256='c' * 64))
+    monkeypatch.setattr(build_draft_context, 'validate_record', lambda *_: None)
+    monkeypatch.setattr(retry, '_references', lambda _: None)
+    conn = Mock()
+    conn.execute.return_value.fetchone.return_value = None
+    conn.execute.return_value.fetchall.return_value = []
+    assert retry._settled(conn, parent, lock=True) == expected
+
+
+def test_observed_authoring_question_only_retry_is_refused_before_admission(persisted_native_failed_proposal):
+    from application_state.agent_conversation import types as t
+    from tests.test_surface_native_execution import execution as make_execution
+
+    service, parent, _proposal, submission, _capability = persisted_native_failed_proposal
+    intent = submission.submitted_intent_v2.model_copy(update={
+        'retry_of': t.RetryTurnReference(turn_id=parent.turn_id, revision=parent.revision,
+                                        question_only=True, answer_in_conversation=True),
+        'build_write_capability_sha256': None,
+    })
+    policy = submission.graph_context_execution.policy
+    from dataclasses import replace
+    capabilities = replace(policy.action.capabilities, operations=tuple(
+        op for op in policy.action.capabilities.operations
+        if op not in {'propose_build_insertion', 'prepare_build_image'}))
+    action = policy.action.model_copy(update={'intent': intent, 'write_capability': None,
+                                              'capabilities': capabilities})
+    execution = make_execution(submission.graph_context_receipt.context_receipt_sha256,
+        policy.model_copy(update={'action': action}), [])
+    request = t.TurnSubmission.model_validate_json(submission.model_copy(update={
+        'submitted_intent_v2': intent, 'graph_context_execution': execution,
+    }).model_dump_json(by_alias=True))
+    with pytest.raises(retry.AuthoringRetryRequiredError):
+        service.accept_turn(request)
+    assert len(service.list_turns(parent.world_id, parent.conversation_id)) == 1
