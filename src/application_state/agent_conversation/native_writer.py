@@ -491,19 +491,19 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
             if len(prose) != 1 or messages[-1] != expected_message:
                 raise ValueError('Plan writer prose differs from its exact admitted evidence')
     elif type(prefix.policy.action) in (NativeBuildActionV1, NativePlayActionV1) and isinstance(messages, list):
-        prose = [message['content'] for message in messages
-                 if isinstance(message, dict) and isinstance(message.get('content'), str)
-                 and message['content'].startswith(WORLD_EVIDENCE_HEADING)]
-        if prose:
+        evidence_index = -1 if retained_evidence_index is None else retained_evidence_index
+        message = messages[evidence_index] if messages else None
+        if (isinstance(message, dict) and isinstance(message.get('content'), str)
+                and message['content'].startswith(WORLD_EVIDENCE_HEADING)):
             prose_host = model_frame(receipt, prefix)
             prose_frame = semantic_frame(
                 prose_host, project_managed_images=isinstance(prefix.policy.action, NativeBuildActionV1),
                 alias_campaign_scope=bool(authorization.alias_campaign_scope),
             )
-            evidence_index = -1 if retained_evidence_index is None else retained_evidence_index
-            if len(prose) != 1 or messages[evidence_index] != {
-                'role': 'user', 'content': render_world_evidence(prose_frame),
-            }:
+            host_messages = messages[:-1] if evidence_index == -1 else messages[:evidence_index]
+            if (message != {'role': 'user', 'content': render_world_evidence(prose_frame)}
+                    or any(isinstance(row, dict) and isinstance(row.get('content'), str)
+                           and row['content'].startswith(WORLD_EVIDENCE_HEADING) for row in host_messages)):
                 raise ValueError('World writer prose differs from its exact admitted evidence')
     if (authorization.compact_plan_editor_prose or authorization.compact_plan_graph_qualifications
             or authorization.deduplicate_plan_recap_prose) and prose_work is None:

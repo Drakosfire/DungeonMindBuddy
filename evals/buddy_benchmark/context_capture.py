@@ -105,6 +105,43 @@ def validate_context_packet(ready, request, terminal, *, writer_transport=None):
             "request_to_transport_ms": request_to_transport_ms, "prepared_bytes": len(body)}
 
 
+def captured_world_evidence(turn, authorization, payload):
+    """Return the admitted evidence and its physically supplied message."""
+    from application_state.agent_conversation.native_evidence_view import (
+        WORLD_EVIDENCE_HEADING, render_world_evidence, semantic_frame, semantic_frame_in_request,
+    )
+    from application_state.agent_conversation.native_execution import NativeBuildActionV1, NativePlayActionV1
+    from application_state.agent_conversation.native_writer import model_frame
+    from application_state.agent_conversation.retained_conversation import validate_dialogue_request
+    from application_state.agent_conversation.types import canonical_sha256
+
+    execution = turn.graph_context_execution
+    if execution.events[authorization.sequence] != authorization:
+        raise ValueError("Evidence request differs from its writer authorization")
+    prefix = execution.model_copy(update={'events': execution.events[:authorization.sequence]})
+    index = validate_dialogue_request(prefix, payload)
+    messages = payload.get('input')
+    if not isinstance(messages, list) or not messages:
+        raise ValueError("Writer evidence requires its actual message array")
+    message = messages[-1 if index is None else index]
+    if (type(prefix.policy.action) in (NativeBuildActionV1, NativePlayActionV1)
+            and isinstance(message, dict) and isinstance(message.get('content'), str)
+            and message['content'].startswith(WORLD_EVIDENCE_HEADING)):
+        semantic_frame_in_request(payload, legacy_schemas=(), prose=True)
+        frame = semantic_frame(model_frame(turn.graph_context_receipt, prefix),
+            project_managed_images=type(prefix.policy.action) is NativeBuildActionV1,
+            alias_campaign_scope=bool(authorization.alias_campaign_scope))
+        if message != {'role': 'user', 'content': render_world_evidence(frame)}:
+            raise ValueError("Captured prose differs from the admitted evidence")
+        content = message['content']
+    else:
+        frame = semantic_frame_in_request(payload, legacy_schemas=())
+        content = next((row['content'] for row in messages
+            if semantic_frame_in_request({'input': [row]}, legacy_schemas=()) is not None), None)
+    if frame is None or content is None or canonical_sha256(frame) != authorization.frame_sha256:
+        raise ValueError("Captured writer evidence differs from authorization")
+    return frame, content
+
 def summarize_host_trace(detail, ready, terminal):
     start = ready["request_started_monotonic_ns"]
     end = terminal.get("transport_sink", {}).get("monotonic_ns", ready["ready_monotonic_ns"])

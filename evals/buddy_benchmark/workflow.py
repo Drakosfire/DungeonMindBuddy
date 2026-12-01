@@ -670,9 +670,16 @@ def _writer_replay_request(case, source, source_base, summary, *, case_base):
     frame = semantic_frame_in_request(body, legacy_schemas=())
     if (ledger["turn_id"] != summary["durable_turn_id"] or ledger["status"] != "completed"
             or ledger["conversation_id"] != history["conversation_id"]
-            or len(writers) != 1 or len(completions) != 1 or frame is None):
+            or len(writers) != 1 or len(completions) != 1):
         raise ValueError("Replay requires its completed native writer binding")
     writer = writers[0]
+    if frame is None:
+        from application_state.agent_conversation.types import Turn
+        from .context_capture import captured_world_evidence
+
+        stored = Turn.model_validate_json(json.dumps(ledger))
+        authorization = stored.graph_context_execution.events[writer["sequence"]]
+        frame, _ = captured_world_evidence(stored, authorization, body)
     if writer["kind"] != writer_kind:
         raise ValueError("Replay writer authorization belongs to a different surface")
     turn = next(t for t in history["turns"] if t["turn_id"] == ledger["turn_id"])

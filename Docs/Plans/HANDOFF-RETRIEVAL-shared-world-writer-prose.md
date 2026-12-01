@@ -18,8 +18,8 @@ older incompatible rollback reader after enabling this producer.
 
 Write set: this handoff, `plan_jev_writer.py`, `native_evidence_view.py`,
 `native_writer.py`, `retained_conversation.py`,
-`rules_authority_plan_packet.py`, and existing focused Build and Play wire
-fixtures. No change to retrieval admission, ranked offers, or native
+the Rules packet and admission owners, existing focused Build and Play wire
+fixtures, and the shared benchmark capture, scoring, and replay owners. No change to retrieval admission, ranked offers, or native
 structured output. Qualify through ordinary Build and Play with exact cited
 passages, retained conversation, an active Rules lookup, and tampered prose.
 Verify Plan's existing renderer checks. Use only provider-free transports and
@@ -35,3 +35,9 @@ latency or answer quality. Play's original packet included 40 full-document
 rows totaling 286,772 source bytes. Passage admission on Play remains
 necessary to remove that material, along with the remaining shared-loop
 demolition and 15-question goal qualification.
+
+The benchmark reconstructs prose from the exact admitted writer prefix,
+checks the physical message and authorization digest, and accounts for
+the text actually sent. Retained legacy and current Build Q13 captures
+exercised the original JSON and converted prose paths. Both preserved the
+frame, and both rejected an altered physical prose message.
