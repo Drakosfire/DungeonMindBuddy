@@ -97,3 +97,18 @@ rejected units, so it still fails the rejection gate. Q14 covered 4/4,
 reopened seven exact passages, and reached writer-ready in 23.98 s with
 a 59,609-byte request. No Graph assertion handles were admitted for Q14.
 The clone was removed. Retained run: plan-shared-relevance-q13-q14.j4h84W.
+
+## Reader compatibility
+
+The passage-admission marker now lives on the durable corpus settlement event.
+New source-free turns keep their original policy and event shape. Existing
+settlements without the marker use the historical ballot contract. The earlier
+isolated captures that placed the marker on the root policy are readable at
+their recorded source pins. A compatible serving and rollback reader remains
+required before enabling the settlement producer in production.
+
+A retained cross-campaign counterfactual used the actual Q13 prefix with 12
+Campaign 2 passages and 13 Campaign 1 Graph assertions. Both packet projection
+and citation reconstruction preserved all 13 assertions. The previous Plan-only
+campaign filter would have dropped all of them. The ordinary Build checkpoint
+test passed after moving the marker to settlement, with verified App teardown.

@@ -241,13 +241,10 @@ class SurfaceNativeExecutionPolicyV1(Strict):
     controller_continuation_accounting: t.BuildControllerContinuationAccountingV4 | t.BuildControllerContinuationAccountingV3 | None
     writer_context_budget: t.BuildWriterContextBudgetV1 | NativeWriterEstimatedBudgetV1 | None
     build_request_opening: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
-    build_passage_admission: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def exact_roles(self):
         roles, action = self.provider_roles, self.action
-        if self.build_passage_admission and not self.build_request_opening:
-            raise ValueError("Build passage admission requires request-owned opening")
         if self.build_request_opening and (type(action) is not NativeBuildActionV1
                 or action.intent.reviewed_step is not None
                 or getattr(action.intent, "authored_references", None) is not None
@@ -553,6 +550,8 @@ class NativeBuildSourceSettledV1(Strict):
     work_event_id: UUID
     source_authority: t.NativeCorpusAuthorityV1
     native_query: NativeGraphQueryV4 | t.NativePlanQueryUnavailableV1
+
+    build_passage_admission: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def same_prepared_source(self):
@@ -1362,8 +1361,9 @@ class SurfaceNativeExecutionV1(Strict):
 def uses_build_passage_admission(execution):
     """Apply the prospective policy once the native corpus route owns the turn."""
     return (type(execution) is SurfaceNativeExecutionV1
-            and execution.policy.build_passage_admission is True
-            and any(type(event) is NativeBuildSourceSettledV1 for event in execution.events))
+            and execution.policy.build_request_opening is True
+            and any(type(event) is NativeBuildSourceSettledV1 and event.build_passage_admission is True
+                    for event in execution.events))
 
 
 def uses_build_source_observation(execution):

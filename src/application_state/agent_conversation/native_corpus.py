@@ -855,11 +855,11 @@ def resolve_prior_body_citation(current, prior, reference, *, history_turn_ids):
 
 
 def uses_inspected_passage_selection(execution):
-    from .native_execution import NativePlanActionV2, NativePlanActionV3
+    from .native_execution import NativePlanActionV2, NativePlanActionV3, uses_build_passage_admission
 
     policy = getattr(execution, "policy", None)
     return (type(getattr(policy, "action", None)) in (NativePlanActionV2, NativePlanActionV3)
-            or getattr(policy, "build_passage_admission", None) is True)
+            or uses_build_passage_admission(execution))
 
 
 def selected_batch_covering_reads(execution, selection, handle, *, before_sequence=None, require_passage=False):

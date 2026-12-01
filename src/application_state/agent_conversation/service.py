@@ -3495,6 +3495,8 @@ class AgentConversationService:
                 'event_id': str(event_id), 'sequence': event_sequence,
                 'pending_context_receipt_sha256': frozen[0], 'work_event_id': str(work_event_id),
                 'admitted_from_revision': expected_revision,
+                **({'build_passage_admission': True} if getattr(
+                    before.graph_context_execution.policy, 'build_request_opening', None) is True else {}),
                 'source_authority': prepared[0].model_dump(mode='json', by_alias=True),
                 'native_query': prepared[1].model_dump(mode='json', by_alias=True)}))
             validate_pending_source_settlement(captured_receipt, settlement)

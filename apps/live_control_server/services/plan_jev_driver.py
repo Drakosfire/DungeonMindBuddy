@@ -769,6 +769,7 @@ class PlanJevDriver:
     def _settled_build_arguments(self, previous):
         """Apply a settled Build decision under its existing APP claim and offer the next round."""
         from application_state.agent_conversation.build_pending_native import prepared_pending_source
+        from application_state.agent_conversation.native_execution import uses_build_passage_admission
         from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
         from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
@@ -816,7 +817,7 @@ class PlanJevDriver:
             settled = {sources._handle(g) for g in auths_read if g.event_id in reads}
             if grant is not None and search is not None:
                 settled.add(native_corpus_search_handle(grant.query_sha256))
-            if getattr(execution.policy, "build_passage_admission", None) is True:
+            if uses_build_passage_admission(execution):
                 from application_state.agent_conversation.native_corpus import selected_batch_covering_reads
 
                 settled.update(handle for handle in selected.selected_handles
