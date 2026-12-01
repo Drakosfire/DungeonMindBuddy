@@ -1313,6 +1313,7 @@
       "tests/test_jev_live_evidence.py",
       "tests/test_known_npc_endpoint_pipeline.py",
       "tests/test_known_party_anchor_admission.py",
+      "tests/test_lab_storage_preflight.py",
       "tests/test_lint_corpus_hubs.py",
       "tests/test_live_artifact_patching.py",
       "tests/test_live_artifact_reads.py",
