@@ -766,7 +766,9 @@ class PlanJevDriver:
         from application_state.agent_conversation.build_related_pages import RelatedPageRead, plan_handle
         from application_state.agent_conversation.native_execution import uses_build_passage_admission
         from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
-        from application_state.agent_conversation.native_corpus import native_corpus_search_handle
+        from application_state.agent_conversation.native_corpus import (
+            build_source_discovery_settlement, native_corpus_search_handle,
+        )
         from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
         from application_state.agent_conversation.native_retrieval import (
             NativeReadBatchConcludedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
@@ -800,7 +802,10 @@ class PlanJevDriver:
         if self.native_sources is None:
             authority, _ = prepared_pending_source(receipt, execution)
             self.native_sources = navigator(adapter)
-            self.native_sources.discover_initial()
+            if build_source_discovery_settlement(execution, execution.events) is not None:
+                source_session = getattr(adapter.fence, "build_source_batch_session", nullcontext)
+                with source_session():
+                    self.native_sources.discover_initial()
             self.pending_statblocks = _statblock_catalog(adapter, authority)
         sources = self.native_sources
         pages = {plan_handle(page): page for page in shared_build_page_catalog(execution.events) or ()}
