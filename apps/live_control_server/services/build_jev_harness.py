@@ -817,10 +817,14 @@ class BuildJevHarness:
                             conversation_only = True
                 if not conversation_only:
                     with measure("build_deferred_graph_settlement"):
+                        from .build_construction_stream import observe_native_discovery, observe_retrieval
+
+                        observe_retrieval({'stage': 'native_retrieval'})
                         prepared = await asyncio.get_running_loop().run_in_executor(
                             _BUILD_GRAPH_PREPARATION, prepare_deferred_query,
                         )
                         adapter.settle_deferred_build_query(*prepared)
+                        observe_native_discovery(prepared[1])
                 else:
                     adapter.prepare_deferred_build_query = None
             from .build_jev_writer_selection import WriterSelectionDriver

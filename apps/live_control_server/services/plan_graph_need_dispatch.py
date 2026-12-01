@@ -175,6 +175,11 @@ def settle_graph_need(adapter, observed, *, prepare_graph, graph_resolver_availa
             action='authorize', event_id=uuid4()))
     adapter.turn = _require_fresh_execution_append(adapter.fence.commit('_transition_plan_graph_need',
         action='start', event_id=uuid4()))
+    from .build_construction_stream import observe_native_discovery, observe_retrieval
+    from application_state.agent_conversation.native_plan_graph_need import OPTIONS
+
+    observe_retrieval({'stage': 'intent', 'options': OPTIONS, 'selected': observed.choice})
+    observe_retrieval({'stage': 'native_retrieval'})
     try:
         from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
 
@@ -197,6 +202,7 @@ def settle_graph_need(adapter, observed, *, prepare_graph, graph_resolver_availa
         raise
     adapter.turn = _require_fresh_execution_append(adapter.fence.commit('_transition_plan_graph_need',
         action='settle', event_id=uuid4(), query=query, source_authority=authority))
+    observe_native_discovery(query)
     if authority is not None:
         adapter.native_corpus_context = source
         adapter.native_source_authority = authority
