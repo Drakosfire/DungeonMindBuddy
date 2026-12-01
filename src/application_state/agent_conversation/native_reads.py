@@ -336,8 +336,8 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
         raise ValueError("Native source capture differs from its frozen authority")
     catalog_authority = capture.authority if pending else authority
     from .native_corpus import corpus_body_selector, is_corpus_metadata_section
-    from .native_execution import uses_build_passage_admission
-    frontmatter_aware = uses_build_passage_admission(execution)
+    from .native_execution import uses_bounded_corpus_admission
+    frontmatter_aware = uses_bounded_corpus_admission(execution)
     from collections import Counter
     from math import log1p
     import re

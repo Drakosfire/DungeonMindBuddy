@@ -873,11 +873,11 @@ def resolve_prior_body_citation(current, prior, reference, *, history_turn_ids):
 
 
 def uses_inspected_passage_selection(execution):
-    from .native_execution import NativePlanActionV2, NativePlanActionV3, uses_build_passage_admission
+    from .native_execution import NativePlanActionV2, NativePlanActionV3, uses_bounded_corpus_admission
 
     policy = getattr(execution, "policy", None)
     return (type(getattr(policy, "action", None)) in (NativePlanActionV2, NativePlanActionV3)
-            or uses_build_passage_admission(execution))
+            or uses_bounded_corpus_admission(execution))
 
 
 def selected_batch_covering_reads(execution, selection, handle, *, before_sequence=None, require_passage=False):
@@ -956,15 +956,15 @@ def _is_writer_passage(read, catalog):
 def writer_passage_reads(execution):
     """Keep exploration-only whole recaps out of the citation catalogue."""
     catalogs = acquired_body_catalogs(execution)
-    from .native_execution import uses_build_passage_admission
+    from .native_execution import uses_bounded_corpus_admission
 
-    build_passages = uses_build_passage_admission(execution)
+    bounded_passages = uses_bounded_corpus_admission(execution)
 
     def eligible(read):
         catalog = catalogs[read.excerpt.catalog_sha256]
         if _is_writer_passage(read, catalog):
             return True
-        if not build_passages:
+        if not bounded_passages:
             return False
         return (isinstance(read, NativeAuthoredSourceReadV1)
                 or (len(catalog.sections) == 1
@@ -1298,9 +1298,9 @@ def body_input_partial(execution):
             or isinstance(event, NativeBodyReadObservedV1) and event.excerpt is None
             for event in execution.events):
         return True
-    from .native_execution import uses_build_passage_admission
+    from .native_execution import uses_bounded_corpus_admission
 
-    if not uses_build_passage_admission(execution):
+    if not uses_bounded_corpus_admission(execution):
         return False
     catalogs = acquired_body_catalogs(execution)
     explored_recaps = {

@@ -1050,7 +1050,17 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             self.calls.append(request)
             answers={}
             for name,question in body['questions'].items():
-                include=name.startswith('candidate_') and body['state']['candidates'][int(name.split('_')[1])]['kind']==('public_rules_lookup' if mode=='rules' else 'Native Graph object; open its complete admitted statement and assertion support' if mode=='graph' else 'Explicit admitted full-source read; metadata choice, not evidence') and len(self.calls)==2
+                candidate_kind = {
+                    'rules': 'public_rules_lookup',
+                    'graph': 'Native Graph object; open its complete admitted statement and assertion support',
+                    'automatic': ('Explicit admitted full-source read; metadata choice, not evidence'
+                                  if len(self.calls) == 2 else 'Select passage from inspected source'),
+                }.get(mode)
+                candidates = body['state'].get('candidates', [])
+                target = next((index for index, row in enumerate(candidates)
+                               if row['kind'] == candidate_kind), None)
+                include = name == f'candidate_{target}' and (
+                    len(self.calls) == 2 or mode == 'automatic' and len(self.calls) == 3)
                 if opening:
                     choice = (deferred_work[mode][0] if mode in deferred_work else
                               'read_source' if mode in {'automatic','rules','graph'} else 'discuss')
@@ -1086,6 +1096,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             if mode in {'selected','automatic','mixed'}:
                 excerpts=evidence['native_body_evidence']['excerpts']
                 assert len(excerpts)==1
+                if mode == 'automatic':
+                    assert excerpts[0]['extent_kind'] == 'section'
                 answer_segments.append(dict(kind='native_body_claim',text=excerpts[0]['text'].strip(),
                     excerpt_handles=[excerpts[0]['excerpt_handle']]))
             if mode in {'graph','object','mixed'}:
@@ -1209,7 +1221,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     delivered=response.rules_context.base_context if mode=='rules' else response.play_context
     assert type(delivered.receipt) is SurfaceNativeContextReceiptV1
     assert delivered.delivery_replay is False
-    expected_decisions = 3 if mode == 'rules' else 2 if mode in {'automatic', 'graph'} else 1
+    expected_decisions = 3 if mode in {'automatic', 'rules'} else 2 if mode == 'graph' else 1
     assert len(decisions.calls) == expected_decisions
     assert len(wire.calls) == 1
     openings=[json.loads(call.content) for call in decisions.calls
@@ -1283,6 +1295,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         conclusion, = [event for event in stored.graph_context_execution.events
                        if event.kind == "native_read_batch_concluded_v1"]
         assert appended.index("native_direct_source_observed_v1") < appended.index(conclusion.kind)
+        assert len(conclusion.read_event_ids) == 1
         assert "native_direct_source_authorized_v1" in appended
         assert "native_direct_source_observed_v1" in appended
         import psycopg

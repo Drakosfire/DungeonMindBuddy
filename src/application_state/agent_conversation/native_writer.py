@@ -98,9 +98,9 @@ def _validate_writer_binding(receipt, execution):
 
 
 def _build_request_model_frame(execution, *, schema, passages_only):
-    from .native_execution import NativeBuildSourceSettledV1, uses_build_passage_admission
+    from .native_execution import NativeBuildSourceSettledV1, uses_bounded_corpus_admission
     from .retained_conversation import native_frame_rows
-    body_passages_only = passages_only or uses_build_passage_admission(execution)
+    body_passages_only = passages_only or uses_bounded_corpus_admission(execution)
     if schema != SCHEMA:
         raise ValueError('Pending Build has no historical writer evidence presentation')
     if any(type(event) in NATIVE_WRITER_TYPES for event in execution.events):
@@ -165,6 +165,7 @@ def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, pas
             raise ValueError("Native writer requires the settled Build Graph query or conversation evidence admission")
         query = None
     from .native_plan_graph_need import effective_plan_source_authority
+    from .native_execution import uses_bounded_corpus_admission
 
     source_authority = effective_plan_source_authority(receipt, execution.events)
     partial = (isinstance(source_authority, t.NativeCorpusUnavailableV1)
@@ -173,7 +174,7 @@ def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, pas
         or statements.input_partial_records(query, execution)
         or assertions.input_partial_records(query, execution))
     body_frame = bodies.model_body_frame_records(source_authority, execution, body_handle,
-        passages_only=passages_only)
+        passages_only=passages_only or uses_bounded_corpus_admission(execution))
     body_frame["excerpts"].extend(support.frame() for support in bodies.prior_body_writer_supports(execution))
     from .retained_conversation import native_frame_rows
     body_frame["excerpts"].extend(native_frame_rows(execution, source_authority, body_handle))
@@ -664,9 +665,9 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
 
 def read_evidence_records(prefix, frame, *, passages_only=False):
     """Project the exact included read records through their native owners."""
-    from .native_execution import uses_build_passage_admission
+    from .native_execution import uses_bounded_corpus_admission
 
-    body_passages_only = passages_only or uses_build_passage_admission(prefix)
+    body_passages_only = passages_only or uses_bounded_corpus_admission(prefix)
     catalogs = bodies.acquired_body_catalogs(prefix)
     from dataclasses import replace
     supports = (bodies.writer_passage_supports(prefix, body_handle) if body_passages_only else tuple(
