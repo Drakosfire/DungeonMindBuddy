@@ -20,8 +20,21 @@ export type RetrievalStep = Pick<GraphStep, 'sequence' | 'revision_pin' | 'reque
     writerEvidence?: boolean
     frame?: string
     hop?: { relationship_id: string; from_node_id: string; to_node_id: string }
+    intent?: NonNullable<BuddyTurnContextTrace['retrieval_intent']>
     pruning?: { reason: string; total: number; ids: string[] }
   }
+
+const intentLabels: Readonly<Record<string, string>> = {
+  anchored: 'Use the current material',
+  source_lookup: 'Look up World sources',
+  uncertain: 'The source need is unclear',
+}
+
+export function RetrievalIntent({ options, selected }: NonNullable<BuddyTurnContextTrace['retrieval_intent']>) {
+  return <ul>{options.map(option => <li key={option}>
+    {intentLabels[option] ?? 'Other recorded option'}{option === selected && <strong> · Selected</strong>}
+  </li>)}</ul>
+}
 
 export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
   const graph = trace.observations.filter(event => event.kind === 'graph_tool')
@@ -66,22 +79,25 @@ export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
   const steps = [...graph, ...native, ...exclusions].sort((left, right) => order(left) - order(right))
     .flatMap(neighborhoodFrames)
   const discovery = trace.native_discovery_replay
-  if (!discovery?.hops.length) return steps
 
   const discoveryFrame = (frame: string, ids: readonly string[], hop?: RetrievalStep['hop']): RetrievalStep => {
-    const nodes = ids.map(id => ({ node_id: id, label: discovery.labels[id] ?? 'Unnamed object', kind: 'object' }))
+    const nodes = ids.map(id => ({ node_id: id, label: discovery?.labels[id] ?? 'Unnamed object', kind: 'object' }))
     const counts = { nodes: nodes.length, relationships: 0, claims: 0, evidence_refs: 0 }
     return {
-      sequence: -1, frame, hop, revision_pin: discovery.revision_id,
+      sequence: -1, frame, hop, revision_pin: discovery?.revision_id ?? '',
       request: { operation: 'search', query_text: '', seed_node_ids: [] },
       result: {
-        outcome: 'enough', graph_revision: discovery.revision_id, coverage_status: 'complete',
+        outcome: 'enough', graph_revision: discovery?.revision_id ?? '', coverage_status: 'complete',
         projection_status: 'complete', nodes, relationship_ids: [], claim_ids: [], evidence_ref_ids: [],
         returned_counts: counts, total_counts: counts, omission_codes: [],
       },
     }
   }
+  const intent = trace.retrieval_intent
+    ? [{ ...discoveryFrame('How Buddy looked for context', []), intent: trace.retrieval_intent }] : []
+  if (!discovery?.hops.length) return [...intent, ...steps]
   return [
+    ...intent,
     discoveryFrame('Starting nodes', discovery.seed_ids),
     ...discovery.hops.map((hop, index) => discoveryFrame(
       `Native discovery hop ${index + 1}`, [hop.from_node_id, hop.to_node_id], hop,
@@ -438,7 +454,7 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
       setExpanded(false)
       setIndex(index + 1)
       if (index + 2 === steps.length) setPlaying(false)
-    }, 1000)
+    }, 500)
     return () => window.clearTimeout(timer)
   }, [index, last, playing, steps.length])
 
@@ -528,9 +544,9 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
   }
   const replay = (
     <section className="buddy-retrieval-replay" aria-label="Retrieval replay">
-      <div data-wide={spacious}>
+      {!step.intent && <div data-wide={spacious}>
         <Trail layout={rows} active={index} wide={spacious} resolve={resolve} pruned={prunedIds} inspect={inspect} inspectedId={inspectedId} reveal={steps.some(item => item.hop || item.pruning)} />
-      </div>
+      </div>}
       <div className="buddy-retrieval-replay__controls">
         <button type="button" aria-label="Play" title="Play" disabled={playing || steps.length < 2} onClick={() => {
           if (last) select(0)
@@ -547,9 +563,10 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
       </div>
       {wide && trace && trace.writer_evidence_sequences == null && !steps.some(item => item.writerEvidence) && <p>Writer evidence was unavailable for this attempt.</p>}
       <p className="buddy-retrieval-replay__caption">{readableStep(step, index)}</p>
-      <p className="buddy-retrieval-replay__legend">
+      {step.intent && <RetrievalIntent {...step.intent} />}
+      {!step.intent && <p className="buddy-retrieval-replay__legend">
         <strong>Current step</strong> · Faded: visited · Dashed: excluded
-      </p>
+      </p>}
       <details>
         <summary>How playback works</summary>
         <p>Playback advances at a steady pace. Recorded arrows show discovery hops in their saved order. The replay groups discovery before other activity when the capture does not establish a shared sequence.</p>

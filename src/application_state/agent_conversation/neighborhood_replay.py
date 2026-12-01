@@ -1,5 +1,7 @@
 """Host-only provenance for a bounded neighborhood read."""
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -58,3 +60,30 @@ def replay_exclusion_steps(execution, *, start, stop):
         and start <= event["sequence"] and (stop is None or event["sequence"] < stop)
         and event.get("exclusion_replay") is not None
     ]
+
+
+class ReplayRetrievalIntent(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    options: list[Literal["anchored", "source_lookup", "uncertain"]]
+    selected: Literal["anchored", "source_lookup", "uncertain"]
+
+
+def replay_retrieval_intent(execution, *, start, stop):
+    """Join a recorded Build source settlement to its exact opening choice."""
+    if not isinstance(execution, dict):
+        return None
+    from .build_intentional_response import SOURCE_NEED_OPTIONS
+
+    events = [event for event in execution.get("events", ())
+              if start <= event["sequence"] and (stop is None or event["sequence"] < stop)]
+    work = {event["event_id"]: event for event in events if event["kind"] == "build_requested_work_resolved_v1"}
+    for event in events:
+        if event["kind"] != "native_build_source_settled_v1":
+            continue
+        opening = work.get(event["work_event_id"])
+        if opening is None or opening["sequence"] >= event["sequence"]:
+            continue
+        selected = opening["resolution"].get("source_scope")
+        if selected in SOURCE_NEED_OPTIONS:
+            return ReplayRetrievalIntent(options=list(SOURCE_NEED_OPTIONS), selected=selected)
+    return None

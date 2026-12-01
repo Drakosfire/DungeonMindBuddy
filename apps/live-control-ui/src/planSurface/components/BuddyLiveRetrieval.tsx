@@ -1,13 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { RetrievalFrame } from '../../api/buildConstructionStream'
-import { layoutTrail, Trail } from './BuddyRetrievalReplay'
+import { layoutTrail, Trail, RetrievalIntent } from './BuddyRetrievalReplay'
 
-const intentLabels: Record<string, string> = {
-  anchored: 'Use the current material',
-  source_lookup: 'Look up World sources',
-  uncertain: 'The source need is unclear',
-}
-const intentLabel = (option: string) => intentLabels[option] ?? 'Other recorded option'
 const noPruning = new Set<string>()
 const resolve = <T,>(node: T) => node
 
@@ -38,9 +32,7 @@ export default function BuddyLiveRetrieval({ frames }: { frames: readonly Retrie
     <div role="status">
       {frame.stage === 'intent' ? <>
         <p>How Buddy will find context</p>
-        <ul>{frame.options.map(option => <li key={option}>
-          {intentLabel(option)}{option === frame.selected && <strong> · Selected</strong>}
-        </li>)}</ul>
+        <RetrievalIntent options={frame.options} selected={frame.selected} />
       </> : frame.stage === 'native_retrieval' ? <p>Searching the World Graph…</p>
         : frame.stage === 'pruning' ? <>
           <p>Buddy excluded {frame.total} {frame.total === 1 ? 'candidate' : 'candidates'} during relevance review.</p>
