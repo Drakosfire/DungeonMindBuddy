@@ -698,3 +698,25 @@ def test_verified_geometry_is_reused_without_reusing_source_authority(lane, monk
 
     with pytest.raises(ValueError, match="differs from its source revision"):
         build(authority, member, body + "tampered")
+
+
+def test_discovery_term_counts_reuse_exact_section_statistics(lane):
+    from application_state.agent_conversation import native_corpus
+
+    body = "# Évidence\r\n\r\nÉphanna waited. ÉPHANNA stayed.\r\n"
+    admit(lane, body=body)
+    captured = capture(lane)
+    authority, member = captured.authority, captured.members[0]
+    catalog = native_corpus.build_native_body_catalog(authority, member, body)
+    cold = native_corpus._verified_catalog_term_counts(catalog, body)
+    section, counts, total = cold[0]
+    assert section == catalog.sections[0]
+    assert counts == {"évidence": 1, "éphanna": 2, "waited": 1, "stayed": 1}
+    assert total == 5
+    current = native_corpus.build_native_body_catalog(
+        authority.model_copy(update={"acquisition_epoch": authority.acquisition_epoch + 1}),
+        member, body,
+    )
+    assert native_corpus._verified_catalog_term_counts(current, body) is cold
+    with pytest.raises(TypeError):
+        counts["éphanna"] = 99
