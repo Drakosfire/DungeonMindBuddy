@@ -218,12 +218,12 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
     }
     const action=crypto.randomUUID();
     const useContextualProse = contextualPlacement && !captured?.basis.selection && !requirePassage && !useImageAbove;
-    const proposalCapture = captured && (!useContextualProse || captured.contextualProse) ? captured : undefined;
+    const proposalCapture = captured && (!useContextualProse || captured.contextualProse || captured.emptyPage) ? captured : undefined;
     if(proposalCapture)captures.current.set(action,proposalCapture);
     return {history:pointer,initializedConversation,imageMoveCapture,draftContext:{snapshot,conversation_id:pointer.conversation_id,expected_pointer_revision:pointer.pointer_revision},
       capability:proposalCapture?{idempotency_key:action,conversation_id:pointer.conversation_id,expected_pointer_revision:pointer.pointer_revision,
         basis:proposalCapture.basis,draft_markdown:proposalCapture.draftMarkdown,
-        ...(useContextualProse ? {boundary_editor_json:proposalCapture.editorJson} : {}),
+        ...(useContextualProse && proposalCapture.contextualProse ? {boundary_editor_json:proposalCapture.editorJson} : {}),
         ...(referenceImageId ? {reference_image_id:referenceImageId} : {}),
         ...(!requirePassage&&!useImageAbove&&proposalCapture.pageBodyOffer?{page_body_offer:proposalCapture.pageBodyOffer}:{}),
         ...(!requirePassage&&!useImageAbove&&proposalCapture.pageEndOffer?{page_end_offer:proposalCapture.pageEndOffer}:{})}:undefined};

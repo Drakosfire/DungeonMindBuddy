@@ -35,6 +35,7 @@ export interface CapturedBuildInsertion {
   pageEndOffer?:BuildPageEndTarget; pageEndTarget?:BuildPageEndTarget;
   proseTarget?:BuildProseBoundaryTarget;
   contextualProse?:true;
+  emptyPage?:true;
   basis: BuildProposalBasis; draftMarkdown: string; editor: Editor; editorJson: string;
 }
 export interface PreparedBuildProposal {
@@ -243,7 +244,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
   }
   function assertSame(captured: CapturedBuildInsertion, originalAnchor = false) {
     const now = getCurrent(); const basis = captured.basis;
-    if (!now?.canEdit || now.editor.isDestroyed || now.editor !== captured.editor
+    if (!now?.canEdit || now.editor.isDestroyed || !now.editor.isEditable || now.editor !== captured.editor
       || now.worldId !== basis.world_id || now.documentId !== basis.document_id
       || !savedPageMatches(now, basis, originalAnchor)
       || now.visibility !== basis.visibility || now.draftGeneration !== basis.draft_generation
@@ -262,17 +263,24 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
   function target(captured:CapturedBuildInsertion) {
     const {basis,pageBodyTarget,pageEndTarget}=captured;
     if(pageBodyTarget&&pageEndTarget)throw new Error('Conflicting page targets. Nothing was inserted.');
+    const blank = isEmptyPage(JSON.parse(captured.editorJson),captured.draftMarkdown);
+    if(blank && getCurrent()?.pagePresentation)
+      throw new Error('This empty page has a presentation layout. Nothing was inserted.');
     if(pageEndTarget){
       if(pageEndTarget.end!==captured.editor.state.doc.content.size)throw new Error('The captured page end changed. Nothing was inserted.');
-      admitMarkdownInsertion(captured.draftMarkdown);
-      if(!canonicalProjection(captured.editor,captured.draftMarkdown))throw new Error('This page contains unsupported formatting. Nothing was inserted.');
+      if(!blank){
+        admitMarkdownInsertion(captured.draftMarkdown);
+        if(!canonicalProjection(captured.editor,captured.draftMarkdown))throw new Error('This page contains unsupported formatting. Nothing was inserted.');
+      }
       pageBodyReferences(JSON.parse(captured.editorJson));
       return pageEndTarget.end;
     }
     if(pageBodyTarget){
       if(pageBodyTarget.end!==captured.editor.state.doc.content.size)throw new Error('The captured page body changed. Nothing was replaced.');
-      admitMarkdownInsertion(captured.draftMarkdown);
-      if(!canonicalProjection(captured.editor,captured.draftMarkdown))throw new Error('This page contains unsupported formatting. Nothing was replaced.');
+      if(!blank){
+        admitMarkdownInsertion(captured.draftMarkdown);
+        if(!canonicalProjection(captured.editor,captured.draftMarkdown))throw new Error('This page contains unsupported formatting. Nothing was replaced.');
+      }
       pageBodyReferences(JSON.parse(captured.editorJson));
       return {from:0,to:pageBodyTarget.end};
     }
@@ -378,7 +386,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
     captureContext: () => captureBuildDraftSnapshot(getCurrent),
     async capture() {
       const now = getCurrent();
-      if (!now?.canEdit || now.editor.isDestroyed) throw new Error('Save and open an editable Build page first.');
+      if (!now?.canEdit || now.editor.isDestroyed || !now.editor.isEditable) throw new Error('Save and open an editable Build page first.');
       const selection = now.editor.state.selection;
       const selectedText = selection.empty ? '' : now.editor.state.doc.textBetween(selection.from,selection.to,'\n');
       if (!selection.empty && (!(selection instanceof TextSelection) || !selectedText.trim())) {
@@ -394,14 +402,21 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
           editor_sha256: await sha256(editorJson), caret, draft_generation: draftGeneration, selection_generation: selectionGeneration,
           ...(!selection.empty ? {selection:{end:selection.to,text:selectedText}} : {}) } };
       assertSame(captured);
-      if (selection.empty && supportsRootProse(now.editor.getJSON()) &&
+      const document = now.editor.getJSON();
+      const emptyDocument = isEmptyPage(document,draftMarkdown);
+      if (!now.pagePresentation && selection instanceof TextSelection && selection.empty && selection.$from.depth === 1
+          && selection.$from.parent.type.name === 'paragraph' && emptyDocument) {
+        captured.emptyPage = true;
+      }
+      if (selection.empty && !emptyDocument && supportsRootProse(now.editor.getJSON()) &&
           canonicalProjection(now.editor, draftMarkdown, true)) {
         captured.contextualProse = true;
       }
       try{
-        admitMarkdownInsertion(draftMarkdown);
         pageBodyReferences(JSON.parse(editorJson));
-        if(canonicalProjection(now.editor,draftMarkdown)){
+        const blank = captured.emptyPage && !now.pagePresentation;
+        if (!blank) admitMarkdownInsertion(draftMarkdown);
+        if(blank || canonicalProjection(now.editor,draftMarkdown)){
           captured.pageBodyOffer={end:now.editor.state.doc.content.size};
           captured.pageEndOffer={end:now.editor.state.doc.content.size};
         }
@@ -584,7 +599,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
     async restore(basis,pageBodyTarget,pageEndTarget,proseTarget,originalEditorJson,generatedImage = false) {
       if (!basis.editor_sha256) throw new Error('This earlier proposal has no saved insertion anchor. Ask again where you want the new text.');
       const now = getCurrent();
-      if (!now?.canEdit || now.editor.isDestroyed) throw new Error('Open the original editable Build page first.');
+      if (!now?.canEdit || now.editor.isDestroyed || !now.editor.isEditable) throw new Error('Open the original editable Build page first.');
       const document = now.editor.getJSON();
       const editorJson = JSON.stringify(document);
       const draftMarkdown = tiptapJsonToSemanticMarkdown(proseTarget ? flattenPresentation(document) : document);
@@ -699,6 +714,15 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
     },
   };
   return bridge;
+}
+
+/** Only unmarked empty paragraphs can stand for the whole empty page. */
+function isEmptyPage(document:JSONContent,markdown:string):boolean {
+  return !markdown.trim() && document.type==='doc'
+    && Object.values(document.attrs??{}).every(value=>value==null)
+    && !!document.content?.length && document.content.every(block=>block.type==='paragraph'
+      && Object.entries(block.attrs??{}).every(([key,value])=>value==null||key==='pageBlockId')
+      && (block.content??[]).every(child=>child.type==='text'&&!child.text?.trim()&&!child.marks?.length));
 }
 
 /** A representable current projection cannot hide dropped nodes or attributes. */

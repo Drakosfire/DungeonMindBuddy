@@ -17,6 +17,151 @@ const testDigest=async (text:string)=>Array.from(
  new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),x=>x.toString(16).padStart(2,'0'),
 ).join('');
 
+it('captures an empty page as an insertion target without admitting structured or populated pages',async()=>{
+ const editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],content:'<p></p>'});
+ try {
+  const state:BuildComposeEditorState={editor,worldId:'fixture-world',documentId:'fixture-page',revision:1,
+   contentSha256:await testDigest(''),visibility:'internal',draftGeneration:0,selectionGeneration:0,
+   canEdit:true,pagePresentation:null,savedMarkdown:''};
+  const bridge=createBuildComposeBridge(()=>state,vi.fn());
+  const blank=await bridge.capture();
+  expect(blank.emptyPage).toBe(true);
+  expect(blank.contextualProse).toBeUndefined();
+  expect(blank.pageBodyOffer).toEqual({end:editor.state.doc.content.size});
+  expect(blank.pageEndOffer).toEqual({end:editor.state.doc.content.size});
+  const prepared=await bridge.prepareProposal(blank,'The first entry.');
+  bridge.applyPrepared(prepared);
+  expect(editor.getText()).toBe('The first entry.');
+  expect((await bridge.capture()).emptyPage).toBeUndefined();
+  await expect(bridge.prepareProposal(blank,'Stale content.')).rejects.toThrow();
+  editor.commands.setContent({type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'  '}]}]});
+  expect((await bridge.capture()).emptyPage).toBe(true);
+  editor.commands.setContent('<h2></h2>');
+  expect((await bridge.capture()).emptyPage).toBeUndefined();
+  editor.commands.setContent('<p></p><p></p>');
+  const multiple=await bridge.capture();
+  expect(multiple.emptyPage).toBe(true);
+  bridge.applyPrepared(await bridge.prepareProposal(multiple,'Another first entry.'));
+  expect(editor.getText().trim()).toBe('Another first entry.');
+  state.canEdit=false;
+  await expect(bridge.capture()).rejects.toThrow('editable');
+ } finally {editor.destroy();}
+});
+
+it.each([
+ ['empty',{type:'doc',content:[{type:'paragraph'}]}],
+ ['whitespace',{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'  '}]}]}],
+ ['multiple',{type:'doc',content:[{type:'paragraph'},{type:'paragraph'}]}],
+ ['block identity',{type:'doc',content:[{type:'paragraph',attrs:{pageBlockId:'blank-block'}}]}],
+] as const)('applies body and end choices safely on a %s page',async(_label,content)=>{
+ for(const kind of ['body','end'] as const){
+  const editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],content:JSON.parse(JSON.stringify(content))});
+  try{
+   const before=editor.getJSON(),markdown=tiptapJsonToSemanticMarkdown(before);
+   const state:BuildComposeEditorState={editor,worldId:'fixture-world',documentId:'fixture-page',revision:1,
+    contentSha256:await testDigest(markdown),visibility:'internal',draftGeneration:0,selectionGeneration:0,
+    canEdit:true,pagePresentation:null,savedMarkdown:markdown};
+   const bridge=createBuildComposeBridge(()=>state,vi.fn());
+   const capture=await bridge.capture();
+   expect(capture.emptyPage).toBe(true);
+   expect(capture.contextualProse).toBeUndefined();
+   expect(capture.pageBodyOffer).toEqual({end:editor.state.doc.content.size});
+   expect(capture.pageEndOffer).toEqual({end:editor.state.doc.content.size});
+   const restored=await bridge.restore(capture.basis,kind==='body'?capture.pageBodyOffer:undefined,
+    kind==='end'?capture.pageEndOffer:undefined);
+   const prepared=await bridge.prepareProposal(restored,'The first timeline entry.');
+   expect(editor.getJSON()).toEqual(before);
+   bridge.applyPrepared(prepared);
+   if(kind==='end')expect(editor.getJSON().content?.slice(0,before.content?.length)).toEqual(before.content);
+   expect(editor.getText().trim()).toBe('The first timeline entry.');
+   expect(()=>bridge.applyPrepared(prepared)).toThrow('already');
+   const saved=tiptapJsonToSemanticMarkdown(editor.getJSON());
+   expect(markdownToTiptapDoc(saved).doc.content?.some(node=>JSON.stringify(node).includes('The first timeline entry.'))).toBe(true);
+   await expect(bridge.restore(capture.basis,kind==='body'?capture.pageBodyOffer:undefined,
+    kind==='end'?capture.pageEndOffer:undefined)).rejects.toThrow('changed');
+  }finally{editor.destroy();}
+ }
+});
+
+it('does not offer or restore a blank whole-page target with a presentation sidecar',async()=>{
+ const editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],content:'<p></p>'});
+ try{
+  const state:BuildComposeEditorState={editor,worldId:'fixture-world',documentId:'fixture-page',revision:1,
+   contentSha256:await testDigest(''),visibility:'internal',draftGeneration:0,selectionGeneration:0,canEdit:true,
+   pagePresentation:{schema_version:'dmb_page_presentation_v1',markdown_sha256:await testDigest(''),items:[]},savedMarkdown:''};
+  const bridge=createBuildComposeBridge(()=>state,vi.fn());
+  const capture=await bridge.capture(),before=editor.getJSON();
+  expect(capture.emptyPage).toBeUndefined();
+  expect(capture.contextualProse).toBeUndefined();
+  expect(capture.pageBodyOffer).toBeUndefined();
+  expect(capture.pageEndOffer).toBeUndefined();
+  await expect(bridge.restore(capture.basis,{end:editor.state.doc.content.size})).rejects.toThrow();
+  await expect(bridge.restore(capture.basis,undefined,{end:editor.state.doc.content.size})).rejects.toThrow();
+  expect(editor.getJSON()).toEqual(before);
+ }finally{editor.destroy();}
+});
+
+it('refuses both prepared blank targets when a presentation sidecar appears',async()=>{
+ const editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],content:'<p></p>'});
+ try{
+  const state:BuildComposeEditorState={editor,worldId:'fixture-world',documentId:'fixture-page',revision:1,
+   contentSha256:await testDigest(''),visibility:'internal',draftGeneration:0,selectionGeneration:0,
+   canEdit:true,pagePresentation:null,savedMarkdown:''};
+  const bridge=createBuildComposeBridge(()=>state,vi.fn());
+  const capture=await bridge.capture(),before=editor.getJSON();
+  const caret=await bridge.prepareProposal(capture,'Caret.');
+  const body=await bridge.prepareProposal(await bridge.restore(capture.basis,capture.pageBodyOffer),'Body.');
+  const end=await bridge.prepareProposal(await bridge.restore(capture.basis,undefined,capture.pageEndOffer),'End.');
+  state.pagePresentation={schema_version:'dmb_page_presentation_v1',markdown_sha256:await testDigest(''),items:[]};
+  expect(()=>bridge.applyPrepared(caret)).toThrow();
+  expect(()=>bridge.applyPrepared(body)).toThrow();
+  expect(()=>bridge.applyPrepared(end)).toThrow();
+  expect(editor.getJSON()).toEqual(before);
+ }finally{editor.destroy();}
+});
+
+it.each(['body','end'] as const)('does not apply a prepared blank %s target after a concurrent edit',async kind=>{
+ const editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],content:'<p></p>'});
+ try{
+  const changed=vi.fn();
+  const state:BuildComposeEditorState={editor,worldId:'fixture-world',documentId:'fixture-page',revision:1,
+   contentSha256:await testDigest(''),visibility:'internal',draftGeneration:0,selectionGeneration:0,
+   canEdit:true,pagePresentation:null,savedMarkdown:''};
+  const bridge=createBuildComposeBridge(()=>state,changed),capture=await bridge.capture();
+  const restored=await bridge.restore(capture.basis,kind==='body'?capture.pageBodyOffer:undefined,
+   kind==='end'?capture.pageEndOffer:undefined);
+  const prepared=await bridge.prepareProposal(restored,'Proposed entry.');
+  editor.commands.insertContent('Human edit.');const newer=editor.getJSON();
+  expect(()=>bridge.applyPrepared(prepared)).toThrow('changed');
+  expect(editor.getJSON()).toEqual(newer);expect(changed).not.toHaveBeenCalled();
+ }finally{editor.destroy();}
+});
+
+it.each(['captured','body','end'] as const)('fences a blank %s target when the editor becomes read-only',async kind=>{
+ const editor=new Editor({extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS],content:'<p></p>'});
+ try{
+  const state:BuildComposeEditorState={editor,worldId:'fixture-world',documentId:'fixture-page',revision:1,
+   contentSha256:await testDigest(''),visibility:'internal',draftGeneration:0,selectionGeneration:0,
+   canEdit:true,pagePresentation:null,savedMarkdown:''};
+  const bridge=createBuildComposeBridge(()=>state,vi.fn()),capture=await bridge.capture();
+  editor.setEditable(false,false);
+  await expect(bridge.capture()).rejects.toThrow('editable');
+  await expect(bridge.captureContext()).resolves.toBeDefined();
+  await expect(bridge.restore(capture.basis,kind==='body'?capture.pageBodyOffer:undefined,
+   kind==='end'?capture.pageEndOffer:undefined)).rejects.toThrow('editable');
+  editor.setEditable(true,false);
+  const restored=await bridge.restore(capture.basis,kind==='body'?capture.pageBodyOffer:undefined,
+   kind==='end'?capture.pageEndOffer:undefined);
+  const prepared=await bridge.prepareProposal(restored,'A first entry.'),before=editor.getJSON();
+  editor.setEditable(false,false);
+  expect(()=>bridge.applyPrepared(prepared)).toThrow('changed');
+  expect(editor.getJSON()).toEqual(before);
+  editor.setEditable(true,false);bridge.applyPrepared(prepared);
+  editor.setEditable(false,false);
+  expect((await bridge.inspectProposal(capture.basis,prepared.afterEditorSha256,prepared.afterDraftSha256)).state).toBe('after');
+ }finally{editor.destroy();}
+});
+
 it('admits image moves only from a matching saved internal layout',async()=>{
  const asset='11111111-1111-4111-8111-111111111111';
  const source=mediaMarkdown(asset,'Marsh map')+'\n';

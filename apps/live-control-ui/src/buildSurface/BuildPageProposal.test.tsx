@@ -500,6 +500,59 @@ it('acknowledges the same saved result after spacer recovery without another ins
 });
 
 
+it.each(['captured','page_body','page_end'] as const)('reviews a blank-page %s proposal through mocked save and editor reopen',async target=>{
+ editor.commands.setContent('<p></p>');editor.commands.setTextSelection(1);
+ const initial=tiptapJsonToSemanticMarkdown(editor.getJSON());
+ state.draftGeneration++;state.contentSha256=await digest(initial);state.savedMarkdown=initial;state.pagePresentation=null;
+ const {saveBuildProposal}=await import('./saveBuildProposal');
+ const api=await import('../api/liveApi');
+ const {fixtureWorkspaceDocumentRecord}=await import('../planSurface/config/planSessionDescriptor');
+ const oldRecord={...fixtureWorkspaceDocumentRecord({document_id:'doc',world_id:'world',revision:1,content_status:'committed'}),
+  kind:'worldbuilding_source' as const,world_id:'world',campaign_id:null};
+ const initialSnapshot={schema_version:'dmb_workspace_document_snapshot_v1' as const,record:oldRecord,markdown:initial,
+  content_sha256:await digest(initial),file_fingerprint:'before',file_exists:true,loaded_revision:1};
+ let persisted=initialSnapshot;
+ const saveMarkdown=vi.fn(async()=>{
+  const markdown=tiptapJsonToSemanticMarkdown(editor.getJSON());
+  persisted={...initialSnapshot,record:{...oldRecord,revision:2},markdown,content_sha256:await digest(markdown),
+   file_fingerprint:'after',loaded_revision:2};
+ });
+ const owner={documentId:'doc',editor,snapshot:initialSnapshot,saveMarkdown};
+ const read=vi.spyOn(api,'getCommittedPageSnapshot').mockImplementation(async()=>persisted);
+ bridge=createBuildComposeBridge(()=>state,()=>undefined,(basis,afterEditor,afterDraft,projection,proseTarget)=>
+  saveBuildProposal(()=>owner,basis,afterEditor,afterDraft,projection,proseTarget));
+ const captured=await bridge.capture();
+ record.reservation.basis=captured.basis;record.proposal!.target=target;
+ record.reservation.page_body_offer=captured.pageBodyOffer;record.reservation.page_end_offer=captured.pageEndOffer;
+ saved={...saved,placement_caret:captured.basis.caret,
+  ...(target==='page_body'?{page_body_target:captured.pageBodyOffer}:{}),
+  ...(target==='page_end'?{page_end_target:captured.pageEndOffer}:{})};
+ try{
+  const view=render(<Review/>);fireEvent.click(await screen.findByRole('button',{name:/^Save$/}));
+  await waitFor(()=>expect(saved.state).toBe('applied'));
+  expect(saveMarkdown).toHaveBeenCalledTimes(1);
+  expect(persisted.markdown.match(/A proposed custom\./g)).toHaveLength(1);
+  const reopened=new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:markdownToTiptapDoc(persisted.markdown).doc});
+  try{expect(reopened.getText()).toContain('A proposed custom.');}finally{reopened.destroy();}
+  view.unmount();render(<Review/>);
+  await waitFor(()=>expect(saved.state).toBe('applied'));
+  expect(saveMarkdown).toHaveBeenCalledTimes(1);
+ }finally{read.mockRestore();}
+});
+
+it('recognizes an already-applied insertion while the editor is read-only',async()=>{
+ lostAck=true;const view=render(<Review/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Save',exact:true}));
+ await waitFor(()=>expect(saved.state).toBe('applying'));
+ await screen.findByRole('button',{name:'Check insertion'});
+ const after=editor.getJSON();editor.setEditable(false,false);
+ view.unmount();lostAck=false;render(<Review/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Check insertion'}));
+ await waitFor(()=>expect(saved.state).toBe('applied'));
+ expect(editor.getJSON()).toEqual(after);
+ expect(vi.mocked(proposalReview).mock.calls.filter(([, ,command])=>command?.operation==='prepare')).toHaveLength(1);
+});
+
 it('reviews the whole body explicitly and recovers a lost save acknowledgment without appending',async()=>{
  const captured=await bridge.capture();
  record.reservation.page_body_offer=captured.pageBodyOffer;
