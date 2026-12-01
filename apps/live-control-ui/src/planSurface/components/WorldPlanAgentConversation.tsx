@@ -456,10 +456,10 @@ interface DeferredBuildRecovery {
 function deferredBuildKey(stored:StoredPendingPlayTurn):string {
   return `${pendingPlayTurnStorageKey(stored.request.owner_scope.world_id)}:automatic:${stored.request.turn_id}`;
 }
-function readDeferredBuildRecoveries(world:string,documentId:string):{items:DeferredBuildRecovery[];issues:number} {
+function readDeferredBuildRecoveries(world:string,documentId:string,conversationId:string):{items:DeferredBuildRecovery[];issues:number} {
   const prefix=`${pendingPlayTurnStorageKey(world)}:automatic:`,found:DeferredBuildRecovery[]=[];
   let issues=0;
-  for(let i=0;i<localStorage.length&&found.length<50;i++){
+  for(let i=0;i<localStorage.length;i++){
     const markerKey=localStorage.key(i);if(!markerKey?.startsWith(prefix))continue;
     try {
       const markerBytes=localStorage.getItem(markerKey);if(markerBytes===null)continue;
@@ -470,13 +470,13 @@ function readDeferredBuildRecoveries(world:string,documentId:string):{items:Defe
         ||typeof value.request_bytes!=='string'){issues++;continue;}
       const stored=readPendingPlayTurn(world,value.request_bytes);
       if(!stored||stored.request.surface.surface_id!=='build'||deferredBuildKey(stored)!==markerKey){issues++;continue;}
-      if(stored.request.primary_work.object_id!==documentId)continue;
+      if(stored.request.primary_work.object_id!==documentId||value.conversation_id!==conversationId)continue;
       const retainedKey=keptTurnKey(stored);
       if(localStorage.getItem(retainedKey)!==stored.serialized){issues++;continue;}
       found.push({markerKey,markerBytes,retainedKey,stored,conversationId:value.conversation_id,turnId:value.turn_id,sequence:value.sequence});
     } catch {issues++; /* Preserve malformed recovery data for inspection. */ }
   }
-  return {items:found,issues};
+  return {items:found.sort((a,b)=>b.sequence-a.sequence),issues};
 }
 
 const REJECTED_REFERENCE_REQUEST_PREFIX='dmb:rejected-authored-build:v1:';
@@ -6781,16 +6781,17 @@ export function WorldPlanAgentConversation({
   useEffect(()=>{
     if(!isBuild||!visible||automaticRecoveryBlocked||automaticRecovery||automaticRecoveryActive.current
       ||deferredRecoveryScan.current||!verifiedWorldId||!buildMode?.savedSource||!historySnapshotRef.current)return;
+    const current=historySnapshotRef.current;
+    if(!current.conversation_id)return;
     let candidates:DeferredBuildRecovery[];
     try {
-      const deferred=readDeferredBuildRecoveries(verifiedWorldId,buildMode.savedSource.documentId);
+      const deferred=readDeferredBuildRecoveries(verifiedWorldId,buildMode.savedSource.documentId,current.conversation_id);
       candidates=deferred.items;
       if(deferred.issues&&!deferredIssuesReported.current.has(verifiedWorldId)){
         deferredIssuesReported.current.add(verifiedWorldId);
         setConversationNotice('A saved automatic recovery needs inspection. Its local data was kept.');
       }
     } catch {return;}
-    const current=historySnapshotRef.current;
     if(!candidates.length||localStorage.getItem(pendingPlayTurnStorageKey(verifiedWorldId))!==null)return;
     const scan=Symbol('deferred-build-recovery'),controller=new AbortController();
     deferredRecoveryScan.current=scan;
