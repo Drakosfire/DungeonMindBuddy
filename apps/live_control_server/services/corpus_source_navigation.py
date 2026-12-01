@@ -380,7 +380,7 @@ class NativeBodyNavigation:
         if type(turn.graph_context_receipt) not in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1):
             return tuple(rows)
         from .native_source_candidate_scope import (
-            opening_session_end, post_cutoff_source_pairs, post_named_recap_source_pairs, preferred_source_pairs,
+            explicit_source_pairs, opening_session_end, post_cutoff_source_pairs, post_named_recap_source_pairs, preferred_source_pairs,
         )
         self._source_choices()
         from application_state.agent_conversation.native_corpus import (
@@ -435,7 +435,10 @@ class NativeBodyNavigation:
             # all full-document/Graph/Rules choices remain reachable. No literal
             # match is not semantic absence, so retain the current view then.
             if keywords and any(keywords & hits.get(row.handle, set()) for row in narrowed):
-                narrowed = [row for row in narrowed if row.handle not in hits or keywords & hits[row.handle]]
+                explicit = (explicit_source_pairs(turn.user_text,self._source_display,references)
+                    if opening_session_end(turn.user_text) is not None else set())
+                narrowed = [row for row in narrowed if row.handle not in hits
+                    or keywords & hits[row.handle] or addresses.get(row.handle) in explicit]
         if rank_opening:
             sections = [row for row in narrowed if row.kind == 'Exact source section']
             strongest = max((len(hits[row.handle]) for row in sections), default=0)
