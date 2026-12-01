@@ -138,6 +138,7 @@ it('keeps bounded retrieval observations and the reply on independent sequences'
   const start = {sequence: 1, stage: 'native_retrieval'};
   const hop = {sequence: 2, stage: 'hop', from_id: 'a', to_id: 'b', from_label: 'A', to_label: null};
   const pruning = {sequence: 3, stage: 'pruning', total: 2, labels: ['Other chamber']};
+  const source = {sequence: 4, stage: 'source', operation: 'read', label: 'Session 6 recap'};
   const trail = (frames: unknown[]) => frame('retrieval_trail', {frames});
   const final = {schema: 'answer'};
   expect(await readBuildConstructionStream(response([
@@ -147,9 +148,11 @@ it('keeps bounded retrieval observations and the reply on independent sequences'
     trail([hop]),
     trail([{...pruning, total: 0}]),
     trail([pruning]),
+    trail([{...source, operation: 'search'}]),
+    trail([source]),
     frame('reply_text', {sequence: 1, text: 'Ready'}),
     frame('result', {response: final}),
   ]), request, vi.fn(), undefined, reply, retrieval)).toEqual(final);
-  expect(retrieval.mock.calls).toEqual([[[start]], [[hop]], [[pruning]]]);
+  expect(retrieval.mock.calls).toEqual([[[start]], [[hop]], [[pruning]], [[source]]]);
   expect(reply).toHaveBeenLastCalledWith({kind: 'text', sequence: 1, text: 'Ready'});
 });

@@ -630,7 +630,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
 
-  it.each(['no retrieval', 'reply completes', 'surface changes', 'stream interrupted'] as const)('keeps pending retrieval scoped when %s', async mode => {
+  it.each(['no retrieval', 'reply completes', 'source-backed writing', 'surface changes', 'stream interrupted'] as const)('keeps pending retrieval scoped when %s', async mode => {
     let current = history();
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
     let resolve!: (response: Awaited<ReturnType<typeof postWorldBuildAgentTurn>>) => void;
@@ -652,8 +652,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
       act(() => observe!([retrieval]));
       expect(region()).toBeNull();
     }
-    if (mode === 'reply completes') {
-      act(() => observe!([retrieval]));
+    if (mode === 'reply completes' || mode === 'source-backed writing') {
+      act(() => observe!([mode === 'source-backed writing'
+        ? { sequence: 2, stage: 'source', operation: 'search', label: null }
+        : retrieval]));
       await screen.findByRole('region', { name: 'Live retrieval trail' });
       act(() => {
         reply!({ kind: 'context_ready' });

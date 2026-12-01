@@ -1,7 +1,22 @@
 """Observations of issued native reads; the acquisition owner retains authority."""
 
 
+_SOURCE_OPERATIONS = {
+    'source_search': 'search',
+    'source_document_read': 'read',
+    'source_section_read': 'read',
+}
+
+
 def observe_native_retrieval(adapter, operation, target, *, completed=False, unavailable=False, label: str | None = None):
+    source_action = _SOURCE_OPERATIONS.get(operation)
+    if source_action and not completed and not unavailable:
+        from .build_construction_stream import observe_retrieval
+
+        # Searches can carry the full user prompt as their trace label.
+        observe_retrieval({'stage': 'source', 'operation': source_action,
+                           'label': label[:128] if source_action == 'read' and label else None})
+
     # v2 retains the exact selected handle followed by display-only request metadata.
     capture = getattr(adapter, 'context_capture', None)
     if capture is None:
