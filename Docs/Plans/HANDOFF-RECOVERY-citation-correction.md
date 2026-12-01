@@ -18,7 +18,8 @@ A valid generated replacement with an invalid citation association can move
 forward through a bounded correction of the association, preserving the source
 and page evidence checks. A correction may identify exact replacement spans;
 it cannot invent source evidence, change the page text, choose another page or
-create a new authorization. The same mechanism must handle related-page and
+create page or effect authority. A correction provider call requires its own
+separate authorization. The same mechanism must handle related-page and
 recap citations, without corpus, name or utterance rules. A valid response
 should need no extra call. A repeated or unknown correction outcome must not
 cause another provider dispatch or duplicate proposal/page effect.
@@ -37,9 +38,12 @@ honest recovery state rather than apply a mutation.
 
 Exact substring checks establish identity, not whether a quote entails a claim
 or whether the proposed page is comprehensively supported. Preserve the full
-ordered original citation set, source/quote identity and multiplicity; reject
-omitted, added, swapped or duplicated aliases and conflicting or ambiguous
-span mappings. The design must explicitly decide how to handle uncertain or
+ordered original citation set, source/quote identity and multiplicity. Assign
+a unique request-local alias to each citation instance, and reject omitted,
+added, swapped or duplicated instance mappings, exact duplicate normalized
+citation records, and conflicting or ambiguous span mappings. Multiple
+distinct citations may share the same source handle, including related-page and
+recap citations with different quotes or supports. The design must explicitly decide how to handle uncertain or
 wrong semantic associations and coverage: abstain, qualify the result, use an
 independently authorized verification, or request review. Do not claim that
 string matching or a model correction alone proves semantic support.
@@ -114,7 +118,7 @@ Check current ownership again before choosing any shared turn or provider file.
 
 Exercise the real persisted proposal/turn owner and ordinary authenticated
 Build route using controlled provider responses, not only a helper function:
-valid unchanged citations; paraphrased support; one and multiple citations;
+valid unchanged citations; paraphrased support; one and multiple citations, including distinct citations to one source;
 exact Unicode and Markdown; multiple identical spans; unknown source, altered
 quote or replacement; missing or duplicate aliases; stale page, claim and
 access; response lost before/after durable acknowledgment; simultaneous workers;
