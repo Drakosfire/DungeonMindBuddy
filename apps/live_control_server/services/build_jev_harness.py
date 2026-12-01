@@ -646,7 +646,8 @@ class BuildJevHarness:
                 terminal = {'status':'ready','reason':'native_retrieval_finished'}
             from application_state.agent_conversation.native_execution import uses_build_passage_admission
 
-            if not uses_build_passage_admission(adapter._broker_execution()):
+            if (terminal['reason'] != 'pending_native_source_unavailable'
+                    and not uses_build_passage_admission(adapter._broker_execution())):
                 from .build_jev_writer_selection import WriterSelectionDriver
                 selector = WriterSelectionDriver(adapter,work_driver,terminal)
                 if selector.catalog:

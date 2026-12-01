@@ -6787,6 +6787,21 @@ def test_shared_unavailable_source_reader_requires_exact_unresolved_work(case):
     if case == "verified_missing":
         restored = repository._turn_from_row(None, row, references=references)
         assert type(restored.graph_context_execution.events[-1]) is NativeBuildSourceUnavailableV1
+        from application_state.agent_conversation.build_source_free import validate_pending_writer_authorization
+        from application_state.agent_conversation.native_execution import NativeBuildWriterAuthorizedV2
+        from application_state.agent_conversation.writer_evidence_selection import native_work_terminal
+        from tests.test_surface_native_execution import native_writer
+
+        prefix = restored.graph_context_execution
+        assert native_work_terminal(restored) == {"status": "ready", "reason": "pending_native_source_unavailable"}
+        writer = native_writer("build", prefix.policy, sequence=len(events))
+        admission = NativeBuildWriterAuthorizedV2.model_validate(writer.model_dump() | {
+            "kind": "native_build_writer_authorized_v2", "work_frame_sha256": "f" * 64,
+        })
+        validate_pending_writer_authorization(prefix, admission)
+        unresolved = prefix.model_copy(update={"events": prefix.events[:-1]})
+        with pytest.raises(ValueError, match="Pending writer requires exact"):
+            validate_pending_writer_authorization(unresolved, admission)
     else:
         with pytest.raises((ApplicationStateIntegrityError, ValidationError)):
             repository._turn_from_row(None, row, references=references)

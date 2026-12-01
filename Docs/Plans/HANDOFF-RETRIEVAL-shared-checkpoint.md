@@ -690,3 +690,15 @@ Reject further acquisition and preserve historical readers. Verify
 the stored-row round trip and refusal of a substituted or repeated
 outcome. The producer and writer disposition must be qualified before
 enabling the new outcome in an ordinary turn.
+
+#### Seal verified unavailable Build work at the writer
+
+Serial after #5370, base `b5bf9c0427`, branch
+`codex/seal-unavailable-build-writer`. Owns terminal projection and
+the existing Build writer gate. A verified unavailable result closes
+retrieval and reaches the existing partial frame without an evidence
+reselection. Preserve source support from separately reviewed pages,
+the exact writer authorization and Rules boundary, and historical
+selection readers. An unresolved receipt alone cannot take this path.
+Verify the stored outcome and writer authorization with the focused
+protocol fixtures. No fresh outcome producer is enabled here.
