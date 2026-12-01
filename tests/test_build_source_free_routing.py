@@ -1011,3 +1011,25 @@ def test_mixed_unavailable_source_prepares_native_evidence(monkeypatch):
         assert state.query_searches == [state.turn.user_text]
         assert state.persisted == 1
         assert adapter.native_source_authority is not None and adapter.native_query is not None
+
+
+@pytest.mark.parametrize("case", ["unpinned", "explicit", "foreign", "wrong_revision"])
+def test_deferred_build_settlement_binds_world_and_explicit_revision(case):
+    from application_state.agent_conversation.build_source_free import validate_pending_source_settlement
+
+    original = pending_with_binding()
+    coordinates = settled_source()
+    if case == "foreign":
+        coordinates = coordinates.model_copy(update={"managed_world_id": "another-world"})
+    payload = original.model_dump(mode="json", by_alias=True, exclude={"context_receipt_sha256"})
+    payload["source_observation"].update(binding=None, observed_head_revision_id=None,
+        resolution_pending=True, requested_revision_id=(
+            "wrong-revision" if case == "wrong_revision" else
+            coordinates.revision_id if case == "explicit" else None))
+    pending = seal_pending_receipt(payload)
+    result = source_settlement(pending, authority=coordinates, query_world=coordinates.managed_world_id)
+    if case in {"foreign", "wrong_revision"}:
+        with pytest.raises(ValueError, match="Resolved source settlement"):
+            validate_pending_source_settlement(pending, result)
+    else:
+        assert validate_pending_source_settlement(pending, result) is None
