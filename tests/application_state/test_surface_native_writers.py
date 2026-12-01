@@ -688,7 +688,7 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
             def observe_compact_image(conn, world_id, turn_id, *, execution_digest=False):
                 image = lock_image(conn, world_id, turn_id, execution_digest=execution_digest)
                 if execution_digest:
-                    compact_sizes.append(len(image[0]["graph_context_execution"]))
+                    compact_sizes.append(len(dict(image[0])["graph_context_execution"]))
                 return image
 
             patch.setattr(repository, "lock_turn", unexpected_reopen)
