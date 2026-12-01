@@ -27,7 +27,14 @@ export type RetrievalStep = Pick<GraphStep, 'sequence' | 'revision_pin' | 'reque
 const intentLabels: Readonly<Record<string, string>> = {
   anchored: 'Use the current material',
   source_lookup: 'Look up World sources',
-  uncertain: 'The source need is unclear',
+  uncertain: 'Ask which context to use',
+  require_graph: 'Look up World Graph facts',
+  no_graph: 'Continue without the World Graph',
+  discuss: 'Discuss the current session',
+  clarify_request: 'Ask for clarification',
+  read_source: 'Consult Rules or saved sources',
+  play_edit: 'Prepare a scene edit',
+  different_destination: 'Use a different workspace',
 }
 
 export function RetrievalIntent({ options, selected }: NonNullable<BuddyTurnContextTrace['retrieval_intent']>) {

@@ -676,6 +676,38 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['plan', 'play'] as const)('shows the same pending crawler during an ordinary %s send', async surface => {
+    let current = history();
+    vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
+    const post = surface === 'plan' ? vi.mocked(postWorldPlanAgentTurn) : vi.mocked(postWorldPlayAgentTurn);
+    let finish!: (response: Awaited<ReturnType<typeof postWorldPlanAgentTurn>>) => void;
+    post.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    render(<Harness initial={surface} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open', exact: true }));
+    const composer = await screen.findByLabelText('Message DungeonBuddy');
+    await waitFor(() => expect(composer).toBeEnabled());
+    fireEvent.change(composer, { target: { value: 'Find the recorded event.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const [request, observe] = post.mock.calls[0];
+    const trail = () => screen.queryByRole('region', { name: 'Live retrieval trail' });
+    const options = surface === 'plan' ? ['require_graph', 'no_graph'] : ['read_source', 'clarify_request'];
+    act(() => observe!([{ sequence: 1, stage: 'intent', options, selected: options[0] }]));
+    expect(trail()).toBeNull();
+    act(() => observe!([{ sequence: 2, stage: 'native_retrieval' }]));
+    await screen.findByRole('region', { name: 'Live retrieval trail' });
+    expect(screen.getByText(surface === 'plan' ? 'Look up World Graph facts' : 'Consult Rules or saved sources')).toHaveTextContent('Selected');
+    const response = surface === 'plan'
+      ? { ...planResponse(request as WorldPlanAgentTurnRequestV1), schema: "dmb_agent_turn_response_v2" as const,
+          plan_context: await planGraphContext("plan_only_graph_unused", { request: request as WorldPlanAgentTurnRequestV1 }) }
+      : playResponse(request as WorldPlayAgentTurnRequestV1);
+    current = history([{ ...turn(surface, 1, response.answer.text), turn_id: request.turn_id, user_text: request.message }]);
+    await act(async () => finish(response));
+    expect(await screen.findByText(response.answer.text)).toBeInTheDocument();
+    expect(trail()).toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['build', 'play'] as const)('preserves a new %s request across reload alongside an old tab request', async surface => {
     const post = surface === 'build' ? vi.mocked(postWorldBuildAgentTurn) : vi.mocked(postWorldPlayAgentTurn);
     post.mockRejectedValue(new Error('Transport interrupted'));
