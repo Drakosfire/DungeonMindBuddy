@@ -4075,9 +4075,9 @@ class AgentConversationService:
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize native selection')
             try:
-                row = conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',
-                    (turn.turn_id, turn.attempt)).fetchone()
-                verify_selection(turn, selection, producer_proof, row[0] if row else None)
+                from .context_trace_store import native_selection_response_trace
+                response_trace = native_selection_response_trace(conn, turn, selection.controller_attempt_id)
+                verify_selection(turn, selection, producer_proof, response_trace)
                 if selection.operation == 'finish_retrieval':
                     self._require_pending_native_rules_closed(conn, turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
