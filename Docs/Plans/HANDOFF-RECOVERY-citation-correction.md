@@ -102,7 +102,13 @@ codec dispatch and exact-type branches, original response hashing, completion
 and readback, citation reopening, review/apply and client projections. Select a
 versioned proof and turn lifecycle that is actually accepted by those owners;
 prove that old readers and rollback do not silently hide or misinterpret new
-records. Do not treat a model annotation as a durable correction receipt.
+records. The current proposal list silently filters unknown schema versions,
+while direct decode rejects them and retry logic has version-specific checks.
+A decoder-rejection test alone is therefore insufficient: verify old list,
+get, review, History and interrupted recovery, and prevent a rollback from
+hiding a pending proposal and triggering regeneration. Require a compatible
+reader floor or an independently reviewed traffic/record fence before producer
+activation. Do not treat a model annotation as a durable correction receipt.
 
 ## Existing provider boundary
 
