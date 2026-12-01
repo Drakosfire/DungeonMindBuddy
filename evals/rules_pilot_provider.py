@@ -1,0 +1,48 @@
+"""Guard each OpenRouter attempt made by a rules ingestion evaluation."""
+
+from decimal import Decimal, ROUND_CEILING
+
+from generationengine.providers.openrouter_text import OpenRouterTextProvider
+
+from evals.rules_pilot_spend import DEEPSEEK_FLASH, PilotSpend
+
+PILOT_ROUTE = "deepinfra/fp8"
+PILOT_STAGES = frozenset(("object", "edge", "mechanics", "continuation"))
+
+
+class RulesPilotProvider(OpenRouterTextProvider):
+    """Scope accounting to one arm and pass, including engine-level retries."""
+
+    def __init__(self, *, spend: PilotSpend, arm: str, stage: str, api_key: str):
+        if not isinstance(spend, PilotSpend) or not arm or stage not in PILOT_STAGES:
+            raise ValueError("rules pilot requires a ledger, an arm, and a known pass")
+        super().__init__(api_key=api_key)
+        self.spend = spend
+        self.arm = arm
+        self.stage = stage
+
+    async def generate(self, call):
+        route = call.provider_route
+        if (
+            call.model != DEEPSEEK_FLASH
+            or route is None
+            or tuple(route.order) != (PILOT_ROUTE,)
+            or route.allow_fallbacks
+            or not route.require_parameters
+        ):
+            raise ValueError("rules pilot requires the pinned DeepSeek route")
+        reservation = self.spend.reserve(
+            arm=self.arm, stage=self.stage, max_output_tokens=call.max_output_tokens,
+        )
+        result = await super().generate(call)
+        if result.cost_usd is not None:
+            bill = Decimal(str(result.cost_usd)) * 1_000_000_000
+            self.spend.settle(
+                reservation, actual_bill=int(bill.to_integral_value(rounding=ROUND_CEILING)),
+            )
+        if result.response_model != DEEPSEEK_FLASH:
+            raise ValueError("provider response did not identify the pinned DeepSeek model")
+        return result
+
+    async def stream(self, call):
+        raise RuntimeError("rules pilot provider supports guarded non-streaming calls only")

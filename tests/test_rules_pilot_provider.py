@@ -1,0 +1,102 @@
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from evals.rules_pilot_provider import PILOT_ROUTE, PILOT_STAGES, RulesPilotProvider
+from evals.rules_pilot_runner import RulesPilotRunner
+from evals.rules_pilot_spend import DEEPSEEK_FLASH, PilotSpend, PilotTariff, SpendLimitExceeded
+from generationengine.providers.openrouter_text import OpenRouterTextProvider
+
+
+def test_each_pass_reserves_before_dispatch_and_unknown_bill_keeps_reservation(
+    tmp_path, monkeypatch,
+):
+    calls = []
+
+    async def generate(self, call):
+        calls.append(self.stage)
+        return SimpleNamespace(response_model=call.model, cost_usd=None)
+
+    monkeypatch.setattr(OpenRouterTextProvider, "__init__", lambda self, **kwargs: None)
+    monkeypatch.setattr(OpenRouterTextProvider, "generate", generate)
+    spend = PilotSpend(
+        tmp_path / "budget.sqlite", cap=44,
+        tariff=PilotTariff(DEEPSEEK_FLASH, 10, 1, 1),
+    )
+    call = SimpleNamespace(
+        model=DEEPSEEK_FLASH, max_output_tokens=1,
+        provider_route=SimpleNamespace(
+            order=(PILOT_ROUTE,), allow_fallbacks=False, require_parameters=True,
+        ),
+    )
+    for stage in sorted(PILOT_STAGES):
+        provider = RulesPilotProvider(spend=spend, arm="candidate", stage=stage, api_key="unused")
+        asyncio.run(provider.generate(call))
+    with pytest.raises(SpendLimitExceeded):
+        asyncio.run(provider.generate(call))
+    call.provider_route.allow_fallbacks = True
+    with pytest.raises(ValueError, match="pinned DeepSeek route"):
+        asyncio.run(provider.generate(call))
+    assert calls == sorted(PILOT_STAGES)
+
+
+def test_runner_serializes_pinned_request_and_records_provider_usage(tmp_path, monkeypatch):
+    requests = []
+
+    async def create(**request):
+        requests.append(request)
+        fmt = request["response_format"]
+        key = (
+            fmt["json_schema"]["schema"]["required"][0]
+            if fmt["type"] == "json_schema" else "rules"
+        )
+        return SimpleNamespace(
+            id="receipt", model=DEEPSEEK_FLASH,
+            choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({key: []})))],
+            usage=SimpleNamespace(
+                prompt_tokens=8, completion_tokens=3, total_tokens=11, cost=0.00000001,
+                prompt_tokens_details=SimpleNamespace(cached_tokens=2),
+            ),
+        )
+
+    async def close():
+        pass
+
+    def initialize(self, **kwargs):
+        self._client = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=create)), close=close,
+        )
+
+    monkeypatch.setattr(OpenRouterTextProvider, "__init__", initialize)
+    receipt = tmp_path / "receipts.jsonl"
+    spend = PilotSpend(
+        tmp_path / "budget.sqlite", cap=100,
+        tariff=PilotTariff(DEEPSEEK_FLASH, 10, 2, 1),
+    )
+    runner = RulesPilotRunner(
+        spend=spend, arm="candidate", api_key="unused", max_output_tokens=8, receipt=receipt,
+    )
+    result = runner.extract("mechanics", instructions="Extract rules", user_content="Example")
+    assert result["parsed"] == {"rules": []}
+    assert result["usage"] == {"input_tokens": 8, "cached_tokens": 2, "output_tokens": 3}
+    assert requests[0]["model"] == DEEPSEEK_FLASH
+    assert requests[0]["max_completion_tokens"] == 8
+    assert requests[0]["extra_body"]["provider"] == {
+        "order": [PILOT_ROUTE], "allow_fallbacks": False, "require_parameters": True,
+    }
+    runner.extract("continuation", instructions="Extract continuation", user_content="Example")
+    for stage in ("object", "edge"):
+        runner.run_pass(
+            stage + "_pass", model_id=DEEPSEEK_FLASH,
+            instructions="Extract graph", user_content="Example",
+        )
+    records = [json.loads(line) for line in receipt.read_text().splitlines()]
+    assert [record["pass"] for record in records] == ["mechanics", "continuation", "object", "edge"]
+    assert len(requests) == 4
+    record = records[0]
+    assert record["uncached_input_tokens"] == 6
+    assert (record["arm"], record["pass"], record["response_model"], record["cost_usd"]) == (
+        "candidate", "mechanics", DEEPSEEK_FLASH, 0.00000001,
+    )
