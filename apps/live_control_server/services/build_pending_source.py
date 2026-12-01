@@ -91,7 +91,7 @@ class PendingBuildSourcePreparation:
         stored = observed_build_source(receipt, adapter._broker_execution())
         prepared = []
         if stored is None:
-            pending_source_work(adapter._broker_execution())
+            pending_source_work(adapter._broker_execution(), allow_missing_target=True)
             if observed.binding is None or observed.requested_or_observed_revision is None:
                 return False  # No later World/head may substitute for an unobserved scope.
             def materialize(turn):
@@ -163,7 +163,7 @@ def prepare_pending_native_source(adapter):
             raise ValueError('Pending preparation requires one admitted work decision')
         work, = work
         from application_state.agent_conversation.build_source_free import pending_work_requests_evidence
-        if not pending_work_requests_evidence(work, execution.policy):
+        if not pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):
             return False
         from application_state.agent_conversation.build_related_pages import RelatedPageRead
         if any(type(event) is RelatedPageRead for event in execution.events):
@@ -171,7 +171,7 @@ def prepare_pending_native_source(adapter):
             decisions = [event for event in execution.events if type(event) is BuildAppCoverageDecidedV1]
             if len(decisions) != 1 or decisions[0].verdict != 'native_sources_required':
                 return False
-            pending_source_work(execution)
+            pending_source_work(execution, allow_missing_target=True)
     owner = adapter.pending_build_source_preparation
     if type(owner) is not PendingBuildSourcePreparation:
         raise ValueError('Pending native preparation has no current host owner')

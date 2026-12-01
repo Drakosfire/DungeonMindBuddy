@@ -709,6 +709,19 @@ class PlanJevWriter:
                 from application_state.agent_conversation.response_prompt import VARIANT_BASE
 
                 self.instructions += "\n" + VARIANT_BASE.text
+        if self.shared and uses_build_source_observation(turn.graph_context_execution):
+            from application_state.agent_conversation.build_intentional_response import selected_action, selected_contract
+            selected = selected_action(turn.graph_context_execution)
+            contract = selected_contract(turn.graph_context_execution)
+            if (contract is not None and contract.get('requested_work') == 'write_current_page'
+                    and contract.get('operation') == 'answer_from_sources'
+                    and contract.get('barrier') == 'current_page_target_absent'
+                    and selected.resolution.get('source_scope') == 'source_lookup'):
+                self.instructions += (
+                    '\nAnswer the factual source lookup using the admitted evidence and supporting selectors. '
+                    'If the evidence is insufficient, explain the actual limit. State that nothing was written '
+                    'to the current page because no writing destination was captured. Do not claim a page edit '
+                    'or invent a destination, and do not treat missing placement as missing source evidence.')
         if (self.shared and (self.lore_outcome or self.semantic_reply or self.provider_work.get('build_work', {}).get('citation_policy') == 'supplied_source_references_v1')
                 and (self.work_frame['artifact_under_edit']['sections']
                      or self.work_frame.get('related_authored_pages', {}).get('pages'))):
