@@ -23,8 +23,20 @@ a read-only process-local counterfactual reached the existing downstream checks,
 but is not authority to retry or proof of absence of every effect.
 
 Scope: `src/application_state/agent_conversation/retry.py`, focused owning
-retry tests and this handoff. No UI, provider, page mutation, runtime service,
-new automatic producer, shared source navigator, schema or historical mutation.
+retry tests, this handoff, and the Build retry routing region of
+`apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx`
+with its specific retry cases in
+`apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx`.
+The primary Retry action must use the existing host-owned discussion-input probe:
+a typed authoring-required result routes through the existing original-page fresh
+capture, a valid discussion result keeps the existing question-only path, and
+`send_again` stays unchanged. Other probe failures and stale scope never dispatch.
+This UI change is coupled to the eligibility change: without it, the existing
+primary action sends a request the new owner refuses. The exact shared-file split
+preserves #4411's Plan encounter registration, #3824's hosted authorization, and
+#2298's separately leased fixture/native/history test families. Do not alter those
+regions or their shared mocks. No provider, page mutation, runtime service, new
+automatic producer, shared source navigator, schema or historical mutation.
 The parked #5250 owns `agent_turn_service.py` and native execution/retrieval
 paths; do not edit them. If this boundary cannot prove safety without those
 owners, fail closed and checkpoint instead of weakening their contracts.
