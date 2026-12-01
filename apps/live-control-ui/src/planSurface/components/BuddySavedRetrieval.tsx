@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
 import { BuddyRetrievalReplay, replaySteps } from './BuddyRetrievalReplay'
 
@@ -18,8 +19,9 @@ function SavedAttempt({ trace, steps }: {
   trace: BuddyTurnContextTrace
   steps: ReturnType<typeof replaySteps>
 }) {
-  return <details>
+  const [open, setOpen] = useState(false)
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Attempt {trace.attempt}</summary>
-    <BuddyRetrievalReplay trace={trace} steps={steps} />
+    {open && <BuddyRetrievalReplay trace={trace} steps={steps} />}
   </details>
 }
