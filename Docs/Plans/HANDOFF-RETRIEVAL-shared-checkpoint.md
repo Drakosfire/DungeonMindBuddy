@@ -230,3 +230,14 @@ artifact, revision, section bytes, original access interval, and registry
 checks. Use the existing native capture and source navigation cases for
 foreign labels, corrupt source, changed binding, and exact labelled wire
 identity. The wire case uses one isolated App fixture clone and tears it down.
+
+### Resolve the body batch selection once
+
+The serial successor to #5326 is `codex/native-body-batch-selection-once`
+based on `fc77584731`. It owns the shared APP native-read producer and this
+handoff. Resolve the current typed selection once per transaction instead of
+once per passage. Preserve exact handles, one controller, contiguous order,
+unresolved-grant recovery, and serialized grant and observation events. The
+retained release cohort includes 35 Q01, 103 Q04, and 104 Q09 section
+observations. Use the existing focused selected-batch and interrupted
+ordinary recovery cases on one disposable App clone before merging.
