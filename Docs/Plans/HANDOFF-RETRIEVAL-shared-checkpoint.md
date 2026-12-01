@@ -678,3 +678,15 @@ Require any explicit pin and reject absent or foreign settlement pins
 for Graph citations. Preserve the historical observed binding path.
 No fresh producer is enabled here. Verify strict browser protocol and
 the existing server citation projection before qualification.
+
+#### Read verified unavailable deferred Build scope
+
+Serial after #5369, base `60a1d22359`, branch
+`codex/read-unavailable-deferred-build-source`. Owns App's shared
+Build execution decode and source outcome validation. Distinguish a
+verified missing binding or head from an unresolved opening. Join the
+outcome to the exact request receipt and acknowledged source work.
+Reject further acquisition and preserve historical readers. Verify
+the stored-row round trip and refusal of a substituted or repeated
+outcome. The producer and writer disposition must be qualified before
+enabling the new outcome in an ordinary turn.

@@ -213,7 +213,7 @@ def _join_pending_source(receipt, execution):
 def _join_build_source_observation(receipt, execution, observed, captured, *, verified_prefix_count=0, validated_settlement_prefix=0):
     """Bind the original source and pointer observations to an acknowledged opening."""
     from . import types as t
-    from .native_execution import NativeBuildSourceSettledV1, _validate_provider_accounting
+    from .native_execution import NativeBuildSourceSettledV1, NativeBuildSourceUnavailableV1, _validate_provider_accounting
 
     policy, work = execution.policy, receipt.work_context
     _validate_provider_accounting(receipt.assembled_input, execution, verified_prefix_count)
@@ -253,6 +253,8 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
                     or (candidate['reason'] == 'pending_saved_app_pages_native_scope_unobserved'
                         and not observed.permits_unavailable_scope_terminal)):
                 raise ValueError('Pending partial writer requires its exact unobserved native scope')
+    if any(type(event) is NativeBuildSourceUnavailableV1 for event in execution.events) and not observed.resolution_pending:
+        raise ValueError("Unavailable source result requires its unresolved opening receipt")
     settlements = [event for event in execution.events if type(event) is NativeBuildSourceSettledV1]
     if not settlements:
         return None

@@ -576,6 +576,18 @@ class NativeBuildSourceSettledV1(Strict):
         return self
 
 
+
+class NativeBuildSourceUnavailableV1(Strict):
+    """Verified absence after scoped source work, without authority to read."""
+
+    kind: Literal["native_build_source_unavailable_v1"] = "native_build_source_unavailable_v1"
+    event_id: UUID
+    sequence: int = Field(ge=0, strict=True)
+    pending_context_receipt_sha256: Digest
+    work_event_id: UUID
+    failure_code: Literal["native_source_identity_unavailable", "native_source_head_unavailable"]
+
+
 def effective_native_query(context, execution):
     """Return the query admitted by this prefix, or the typed pending commitment."""
     from .native_context import BuildPendingContextReceiptV1, NativeBuildRequestQueryV1
@@ -781,7 +793,7 @@ SurfaceNativeEvent = Annotated[
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
     | t.NativePlanStatementReadAuthorizedV1 | t.NativePlanStatementReadObservedV1
     | t.NativePlanAssertionReadAuthorizedV1 | t.NativePlanAssertionReadObservedV1
-    | t.BuildDraftContextCapturedV1 | NativeBuildQuerySettledV1 | NativeBuildSourceSettledV1 | t.BuildPriorBodyEvidenceAdmittedV1 | t.BuildPriorBodyEvidenceAdmittedV2 | t.BuildPriorBodyEvidenceAdmittedV3
+    | t.BuildDraftContextCapturedV1 | NativeBuildQuerySettledV1 | NativeBuildSourceSettledV1 | NativeBuildSourceUnavailableV1 | t.BuildPriorBodyEvidenceAdmittedV1 | t.BuildPriorBodyEvidenceAdmittedV2 | t.BuildPriorBodyEvidenceAdmittedV3
     | t.BuildSectionReadAuthorizationV1 | t.ValidatedBuildSectionReadV1
     | t.BuildOpeningIntentSelectedV1 | BuildSourceScopeAuthorizedV1
     | t.BuildRequestedWorkResolutionV1 | t.BuildReviewedActionSelectionV2 | t.BuildReviewedActionSelectionV1
@@ -1012,7 +1024,7 @@ def _validate_build_request_events(execution):
     validate_native_action_events(execution)
     from .build_source_free import validate_pending_work_records
     validate_pending_work_records(execution)
-    settled = False
+    settled = unavailable = False
     app_catalog_observed = False
     work_selected = False
     intent_selected = False
@@ -1036,6 +1048,8 @@ def _validate_build_request_events(execution):
         if writer is not None and not (type(event) in (t.ProviderOutcomeEventV1, t.CompletionBindingEventV1)
                 and event.provider_attempt_id == writer.provider_attempt_id):
             raise ValueError('Pending writer closes all further acquisition and dispatch')
+        if unavailable and not (type(event) is NativeBuildWriterAuthorizedV2 or writer is not None):
+            raise ValueError("Unavailable source closes further acquisition")
         if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
             if type(event) is NativeBuildWriterAuthorizedV2:
                 from .build_source_free import validate_pending_writer_authorization
@@ -1136,6 +1150,14 @@ def _validate_build_request_events(execution):
                            for key in PagePointer.model_fields)):
                 raise ValueError("App page read differs from its exact selected saved pointer")
             page_reads.add(event.page.document_id)
+        elif type(event) is NativeBuildSourceUnavailableV1:
+            from .build_source_free import pending_source_work
+
+            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}))
+            if (settled or event.pending_context_receipt_sha256 != execution.context_receipt_sha256
+                    or event.work_event_id != work.event_id):
+                raise ValueError("Unavailable source requires its exact unsettled source work")
+            unavailable = True
         elif type(event) is NativeBuildSourceSettledV1:
             from .build_source_free import pending_source_work
             pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}))
@@ -1206,7 +1228,7 @@ class SurfaceNativeExecutionV1(Strict):
             if any(type(event) not in (
                     t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
                     t.BuildOpeningIntentSelectedV1, BuildSourceScopeAuthorizedV1, t.BuildRequestedWorkResolutionV1,
-                    NativeBuildSourceSettledV1, BuildSavedStatblockReadV1,
+                    NativeBuildSourceSettledV1, NativeBuildSourceUnavailableV1, BuildSavedStatblockReadV1,
                     NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
                     NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
                     t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
@@ -1235,7 +1257,7 @@ class SurfaceNativeExecutionV1(Strict):
                     raise ValueError("Shared Build work requires its acknowledged separate source scope")
             return self
         if any(type(event) in (
-                NativeBuildSourceSettledV1, BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,
+                NativeBuildSourceSettledV1, NativeBuildSourceUnavailableV1, BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,
                 BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1,
         ) for event in self.events):
             raise ValueError("Build acquisition event requires its request-owned opening")
