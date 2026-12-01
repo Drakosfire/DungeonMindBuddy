@@ -812,3 +812,30 @@ def test_serving_split_placement_refusal_keeps_its_retry_classification(monkeypa
     conn.execute.return_value.fetchone.return_value = None
     conn.execute.return_value.fetchall.return_value = []
     assert retry._settled(conn, parent, lock=True) == expected
+
+
+def test_observed_authoring_question_only_retry_is_refused_before_admission(persisted_native_failed_proposal):
+    from application_state.agent_conversation import types as t
+    from tests.test_surface_native_execution import execution as make_execution
+
+    service, parent, _proposal, submission, _capability = persisted_native_failed_proposal
+    intent = submission.submitted_intent_v2.model_copy(update={
+        'retry_of': t.RetryTurnReference(turn_id=parent.turn_id, revision=parent.revision,
+                                        question_only=True, answer_in_conversation=True),
+        'build_write_capability_sha256': None,
+    })
+    policy = submission.graph_context_execution.policy
+    from dataclasses import replace
+    capabilities = replace(policy.action.capabilities, operations=tuple(
+        op for op in policy.action.capabilities.operations
+        if op not in {'propose_build_insertion', 'prepare_build_image'}))
+    action = policy.action.model_copy(update={'intent': intent, 'write_capability': None,
+                                              'capabilities': capabilities})
+    execution = make_execution(submission.graph_context_receipt.context_receipt_sha256,
+        policy.model_copy(update={'action': action}), [])
+    request = t.TurnSubmission.model_validate_json(submission.model_copy(update={
+        'submitted_intent_v2': intent, 'graph_context_execution': execution,
+    }).model_dump_json(by_alias=True))
+    with pytest.raises(retry.AuthoringRetryRequiredError):
+        service.accept_turn(request)
+    assert len(service.list_turns(parent.world_id, parent.conversation_id)) == 1
