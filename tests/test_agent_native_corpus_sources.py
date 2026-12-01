@@ -614,6 +614,16 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     monkeypatch.setattr(agent, '_graph_resolver', lambda *_: pytest.fail('unexpected generic Graph fallback'))
     from apps.live_control_server.services.native_graph_reads import prepare_query
     from application_state.agent_conversation.native_plan_statements import NativePlanQueryUnavailableV1
+    from apps.live_control_server.services import plan_source_turn
+
+    preparation_calls = []
+    prepare_source_and_graph = plan_source_turn.prepare_source_and_graph
+
+    def prepare_and_record(*args, **kwargs):
+        preparation_calls.append(kwargs["resolve_query"] is not None)
+        return prepare_source_and_graph(*args, **kwargs)
+
+    monkeypatch.setattr(plan_source_turn, "prepare_source_and_graph", prepare_and_record)
     graph_calls = []
     def published_graph(*_args, native_query_mode=False, native_source_context=None, native_principal=None, **_kwargs):
         assert native_query_mode, "Fresh Plan selected a classic Graph path"
@@ -735,7 +745,13 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     receipt = data['plan_context']['receipt']
     assert receipt['work_context']['surface_id'] == 'plan'
     assert 'graph_capability' not in receipt
-    if graph_available:
+    prepared_corpus_only = not graph_available and not direct and not creative and not graph_required
+    if creative and not graph_required and graph_available:
+        assert preparation_calls == graph_calls == []
+        assert not any(event.kind == 'native_plan_graph_need_observed_v1'
+                       for event in wire.adapter.turn.graph_context_execution.events)
+        assert receipt['native_query']['schema'] == 'dmb_native_plan_graph_query_pending_v1'
+    elif graph_available:
         decisions = [event for event in wire.adapter.turn.graph_context_execution.events
             if event.kind == 'native_plan_graph_need_observed_v1']
         assert len(decisions) == 1
@@ -749,6 +765,13 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         assert 'authority' not in receipt['native_query']
         assert receipt['source_authority']['schema'] == 'dmb_native_plan_source_pending_v1'
         assert receipt['native_query']['question'] == request.message
+    elif prepared_corpus_only:
+        expected_graph_calls = []
+        assert graph_calls == expected_graph_calls
+        assert preparation_calls == [False]
+        assert receipt['native_query']['schema'] == 'dmb_native_plan_graph_query_pending_v1'
+        assert any(event.kind == 'native_plan_graph_query_closed_without_graph_v1'
+                   for event in wire.adapter.turn.graph_context_execution.events)
     else:
         expected_graph_calls = [True]
         assert graph_calls == expected_graph_calls
@@ -761,7 +784,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
             NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1,
         )
         turn = wire.adapter.turn
-        assert turn.graph_context_execution.policy.action.source_discovery_mode == 'controller_selection_v1'
+        assert turn.graph_context_execution.policy.action.source_discovery_mode == ('after_source_intent_v1' if graph_available and not graph_required else 'controller_selection_v1')
         assert not any(isinstance(e, (NativeBodySearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1,
                                       NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1))
                        for e in turn.graph_context_execution.events)
@@ -821,7 +844,9 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         assert len(wire.calls) == len(constructions) == 1 and len(choices.calls) == selection_count
         return
     groups = [group for group in choices.selected_kinds if group]
-    if not direct:
+    if prepared_corpus_only:
+        assert groups == [('Exact source section',)]
+    elif not direct:
         assert groups[0] == ('Source lexical navigation; not evidence or semantic completeness',)
         assert groups[-1] == ('Exact source section',)
     else:
@@ -837,9 +862,14 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySearchObservedV1,
     )
     events = turn.graph_context_execution.events
-    assert turn.graph_context_execution.policy.action.source_discovery_mode == 'controller_selection_v1'
-    assert not any(type(e) is NativePlanRequestSearchAuthorizedV1 for e in events)
-    assert sum(type(e) is NativeBodySearchAuthorizedV1 for e in events) == (0 if direct else 1)
+    if prepared_corpus_only:
+        assert turn.graph_context_execution.policy.action.source_discovery_mode == 'after_source_intent_v1'
+        assert sum(type(e) is NativePlanRequestSearchAuthorizedV1 for e in events) == 1
+        assert not any(type(e) is NativeBodySearchAuthorizedV1 for e in events)
+    else:
+        assert turn.graph_context_execution.policy.action.source_discovery_mode == 'controller_selection_v1'
+        assert not any(type(e) is NativePlanRequestSearchAuthorizedV1 for e in events)
+        assert sum(type(e) is NativeBodySearchAuthorizedV1 for e in events) == (0 if direct else 1)
     read_type = NativeDirectSourceObservedV1 if direct else NativeBodyReadObservedV1
     grant_type = NativeDirectSourceAuthorizedV1 if direct else NativeBodyReadAuthorizedV1
     reads = [e for e in events if type(e) is read_type]
