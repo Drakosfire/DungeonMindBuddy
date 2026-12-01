@@ -1,7 +1,7 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 import {decodeRetryContext} from './conversationRetryApi';
 import {webcrypto} from 'node:crypto';
-import {readDiscussionRetryInput} from './conversationRetryApi';
+import {readDiscussionRetryInput,requestAutomaticRetryGrant} from './conversationRetryApi';
 import {authenticatedApiFetch} from './liveApi';
 import {canonical} from '../shared/sourcePassageProtocol';
 vi.mock('./liveApi',async original=>({...await original<typeof import('./liveApi')>(),authenticatedApiFetch:vi.fn()}));
@@ -36,3 +36,10 @@ it.each([401,403,500])('does not turn HTTP %s into fresh authoring retry permiss
  vi.mocked(authenticatedApiFetch).mockResolvedValue({response:Response.json({detail:{code:'build_authoring_retry_required',message:'Not admitted'}},{status})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);
  await expect(readDiscussionRetryInput('world',cid,tid,4)).rejects.toMatchObject({status,code:null});
 });
+
+it('requests a bounded automatic grant without caching',async()=>{
+ const grant={client_turn_id:'33333333-3333-4333-8333-333333333333',expires_at:'2099-01-01T00:00:00Z'};response(grant);
+ expect(await requestAutomaticRetryGrant('world',cid,tid,4)).toEqual(grant);
+ expect(vi.mocked(authenticatedApiFetch).mock.calls[0][1]).toEqual({method:'POST',cache:'no-store'});
+});
+it.each([{client_turn_id:'not-a-uuid',expires_at:'2099-01-01T00:00:00Z'}, {client_turn_id:tid,expires_at:'invalid'}, {client_turn_id:tid,expires_at:'2099-01-01T00:00:00Z',extra:true}])('rejects malformed automatic grants',async grant=>{response(grant);await expect(requestAutomaticRetryGrant('world',cid,tid,4)).rejects.toThrow('grant is invalid');});

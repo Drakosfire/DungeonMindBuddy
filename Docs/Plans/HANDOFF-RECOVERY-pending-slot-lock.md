@@ -1,6 +1,6 @@
 # Coordinate the World pending-turn slot across tabs
 
-**ACTIVE serial slice based on merged main.** Under the user's recovery-through-production objective and #5311 review checkpoint, branch `codex/recovery-pending-slot-lock` is rebased on #5307's main merge `bca95c68f4c7b747af8446b0db927e6ba70b31e9`. Review and validate this exact head, then merge before rebasing #5311. One owner uses the existing checkout serially. The serving port is separately based.
+**SETTLED on main by #5316 at `861413ca40fbba80a0568152798ae5d4abf7531f`; the mainline lease is released.** Original assignment: **ACTIVE serial slice based on merged main.** Under the user's recovery-through-production objective and #5311 review checkpoint, branch `codex/recovery-pending-slot-lock` is rebased on #5307's main merge `bca95c68f4c7b747af8446b0db927e6ba70b31e9`. Review and validate this exact head, then merge before rebasing #5311. One owner uses the existing checkout serially. The serving port is separately based.
 
 Outcome: a Build or Play pending request and its exact recovery bytes cannot be
 replaced or removed by a concurrent tab without verifying the same expected
