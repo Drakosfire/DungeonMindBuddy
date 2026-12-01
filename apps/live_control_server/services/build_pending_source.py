@@ -197,7 +197,7 @@ def prepare_pending_native_source(adapter):
             raise ValueError('Pending preparation requires one admitted work decision')
         work, = work
         from application_state.agent_conversation.build_source_free import pending_work_requests_evidence
-        if not pending_work_requests_evidence(work, execution.policy):
+        if not pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):
             return False
         from application_state.agent_conversation.build_related_pages import RelatedPageRead
         if any(type(event) is RelatedPageRead for event in execution.events):

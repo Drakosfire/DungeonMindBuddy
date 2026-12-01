@@ -944,7 +944,7 @@ class BuildPendingExecutionV1(Strict):
                 from .build_source_free import pending_source_work
                 if app_catalog_observed or settled:
                     raise ValueError("Pending App catalog may be observed once before native settlement")
-                work = pending_source_work(self.model_copy(update={'events': self.events[:event.sequence]}))
+                work = pending_source_work(self.model_copy(update={'events': self.events[:event.sequence]}), allow_missing_target=True)
                 if (event.work_event_id != work.event_id
                         or event.pending_context_receipt_sha256 != self.context_receipt_sha256):
                     raise ValueError("Pending App catalog differs from its evidence-seeking work")
@@ -972,7 +972,7 @@ class BuildPendingExecutionV1(Strict):
                 page_reads.add(event.page.document_id)
             elif type(event) is NativeBuildSourceSettledV1:
                 from .build_source_free import pending_source_work
-                pending_source_work(self.model_copy(update={'events': self.events[:event.sequence]}))
+                pending_source_work(self.model_copy(update={'events': self.events[:event.sequence]}), allow_missing_target=True)
                 work = [e for e in self.events[:event.sequence]
                         if type(e) is t.BuildRequestedWorkResolutionV1]
                 if (settled or len(work) != 1
@@ -1109,7 +1109,7 @@ def _validate_build_request_events(execution):
             from .build_source_free import pending_source_work
             if app_catalog_observed or settled:
                 raise ValueError("Pending App catalog may be observed once before native settlement")
-            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}))
+            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}), allow_missing_target=True)
             if (event.work_event_id != work.event_id
                     or event.pending_context_receipt_sha256 != execution.context_receipt_sha256):
                 raise ValueError("Pending App catalog differs from its evidence-seeking work")
@@ -1153,20 +1153,25 @@ def _validate_build_request_events(execution):
         elif type(event) is NativeBuildSourceUnavailableV1:
             from .build_source_free import pending_source_work
 
-            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}))
+            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}),
+                                       allow_missing_target=True)
             if (settled or event.pending_context_receipt_sha256 != execution.context_receipt_sha256
                     or event.work_event_id != work.event_id):
                 raise ValueError("Unavailable source requires its exact unsettled source work")
             unavailable = True
         elif type(event) is NativeBuildSourceSettledV1:
             from .build_source_free import pending_source_work
-            pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}))
+            pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}), allow_missing_target=True)
             work = [e for e in execution.events[:event.sequence]
                     if type(e) is t.BuildRequestedWorkResolutionV1]
             if (settled or len(work) != 1
                     or event.pending_context_receipt_sha256 != execution.context_receipt_sha256
                     or event.work_event_id != work[0].event_id
-                    or work[0].resolution.get("barrier") is not None
+                    or (work[0].resolution.get("barrier") is not None
+                        and not (work[0].resolution.get("barrier") == "current_page_target_absent"
+                                 and work[0].resolution.get("source_scope") == "source_lookup"
+                                 and work[0].requested_work == "write_current_page"
+                                 and work[0].operation == "answer_from_sources"))
                     or work[0].resolution.get("source_scope") not in {"source_lookup", "uncertain"}
                     or work[0].requested_work in {"review_blank_lore_page", "clarify_request", "clarify_creation"}):
                 raise ValueError("Source settlement requires its unique evidence-seeking work decision")

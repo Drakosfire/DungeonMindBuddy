@@ -86,14 +86,14 @@ async def acquire_pending_app_pages(adapter, harness):
         raise ValueError('Pending App navigation requires one admitted work decision')
     work, = work
     direct = work.resolution.get('source_scope') == 'current_saved_page'
-    if not pending_work_requests_evidence(work, execution.policy):
+    if not pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):
         return
     if not callable(adapter.pending_build_access) or adapter.fence is None:
         raise ValueError('Pending App navigation requires its live claim and App access owner')
     receipt = adapter._broker_receipt()
     catalog = effective_pending_app_catalog(receipt, execution)
     if catalog is None:
-        pending_source_work(execution)
+        pending_source_work(execution, allow_missing_target=True)
         _commit(adapter, 'observe_pending_build_app_catalog', event_id=uuid4(),
             discover_pages=lambda turn: (_lookup_current_saved_page(adapter) if direct else _discover_pending_pages(adapter)),
             authorize_current_access=adapter.pending_build_access)

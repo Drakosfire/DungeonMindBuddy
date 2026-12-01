@@ -1,0 +1,5 @@
+# Missing page target: serving compatible reader
+
+ACTIVE · PRIME · serial serving port · `codex/missing-target-live-reader` on `codex/missing-target-live-base` at deployed `77c5dc486900723224cd1eabefd4a272563c08fc`. This ports main reader #5388 while preserving the serving-only source contracts and strict fresh admission. The user authorized production delivery. No migration, new producer, or runtime configuration is included.
+
+Write scope: Build pending-source, App coverage and both native execution readers, focused reader tests, and this brief. Verify both stored execution families, native and saved-page coverage, existing unavailable-executor behavior, forged decisions, strict producer defaults and old-record readback. Exact-head independent review and checks precede merge. Deploy this reader and retain it as the qualified rollback floor before the serving producer; continue with the editor-target successor. Shared retrieval release must independently adopt this reader before accepting future records.
