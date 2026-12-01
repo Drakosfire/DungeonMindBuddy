@@ -13,7 +13,11 @@ writer's offered packet showed all six source handles were offered, but all six
 quotes also failed to match their corresponding offered passages exactly.
 Their longest contiguous exact matches were only 7–15 characters for quotes
 of 73–317 characters, so a whitespace or punctuation normalization is not
-sufficient evidence of an intended source quote. The proposal is terminal
+sufficient evidence of an intended source quote. The six selected source handles
+pointed to later-session recaps, and all 14 offered recap excerpts were labeled
+sessions 12–28; no first-session recap was offered to the writer. This does not
+establish what the other Graph evidence contained or why retrieval made those
+choices. The proposal is terminal
 `failed`, the page remains unmodified, and this is not a successful production
 acceptance. Do not alter or resend that turn while its recovery path is unknown.
 
@@ -154,15 +158,27 @@ source. Do not change the original source choice. Atomically bind
    at its owner before any retry; never reopen a terminal failed claim by guess.
    Distinguish fresh automatic continuation from deliberate user retry and
    preserve the one-correction limit across process restart and concurrency.
-3. **Production acceptance and generalization.** Qualify the joined ordinary
+3. **Bounded evidence reacquisition.** When the selected and admitted source
+   material cannot substantiate the requested claims, do not force a quote or
+   present the correction as grounded. Continue through an independently
+   authorized, read-only source-discovery path under the original task and
+   current access, scope, claim, budget and citation owners. New evidence must
+   have fresh receipts and be separately bound to any subsequent result. Preserve
+   the original outcome and reconcile unknown effects before any new write.
+   Explicitly handle unavailable sources and bounded no-progress without a
+   corpus-, session- or prompt-specific rule. This capability needs its own
+   pinned owner, reader/rollback contract and review; it is not silently included
+   in the citation-only producer above.
+4. **Production acceptance and generalization.** Qualify the joined ordinary
    signed-in workflow, original Stafl scenario, a separate unseen case, exact
    source reopening, saved page and fresh reopen, and interruption/uncertainty
    controls. Retrieval time and session relevance are separate observed issues;
    do not claim they are solved by citation repair. The broader general-purpose
    recovery loop, including reload and durable no-progress limits, remains open.
 
-The slices are serial; the runtime producer is not dispatched until its reader
-and rollback floor are established. Exact base/head, files, leases, reader
+The slices are serial; neither runtime producer is dispatched until its reader
+and rollback floor are established. The first correction slice cannot be claimed
+to fix a request whose relevant sources were never admitted. Exact base/head, files, leases, reader
 shape and owner-specific validation must be pinned before implementation.
 The current live source and the separately advancing retrieval branch must be
 rechecked; publication through the live-based recovery release branch must
