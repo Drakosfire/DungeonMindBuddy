@@ -1037,9 +1037,14 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     monkeypatch.setattr(agent,'_managed_world_root',lambda:tmp_path)
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
         lambda **_:('openai-api','gpt-6-luna','https://api.openai.com/v1'))
-    monkeypatch.setattr('apps.live_control_server.services.plan_source_turn.prepare',
-        lambda world_id,*_args,**_kwargs:(core,core.authority) if core is not None else (None,t.NativeCorpusUnavailableV1(
-            managed_world_id=world_id,failure_code='native_source_head_unavailable')))
+    source_preparations = []
+
+    def prepare_source(world_id, *_args, **_kwargs):
+        source_preparations.append(len(decisions.calls))
+        return (core, core.authority) if core is not None else (None, t.NativeCorpusUnavailableV1(
+            managed_world_id=world_id, failure_code='native_source_head_unavailable'))
+
+    monkeypatch.setattr('apps.live_control_server.services.plan_source_turn.prepare', prepare_source)
     class Decisions(Finish):
         async def handle_async_request(self,request):
             if mode=='unknown':
@@ -1248,6 +1253,21 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     assert len(decisions.calls) == expected_decisions and len(wire.calls) == 1
     stored=AgentConversationService().list_turns(world,wire.adapter.turn.conversation_id)[-1]
     if mode=='rules':stored=stored.base_projection.turn
+    if mode in {'work', 'automatic'}:
+        from application_state.agent_conversation.native_play_source_settlement import (
+            NativePlaySourceSettledV1, NativePlaySourceStartedV1,
+        )
+        source_events = [event for event in stored.graph_context_execution.events
+                         if type(event) in (NativePlaySourceStartedV1, NativePlaySourceSettledV1)]
+        if mode == 'work':
+            assert source_preparations == []
+            assert source_events == []
+        else:
+            assert source_preparations == [1]
+            started, settled = source_events
+            assert settled.started_event_id == started.event_id
+            assert started.kind in appended and settled.kind in appended
+
     if openings:
         from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
 
