@@ -2232,11 +2232,16 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(input, {target:{value:"Use only these words, with no sources."}});
     fireEvent.click(screen.getByRole("button", {name:"Send message"}));
     await waitFor(() => expect(performance.getEntriesByName(`buddy-reply:${surface}:reply-validated`)).toHaveLength(1));
-    const article = (await screen.findByText(savedAnswer)).closest("article")!;
+    const article = await waitFor(() => {
+      const saved = document.querySelector('article[data-turn-id="44444444-4444-4444-8444-444444444444"]');
+      expect(saved).toHaveTextContent(savedAnswer);
+      return saved!;
+    });
     fireEvent.click(within(article).getByText("Trace", {selector:"summary"}));
     fireEvent.click(within(article).getByRole("tab", {name:"Diagnostics"}));
-    await within(article).findByText("Saved turn information", {selector:"summary"});
-    await waitFor(() => expect(within(article).queryByText("Loading reply details…")).not.toBeInTheDocument());
+    await waitFor(() => expect(getWorldAgentConversationHistory).toHaveBeenCalledWith(WORLD,
+      expect.objectContaining({limit:1,beforeSequence:2,includeTurnCorrelation:true})));
+    await waitFor(() => expect(screen.queryByText("Loading reply details…")).not.toBeInTheDocument());
     expect(within(article).queryByText(/invalid Graph-context receipt/)).not.toBeInTheDocument();
   });
 
