@@ -1,4 +1,5 @@
 """Exact capability selection/admission and retained proof; provider-free."""
+from collections import Counter
 from hashlib import sha256
 import json
 from types import SimpleNamespace
@@ -66,6 +67,30 @@ def test_selector_disagreement_and_malformed_mode_fail():
         prepared_view(prepared(value),value["state"],accounting=policy)
     with pytest.raises(ValueError,match="capability"):
         prepared_view(prepared(value,"long_context"),value["state"],accounting=policy)
+
+
+@pytest.mark.parametrize("mode", [DecisionContextMode.DEFAULT, DecisionContextMode.LONG_CONTEXT])
+def test_prepared_view_counts_each_exact_projection_once(mode):
+    calls = Counter()
+
+    def count(serialized):
+        names = tuple(json.loads(serialized)["questions"])
+        calls[names] += 1
+        if len(names) == 1:
+            return 1000 + int(names[0][-1])
+        return 31_000 if mode is DecisionContextMode.LONG_CONTEXT else 3_000
+
+    policy = ExperimentalAccounting("synthetic", count)
+    value = body(policy, questions=3)
+    request = prepared(value, mode)
+    view = prepared_view(request, value["state"], accounting=policy)
+
+    assert calls == {("q0", "q1", "q2"): 1, ("q0",): 1, ("q1",): 1, ("q2",): 1}
+    assert view["contextMode"] == mode.value
+    assert view["contextPhase"] == "navigate"
+    assert view["maxQuestionInputTokens"] == 6100
+    assert view["payloadJson"].encode() == request.body
+    assert view["payloadSha256"] == request.body_sha256
 
 
 def proof():
