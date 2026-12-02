@@ -1,0 +1,47 @@
+# Shared retrieval execution roadmap
+
+Captured December 2, 2026. **Runtime work is paused. Resume at objective 1.** The [shared retrieval decision](../Design/DECISION-action-and-retrieval.md) governs behavior. The [Buddy product roadmap](ROADMAP-demo.md) owns product sequencing. Use the [retrieval audit](../Reports/REPORT-retrieval-rebuilds.md) for historical evidence and qualified wins.
+
+## Goal
+
+Make Buddy's one shared retrieval path fast across ordinary Build, Plan, and Play, with proof from Send through the saved reply. **Install and verify observability first. Then assume every step after Send is pointless latency until it earns its place.** A step earns its place by improving the context packet, enforcing a required invariant, or advancing the reply. Show why the user has to wait for it and use the cheapest equivalent implementation.
+
+Start each slice from freshly fetched `main`. Deliver one focused PR at a time. Verify and independently review each runtime slice, merge it, deploy it, and check the ordinary signed-in route before using it as the next baseline.
+
+## 1. Account for the turn from Send to saved reply
+
+The first deliverable after resumption is the step-by-step observability study. Assemble an ordered ledger from the retained signed-in traces and the actual Build, Plan, and Play call paths. Give each step its owner, purpose, start and end boundary, occurrence count, exclusive elapsed time, overlapping work, and evidence link. Include explicit skipped, failed, and unknown stages. Reconcile the ledger to wall time and report clock uncertainty where browser and server measurements join.
+
+The study covers these boundaries:
+
+| Interval | Work to account for |
+| --- | --- |
+| Send to dispatch | Submit, request assembly, local conversation and draft work, and browser dispatch or visible pre-dispatch failure. |
+| Dispatch to first Jev | Server ingress, authentication, App admission and claim, intent input preparation, authorization, and wire dispatch. |
+| Every Jev round | Decision purpose, wire dispatch, headers, acknowledgement and response body capture. Account for intent before placement, shared source and Graph preparation, catalog and offer work, exact source reads, settlements, and preparation for the next decision. |
+| Every App boundary | Connection or pool wait, locked load and row transfer, decoding and validation, SQL write, acknowledgement, and commit. Include App reads made outside named settlement spans. |
+| Writer-ready to saved reply | Verified packet, writer wire dispatch and response, first usable fragment on the server and browser, first observed reply frame, terminal receipt, durable settlement, and saved reply rendered and reopened. |
+| Failure or recovery | Last recorded good mark, visible failure or recovery state, and correlation for each later attempt. |
+
+For each unresolved interval, identify the owning call and the smallest measurement that would assign its time. Add missing measurements at one owning boundary per PR. Use the existing trace and allowlisted metadata. Instrumentation adds **zero App reads, Core reads, durable writes, or provider calls**.
+
+**Exit evidence** requires a correlated ordinary signed-in source-required turn and anchored control on each of Build, Plan, and Play, plus one failed or interrupted turn. Retain the traces and deployment receipt. Show where the time went and which spans overlap. Quantify residual clock or measurement uncertainty. Unattributed work on the critical path keeps this objective open, even when every milestone is present.
+
+## 2. Remove one measured bottleneck per PR
+
+Start after objective 1 passes. Pick the largest measured opportunity. Hold selected work fixed and count reads, scans, validations, SQL statements, writes, commits, acknowledgements, and model calls. Preserve exact packet and citation output. Show what each step contributes and what changes when it is removed or bypassed under the same conditions.
+
+Delete unearned work. Reuse still-valid proofs and relevant evidence. Batch or overlap necessary work. Use warming, client staging, or background execution when the comparison shows lower user wait and preserves access, freshness, and recovery. Measure misses, invalidation, and contention for background work. Keep anchored turns free of fresh acquisition and keep source preparation shared across all three surfaces. Record the measured win, preserved invariants, and regression check in the [retrieval audit](../Reports/REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins).
+
+## 3. Qualify the deployed result
+
+Keep retrieval measurements **writer-off** at the verified writer-ready packet. Separately measure Send to first usable reply and Send to saved render through ordinary production turns. Compare with the serving parent and last qualified baseline using matched surfaces, inputs, corpora, models and timing boundaries. Keep failures and slow cases visible. Keep Gold local.
+
+The goal completes when the shared path is live on Build, Plan and Play, anchored turns skip fresh acquisition, and a genuine second hop adds used evidence. The registered cohort must reach **15/15 writer-ready packets**, cover **72/72 required evidence items**, reopen **every offered citation exactly**, and achieve **median dispatch to verified writer-ready ≤6.54 s**, with six seconds as the target. Report the slowest case, per-case packet size, Jev calls, source batches, durable commits, and the timing boundary. Link the deployment receipt, correlated traces, and measured removals from the shared design.
+
+## Evidence at the pause
+
+- **Objective 1 remains open.** The earlier signed-in production run covered all six ordinary controls, saved and reopened each reply, and captured interrupted Plan and Play turns. Its trace retention dropped some ordinary spans. The later Build replay exposes a 32.4 s interval between the fourth Jev body and the fifth dispatch. Named App spans cover 16.9 s. The 15.5 s outside those spans includes source work and uncovered host work. Even App binding reads can occur outside these spans. The first ledger should reconcile this interval, then check the matching boundaries on Plan and Play. [Cross-surface production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209) · [Later Build replay](https://github.com/Drakosfire/DungeonMindBuddy/pull/5522#issuecomment-7346718180)
+- **Component savings are recorded.** At the pause, `5ef3400eac` was serving. The same Build question recorded 159 fewer SELECTs and 53 fewer explicit read-only commits after the World ownership slice. The replay still took 106.5 s to saved render versus 94.2 s on its serving parent. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46889262363) · [Measured wins](../Reports/REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins)
+- **Selected-body batching is held at review.** The open PR matched all 16 selected Q09 bodies in a fixed-input component comparison. Reconsider its place in the queue after objective 1 closes. [#5523](https://github.com/Drakosfire/DungeonMindBuddy/pull/5523)
+- **The full writer-off gate remains open.** The retained ordinary Build cohort at #5376 reached 15/15 and reopened 3,139 citations, with 70/72 required evidence and a 7.871 s median. Later ordinary Q04 and Q09 captures covered their 12 required items. Their two-case scope leaves cohort-wide coverage and latency open. [Retained comparisons](../Reports/REPORT-retrieval-rebuilds.md#measurements-and-evidence-inventory)
