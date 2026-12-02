@@ -230,6 +230,22 @@ it('adopts actual ordinary APP/Core/SDK Play wire and exact source citation with
   expect(sharedPlayGraphResponseMatches(value.response.play_context.receipt,value.response.graph)).toBe(true);
   expect(value.response.play_context.completion.native_body_citations).toHaveLength(1);
 });
+it('binds a pending Play reply only to its exact question and an unacquired Graph response', () => {
+  const value = structuredClone(sharedPlay);
+  const request = value.request as WorldPlayAgentTurnRequestV1;
+  const { receipt } = value.response.play_context;
+  const pending = {schema:'dmb_native_play_world_pending_v1', managed_world_id:request.owner_scope.world_id, question:request.message};
+  const deferred = {...receipt, source_authority:pending, native_query:{...pending}};
+  const graph = {...value.response.graph, world_id:null, revision_id:null};
+  expect(isSharedPlayReceipt(deferred, request)).toBe(true);
+  expect(sharedPlayGraphResponseMatches(deferred, graph)).toBe(true);
+  expect(sharedPlayGraphResponseMatches(deferred, {...graph, world_id:'native-world', revision_id:'rev:unacquired'})).toBe(false);
+  expect(isSharedPlayReceipt({...deferred, native_query:{...pending, question:'another question'}}, request)).toBe(false);
+  expect(isSharedPlayReceipt({...deferred, source_authority:{...pending, managed_world_id:'foreign'}}, request)).toBe(false);
+  expect(isSharedPlayReceipt({...deferred, native_query:{...pending, authority:receipt.native_query.authority}}, request)).toBe(false);
+  expect(isSharedPlayReceipt(deferred, {...request, message:'another question'})).toBe(false);
+});
+
 it.each(['run','edition','manifest','note','source-role','foreign-graph','completion-surface'])('refuses altered ordinary native Play presentation: %s',mutation=>{
   const value=structuredClone(sharedPlay),receipt=value.response.play_context.receipt;
   if(mutation==='run')receipt.work_context.play_basis.run_id='foreign';
