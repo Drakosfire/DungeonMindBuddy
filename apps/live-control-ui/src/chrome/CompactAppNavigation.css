@@ -13,7 +13,7 @@
 .app-nav-world-context .app-world-graph-status { flex: 0 0 auto; }
 @media (max-width: 900px) {
   .app-site-nav.app-site-nav--compact[data-expanded="true"] { flex-wrap: wrap; }
-  .app-site-nav--compact[data-expanded="true"] .app-site-nav__routes { order: 3; flex-basis: 100%; flex-wrap: wrap; overflow: visible; }
+  .app-site-nav--compact[data-expanded="true"] .app-site-nav__routes { flex: 1 0 calc(100% - 44px); flex-wrap: wrap; overflow: visible; }
 }
 @media (max-width: 480px) {
   .app-site-nav.app-site-nav--compact { gap: 6px; padding: 6px; }
