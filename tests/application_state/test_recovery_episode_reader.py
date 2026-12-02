@@ -343,3 +343,11 @@ def test_fence_migrate_output_satisfies_rehearsal_contract(application_state_dsn
                      and n.test.left.id == "migration")
     expected = eval(compile(ast.Expression(assertion.test.comparators[0]), "<rehearsal-contract>", "eval"), namespace)
     assert output == expected == {"head": target_revision, "domains": 14, "targeted_rows_unchanged": True}
+
+
+def test_fence_snapshot_rejects_unversioned_database_with_tables(application_state_dsn):
+    snapshot = _fence_snapshot()["snapshot"]
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("DELETE FROM application_state.schema_migrations")
+    with pytest.raises(RuntimeError, match="Missing App schema"):
+        snapshot()

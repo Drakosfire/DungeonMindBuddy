@@ -384,9 +384,10 @@ def snapshot():
               ('agent.recovery_attempt','agent.recovery_attempt','attempt_id')]
   present = [c.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is not None
              for _,table,_ in recovery]
+  required = recovery_schema_required(cli._revision_from_connection(c))
   if any(present) and not all(present):
    raise RuntimeError('Incomplete recovery accounting schema')
-  if not any(present) and recovery_schema_required(cli._revision_from_connection(c)):
+  if not any(present) and required:
    raise RuntimeError('Recovery accounting schema is missing')
   for domain,table,order in recovery:
    item = (_fingerprint_table(c,domain,table,order) if all(present)
