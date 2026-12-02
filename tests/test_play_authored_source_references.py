@@ -954,6 +954,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     from tests.application_state.test_native_play_graph_postgres import make_submission
     from tests.test_plan_jev_harness import Finish
     from tests.test_agent_turn_trace import assert_writer_completion_trace
+    from tests.test_plan_jev_dispatch import assert_controller_sdk_trace
     import httpx2
     from tests.test_plan_jev_writer import WriterWire
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
@@ -1213,6 +1214,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     response=execute_agent_turn(request,**kwargs)
     if mode in {'work', 'automatic', 'rules'}:
         [logged] = [log for log in logs if log.get('jev_transport')]
+        assert_controller_sdk_trace(logged['retrieval_work'])
         assert_writer_completion_trace(logged)
     if mode in {'work', 'automatic'}:
         admission, = [row for row in logged['retrieval_work']

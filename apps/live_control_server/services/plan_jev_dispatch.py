@@ -238,6 +238,7 @@ class PlanJevDispatch:
         self.selection_event = None
         self.call = None
         self.response_received = False
+        self._sdk_preparation = ExitStack()
 
     @classmethod
     def requested_work(cls, adapter, *, page_title, dialogue=(), candidates=(), examined_candidates=(),
@@ -350,15 +351,19 @@ class PlanJevDispatch:
         return "navigate" if isinstance(self.parent, NativeBuildRetrievalDecisionInputV3) else None
 
     async def select_context(self, prepared):
-        from generationengine.decision_dispatch import DecisionContextMode
-        if self._native_accounting() is None:
-            return DecisionContextMode.DEFAULT
-        accounting = self.adapter._build_jev_accounting
-        if accounting.descriptor != self._native_accounting():
-            raise ValueError("Native Build decision counter differs from its actual policy")
-        return DecisionContextMode(accounting.context_mode(json.loads(prepared.body), host_phase=self._host_phase()))
+        measure = getattr(getattr(self.adapter, "trace", None), "measure_host_work", nullcontext)
+        with measure("controller_context_mode_selection"):
+            from generationengine.decision_dispatch import DecisionContextMode
+            if self._native_accounting() is None:
+                return DecisionContextMode.DEFAULT
+            accounting = self.adapter._build_jev_accounting
+            if accounting.descriptor != self._native_accounting():
+                raise ValueError("Native Build decision counter differs from its actual policy")
+            return DecisionContextMode(accounting.context_mode(json.loads(prepared.body), host_phase=self._host_phase()))
 
     def authorize(self, prepared):
+        # This callback follows SDK preparation of the actual wire request.
+        self._sdk_preparation.close()
         trace = getattr(self.adapter, "trace", None)
         measure = trace.measure_host_work if trace is not None else lambda _: nullcontext()
         with measure("controller_authorization"), ExitStack() as preparation:
@@ -681,6 +686,7 @@ class PlanJevDispatch:
 
     async def run(self, *, transport=None, api_key=None, client=None):
         trace = getattr(self.adapter, "trace", None)
+        measure = getattr(trace, "measure_host_work", nullcontext)
         detailed = trace is not None and host_work_observer.get() is not None
         with trace.measure_host_work('controller_round') if trace is not None else nullcontext():
             async def authorize(prepared): return self.authorize(prepared)
@@ -702,7 +708,9 @@ class PlanJevDispatch:
                         request = (prepare_requested_work_decision(self.parent)
                             if isinstance(self.parent, PlanRequestedWorkInputV1)
                             else prepare_decision(self.parent, controller_accounting=self._native_accounting()))
-                result = await client.decide(request)
+                with self._sdk_preparation as preparation:
+                    preparation.enter_context(measure("controller_sdk_preparation"))
+                    result = await client.decide(request)
                 observation = result.observation
                 if self._pending_prefix is not None:
                     self._record_build_usage(observation, started, "ok")
