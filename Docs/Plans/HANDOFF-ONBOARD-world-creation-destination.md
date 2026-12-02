@@ -1,0 +1,5 @@
+# ONBOARD: Open new Worlds in Build
+
+Status: ACTIVE under the user's navigation-readiness goal. Serial successor to the shipped navigation and chooser slices, based on fetched `origin/main`; branch `codex/navigation-world-to-build`. Own the compact navigation's creation destination, its displayed destination label, focused app and selector tests, and this handoff. No API, auth, World creation, storage, or graph-initialization changes.
+
+The live first-World audit confirmed that Build opens with usable starting choices, while a newly created World has no usable Graph binding. Previously the header's Create World action sent a user on Graph back to that unavailable Graph and users on other surfaces to different destinations. Send creations initiated from the shared header to the new World's Build workspace and label that destination. Preserve other World selector entry points, request idempotency, account-change and navigation-race guards, and existing Build draft protections. Verify the real mounted App path from Home, Graph and Build, the selector's focused failure cases, and live behavior; obtain independent exact-head review.

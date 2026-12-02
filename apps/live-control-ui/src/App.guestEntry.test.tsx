@@ -732,6 +732,26 @@ describe("canonical local guest entry", () => {
       || String(path).startsWith("/api/live/index-graph/"))).toBe(false);
   });
 
+  it.each(["/", "/graph", "/build"])("opens a newly created World in Build from the header on %s", async (startingPath) => {
+    vi.stubEnv("PROD", true);
+    window.history.replaceState({}, "", startingPath);
+    const fallback = managedServerFetch({ authStatus: "authenticated" });
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/live/world-containers") {
+        return Promise.resolve(init?.method === "POST"
+          ? Response.json(managedWorldRecord("world-a", "World A"))
+          : Response.json({ schema_version: "dmb_world_container_registry_v1", records: [], creation_available: true }));
+      }
+      return fallback(input, init);
+    }));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Start creating a World" }));
+    await user.type(await screen.findByLabelText("New World name"), "World A");
+    await user.click(screen.getByRole("button", { name: "Create World and open Build" }));
+    await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/build?world=world-a"));
+  });
+
   it("keeps the selected World title and error when its managed graph cannot be read", async () => {
     vi.stubEnv("PROD", true);
     window.history.replaceState({}, "", "/graph?world=world-a");

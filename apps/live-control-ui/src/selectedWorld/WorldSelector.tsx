@@ -198,7 +198,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
               <input ref={createInput} value={newWorldName} maxLength={100} disabled={creatingWorld} onChange={(event) => setNewWorldName(event.target.value)} />
             </label>
             <button type="submit" disabled={!newWorldName.trim() || creatingWorld}>
-              {creatingWorld ? "Creating…" : creationPath === "/graph" ? "Create World and open Graph" : creationPath === "/plan" ? "Create World and open Plan" : "Create World"}
+              {creatingWorld ? "Creating…" : creationPath === "/build" ? "Create World and open Build" : creationPath === "/graph" ? "Create World and open Graph" : creationPath === "/plan" ? "Create World and open Plan" : "Create World"}
             </button>
             {error && status !== "error" ? <p role="alert">{error}</p> : null}
           </form> : null}

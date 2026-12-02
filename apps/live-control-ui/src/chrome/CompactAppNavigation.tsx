@@ -90,7 +90,7 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
       </a>)}
     </div>
     {primaryActionsRef && <div className="app-nav-primary-actions" ref={primaryActionsRef} />}
-    {!localOnly ? <div className="app-nav-world-context">{campaignTrash ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} /> : world.kind === "managed" ? <WorkspaceTrashControl worldId={world.worldId} current={null} onTrashed={() => undefined} /> : null}<WorldSelector compact creationPath={activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/plan"} /><AppChromeWorldGraphStatus activeRoute={activeRoute} /></div> : null}
+    {!localOnly ? <div className="app-nav-world-context">{campaignTrash ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} /> : world.kind === "managed" ? <WorkspaceTrashControl worldId={world.worldId} current={null} onTrashed={() => undefined} /> : null}<WorldSelector compact creationPath="/build" /><AppChromeWorldGraphStatus activeRoute={activeRoute} /></div> : null}
     {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
     <AppearanceControl key={activeRoute} />
     {auth.status === "authenticated" && <details>
