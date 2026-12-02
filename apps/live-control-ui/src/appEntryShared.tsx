@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AgentInteractionProvider } from "./agentInteraction/AgentInteractionProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import { createManagedNativeGraphApi } from "./nativeGraphDemo/managedNativeGraphApi";
@@ -70,15 +70,18 @@ export function WarmWorldGraphProvider({ worldId, children }: {
   </WarmWorldGraph.Provider>;
 }
 
-export function ManagedWorldGraph({ worldTitle, stateScopeId, openBuildHref }: {
+export function ManagedWorldGraph({ worldTitle, stateScopeId, openBuildHref, freshInitialRead = false }: {
   readonly worldTitle: string;
   readonly stateScopeId: string;
   readonly openBuildHref: string;
+  readonly freshInitialRead?: boolean;
 }) {
   const auth = useHostedAuthStatus();
   const api = useContext(WarmWorldGraph);
-  return api
-    ? <NativeGraphDemo api={api} embedded mode="managed" worldTitle={worldTitle} stateScopeId={stateScopeId} openBuildHref={openBuildHref} entityOnlyDetails={auth.status === "authenticated"} readOnly={auth.status === "authenticated"} />
+  const currentApi = useMemo(() => api && freshInitialRead
+    ? { ...api, readInitialGraph: () => api.readGraph() } : api, [api, freshInitialRead]);
+  return currentApi
+    ? <NativeGraphDemo api={currentApi} embedded mode="managed" worldTitle={worldTitle} stateScopeId={stateScopeId} openBuildHref={openBuildHref} entityOnlyDetails={auth.status === "authenticated"} readOnly={auth.status === "authenticated"} />
     : <main className="app-status" role="status">Loading World graph…</main>;
 }
 

@@ -8,7 +8,7 @@ unexpected semantic history must fail closed. This does not authorize Graph
 editing routes, which are a dependent slice with separate ownership checks.
 
 Write lease: this handoff, the World Graph binding service, World-container
-route and hosted access registration, selected-World Graph entry and API
+route and hosted access registration, selected-World Graph entry, warm-read owner and API
 transport, focused tests for those boundaries, and their CI inventory entry. This checkout is
 `codex/empty-world-graph`; no shared database, port or runtime is leased.
 
