@@ -1116,6 +1116,18 @@ def _ordinary_native_case(
     retained=AgentConversationService().inspect_turn(world_id=world,turn_id=wire.adapter.turn.turn_id)
     turn=retained.base_projection.turn if mixed else retained
     assert type(turn.completion) is t.SurfaceNativeCompletionV1
+    from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQuerySettledV1
+    settlement = next((event for event in turn.graph_context_execution.events
+                       if type(event) is NativePlanGraphQuerySettledV1), None)
+    if settlement is not None and isinstance(settlement.query, t.NativePlanQueryV2):
+        projection = context['settled_world_graph']
+        assert projection['context_receipt_sha256'] == context['receipt']['context_receipt_sha256']
+        assert projection['producing_provider_attempt_id'] == completion['producing_provider_attempt_id']
+        assert projection['managed_world_id'] == world
+        assert projection['native_world_id'] == settlement.query.authority.native_world_id
+        assert projection['settled_revision_id'] == settlement.query.authority.revision_id
+        assert projection['assertions'] == [list(pair) for pair in sorted({(c['assertion_id'], c['assertion_sha256'])
+            for c in completion['native_assertion_citations']})]
     from application_state.agent_conversation.native_context import NativePlanRequestAdmissionV1
     from application_state.agent_conversation.native_execution import NativePlanOpeningSelectedV1
     from application_state.agent_conversation.native_retrieval import NativePlanOpeningAuthorizedV1
@@ -1328,7 +1340,9 @@ def _ordinary_native_case(
     assert replay.json()['graph'] == expected_graph
     if authoring:
         assert replay.json()['plan_proposal']==data['plan_proposal']
-    assert (replay.json()['rules_context']['base_context'] if mixed else replay.json()['plan_context'])['completion']==completion and len(wire.calls)==1
+    replay_context = replay.json()['rules_context']['base_context'] if mixed else replay.json()['plan_context']
+    assert replay_context['completion'] == completion and len(wire.calls) == 1
+    assert replay_context.get('settled_world_graph') == context.get('settled_world_graph')
     assert lane.repo.get_head(world)==original_head
     if not unavailable:
         from application_state.agent_conversation.native_reads import validate_execution_binding as validate_execution

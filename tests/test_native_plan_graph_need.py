@@ -1448,7 +1448,7 @@ def test_expired_reclaim_refuses_uncertain_or_later_provider_work():
     assert not safe_reclaimable_graph_need_prefix(value)
 
 
-def test_pending_plan_citation_projection_uses_only_exact_settled_query():
+def test_pending_plan_presentation_projects_only_the_cited_subset_of_settled_graph():
     from types import SimpleNamespace
     from uuid import uuid4
     from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
@@ -1456,7 +1456,7 @@ def test_pending_plan_citation_projection_uses_only_exact_settled_query():
     from application_state.agent_conversation.native_plan_graph_need import (
         NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1, NativePlanGraphQuerySettledV1,
     )
-    from apps.live_control_server.services.agent_turn_service import _pending_plan_citation_membership
+    from apps.live_control_server.services.agent_turn_service import _settled_world_graph_projection
     from tests.test_surface_native_context import wire
     from tests.test_surface_native_execution import execution
     context, record, auth, lifecycle, observed = actual_need_execution('require_graph')
@@ -1466,21 +1466,26 @@ def test_pending_plan_citation_projection_uses_only_exact_settled_query():
     data = wire('plan')['native_query']; data['authority']['scope_mode'] = 'world'; data['authority']['campaign_id'] = None
     data['discovered_entity_ids'] = ['subject']
     data['assertion_matches'] = [dict(assertion_id='synthetic-assertion', subject_entity_id='subject',
-        discovered_entity_ids=['subject'], assertion_sha256='a'*64, label='Synthetic supported assertion')]
+        discovered_entity_ids=['subject'], assertion_sha256='a'*64, label='Synthetic supported assertion'),
+        dict(assertion_id='other-unselected', subject_entity_id='subject',
+             discovered_entity_ids=['subject'], assertion_sha256='b'*64, label='Unselected assertion')]
     query = NativePlanQueryV2.model_validate(data)
     settled = NativePlanGraphQuerySettledV1(event_id=uuid4(), sequence=6, started_event_id=started.event_id, query=query)
     prefix = execution(context.context_receipt_sha256, record.policy, [auth, *lifecycle, observed, grant, started])
     completed = SurfaceNativeCompletionV1.model_construct(producing_provider_attempt_id=uuid4(),
         native_clause_citations=[], native_assertion_citations=[SimpleNamespace(assertion_id='synthetic-assertion', assertion_sha256='a'*64)])
-    with pytest.raises(ValueError, match='durable Graph settlement'):
-        _pending_plan_citation_membership(context, prefix, completed)
+    turn = SimpleNamespace(graph_context_receipt=context, graph_context_execution=prefix, completion=completed)
+    assert _settled_world_graph_projection(turn) is None
     retained = execution(context.context_receipt_sha256, record.policy, [*prefix.events, settled])
-    projection = _pending_plan_citation_membership(context, retained, completed)
+    turn.graph_context_execution = retained
+    projection = _settled_world_graph_projection(turn)
     assert projection.context_receipt_sha256 == context.context_receipt_sha256
+    assert projection.producing_provider_attempt_id == completed.producing_provider_attempt_id
+    assert projection.managed_world_id == query.authority.managed_world_id
+    assert projection.native_world_id == query.authority.native_world_id
+    assert projection.settled_revision_id == query.authority.revision_id
+    assert projection.statements == []
     assert projection.assertions == [('synthetic-assertion', 'a'*64)]
-    forged = completed.model_copy(update={'native_assertion_citations': [SimpleNamespace(assertion_id='foreign', assertion_sha256='a'*64)]})
-    with pytest.raises(ValueError, match='differ from their durable Graph settlement'):
-        _pending_plan_citation_membership(context, retained, forged)
 
 
 def test_uncertain_graph_clarification_is_exact_bound_terminal():

@@ -102,18 +102,28 @@ export function isSurfaceNativeCompletion(
   const observed='source_observation' in r?r.source_observation
     :authority&&'schema' in authority&&authority.schema==='dmb_build_source_observation_v1'?authority:null;
   const q='native_query' in r&&r.native_query.schema!=='dmb_native_build_request_query_v1'?r.native_query:null;
-  const pending=observed!==null||q?.schema==='dmb_native_build_query_pending_v1';
+  const deferredWorld=q?.schema==='dmb_native_plan_graph_query_pending_v1'||q?.schema==='dmb_native_play_world_pending_v1';
+  const pending=observed!==null||q?.schema==='dmb_native_build_query_pending_v1'||deferredWorld;
   const projected={statements:new Set<string>(),assertions:new Set<string>()};
   const deferredHead=observed?.deferred_head===true;
   let settledRevision:string|undefined;
+  let settledNativeWorld:string|undefined;
   if(membership!==undefined) {
     if(!pending||!exact(membership,['context_receipt_sha256','producing_provider_attempt_id','statements','assertions',
-      ...(deferredHead?['settled_revision_id']:[])])
+      ...(deferredHead||deferredWorld?['settled_revision_id']:[]),
+      ...(deferredWorld?['managed_world_id','native_world_id']:[])])
       ||membership.context_receipt_sha256!==r.context_receipt_sha256
       ||membership.producing_provider_attempt_id!==v.producing_provider_attempt_id)return false;
-    if(deferredHead) {
+    if(deferredHead||deferredWorld) {
       if(!('settled_revision_id' in membership)||!text(membership.settled_revision_id))return false;
       settledRevision=membership.settled_revision_id;
+    }
+    if(deferredWorld) {
+      if(!('managed_world_id' in membership)||membership.managed_world_id!==nativeWorkWorld(r.work_context)
+        ||!('native_world_id' in membership)||!text(membership.native_world_id))return false;
+      settledNativeWorld=membership.native_world_id;
+      const pinned=q.schema==='dmb_native_plan_graph_query_pending_v1'?q.authority:undefined;
+      if(pinned&&(settledNativeWorld!==pinned.native_world_id||settledRevision!==pinned.revision_id))return false;
     }
     for(const family of ['statements','assertions'] as const) {
       const rows=membership[family];
@@ -173,20 +183,22 @@ export function isSurfaceNativeCompletion(
       if(seen.has(key))return false;seen.add(key);
       if(family==='native_body_citations'){if(!sources.has(index)||c.line_end<c.line_start
         ||('prior_reference' in c && (work.surface_id!=='build'||!isLorePageDraft(v.collaboration))))return false;cited.add(index);continue;}
-      if(q===null) {
+      if(deferredWorld) {
+        if(c.managed_world_id!==nativeWorkWorld(work)||c.native_world_id!==settledNativeWorld||c.read_revision_id!==settledRevision)return false;
+      } else if(q===null) {
         if(!observed?.binding||c.managed_world_id!==observed.managed_world_id
           ||c.native_world_id!==observed.binding.native_world_id
           ||c.read_revision_id!==(deferredHead?settledRevision:observed.requested_revision_id??observed.observed_head_revision_id))return false;
-      } else if(q.schema==='dmb_native_plan_query_unavailable_v1'||q.schema==='dmb_native_plan_graph_query_pending_v1'||q.schema==='dmb_native_play_world_pending_v1'||c.managed_world_id!==q.authority.managed_world_id||c.native_world_id!==q.authority.native_world_id||c.read_revision_id!==q.authority.revision_id)return false;
+      } else if(q.schema==='dmb_native_plan_query_unavailable_v1'||c.managed_world_id!==q.authority.managed_world_id||c.native_world_id!==q.authority.native_world_id||c.read_revision_id!==q.authority.revision_id)return false;
       if(family==='native_clause_citations') {
         const key=canonical([c.statement_id,c.campaign_id]);
-        const matches=q===null||q.schema==='dmb_native_build_query_pending_v1'?projected.statements.has(key)
+        const matches=deferredWorld||q===null||q.schema==='dmb_native_build_query_pending_v1'?projected.statements.has(key)
           :[...q.matches,...((q.schema==='dmb_native_graph_query_v3'||q.schema==='dmb_native_graph_query_v4')?q.authored_targets.flatMap(t=>t.matches):[])].some(m=>m.statement_id===c.statement_id&&m.campaign_id===c.campaign_id);
         if(!sources.has(index)||!matches)return false;
         witnessed.statements.add(key);cited.add(index);
       } else {
         const key=canonical([c.assertion_id,c.assertion_sha256]);
-        const matches=q===null||q.schema==='dmb_native_build_query_pending_v1'?projected.assertions.has(key)
+        const matches=deferredWorld||q===null||q.schema==='dmb_native_build_query_pending_v1'?projected.assertions.has(key)
           :[...q.assertion_matches,...((q.schema==='dmb_native_graph_query_v3'||q.schema==='dmb_native_graph_query_v4')?q.authored_targets.flatMap(t=>t.assertion_matches):[])].some(m=>m.assertion_id===c.assertion_id&&m.assertion_sha256===c.assertion_sha256);
         if(!graphs.get(index)?.includes(c.assertion_id)||!matches)return false;
         witnessed.assertions.add(key);
@@ -343,12 +355,18 @@ export function isSurfaceNativeContext(
   v:unknown, validateWork:(work:unknown)=>work is SurfaceNativeWorkContextV1,
   validateExecution:(execution:unknown)=>boolean, history=false,
 ):v is import('../api/types').AgentSurfaceNativeContextResponseV1 {
-  const membership=typeof v==='object'&&v!==null&&'deferred_build_citations' in v;
-  if(!exact(v,['schema','receipt','completion','execution','delivery_replay',...(membership?['deferred_build_citations']:[])])
+  const buildMembership=typeof v==='object'&&v!==null&&'deferred_build_citations' in v;
+  const settledWorld=typeof v==='object'&&v!==null&&'settled_world_graph' in v;
+  const membership=buildMembership||settledWorld;
+  if(!exact(v,['schema','receipt','completion','execution','delivery_replay',
+    ...(buildMembership?['deferred_build_citations']:[]),...(settledWorld?['settled_world_graph']:[])])
     ||v.schema!=='dmb_agent_surface_native_context_response_v1'
     ||!isSurfaceNativeReceipt(v.receipt,validateWork)
+    ||buildMembership&&v.receipt.work_context.surface_id!=='build'
+    ||settledWorld&&v.receipt.native_query.schema!=='dmb_native_plan_graph_query_pending_v1'
+      &&v.receipt.native_query.schema!=='dmb_native_play_world_pending_v1'
     ||v.execution!==null&&!validateExecution(v.execution)||typeof v.delivery_replay!=='boolean'
-    ||(v.completion===null?membership:!(isSurfaceNativeCompletion(v.completion,v.receipt,v.deferred_build_citations)
+    ||(v.completion===null?membership:!(isSurfaceNativeCompletion(v.completion,v.receipt,settledWorld?v.settled_world_graph:v.deferred_build_citations)
       ||!membership&&isPlanGraphClarification(v.completion,v.receipt)
       ||!membership&&v.receipt.work_context.surface_id==='build'&&(isBuildAuthoringCompletion(v.completion,v.receipt.context_receipt_sha256)||isBuildImageCompletion(v.completion,v.receipt.context_receipt_sha256)
         ||isBuildGraphReferenceCompletion(v.completion,v.receipt.context_receipt_sha256)

@@ -463,6 +463,28 @@ it('accepts a pending Plan no-Graph proposal without invented citation membershi
   expect(isSurfaceNativeContext({...c,receipt:{...c.receipt,native_query:pending},completion:answer},work,()=>true)).toBe(true);
 });
 
+it.each(['exact','missing','foreign-revision','wrong-attempt','unwitnessed','duplicate'] as const)(
+  'binds a pending Plan assertion to exact settled Graph membership: %s', mutation => {
+    const ctx = context();
+    const cite = ctx.completion.native_assertion_citations[0]!;
+    const receipt = {...ctx.receipt,
+      source_authority:{schema:'dmb_native_plan_source_pending_v1',managed_world_id:cite.managed_world_id},
+      native_query:{schema:'dmb_native_plan_graph_query_pending_v1',question:ctx.receipt.native_query.question},
+      assembled_input:openingWire.context.receipt.assembled_input};
+    const member = [cite.assertion_id,cite.assertion_sha256];
+    const settled = {context_receipt_sha256:receipt.context_receipt_sha256,
+      producing_provider_attempt_id:cite.provider_attempt_id, managed_world_id:cite.managed_world_id,
+      native_world_id:cite.native_world_id, settled_revision_id:cite.read_revision_id,
+      statements:[], assertions:[member]};
+    if (mutation === 'foreign-revision') settled.settled_revision_id = 'rev:foreign';
+    if (mutation === 'wrong-attempt') settled.producing_provider_attempt_id = '11111111-1111-4111-8111-111111111111';
+    if (mutation === 'unwitnessed') settled.assertions.push(['other-assertion','0'.repeat(64)]);
+    if (mutation === 'duplicate') settled.assertions.push(member);
+    expect(isSurfaceNativeContext({...ctx,receipt,...(mutation==='missing'?{}:{settled_world_graph:settled})},
+      work,()=>true)).toBe(mutation==='exact');
+  },
+);
+
 it.each(['valid', 'wrong-world', 'unexpected-authority', 'extra-key', 'wrong-surface', 'wrong-assembler'])(
   'binds the deferred Plan source receipt without granting Graph authority: %s', mutation => {
     const receipt = structuredClone(openingWire.context.receipt);

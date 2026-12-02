@@ -1231,6 +1231,17 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             started, settled = source_events
             assert settled.started_event_id == started.event_id
             assert started.kind in appended and settled.kind in appended
+        if mode == 'graph':
+            projection = response.play_context.settled_world_graph
+            assert projection.context_receipt_sha256 == stored.graph_context_receipt.context_receipt_sha256
+            assert projection.producing_provider_attempt_id == stored.completion.producing_provider_attempt_id
+            assert projection.native_world_id == response.graph.world_id == settled.query.authority.native_world_id
+            assert projection.settled_revision_id == response.graph.revision_id == settled.query.authority.revision_id
+            assert projection.assertions == sorted({(c.assertion_id, c.assertion_sha256)
+                for c in stored.completion.native_assertion_citations})
+            assert replay.play_context.settled_world_graph == projection
+        else:
+            assert response.play_context.settled_world_graph is None
 
     if openings:
         from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
@@ -1262,6 +1273,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             assert history_row.play_context.receipt==stored.graph_context_receipt
             assert history_row.play_context.delivery_replay is True
             assert not hasattr(history_row,'plan_context')
+            if mode in {'work', 'automatic', 'graph'}:
+                assert history_row.play_context.settled_world_graph == response.play_context.settled_world_graph
     if mode=='work':
         followup=request.model_copy(update={'turn_id':str(uuid4()),'message':'Continue from my previous request.'})
         next_reply=execute_agent_turn(followup,**kwargs)

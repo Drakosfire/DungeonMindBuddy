@@ -6952,6 +6952,43 @@ def _observed_build_citation_membership(turn, observation):
     )
 
 
+def _settled_world_graph_projection(turn):
+    """Project the admitted scope and cited subset from an already validated Turn."""
+    from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
+    from application_state.agent_conversation.native_context import NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1
+    from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQuerySettledV1
+    from application_state.agent_conversation.native_play_source_settlement import NativePlaySourceSettledV1
+    from application_state.agent_conversation.native_plan_assertions import NativePlanQueryV2
+    from apps.live_control_server.models.agent_turn import SettledWorldGraphProjection
+
+    receipt = turn.graph_context_receipt
+    completion = turn.completion
+    if type(completion) is not SurfaceNativeCompletionV1:
+        return None
+    pending = type(receipt.native_query)
+    if pending is NativePlanGraphQueryPendingV1:
+        settlement_type = NativePlanGraphQuerySettledV1
+    elif pending is NativePlayWorldPendingV1:
+        settlement_type = NativePlaySourceSettledV1
+    else:
+        return None
+    settlement = next((event for event in turn.graph_context_execution.events
+                       if type(event) is settlement_type), None)
+    if settlement is None or not isinstance(settlement.query, NativePlanQueryV2):
+        return None
+    # Turn validation already joined the cited reads and writer to this settlement.
+    authority = settlement.query.authority
+    return SettledWorldGraphProjection(
+        context_receipt_sha256=receipt.context_receipt_sha256,
+        producing_provider_attempt_id=completion.producing_provider_attempt_id,
+        managed_world_id=authority.managed_world_id,
+        native_world_id=authority.native_world_id,
+        settled_revision_id=authority.revision_id,
+        statements=sorted({(c.statement_id, c.campaign_id) for c in completion.native_clause_citations}),
+        assertions=sorted({(c.assertion_id, c.assertion_sha256) for c in completion.native_assertion_citations}),
+    )
+
+
 def project_plan_turn_context(
     turn: Turn,
     *,
@@ -7027,7 +7064,8 @@ def project_plan_turn_context(
             )
         return AgentSurfaceNativeContextResponseV1(receipt=receipt, completion=completion,
             execution=execution_projection, delivery_replay=delivery_replay,
-            deferred_build_citations=citation_membership)
+            deferred_build_citations=citation_membership,
+            settled_world_graph=_settled_world_graph_projection(turn))
     if isinstance(receipt, _app_state_graph_execution_types().PlanSourceContextReceiptV1):
         from apps.live_control_server.models.agent_turn import AgentPlanSourceContextResponseV1, AgentPlanNativeContextResponseV1
         response_type = AgentPlanNativeContextResponseV1 if isinstance(receipt, _app_state_graph_execution_types().PlanNativeContextReceiptV1) else AgentPlanSourceContextResponseV1
