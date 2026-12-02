@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -587,14 +588,23 @@ def get_workspace_document_snapshot_route(
 def get_workspace_document_current_committed_revision(
     document_id: str, request: Request = None,
 ) -> dict[str, Any]:
+    timing = getattr(request.state, "agent_read_http_timing", None) if request is not None else None
+    measure_storage = timing.measure_storage if timing is not None else nullcontext
     try:
-        committed = get_committed_playable_revision(document_id)
+        with measure_storage("plan_revision_read"):
+            committed = get_committed_playable_revision(document_id)
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    require_hosted_plan_world_context(
-        request, getattr(committed, "world_id", None) if committed.kind == "plan" else None
-    )
-    return committed.model_dump(mode="json")
+    with measure_storage("plan_revision_binding"):
+        require_hosted_plan_world_context(
+            request, getattr(committed, "world_id", None) if committed.kind == "plan" else None
+        )
+    phase = timing.phase if timing is not None else nullcontext
+    with phase("plan_revision_response"):
+        response = committed.model_dump(mode="json")
+    if timing is not None:
+        timing.mark("handler_return")
+    return response
 
 
 @router.get(

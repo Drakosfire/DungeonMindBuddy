@@ -354,6 +354,104 @@ def test_hosted_turn_http_timing_distinguishes_disconnect_from_completed_body(ca
     assert "response_body_send_start" not in offsets
 
 
+@pytest.mark.parametrize("case", ["current", "denied", "wrong_world", "exact"])
+def test_hosted_committed_plan_revision_timing(case, monkeypatch, caplog):
+    from unittest.mock import Mock
+    from fastapi.testclient import TestClient
+    from application_state.storage_observation import storage_phase
+
+    from apps.live_control_server.main import HostedRequestTiming
+    from apps.live_control_server.routes import workspace_documents as routes
+    from apps.live_control_server.services import hosted_native_graph_access as access
+    from apps.live_control_server.services.workspace_document_registry import WorldOwnedCommittedRevisionV2
+
+    principal = DmsPrincipal("synthetic-managed-user")
+    world = "world-alpha"
+    document = "11111111-1111-4111-8111-111111111111"
+    path = f"/api/live/workspace-documents/{document}/committed-revision"
+    committed = WorldOwnedCommittedRevisionV2(
+        world_id="world-beta" if case == "wrong_world" else world,
+        document_id=document, kind="plan", title="Private plan", status="active",
+        object_revision=2, work_revision_id="22222222-2222-4222-8222-222222222222",
+        revision_n=1, markdown="Private content", content_sha256="a" * 64,
+    )
+    events = []
+
+    async def owned_page(subject, document_id, *, plan_only):
+        with storage_phase("sql_select"):
+            events.append("owner")
+        assert (subject, document_id, plan_only) == (principal.subject, document, True)
+        return world
+
+    def read(*args, **kwargs):
+        with storage_phase("sql_select"):
+            events.append("read")
+        return committed
+
+    def owned_world(subject, world_id):
+        with storage_phase("sql_select"):
+            events.append("binding")
+        assert (subject, world_id) == (principal.subject, world)
+
+    owner = Mock(side_effect=owned_page)
+    reader = Mock(side_effect=read)
+    binding = Mock(side_effect=owned_world)
+    monkeypatch.setattr(access, "_owned_build_page", owner)
+    monkeypatch.setattr(access, "_owned_world", binding)
+    monkeypatch.setattr(routes, "get_committed_playable_revision", reader)
+    app = FastAPI()
+    app.state.dms_principal_resolver = _resolver(None if case == "denied" else principal)
+    app.include_router(routes.router)
+    pattern = "/api/live/workspace-documents/{document_id}/committed-revision"
+    install_hosted_request_boundary(app, world_scope_resolvers={
+        ("GET", pattern): access.resolve_hosted_committed_plan,
+        ("GET", pattern + "/{revision_n}"): access.resolve_hosted_committed_plan,
+    })
+    app.add_middleware(HostedRequestTiming)
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        response = TestClient(app).get(path + ("/1" if case == "exact" else ""))
+    lines = [r.getMessage() for r in caplog.records if "plan_revision_timing=" in r.getMessage()]
+    if case == "exact":
+        assert response.status_code == 200
+        assert response.json() == committed.model_dump(mode="json")
+        assert not lines and "x-buddy-plan-revision-request" not in response.headers
+        reader.assert_called_once_with(document, revision_n=1)
+    else:
+        [line] = lines
+        receipt = json.loads(line.split("plan_revision_timing=", 1)[1])
+        offsets = receipt["offsets_ms"]
+        assert receipt["body_bytes"] == len(response.content)
+        assert all(secret not in line for secret in (world, document, principal.subject, committed.markdown))
+        assert offsets["hosted_principal_end"] <= offsets["response_start"]
+        if case == "current":
+            assert response.status_code == 200
+            assert response.json() == committed.model_dump(mode="json")
+            assert response.headers["x-buddy-plan-revision-request"] == receipt["trace_id"]
+            assert offsets["hosted_world_access_end"] <= offsets["plan_revision_binding_start"]
+            assert offsets["plan_revision_binding_end"] <= offsets["plan_revision_response_start"]
+            assert offsets["plan_revision_response_end"] <= offsets["handler_return"] <= offsets["response_start"]
+            for phase in ("plan_revision_world_access", "plan_revision_read", "plan_revision_binding"):
+                assert receipt["app_storage"][phase]["sql_select"]["count"] == 1
+            assert offsets["plan_revision_world_access_end"] <= offsets["plan_revision_read_start"]
+            assert offsets["plan_revision_read_end"] <= offsets["plan_revision_binding_start"]
+            reader.assert_called_once_with(document)
+        else:
+            assert response.status_code == (401 if case == "denied" else 403)
+            assert "x-buddy-plan-revision-request" not in response.headers
+    if case == "denied":
+        owner.assert_not_called()
+        reader.assert_not_called()
+        binding.assert_not_called()
+    else:
+        owner.assert_called_once()
+        if case == "wrong_world":
+            assert events == ["owner", "read"]
+            binding.assert_not_called()
+        else:
+            assert events == ["owner", "read", "binding"]
+            binding.assert_called_once()
+
+
 @pytest.mark.parametrize("case", ["warm", "already_warm", "denied", "app_error"])
 def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeypatch, caplog):
     from types import SimpleNamespace

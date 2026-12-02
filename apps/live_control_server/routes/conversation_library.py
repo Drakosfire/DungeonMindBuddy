@@ -16,7 +16,7 @@ from application_state.agent_conversation.retry import AuthoringRetryRequiredErr
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
 from apps.live_control_server.routes.agent import _verified_world_id, _conversation_service
-from apps.live_control_server.services.agent_turn_http_timing import ConversationHistoryHttpTiming
+from apps.live_control_server.services.agent_turn_http_timing import AgentReadHttpTiming
 from application_state.agent_conversation.types import (
     ArchiveCommand, ConversationCommandReceipt, ConversationDeleteCommand, ConversationTrashCommand, ReopenCommand,
 )
@@ -64,7 +64,7 @@ _DIALOGUE_WARMUP_SNAPSHOT_LIMIT = 16
 _dialogue_warmup_logger = logging.getLogger("uvicorn.error")
 
 
-def _warm_build_dialogue(service, world, conversation, pointer_revision, slots, timing: ConversationHistoryHttpTiming | None):
+def _warm_build_dialogue(service, world, conversation, pointer_revision, slots, timing: AgentReadHttpTiming | None):
     measure = timing.measure_storage if timing is not None else nullcontext
     with measure("build_dialogue_warmup"):
         outcome = _warm_build_dialogue_snapshot(service, world, conversation, pointer_revision, slots)
@@ -111,7 +111,7 @@ def active_messages(
     before_sequence: int | None = Query(None, gt=0),
     retry_lineage: bool = Query(False),
 ):
-    timing = getattr(request.state, "conversation_history_http_timing", None)
+    timing = getattr(request.state, "agent_read_http_timing", None)
     measure = timing.measure_storage if timing is not None else nullcontext
     with measure("route_scope"):
         world = scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
@@ -217,7 +217,7 @@ def retry_context(
 ):
     from application_state.agent_conversation.retry import read_context
 
-    timing = getattr(request.state, "conversation_history_http_timing", None)
+    timing = getattr(request.state, "agent_read_http_timing", None)
     measure = timing.measure_storage if timing is not None else nullcontext
     with measure("route_scope"):
         world = scope(request, world_id, {"turn_ids"})

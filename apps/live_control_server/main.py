@@ -26,8 +26,9 @@ from apps.live_control_server.routes.conversation_work_plans import router as co
 from apps.live_control_server.routes.rules_lookup import router as rules_lookup_router
 from apps.live_control_server.services.agent_turn_http_timing import (
     HISTORY_REQUEST_HEADER,
+    PLAN_REVISION_REQUEST_HEADER,
+    AgentReadHttpTiming,
     AgentTurnHttpTiming,
-    ConversationHistoryHttpTiming,
 )
 
 from apps.live_control_server.routes.media_images import router as media_images_router
@@ -566,10 +567,11 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
 _HISTORY_TIMING_PATH = re.compile(
     r"/api/live/agent/worlds/[^/]+/(?:conversation|conversations/(?:active/messages|[^/]+/retry-context))"
 )
+_PLAN_REVISION_TIMING_PATH = re.compile(r"/api/live/workspace-documents/[^/]+/committed-revision")
 
 
 class HostedRequestTiming:
-    """Log bounded timings for the hosted turn and its conversation history reads."""
+    """Log bounded timings for the hosted turn and its supporting reads."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -584,13 +586,19 @@ class HostedRequestTiming:
         status = 500
         headers_at = None
         timing = None
-        history = None
+        read = None
         if scope["method"] == "POST" and scope["path"] == "/api/live/agent/turn":
             timing = AgentTurnHttpTiming(started)
             scope.setdefault("state", {})["agent_turn_http_timing"] = timing
-        elif scope["method"] == "GET" and _HISTORY_TIMING_PATH.fullmatch(scope["path"]):
-            timing = history = ConversationHistoryHttpTiming(started)
-            scope.setdefault("state", {})["conversation_history_http_timing"] = history
+        elif scope["method"] == "GET":
+            if _HISTORY_TIMING_PATH.fullmatch(scope["path"]):
+                read = AgentReadHttpTiming(started, receipt_header=HISTORY_REQUEST_HEADER, log_key="history_timing")
+            elif _PLAN_REVISION_TIMING_PATH.fullmatch(scope["path"]):
+                read = AgentReadHttpTiming(started, receipt_header=PLAN_REVISION_REQUEST_HEADER,
+                                           log_key="plan_revision_timing")
+            if read is not None:
+                timing = read
+                scope.setdefault("state", {})["agent_read_http_timing"] = read
 
         async def observe_receive() -> Message:
             message = await receive()
@@ -605,12 +613,12 @@ class HostedRequestTiming:
                 headers_at = monotonic()
                 if timing is not None:
                     timing.mark("response_start", at=headers_at)
-                if history is not None and status == 200:
+                if read is not None and status == 200:
                     message["headers"] = [*message.get("headers", ()),
-                                          (HISTORY_REQUEST_HEADER, history.trace_id.encode("ascii"))]
+                                          (read.receipt_header, read.trace_id.encode("ascii"))]
             is_body = message["type"] == "http.response.body"
-            if history is not None and is_body:
-                history.body_bytes += len(message.get("body", b""))
+            if read is not None and is_body:
+                read.body_bytes += len(message.get("body", b""))
             final_body = timing is not None and is_body and not message.get("more_body", False)
             if final_body:
                 timing.mark("response_body_send_start")
@@ -627,7 +635,7 @@ class HostedRequestTiming:
             details = ""
             if timing is not None and self.logger.isEnabledFor(logging.INFO):
                 timing.mark("request_exit", at=ended)
-                key = "history_timing" if history is not None else "turn_timing"
+                key = read.log_key if read is not None else "turn_timing"
                 details = f" {key}=" + json.dumps(timing.log_record(), separators=(",", ":"))
             self.logger.info(
                 "buddy_request method=%s route=%s status=%d response_start_ms=%.1f%s",

@@ -541,7 +541,7 @@ def install_hosted_request_boundary(
         if request.url.path != "/api" and not request.url.path.startswith("/api/"):
             return await call_next(request)
         timing = (getattr(request.state, "agent_turn_http_timing", None)
-                  or getattr(request.state, "conversation_history_http_timing", None))
+                  or getattr(request.state, "agent_read_http_timing", None))
         measure = timing.phase if timing is not None else nullcontext
 
         environment = deployment_environment()
