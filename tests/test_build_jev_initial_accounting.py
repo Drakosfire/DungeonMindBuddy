@@ -236,11 +236,9 @@ def test_build_opening_uses_instrumented_decision_client(monkeypatch):
 
     from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
 
-    marker = Mock()
     transport = object()
     trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
         runtime="test", backend="test", mode="test")
-    trace.mark_first_jev_dispatch = marker
     adapter = SimpleNamespace(trace=trace, turn=None, context_capture=None,
         record_prepared_build_decision=lambda event: False)
     plan = SimpleNamespace(state=lambda: {"question": "fixture"})
@@ -264,9 +262,10 @@ def test_build_opening_uses_instrumented_decision_client(monkeypatch):
         asyncio.run(harness._decide(adapter, driver))
 
     assert [span["name"] for span in trace.spans] == [
-        "build_first_jev_controller_stage", "build_first_jev_authorization",
+        "build_first_jev_controller_stage", "build_first_jev_request_preparation", "build_first_jev_authorization",
         "build_first_jev_sending_acknowledgement",
     ]
-    assert factory.call_args.kwargs["on_dispatch"] is marker
+    assert factory.call_args.kwargs["trace"] is trace
+    assert callable(factory.call_args.kwargs["on_dispatch"])
     assert factory.call_args.kwargs["transport"] is transport
     client.aclose.assert_awaited_once()

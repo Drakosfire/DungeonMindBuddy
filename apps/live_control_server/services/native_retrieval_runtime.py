@@ -65,7 +65,7 @@ async def run_retrieval_loop(advance, dispatch, *, adapter, transport=None, api_
         return await current.select_context(prepared)
 
     client = decision_client(authorize=authorize, record=record, select_context=select_context,
-        transport=transport, api_key=api_key, on_dispatch=getattr(trace, "mark_first_jev_dispatch", None))
+        transport=transport, api_key=api_key, trace=trace)
     try:
         while current is not None:
             await dispatch(current, client)

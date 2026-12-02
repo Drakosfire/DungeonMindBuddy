@@ -1,6 +1,7 @@
 """Plan-owned actual Jev dispatch. Host bindings never enter model state."""
 from hashlib import sha256
 from contextlib import nullcontext
+from contextvars import ContextVar
 import json
 import httpx2
 from generationengine import GenerationEngineError
@@ -34,28 +35,90 @@ def request_budget():
         }}
 
 
-class _ObservedJevTransport(httpx2.AsyncBaseTransport):
-    """Observe entry to the existing wire transport, behind the SDK dispatch gate."""
+class _ObservedJevResponseStream(httpx2.AsyncByteStream):
+    """Observe consumption by the existing SDK reader without buffering its bytes."""
 
-    def __init__(self, transport, on_dispatch):
+    def __init__(self, stream, observe):
+        self.stream = stream
+        self.observe = observe
+
+    async def __aiter__(self):
+        try:
+            async for chunk in self.stream:
+                yield chunk
+        except BaseException:
+            self.observe("response_body_interrupted")
+            raise
+        self.observe("response_body")
+
+    async def aclose(self):
+        await self.stream.aclose()
+
+
+class _ObservedJevTransport(httpx2.AsyncBaseTransport):
+    """Observe the admitted attempt without attaching its ID to the HTTP request."""
+
+    def __init__(self, transport, trace, on_dispatch):
         self.transport = transport
+        self.trace = trace
         self.on_dispatch = on_dispatch
+        self.admitted_attempt = ContextVar("admitted_jev_attempt", default=None)
+
+    def observe(self, attempt_id, milestone):
+        if self.trace is not None and attempt_id is not None:
+            try:
+                self.trace.observe_jev_transport(attempt_id, milestone)
+            except Exception:
+                # Diagnostics cannot change dispatch, response delivery or recovery.
+                pass
+
+    async def record(self, event, record):
+        acknowledged = await record(event)
+        if event.outcome == "sending" and acknowledged is True:
+            self.admitted_attempt.set(event.request.attempt_id)
+        elif event.outcome == "known_not_sent":
+            self.admitted_attempt.set(None)
+        elif event.outcome == "response_received" and acknowledged is True:
+            self.observe(event.request.attempt_id, "response_acknowledged")
+        return acknowledged
 
     async def handle_async_request(self, request):
-        self.on_dispatch()
-        return await self.transport.handle_async_request(request)
+        attempt_id = self.admitted_attempt.get()
+        self.admitted_attempt.set(None)
+        if self.on_dispatch is not None:
+            self.on_dispatch()
+        self.observe(attempt_id, "dispatch")
+        try:
+            response = await self.transport.handle_async_request(request)
+        except BaseException:
+            self.observe(attempt_id, "transport_interrupted")
+            raise
+        if self.trace is not None and attempt_id is not None:
+            self.observe(attempt_id, "response_headers")
+            if response.is_stream_consumed:
+                self.observe(attempt_id, "response_body")
+            else:
+                response.stream = _ObservedJevResponseStream(
+                    response.stream, lambda milestone: self.observe(attempt_id, milestone))
+        return response
 
     async def aclose(self):
         await self.transport.aclose()
 
 
-def decision_client(*, authorize, record, transport=None, api_key=None, select_context=None, on_dispatch=None):
+def decision_client(*, authorize, record, transport=None, api_key=None, select_context=None, trace=None, on_dispatch=None):
     from generationengine import GenerationClient
     from generationengine.decision_dispatch import DecisionDispatchGate
     from generationengine.providers.typesafe_decision import TypeSafeDecisionProvider
-    if on_dispatch is not None:
-        transport = _ObservedJevTransport(transport or httpx2.AsyncHTTPTransport(retries=0), on_dispatch)
-    options = {"dispatch_gate": DecisionDispatchGate(authorize, record, select_context), "transport": transport}
+    if trace is not None or on_dispatch is not None:
+        transport = _ObservedJevTransport(transport or httpx2.AsyncHTTPTransport(retries=0), trace, on_dispatch)
+
+        async def observed_record(event):
+            return await transport.record(event, record)
+    else:
+        observed_record = record
+
+    options = {"dispatch_gate": DecisionDispatchGate(authorize, observed_record, select_context), "transport": transport}
     if api_key is not None: options["api_key"] = api_key
     return GenerationClient(decision_providers={PROVIDER: TypeSafeDecisionProvider(**options)})
 
@@ -619,8 +682,8 @@ class PlanJevDispatch:
             owns_client = client is None
             if owns_client:
                 with trace.measure_host_work("plan_jev_client_setup") if detailed else nullcontext():
-                    client = decision_client(authorize=authorize, record=record, transport=transport, api_key=api_key, select_context=self.select_context,
-                        on_dispatch=getattr(trace, "mark_first_jev_dispatch", None))
+                    client = decision_client(authorize=authorize, record=record, transport=transport,
+                        api_key=api_key, select_context=self.select_context, trace=trace)
             started = perf_counter()
             try:
                 with trace.measure_host_work("plan_jev_request_preparation") if detailed else nullcontext():

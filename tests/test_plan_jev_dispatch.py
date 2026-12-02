@@ -8,15 +8,100 @@ from types import SimpleNamespace
 
 import httpx2
 import pytest
-from generationengine import GenerationEngineError
+from generationengine import BinaryDecisionQuestion, DecisionRequest, GenerationEngineError
 from application_state.agent_conversation import AgentConversationService
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
 from apps.live_control_server.services import agent_turn_service as owner
 from apps.live_control_server.services.agent_runtime import AgentWorldScope
-from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch, request_budget
+from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch, decision_client, request_budget
 from graph_memory.interaction.session import CoverageState, GraphRetrievalSession, SessionSnapshot
 from tests.test_agent_turn_service import _pinned_plan_request, _pinned_plan_work
+
+
+@pytest.mark.parametrize('case', ['success', 'sending_veto', 'transport_timeout', 'response_veto', 'body_timeout'])
+def test_shared_jev_transport_joins_actual_wire_and_response_to_the_admitted_attempt(monkeypatch, case):
+    from apps.live_control_server.services import agent_turn_trace
+
+    trace = agent_turn_trace.AgentTurnTraceBuilder(agent_thread_id=None, turn_id=str(uuid4()),
+        runtime='test', backend='generationengine', mode='graph')
+    captured, observed, authorized, wire_requests = [], [], [], []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda value: captured.append(agent_turn_trace.retained_trace_payload(value)))
+    observe = trace.observe_jev_transport
+
+    def log(attempt_id, milestone):
+        observed.append((attempt_id, milestone))
+        observe(attempt_id, milestone)
+
+    monkeypatch.setattr(trace, 'observe_jev_transport', log)
+
+    class Body(httpx2.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"model":"jev-1.14.0","usage":{},'
+            if case == 'body_timeout':
+                raise httpx2.ReadTimeout('synthetic body timeout')
+            yield b'"answers":{"yes":{"type":"noul","noul":0.8}}}'
+
+    class Transport(httpx2.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            wire_requests.append(request)
+            attempt_id = authorized[-1]
+            assert observed[-1] == (attempt_id, 'dispatch')
+            assert attempt_id not in repr(request.extensions)
+            assert attempt_id not in str(request.headers)
+            assert attempt_id.encode() not in request.content
+            if case == 'transport_timeout':
+                raise httpx2.ReadTimeout('synthetic wire timeout', request=request)
+            return httpx2.Response(200, request=request, stream=Body(),
+                headers={'content-type': 'application/json'})
+
+    async def run():
+        async def authorize(prepared):
+            authorized.append(prepared.attempt_id)
+            return True
+
+        async def record(event):
+            if event.outcome == 'response_received':
+                assert observed[-1] == (event.request.attempt_id, 'response_headers')
+            return ((case, event.outcome) not in {('sending_veto', 'sending'),
+                ('response_veto', 'response_received')})
+
+        client = decision_client(authorize=authorize, record=record, trace=trace,
+            transport=Transport(), api_key='synthetic-not-a-credential')
+        try:
+            request = DecisionRequest(provider='typesafe', model='jev-1.14.0',
+                state={'fixture': 'private-sentinel'},
+                questions=(BinaryDecisionQuestion(name='yes', question='Ready?'),), max_transport_retries=0)
+            if case == 'success':
+                for _ in range(2):
+                    assert (await client.decide(request)).answers['yes'].value is True
+            else:
+                with pytest.raises(GenerationEngineError):
+                    await client.decide(request)
+        finally:
+            await client.aclose()
+
+    asyncio.run(run())
+    public = trace.finalize_and_log(status='ok' if case == 'success' else 'error')
+    assert 'jev_transport' not in public
+    assert 'private-sentinel' not in json.dumps(captured)
+    if case == 'sending_veto':
+        assert not wire_requests and 'jev_transport' not in captured[0]
+        return
+    transports = captured[0]['jev_transport']
+    assert len(wire_requests) == len(transports) == len(authorized)
+    assert [row['provider_attempt_id'] for row in transports] == authorized
+    expected = {
+        'success': ['dispatch', 'response_headers', 'response_acknowledged', 'response_body'],
+        'response_veto': ['dispatch', 'response_headers'],
+        'transport_timeout': ['dispatch', 'transport_interrupted'],
+        'body_timeout': ['dispatch', 'response_headers', 'response_acknowledged', 'response_body_interrupted'],
+    }[case]
+    for row in transports:
+        offsets = [row[f'{milestone}_offset_ms'] for milestone in expected]
+        assert len(row) == len(offsets) + 1
+        assert offsets == sorted(offsets)
 
 
 @pytest.fixture
