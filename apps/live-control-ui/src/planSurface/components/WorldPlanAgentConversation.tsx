@@ -7054,7 +7054,7 @@ export function WorldPlanAgentConversation({
           {renderGraphContextHistory(turn)}
         </details>
       </TraceDiagnostics>
-      {open && verifiedWorldId && history?.conversation_id
+      {open && !guestBuildActive() && verifiedWorldId && history?.conversation_id
         ? <BuddyInlineRetrieval evidence worldId={verifiedWorldId} turnId={turn.turn_id} conversationId={history.conversation_id} citations={citations} />
         : <TraceEvidence>{citations}</TraceEvidence>}
     </ConversationReplyDetails></>;
