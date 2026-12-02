@@ -354,6 +354,85 @@ def test_actual_sdk_selects_multiple_extents_with_one_core_capture_and_complete_
     assert case.service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id) == turn
 
 
+@pytest.mark.parametrize('batch_integrity_failure', [False, True])
+def test_sdk_selected_distinct_bodies_use_one_batch_and_preserve_verified_prefix(
+    application_state_dsn, lane, monkeypatch, batch_integrity_failure,
+):
+    from dungeonmind.application.vnext.errors import NativeTextSourceAccessIntegrityError
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from application_state.agent_conversation.native_corpus import (
+        NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1,
+    )
+    from application_state.agent_conversation.plan_jev_decision import current_selection
+    from tests.test_native_corpus_source_access import GM, admit
+    from tests.test_surface_native_writer import BODY, body_case
+
+    admit(lane, 'second', body=BODY)
+    context, record, _ = body_case('plan', lane)
+    record = execution(context.context_receipt_sha256, record.policy)
+    source = core.prepare_native_source_context(managed_world_id='managed', principal=GM,
+        repository=lane.repo, resolve_identity=lambda _: lane.bound)
+    actual_batch = core.open_admitted_native_text_batch
+    actual_read = core.read_native_corpus_member
+    batch_calls = []
+    single_calls = []
+
+    def offered(case):
+        with host(case, source_context=source) as adapter:
+            driver = PlanJevDriver(adapter)
+            driver.native_sources.discover_initial()
+            by_catalog = {}
+            for row in driver.offered():
+                if row.handle.startswith('native-body:'):
+                    _, catalog, _ = row.handle.split(':', 2)
+                    by_catalog.setdefault(catalog, row)
+            assert len(by_catalog) == 2
+            return tuple(by_catalog.values())
+
+    def acquire(case):
+        with host(case, source_context=source) as adapter:
+            def open_batch(access, evidence_ids):
+                turn = case.service.inspect_turn(world_id=case.turn.world_id, turn_id=case.turn.turn_id)
+                assert [type(event) for event in turn.graph_context_execution.events[-2:]] == [
+                    NativeBodyReadAuthorizedV1, NativeBodyReadAuthorizedV1,
+                ]
+                batch_calls.append(tuple(evidence_ids))
+                if batch_integrity_failure:
+                    raise NativeTextSourceAccessIntegrityError('second body integrity failure')
+                return actual_batch(access, evidence_ids)
+
+            def open_single(**kwargs):
+                single_calls.append(kwargs['member'].evidence_ref_id)
+                if len(single_calls) == 2:
+                    raise NativeTextSourceAccessIntegrityError('second body integrity failure')
+                return actual_read(**kwargs)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(core, 'open_admitted_native_text_batch', open_batch)
+                patch.setattr(core, 'read_native_corpus_member', open_single)
+                selection = current_selection(case.turn)
+                driver = PlanJevDriver(adapter)
+                if batch_integrity_failure:
+                    with pytest.raises(NativeTextSourceAccessIntegrityError):
+                        driver.native_sources.select(selection.selected_handles)
+                else:
+                    driver.native_sources.select(selection.selected_handles)
+
+    case = sdk_case(application_state_dsn, context_record=(context, record), native='current',
+        readonly_session=True, acquisitions=((offered, acquire),), include_final_decision=False)
+    assert len(batch_calls) == 1 and len(set(batch_calls[0])) == 2
+    assert single_calls == (list(batch_calls[0]) if batch_integrity_failure else [])
+    saved = case.service.inspect_turn(world_id=case.turn.world_id, turn_id=case.turn.turn_id)
+    assert saved == case.turn
+    events = saved.graph_context_execution.events
+    grants = [event for event in events if type(event) is NativeBodyReadAuthorizedV1]
+    outcomes = [event for event in events if type(event) is NativeBodyReadObservedV1]
+    assert len(grants) == 2
+    expected = grants[:1] if batch_integrity_failure else grants
+    assert [event.authorization_event_id for event in outcomes] == [event.event_id for event in expected]
+    assert all(event.excerpt is not None and event.excerpt.text in BODY for event in outcomes)
+
+
 def test_interrupted_initial_discovery_does_not_repeat_core_or_fall_back(
     application_state_dsn, lane, monkeypatch
 ):

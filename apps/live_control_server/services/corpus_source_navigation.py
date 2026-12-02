@@ -834,6 +834,7 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.native_reads import NativeBodyCapture
         from ..integrations.dungeonmind.native_corpus_source import (
             DirectNativeSourceBatch, NativeCorpusContext, read_native_corpus_member,
+            read_native_corpus_member_batch,
         )
         a = self.adapter
         context = getattr(a, "native_corpus_context", None)
@@ -844,15 +845,12 @@ class NativeBodyNavigation:
             raise ValueError("Native navigation requires its original trusted source context")
         reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
 
-        def read_member(authority, member):
+        def open_body_transport():
             nonlocal reuse_connection
             if reuse_connection is not None:
                 # Reuse the Core transport after the APP grant is durable.
                 source_session.enter_context(reuse_connection())
                 reuse_connection = None
-            return read_native_corpus_member(
-                authority=authority, member=member, principal=context.principal, prepared=context,
-            )
 
         offered = {row.handle for row in self.offered()}
         if (not handles or len(set(handles)) != len(handles)
@@ -971,13 +969,33 @@ class NativeBodyNavigation:
                 reads = []
                 trace = getattr(a, "trace", None)
                 try:
+                    batch_attempted = len(catalogs) > 1
+                    bodies = None
+                    if batch_attempted:
+                        for h, _, label in body_group:
+                            observe_native_retrieval(a, operation, h, label=label)
+                        with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
+                            open_body_transport()
+                            bodies = read_native_corpus_member_batch(
+                                authority=body_authority, members=tuple(row.source for row in catalogs.values()),
+                                principal=context.principal, prepared=context,
+                            )
+                    prefetched = dict(zip(catalogs, bodies, strict=True)) if bodies is not None else {}
                     for h, grant, label in body_group:
-                        observe_native_retrieval(a, operation, h, label=label)
+                        if not batch_attempted:
+                            observe_native_retrieval(a, operation, h, label=label)
                         digest = grant.catalog_sha256
                         if digest not in captures:
                             member = catalogs[digest].source
-                            with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
-                                text = read_member(body_authority, member)
+                            if digest in prefetched:
+                                text = prefetched[digest]
+                            else:
+                                with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
+                                    open_body_transport()
+                                    text = read_native_corpus_member(
+                                        authority=body_authority, member=member,
+                                        principal=context.principal, prepared=context,
+                                    )
                             captures[digest] = NativeBodyCapture(body_authority, member, text)
                         reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id))
                 finally:
