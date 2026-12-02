@@ -3057,6 +3057,10 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
                 if row['provider_attempt_id'] == str(authorization.provider_attempt_id)]
     phases = ('initialize', 'controller_stage', 'request_preparation', 'authorization', 'sending_acknowledgement')
     rows = trace['retrieval_work']
+    admission, = [row for row in rows if row['operation'] == 'turn_admission_receipt_preparation']
+    acceptance, = [row for row in trace['app_storage'] if row['operation'] == 'durable_turn_accept']
+    assert admission['end_offset_ms'] <= acceptance['start_offset_ms']
+    assert acceptance['end_offset_ms'] <= trace['jev_transport'][0]['dispatch_offset_ms']
     previous_end = 0
     for phase in phases:
         interval, = [row for row in rows if row['operation'] == f'build_writer_selection_{phase}']

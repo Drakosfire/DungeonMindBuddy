@@ -2177,6 +2177,40 @@ def test_pending_adapter_driver_prepares_full_semantic_work_without_core_or_cata
     assert 'related_page_catalog' not in wire and 'native_world_id' not in wire
 
 
+@pytest.mark.parametrize('failed', [False, True])
+def test_build_opening_dialogue_keeps_one_read_and_retains_its_outcome(monkeypatch, failed):
+    from apps.live_control_server.services import agent_turn_trace
+
+    adapter, state = pending_adapter_driver_case()
+    logs = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda payload: logs.append(agent_turn_trace.retained_trace_payload(payload)))
+    adapter.trace = agent_turn_trace.AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+        runtime='test', backend='test', mode='graph')
+    original = adapter.service.list_build_dialogue
+    error = ValueError('synthetic dialogue failure')
+
+    def read(*args):
+        dialogue = original(*args)
+        if failed:
+            raise error
+        return dialogue
+
+    monkeypatch.setattr(adapter.service, 'list_build_dialogue', read)
+    if failed:
+        with pytest.raises(ValueError) as raised:
+            adapter.create_build_jev_driver()
+        assert raised.value is error
+    else:
+        assert len(adapter.create_build_jev_driver().step.state['interaction']['history']) == 40
+    adapter.trace.finalize_and_log(status='error' if failed else 'ok')
+    assert state.history_reads == 1
+    dialogue, = [row for row in logs[0]['app_storage']
+                 if row['operation'] == 'turn_opening_build_dialogue']
+    assert dialogue['failed'] is failed
+    assert 0 <= dialogue['start_offset_ms'] <= dialogue['end_offset_ms']
+
+
 @pytest.mark.parametrize('failure', ['authority', 'catalog', 'access_owner', 'source_world'])
 def test_pending_adapter_refuses_acquired_or_unowned_inputs(failure):
     from tests.test_build_source_free_routing import settled_source

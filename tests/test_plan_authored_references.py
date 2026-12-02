@@ -100,12 +100,24 @@ def test_ordinary_plan_finds_different_saved_source_after_discussion(
         lane, tmp_path, monkeypatch, native_read_admission_probes):
     import json
     from pathlib import Path
+    from apps.live_control_server.services import agent_turn_trace
 
     fixture_path = Path(__file__).parents[1] / 'evals/negative_retrieval/fixtures/development.json'
     fixture = next(row for row in json.loads(fixture_path.read_text())['cases']
         if row['id'] == 'dev-different-saved-source')
+    retained = []
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
+                        lambda trace: retained.append(agent_turn_trace.retained_trace_payload(trace)))
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
         native_read_admission_probes, related_page=True, saved_page_only=True, different_saved_source=fixture)
+    first, continued = [trace for trace in retained if trace.get("jev_transport")]
+    history, = [row for row in continued["app_storage"]
+                if row["operation"] == "turn_opening_conversation_history"]
+    assert all(row["operation"] != "turn_opening_conversation_history" for row in first["app_storage"])
+    admission, = [row for row in continued["retrieval_work"]
+                  if row["operation"] == "turn_admission_receipt_preparation"]
+    assert not history["failed"] and history["metrics"]["sql_select"]["count"] > 0
+    assert history["end_offset_ms"] <= admission["start_offset_ms"]
 
 
 @pytest.mark.parametrize('mixed',[False,True])

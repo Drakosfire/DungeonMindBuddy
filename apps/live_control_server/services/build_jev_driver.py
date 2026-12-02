@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 
 
@@ -160,9 +161,13 @@ def freeze_interaction(adapter):
         from .agent_turn_service import AgentTurnServiceError
         raise AgentTurnServiceError("The conversation changed while the working draft was captured. Send again.",
             code="build_editor_context_changed", status_code=409, provider_dispatched=False)
-    history = project_dialogue(
-        adapter.service.list_build_dialogue(adapter.world_id, conversation_id) if conversation_id else [],
-    )
+    dialogue = []
+    if conversation_id:
+        trace = getattr(adapter, "trace", None)
+        measure_storage = getattr(trace, "measure_app_storage", nullcontext)
+        with measure_storage("turn_opening_build_dialogue"):
+            dialogue = adapter.service.list_build_dialogue(adapter.world_id, conversation_id)
+    history = project_dialogue(dialogue)
     from application_state.agent_conversation.authored_graph_references import provider_references
     related=(adapter.budget.get("buildJevActions") or {}).get("related_page_catalog")
     return {**({"authored_graph_references": {"status": "selected_unread", "input": provider_references(adapter.request.build_authored_references)}} if adapter.request.build_authored_references is not None else {}), **({"related_page_catalog":related} if related is not None else {}), "allowed_operations": (adapter.budget.get("buildJevActions") or {}).get("allowed_surface_operations", ["answer_from_sources"] + (["propose_build_insertion"] if capability else [])),

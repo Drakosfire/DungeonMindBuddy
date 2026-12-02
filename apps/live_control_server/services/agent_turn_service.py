@@ -2358,64 +2358,64 @@ class _PolicyExecutionAdapter:
                 list(receipt.assembled_input.dispatched_evidence_ref_ids),
             )
         if self.turn is None:
-            provenance = _conversation_provenance(
-                self.request,
-                world_id=self.world_id,
-                work=self.work,
-                playable_target=self.playable_target,
-                **({"graph_scope": self.bootstrap.world_scope,
-                    "graph_envelope": dict(self.bootstrap.graph_envelope,
-                        managed_world_id=self.world_id, binding_version=self.bootstrap.binding_version)}
-                   if self.bootstrap is not None and (self._is_build_turn() or self.request.surface.surface_id == "play") else {}),
-            )
-            if self.pending_build_source_observation is not None:
-                from .plan_source_turn import freeze_build
-                receipt, execution, membership = freeze_build(self.request, self.work, view, self.budget,
-                    authority=None, native_query=None, provenance=provenance, submitted_intent=self.submitted_intent,
-                    projection=getattr(self, '_active_build_driver_projection', None), accounting=self._build_jev_accounting,
-                    included_history=getattr(self, 'build_history_for_inclusion', ()),
-                    source_observation=self.pending_build_source_observation,
-                    conversation_observation=self.pending_build_conversation_observation)
-            elif self.native_source_authority is not None and self._is_build_turn():
-                from .plan_source_turn import freeze_build
-                receipt, execution, membership = freeze_build(self.request,self.work,view,self.budget,
-                    authority=self.native_source_authority,native_query=self.native_query,provenance=provenance,
-                    submitted_intent=self.submitted_intent,projection=getattr(self,'_active_build_driver_projection',None),
-                    accounting=self._build_jev_accounting,included_history=getattr(self,'build_history_for_inclusion',()),
-                    reviewed_admission=reviewed_admission)
-            elif self.native_source_authority is not None and self.request.surface.surface_id=='play':
-                from .plan_source_turn import freeze_play
-                receipt,execution,membership=freeze_play(self.request,self.work,view,self.budget,
-                    authority=self.native_source_authority,native_query=self.native_query,
-                    provenance=provenance,submitted_intent=self.submitted_intent,parent=plan_jev_request)
-            elif plan_request_dialogue is not None:
-                from .plan_source_turn import freeze_plan_request
-                detailed = self.trace is not None and host_work_observer.get() is not None
-                with self.trace.measure_host_work("plan_request_receipt_preparation") if detailed else nullcontext():
+            measure_receipt = getattr(self.trace, "measure_host_work", nullcontext)
+            with measure_receipt("turn_admission_receipt_preparation"):
+                provenance = _conversation_provenance(
+                    self.request,
+                    world_id=self.world_id,
+                    work=self.work,
+                    playable_target=self.playable_target,
+                    **({"graph_scope": self.bootstrap.world_scope,
+                        "graph_envelope": dict(self.bootstrap.graph_envelope,
+                            managed_world_id=self.world_id, binding_version=self.bootstrap.binding_version)}
+                       if self.bootstrap is not None and (self._is_build_turn() or self.request.surface.surface_id == "play") else {}),
+                )
+                if self.pending_build_source_observation is not None:
+                    from .plan_source_turn import freeze_build
+                    receipt, execution, membership = freeze_build(self.request, self.work, view, self.budget,
+                        authority=None, native_query=None, provenance=provenance, submitted_intent=self.submitted_intent,
+                        projection=getattr(self, '_active_build_driver_projection', None), accounting=self._build_jev_accounting,
+                        included_history=getattr(self, 'build_history_for_inclusion', ()),
+                        source_observation=self.pending_build_source_observation,
+                        conversation_observation=self.pending_build_conversation_observation)
+                elif self.native_source_authority is not None and self._is_build_turn():
+                    from .plan_source_turn import freeze_build
+                    receipt, execution, membership = freeze_build(self.request,self.work,view,self.budget,
+                        authority=self.native_source_authority,native_query=self.native_query,provenance=provenance,
+                        submitted_intent=self.submitted_intent,projection=getattr(self,'_active_build_driver_projection',None),
+                        accounting=self._build_jev_accounting,included_history=getattr(self,'build_history_for_inclusion',()),
+                        reviewed_admission=reviewed_admission)
+                elif self.native_source_authority is not None and self.request.surface.surface_id=='play':
+                    from .plan_source_turn import freeze_play
+                    receipt,execution,membership=freeze_play(self.request,self.work,view,self.budget,
+                        authority=self.native_source_authority,native_query=self.native_query,
+                        provenance=provenance,submitted_intent=self.submitted_intent,parent=plan_jev_request)
+                elif plan_request_dialogue is not None:
+                    from .plan_source_turn import freeze_plan_request
                     receipt, execution, membership = freeze_plan_request(self.request, self.work, self.playable_target,
                         self.budget, authority=self.native_source_authority, native_query=self.native_query,
                         provenance=provenance, submitted_intent=self.submitted_intent, dialogue=plan_request_dialogue)
-            elif self.native_source_authority is not None:
-                from .plan_source_turn import freeze
-                graph_receipt = graph_execution = None
-                if self.bootstrap is not None:
-                    graph_receipt, graph_execution, _ = _freeze_policy_receipt(
-                        self.request, self.work, self.bootstrap, self.playable_target, view, self.budget,
-                        context_read_enabled=self.context_read_enabled, plan_jev_request=plan_jev_request)
-                receipt, execution, membership = freeze(self.request, self.work, self.playable_target,
-                    view, self.budget, authority=self.native_source_authority, native_query=self.native_query,
-                    graph_receipt=graph_receipt, graph_policy=graph_execution.policy if graph_execution is not None else None,
-                    plan_jev_request=plan_jev_request, provenance=provenance, submitted_intent=self.submitted_intent)
-            else:
-                receipt, execution, membership = _freeze_policy_receipt(
-                    self.request, self.work, self.bootstrap,
-                    self.playable_target, view, self.budget,
-                    context_read_enabled=self.context_read_enabled,
-                    build_jev_expected_state=getattr(self, "_active_build_jev_expected_state", None),
-                    included_history=getattr(self, "build_history_for_inclusion", ()),
-                    build_jev_accounting=getattr(self, "_build_jev_accounting", None),
-                    plan_jev_request=plan_jev_request, reviewed_admission=reviewed_admission,
-                )
+                elif self.native_source_authority is not None:
+                    from .plan_source_turn import freeze
+                    graph_receipt = graph_execution = None
+                    if self.bootstrap is not None:
+                        graph_receipt, graph_execution, _ = _freeze_policy_receipt(
+                            self.request, self.work, self.bootstrap, self.playable_target, view, self.budget,
+                            context_read_enabled=self.context_read_enabled, plan_jev_request=plan_jev_request)
+                    receipt, execution, membership = freeze(self.request, self.work, self.playable_target,
+                        view, self.budget, authority=self.native_source_authority, native_query=self.native_query,
+                        graph_receipt=graph_receipt, graph_policy=graph_execution.policy if graph_execution is not None else None,
+                        plan_jev_request=plan_jev_request, provenance=provenance, submitted_intent=self.submitted_intent)
+                else:
+                    receipt, execution, membership = _freeze_policy_receipt(
+                        self.request, self.work, self.bootstrap,
+                        self.playable_target, view, self.budget,
+                        context_read_enabled=self.context_read_enabled,
+                        build_jev_expected_state=getattr(self, "_active_build_jev_expected_state", None),
+                        included_history=getattr(self, "build_history_for_inclusion", ()),
+                        build_jev_accounting=getattr(self, "_build_jev_accounting", None),
+                        plan_jev_request=plan_jev_request, reviewed_admission=reviewed_admission,
+                    )
             play_receipt = (self.work.play_context_receipt
                 if isinstance(self.work.play_context_receipt, PlayRunTurnContextReceiptV2)
                 and self.request.surface.surface_id == "play" else None)
@@ -8602,10 +8602,11 @@ def execute_agent_turn(
             if policy_conversation_id is not None or durable_turn is not None:
                 conversation_id = (durable_turn.conversation_id if durable_turn is not None
                     else policy_conversation_id)
-                previous_turns = conversation_service.list_turns(
-                    canonical_world_id, conversation_id,
-                    **({"before_sequence": durable_turn.sequence} if durable_turn is not None else {}),
-                )
+                with trace.measure_app_storage("turn_opening_conversation_history"):
+                    previous_turns = conversation_service.list_turns(
+                        canonical_world_id, conversation_id,
+                        **({"before_sequence": durable_turn.sequence} if durable_turn is not None else {}),
+                    )
                 for previous in previous_turns:
                     envelope = previous.envelope if isinstance(previous, MixedCompletedTurnV1) else previous
                     if envelope.status == "completed" and previous.assistant_text:
