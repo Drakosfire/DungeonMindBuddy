@@ -1,7 +1,13 @@
 # Recovery episode reader
 
-**ACTIVE; PRIME owns design and implementation under the user's recovery goal.**
-Base `327df0b711aa29e3aecb7b02ff7103eae65c3d8b`; branch
+**BLOCKED for migration implementation; PRIME owns design under the user's recovery goal.**
+The active [App lineage bridge #5462](https://github.com/Drakosfire/DungeonMindBuddy/pull/5462)
+changes migration discovery, historical revision files and the shared graph
+from this same base. Do not edit the migration graph until its owning lane is
+settled or an explicit compatible split is agreed; re-anchor the eventual
+reader on the resulting parent. Continue independent reader design.
+
+Original base `327df0b711aa29e3aecb7b02ff7103eae65c3d8b`; branch
 `codex/recovery-episode-reader`; checkout is the existing Buddy lane. This is a
 serial, independently reviewable reader prerequisite. The pending serving
 release may be qualified independently; do not activate the later budget
