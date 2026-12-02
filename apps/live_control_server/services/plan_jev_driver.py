@@ -845,15 +845,17 @@ class PlanJevDriver:
         from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
         from application_state.agent_conversation.native_retrieval import (
             NativeReadBatchConcludedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
-            NativeRetrievalSelectedV2, current_selection as build_selection, owner,
+            NativeRetrievalSelectedV2, _current_selection_from_execution, retrieval_ballot_scope, source_expansion_handle,
         )
+        from application_state.agent_conversation.native_source_keywords import keyword_catalog
         from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
         from .native_object_navigation import object_candidates, object_read_state, read_selected_objects
         from .native_retrieval_runtime import CORPUS_READ_PREFIXES, conclude_final_batch, selected_corpus_batches
         from .native_source_navigation import navigator
 
         adapter, rules, query = self.adapter, self.rules, self.adapter.native_query
-        _, execution = owner(adapter.fence.turn)
+        turn = adapter.fence.turn
+        execution, scope_sha256, _ = retrieval_ballot_scope(turn)
         if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
             return None
         auths = [e for e in execution.events if type(e) is NativeRetrievalAuthorizedV1]
@@ -863,7 +865,7 @@ class PlanJevDriver:
                        and e.controller_attempt_id == auths[-1].provider_attempt_id]
             if len(choices) != 1:
                 raise ValueError('Pending native dispatch is unresolved and cannot be resent')
-            selected = build_selection(adapter.fence.turn)
+            selected = _current_selection_from_execution(execution)
             if selected.operation == 'finish_retrieval':
                 return None
             if selected.operation != 'select_candidates':
@@ -890,7 +892,8 @@ class PlanJevDriver:
                     raise ValueError('Pending native selection differs from its admitted ballot')
                 native_offers = {row.handle for row in previous.parent.candidates
                                  if row.handle.startswith(CORPUS_READ_PREFIXES)}
-            metadata = set(sources._keyword_catalog()) | {sources.expansion_handle()}
+            metadata = set(keyword_catalog(turn.user_text, scope_sha256)) | {
+                source_expansion_handle(turn, scope_sha256=scope_sha256)}
             known = object_handles | native_offers | settled | metadata | ({RULES_HANDLE} if rules is not None else set())
             known |= pages.keys()
             if not set(selected.selected_handles) <= known:

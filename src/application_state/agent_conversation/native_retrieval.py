@@ -195,9 +195,11 @@ def _source_pins(authority, query):
     )
 
 
-def source_expansion_handle(turn):
+def source_expansion_handle(turn, *, scope_sha256=None):
+    if scope_sha256 is None:
+        scope_sha256 = scope_digest(turn)
     return 'native-corpus-expand:' + t.canonical_sha256({
-        'scope': scope_digest(turn), 'query': sha256(turn.user_text.encode()).hexdigest()})
+        'scope': scope_sha256, 'query': sha256(turn.user_text.encode()).hexdigest()})
 
 
 def source_expansion_selected(turn):
