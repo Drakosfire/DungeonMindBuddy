@@ -17,9 +17,25 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
   const auth = useHostedAuthStatus();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
+  const signOutDialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    if (!signingOut && signOutDialog.current?.open) signOutDialog.current.close();
+  }, [signingOut]);
   async function signOut() {
-    setSigningOut(true);
     setSignOutError(false);
+    if (!canChangeWorld() && !window.confirm("Sign out without saving your statblock edits?")) {
+      return;
+    }
+    // Keep the current editor inert until logout resolves; otherwise a user can
+    // begin an edit after the guard check but before the session is closed.
+    try {
+      if (!signOutDialog.current) throw new Error("Sign-out dialog unavailable");
+      signOutDialog.current.showModal();
+    } catch {
+      setSignOutError(true);
+      return;
+    }
+    setSigningOut(true);
     try {
       const response = await fetch("/api/auth/logout", {
         method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store",
@@ -113,5 +129,8 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
       </button>
       {signOutError && <p role="alert">Sign-out failed. Try again.</p>}
     </details>}
+    <dialog ref={signOutDialog} className="app-appearance" aria-label="Signing out" onCancel={(event) => event.preventDefault()}>
+      <p role="status">Signing out…</p>
+    </dialog>
   </nav>;
 }

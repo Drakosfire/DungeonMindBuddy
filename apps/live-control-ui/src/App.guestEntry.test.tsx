@@ -948,9 +948,11 @@ describe("canonical local guest entry", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
-
     const user = userEvent.setup();
     await user.click(await screen.findByLabelText("Account: Aster Example"));
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="Signing out"]')!;
+    Object.defineProperty(dialog, "showModal", { value() { dialog.setAttribute("open", ""); } });
+    Object.defineProperty(dialog, "close", { value() { dialog.removeAttribute("open"); } });
     expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Sign-out failed");
