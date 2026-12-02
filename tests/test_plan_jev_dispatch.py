@@ -1,5 +1,6 @@
 """Actual Plan dispatch gate and APP receipt with synthetic GE transport."""
 import asyncio
+from contextlib import ExitStack
 from dataclasses import replace
 from hashlib import sha256
 import json
@@ -170,6 +171,18 @@ def controller(adapter):
     return PlanJevDispatch(adapter, (RetrievalCandidate(handle='node:park-pond', label='Park pond', kind='location'),))
 
 
+def assert_controller_sdk_trace(rows):
+    stages = ("plan_jev_request_preparation", "controller_sdk_preparation",
+              "controller_context_mode_selection", "controller_pre_app_authorization")
+    rounds = [[row for row in rows if row["operation"] == stage] for stage in stages]
+    assert rounds[0] and all(len(stage) == len(rounds[0]) for stage in rounds)
+    for staged, sdk, mode, authorization in zip(*rounds, strict=True):
+        assert not any(row["failed"] for row in (staged, sdk, mode, authorization))
+        assert (staged["end_offset_ms"] <= sdk["start_offset_ms"]
+                <= mode["start_offset_ms"] <= mode["end_offset_ms"]
+                <= sdk["end_offset_ms"] <= authorization["start_offset_ms"])
+
+
 @pytest.mark.parametrize('traced', [False, True])
 def test_actual_first_plan_decision_freezes_wire_claim_and_selection(plan_adapter, traced):
     if traced:
@@ -189,6 +202,7 @@ def test_actual_first_plan_decision_freezes_wire_claim_and_selection(plan_adapte
     assert execution.events[-1].actual_output_tokens == 9
     assert plan_adapter.context_capture.trace.capture_status == 'recording'
     if traced:
+        assert_controller_sdk_trace(plan_adapter.trace._retrieval_work)
         spans = {span['name']: span for span in plan_adapter.trace.spans}
         expected = {'controller_round': 1, 'controller_authorization': 1,
             'controller_lifecycle_acknowledgement': 2, 'controller_selection_acknowledgement': 1}
@@ -199,6 +213,32 @@ def test_actual_first_plan_decision_freezes_wire_claim_and_selection(plan_adapte
         'provider_outcome', 'provider_outcome', 'plan_jev_retrieval_selected_v1']
     assert not dispatch.authorize(dispatch.prepared)
     with pytest.raises(ValueError, match='unique'): dispatch.acknowledge(result)
+
+
+def test_controller_sdk_failure_before_authorization_retains_failed_interval(monkeypatch):
+    from generationengine import GenerationClient
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="synthetic", runtime="test",
+                                  backend="generationengine", mode="graph")
+    adapter = SimpleNamespace(fence=None, trace=trace,
+        request=SimpleNamespace(message="Inspect the park", surface=SimpleNamespace(surface_id="plan")),
+        bootstrap=SimpleNamespace(world_scope=SimpleNamespace(revision_id="park:1")))
+    dispatch = controller(adapter)
+    failure = ValueError("synthetic pre-authorization SDK failure")
+
+    async def fail_before_authorization(*args, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(GenerationClient, "decide", fail_before_authorization)
+    with pytest.raises(ValueError) as raised:
+        asyncio.run(dispatch.run(transport=Wire(adapter), api_key="synthetic-not-secret"))
+    assert raised.value is failure
+    assert dispatch.authorization is None and not trace._jev_transport
+    staged, preparation = trace._retrieval_work
+    assert staged["operation"] == "plan_jev_request_preparation" and not staged["failed"]
+    assert preparation["operation"] == "controller_sdk_preparation" and preparation["failed"]
+    assert staged["end_offset_ms"] <= preparation["start_offset_ms"] <= preparation["end_offset_ms"]
 
 
 def test_actual_unknown_plan_dispatch_does_not_retry_or_admit_selection(plan_adapter):
@@ -324,6 +364,7 @@ def test_controller_accounting_preserves_refusal_and_exception_identity(monkeypa
     trace = (AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
         runtime='probe', backend='probe', mode='probe') if traced else None)
     dispatch = object.__new__(PlanJevDispatch)
+    dispatch._sdk_preparation = ExitStack()
     dispatch.adapter = SimpleNamespace(trace=trace, fence=None)
     dispatch.parent = SimpleNamespace()
     dispatch.prepared = dispatch.authorization = dispatch.selection = dispatch.call = None

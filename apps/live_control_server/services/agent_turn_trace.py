@@ -77,6 +77,8 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "native_source_materialization",
     "retrieval_candidate_preparation",
     "plan_jev_request_preparation",
+    "controller_sdk_preparation",
+    "controller_context_mode_selection",
     "controller_pre_app_authorization",
     "controller_wire_validation",
     "controller_envelope_accounting",
