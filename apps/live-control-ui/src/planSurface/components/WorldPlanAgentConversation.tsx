@@ -4842,8 +4842,7 @@ export function WorldPlanAgentConversation({
         || response.primary_work.expected_revision !== request.primary_work.expected_revision
         || response.primary_work.revision_used !== request.primary_work.expected_revision
         || response.client_work_state_reported !== request.client_work_state
-        || !(localLore || pendingBuild || matchesPlayGraphResponse(response.graph, request)||request.primary_work.kind==='run'
-          &&sharedPlayGraphResponseMatches(mixed?response.rules_context.base_context?.receipt??response.rules_context.unclaimed_context?.receipt:'play_context' in response&&isRecord(response.play_context)?response.play_context.receipt:null,response.graph))) {
+        || !(nativePlay || localLore || pendingBuild || matchesPlayGraphResponse(response.graph, request))) {
         throw new Error("The reply did not match the saved request. Check World history before continuing.");
       }
       if (request.primary_work.kind === "build" && request.graph_request.mode === "world" && !localLore) {
@@ -4878,11 +4877,13 @@ export function WorldPlanAgentConversation({
         const context = isWorldPlayContextProjection(candidate, isWorldPlanGraphExecution, request as WorldPlayAgentTurnRequestV1) ? candidate : null;
         const unclaimed = mixed ? response.rules_context.unclaimed_context : null;
         const receipt = unclaimed?.receipt ?? context?.receipt;
+        const settledGraph = context?.schema === 'dmb_agent_surface_native_context_response_v1'
+          ? context.settled_world_graph : undefined;
         if (!(unclaimed ? isRulesUnclaimedContext(unclaimed, request.owner_scope.world_id, request)
             : context !== null)
           || !receipt || !await isReceiptDigestBound(receipt)
-          || !(receipt.schema==='dmb_surface_native_context_receipt_v1'?sharedPlayGraphResponseMatches(receipt,response.graph)
-            :'graph_authority' in receipt&&receipt.graph_authority.native_world_id===response.graph.world_id
+          || !(receipt.schema==='dmb_surface_native_context_receipt_v1'?sharedPlayGraphResponseMatches(receipt,response.graph,settledGraph)
+            :matchesPlayGraphResponse(response.graph, request)&&'graph_authority' in receipt&&receipt.graph_authority.native_world_id===response.graph.world_id
               &&receipt.graph_authority.graph_revision===response.graph.revision_id)
           || (!mixed && response.answer.text !== context!.completion!.answer_segments.map(s => s.text).join("\n"))
           || response.answer.status !== 'ok' || response.answer.code !== null || response.answer.message !== null

@@ -246,6 +246,25 @@ it('binds a pending Play reply only to its exact question and an unacquired Grap
   expect(isSharedPlayReceipt(deferred, {...request, message:'another question'})).toBe(false);
 });
 
+it('joins acquired Play Graph identity even when the saved reply cites only a source body', () => {
+  const value = structuredClone(sharedPlay);
+  const request = value.request as WorldPlayAgentTurnRequestV1;
+  const context = value.response.play_context;
+  const pending = {schema:'dmb_native_play_world_pending_v1', managed_world_id:request.owner_scope.world_id, question:request.message};
+  const receipt = {...context.receipt, source_authority:pending, native_query:pending};
+  const settled = {context_receipt_sha256:receipt.context_receipt_sha256,
+    producing_provider_attempt_id:context.completion.producing_provider_attempt_id,
+    managed_world_id:pending.managed_world_id, native_world_id:'native-world', settled_revision_id:'rev:settled',
+    statements:[], assertions:[]};
+  const graph = {...value.response.graph, world_id:settled.native_world_id, revision_id:settled.settled_revision_id};
+  expect(isWorldPlayContextProjection({...context,receipt,settled_world_graph:settled},()=>true,request)).toBe(true);
+  expect(sharedPlayGraphResponseMatches(receipt,graph,settled)).toBe(true);
+  expect(sharedPlayGraphResponseMatches(receipt,graph)).toBe(false);
+  expect(sharedPlayGraphResponseMatches(receipt,{...graph,revision_id:'rev:foreign'},settled)).toBe(false);
+  expect(isWorldPlayContextProjection({...context,receipt,settled_world_graph:{...settled,
+    managed_world_id:'foreign'}},()=>true,request)).toBe(false);
+});
+
 it.each(['run','edition','manifest','note','source-role','foreign-graph','completion-surface'])('refuses altered ordinary native Play presentation: %s',mutation=>{
   const value=structuredClone(sharedPlay),receipt=value.response.play_context.receipt;
   if(mutation==='run')receipt.work_context.play_basis.run_id='foreign';

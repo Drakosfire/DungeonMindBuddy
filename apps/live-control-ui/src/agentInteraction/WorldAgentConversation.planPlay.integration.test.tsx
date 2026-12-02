@@ -4,6 +4,7 @@ import pendingBuildWire from '../test/pending-build-page-api.json';
 import * as hostedAuth from "../auth/HostedAuthGate";
 import * as guestSession from '../guestWorld/guestBuildSession';
 import nativePlanOpeningWire from '../test/surface-native-plan-opening-http.json';
+import nativePlanSourceWire from '../test/surface-native-http.json';
 import sharedPlayWire from '../test/surface-native-play-http.json';
 import nativeBuildWire from '../test/surface-native-build-http.json';
 import {WorldGuidedTour} from '../guidedTour/WorldGuidedTour';
@@ -2162,11 +2163,16 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
   });
 
-  it.each(["plan", "play"] as const)("validates and reopens the ordinary %s deferred source reply", async surface => {
+  it.each([
+    {surface:"plan", acquired:false}, {surface:"play", acquired:false},
+    {surface:"plan", acquired:true}, {surface:"play", acquired:true},
+  ] as const)("validates and reopens the ordinary $surface deferred source reply with Graph acquired=$acquired", async ({surface, acquired}) => {
     let current: WorldAgentConversationHistoryResponse = history();
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
-    const savedAnswer = "Saved reply without fresh acquisition.";
+    const savedAnswer = acquired ? "Saved reply with settled Graph evidence." : "Saved reply without fresh acquisition.";
     const planSeed = nativePlanOpeningWire.context;
+    const nativeWorld = "native-world";
+    const graphRevision = "rev:settled";
     async function pendingReply(request: WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1) {
       const summary = turn(surface, 1, savedAnswer);
       const deferredPlay = {schema:"dmb_native_play_world_pending_v1", managed_world_id:WORLD, question:request.message};
@@ -2196,10 +2202,20 @@ describe("one App-level World conversation host across Plan and Play", () => {
         provenance_sha256:await sha256Hex(canonicalJson(provenance)),
         work_context:work,source_authority:source,native_query:query,assembled_input:input};
       const context_receipt_sha256 = await sha256Hex(canonicalJson(receiptBody));
+      const seedCitation = nativePlanSourceWire.context.completion.native_assertion_citations[0]!;
+      const citation = {...seedCitation, context_receipt_sha256, managed_world_id:WORLD,
+        native_world_id:nativeWorld, read_revision_id:graphRevision};
+      const settled = {context_receipt_sha256, producing_provider_attempt_id:citation.provider_attempt_id,
+        managed_world_id:WORLD, native_world_id:nativeWorld, settled_revision_id:graphRevision,
+        statements:[], assertions:[[citation.assertion_id,citation.assertion_sha256]]};
       const context = {...planSeed,delivery_replay:false,receipt:{...receiptBody,context_receipt_sha256},
-        completion:{...planSeed.completion!,surface_id:surface,context_receipt_sha256,answer_context_status:"creative_proposal",
-          answer_segments:[{kind:"proposal",label:"invented_idea",text:savedAnswer}],saved_source_citations:[],
-          native_body_citations:[],native_clause_citations:[],native_assertion_citations:[]}};
+        ...(acquired ? {settled_world_graph:settled} : {}),
+        completion:{...planSeed.completion!,surface_id:surface,context_receipt_sha256,
+          producing_provider_attempt_id:citation.provider_attempt_id,
+          answer_context_status:acquired ? "graph_grounded" : "creative_proposal",
+          answer_segments:acquired ? [{...nativePlanSourceWire.context.completion.answer_segments[0]!,text:savedAnswer}]
+            : [{kind:"proposal",label:"invented_idea",text:savedAnswer}],saved_source_citations:[],
+          native_body_citations:[],native_clause_citations:[],native_assertion_citations:acquired ? [citation] : []}};
       const field = surface === "plan" ? "plan_context" : "play_context";
       const idempotency_key = await expectedHistoryCorrelationKey(WORLD, request.turn_id);
       current = {...history(),schema:"dmb_agent_conversation_history_v3",turns:[{
@@ -2213,23 +2229,23 @@ describe("one App-level World conversation host across Plan and Play", () => {
       const context = await pendingReply(request);
       observer?.onTerminal?.();
       const base = planResponse(request);
-      return {...base,schema:"dmb_agent_turn_response_v2",plan_context:context,answer:{...base.answer,text:savedAnswer}} as Awaited<ReturnType<typeof postWorldPlanAgentTurn>>;
+      return {...base,schema:"dmb_agent_turn_response_v2",plan_context:context,answer:{...base.answer,text:savedAnswer,graph_grounded:acquired}} as Awaited<ReturnType<typeof postWorldPlanAgentTurn>>;
     });
     else vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (request, _, observer) => {
       observer?.onDispatch?.();
       const context = await pendingReply(request);
       observer?.onTerminal?.();
       const base = playResponse(request);
-      const graph = {...base.graph,status:"replayed",world_id:null,revision_id:null,campaign_id:null,
+      const graph = {...base.graph,status:"replayed",world_id:acquired ? nativeWorld : null,revision_id:acquired ? graphRevision : null,campaign_id:null,
         head_revision_id:null,is_head:null,focus:{kind:"none",session_id:null,campaign_id:null}};
-      return {...base,play_context:context,answer:{...base.answer,text:savedAnswer},graph} as Awaited<ReturnType<typeof postWorldPlayAgentTurn>>;
+      return {...base,play_context:context,answer:{...base.answer,text:savedAnswer,graph_grounded:acquired},graph} as Awaited<ReturnType<typeof postWorldPlayAgentTurn>>;
     });
 
     render(<Harness initial={surface} />);
     fireEvent.click(await screen.findByRole("button", {name:"Open"}));
     const input = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(input).toBeEnabled());
-    fireEvent.change(input, {target:{value:"Use only these words, with no sources."}});
+    fireEvent.change(input, {target:{value:acquired ? "Look up this claim in my World." : "Use only these words, with no sources."}});
     fireEvent.click(screen.getByRole("button", {name:"Send message"}));
     await waitFor(() => expect(performance.getEntriesByName(`buddy-reply:${surface}:reply-validated`)).toHaveLength(1));
     const article = await waitFor(() => {

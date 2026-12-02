@@ -284,6 +284,7 @@
       "apps/live-control-ui/src/planSurface/clearTrashedPlanRecovery.test.ts",
       "apps/live-control-ui/src/planSurface/components/ActionPromptInspector.test.tsx",
       "apps/live-control-ui/src/planSurface/components/ActionTerminalDiagnostic.test.tsx",
+      "apps/live-control-ui/src/planSurface/components/BrowserReplyDiagnostics.test.tsx",
       "apps/live-control-ui/src/planSurface/components/BuddyActivity.test.tsx",
       "apps/live-control-ui/src/planSurface/components/BuddyContextTrace.test.tsx",
       "apps/live-control-ui/src/planSurface/components/BuddyContextTraceLoader.test.tsx",

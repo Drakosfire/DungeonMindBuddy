@@ -1239,12 +1239,19 @@ export interface NativePlanGraphQueryPendingV1 {
   authority?:NativePlanQueryV2['authority'];
   question:string;
 }
-export interface DeferredBuildCitationMembership {
-  settled_revision_id?:string;
+interface NativeGraphCitationMembership {
   context_receipt_sha256:string;
   producing_provider_attempt_id:string;
   statements:[string,string][];
   assertions:[string,string][];
+}
+export interface DeferredBuildCitationMembership extends NativeGraphCitationMembership {
+  settled_revision_id?:string;
+}
+export interface SettledWorldGraphProjection extends NativeGraphCitationMembership {
+  managed_world_id:string;
+  native_world_id:string;
+  settled_revision_id:string;
 }
 export interface BuildSourceObservationV1 {
   schema:'dmb_build_source_observation_v1';managed_world_id:string;
@@ -1307,6 +1314,7 @@ export interface AgentSurfaceNativeContextResponseV1 {
   schema:'dmb_agent_surface_native_context_response_v1';receipt:SurfaceNativeContextReceiptV1;
   completion:SurfaceNativeCompletionV1|NativePlanGraphClarificationCompletionV1|WorldBuildAuthoringCompletionV1|WorldBuildImagePreparationCompletionV1|WorldBuildGraphReferenceCompletionV1|WorldBuildImageMoveCompletionV1|WorldBuildGeneratedImageCompletionV1|null;execution:WorldPlanGraphExecutionProjectionV1|null;delivery_replay:boolean;
   deferred_build_citations?:DeferredBuildCitationMembership;
+  settled_world_graph?:SettledWorldGraphProjection;
 }
 export type PlanSurfaceNativeContextResponseV1 = AgentSurfaceNativeContextResponseV1 & {
   completion:SurfaceNativeCompletionV1|NativePlanGraphClarificationCompletionV1|null;

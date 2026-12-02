@@ -844,7 +844,7 @@ class AgentPlanNativeContextResponseV1(AgentPlanSourceContextResponseV1):
     completion: SurfaceEvidenceCompletionV7 | SurfaceEvidenceCompletionV6 | None
 
 
-class DeferredBuildCitationMembership(BaseModel):
+class NativeGraphCitationMembership(BaseModel):
     """Closed presentation of citation membership proved by the retained settlement."""
 
     model_config = ConfigDict(extra="forbid")
@@ -852,8 +852,19 @@ class DeferredBuildCitationMembership(BaseModel):
     producing_provider_attempt_id: UUID
     statements: list[tuple[str, str]]
     assertions: list[tuple[str, str]]
+
+
+class DeferredBuildCitationMembership(NativeGraphCitationMembership):
     settled_revision_id: str | None = Field(
         default=None, min_length=1, exclude_if=lambda value: value is None)
+
+
+class SettledWorldGraphProjection(NativeGraphCitationMembership):
+    """Graph identity acquired after the Plan or Play receipt was frozen."""
+
+    managed_world_id: str = Field(min_length=1)
+    native_world_id: str = Field(min_length=1)
+    settled_revision_id: str = Field(min_length=1)
 
 
 class AgentSurfaceNativeContextResponseV1(BaseModel):
@@ -865,6 +876,9 @@ class AgentSurfaceNativeContextResponseV1(BaseModel):
     execution: AgentPlanWorldGraphExecutionProjectionV1 | None
     delivery_replay: bool
     deferred_build_citations: DeferredBuildCitationMembership | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
+    settled_world_graph: SettledWorldGraphProjection | None = Field(
         default=None, exclude_if=lambda value: value is None,
     )
 

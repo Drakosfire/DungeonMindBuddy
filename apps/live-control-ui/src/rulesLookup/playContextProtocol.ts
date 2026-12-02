@@ -2,7 +2,7 @@ import {isAuthoredReferences} from '../agentInteraction/authoredGraphReferences'
 import {isNativeSourceAuthority,isSurfaceNativeReceipt,isSurfaceNativeContext} from '../shared/surfaceNativeProtocol';
 import { isSurfaceEvidenceCompletion,surfaceEvidenceReceiptBound } from "../shared/surfaceEvidenceProtocol";
 import { isSurfaceSourceCompletion } from "../shared/sourcePassageProtocol";
-import type { WorldPlayAgentTurnRequestV1, WorldPlayGraphContextReceiptV1, WorldPlaySourceContextV1 } from '../api/types';
+import type { SettledWorldGraphProjection, WorldPlayAgentTurnRequestV1, WorldPlayGraphContextReceiptV1, WorldPlaySourceContextV1 } from '../api/types';
 import { rulesCanonical, rulesDigest } from './rulesCanonical';
 import { isSurfaceGraphInput } from './surfaceGraphInput';
 
@@ -86,13 +86,19 @@ export function isSharedPlayReceipt(value:unknown,request?:WorldPlayAgentTurnReq
     &&(!request||value.native_query.schema==='dmb_native_plan_query_unavailable_v1'||value.native_query.question===request.message);
 }
 
-export function sharedPlayGraphResponseMatches(receipt:unknown,graph:unknown):boolean {
+export function sharedPlayGraphResponseMatches(
+  receipt:unknown, graph:unknown, settled?:SettledWorldGraphProjection,
+):boolean {
   if(!isSharedPlayReceipt(receipt)||!keys(graph,['status','world_id','campaign_id','scope_mode','revision_id','focus',
     'selection_node_id','selection_found','head_revision_id','is_head'])||graph.status!=='replayed'
     ||graph.scope_mode!=='world'||graph.campaign_id!==null||graph.selection_node_id!==null||graph.selection_found!==null
     ||graph.head_revision_id!==null||graph.is_head!==null||!keys(graph.focus,['kind','session_id','campaign_id'])
     ||graph.focus.kind!=='none'||graph.focus.session_id!==null||graph.focus.campaign_id!==null)return false;
   const query=receipt.native_query;
+  if(settled) return query.schema==='dmb_native_play_world_pending_v1'
+    &&settled.context_receipt_sha256===receipt.context_receipt_sha256
+    &&settled.managed_world_id===query.managed_world_id
+    &&graph.world_id===settled.native_world_id&&graph.revision_id===settled.settled_revision_id;
   return query.schema==='dmb_native_plan_query_unavailable_v1'||query.schema==='dmb_native_play_world_pending_v1'
     ? graph.world_id===null&&graph.revision_id===null
     :query.schema!=='dmb_native_plan_graph_query_pending_v1'&&'authority' in query
