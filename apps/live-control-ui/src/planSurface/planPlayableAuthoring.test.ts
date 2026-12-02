@@ -33,13 +33,23 @@ it('preserves a title and makes existing section headings playable',()=>{
 });
 it('refuses existing playable markers or an unsafe second title without edits',()=>{
  mount('<!-- dmb-playable-element:v2 kind=beat id=beat:existing -->\n## Existing\n\nKeep me.');
- let before=editor.getJSON();expect(()=>prepareUnstructuredPlanForPlay(editor,editor.state)).toThrow('already contains');expect(editor.getJSON()).toEqual(before);
+ let before=editor.getJSON();expect(()=>prepareUnstructuredPlanForPlay(editor,editor.state)).toThrow('contains playable markers');expect(editor.getJSON()).toEqual(before);
  editor.destroy();mount('# First\n\nNotes.\n\n# Second\n\nMore notes.');
  before=editor.getJSON();expect(()=>prepareUnstructuredPlanForPlay(editor,editor.state)).toThrow('one title');expect(editor.getJSON()).toEqual(before);
 });
 it('refuses a Plan that changed after preparation was requested',()=>{
  mount('An opening note.');const captured=editor.state;editor.commands.insertContent(' New text.');
  const before=editor.getJSON();expect(()=>prepareUnstructuredPlanForPlay(editor,captured)).toThrow('changed');expect(editor.getJSON()).toEqual(before);
+});
+it.each(['# Adventure','## Arrival\n\n## Finale'])('does not create an empty Play session from headings alone',source=>{
+ mount(source);const before=editor.getJSON();
+ expect(()=>prepareUnstructuredPlanForPlay(editor,editor.state)).toThrow('adventure notes');
+ expect(editor.getJSON()).toEqual(before);
+});
+it('does not start an empty first section when later sections contain notes',()=>{
+ mount('## Arrival\n\n## Finale\n\nThe spirits awaken.');const before=editor.getJSON();
+ expect(()=>prepareUnstructuredPlanForPlay(editor,editor.state)).toThrow('first section');
+ expect(editor.getJSON()).toEqual(before);
 });
 it('explicitly creates a v2 Beat and Scene on a blank Plan, preserving IDs through rename/undo/redo/reload',()=>{
  mount();const beat=insert('beat');expect(beat).toMatch(/^beat:/);

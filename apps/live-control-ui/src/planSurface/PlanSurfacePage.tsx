@@ -25,6 +25,7 @@ import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { insertPlanStructure, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from "./planPlayableAuthoring";
+import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
 import { EditorContent } from "@tiptap/react";
@@ -1969,6 +1970,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   };
   const visualDocument = editor?.getJSON() ?? editorContent;
   const cardProjectionDocument = composing ? flattenPresentation(visualDocument) : visualDocument;
+  const playableStructure = indexPlayableStructureV2(cardProjectionDocument);
+  const needsPlayPreparation = playableStructure.status === "ready" && playableStructure.index.beats.length === 0;
   const cardProjectionDirty = documentId !== null
     && (markdown !== serverMarkdownRef.current || title !== serverTitleRef.current);
   const savedPlanDirty = Boolean(documentId && (title !== serverTitleRef.current || markdown !== serverMarkdownRef.current
@@ -2055,7 +2058,11 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const startPlayFromSavedPlan = async (tourIsCurrent:()=>boolean = ()=>true) => {
     if(!tourIsCurrent())return;
     if (!canStartPlayFromSavedPlan || !documentId) return;
-    if (!markdownRef.current.includes("dmb-playable-element:")) {
+    if (playableStructure.status !== "ready") {
+      setStartPlayError("This Plan's playable structure needs attention. Open Document view and review its headings before starting Play.");
+      return;
+    }
+    if (needsPlayPreparation) {
       setStartPlayError("Prepare this Plan for Play first. Your notes will stay in the Plan.");
       return;
     }
@@ -2463,7 +2470,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         </h1>
         {sceneNavigationNotice?.identity === navigationIdentity ? <p role="status">{sceneNavigationNotice.message}</p> : null}
         {startPlayError ? <p role="alert" data-testid="world-plan-start-play-error">{startPlayError}</p> : null}
-        {documentId && markdown.trim() && !markdown.includes("dmb-playable-element:") ? (
+        {documentId && markdown.trim() && needsPlayPreparation ? (
           <section aria-label="Prepare Plan for Play">
             <p>Turn these notes into playable sections. Your existing text stays in place.</p>
             <button type="button" disabled={!editor || sourceEditing || composing || cardsViewActive || structureProtectionRef.current}

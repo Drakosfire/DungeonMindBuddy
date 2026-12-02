@@ -3038,6 +3038,17 @@ it("keeps the checked-in Session 29 linked Plan safely editable after root-quote
   expect(JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null").markdown).toBe(session29Plan);
 });
 
+it("offers preparation when a marker appears only inside a fenced example", async () => {
+  const notes = 'A clue.\n\n```text\ndmb-playable-element: example\n```\n';
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, notes);
+  const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
+  render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const prepare = await screen.findByRole("button", {name:"Prepare Plan for Play"});
+  expect(prepare).toBeDisabled();
+  expect(await screen.findByRole("alert", {name:"Markdown preservation warning"})).toBeInTheDocument();
+  expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("dmb-playable-element: example");
+});
+
 it("prepares saved one-shot notes for Play, saves them, and opens the saved Plan", async () => {
   const notes = "The Lantern at Hollow Bridge\n\nHook: Find the stolen lantern.\n\nTwist: The lantern keeps the spirits asleep.\n";
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, notes);

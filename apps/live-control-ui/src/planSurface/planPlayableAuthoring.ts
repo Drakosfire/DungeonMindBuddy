@@ -169,12 +169,21 @@ export function prepareUnstructuredPlanForPlay(editor: Editor, expectedState: Ed
   const json = original.toJSON();
   const markdown = tiptapJsonToSemanticMarkdown(json);
   if (!markdown.trim()) throw new Error('Add some adventure notes before preparing this Plan.');
-  if (markdown.includes('dmb-playable-element:')) throw new Error('This Plan already contains playable structure. Review its headings before starting Play.');
+  if (markdown.includes('dmb-playable-element:')) throw new Error('This Plan contains playable markers or marker examples. Review those in Document view before preparing it for Play.');
+  let hasBody = false;
+  original.forEach(node => {
+    if (node.type.name !== 'heading' && (node.textContent.trim() || node.type.name === 'image')) hasBody = true;
+  });
+  if (!hasBody) throw new Error('Add some adventure notes beneath the headings before preparing this Plan.');
   let titleEnd = 0;
   let firstBeatPosition: number | null = null;
   const headings: number[] = [];
+  const bodyPositions: number[] = [];
   original.forEach((node, pos, index) => {
-    if (node.type.name !== 'heading') return;
+    if (node.type.name !== 'heading') {
+      if (node.textContent.trim() || node.type.name === 'image') bodyPositions.push(pos);
+      return;
+    }
     if (node.attrs.level === 1) {
       if (index !== 0) throw new Error('Keep one title at the top, or use the playable structure tools for this Plan.');
       titleEnd = pos + node.nodeSize;
@@ -184,6 +193,12 @@ export function prepareUnstructuredPlanForPlay(editor: Editor, expectedState: Ed
       if (firstBeatPosition === null) firstBeatPosition = pos;
     }
   });
+  if (firstBeatPosition !== null) {
+    const openingEnd = headings.find(pos => pos > firstBeatPosition!) ?? original.content.size;
+    if (!bodyPositions.some(pos => pos >= titleEnd && pos < openingEnd)) {
+      throw new Error('Add notes to the first section before preparing this Plan for Play.');
+    }
+  }
   let tr = editor.state.tr;
   for (const pos of headings) {
     const node = original.nodeAt(pos)!;
