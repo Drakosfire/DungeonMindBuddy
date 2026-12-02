@@ -66,6 +66,7 @@
   .app-site-nav--compact .app-nav-world-context { flex: 0 1 auto; justify-content: flex-end; }
 }
 
+.app-nav-sign-in,
 .app-nav-appearance,
 .app-appearance button {
   font: inherit;
@@ -78,6 +79,11 @@
   padding: .35rem .55rem;
 }
 
+.app-site-nav--compact .app-nav-sign-in {
+  display: inline-flex; align-items: center; box-sizing: border-box; text-decoration: none;
+  color: var(--ui-text-primary); border-color: var(--ui-accent-action);
+}
+.app-nav-sign-in:focus-visible,
 .app-nav-appearance:focus-visible,
 .app-appearance :is(button, input):focus-visible {
   outline: 2px solid var(--ui-accent-action);
