@@ -7,6 +7,7 @@ import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionPr
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
 import userEvent from '@testing-library/user-event';
 import {GuidedTourProvider,useGuidedTour} from '../guidedTour/GuidedTour';
+import {TestTourLauncher} from '../guidedTour/TestTourLauncher';
 import {createWalkthrough} from '../guidedTour/protocol';
 import {writeWalkthrough,pointerKey,recordKey} from '../guidedTour/storage';
 
@@ -15,6 +16,14 @@ vi.mock("../selectedWorld/WorldSelector", () => ({ WorldSelector: () => <button>
 vi.mock("./AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatus: (props: { activeRoute?: string }) => <button data-active-route={props.activeRoute}>World graph: Elderwyld · Ready</button> }));
 
 describe("compact command-board navigation", () => {
+  it("prioritizes the creation workflow and does not expose the unfinished tour", () => {
+    render(<GuidedTourProvider worldId="elderwyld"><CompactAppNavigation activeRoute="plan" /></GuidedTourProvider>);
+    const nav = screen.getByRole("navigation", {name: "Command board navigation"});
+    expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
+      "Home", "Build", "Plan", "Play", "Graph", "Ingest", "Combat Tracker",
+    ]);
+    expect(within(nav).queryByRole("button", {name: /(?:start|resume|review|open) tour/i})).not.toBeInTheDocument();
+  });
   it("starts expanded and lets the compass collapse and reopen the route links", () => {
     render(<CompactAppNavigation activeRoute="plan" />);
     expect(screen.getByRole("button", { name: "Close navigation" })).toHaveAttribute("aria-expanded", "true");
@@ -107,14 +116,14 @@ describe("compact command-board navigation", () => {
 });
 
 // Exercise the real storage owner; navigation must not create its own tour state.
-describe('visible tour entry',()=>{
+describe('retained tour behavior through a test-only launcher',()=>{
   beforeEach(()=>{localStorage.clear();vi.spyOn(HTMLElement.prototype,'getClientRects').mockReturnValue([new DOMRect(0,0,100,24)] as unknown as DOMRectList);});
   afterEach(()=>vi.restoreAllMocks());
   function seed(phase:'running'|'paused'|'exited'='running',worldId='elderwyld'){
     const record=createWalkthrough(worldId,'conks','walk-'+worldId,'2026-10-30T00:00:00Z');record.phase=phase;
     writeWalkthrough(localStorage,record,null);return record;
   }
-  function Workspace({worldId='elderwyld'}:{worldId?:string|null}){return <GuidedTourProvider worldId={worldId}><CompactAppNavigation activeRoute="build"/></GuidedTourProvider>;}
+  function Workspace({worldId='elderwyld'}:{worldId?:string|null}){return <GuidedTourProvider worldId={worldId}><CompactAppNavigation activeRoute="build"/><TestTourLauncher/></GuidedTourProvider>;}
   it('offers Start with navigation visible; keyboard opening creates no guidance or domain request',async()=>{
     const write=vi.spyOn(Storage.prototype,'setItem'),fetch=vi.spyOn(globalThis,'fetch');
     render(<Workspace/>);
@@ -168,13 +177,13 @@ describe('visible tour entry',()=>{
   it('does not advertise Start or the prior World record while a new World resolves',()=>{
     seed();const labels:string[]=[];
     function Probe(){labels.push(useGuidedTour()!.entryLabel);return null;}
-    const view=render(<GuidedTourProvider worldId="elderwyld"><Probe/><CompactAppNavigation activeRoute="build"/></GuidedTourProvider>);
+    const view=render(<GuidedTourProvider worldId="elderwyld"><Probe/><CompactAppNavigation activeRoute="build"/><TestTourLauncher/></GuidedTourProvider>);
     expect(labels[0]).toBe('Open tour');expect(screen.getByRole('button',{name:'Resume tour'})).toBeVisible();
     labels.length=0;
-    view.rerender(<GuidedTourProvider worldId="new-world"><Probe/><CompactAppNavigation activeRoute="build"/></GuidedTourProvider>);
+    view.rerender(<GuidedTourProvider worldId="new-world"><Probe/><CompactAppNavigation activeRoute="build"/><TestTourLauncher/></GuidedTourProvider>);
     expect(labels[0]).toBe('Open tour');expect(screen.getByRole('button',{name:'Start tour'})).toBeVisible();
     labels.length=0;
-    view.rerender(<GuidedTourProvider worldId="elderwyld"><Probe/><CompactAppNavigation activeRoute="build"/></GuidedTourProvider>);
+    view.rerender(<GuidedTourProvider worldId="elderwyld"><Probe/><CompactAppNavigation activeRoute="build"/><TestTourLauncher/></GuidedTourProvider>);
     expect(labels[0]).toBe('Open tour');expect(screen.getByRole('button',{name:'Resume tour'})).toBeVisible();
   });
 });

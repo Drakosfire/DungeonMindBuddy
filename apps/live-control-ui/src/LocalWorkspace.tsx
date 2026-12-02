@@ -1,6 +1,5 @@
 import { guestBuildActive } from "./guestWorld/guestBuildSession";
 import {SavedStatblockProvider} from './statblocks/SavedStatblockSession';
-import {WorldGuidedTour} from './guidedTour/WorldGuidedTour';
 import { DocumentReferenceSurfaceHost } from './documentReference/DocumentReferenceSurfaceHost';
 import type { ReactNode } from "react";
 import { WarmWorldGraphProvider } from "./appEntryShared";
@@ -41,7 +40,6 @@ export function LocalWorkspace({ route, pageAdmitted, children }: {
       <AskPluginSlotProvider>
         <WorldAgentConversationProvider key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}
           worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}>
-          <WorldGuidedTour worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null} worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined}>
           <WorldGraphLensProvider
             key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}
             loadFocusOptions={pageAdmitted && route !== "graph" && !guestBuild}
@@ -70,7 +68,6 @@ export function LocalWorkspace({ route, pageAdmitted, children }: {
               </SavedStatblockProvider>
             </WorldGraphLensProjectionProvider>
           </WorldGraphLensProvider>
-          </WorldGuidedTour>
         </WorldAgentConversationProvider>
       </AskPluginSlotProvider>
     </AgentInteractionProvider>

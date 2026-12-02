@@ -1,6 +1,7 @@
 import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {CompactAppNavigation} from '../chrome/CompactAppNavigation';
+import {TestTourLauncher} from './TestTourLauncher';
 import {GuidedTourProvider,useTourOwnerReading} from './GuidedTour';
 import {useTourNavigationOwner} from './Navigation';
 import {createWalkthrough} from './protocol';
@@ -14,7 +15,7 @@ function Controls({kind='ready'}:{kind?:string}){
  useTourOwnerReading({step:'source',target:pin,control:'source',status:kind==='waiting'?'pending':'ready'});
  return <>{kind!=='missing'&&kind!=='waiting'&&<button data-guided-control="source" disabled={kind==='disabled'} hidden={kind==='hidden'} onClick={clicked}>Ordinary source</button>}{kind==='duplicate'&&<button data-guided-control="source">Other source</button>}</>;
 }
-function Workspace({kind='ready',worldId='world'}:{kind?:string;worldId?:string}){return <GuidedTourProvider worldId={worldId}><CompactAppNavigation activeRoute="build"/><Controls kind={kind}/></GuidedTourProvider>;}
+function Workspace({kind='ready',worldId='world'}:{kind?:string;worldId?:string}){return <GuidedTourProvider worldId={worldId}><CompactAppNavigation activeRoute="build"/><TestTourLauncher/><Controls kind={kind}/></GuidedTourProvider>;}
 function seed(phase:'running'|'paused'|'exited'='running'){
  const record=createWalkthrough('world','conks','walk','2026-10-30T00:00:00Z');record.phase=phase;writeWalkthrough(localStorage,record,null);
 }
@@ -104,7 +105,7 @@ function DelayedInspection({perform}:{perform:()=>Promise<void>}){
 }
 it.each(['Close tour panel','More guidance'])('ignores late inspection after %s cancels teaching',async action=>{
  seed();window.history.replaceState({},'','/build?world=world');let release!:()=>void;const pending=new Promise<void>(resolve=>{release=resolve}),perform=vi.fn(()=>pending);
- render(<GuidedTourProvider worldId="world"><CompactAppNavigation activeRoute="build"/><Controls kind="waiting"/><DelayedInspection perform={perform}/></GuidedTourProvider>);
+ render(<GuidedTourProvider worldId="world"><CompactAppNavigation activeRoute="build"/><TestTourLauncher/><Controls kind="waiting"/><DelayedInspection perform={perform}/></GuidedTourProvider>);
  fireEvent.click(screen.getByRole('button',{name:'Resume tour'}));fireEvent.click(screen.getByRole('button',{name:'Open source controls'}));expect(perform).toHaveBeenCalledOnce();
  fireEvent.click(screen.getByRole('button',{name:action}));await act(async()=>{release();await pending;});
  expect(document.querySelector('[data-guided-highlight]')).toBeNull();

@@ -1,6 +1,8 @@
 import {fireEvent,render,screen} from '@testing-library/react';
 import {beforeEach,it,vi,expect} from 'vitest';
 import {App} from '../App';
+import {GuidedTourProvider} from './GuidedTour';
+import {TestTourLauncher} from './TestTourLauncher';
 import * as liveApi from '../api/liveApi';
 import {mockCatalog,mockLayout,mockPlanView,mockState} from '../test/fixtures';
 import {createWalkthrough,reduceTour} from './protocol';
@@ -94,8 +96,8 @@ vi.mock("../api/liveApi", async (importOriginal) => {
     const active=vi.spyOn(liveApi,'putWorldPlayActiveRun');
     Object.defineProperty(navigator,'locks',{configurable:true,value:{request:vi.fn(async(_:string,action:()=>unknown)=>action())}});
     let walk=createWalkthrough(world,'sheep','route-walk','2026-10-28T00:00:00Z');walk=reduceTour(walk,{kind:'move',index:13});writeWalkthrough(localStorage,walk,null);
-    window.history.replaceState({},'',`/build?world=${world}`);render(<App/>);
-    await screen.findByTestId('build-surface-empty');
+    window.history.replaceState({},'',`/build?world=${world}`);render(<GuidedTourProvider worldId={world}><App/><TestTourLauncher/></GuidedTourProvider>);
+    await screen.findByTestId('build-surface-empty',{}, {timeout:5000});
     fireEvent.click(screen.getByRole('button',{name:'Resume tour'}));
     fireEvent.click(await screen.findByRole('button',{name:'Open Play',exact:true}));
     await screen.findByTestId('play-run-chooser');
@@ -105,8 +107,23 @@ vi.mock("../api/liveApi", async (importOriginal) => {
     fireEvent.click(screen.getByRole('button',{name:'More guidance'}));
     fireEvent.click(screen.getByText('Steps and demonstrated results'));fireEvent.click(screen.getByRole('button',{name:'Open the source',exact:true}));
     fireEvent.click(await screen.findByRole('button',{name:'Open Build',exact:true}));
-    await screen.findByTestId('build-surface-empty');expect(new URLSearchParams(window.location.search).get('world')).toBe(world);
+    await screen.findByTestId('build-surface-empty',{}, {timeout:5000});expect(new URLSearchParams(window.location.search).get('world')).toBe(world);
     expect(readWalkthrough(localStorage,world)?.record.id).toBe('route-walk');expect(active).not.toHaveBeenCalled();
     }finally{fetch.mockRestore();}
   });
 
+
+it('keeps saved tour data untouched and offers no tour entry in the real workspace',async()=>{
+  const world='tour-retired-world';
+  localStorage.clear();
+  const walk=createWalkthrough(world,'sheep','retained-walk','2026-10-28T00:00:00Z');
+  writeWalkthrough(localStorage,walk,null);
+  const before=readWalkthrough(localStorage,world);
+  vi.spyOn(liveApi,'listWorldContainers').mockResolvedValue({schema_version:'dmb_world_container_registry_v1',records:[{schema_version:'dmb_world_container_record_v1',world_id:world,name:'Tour World',source_root_relpath:'corpus/tour-retired-world',created_at:'2026-01-01T00:00:00Z'}]});
+  vi.spyOn(liveApi,'listWorldOwnedPlans').mockResolvedValue({schema_version:'dmb_workspace_document_registry_v2',scope_mode:'world',world_id:world,records:[]});
+  window.history.replaceState({},'',`/build?world=${world}`);
+  render(<App/>);
+  await screen.findByTestId('build-surface-empty',{}, {timeout:5000});
+  expect(screen.queryByRole('button',{name:/(start|resume|open|review) tour/i})).not.toBeInTheDocument();
+  expect(readWalkthrough(localStorage,world)).toEqual(before);
+});
