@@ -283,3 +283,58 @@ it.each(['build', 'plan', 'play'] as const)('joins exact %s history receipt and 
  }
  expect(stages).toEqual(expected);
 });
+
+describe('observed full-history failure boundaries', () => {
+  function observer(stages: string[]): ObserveHistoryStep {
+    return phase => {
+      stages.push(`start ${phase}`);
+      return id => stages.push(`end ${phase}${id ? ` ${id}` : ''}`);
+    };
+  }
+
+  it('closes each subscriber independently when one cancels a shared observed read', async () => {
+    setNativeGraphAccessToken('history-shared-observed');
+    let release!: (response: Response) => void;
+    const gate = new Promise<Response>(resolve => { release = resolve; });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValue(gate);
+    const controller = new AbortController();
+    const canceledStages: string[] = [], survivingStages: string[] = [];
+    const canceled = getWorldAgentConversationHistory('world', {
+      includeTurnCorrelation: true, signal: controller.signal, observe: observer(canceledStages),
+    });
+    const surviving = getWorldAgentConversationHistory('world', {
+      includeTurnCorrelation: true, observe: observer(survivingStages),
+    });
+    const rejection = expect(canceled).rejects.toMatchObject({name: 'AbortError'});
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    controller.abort();
+    await rejection;
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(false);
+    expect(canceledStages).toEqual(['start exact-receipt-request', 'end exact-receipt-request']);
+    const id = 'c'.repeat(32);
+    const page = {conversation_id: null, turns: []};
+    release(jsonResponse(page, id));
+    await expect(surviving).resolves.toEqual(page);
+    expect(survivingStages).toEqual(['start exact-receipt-request', `end exact-receipt-request ${id}`,
+      'start exact-receipt-json', 'end exact-receipt-json']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['rejection', 'bad JSON'] as const)('closes observed intervals on %s without a retry-context read', async failure => {
+    setNativeGraphAccessToken(`history-${failure}`);
+    const id = 'd'.repeat(32);
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    if (failure === 'rejection') fetch.mockRejectedValue(new Error('network failed'));
+    else fetch.mockResolvedValue(new Response('{', {headers: {'x-buddy-history-request': id}}));
+    const stages: string[] = [];
+    await expect(getWorldAgentConversationHistory('world', {
+      includeTurnCorrelation: true, observe: observer(stages),
+    })).rejects.toThrow();
+    expect(stages).toEqual(failure === 'rejection'
+      ? ['start exact-receipt-request', 'end exact-receipt-request']
+      : ['start exact-receipt-request', `end exact-receipt-request ${id}`,
+        'start exact-receipt-json', 'end exact-receipt-json']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(String(fetch.mock.calls[0][0])).toContain('/conversation?');
+  });
+});
