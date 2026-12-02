@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 
@@ -13,7 +13,13 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
   const canList = auth.status === "local_operator" || auth.status === "authenticated" && auth.subject !== null;
   const selected = useSelectedWorld();
   const retrySelection = useRetrySelectedWorld();
+  const menuId = useId();
   const [open, setOpen] = useState(false);
+  const [createIntent, setCreateIntent] = useState(false);
+  const createInput = useRef<HTMLInputElement>(null);
+  const createTrigger = useRef<HTMLButtonElement>(null);
+  const selectTrigger = useRef<HTMLButtonElement>(null);
+  const opener = useRef<"create" | "select">("select");
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [worlds, setWorlds] = useState<WorldContainerRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +58,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
     setNewWorldName("");
     setError(null);
     setOpen(false);
+    setCreateIntent(false);
     setStatus("idle");
   }, [authIdentity]);
 
@@ -75,19 +82,48 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
     }
   }, [canList]);
 
+  useEffect(() => {
+    if (open && createIntent && status === "ready" && canCreate && document.activeElement === createTrigger.current) {
+      createInput.current?.focus();
+    }
+  }, [open, createIntent, status, canCreate]);
+
   if (!canList) return null;
 
   const worldLabel = selected.kind === "managed" ? selected.name : selected.kind === "legacy" ? "Choose" : "Unavailable";
   return (
-    <div className="app-world-selector" data-testid="world-selector">
-      <button type="button" aria-expanded={open} aria-label={compact ? `Switch World: ${worldLabel}` : undefined} title={compact ? `Switch World: ${worldLabel}` : undefined} onClick={() => {
+    <div className="app-world-selector" data-testid="world-selector" onKeyDown={(event) => {
+      if (event.key !== "Escape" || !open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      (opener.current === "create" ? createTrigger : selectTrigger).current?.focus();
+    }}>
+      {compact ? <button ref={createTrigger} className="app-world-selector__create" type="button" aria-label="Start creating a World" aria-controls={menuId} aria-expanded={open && createIntent} onClick={() => {
+        opener.current = "create";
+        if (open && createIntent) {
+          setOpen(false);
+          return;
+        }
+        setCreateIntent(true);
+        setOpen(true);
+        if (!open) void refresh();
+      }}>Create World</button> : null}
+      <button ref={selectTrigger} type="button" aria-controls={menuId} aria-expanded={open} aria-label={compact ? `Switch World: ${worldLabel}` : undefined} title={compact ? `Switch World: ${worldLabel}` : undefined} onClick={() => {
+        opener.current = "select";
+        if (open && createIntent) {
+          setCreateIntent(false);
+          return;
+        }
+        setCreateIntent(false);
         setOpen((current) => !current);
         if (!open) void refresh();
       }}>
         {compact ? <>{worldLabel} <span aria-hidden="true">▾</span></> : `World: ${worldLabel}`}
       </button>
       {open ? (
-        <div className="app-world-selector__menu" aria-label="Select World">
+        <div id={menuId} className="app-world-selector__menu" aria-label="Select World" data-create-intent={createIntent}>
+          {status === "ready" && createIntent && !canCreate ? <p role="status">World creation is not available for this account on this deployment.</p> : null}
           {status === "loading" ? <p role="status">Loading Worlds…</p> : null}
           {status === "error" ? (
             <div role="alert">
@@ -154,7 +190,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
           }}>
             <label>
               New World name
-              <input value={newWorldName} maxLength={100} disabled={creatingWorld} onChange={(event) => setNewWorldName(event.target.value)} />
+              <input ref={createInput} value={newWorldName} maxLength={100} disabled={creatingWorld} onChange={(event) => setNewWorldName(event.target.value)} />
             </label>
             <button type="submit" disabled={!newWorldName.trim() || creatingWorld}>
               {creatingWorld ? "Creating…" : creationPath === "/" ? "Create World" : "Create World and Plan"}
