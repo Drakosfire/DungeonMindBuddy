@@ -16,10 +16,11 @@ from threading import Lock
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from typing import Any, Iterator, Literal
 
+from apps.live_control_server.services.agent_turn_http_timing import trace_log_phase
 from apps.live_control_server.services.hermes_graph_agent_contract import MAX_ID_CHARS
 from application_state.storage_observation import STORAGE_METRIC_NAMES, observe_storage
 from llm.planner_pricing import usage_cost_usd
@@ -715,7 +716,11 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def emit_baseline_trace_log(trace: Mapping[str, Any]) -> None:
-    LOGGER.info("%s %s", LOG_EVENT, trace_json_bytes(retained_trace_payload(trace)))
+    trace_id = trace.get("trace_id")
+    with trace_log_phase(trace_id, "log_encode"):
+        encoded = trace_json_bytes(retained_trace_payload(trace))
+    with trace_log_phase(trace_id, "log_emit"):
+        LOGGER.info("%s %s", LOG_EVENT, encoded)
 
 
 # Evaluator-only subscriber. Context propagation limits detailed observation
@@ -1115,26 +1120,29 @@ class AgentTurnTraceBuilder:
         }
 
     def finalize_and_log(self, **kwargs: Any) -> dict[str, Any]:
-        trace = self.finalize(**kwargs)
+        with trace_log_phase(self.trace_id, "finalize") if not self.logged else nullcontext():
+            trace = self.finalize(**kwargs)
         if not self.logged:
             self.logged = True
             try:
-                logged_spans = [
-                    dict(span, attributes={
-                        **span["attributes"],
-                        **self._phase_offsets.get(span["span_id"], {}),
-                    })
-                    for span in trace["spans"]
-                ]
-                emit_baseline_trace_log(dict(trace, spans=logged_spans, correlation=dict(self.correlation),
-                    **({"http_start_to_turn_trace_ms": self._http_start_to_turn_trace_ms}
-                       if self._http_start_to_turn_trace_ms is not None else {}),
-                    jev_transport=tuple(self._jev_transport.values()),
-                    jev_transport_attempt_count=self._jev_transport_attempt_count,
-                    retrieval_work=self._retrieval_work,
-                    retrieval_work_interval_count=self._retrieval_work_interval_count,
-                    writer_timing=self._writer_timing, app_storage=self._app_storage,
-                    app_storage_operation_count=self._app_storage_operation_count))
+                with trace_log_phase(self.trace_id, "log_snapshot"):
+                    logged_spans = [
+                        dict(span, attributes={
+                            **span["attributes"],
+                            **self._phase_offsets.get(span["span_id"], {}),
+                        })
+                        for span in trace["spans"]
+                    ]
+                    logged_trace = dict(trace, spans=logged_spans, correlation=dict(self.correlation),
+                        **({"http_start_to_turn_trace_ms": self._http_start_to_turn_trace_ms}
+                           if self._http_start_to_turn_trace_ms is not None else {}),
+                        jev_transport=tuple(self._jev_transport.values()),
+                        jev_transport_attempt_count=self._jev_transport_attempt_count,
+                        retrieval_work=self._retrieval_work,
+                        retrieval_work_interval_count=self._retrieval_work_interval_count,
+                        writer_timing=self._writer_timing, app_storage=self._app_storage,
+                        app_storage_operation_count=self._app_storage_operation_count)
+                emit_baseline_trace_log(logged_trace)
             except Exception:
                 # Observability must neither change authority nor trigger a provider replay.
                 pass

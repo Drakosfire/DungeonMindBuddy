@@ -160,7 +160,7 @@ def _hosted_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(TRUSTED_FRONTEND_ORIGINS_ENV, FRONTEND_ORIGIN)
 
 
-@pytest.mark.parametrize("mode", ["json", "stream", "late_stream", "denied"])
+@pytest.mark.parametrize("mode", ["json", "stream", "late_stream", "stream_error", "log_error", "denied"])
 def test_hosted_turn_http_timing_correlates_only_the_existing_request(
     mode, tmp_path, monkeypatch, caplog,
 ):
@@ -170,6 +170,7 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
     from apps.live_control_server.main import HostedRequestTiming
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import agent_turn_trace, build_construction_stream, hosted_native_graph_access
+    from apps.live_control_server.services.agent_turn_http_timing import active_turn_http_timing
     from tests.test_agent_turn_route import _payload
 
     path = "/api/live/agent/turn"
@@ -188,9 +189,26 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
     monkeypatch.setattr(agent, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(agent, "session_dir", lambda: tmp_path / "session")
     traces = []
-    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
-        lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
-    execute = Mock(return_value=SimpleNamespace(model_dump=lambda **_: {"answer": "saved"}))
+
+    def capture_log(_format, _event, encoded):
+        traces.append(json.loads(encoded))
+        if mode == "log_error":
+            raise OSError("log sink unavailable")
+
+    def execute_turn(_body, *, trace_builder, **_kwargs):
+        if mode == "stream_error":
+            raise HTTPException(503, detail={"code": "saved_turn_needs_checking"})
+        if mode == "stream":
+            trace_builder.finalize_and_log(status="ok", model_calls=[])
+            receipt = agent_turn_trace.AgentTurnTraceBuilder(
+                agent_thread_id=None, turn_id=_body.turn_id,
+                runtime="durable_receipt", backend="application_state", mode="replay",
+            )
+            receipt.finalize_and_log(status="ok", model_calls=[])
+        return SimpleNamespace(model_dump=lambda **_: {"answer": "saved"})
+
+    monkeypatch.setattr(agent_turn_trace.LOGGER, "info", capture_log)
+    execute = Mock(side_effect=execute_turn)
     monkeypatch.setattr(agent, "execute_agent_turn", execute)
     deferred_workers = []
     if mode == "late_stream":
@@ -208,7 +226,7 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
     })
     app.add_middleware(HostedRequestTiming)
     headers = {"Origin": FRONTEND_ORIGIN}
-    streamed = mode in {"stream", "late_stream"}
+    streamed = mode in {"stream", "late_stream", "stream_error", "log_error"}
     if streamed:
         headers["Accept"] = "text/event-stream"
     payload = _payload() | {
@@ -225,14 +243,28 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
     [entry] = [record.getMessage() for record in caplog.records if "turn_timing=" in record.getMessage()]
     timing = json.loads(entry.split("turn_timing=", 1)[1])
     offsets = timing["offsets_ms"]
+
+    def assert_ordered(*boundaries):
+        values = [offsets[name] for name in boundaries]
+        assert values == sorted(values)
+
+    def trace_boundaries(prefix):
+        return [
+            f"{prefix}_{phase}_{edge}"
+            for phase in ("finalize", "log_snapshot", "log_encode", "log_emit")
+            for edge in ("start", "end")
+        ]
+
     assert offsets["hosted_principal_start"] <= offsets["hosted_principal_end"]
     assert offsets["hosted_principal_end"] <= offsets["response_start"] <= offsets["response_body_sent"]
-    assert offsets["response_body_sent"] <= offsets["request_exit"]
+    assert offsets["response_start"] <= offsets["response_body_send_start"]
+    assert offsets["response_body_send_start"] <= offsets["response_body_sent"] <= offsets["request_exit"]
     assert all(value not in entry for value in (payload["turn_id"], payload["message"], principal.subject, "world-alpha"))
     principal_reads.assert_called_once()
     if mode == "denied":
         assert response.status_code == 401
         assert timing["trace_id"] is None and not traces and "route_entry" not in offsets
+        assert "turn_trace_finalize_start" not in offsets
         execute.assert_not_called()
         world_owner.assert_not_called()
     else:
@@ -242,9 +274,11 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
             execute.assert_not_called()
             [worker] = deferred_workers
             assert worker() == {"answer": "saved"}
+            assert active_turn_http_timing.get() is None
         execute.assert_called_once()
         assert world_owner.call_count == (2 if streamed else 1)
-        [trace] = traces
+        trace = traces[0]
+        assert len(traces) == (2 if mode == "stream" else 1)
         assert timing["trace_id"] == trace["trace_id"]
         trace_start = trace["http_start_to_turn_trace_ms"]
         route_auth = next(span for span in trace["spans"] if span["name"] == "route_auth")
@@ -255,12 +289,42 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
         assert offsets["hosted_world_access_end"] <= offsets["route_entry"] <= trace_start
         if mode == "late_stream":
             assert offsets["request_exit"] <= trace_start
+            assert "turn_trace_finalize_start" not in offsets
+            assert "stream_terminal_enqueued" not in offsets
         else:
-            assert trace_start <= offsets["request_exit"]
+            primary = trace_boundaries("turn_trace")
+            if mode == "stream":
+                assert traces[1]["trace_id"] != trace["trace_id"]
+                assert traces[1]["mode"] == "replay"
+                assert_ordered(*primary, *trace_boundaries("receipt_trace"), "runtime_response_ready")
+            elif mode == "stream_error":
+                assert trace["status"] == "error"
+                assert "runtime_response_ready" not in offsets
+                assert "route_response_dump_start" not in offsets
+                assert_ordered(*primary, "stream_terminal_enqueued")
+            else:
+                assert_ordered("runtime_response_ready", *primary, "route_response_dump_start")
+            assert offsets[primary[0]] >= trace_start
+            if mode != "stream_error":
+                assert_ordered("runtime_response_ready", "route_response_dump_start", "route_response_dump_end",
+                               "stream_terminal_enqueued" if streamed else "response_start")
         if streamed:
             assert offsets["route_entry"] <= offsets["stream_preflight_auth_start"]
             assert offsets["stream_preflight_auth_end"] <= trace_start
             assert response.headers["content-type"].startswith("text/event-stream")
+            if mode != "late_stream":
+                assert_ordered("stream_terminal_enqueued", "stream_terminal_frame_start",
+                               "stream_terminal_frame_end", "stream_terminal_delivery_start",
+                               "stream_terminal_delivery_end", "response_body_send_start", "response_body_sent")
+                [frame] = [json.loads(line.removeprefix("data: ")) for line in response.text.splitlines()
+                           if line.startswith("data: ")]
+                if mode == "stream_error":
+                    assert frame["kind"] == "error"
+                    assert frame["status"] == 503
+                    assert frame["detail"] == {"code": "saved_turn_needs_checking"}
+                else:
+                    assert frame["kind"] == "result"
+                    assert frame["response"] == {"answer": "saved"}
         else:
             assert "stream_preflight_auth_start" not in offsets
             assert response.json() == {"answer": "saved"}
@@ -287,6 +351,7 @@ def test_hosted_turn_http_timing_distinguishes_disconnect_from_completed_body(ca
     offsets = json.loads(entry.split("turn_timing=", 1)[1])["offsets_ms"]
     assert offsets["response_start"] <= offsets["client_disconnect"] <= offsets["request_exit"]
     assert "response_body_sent" not in offsets
+    assert "response_body_send_start" not in offsets
 
 
 def test_signed_out_request_is_rejected_before_route_execution() -> None:

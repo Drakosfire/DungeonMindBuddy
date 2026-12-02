@@ -592,9 +592,12 @@ class HostedRequestTiming:
                 headers_at = monotonic()
                 if turn_timing is not None:
                     turn_timing.mark("response_start", at=headers_at)
+            final_body = (turn_timing is not None and message["type"] == "http.response.body"
+                          and not message.get("more_body", False))
+            if final_body:
+                turn_timing.mark("response_body_send_start")
             await send(message)
-            if (turn_timing is not None and message["type"] == "http.response.body"
-                    and not message.get("more_body", False)):
+            if final_body:
                 turn_timing.mark("response_body_sent")
 
         try:

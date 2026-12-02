@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 from contextvars import ContextVar
 import json
 from typing import Callable
@@ -9,6 +10,8 @@ from threading import Lock
 
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
+
+from apps.live_control_server.services.agent_turn_http_timing import AgentTurnHttpTiming
 
 construction_sink: ContextVar[Callable[[dict], None] | None] = ContextVar('construction_sink', default=None)
 deferred_construction_sink: ContextVar[Callable[[Callable[[], dict]], None] | None] = ContextVar(
@@ -209,7 +212,7 @@ class MarkdownStringProgress:
 
 def turn_stream(
     execute: Callable[[], dict], client_turn_id: str, *, include_reply=False, include_retrieval=False,
-    include_construction=True,
+    include_construction=True, timing: AgentTurnHttpTiming | None = None,
 ) -> StreamingResponse:
     """One owned execution, continued after observer disconnect; no replay/cache."""
     async def events():
@@ -234,6 +237,8 @@ def turn_stream(
                     return
                 if final:
                     terminal = value
+                    if timing is not None:
+                        timing.mark("stream_terminal_enqueued")
                 else:
                     latest = value
                 if wake_pending:
@@ -331,8 +336,15 @@ def turn_stream(
                     yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
                         'client_turn_id': client_turn_id, 'kind': 'retrieval_trail', 'frames': retrieval}) + '\n\n'
                 if end is not None:
-                    yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
-                        'client_turn_id': client_turn_id, **end}) + '\n\n'
+                    with timing.phase("stream_terminal_frame") if timing is not None else nullcontext():
+                        frame = 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
+                            'client_turn_id': client_turn_id, **end}) + '\n\n'
+                    if timing is not None:
+                        timing.mark("stream_terminal_delivery_start")
+                    yield frame
+                    if timing is not None:
+                        # StreamingResponse resumes after the ASGI send returns.
+                        timing.mark("stream_terminal_delivery_end")
                     return
         finally:
             with lock:
