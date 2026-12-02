@@ -24,7 +24,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { insertPlanStructure, planStructureActions, promotePlanHeading } from "./planPlayableAuthoring";
+import { insertPlanStructure, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from "./planPlayableAuthoring";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
 import { EditorContent } from "@tiptap/react";
@@ -2055,6 +2055,10 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const startPlayFromSavedPlan = async (tourIsCurrent:()=>boolean = ()=>true) => {
     if(!tourIsCurrent())return;
     if (!canStartPlayFromSavedPlan || !documentId) return;
+    if (!markdownRef.current.includes("dmb-playable-element:")) {
+      setStartPlayError("Prepare this Plan for Play first. Your notes will stay in the Plan.");
+      return;
+    }
     const selectedDocumentId = documentId;
     const selectionEpoch = selectionEpochRef.current;
     const request = ++startPlayRequestRef.current;
@@ -2459,6 +2463,24 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         </h1>
         {sceneNavigationNotice?.identity === navigationIdentity ? <p role="status">{sceneNavigationNotice.message}</p> : null}
         {startPlayError ? <p role="alert" data-testid="world-plan-start-play-error">{startPlayError}</p> : null}
+        {documentId && markdown.trim() && !markdown.includes("dmb-playable-element:") ? (
+          <section aria-label="Prepare Plan for Play">
+            <p>Turn these notes into playable sections. Your existing text stays in place.</p>
+            <button type="button" disabled={!editor || sourceEditing || composing || cardsViewActive || structureProtectionRef.current}
+              onClick={() => {
+                const active = editorRef.current;
+                if (!active || !isCurrentEditTarget(true) || structureProtectionRef.current) return;
+                try {
+                  prepareUnstructuredPlanForPlay(active, active.state);
+                  setStartPlayError(null);
+                  setMessage("Plan prepared for Play. When saving finishes, choose Start Play.");
+                } catch (cause) {
+                  setStartPlayError(cause instanceof Error ? cause.message : "Could not prepare this Plan for Play.");
+                }
+              }}>Prepare Plan for Play</button>
+            {(sourceEditing || composing || cardsViewActive) && <p>Open Document view to prepare the whole Plan.</p>}
+          </section>
+        ) : null}
         {createUncertain ? (
           <section role="alert">
             <p>Plan creation may have succeeded, but its response was lost. Refresh Saved Plans and open a candidate if one appears. Its identity is not assumed; the recovered text stays separate until you explicitly restore it into a Plan or discard it. Automatic creation retry is blocked to avoid duplicates.</p>
