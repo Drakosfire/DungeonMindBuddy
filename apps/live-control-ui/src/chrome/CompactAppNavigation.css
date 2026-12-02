@@ -6,6 +6,24 @@
 .app-site-nav--compact .app-site-nav__routes { flex: 1 1 auto; flex-wrap: nowrap; overflow-x: auto; gap: 6px; }
 .app-site-nav--compact .app-site-nav__routes[hidden] { display: none; }
 .app-site-nav--compact .app-site-nav__routes a { flex: 0 0 auto; white-space: nowrap; }
+.app-site-nav--compact .app-site-nav__routes a {
+  color: var(--ui-text-secondary);
+  border-color: var(--ui-border-subtle);
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+.app-site-nav--compact .app-site-nav__routes a:hover {
+  color: var(--ui-text-primary);
+  border-color: var(--ui-border-strong);
+  background: var(--ui-background-chrome);
+}
+.app-site-nav--compact .app-site-nav__routes a.active {
+  color: var(--ui-text-primary);
+  border-color: var(--ui-accent-action);
+  background: color-mix(in srgb, var(--ui-accent-action) 12%, var(--ui-background-chrome));
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-site-nav--compact .app-site-nav__routes a { transition: none; }
+}
 .app-nav-world-context { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; flex: 0 1 auto; }
 .app-nav-world-context .app-world-selector { min-width: 0; flex: 0 1 auto; }
 .app-nav-world-context .app-world-selector > button { max-width: min(240px, 100%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
