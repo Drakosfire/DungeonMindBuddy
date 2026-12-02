@@ -71,11 +71,25 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
 export type StreamedWorldTurn = WorldBuildAgentTurnRequestV1 | WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1;
 export type RetrievalObserver = (frames: RetrievalFrame[]) => void;
 
+/** Verify delivery identity without interpreting the reply's domain details. */
+export function matchesTerminalReply(request: StreamedWorldTurn, response: unknown) {
+  if (response === null || typeof response !== "object") return false;
+  const value = response as {
+    turn_id?: unknown; client_thread_id?: unknown;
+    surface?: { surface_id?: unknown; instance_id?: unknown };
+    owner_scope?: { owner_id?: unknown };
+  };
+  return value.turn_id === request.turn_id && value.client_thread_id === request.client_thread_id
+    && value.surface?.surface_id === request.surface.surface_id
+    && value.surface?.instance_id === request.surface.instance_id
+    && value.owner_scope?.owner_id === request.owner_scope.world_id;
+}
+
 /** One POST, one terminal. Missing transport output is uncertainty, never a retry. */
 export async function readBuildConstructionStream(response:Response, request:StreamedWorldTurn,
   onProgress:(progress:BuildObjectConstructionProgress)=>void, assertCurrent:()=>void=()=>undefined,
   onReply?:(event:BuildReplyEvent)=>void,
-  onRetrieval?:RetrievalObserver):Promise<WorldPlanAgentTurnResponse> {
+  onRetrieval?:RetrievalObserver, onTerminal?:()=>void):Promise<WorldPlanAgentTurnResponse> {
   if(!response.headers.get('content-type')?.startsWith('text/event-stream')||!response.body)
     throw new Error('The reply stream is unavailable. Check the saved request.');
   const reader=response.body.getReader();const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -175,8 +189,16 @@ export async function readBuildConstructionStream(response:Response, request:Str
           }
           continue;
         }
-        if(event.kind==='error'&&Number.isSafeInteger(event.status))throw new ConstructionStreamError(event.status as number,event.detail);
-        if(event.kind==='result'&&event.response&&typeof event.response==='object')return event.response as WorldPlanAgentTurnResponse;
+        if(event.kind==='error'&&Number.isSafeInteger(event.status)){
+          try { onTerminal?.(); } catch { /* Observation only. */ }
+          throw new ConstructionStreamError(event.status as number,event.detail);
+        }
+        if(event.kind==='result'&&event.response&&typeof event.response==='object'){
+          if (onTerminal && matchesTerminalReply(request, event.response)) {
+            try { onTerminal(); } catch { /* Observation only. */ }
+          }
+          return event.response as WorldPlanAgentTurnResponse;
+        }
         throw new Error('The reply stream was invalid. Check the saved request.');
       }
       if(chunk.done)throw new Error('The reply stream stopped. Check the saved request before retrying.');

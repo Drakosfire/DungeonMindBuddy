@@ -272,15 +272,20 @@ describe("World Plan Agent turn transport", () => {
       graph_selection: null,
       message: "How should I organize this session?",
     };
-    const response = { schema: "dmb_agent_turn_response_v1", turn_id: request.turn_id };
+    const response = { schema: "dmb_agent_turn_response_v1", turn_id: request.turn_id,
+      client_thread_id: request.client_thread_id, surface: request.surface,
+      owner_scope: { owner_id: request.owner_scope.world_id } };
     const dispatch = vi.fn();
+    const terminal = vi.fn();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
       expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(terminal).not.toHaveBeenCalled();
       return mockJsonResponse(response);
     });
 
-    await expect(postWorldPlanAgentTurn(request, undefined, dispatch)).resolves.toEqual(response);
+    await expect(postWorldPlanAgentTurn(request, undefined, {onDispatch:dispatch,onTerminal:terminal})).resolves.toEqual(response);
 
+    expect(terminal).toHaveBeenCalledTimes(1);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     expect(String(fetchSpy.mock.calls[0]?.[0])).toBe("/api/live/agent/turn");

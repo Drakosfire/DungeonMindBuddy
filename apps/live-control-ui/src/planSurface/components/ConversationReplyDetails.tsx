@@ -20,6 +20,7 @@ const browserPhaseLabels: Record<BrowserReplyPhase, string> = {
   "context-ready": "Context ready received",
   "first-reply-render": "First usable reply rendered",
   "terminal-received": "Terminal response received",
+  "reply-validated": "Reply validated",
   "saved-reply-render": "Saved reply rendered",
   "failure-render": "Failure rendered",
 };
