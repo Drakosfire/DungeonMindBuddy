@@ -1,3 +1,4 @@
+import json
 from uuid import uuid4
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -88,18 +89,31 @@ def test_strict_selectors_and_exact_target(client):
     )
 
 
-def test_retry_context_is_authenticated_and_uses_exact_scoped_turn_ids(client,monkeypatch):
+def test_retry_context_is_authenticated_and_uses_exact_scoped_turn_ids(client,monkeypatch,caplog):
     from application_state.agent_conversation import retry
-    read=Mock(return_value={'schema':'dmb_turn_retry_context_v1'})
-    monkeypatch.setattr(retry,'read_context',read)
+    from apps.live_control_server.main import HostedRequestTiming
+
+    client.app.add_middleware(HostedRequestTiming)
     cid,tid=uuid4(),uuid4()
+    page = {'schema':'dmb_turn_retry_context_v1', 'turns':[{'turn_id':str(tid),'context':None}]}
+    read=Mock(return_value=page)
+    monkeypatch.setattr(retry,'read_context',read)
     url=f'/api/live/agent/worlds/world-one/conversations/{cid}/retry-context'
-    response=client.client.get(url,params={'turn_ids':str(tid)})
-    assert response.status_code==200
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        response=client.client.get(url,params={'turn_ids':str(tid)})
+    assert response.status_code==200 and response.json()==page
     read.assert_called_once_with('world-one',cid,[tid])
+    [line] = [r.getMessage() for r in caplog.records if "history_timing=" in r.getMessage()]
+    timing = json.loads(line.split("history_timing=", 1)[1])
+    assert response.headers["x-buddy-history-request"] == timing["trace_id"]
+    assert timing["rows"] == 1 and str(tid) not in line and str(cid) not in line
+    offsets = timing["offsets_ms"]
+    assert offsets["route_scope_end"] <= offsets["history_retry_context_read_start"]
+    assert offsets["history_retry_context_read_end"] <= offsets["handler_return"] <= offsets["response_start"]
     read.reset_mock()
     assert client.client.get(url,params={'turn_ids':str(tid),'extra':'bad'}).status_code==422
-    assert client.client.get(url,params={'turn_ids':'not-a-turn'}).status_code==422
+    invalid = client.client.get(url,params={'turn_ids':'not-a-turn'})
+    assert invalid.status_code==422 and "x-buddy-history-request" not in invalid.headers
     assert not read.called
     assert client.client.get(url,params={'turn_ids':str(tid)},headers={'Authorization':'Bearer invalid'}).status_code in {401,403}
     assert not read.called

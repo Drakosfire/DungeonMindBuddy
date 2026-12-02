@@ -1,4 +1,4 @@
-"""Bounded host timings for Buddy's turn and active-message requests."""
+"""Bounded host timings for Buddy's turn and conversation history requests."""
 
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
@@ -35,7 +35,7 @@ class AgentTurnHttpTiming:
 
 
 @dataclass(slots=True)
-class ActiveMessageHttpTiming(AgentTurnHttpTiming):
+class ConversationHistoryHttpTiming(AgentTurnHttpTiming):
     trace_id: str = field(default_factory=lambda: uuid4().hex)
     rows: int | None = None
     body_bytes: int = 0
