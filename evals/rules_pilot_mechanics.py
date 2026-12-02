@@ -81,6 +81,15 @@ def propose(packet, args):
     suffix = "-explicit-branches" if args.explicit_branches else ""
     output = args.output / f"{args.stage}-page-{page:03}{suffix}.json"
     if output.exists():
+        if args.explicit_branches:
+            source_text = packet["source_text"]
+            source_sha256 = sha256(source_text.encode()).hexdigest()
+            sidecar = output.with_suffix(f".source-branches-{source_sha256}.json")
+            if not sidecar.exists():
+                sidecar.write_text(json.dumps({
+                    "source_sha256": source_sha256,
+                    "source_branch_evidence": repeat_termination_evidence(source_text, page),
+                }, indent=2) + "\n")
         return
     runner = pilot_runner(args, output.with_suffix(".provider.jsonl"))
     graph_dir = args.graph_dir or args.output / "initial"
