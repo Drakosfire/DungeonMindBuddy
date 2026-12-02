@@ -1,6 +1,7 @@
 import type {AuthoredReferenceInput} from './types';
 import {isAuthoredReferences} from '../agentInteraction/authoredGraphReferences';
-import {authenticatedApiFetch,LiveApiError} from './liveApi';
+import {authenticatedApiFetch,historyRequestHeader,LiveApiError} from './liveApi';
+import type {ObserveHistoryStep} from '../agentInteraction/browserReplyTiming';
 export type AuthorInteraction = 'select_passage';
 interface TurnRetryContextBase {
  author_interaction?: AuthorInteraction;
@@ -31,15 +32,26 @@ export function decodeRetryContext(value:unknown,world:string,conversation:strin
    throw new Error('Retry context differs from its saved conversation attempt.');
  return value as TurnRetryContext;
 }
-export async function readRetryContext(world:string,conversation:string,ids:string[],signal?:AbortSignal){
+export async function readRetryContext(world:string,conversation:string,ids:string[],signal?:AbortSignal,observe?:ObserveHistoryStep){
  if(!retryUuid(conversation)||!ids.length||ids.length>100||new Set(ids).size!==ids.length||!ids.every(retryUuid))throw new Error('Select distinct saved attempts.');
  const url='/api/live/agent/worlds/'+encodeURIComponent(world)+'/conversations/'+conversation+'/retry-context?'+new URLSearchParams({turn_ids:ids.join(',')});
- const {response}=await authenticatedApiFetch(url,{cache:'no-store',signal});const v=await response.json();
+ const finishRequest=observe?.('retry-context-request');
+ let response: Response;
+ try { ({response}=await authenticatedApiFetch(url,{cache:'no-store',signal})); }
+ catch (error) { finishRequest?.(); throw error; }
+ if (finishRequest) finishRequest(response.headers.get(historyRequestHeader) ?? undefined);
+ const finishJson=observe?.('retry-context-json');
+ let v: any;
+ try { v=await response.json(); }
+ finally { finishJson?.(); }
  if(!response.ok)throw new LiveApiError(typeof v.detail==='string'?v.detail:'Retry history is unavailable.',response.status);
- if(!exact(v,['schema','world_id','conversation_id','turns'])||v.schema!=='dmb_turn_retry_context_v1'||v.world_id!==world||v.conversation_id!==conversation||!Array.isArray(v.turns)||v.turns.length!==ids.length)throw new Error('Retry history has a different owner.');
- const rows=new Map<string,TurnRetryContext|null>();
- for(const row of v.turns){if(!exact(row,['turn_id','context'])||!ids.includes(row.turn_id)||rows.has(row.turn_id))throw new Error('Retry history has a different attempt.');rows.set(row.turn_id,decodeRetryContext(row.context,world,conversation,row.turn_id));}
- return rows;
+ const finishValidation=observe?.('retry-context-validation');
+ try {
+  if(!exact(v,['schema','world_id','conversation_id','turns'])||v.schema!=='dmb_turn_retry_context_v1'||v.world_id!==world||v.conversation_id!==conversation||!Array.isArray(v.turns)||v.turns.length!==ids.length)throw new Error('Retry history has a different owner.');
+  const rows=new Map<string,TurnRetryContext|null>();
+  for(const row of v.turns){if(!exact(row,['turn_id','context'])||!ids.includes(row.turn_id)||rows.has(row.turn_id))throw new Error('Retry history has a different attempt.');rows.set(row.turn_id,decodeRetryContext(row.context,world,conversation,row.turn_id));}
+  return rows;
+ } finally { finishValidation?.(); }
 }
 export async function readRetryAttempts(world:string,conversation:string,turn:string,before?:number,signal?:AbortSignal){
  const q=new URLSearchParams({limit:'50'});if(before!==undefined)q.set('before_sequence',String(before));

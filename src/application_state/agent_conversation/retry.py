@@ -723,15 +723,20 @@ def read_context(world, conversation, turn_ids):
             "Select between one and 100 distinct turns"
         )
     from .service import _ready_dsn
+    from application_state.storage_observation import storage_phase
 
-    with unit_of_work(_ready_dsn()) as conn:
+    with storage_phase("history_schema_readiness"):
+        dsn = _ready_dsn()
+    with unit_of_work(dsn) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        owner = repo.get_conversation(conn, world, conversation)
+        with storage_phase("history_active_conversation"):
+            owner = repo.get_conversation(conn, world, conversation)
         if owner is None:
             raise ApplicationStateNotFoundError(
                 "Conversation unavailable in this World"
             )
-        pointer = repo.get_world_state(conn, world)
+        with storage_phase("history_pointer"):
+            pointer = repo.get_world_state(conn, world)
         active = (
             owner.status == "active"
             and pointer is not None
@@ -739,7 +744,8 @@ def read_context(world, conversation, turn_ids):
         )
         rows = []
         for turn_id in turn_ids:
-            turn = repo.get_turn(conn, world, turn_id)
+            with storage_phase("history_full_turns"):
+                turn = repo.get_turn(conn, world, turn_id)
             if (
                 turn is None
                 or getattr(turn, "envelope", turn).conversation_id != conversation
@@ -747,9 +753,10 @@ def read_context(world, conversation, turn_ids):
                 raise ApplicationStateNotFoundError(
                     "Turn unavailable in this conversation"
                 )
-            rows.append(
-                {"turn_id": str(turn_id), "context": context(conn, turn, active=active)}
-            )
+            with storage_phase("history_retry_context_projection"):
+                rows.append(
+                    {"turn_id": str(turn_id), "context": context(conn, turn, active=active)}
+                )
         return {
             "schema": "dmb_turn_retry_context_v1",
             "world_id": world,

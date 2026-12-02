@@ -26,8 +26,8 @@ from apps.live_control_server.routes.conversation_work_plans import router as co
 from apps.live_control_server.routes.rules_lookup import router as rules_lookup_router
 from apps.live_control_server.services.agent_turn_http_timing import (
     HISTORY_REQUEST_HEADER,
-    ActiveMessageHttpTiming,
     AgentTurnHttpTiming,
+    ConversationHistoryHttpTiming,
 )
 
 from apps.live_control_server.routes.media_images import router as media_images_router
@@ -563,11 +563,13 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             await dms_http_client.aclose()
 
 
-_ACTIVE_MESSAGE_TIMING_PATH = re.compile(r"/api/live/agent/worlds/[^/]+/conversations/active/messages")
+_HISTORY_TIMING_PATH = re.compile(
+    r"/api/live/agent/worlds/[^/]+/(?:conversation|conversations/(?:active/messages|[^/]+/retry-context))"
+)
 
 
 class HostedRequestTiming:
-    """Log bounded timings for the hosted turn and its active-message refresh."""
+    """Log bounded timings for the hosted turn and its conversation history reads."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -586,9 +588,9 @@ class HostedRequestTiming:
         if scope["method"] == "POST" and scope["path"] == "/api/live/agent/turn":
             timing = AgentTurnHttpTiming(started)
             scope.setdefault("state", {})["agent_turn_http_timing"] = timing
-        elif scope["method"] == "GET" and _ACTIVE_MESSAGE_TIMING_PATH.fullmatch(scope["path"]):
-            timing = history = ActiveMessageHttpTiming(started)
-            scope.setdefault("state", {})["active_message_http_timing"] = history
+        elif scope["method"] == "GET" and _HISTORY_TIMING_PATH.fullmatch(scope["path"]):
+            timing = history = ConversationHistoryHttpTiming(started)
+            scope.setdefault("state", {})["conversation_history_http_timing"] = history
 
         async def observe_receive() -> Message:
             message = await receive()

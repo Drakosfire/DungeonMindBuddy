@@ -12,11 +12,12 @@ import {
   setNativeGraphAccessToken,
 } from "./liveApi";
 import type { WorldPlayAgentTurnRequestV1 } from "./types";
+import type { ObserveHistoryStep } from "../agentInteraction/browserReplyTiming";
 
-function jsonResponse(value: unknown): Response {
+function jsonResponse(value: unknown, requestId?: string): Response {
   return new Response(JSON.stringify(value), {
     status: 200,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(requestId ? {"x-buddy-history-request":requestId} : {}) },
   });
 }
 
@@ -258,13 +259,82 @@ it.each(["run", "plan"])("passes initial Ingest %s cancellation only as transpor
   const failure = expect(pending).rejects.toMatchObject({name:"AbortError"});controller.abort();await failure;
 });
 
-it('joins separately versioned retry context to exact Build history IDs',async()=>{
+it.each(['build', 'plan', 'play'] as const)('joins exact %s history receipt and only loads Build retry context',async surface=>{
  setNativeGraphAccessToken('test-token');
  const cid='11111111-1111-4111-8111-111111111111',tid='22222222-2222-4222-8222-222222222222';
+ const fullRequestId='a'.repeat(32),retryRequestId='b'.repeat(32);
+ const stages: string[]=[];
+ const observe: ObserveHistoryStep=phase=>{
+  stages.push(`start ${phase}`);
+  return id=>stages.push(`end ${phase}${id ? ` ${id}` : ''}`);
+ };
  const retry={world_id:'world',conversation_id:cid,turn_id:tid,revision:7,root_id:tid,predecessor_id:null,successor_id:null,ordinal:0,eligible:true,reason:'ready'};
- const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(jsonResponse({schema:'dmb_agent_conversation_history_v3',world_id:'world',conversation_state:'active',conversation_id:cid,active_conversation_id:cid,pointer_revision:1,next_before_sequence:null,turns:[{turn_id:tid,provenance:{surface_id:'build',primary_work:{kind:'build'}}}]}))
- .mockResolvedValueOnce(jsonResponse({schema:'dmb_turn_retry_context_v1',world_id:'world',conversation_id:cid,turns:[{turn_id:tid,context:retry}]}));
- const result=await getWorldAgentConversationHistory('world',{includeTurnCorrelation:true});
- expect(result.turns[0].retry_context).toEqual(retry);expect(fetch).toHaveBeenCalledTimes(2);
- expect(String(fetch.mock.calls[1][0])).toContain('/conversations/'+cid+'/retry-context?');
+ const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(jsonResponse({schema:'dmb_agent_conversation_history_v3',world_id:'world',conversation_state:'active',conversation_id:cid,active_conversation_id:cid,pointer_revision:1,next_before_sequence:null,turns:[{turn_id:tid,provenance:{surface_id:surface,primary_work:{kind:surface==='play'?'run':surface}}}]}, fullRequestId));
+ if(surface==='build')fetch.mockResolvedValueOnce(jsonResponse({schema:'dmb_turn_retry_context_v1',world_id:'world',conversation_id:cid,turns:[{turn_id:tid,context:retry}]}, retryRequestId));
+ const result=await getWorldAgentConversationHistory('world',{limit:1,beforeSequence:2,includeTurnCorrelation:true,observe});
+ expect(String(fetch.mock.calls[0][0])).toBe('/api/live/agent/worlds/world/conversation?limit=1&before_sequence=2&include_turn_correlation=true');
+ expect(result.turns[0].retry_context).toEqual(surface==='build'?retry:undefined);
+ expect(fetch).toHaveBeenCalledTimes(surface==='build'?2:1);
+ const expected=['start exact-receipt-request',`end exact-receipt-request ${fullRequestId}`,'start exact-receipt-json','end exact-receipt-json'];
+ if(surface==='build'){
+  expect(String(fetch.mock.calls[1][0])).toContain('/conversations/'+cid+'/retry-context?');
+  expected.push('start retry-context-request',`end retry-context-request ${retryRequestId}`,
+   'start retry-context-json','end retry-context-json','start retry-context-validation','end retry-context-validation');
+ }
+ expect(stages).toEqual(expected);
+});
+
+describe('observed full-history failure boundaries', () => {
+  function observer(stages: string[]): ObserveHistoryStep {
+    return phase => {
+      stages.push(`start ${phase}`);
+      return id => stages.push(`end ${phase}${id ? ` ${id}` : ''}`);
+    };
+  }
+
+  it('closes each subscriber independently when one cancels a shared observed read', async () => {
+    setNativeGraphAccessToken('history-shared-observed');
+    let release!: (response: Response) => void;
+    const gate = new Promise<Response>(resolve => { release = resolve; });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValue(gate);
+    const controller = new AbortController();
+    const canceledStages: string[] = [], survivingStages: string[] = [];
+    const canceled = getWorldAgentConversationHistory('world', {
+      includeTurnCorrelation: true, signal: controller.signal, observe: observer(canceledStages),
+    });
+    const surviving = getWorldAgentConversationHistory('world', {
+      includeTurnCorrelation: true, observe: observer(survivingStages),
+    });
+    const rejection = expect(canceled).rejects.toMatchObject({name: 'AbortError'});
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    controller.abort();
+    await rejection;
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(false);
+    expect(canceledStages).toEqual(['start exact-receipt-request', 'end exact-receipt-request']);
+    const id = 'c'.repeat(32);
+    const page = {conversation_id: null, turns: []};
+    release(jsonResponse(page, id));
+    await expect(surviving).resolves.toEqual(page);
+    expect(survivingStages).toEqual(['start exact-receipt-request', `end exact-receipt-request ${id}`,
+      'start exact-receipt-json', 'end exact-receipt-json']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['rejection', 'bad JSON'] as const)('closes observed intervals on %s without a retry-context read', async failure => {
+    setNativeGraphAccessToken(`history-${failure}`);
+    const id = 'd'.repeat(32);
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    if (failure === 'rejection') fetch.mockRejectedValue(new Error('network failed'));
+    else fetch.mockResolvedValue(new Response('{', {headers: {'x-buddy-history-request': id}}));
+    const stages: string[] = [];
+    await expect(getWorldAgentConversationHistory('world', {
+      includeTurnCorrelation: true, observe: observer(stages),
+    })).rejects.toThrow();
+    expect(stages).toEqual(failure === 'rejection'
+      ? ['start exact-receipt-request', 'end exact-receipt-request']
+      : ['start exact-receipt-request', `end exact-receipt-request ${id}`,
+        'start exact-receipt-json', 'end exact-receipt-json']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(String(fetch.mock.calls[0][0])).toContain('/conversation?');
+  });
 });

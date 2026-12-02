@@ -2465,7 +2465,7 @@ describe("World Plan conversation consumer", () => {
     const evidenceDetails = evidenceSummary.closest("details")!;
     fireEvent.click(evidenceSummary);
     expect(within(evidenceDetails).getByText("evidence-internal-test")).toBeInTheDocument();
-    expect(api.getMessages).toHaveBeenCalledWith(worldId, undefined, expect.any(AbortSignal));
+    expect(api.getMessages).toHaveBeenCalledWith(worldId, undefined, expect.any(AbortSignal), undefined);
     expect(api.getHistory).toHaveBeenCalledWith(worldId, { limit: 1, beforeSequence: 2, includeTurnCorrelation: true, signal: expect.any(AbortSignal) });
   });
 

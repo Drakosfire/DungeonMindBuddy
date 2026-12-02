@@ -7,7 +7,7 @@ import type {AuthoredReferenceInput} from './types';
 import {isAuthoredReferences} from '../agentInteraction/authoredGraphReferences';
 import type {ObserveHistoryStep} from '../agentInteraction/browserReplyTiming';
 import {decodeRetryContext,type TurnRetryContext} from './conversationRetryApi';
-import {authenticatedApiFetch,LiveApiError} from './liveApi';
+import {authenticatedApiFetch,historyRequestHeader,LiveApiError} from './liveApi';
 export interface ConversationSummary{conversation_id:string;world_id:string;title:string;name_revision:number;status:'active'|'archived'|'trashed';library_archived?:boolean;turn_count:number;created_at:string;updated_at:string}
 export type ConversationLibraryFilter='all'|'recent'|'archived'|'explicitly_archived'|'trashed';
 export interface LibraryPage{schema:'dmb_conversation_library_v1';world_id:string;status:ConversationLibraryFilter;items:ConversationSummary[];next_before:string|null}
@@ -23,7 +23,7 @@ async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep){
  let response: Response;
  try { ({response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json'}})); }
  catch (error) { finishRequest?.(); throw error; }
- if (finishRequest) finishRequest(response.headers.get('x-buddy-history-request') ?? undefined);
+ if (finishRequest) finishRequest(response.headers.get(historyRequestHeader) ?? undefined);
  const finishJson=observe?.('active-message-json');
  let value: any;
  try { value=await response.json(); }

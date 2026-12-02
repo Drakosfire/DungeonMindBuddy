@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from application_state.agent_conversation.lore_page_confirmation import LorePageConfirmation
 from application_state.agent_conversation import AgentConversationService
+from application_state.storage_observation import storage_phase
 from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
 from apps.live_control_server.services.rules_answer_presentation import project_rules_answer_context
 from application_state.agent_conversation.types import BuildGraphContextReceiptV1, PlayWorldGraphContextReceiptV1, ConversationCommand, CommandResolutionRequestV1, PlayGraphBindingReceiptV1, PlayRunTurnContextReceiptV2, TurnProvenance, decode_play_run_turn_context_references, request_fingerprint
@@ -1456,50 +1457,61 @@ def get_world_conversation_history(
     # Authenticate before managed World lookup and every APP-STATE read.
     from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
 
-    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
-    verified_world_id = _verified_world_id(world_id)
-    service = _conversation_service(request)
+    timing = getattr(request.state, "conversation_history_http_timing", None)
+    measure = timing.measure_storage if timing is not None else nullcontext
+    with measure("route_scope"):
+        require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+        verified_world_id = _verified_world_id(world_id)
+        service = _conversation_service(request)
     try:
-        # The pointer and active record are separate APP-STATE reads. Verify
-        # they agree across the history read so callers can use the revision
-        # for a subsequent New Conversation CAS.
-        snapshot = None
-        for _attempt in range(3):
-            before = service.get_world_pointer(verified_world_id)
-            conversation = service.get_active_conversation(verified_world_id)
-            turns = (
-                []
-                if conversation is None
-                else service.list_turns(
-                    verified_world_id,
-                    conversation.conversation_id,
-                    limit=limit,
-                    before_sequence=before_sequence,
-                )
-            )
-            after = service.get_world_pointer(verified_world_id)
-            active_id = None if conversation is None else conversation.conversation_id
-            if (
-                before.revision == after.revision
-                and before.active_conversation_id == after.active_conversation_id
-                and before.active_conversation_id == active_id
-            ):
-                snapshot = (after, conversation, turns)
-                break
-        if snapshot is None:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "conversation_changed",
-                    "message": "The World conversation changed while history was being read.",
-                },
-            )
+        with measure("history_snapshot_read"):
+            snapshot = _read_conversation_history_snapshot(service, verified_world_id, limit, before_sequence)
     except ApplicationStateError as exc:
         raise HTTPException(
             status_code=exc.status_code,
             detail={"code": "conversation_unavailable", "message": str(exc)},
         ) from exc
     pointer, conversation, turns = snapshot
+    with measure("history_projection"):
+        response = _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation)
+    if timing is not None:
+        timing.rows = len(response.turns)
+        timing.mark("handler_return")
+    return response
+
+
+def _read_conversation_history_snapshot(service, verified_world_id, limit, before_sequence):
+    # The pointer and active record are separate APP-STATE reads. Verify they
+    # agree across the history read for a subsequent New Conversation CAS.
+    for _attempt in range(3):
+        with storage_phase("history_pointer"):
+            before = service.get_world_pointer(verified_world_id)
+        with storage_phase("history_active_conversation"):
+            conversation = service.get_active_conversation(verified_world_id)
+        turns = []
+        if conversation is not None:
+            with storage_phase("history_full_turns"):
+                turns = service.list_turns(
+                    verified_world_id, conversation.conversation_id, limit=limit,
+                    before_sequence=before_sequence,
+                )
+        with storage_phase("history_pointer"):
+            after = service.get_world_pointer(verified_world_id)
+        active_id = None if conversation is None else conversation.conversation_id
+        if (before.revision == after.revision
+                and before.active_conversation_id == after.active_conversation_id
+                and before.active_conversation_id == active_id):
+            return after, conversation, turns
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": "conversation_changed",
+            "message": "The World conversation changed while history was being read.",
+        },
+    )
+
+
+def _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation):
     if conversation is None:
         absent_model = (
             AgentConversationHistoryResponseV3
@@ -1542,7 +1554,8 @@ def get_world_conversation_history(
         for turn in turns
     )
     from apps.live_control_server.services.agent_source_names import source_names_for_turns
-    source_names = source_names_for_turns(turns)
+    with storage_phase("history_source_names"):
+        source_names = source_names_for_turns(turns)
     from apps.live_control_server.services.agent_turn_service import project_plan_authoring_proposal
     from application_state.agent_conversation.authored_graph_references import reference_input
     def plan_operation_for_turn(turn):
@@ -1558,12 +1571,15 @@ def get_world_conversation_history(
         and turn.status == "completed"
         and turn.provenance.surface_id == "build"
     ]
-    draft_turn_ids = service.conversation_draft_turn_ids(
-        verified_world_id, conversation.conversation_id, completed_build_turn_ids,
-    ) if completed_build_turn_ids else set()
-    reviewed_variant_ids = service.reviewed_variant_turn_ids(
-        verified_world_id, conversation.conversation_id, completed_build_turn_ids,
-    ) if completed_build_turn_ids else set()
+    draft_turn_ids, reviewed_variant_ids = set(), set()
+    if completed_build_turn_ids:
+        with storage_phase("history_build_draft_metadata"):
+            draft_turn_ids = service.conversation_draft_turn_ids(
+                verified_world_id, conversation.conversation_id, completed_build_turn_ids,
+            )
+            reviewed_variant_ids = service.reviewed_variant_turn_ids(
+                verified_world_id, conversation.conversation_id, completed_build_turn_ids,
+            )
     from application_state.agent_conversation.conversation_variant_save import requested_approval
 
     from application_state.agent_conversation.types import LoreSaveReviewReference
