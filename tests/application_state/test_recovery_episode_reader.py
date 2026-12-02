@@ -330,7 +330,7 @@ def test_fence_migrate_output_satisfies_rehearsal_contract(application_state_dsn
     source = ast.parse(Path("deploy/production/app-fence-program/operator.py").read_text())
     assignments = {target.id: node.value for node in source.body if isinstance(node, ast.Assign)
                    for target in node.targets if isinstance(target, ast.Name)}
-    source_revision, target_revision = "20261201_0224", "20261202_0225"
+    source_revision, target_revision = "20261201_0224", "20261202_0226"
     namespace = {"SOURCE_SCHEMA": source_revision, "TARGET_SCHEMA": target_revision}
     namespace["SNAP"] = ast.literal_eval(assignments["SNAP"])
     migrate = eval(compile(ast.Expression(assignments["MIGRATE"]), "<migrate-proof>", "eval"), namespace)

@@ -1046,74 +1046,8 @@ def test_automatic_reader_migration_round_trip_without_consumed_edges(
         engine.dispose()
 
 
-def test_server_automatic_grant_is_scoped_atomic_and_replayable(
-    persisted_native_failed_proposal, application_state_dsn, monkeypatch,
-):
-    from uuid import NAMESPACE_URL, UUID, uuid5
-    service, parent, _proposal, submission, capability = persisted_native_failed_proposal
-    def issue():
-        return retry.issue_automatic_retry_grant(
-            parent.world_id, parent.conversation_id, parent.turn_id, parent.revision)
-    with pytest.raises(RuntimeError, match="revoked"):
-        retry.issue_automatic_retry_grant(parent.world_id, parent.conversation_id, parent.turn_id,
-            parent.revision, authorize=lambda: (_ for _ in ()).throw(RuntimeError("revoked")))
-    with psycopg.connect(application_state_dsn) as conn:
-        assert conn.execute("SELECT count(*) FROM agent.automatic_retry_grant").fetchone()[0] == 0
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        first, second = list(pool.map(lambda _: issue(), range(2)))
-    assert first == second
-    client_turn_id = UUID(first["client_turn_id"])
-    key = uuid5(NAMESPACE_URL, f"dmb-agent-turn:{parent.world_id}:{client_turn_id}")
-    request = submission.model_copy(update={"idempotency_key": key})
-    with pytest.raises(retry.AuthoringRetryRequiredError):
-        service.accept_turn(request, build_retry_capability=None)
-    with psycopg.connect(application_state_dsn) as conn:
-        assert conn.execute("SELECT consumed_turn_id FROM agent.automatic_retry_grant").fetchone() == (None,)
-        assert conn.execute("SELECT count(*) FROM agent.turn_retry").fetchone()[0] == 0
-    unrelated = request.model_copy(update={"submitted_intent_v2":
-        request.submitted_intent_v2.model_copy(update={"retry_of": None})})
-    with psycopg.connect(application_state_dsn) as conn:
-        with pytest.raises(retry.RetryUnavailableError, match="does not match"):
-            retry.validate_predecessor(conn, unrelated, capability=capability)
-    retain_edge = retry.retain_edge
-    def fail_after_consumption(*args):
-        retain_edge(*args)
-        raise RuntimeError("synthetic post-consumption rollback")
-    with monkeypatch.context() as patch:
-        patch.setattr(retry, "retain_edge", fail_after_consumption)
-        with pytest.raises(RuntimeError, match="post-consumption rollback"):
-            service.accept_turn(request, build_retry_capability=capability)
-    with psycopg.connect(application_state_dsn) as conn:
-        assert conn.execute("SELECT consumed_turn_id FROM agent.automatic_retry_grant").fetchone() == (None,)
-        assert conn.execute("SELECT count(*) FROM agent.turn_retry").fetchone()[0] == 0
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(lambda _: service.accept_turn(request, build_retry_capability=capability), range(2)))
-    assert results[0] == results[1]
-    assert service.accept_turn(request, build_retry_capability=capability) == results[0]
-    with psycopg.connect(application_state_dsn) as conn:
-        assert conn.execute("SELECT recovery_kind FROM agent.turn_retry").fetchall() == [("automatic_v1",)]
-        assert conn.execute("SELECT consumed_turn_id FROM agent.automatic_retry_grant").fetchone() == (results[0].turn_id,)
-    with pytest.raises(retry.RetryUnavailableError):
-        issue()
 
 
-def test_server_automatic_grant_expiry_invalidates_old_identity(
-    persisted_native_failed_proposal, application_state_dsn,
-):
-    from uuid import NAMESPACE_URL, uuid5
-    service, parent, _proposal, submission, capability = persisted_native_failed_proposal
-    issue = lambda: retry.issue_automatic_retry_grant(
-        parent.world_id, parent.conversation_id, parent.turn_id, parent.revision)
-    first = issue()
-    key = uuid5(NAMESPACE_URL, f"dmb-agent-turn:{parent.world_id}:{first['client_turn_id']}")
-    with psycopg.connect(application_state_dsn) as conn:
-        conn.execute("UPDATE agent.automatic_retry_grant SET expires_at=now()-interval '1 second'")
-    with pytest.raises(retry.RetryUnavailableError, match="expired"):
-        service.accept_turn(submission.model_copy(update={"idempotency_key": key}), build_retry_capability=capability)
-    renewed = issue()
-    assert first["client_turn_id"] != renewed["client_turn_id"]
-    with pytest.raises(retry.RetryUnavailableError, match="expired"):
-        service.accept_turn(submission.model_copy(update={"idempotency_key": key}), build_retry_capability=capability)
 
 
 def test_automatic_grant_migration_refuses_downgrade_after_expiry(
@@ -1124,9 +1058,11 @@ def test_automatic_grant_migration_refuses_downgrade_after_expiry(
     from alembic.operations import Operations
     from sqlalchemy import create_engine
     _, parent, _, _, _ = persisted_native_failed_proposal
-    retry.issue_automatic_retry_grant(parent.world_id, parent.conversation_id, parent.turn_id, parent.revision)
     with psycopg.connect(application_state_dsn) as conn:
-        conn.execute("UPDATE agent.automatic_retry_grant SET expires_at=now()-interval '1 second'")
+        conn.execute("""INSERT INTO agent.automatic_retry_grant
+            (predecessor_id,world_id,conversation_id,predecessor_revision,client_turn_id,idempotency_key,expires_at)
+            VALUES (%s,%s,%s,%s,%s,%s,now()-interval '1 second')""",
+            (parent.turn_id, parent.world_id, parent.conversation_id, parent.revision, uuid4(), uuid4()))
     migration = import_module("application_state.migrations.versions.20261130_0210_automatic_retry_grants")
     engine = create_engine(application_state_dsn.replace("postgresql://", "postgresql+psycopg://", 1))
     try:
@@ -1139,23 +1075,6 @@ def test_automatic_grant_migration_refuses_downgrade_after_expiry(
         engine.dispose()
 
 
-def test_prior_schema_head_refuses_granted_retry_before_admission(
-    persisted_native_failed_proposal, application_state_dsn, monkeypatch,
-):
-    from uuid import NAMESPACE_URL, uuid5
-    from application_state import cli
-    from application_state.errors import ApplicationStateMigrationError
-    service, parent, _, submission, capability = persisted_native_failed_proposal
-    grant = retry.issue_automatic_retry_grant(parent.world_id, parent.conversation_id, parent.turn_id, parent.revision)
-    key = uuid5(NAMESPACE_URL, f"dmb-agent-turn:{parent.world_id}:{grant['client_turn_id']}")
-    with monkeypatch.context() as prior:
-        prior.setattr(cli, "_alembic_head", lambda: "20261130_0209")
-        with pytest.raises(ApplicationStateMigrationError):
-            service.accept_turn(submission.model_copy(update={"idempotency_key": key}), build_retry_capability=capability)
-    with psycopg.connect(application_state_dsn) as conn:
-        assert conn.execute("SELECT consumed_turn_id FROM agent.automatic_retry_grant").fetchone() == (None,)
-        assert conn.execute("SELECT count(*) FROM agent.turn_retry").fetchone()[0] == 0
-        assert conn.execute("SELECT 1 FROM pg_indexes WHERE schemaname='agent' AND indexname='automatic_retry_grant_predecessor'").fetchone() == (1,)
 
 
 def _newer_conversation_submission(service, parent):
@@ -1169,48 +1088,97 @@ def _newer_conversation_submission(service, parent):
         submitted_intent_v1=_submitted_intent(parent.world_id,message,surface_id='build'))
 
 
-def test_automatic_grant_refuses_a_newer_conversation_turn_but_manual_retry_remains_available(
+def test_manual_retry_remains_available_after_newer_conversation_turn(
     persisted_native_failed_proposal, application_state_dsn,
 ):
-    from uuid import NAMESPACE_URL, uuid5
-    service,parent,_proposal,submission,capability=persisted_native_failed_proposal
-    grant=retry.issue_automatic_retry_grant(parent.world_id,parent.conversation_id,parent.turn_id,parent.revision)
-    key=uuid5(NAMESPACE_URL,f"dmb-agent-turn:{parent.world_id}:{grant['client_turn_id']}")
-    later=service.accept_turn(_newer_conversation_submission(service,parent))
-    assert later.sequence>parent.sequence
-    updated=submission.model_copy(update={'idempotency_key':key,
-        'expected_conversation_revision':service.get_conversation(parent.world_id,parent.conversation_id).revision})
-    with pytest.raises(retry.RetryUnavailableError,match='Newer conversation work'):
-        service.accept_turn(updated,build_retry_capability=capability)
-    with pytest.raises(retry.RetryUnavailableError,match='Newer conversation work'):
-        retry.issue_automatic_retry_grant(parent.world_id,parent.conversation_id,parent.turn_id,parent.revision)
-    with psycopg.connect(application_state_dsn) as conn:
-        assert conn.execute('SELECT consumed_turn_id FROM agent.automatic_retry_grant').fetchone()==(None,)
-        assert conn.execute('SELECT count(*) FROM agent.turn_retry').fetchone()[0]==0
-    manual=updated.model_copy(update={'idempotency_key':uuid4()})
-    assert service.accept_turn(manual,build_retry_capability=capability).sequence>later.sequence
+    service, parent, _proposal, submission, capability = persisted_native_failed_proposal
+    later = service.accept_turn(_newer_conversation_submission(service, parent))
+    updated = submission.model_copy(update={'idempotency_key': uuid4(),
+        'expected_conversation_revision': service.get_conversation(parent.world_id, parent.conversation_id).revision})
+    assert service.accept_turn(updated, build_retry_capability=capability).sequence > later.sequence
 
 
-def test_automatic_admission_and_newer_turn_cannot_both_win_same_conversation_revision(
-    persisted_native_failed_proposal, application_state_dsn,
-):
-    from threading import Barrier
-    from uuid import NAMESPACE_URL, uuid5
-    service,parent,_proposal,submission,capability=persisted_native_failed_proposal
-    grant=retry.issue_automatic_retry_grant(parent.world_id,parent.conversation_id,parent.turn_id,parent.revision)
-    key=uuid5(NAMESPACE_URL,f"dmb-agent-turn:{parent.world_id}:{grant['client_turn_id']}")
-    automatic=submission.model_copy(update={'idempotency_key':key})
-    newer=_newer_conversation_submission(service,parent)
-    assert automatic.expected_conversation_revision==newer.expected_conversation_revision
-    barrier=Barrier(2)
-    def admit(item):
-        name,request=item
-        barrier.wait(timeout=10)
-        try:return name,service.accept_turn(request,build_retry_capability=capability if name=='automatic' else None)
-        except ApplicationStateConflictError:return name,None
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        result=dict(pool.map(admit,(('automatic',automatic),('newer',newer))))
-    assert sum(value is not None for value in result.values())==1
+@pytest.mark.parametrize('surface', ['build', 'plan', 'play'])
+def test_new_turn_does_not_read_automatic_grants(surface):
+    from types import SimpleNamespace
+
+    class NoDatabaseAccess:
+        def execute(self, *_args, **_kwargs):
+            pytest.fail('A new turn must not query automatic grants')
+
+    submission = SimpleNamespace(submitted_intent_v2=None, surface=surface)
+    assert retry.validate_predecessor(NoDatabaseAccess(), submission) is None
+
+
+@pytest.mark.parametrize('expiry', ['-1 day', '10 minutes'])
+def test_retired_automatic_grant_cannot_dispatch_as_manual_retry(persisted_native_failed_proposal, application_state_dsn, expiry):
+    service, parent, _proposal, submission, capability = persisted_native_failed_proposal
     with psycopg.connect(application_state_dsn) as conn:
-        edges=conn.execute("SELECT recovery_kind FROM agent.turn_retry").fetchall()
-        assert edges==([('automatic_v1',)] if result['automatic'] is not None else [])
+        conn.execute("""INSERT INTO agent.automatic_retry_grant
+            (predecessor_id,world_id,conversation_id,predecessor_revision,client_turn_id,idempotency_key,expires_at)
+            VALUES (%s,%s,%s,%s,%s,%s,now()+%s::interval)""",
+            (parent.turn_id, parent.world_id, parent.conversation_id, parent.revision, uuid4(), submission.idempotency_key, expiry))
+    with pytest.raises(retry.RetryUnavailableError, match='Use Retry'):
+        service.accept_turn(submission, build_retry_capability=capability)
+    manual = submission.model_copy(update={'idempotency_key': uuid4()})
+    admitted = service.accept_turn(manual, build_retry_capability=capability)
+    assert service.accept_turn(manual, build_retry_capability=capability) == admitted
+
+
+def test_runtime_role_can_read_retired_grant_identities(application_state_dsn, monkeypatch):
+    from importlib import import_module
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+
+    migration = import_module('application_state.migrations.versions.20261202_0226_retired_automatic_grant_reader')
+    engine = create_engine(application_state_dsn.replace('postgresql://', 'postgresql+psycopg://', 1))
+    try:
+        with engine.begin() as connection:
+            exists = connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").first()
+            if not exists:
+                connection.exec_driver_sql('CREATE ROLE dmb_app_runtime NOLOGIN')
+            monkeypatch.setattr(migration, 'op', Operations(MigrationContext.configure(connection)))
+            migration.upgrade()
+            assert connection.exec_driver_sql("SELECT has_table_privilege('dmb_app_runtime','agent.automatic_retry_grant','SELECT')").scalar_one()
+            if not exists:
+                connection.exec_driver_sql('REVOKE SELECT ON agent.automatic_retry_grant FROM dmb_app_runtime')
+                connection.exec_driver_sql('DROP ROLE dmb_app_runtime')
+    finally:
+        engine.dispose()
+
+
+def test_new_build_plan_play_turns_do_not_need_grant_access(application_state_dsn, monkeypatch):
+    from psycopg import sql
+    from psycopg.conninfo import make_conninfo
+    from application_state.agent_conversation import service as service_module
+    from application_state.agent_conversation.types import TurnSubmission
+    from tests.application_state.test_agent_conversation_service import _new, _provenance, _ref, _submitted_intent
+
+    service = AgentConversationService()
+    worlds = [(surface, f'fresh-{surface}') for surface in ('build', 'plan', 'play')]
+    conversations = {world: _new(service, world, expected_revision=0).conversation_id for _, world in worlds}
+    role = 'recovery_test_' + uuid4().hex
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        assert conn.execute('SELECT 1 FROM pg_roles WHERE rolname=%s', (role,)).fetchone() is None
+        conn.execute(sql.SQL('CREATE ROLE {} NOLOGIN').format(sql.Identifier(role)))
+        conn.execute(sql.SQL('GRANT USAGE ON SCHEMA agent, application_state TO {}').format(sql.Identifier(role)))
+        conn.execute(sql.SQL('GRANT SELECT ON application_state.schema_migrations TO {}').format(sql.Identifier(role)))
+        conn.execute(sql.SQL('GRANT SELECT, UPDATE ON agent.world_state, agent.conversation TO {}').format(sql.Identifier(role)))
+        conn.execute(sql.SQL('GRANT SELECT, INSERT ON agent.turn, agent.turn_reference TO {}').format(sql.Identifier(role)))
+    try:
+        restricted = make_conninfo(application_state_dsn, options=f'-c role={role}')
+        monkeypatch.setattr(service_module, '_ready_dsn', lambda: restricted)
+        with psycopg.connect(restricted) as conn:
+            assert not conn.execute("SELECT has_table_privilege(current_user, 'agent.automatic_retry_grant', 'SELECT')").fetchone()[0]
+        for surface, world in worlds:
+            provenance = _provenance(world).model_copy(update={
+                'surface_id': surface, 'primary_work': _ref(surface, f'{surface}-work', 'v1')})
+            submission = TurnSubmission(world_id=world, conversation_id=conversations[world], idempotency_key=uuid4(),
+                expected_conversation_revision=1, user_text='Fresh request', provenance=provenance,
+                submitted_intent_v1=_submitted_intent(world, 'Fresh request', surface_id=surface))
+            assert service.accept_turn(submission).status == 'accepted'
+    finally:
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            conn.execute(sql.SQL('DROP OWNED BY {}').format(sql.Identifier(role)))
+            conn.execute(sql.SQL('DROP ROLE {}').format(sql.Identifier(role)))
