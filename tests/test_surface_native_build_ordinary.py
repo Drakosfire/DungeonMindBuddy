@@ -3453,6 +3453,11 @@ def test_native_authorization_is_visible_before_actual_provider_transport(lane,t
         assert grants[0].sequence>prompts[0].sequence
         assert not any(o.kind=='provider_call' and o.provider_attempt_id==attempt and o.outcome=='response_received'
             for o in trace.observations)
+        if provider == 'openai':
+            timing = adapter.trace._writer_timing
+            assert timing['provider_attempt_id'] == str(attempt)
+            assert timing['ready_offset_ms'] <= timing['dispatch_offset_ms']
+            assert 'response_headers_offset_ms' not in timing
         observed.append((adapter,attempt,provider))
     _fresh_case(lane,tmp_path,monkeypatch,failure,False,False,False,before_provider=inspect_before_response)
     assert {provider for _,_,provider in observed}=={'typesafe','openai'}
@@ -3463,8 +3468,19 @@ def test_native_authorization_is_visible_before_actual_provider_transport(lane,t
         assert sum(o.kind=='provider_call' and o.provider_attempt_id==attempt and o.outcome=='authorized'
             for o in trace.observations)==1
     assert trace.terminal_status==('interrupted' if failure else 'completed')
+    timing = adapter.trace._writer_timing
+    assert timing['streaming'] is False
+    assert 'first_preview_offset_ms' not in timing
+    assert timing['dispatch_offset_ms'] <= timing['response_headers_offset_ms']
     if failure:
         assert any(o.kind=='failure' and o.stage=='writer_generation' for o in trace.observations)
+        assert timing['response_headers_offset_ms'] <= timing['failed_offset_ms']
+        assert 'reply_captured_offset_ms' not in timing and 'completion_offset_ms' not in timing
+    else:
+        offsets = [timing[f'{mark}_offset_ms'] for mark in
+                   ('response_headers', 'sdk_result', 'reply_captured', 'completion')]
+        assert offsets == sorted(offsets)
+        assert 'failed_offset_ms' not in timing
 
 
 @pytest.mark.parametrize('mutation',[None,'race','newer_page','question','reference','revision','unknown','write_capability'])

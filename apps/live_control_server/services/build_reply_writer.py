@@ -5,8 +5,9 @@ from .build_reply_projection import BuildReplyProjection
 
 
 class BuildAnswerObserver:
-    def __init__(self, emit):
+    def __init__(self, emit, *, first_preview=None):
         self.emit = emit
+        self.first_preview = first_preview
         self.projection = BuildReplyProjection()
         self.item = None
         self.finished = False
@@ -26,6 +27,9 @@ class BuildAnswerObserver:
         elif event.type == "response.output_text.delta" and (event.item_id, event.output_index) == self.item:
             text = self.projection.feed(event.delta)
             if text:
+                if self.first_preview is not None:
+                    first_preview, self.first_preview = self.first_preview, None
+                    first_preview()
                 self.emit(text)
 
 

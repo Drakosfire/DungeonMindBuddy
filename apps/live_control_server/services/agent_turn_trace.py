@@ -36,12 +36,21 @@ JevTransportMilestone = Literal[
     "dispatch", "response_headers", "response_acknowledged", "response_body",
     "transport_interrupted", "response_body_interrupted",
 ]
+WriterTimingMilestone = Literal[
+    "ready", "dispatch", "response_headers", "first_preview", "sdk_result",
+    "reply_captured", "completion", "failed",
+]
 MAX_JEV_TRANSPORT_ATTEMPTS = 32
 
 _JEV_TRANSPORT_KEYS = (
     "provider_attempt_id", "dispatch_offset_ms", "response_headers_offset_ms",
     "response_acknowledged_offset_ms", "response_body_offset_ms",
     "transport_interrupted_offset_ms", "response_body_interrupted_offset_ms",
+)
+_WRITER_TIMING_KEYS = (
+    "provider_attempt_id", "authorization_event_id", "streaming", "ready_offset_ms",
+    "dispatch_offset_ms", "response_headers_offset_ms", "first_preview_offset_ms",
+    "sdk_result_offset_ms", "reply_captured_offset_ms", "completion_offset_ms", "failed_offset_ms",
 )
 
 _PRIVACY_KEY_DENY = frozenset(
@@ -596,6 +605,8 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
         out["retention"]["original_jev_transport_attempts"] = attempts
         if len(rows) != attempts:
             out["retention"]["complete"] = False
+    if writer := trace.get("writer_timing"):
+        out["writer_timing"] = _log_scalars(writer, _WRITER_TIMING_KEYS)
     # Error fallback's empty call list does not establish absence of dispatch.
     if trace.get("status") != "ok" and not calls:
         out["usage"]["model_call_count"] = None
@@ -661,6 +672,24 @@ class AgentTurnTraceBuilder:
         self._first_jev_dispatch_recorded = False
         self._jev_transport: dict[str, dict[str, str | float]] = {}
         self._jev_transport_attempt_count = 0
+        self._writer_timing: dict[str, str | float | bool] | None = None
+
+    def observe_writer_timing(
+        self, milestone: WriterTimingMilestone, *, attempt_id: str, authorization_id: str, streaming: bool,
+    ) -> None:
+        """Record the shared writer's marks under its exact admitted attempt."""
+        offset = round((time.monotonic() - self._started_mono) * 1000, 1)
+        if milestone == "ready" and self._writer_timing is None:
+            self._writer_timing = {
+                "provider_attempt_id": attempt_id,
+                "authorization_event_id": authorization_id,
+                "streaming": streaming,
+                "ready_offset_ms": offset,
+            }
+        elif self._writer_timing is not None and (
+            self._writer_timing["provider_attempt_id"], self._writer_timing["authorization_event_id"],
+        ) == (attempt_id, authorization_id):
+            self._writer_timing.setdefault(f"{milestone}_offset_ms", offset)
 
     def observe_jev_transport(self, attempt_id: str, milestone: JevTransportMilestone) -> None:
         """Record in-process offsets from trace start, including unfinished attempts."""
@@ -969,7 +998,8 @@ class AgentTurnTraceBuilder:
                 ]
                 emit_baseline_trace_log(dict(trace, spans=logged_spans, correlation=dict(self.correlation),
                     jev_transport=tuple(self._jev_transport.values()),
-                    jev_transport_attempt_count=self._jev_transport_attempt_count))
+                    jev_transport_attempt_count=self._jev_transport_attempt_count,
+                    writer_timing=self._writer_timing))
             except Exception:
                 # Observability must neither change authority nor trigger a provider replay.
                 pass
