@@ -64,6 +64,7 @@ RUN apt-get -o Acquire::Check-Valid-Until=false update \
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    DMB_SHARED_RETRIEVAL_SAVED_PAGES=1 \
     DMB_DEPLOYMENT_ENVIRONMENT=production \
     DMB_MODEL_POLICY_ROOT=/app \
     DMB_DOTENV_ROOT=/app \
