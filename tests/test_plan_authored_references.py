@@ -118,6 +118,13 @@ def test_ordinary_plan_finds_different_saved_source_after_discussion(
                   if row["operation"] == "turn_admission_receipt_preparation"]
     assert not history["failed"] and history["metrics"]["sql_select"]["count"] > 0
     assert history["end_offset_ms"] <= admission["start_offset_ms"]
+    for trace in (first, continued):
+        work = {row["operation"]: row for row in trace["retrieval_work"]}
+        [writer_app] = [row for row in trace["app_storage"] if row["operation"] == "authorize_native_writer"]
+        assert work["writer_packet_composition"]["end_offset_ms"] <= work["writer_sdk_preparation"]["start_offset_ms"]
+        assert work["writer_sdk_preparation"]["end_offset_ms"] <= work["writer_wire_validation"]["start_offset_ms"]
+        assert work["writer_pre_app_authorization"]["end_offset_ms"] <= writer_app["start_offset_ms"]
+        assert writer_app["end_offset_ms"] <= trace["writer_timing"]["ready_offset_ms"]
 
 
 @pytest.mark.parametrize('mixed',[False,True])

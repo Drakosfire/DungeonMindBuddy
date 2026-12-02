@@ -555,6 +555,42 @@ def test_retrieval_work_keeps_occurrence_offsets_and_failure_in_bounded_log_only
     assert PRIVACY_SENTINEL not in json.dumps(saved)
 
 
+def test_writer_preparation_survives_retrieval_work_count_and_byte_limits(monkeypatch):
+    from apps.live_control_server.services import agent_turn_trace as module
+
+    logs = []
+    monkeypatch.setattr(module, "emit_baseline_trace_log", logs.append)
+    monkeypatch.setattr(module, "MAX_RETRIEVAL_WORK_INTERVALS", 4)
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="client",
+        runtime="test", backend="test", mode="graph")
+    for _ in range(6):
+        with trace.measure_host_work("plan_jev_request_preparation"):
+            pass
+    writer_operations = ["writer_packet_composition", "writer_sdk_preparation"]
+    for operation in writer_operations:
+        with trace.measure_host_work(operation):
+            pass
+    trace.finalize_and_log(status="ok")
+    [raw] = logs
+    saved = module.retained_trace_payload(raw)
+    assert saved["retention"]["complete"] is False
+    assert saved["retention"]["original_retrieval_work_intervals"] == 8
+    assert [row["operation"] for row in saved["retrieval_work"]] == [
+        "plan_jev_request_preparation", "plan_jev_request_preparation", *writer_operations,
+    ]
+
+    writer_only = module.retained_trace_payload(dict(
+        raw, spans=[], retrieval_work=saved["retrieval_work"][-2:],
+    ))
+    byte_budget = len((module.LOG_EVENT + " " + trace_json_bytes(writer_only)).encode())
+    monkeypatch.setattr(module, "MAX_LOG_BYTES", byte_budget)
+    trimmed = module.retained_trace_payload(raw)
+    assert [row["operation"] for row in trimmed["retrieval_work"]] == writer_operations
+    assert trimmed["retention"]["original_retrieval_work_intervals"] == 8
+    assert not trimmed["retention"]["complete"]
+    assert len((module.LOG_EVENT + " " + trace_json_bytes(trimmed)).encode()) <= byte_budget
+
+
 def test_retained_jev_transport_bounds_attempt_count_and_keeps_only_host_timings(monkeypatch):
     from apps.live_control_server.services import agent_turn_trace as module
 

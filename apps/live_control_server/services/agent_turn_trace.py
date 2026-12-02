@@ -45,6 +45,18 @@ MAX_JEV_TRANSPORT_ATTEMPTS = 32
 MAX_APP_STORAGE_OPERATIONS = 96
 MAX_RETRIEVAL_WORK_INTERVALS = 64
 
+_WRITER_PREPARATION_OPERATIONS = frozenset({
+    "writer_packet_composition",
+    "writer_evidence_frame",
+    "writer_work_frame",
+    "writer_output_schema",
+    "writer_client_setup",
+    "writer_sdk_preparation",
+    "writer_wire_validation",
+    "writer_pre_app_authorization",
+    "writer_input_accounting",
+    "writer_work_commitment",
+})
 _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "turn_admission_receipt_preparation",
     "pending_rules_restore",
@@ -69,17 +81,7 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "build_writer_selection_authorization",
     "build_writer_selection_sending_acknowledgement",
     "build_writer_selection_response_settlement",
-    "writer_packet_composition",
-    "writer_evidence_frame",
-    "writer_work_frame",
-    "writer_output_schema",
-    "writer_client_setup",
-    "writer_sdk_preparation",
-    "writer_wire_validation",
-    "writer_pre_app_authorization",
-    "writer_input_accounting",
-    "writer_work_commitment",
-})
+}) | _WRITER_PREPARATION_OPERATIONS
 _WORK_INTERVAL_KEYS = ("operation", "start_offset_ms", "end_offset_ms", "failed")
 
 _JEV_TRANSPORT_KEYS = (
@@ -602,6 +604,14 @@ def _log_metrics(value: Any, keys: Iterable[str]) -> dict[str, Any]:
     return _log_scalars(value, keys) if isinstance(value, Mapping) else {}
 
 
+def _discard_latest_non_writer_work(rows: list[dict[str, Any]]) -> bool:
+    for index in range(len(rows) - 1, -1, -1):
+        if rows[index]["operation"] not in _WRITER_PREPARATION_OPERATIONS:
+            del rows[index]
+            return True
+    return False
+
+
 def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
     """Log-only allowlist. The HTTP trace contract is unchanged."""
     out = _log_scalars(trace, (
@@ -678,7 +688,8 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
         if out["spans"]:
             out["spans"].pop()
         elif out.get("retrieval_work"):
-            out["retrieval_work"].pop()
+            if not _discard_latest_non_writer_work(out["retrieval_work"]):
+                out["retrieval_work"].pop()
         elif out["model_calls"]:
             out["model_calls"].pop()
         elif out.get("app_storage"):
@@ -850,7 +861,9 @@ class AgentTurnTraceBuilder:
             with self._host_work_lock:
                 if name in _RETRIEVAL_WORK_OPERATIONS:
                     self._retrieval_work_interval_count += 1
-                    if len(self._retrieval_work) < MAX_RETRIEVAL_WORK_INTERVALS:
+                    if (len(self._retrieval_work) < MAX_RETRIEVAL_WORK_INTERVALS
+                            or (name in _WRITER_PREPARATION_OPERATIONS
+                                and _discard_latest_non_writer_work(self._retrieval_work))):
                         self._retrieval_work.append({
                             "operation": name,
                             "start_offset_ms": round((started - self._started_mono) * 1000, 1),

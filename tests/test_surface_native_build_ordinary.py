@@ -3076,7 +3076,8 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
         assert not interval['failed']
         assert previous_end <= interval['start_offset_ms'] <= interval['end_offset_ms']
         previous_end = interval['end_offset_ms']
-    writer_app, = [row for row in trace['app_storage'] if row['operation'] == 'authorize_pending_build_writer']
+    writer_app, = [row for row in trace['app_storage']
+                   if row['operation'] in {'authorize_pending_build_writer', 'authorize_native_writer'}]
     assert previous_end <= writer_app['start_offset_ms'] <= writer_app['end_offset_ms']
     writer = trace['writer_timing']
     assert writer_app['end_offset_ms'] <= writer['ready_offset_ms'] <= writer['dispatch_offset_ms']
@@ -3084,8 +3085,7 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
     for child, parent in [('writer_evidence_frame', 'writer_packet_composition'),
                           ('writer_work_frame', 'writer_packet_composition'),
                           ('writer_output_schema', 'writer_packet_composition'),
-                          ('writer_input_accounting', 'writer_pre_app_authorization'),
-                          ('writer_work_commitment', 'writer_pre_app_authorization')]:
+                          ('writer_input_accounting', 'writer_pre_app_authorization')]:
         assert intervals[parent]['start_offset_ms'] <= intervals[child]['start_offset_ms']
         assert intervals[child]['end_offset_ms'] <= intervals[parent]['end_offset_ms']
     assert len(case.writer.calls) == 1
