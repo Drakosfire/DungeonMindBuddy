@@ -4,9 +4,11 @@ The user’s request authorizes scoped work. Handoffs are optional. Honor existi
 
 Buddy owns product behavior. DungeonOverMind owns cross-repository decisions. Before editing, reviewing or merging, fetch `origin/main` and check overlapping PRs and shared resources. Start fresh branches from fetched main. Keep local main unchecked out.
 
-Deliver one reviewable outcome per PR. Verify, inspect the cumulative diff, commit, push and open the PR. Merge when dependencies have landed, required checks pass and acceptance gates are satisfied. Executable changes require independent approval of the exact head. Documentation and policy permit self-review. Merge by expected SHA and verify.
+Unless the user explicitly narrows the task, completion includes merging the PR. For changes to shipped Buddy behavior, also deploy to production and verify the requested workflow live.
 
-A production fix authorizes routine cutover. Follow the [deployment runbook](Docs/Runbooks/RUNBOOK-buddy-production-deployment.md), verify rollback compatibility and exercise the requested workflow live, signed in when required.
+Deliver one reviewable outcome per PR. Verify, inspect the cumulative diff, commit, push and open the PR. Once dependencies land, required checks pass and acceptance gates are satisfied, merge by expected head SHA and verify. Executable changes require independent approval of that head. Documentation and policy permit self-review.
+
+The assignment authorizes routine cutover. Follow the [deployment runbook](Docs/Runbooks/RUNBOOK-buddy-production-deployment.md), verify rollback compatibility and test live while signed in when required. If blocked, report the gate and what remains.
 
 ## Review and verification
 
