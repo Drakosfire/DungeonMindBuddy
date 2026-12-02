@@ -97,8 +97,12 @@ semantic ranking and hybrid experiments in the lab. A historical lexical pilot
 is a diagnostic and does not replace the production control.
 
 Use the existing workflow's `capture-context` mode for retrieval-only runs.
-It stops at the authorized writer-ready packet before writer dispatch. Keep
-Gold local and score the retained packet against exact reopened citations.
+It stops at the authorized writer-ready packet before any external writer call.
+For ordinary Build, use a single case in the pinned saved-page `build_sequence`
+manifest with `capture-context --manifest MANIFEST.json --output NEW_OUTPUT
+--writer-transport`. The local sink records the exact prepared request and the
+turn settles as interrupted. Use a fresh capture directory per case. Keep Gold
+local and score the retained packet against exact reopened citations.
 Pin the build, Graph head, source revisions and admission view. Use the same
 questions and evidence budget in both arms. For Wandering Forest, compare
 ordinary Jev with bounded Event traversal at eight passages per arm and report

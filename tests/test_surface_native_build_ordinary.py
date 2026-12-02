@@ -22,6 +22,39 @@ from apps.live_control_server.services.workspace_document_registry import get_wo
 STORED_STATBLOCK_EVIDENCE_ID = "ev:" + "a" * 64
 
 
+def test_build_context_capture_stops_at_local_writer_transport(lane, tmp_path, monkeypatch):
+    from evals.buddy_benchmark import workflow
+    from evals.buddy_benchmark.context_capture import validate_context_packet
+
+    directory = tmp_path / "build-context-capture"
+
+    def capture(client, world, body, _decisions):
+        fields = {"schema", "surface", "owner_scope", "primary_work", "client_work_state",
+                  "graph_request", "graph_selection", "build_authored_references"}
+        template = {key: value for key, value in body.items() if key in fields}
+        return workflow.capture_case(
+            client, world, template, {"id": "build", "question": body["message"]}, directory,
+            context_only=True, writer_transport=True, build_thread_id=body["client_thread_id"],
+        )
+
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, False, False, False,
+        requested_work="discuss", source_need="source_lookup", dispatch=capture, capture_pending=True,
+    )
+    ready = json.loads((directory / "context-ready.json").read_text())
+    request = json.loads((directory / "context-request.json").read_text())
+    terminal = json.loads((directory / "context-stop.json").read_text())
+    packet = validate_context_packet(ready, request, terminal, writer_transport=True)
+    assert packet["request_to_transport_ms"] >= packet["request_to_ready_ms"] >= 0
+    assert ready["surface_id"] == "build"
+    assert terminal["status"] == "captured"
+    assert terminal["writer_io_guard_hits"] == 1
+    assert terminal["transport_sink"]["body_hex"] == request["body_hex"]
+    assert case.turn.status == "interrupted"
+    assert terminal["turn"]["turn_id"] == str(case.turn.turn_id)
+    assert not case.writer.calls
+
+
 @pytest.mark.parametrize('failure,with_draft,saved,proposal',
     [(f,d,s,False) for f,d,s in ([(f,d,False) for f in (None,'revision','node','reference_world') for d in (False,True)]
         +[(None,d,True) for d in (False,True)]+[(f,False,True) for f in ('section_scope','selection_text')])]

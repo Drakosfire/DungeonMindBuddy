@@ -1,10 +1,10 @@
-"""Evaluation-only stop at the real admitted Plan writer-input boundary.
+"""Evaluation-only stop at the real admitted shared writer-input boundary.
 
 No replacement input producer or response is supplied. The ordinary SDK prepares
 its request and APP/Rules authorize it. The default stops before dispatch.
 The opt-in mode instead terminates in a local sink below the dispatch gate.
 """
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -54,6 +54,8 @@ def validate_context_packet(ready, request, terminal, *, writer_transport=None):
             or (str(turn.turn_id), str(turn.conversation_id), turn.world_id, turn.attempt)
             != (ready["turn_id"], ready["conversation_id"], ready["world_id"], ready["attempt"])):
         raise ValueError("Context capture did not retain its interrupted, response-free turn")
+    if turn.graph_context_receipt.work_context.surface_id != ready.get("surface_id", "plan"):
+        raise ValueError("Context packet differs from its captured surface")
     events = [event for event in execution.events
               if isinstance(event, NativeWriterAuthorizedV1)]
     if len(events) != 1:
@@ -130,8 +132,11 @@ def summarize_host_trace(detail, ready, terminal):
 
 
 class ContextCapture:
-    def __init__(self, directory, *, writer_transport=False, detailed_trace=False):
+    def __init__(self, directory, *, writer_transport=False, detailed_trace=False, surface_id="plan"):
+        if surface_id not in {"build", "plan"}:
+            raise ValueError("Context capture requires a shared Build or Plan writer")
         self.directory = Path(directory)
+        self.surface_id = surface_id
         self.writer_transport = writer_transport
         self.detailed_trace = detailed_trace
         self.host_intervals = []
@@ -179,7 +184,9 @@ class ContextCapture:
         def authorize(writer, prepared):
             owner.authorization_calls += 1
             if owner.authorization_calls != 1 or not writer.shared:
-                raise ContextReadyStop("Context capture requires one shared native Plan writer")
+                raise ContextReadyStop("Context capture requires one shared native writer")
+            if writer.adapter.turn.graph_context_receipt.work_context.surface_id != owner.surface_id:
+                raise ContextReadyStop("Context capture requires its pinned surface")
             if original_authorize(writer, prepared) is not True:
                 return False
             # Original authorization has populated writer.record's lifecycle
@@ -188,11 +195,10 @@ class ContextCapture:
             turn, event = writer.adapter.turn, writer.authorization
             if writer.prepared is not prepared:
                 raise ContextReadyStop("Writer lifecycle has not retained its prepared context")
-            if turn.graph_context_receipt.work_context.surface_id != "plan":
-                raise ContextReadyStop("Context capture requires the ordinary Plan owner")
             trace = getattr(writer.adapter, "trace", None)
             owner.ready = {
                 "schema": "dmb_benchmark_context_ready_v1", "world_id": turn.world_id,
+                "surface_id": owner.surface_id,
                 "conversation_id": str(turn.conversation_id), "turn_id": str(turn.turn_id),
                 "attempt": turn.attempt, "authorization_event_id": str(event.event_id),
                 "provider_attempt_id": str(event.provider_attempt_id),
@@ -216,9 +222,32 @@ class ContextCapture:
         async def run(writer, *, transport=None, api_key=None):
             # Below GE's real prepared-request gate, not responses.create: the
             # actual SDK bytes and ordinary authorization must still be built.
-            return await original_run(writer, transport=guard, api_key=api_key)
+            try:
+                return await original_run(writer, transport=guard, api_key=api_key)
+            except (ContextReadyStop, WriterIODenied) as exc:
+                # Keep the stop non-retryable inside the SDK. The Build HTTP
+                # owner settles ordinary exceptions after the SDK has unwound.
+                if owner.surface_id == "build":
+                    raise RuntimeError("Build writer stopped by local context capture") from exc
+                raise
 
-        with patch.object(PlanJevWriter, "authorize", authorize), patch.object(PlanJevWriter, "run", run):
+        with ExitStack() as scope:
+            scope.enter_context(patch.object(PlanJevWriter, "authorize", authorize))
+            scope.enter_context(patch.object(PlanJevWriter, "run", run))
+            if owner.surface_id == "build":
+                from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+
+                execute = BuildJevHarness.execute
+
+                def guard_build_writer(harness, adapter):
+                    # Proposal, image and classic writers share this transport.
+                    with patch.object(harness, "writer_transport", guard):
+                        try:
+                            return execute(harness, adapter)
+                        except WriterIODenied as exc:
+                            raise RuntimeError("Unexpected Build writer stopped by local context capture") from exc
+
+                scope.enter_context(patch.object(BuildJevHarness, "execute", guard_build_writer))
             token = host_work_observer.set(self.record_host_interval) if self.detailed_trace else None
             try:
                 yield self
