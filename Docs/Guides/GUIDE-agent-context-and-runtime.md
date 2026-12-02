@@ -1,9 +1,7 @@
 # Working with Buddy Agent context and runtimes
 
 This is a navigation guide for contributors. The linked decisions, policy and
-code own their respective contracts. Re-anchor on current `main` and the
-applicable handoff before changing a boundary; source on `main` does not by
-itself establish what is deployed.
+code own their respective contracts. Check the serving revision for deployed behavior.
 
 ## Follow a turn
 
