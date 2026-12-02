@@ -3021,8 +3021,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
     adapters, physical_reads = [], []
-    reader_name = "read_direct_native_source"
-    reader = getattr(native_corpus_source, reader_name)
+    reader = native_corpus_source.DirectNativeSourceBatch.read
 
     def read_without_app_lock(*args, **kwargs):
         claim = adapters[-1].fence.renewer._claim
@@ -3034,7 +3033,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         physical_reads.append(claim.turn_id)
         return reader(*args, **kwargs)
 
-    monkeypatch.setattr(native_corpus_source, reader_name, read_without_app_lock)
+    monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", read_without_app_lock)
     from application_state.agent_conversation import native_execution
 
     validate_suffix = native_execution._append_owned_pending_read_events
@@ -3135,7 +3134,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads,
         direct_source=True,
         before_provider=lambda adapter, _: adapters.append(adapter))
-    monkeypatch.setattr(native_corpus_source, reader_name, reader)
+    monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", reader)
     if interrupt_after is not None:
         assert bool(physical_reads) == (interrupt_after == "observation")
         assert case.response.status_code >= 400, case.response.text

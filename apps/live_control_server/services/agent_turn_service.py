@@ -7306,22 +7306,9 @@ def _pending_build_app_access(world_id, authorize_world):
     This grants neither Core source access nor a new permission. The original
     request-scoped owner rechecks current World access on every invocation.
     """
-    if not isinstance(world_id, str) or not world_id or not callable(authorize_world):
-        raise ValueError('Pending Build requires its actual live World authorization owner')
+    from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
 
-    def authorize(conn, turn, pages):
-        from application_state.agent_conversation.build_related_pages import PagePointer, PageReference
-        if turn.world_id != world_id:
-            return False
-        if authorize_world(world_id) is not None:
-            return False
-        if pages is None:
-            return True
-        if type(pages) not in (tuple, list) or any(type(page) not in (PagePointer, PageReference) for page in pages):
-            return False  # App authorization cannot serve as native source authority.
-        return all(page.world_id == world_id for page in pages)
-
-    return authorize
+    return PendingBuildWorldAccess(world_id, authorize_world)
 
 
 def _pending_build_startup_eligible(request, *, principal, durable_turn, authorize_world):
