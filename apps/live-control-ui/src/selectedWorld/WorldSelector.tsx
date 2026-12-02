@@ -99,12 +99,20 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
     }}>
       {compact ? <button ref={createTrigger} className="app-world-selector__create" type="button" aria-label="Start creating a World" aria-controls={menuId} aria-expanded={open && createIntent} onClick={() => {
         opener.current = "create";
+        if (open && createIntent) {
+          setOpen(false);
+          return;
+        }
         setCreateIntent(true);
         setOpen(true);
         if (!open) void refresh();
       }}>Create World</button> : null}
       <button ref={selectTrigger} type="button" aria-controls={menuId} aria-expanded={open} aria-label={compact ? `Switch World: ${worldLabel}` : undefined} title={compact ? `Switch World: ${worldLabel}` : undefined} onClick={() => {
         opener.current = "select";
+        if (open && createIntent) {
+          setCreateIntent(false);
+          return;
+        }
         setCreateIntent(false);
         setOpen((current) => !current);
         if (!open) void refresh();

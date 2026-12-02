@@ -295,3 +295,23 @@ it("explains unavailable hosted creation without offering a mutation", async () 
   expect(screen.queryByLabelText("New World name")).not.toBeInTheDocument();
   expect(createWorldContainer).not.toHaveBeenCalled();
 });
+
+
+it("switches between creation and World selection without another list request", async () => {
+  vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [] });
+  const user = userEvent.setup();
+  render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider>);
+  const create = screen.getByRole("button", {name: "Start creating a World"});
+  const select = screen.getByRole("button", {name: "Switch World: Choose"});
+  await user.click(create);
+  await screen.findByLabelText("New World name");
+  await user.click(select);
+  expect(select).toHaveAttribute("aria-expanded", "true");
+  expect(create).toHaveAttribute("aria-expanded", "false");
+  await user.click(create);
+  expect(create).toHaveAttribute("aria-expanded", "true");
+  expect(listWorldContainers).toHaveBeenCalledTimes(1);
+  await user.click(create);
+  expect(create).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByLabelText("New World name")).not.toBeInTheDocument();
+});
