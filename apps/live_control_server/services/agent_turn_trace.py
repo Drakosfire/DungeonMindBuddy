@@ -69,6 +69,16 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "build_writer_selection_authorization",
     "build_writer_selection_sending_acknowledgement",
     "build_writer_selection_response_settlement",
+    "writer_packet_composition",
+    "writer_evidence_frame",
+    "writer_work_frame",
+    "writer_output_schema",
+    "writer_client_setup",
+    "writer_sdk_preparation",
+    "writer_wire_validation",
+    "writer_pre_app_authorization",
+    "writer_input_accounting",
+    "writer_work_commitment",
 })
 _WORK_INTERVAL_KEYS = ("operation", "start_offset_ms", "end_offset_ms", "failed")
 
