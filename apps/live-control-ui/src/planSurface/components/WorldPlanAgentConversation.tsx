@@ -4458,19 +4458,25 @@ export function WorldPlanAgentConversation({
         conversationReady?.();
       }
       if(!stillPreparing())return;
-      const revisionReady = timing?.startSendWork("committed-revision");
-      const committedRevision: unknown = await getWorldOwnedPlanCommittedRevision(documentId);
+      const committedRevision: unknown = await getWorldOwnedPlanCommittedRevision(
+        documentId, undefined, timing ? step => timing.startSendWork(step) : undefined,
+      );
       if (!stillPreparing()) return;
-      const contentBasis = readCommittedPlanBasis(committedRevision, worldId, documentId, revision);
-      if (!contentBasis) {
-        throw new Error("The committed Plan changed or could not be verified. Refresh the Plan before asking.");
+      const finishVerification = timing?.startSendWork("committed-revision-verification");
+      let contentBasis: ReturnType<typeof readCommittedPlanBasis>;
+      try {
+        contentBasis = readCommittedPlanBasis(committedRevision, worldId, documentId, revision);
+        if (!contentBasis) {
+          throw new Error("The committed Plan changed or could not be verified. Refresh the Plan before asking.");
+        }
+        if (targetAtSubmit && targetBasisAtSubmit
+          && (contentBasis.object_revision !== targetBasisAtSubmit.revision
+            || contentBasis.content_sha256 !== targetBasisAtSubmit.contentSha256)) {
+          throw new Error("The selected card belongs to a different committed Plan revision. Select it again before asking.");
+        }
+      } finally {
+        finishVerification?.();
       }
-      if (targetAtSubmit && targetBasisAtSubmit
-        && (contentBasis.object_revision !== targetBasisAtSubmit.revision
-          || contentBasis.content_sha256 !== targetBasisAtSubmit.contentSha256)) {
-        throw new Error("The selected card belongs to a different committed Plan revision. Select it again before asking.");
-      }
-      revisionReady?.();
       let authoringCapture:import('../../api/planAuthoringReviewApi').PlanOpeningCapture|undefined;
       let placementCatalog:import('../../api/planAuthoringReviewApi').PlanPlacementCatalog|undefined;
       if(frozenComposed || (frozenTarget && editBridge?.sealAuthoring)){

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   getWorldAgentConversationHistory,
+  getWorldOwnedPlanCommittedRevision,
   getExtractionRun,
   getPlanView,
   getWorldAgentTurnContextTrace,
@@ -336,5 +337,34 @@ describe('observed full-history failure boundaries', () => {
         'start exact-receipt-json', 'end exact-receipt-json']);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(String(fetch.mock.calls[0][0])).toContain('/conversation?');
+  });
+});
+
+describe("Plan committed revision observation", () => {
+  it.each([true, false])("observes one current GET and only its own receipt header (correct=%s)", async correct => {
+    const id = "a".repeat(32);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({revision_n: 4}), {
+      headers: {"Content-Type": "application/json", [correct ? "x-buddy-plan-revision-request" : "x-buddy-history-request"]: id},
+    }));
+    const steps: unknown[] = [];
+    await expect(getWorldOwnedPlanCommittedRevision("plan/a", undefined, step => {
+      steps.push(`start ${step}`);
+      return receipt => { steps.push([`end ${step}`, receipt]); };
+    })).resolves.toEqual({revision_n: 4});
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(String(fetchSpy.mock.calls[0][0])).toBe("/api/live/workspace-documents/plan%2Fa/committed-revision");
+    expect(steps).toEqual(["start committed-revision-request", ["end committed-revision-request", correct ? id : undefined],
+      "start committed-revision-json", ["end committed-revision-json", undefined]]);
+  });
+
+  it("closes the JSON stage when successful response JSON is malformed", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{", {headers: {"Content-Type": "application/json"}}));
+    const steps: string[] = [];
+    await expect(getWorldOwnedPlanCommittedRevision("plan", undefined, step => {
+      steps.push(`start ${step}`);
+      return () => { steps.push(`end ${step}`); };
+    })).rejects.toThrow();
+    expect(steps).toEqual(["start committed-revision-request", "end committed-revision-request",
+      "start committed-revision-json", "end committed-revision-json"]);
   });
 });

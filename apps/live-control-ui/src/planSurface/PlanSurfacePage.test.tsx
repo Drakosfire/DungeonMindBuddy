@@ -12,6 +12,7 @@ vi.mock("../api/buildDocumentProposalApi", async original => ({
 }));
 
 import * as liveApi from "../api/liveApi";
+import { BrowserReplyTiming } from "../agentInteraction/browserReplyTiming";
 import * as conversationLibraryApi from "../api/conversationLibraryApi";
 import * as markdownImporter from "../tiptap/markdown/markdownToTiptap";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
@@ -1684,6 +1685,14 @@ it.each(invalidWorldPlanResponses)("refuses an unacknowledged reply and retains 
 it("stops before the Agent call when the committed Plan changed since this view loaded", async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 8);
   const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  const startWork = vi.spyOn(BrowserReplyTiming.prototype, "startSendWork");
+  const revisionRead = vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision);
+  const readRevision = revisionRead.getMockImplementation()!;
+  revisionRead.mockImplementation(async (id, revision, observe) => {
+    observe?.("committed-revision-request")?.("a".repeat(32));
+    observe?.("committed-revision-json")?.();
+    return readRevision(id, revision);
+  });
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}>
       <AgentEnabledPlanPage />
@@ -1697,6 +1706,17 @@ it("stops before the Agent call when the committed Plan changed since this view 
 
   expect(await screen.findByRole("alert")).toHaveTextContent(/committed Plan changed|Refresh the Plan/i);
   expect(postTurn).not.toHaveBeenCalled();
+  expect(revisionRead).toHaveBeenLastCalledWith(savedAgentPlanId, undefined, expect.any(Function));
+  expect(revisionRead.mock.calls.filter(([, , observe]) => observe)).toHaveLength(1);
+  expect(startWork.mock.calls.map(([step]) => step)).toEqual(expect.arrayContaining([
+    "committed-revision-request", "committed-revision-json", "committed-revision-verification",
+  ]));
+  const timing = startWork.mock.instances.at(-1)!;
+  expect(timing.sendIntervals().filter(({step}) => step.startsWith("committed-revision"))).toEqual([
+    expect.objectContaining({step: "committed-revision-request", endMs: expect.any(Number), serverRequestId: "a".repeat(32)}),
+    expect.objectContaining({step: "committed-revision-json", endMs: expect.any(Number)}),
+    expect.objectContaining({step: "committed-revision-verification", endMs: expect.any(Number)}),
+  ]);
   expect(localStorage.getItem(activeThreadStorageKey(planAgentNamespace(), "plan", savedAgentPlanId))).toBeNull();
 });
 
