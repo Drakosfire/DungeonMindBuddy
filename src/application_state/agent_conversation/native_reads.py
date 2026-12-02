@@ -457,7 +457,20 @@ def _body_handle(catalog, retrieval_kind, section_id):
     return handle
 
 
-def _body_group(turn, execution, grants, *, settled=False):
+def _current_body_selection(turn, execution):
+    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_execution import uses_build_source_observation
+    from .native_retrieval import _current_selection_from_execution
+    from .plan_jev_decision import current_selection
+
+    # The locked read producer has already admitted this execution in _owner.
+    if (type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1
+            or uses_build_source_observation(execution)):
+        return _current_selection_from_execution(execution)
+    return current_selection(turn)
+
+
+def _body_group(execution, grants, *, current):
     """Bind an ordered run of unread extents to one selection and its exact catalogs."""
     from . import types as t
     if not grants or len({g.event_id for g in grants}) != len(grants):
@@ -475,16 +488,10 @@ def _body_group(turn, execution, grants, *, settled=False):
     if len(choices) != 1:
         raise ValueError('Native body group lacks its exact producing selection')
     selection = choices[0]
-    if not settled:
-        from .native_context import SurfaceNativeContextReceiptV1
-        from .native_retrieval import _current_selection_from_execution
-        if type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1:
-            current = _current_selection_from_execution(execution)
-            if current.operation != 'select_candidates' or any(h not in current.selected_handles for h in handles):
-                raise ValueError("Native body acquisition was not selected by the current controller")
-            if current.controller_attempt_id != selection.controller_attempt_id:
-                raise ValueError('Native body group changed its current controller')
-        elif any(_selected_controller(turn, h) != selection.controller_attempt_id for h in handles):
+    if current is not None:
+        if current.operation != 'select_candidates' or any(h not in current.selected_handles for h in handles):
+            raise ValueError("Native body acquisition was not selected by the current controller")
+        if current.controller_attempt_id != selection.controller_attempt_id:
             raise ValueError('Native body group changed its current controller')
     positions = [selection.selected_handles.index(h) for h in handles]
     if positions != list(range(positions[0], positions[0] + len(positions))):
@@ -513,9 +520,9 @@ def authorize_body_reads_locked(turn, *, grants):
     fields = {'event_id', 'search_event_id', 'catalog_sha256', 'retrieval_kind', 'section_id'}
     if type(grants) is not tuple or not grants or any(type(g) is not dict or set(g) != fields for g in grants):
         raise ValueError('Native body grants require a nonempty closed group')
+    current = _current_body_selection(turn, execution)
     proposed = tuple(NativeBodyReadAuthorizedV1(**g, sequence=len(execution.events) + i,
-        provider_attempt_id=_selected_controller(turn, _body_handle(
-            _body_catalog(execution, g['search_event_id'], g['catalog_sha256']), g['retrieval_kind'], g['section_id'])))
+        provider_attempt_id=current.controller_attempt_id)
         for i, g in enumerate(grants))
     priors = tuple(_prior_event(execution, g['event_id'], NativeBodyReadAuthorizedV1,
         **{k: v for k, v in g.items() if k != 'event_id'}) for g in grants)
@@ -524,9 +531,9 @@ def authorize_body_reads_locked(turn, *, grants):
                 for prior, grant in zip(priors, proposed, strict=True))
                 or [g.sequence for g in priors] != list(range(priors[0].sequence, priors[0].sequence + len(priors)))):
             raise ValueError('Native body group replay is partial, reordered or cross-controller')
-        _body_group(turn, execution, priors)
+        _body_group(execution, priors, current=current)
         return priors
-    _body_group(turn, execution, proposed)
+    _body_group(execution, proposed, current=current)
     observed = {e.authorization_event_id for e in execution.events if type(e) is NativeBodyReadObservedV1}
     if any(type(e) is NativeBodyReadAuthorizedV1 and e.event_id not in observed for e in execution.events):
         raise ValueError('Native body group has an unresolved capture; automatic replay is forbidden')
@@ -583,7 +590,8 @@ def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
     grouped_capture = type(capture) is tuple
     if grants != issued[:len(grants)] or (not grouped_capture and grants != issued):
         raise ValueError('Native body observations must settle the complete issued group')
-    catalogs, _ = _body_group(turn, execution, issued, settled=any(priors))
+    current = None if any(priors) else _current_body_selection(turn, execution)
+    catalogs, _ = _body_group(execution, issued, current=current)
     from .build_pending_native import read_source_authority
     authority = read_source_authority(receipt, execution)
     members = {catalog.catalog_sha256: catalog.source for catalog in catalogs}
