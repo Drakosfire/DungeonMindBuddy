@@ -245,6 +245,18 @@ On `2e76c8bd75`, a source-required Build POST had **2,012.3 ms** between the App
 
 The shared native writer measures the interval after App authorizes the writer and before prompt capture. The Rules authorization interval nests inside that window and records the existing App calls and driver counts. Owner binding and ledger reload are timed within Rules authorization. Subtract their union before attributing exclusive Rules time. These log-only marks follow the same production code on Build, Plan and Play, including when no Rules lookup was selected. [Shared writer](../../apps/live_control_server/services/plan_jev_writer.py) · [Rules authorization owner](../../apps/live_control_server/services/plan_jev_rules_runtime.py)
 
+On deployed `a982088036`, the new marks survived on a source-required Build and saved-context Plan and Play. Each Rules envelope recorded **two App connections, four SELECT tags and one explicit commit**. None reported a mutation tag. The elapsed and nested intervals were as follows. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46989813371) · [Joined traces, offsets and work counts](https://github.com/Drakosfire/DungeonMindBuddy/pull/5600#issuecomment-7361510826)
+
+| Case | App writer authorization end to prompt capture | Rules authorization | Before owner binding, inside Rules | Owner binding | Ledger reload |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Build source | 3,478.0 ms | 3,477.5 ms | 3,067.3 ms | 1.2 ms | 408.7 ms |
+| Plan saved Plan | 90.8 ms | 90.4 ms | Below 0.1 ms | 0.7 ms | 89.5 ms |
+| Play saved scene | 94.7 ms | 91.6 ms | 3.0 ms | 2.0 ms | 85.9 ms |
+
+The pre-binding portion includes acquiring the moving claim lock. It accounts for nearly all the Build excess over the ledger work. The trace lacks lock wait and holder marks, so the Build sample leaves the cause of this interval open. The older 2.012 s gap also remains unsplit in its own trace. These were different production observations. [Claim-renewal owner](../../apps/live_control_server/services/agent_turn_service.py) · [Joined timing evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/5600#issuecomment-7361510826)
+
+The Build POST lost its browser at **49.695 s** from ASGI ingress. One exact retry returned an error on the same saved attempt. The original worker reached writer-ready at **101.084 s** and durable completion at **117.005 s**. The reply and supporting citation reopened after reload with the saved page intact. Browser timing was unavailable after recovery. Use the interrupted POST for the failure and recovery ledger, since its final body preceded durable completion. Plan and Play saved at **15.432 s** and **13.538 s** on their browser clocks and reopened with the exact saved-context headings. Their joined POST windows bracketed **94.1%** and **95.7%** respectively. [Failure, recovery and browser receipts](https://github.com/Drakosfire/DungeonMindBuddy/pull/5600#issuecomment-7361510826)
+
 ## Measured cost of encoding trace records
 
 Twenty-four alternating local pairs isolated retention projection and UTF-8 JSON encoding using fixed metadata and the same clock. The retained Build shape encoded **37,202 bytes** in a median **1.009 ms**. A synthetic pressure case repeated the same rows to the App and retrieval count limits and took **106.956 ms**. It retained 72 of 96 App rows, zero of 64 retrieval-work rows, and zero ordinary spans. [Encoding probe and results](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
