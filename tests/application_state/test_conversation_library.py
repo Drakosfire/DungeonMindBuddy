@@ -388,6 +388,8 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
         )
         archived = library.read_messages("world-one", cid, limit=2)
         patch.setattr(psycopg.Connection, "connect", classmethod(audited_connect))
+        # psycopg.connect was bound before replacing the class method.
+        patch.setattr(psycopg, "connect", lambda *args, **kwargs: audited_connect(psycopg.Connection, *args, **kwargs))
         selects.clear()
         plain = library.read_active_messages("world-one", limit=2, retry_lineage=True)
         original_connections = connections
