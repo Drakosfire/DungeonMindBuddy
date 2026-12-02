@@ -7,6 +7,7 @@ import { getAppLocationSnapshot, navigatePrimaryAppHref } from "../chrome/appNav
 import type { WorldContainerRecord } from "../api/types";
 import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, useRetrySelectedWorld, useSelectedWorld } from "./SelectedWorldContext";
 import { selectWorldFromLocation, worldScopedSurfaceHref } from "./worldSelectionNavigation";
+import { canChangeWorld } from "./worldChangeGuard";
 
 export function WorldSelector({ compact = false, creationPath = "/plan" }: { compact?: boolean; creationPath?: string } = {}) {
   const auth = useHostedAuthStatus();
@@ -23,6 +24,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [worlds, setWorlds] = useState<WorldContainerRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [worldChangeError, setWorldChangeError] = useState<string | null>(null);
   const [newWorldName, setNewWorldName] = useState("");
   const [creatingWorld, setCreatingWorld] = useState(false);
   const [hostedCreationAvailable, setHostedCreationAvailable] = useState(false);
@@ -57,6 +59,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
     setWorlds([]);
     setNewWorldName("");
     setError(null);
+    setWorldChangeError(null);
     setOpen(false);
     setCreateIntent(false);
     setStatus("idle");
@@ -102,6 +105,10 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
         aria-current={selected.kind === "managed" && selected.worldId === world.world_id ? "true" : undefined}
         onClick={() => {
           if (selected.kind !== "managed" || selected.worldId !== world.world_id) {
+            if (!canChangeWorld()) {
+              setWorldChangeError("Save your statblock review draft before changing Worlds.");
+              return;
+            }
             selectWorldFromLocation(world.world_id);
           }
           setOpen(false);
@@ -151,11 +158,17 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
               <button type="button" onClick={() => void refresh()}>Retry World list</button>
             </div>
           ) : null}
+          {worldChangeError ? <p role="alert">{worldChangeError}</p> : null}
           {!createIntent ? worldOptions : null}
           {canCreate ? <form onSubmit={(event) => {
             event.preventDefault();
             const name = newWorldName.trim();
             if (!canCreate || !name || creatingWorld) return;
+            if (!canChangeWorld()) {
+              setWorldChangeError("Save your statblock review draft before creating a World.");
+              return;
+            }
+            setWorldChangeError(null);
             const startingLocation = getAppLocationSnapshot();
             const startingAuthEpoch = authGuard.current.epoch;
             let requestKey: string | undefined;
@@ -185,9 +198,16 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
                 } catch { /* Completed result is authoritative. */ }
               }
               setNewWorldName("");
-              setOpen(false);
               if (!navigationChanged.current && getAppLocationSnapshot() === startingLocation) {
+                if (!canChangeWorld()) {
+                  setWorldChangeError("World created. Save your statblock review draft before changing Worlds.");
+                  void refresh();
+                  return;
+                }
+                setOpen(false);
                 navigatePrimaryAppHref(worldScopedSurfaceHref(creationPath, world.world_id));
+              } else {
+                setOpen(false);
               }
             }).catch((reason) => {
               if (mounted.current && authGuard.current.epoch === startingAuthEpoch) setError(reason instanceof Error ? reason.message : "World could not be created.");
