@@ -4667,11 +4667,19 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     import psycopg
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_retrieval import current_selection
-    from apps.live_control_server.services import native_graph_reads, plan_source_turn
+    from apps.live_control_server.services import native_graph_reads, native_object_navigation, plan_source_turn
     from apps.live_control_server.services.native_object_navigation import read_selected_objects
 
     adapters, opened_grants = [], []
+    projected_queries = []
     read_selected = native_graph_reads.read_selected
+
+    def read_with_pass_projection(adapter, query, selected_handles, *, catalog):
+        assert catalog.query_sha256 == query.sha256
+        projected_queries.append(catalog.query_sha256)
+        return read_selected_objects(adapter, query, selected_handles, catalog=catalog)
+
+    monkeypatch.setattr(native_object_navigation, "read_selected_objects", read_with_pass_projection)
 
     def read_without_app_lock(context, grant, principal):
         claim = adapters[-1].fence.renewer._claim
@@ -4703,6 +4711,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     monkeypatch.setattr(native_graph_reads, "read_selected", read_selected)
     assert case.response.status_code == 200, case.response.text
     assert case.turn.graph_context_receipt.native_query.schema_ == "dmb_native_build_request_query_v1"
+    assert len(projected_queries) == 1
     events = case.turn.graph_context_execution.events
     conclusion, = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
     assert opened_grants and len(opened_grants) == len(set(opened_grants))

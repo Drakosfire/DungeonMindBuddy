@@ -39,8 +39,8 @@ def object_candidates(catalog, *, statement_attempts, assertion_attempts, examin
         candidates.append(RetrievalCandidate(handle=unit.handle, label=unit.label, kind=kind))
     return tuple(candidates)
 
-def read_selected_objects(adapter, query, selected_handles):
-    """Acquire each selected object's missing support from the durable read state."""
+def read_selected_objects(adapter, query, selected_handles, *, catalog=None):
+    """Acquire missing support, optionally reusing this pass's exact query projection."""
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
 
     if not isinstance(query, NativeGraphQueryV4):
@@ -50,7 +50,8 @@ def read_selected_objects(adapter, query, selected_handles):
         raise ValueError('Native Graph read has an unresolved result')
     if not any(handle.startswith("native-object:") for handle in selected_handles):
         return ()
-    catalog = object_record_catalog(query)
+    if catalog is None:
+        catalog = object_record_catalog(query)
     results = []
     for family, (_, _, attempted, _) in state.items():
         ids = catalog.record_ids(selected_handles, assertion=family == 'assertion', attempted=attempted)
