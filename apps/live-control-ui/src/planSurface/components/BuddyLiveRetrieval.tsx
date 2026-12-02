@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { RetrievalFrame } from '../../api/buildConstructionStream'
-import { layoutTrail, Trail, RetrievalIntent } from './BuddyRetrievalReplay'
+import { layoutTrail, Trail, RetrievalIntent, RetrievalSourceBeat } from './BuddyRetrievalReplay'
 
 const noPruning = new Set<string>()
 const resolve = <T,>(node: T) => node
@@ -22,11 +22,11 @@ export default function BuddyLiveRetrieval({ frames }: { frames: readonly Retrie
         { node_id: frame.to_id, label: frame.to_label ?? '', kind: 'object' },
       ],
     },
-  } : { result: { nodes: [] } }), 6), [frames])
+  } : { result: { nodes: [] } })), [frames])
 
   const frame = frames[index]
   if (!frame) return null
-  return <section className="buddy-retrieval-replay" aria-label="Live retrieval trail">
+  return <section className="buddy-retrieval-replay buddy-crawl" aria-label="Live retrieval trail">
     {layout.objects.size > 0 && frames.slice(0, index + 1).some(item => item.stage === 'hop') && <Trail layout={layout} active={index} wide={false} resolve={resolve}
       pruned={noPruning} reveal inspectedId={null} />}
     <div role="status">
@@ -34,9 +34,7 @@ export default function BuddyLiveRetrieval({ frames }: { frames: readonly Retrie
         <p>How Buddy will find context</p>
         <RetrievalIntent options={frame.options} selected={frame.selected} />
       </> : frame.stage === 'native_retrieval' ? <p>Searching the World Graph…</p>
-        : frame.stage === 'source' ? <p>{frame.operation === 'search'
-          ? 'Searching saved World sources…'
-          : frame.label ? `Reading ${frame.label}` : 'Reading a saved World source…'}</p>
+        : frame.stage === 'source' ? <RetrievalSourceBeat {...frame} />
         : frame.stage === 'pruning' ? <>
           <p>Buddy excluded {frame.total} {frame.total === 1 ? 'candidate' : 'candidates'} during relevance review.</p>
           {frame.labels.length > 0 && <ul>{frame.labels.map((label, position) =>
