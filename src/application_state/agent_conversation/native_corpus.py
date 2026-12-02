@@ -951,7 +951,8 @@ def resolve_prior_body_citation(current, prior, reference, *, history_turn_ids):
     return completion.answer_segments[citation.segment_index].text, passage
 
 
-def selected_batch_covering_reads(execution, selection, handle, *, before_sequence=None, require_passage=False):
+def selected_batch_covering_reads(execution, selection, handle, *, before_sequence=None, require_passage=False,
+                                  current_selection_only=False):
     """Exact source extent already obtained by this acknowledged read batch."""
     if (not handle.startswith('native-body:') or selection.operation != 'select_candidates'
             or handle not in selection.selected_handles):
@@ -976,7 +977,7 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
     return tuple(e.event_id for e in events if isinstance(e, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1))
         and e.excerpt is not None
         and (e.sequence > selection.sequence or (
-            plan and e.excerpt.selector_policy == 'native_full_document_v1'
+            plan and not current_selection_only and e.excerpt.selector_policy == 'native_full_document_v1'
             and section.byte_end - section.byte_start < catalog.body_bytes))
         and identity(catalogs[e.excerpt.catalog_sha256]) == identity(catalog)
         and (not require_passage or _is_writer_passage(e, catalogs[e.excerpt.catalog_sha256])

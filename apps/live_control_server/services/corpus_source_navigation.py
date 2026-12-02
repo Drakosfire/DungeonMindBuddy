@@ -791,7 +791,7 @@ class NativeBodyNavigation:
             return next(e for e in result[0].graph_context_execution.events if e.event_id == fields['event_id'])
         return result[0].graph_context_execution.events[-1]
 
-    def _fulfilled_in_current_selection(self, handle):
+    def _fulfilled_in_current_selection(self, handle, *, current_selection_only=False):
         """A prior read in this acknowledged batch may cover a selected section.
 
         The controller can select a full document and one of its sections at
@@ -803,13 +803,14 @@ class NativeBodyNavigation:
         owner = self.adapter.fence.renewer
         with owner._lock:
             if owner._session is not None:
-                return owner._session.covers_source_selection(handle)
+                return owner._session.covers_source_selection(handle, current_selection_only=current_selection_only)
             turn = self.adapter.fence.turn
         from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
         execution = turn.graph_context_execution
         return bool(selected_batch_covering_reads(
             execution, current_selection(turn), handle,
             require_passage=type(getattr(execution.policy, "action", None)) in (NativePlanActionV2, NativePlanActionV3),
+            current_selection_only=current_selection_only,
         ))
 
     def select(self, handles):
@@ -898,9 +899,14 @@ class NativeBodyNavigation:
                         position = selection_handles.index(handle)
                         following_selections = selection_handles[position + 1:]
                         for following, selected in zip(handles[index + 1:], following_selections):
-                            if (following != selected or not following.startswith('native-body:')
-                                    or following not in offered
-                                    or self._fulfilled_in_current_selection(following)):
+                            if following != selected or not following.startswith('native-body:'):
+                                break
+                            if self._fulfilled_in_current_selection(following):
+                                if not self._fulfilled_in_current_selection(following, current_selection_only=True):
+                                    break
+                                completed_handles.add(following)
+                                continue
+                            if following not in offered:
                                 break
                             following_sha, following_section = following.removeprefix('native-body:').split(':', 1)
                             if 'native-full-document:' + following_sha in selection_handles:

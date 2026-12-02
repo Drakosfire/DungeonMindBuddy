@@ -965,6 +965,45 @@ def test_selected_body_batch_settles_exact_members_in_order(application_state_ds
     assert fixture.service.inspect_turn(world_id=settled.world_id, turn_id=settled.turn_id) == settled
 
 
+def test_body_group_reuses_pregrant_coverage_without_recapturing_the_gap(application_state_dsn, lane):
+    from application_state.agent_conversation.native_corpus import select_native_body_excerpt
+    from application_state.agent_conversation.native_reads import NativeBodyCapture
+    from application_state.errors import ApplicationStateValidationError
+
+    fixture, search, specifications = selected_body_group(lane, application_state_dsn)
+    catalog = search.catalogs[0]
+    first, middle, last = specifications(catalog)
+    grants = (first, last)
+    with pytest.raises(ApplicationStateValidationError, match='only covered sections'):
+        append_native(fixture, 'authorize_native_body_reads', grants=grants)
+
+    append_native(fixture, 'authorize_native_body_reads', grants=(middle,))
+    bodies = capture(lane).bodies
+    member = catalog.source
+    text = bodies[member.artifact.source_artifact_id, member.revision.source_revision_id]
+    material = NativeBodyCapture(catalog.authority, member, text)
+    covered, _ = append_native(fixture, 'observe_native_body_reads', capture=(material,),
+        reads=(dict(event_id=uuid4(), authorization_event_id=middle['event_id']),))
+    before = fixture.current
+
+    append_native(fixture, 'authorize_native_body_reads', grants=grants)
+    assert fixture.current.revision == before.revision + 1
+    reads = tuple(dict(event_id=uuid4(), authorization_event_id=grant['event_id']) for grant in grants)
+    append_native(fixture, 'observe_native_body_reads', reads=reads, capture=(material,))
+    after = fixture.current
+    assert after.revision == before.revision + 2
+    events = after.graph_context_execution.events
+    assert events[:len(before.graph_context_execution.events)] == before.graph_context_execution.events
+    assert covered.excerpt == select_native_body_excerpt(catalog, text, middle['section_id'])
+    assert [event.excerpt for event in events[-len(reads):]] == [
+        select_native_body_excerpt(catalog, text, grant['section_id']) for grant in grants
+    ]
+    _, grant_fresh = append_native(fixture, 'authorize_native_body_reads', grants=grants)
+    _, observation_fresh = append_native(fixture, 'observe_native_body_reads', reads=reads, capture=(material,))
+    assert not grant_fresh and not observation_fresh
+    assert fixture.current == after
+
+
 def test_native_body_observation_rejects_stale_claim_before_capture(application_state_dsn, lane):
     from application_state.errors import ApplicationStateConflictError
 

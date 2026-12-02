@@ -1058,6 +1058,8 @@ def test_actual_controller_full_document_offers_keep_distinctive_query_matches(s
 @pytest.mark.parametrize("family", ["plan-v1", "plan-v2", "build"])
 @pytest.mark.parametrize("covered", [False, True])
 def test_batch_coverage_preserves_exact_native_plan_passage_requirement(monkeypatch, family, covered):
+    from threading import RLock
+
     from application_state.agent_conversation import native_corpus, plan_jev_decision
     from application_state.agent_conversation.native_execution import NativePlanActionV2
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
@@ -1075,14 +1077,16 @@ def test_batch_coverage_preserves_exact_native_plan_passage_requirement(monkeypa
     selection = object()
     monkeypatch.setattr(plan_jev_decision, "current_selection", lambda actual: selection if actual is turn else None)
     calls = []
-    def covering(actual_execution, actual_selection, handle, *, require_passage):
+    def covering(actual_execution, actual_selection, handle, *, require_passage, current_selection_only):
         assert actual_execution is execution and actual_selection is selection
         assert handle == "native-body:exact"
+        assert not current_selection_only
         calls.append(require_passage)
         return (uuid4(),) if covered else ()
     monkeypatch.setattr(native_corpus, "selected_batch_covering_reads", covering)
     navigator = object.__new__(NativeBodyNavigation)
-    navigator.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
+    fence = SimpleNamespace(turn=turn, renewer=SimpleNamespace(_lock=RLock(), _session=None))
+    navigator.adapter = SimpleNamespace(fence=fence)
     assert navigator._fulfilled_in_current_selection("native-body:exact") is covered
     assert calls == [family == "plan-v2"]
 
