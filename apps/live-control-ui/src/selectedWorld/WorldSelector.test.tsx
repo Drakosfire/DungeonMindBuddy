@@ -291,12 +291,23 @@ it("does not steal focus when the World list finishes after the user moves on", 
   const user = userEvent.setup();
   render(<><SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider><button>Another action</button></>);
   await user.click(screen.getByRole("button", { name: "Start creating a World" }));
-  expect(screen.getByText("Loading Worlds…")).toBeInTheDocument();
-  expect(screen.queryByText(/World creation is not available here/i)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Another action" }));
   await act(async () => resolveList({ schema_version: "dmb_world_container_registry_v1", records: [] }));
   expect(screen.getByLabelText("New World name")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Another action" })).toHaveFocus();
+});
+
+it("waits for the hosted registry before explaining creation availability", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ status: "authenticated", subject: "owner-a" })));
+  let resolveList!: (value: Awaited<ReturnType<typeof listWorldContainers>>) => void;
+  vi.mocked(listWorldContainers).mockReturnValue(new Promise((resolve) => { resolveList = resolve; }));
+  const user = userEvent.setup();
+  render(<HostedAuthGate enabled><SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider></HostedAuthGate>);
+  await user.click(await screen.findByRole("button", { name: "Start creating a World" }));
+  expect(screen.getByText("Loading Worlds…")).toBeInTheDocument();
+  expect(screen.queryByText(/World creation is not available/i)).not.toBeInTheDocument();
+  await act(async () => resolveList({ schema_version: "dmb_world_container_registry_v1", records: [], creation_available: false }));
+  expect(screen.getByText("World creation is not available for this account on this deployment.")).toBeInTheDocument();
 });
 
 it("explains unavailable hosted creation without offering a mutation", async () => {
