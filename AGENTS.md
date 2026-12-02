@@ -6,7 +6,7 @@ Buddy owns product behavior. DungeonOverMind owns cross-repository decisions. Be
 
 Unless the user explicitly narrows the task, completion includes merging the PR. For changes to shipped Buddy behavior, also deploy to production and verify the requested workflow live.
 
-Deliver one reviewable outcome per PR. Verify, inspect the cumulative diff, commit, push and open the PR. Once dependencies land, required checks pass and acceptance gates are satisfied, merge by expected head SHA and verify. Executable changes require independent approval of that head. Documentation and policy permit self-review.
+Keep PRs tight and easy to review: deliver one coherent outcome per PR, with required tests and documentation. Use nano commits that each cover one concern and tell the review story in build order; small commits do not make an oversized PR reviewable. Verify, inspect the cumulative diff, commit, push and open the PR. Once dependencies land, required checks pass and acceptance gates are satisfied, merge by expected head SHA and verify. Executable changes require independent Bugbot review and approval of that head. Documentation and policy permit self-review.
 
 The assignment authorizes routine cutover. Follow the [deployment runbook](Docs/Runbooks/RUNBOOK-buddy-production-deployment.md) and test live while signed in when required. If blocked, report the gate and what remains.
 
@@ -28,7 +28,7 @@ Update the [action catalog](evals/plan-authoring-benchmark.md#action-catalog) wh
 
 Keep host metadata out of serialized model inputs, including tool results. Resolve model-facing aliases on the host. Follow the [prompt policy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/Guides/GUIDE-model-prompt-context-boundary.md).
 
-Paid calls are authorized for assigned work. TypeSafe Jev and Buddy’s configured OpenAI writer may receive the request and Buddy-selected Elderwyld context. Isolate benchmarks, disable the writer for retrieval benchmarks, keep gold and evaluator notes local, and record usage and available costs.
+Paid model calls are authorized for assigned work and goals, including experiments, controls and retries, without per-call approval. TypeSafe Jev and Buddy’s configured OpenAI writer may receive the request and the user's corpus context selected for the task, including Elderwyld. Isolate benchmarks, disable the writer for retrieval benchmarks, keep gold and evaluator notes local, and record usage and available costs.
 
 ## Reporting
 

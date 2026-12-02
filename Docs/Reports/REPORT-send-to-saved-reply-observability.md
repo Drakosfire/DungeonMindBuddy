@@ -54,6 +54,26 @@ Read the rows top to bottom. They partition **38,868.5–71,272.3 ms** on the se
 
 The source span named `native_source_materialization` totals **6.280 s across the turn**. It is cumulative and includes World checks on the call path. It cannot be added to the source windows or the settled pass. The exact source grants and settlements above come from the [shared source navigator](../../apps/live_control_server/services/corpus_source_navigation.py), the [Core source adapter](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py), and the [shared retrieval driver](../../apps/live_control_server/services/plan_jev_driver.py). The final ballot belongs to the [Build writer-selection driver](../../apps/live_control_server/services/build_jev_writer_selection.py) and its [ordinary harness](../../apps/live_control_server/services/build_jev_harness.py).
 
+### Where the named App time went
+
+Both retained Build runs had nine nonoverlapping App rows between the fourth response body and the fifth dispatch. The rows had identical counts in the metric categories below. Amounts are cumulative seconds within the named App windows. A locked-load scope includes SELECTs and row transfer. The write/readback scope includes SQL and acknowledgement checks. A statement can mutate data and still have a SELECT command tag, as the execution-event suffix insert does. The driver timers include the round trip. [Storage measurement owner](../../src/application_state/storage_observation.py) · [Locked image and suffix write](../../src/application_state/agent_conversation/repository.py)
+
+| Observed scope | Count in each run | `5ef3400eac`, s | `a7916d0835`, s |
+| --- | ---: | ---: | ---: |
+| Connection setup | 34 | 1.299 | 1.316 |
+| Driver SELECT tag | 197 | 2.578 | 2.444 |
+| Driver mutation tag | 17 | 0.068 | 0.092 |
+| Locked load | 24 | 1.808 | 1.789 |
+| Turn decode and validation | 8 | 4.075 | 3.887 |
+| Execution validation | 13 | 3.444 | 3.805 |
+| Write and readback | 8 | 0.301 | 0.279 |
+| Explicit root commit | 12 | 0.269 | 0.651 |
+| Named App wall time | 9 rows | 16.907 | 18.535 |
+| Outside the named App rows | — | 15.497 | 12.991 |
+| Fourth body to fifth dispatch | — | 32.404 | 31.526 |
+
+The metric sum overstates measured coverage whenever scopes nest. Even if every metric were disjoint, subtracting their sum would still leave at least **3.06 s** and **4.27 s** unassigned *inside* the named App rows. These are lower bounds, separate from the time outside the rows. The baseline batch closure illustrates the owner sequence. It took **3.490 s** and recorded one Turn decode at **1.036 s** and two execution-validation calls totaling **0.822 s**. The service loads the owned turn, validates the pending execution, runs the closed producer, then validates the appended execution before persisting it. The next Build replay had the same counts and spent **2.158 s** on that operation. These timings establish where time accumulated in each capture. The replay does not isolate the effect of a code change. [Pending source operation](../../src/application_state/agent_conversation/service.py) · [Baseline production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5522#issuecomment-7346718180) · [Replay production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
+
 ## Deployed writer-selection timing
 
 The signed-in Build replay at `a7916d0835`, trace `agent-trace-4762af38c58e`, saved its reply in **117.595 s** and reopened both citations. The verified writer packet was ready **85.688 s** from server trace start. The new marks account for **2,869.2 of 2,883.2 ms** between the end of the settled pass and the start of App authorization. This leaves **14.0 ms** in transitions between measured stages. The two live turns used the same question and variable provider output. [Deployment and correlated trace](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
@@ -68,9 +88,62 @@ The signed-in Build replay at `a7916d0835`, trace `agent-trace-4762af38c58e`, sa
 
 The first catalog took **2.1 ms inside initialization**. All four catalog constructions took **5.9 ms** across the turn. Initialization still needs a split among the terminal proof, frozen opening request read, semantic state and question construction. App authorization, protected prompt capture and SDK-entry acknowledgement are separately bracketed in the receipt. The log retained all **33** work rows, **42** App rows and **5** Jev attempts. It retained **37 of 49** ordinary spans. [Phase offsets and retention](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
 
+Two provider-free ordinary Build fixtures at `0aff42d9a4` timed the calls inside initialization. With an explicit Graph reference, the total was **0.489 ms**, including **0.120 ms** for the catalog and **0.208 ms** to reprove the native terminal state. The pending Build fixture with a settled native-source batch took **1.470 ms**, including **0.127 ms** for the catalog, **0.974 ms** for the terminal proof and **0.176 ms** to reopen the frozen opening request. The actual protected file read and verification took **0.169 ms inside that last interval**. These short local runs prove the measurement boundaries. Neither reproduced the production delay. On the live route the terminal proof and reopening of the protected prompt need separate timings before the 2.7 s can be assigned. [Writer selection owner](../../apps/live_control_server/services/build_jev_writer_selection.py) · [Frozen request lookup](../../apps/live_control_server/services/build_pending_app_pages.py) · [Protected file reader](../../apps/live_control_server/services/agent_prompt_evidence.py)
+
 ## Measured cost of encoding trace records
 
-Twenty-four alternating local pairs isolated retention projection and UTF-8 JSON encoding using fixed metadata and the same clock. The retained Build shape encoded **37,202 bytes** in a median **1.009 ms**. A synthetic pressure case repeated the same rows to the App and retrieval count limits and took **106.956 ms**. It retained 72 of 96 App rows, zero of 64 retrieval-work rows, and zero ordinary spans. The synthetic case measures a potential cost under pressure. The ordinary browser-facing cost and the visualizer-open cost still require their own pairs. [Encoding probe and results](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
+Twenty-four alternating local pairs isolated retention projection and UTF-8 JSON encoding using fixed metadata and the same clock. The retained Build shape encoded **37,202 bytes** in a median **1.009 ms**. A synthetic pressure case repeated the same rows to the App and retrieval count limits and took **106.956 ms**. It retained 72 of 96 App rows, zero of 64 retrieval-work rows, and zero ordinary spans. [Encoding probe and results](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
+
+### Local ordinary Build comparison
+
+At `fd3671acc6`, six alternating pairs per case used the ordinary Build HTTP route and harness with a fixed synthetic World, in-memory Core and fixed-response Jev and writer transports. The normal App fixture reset one disposable PostgreSQL clone before each arm. The independent monotonic clock started at the in-process HTTP client request and ended at the terminal response. Both arms retained product settlement, receipts and replay. The enabled arm collected phase, work, App and transport records and encoded them to memory. The disabled arm skipped those diagnostic records and emission. The comparison excludes actual browser input and render, the streaming HTTP route, network timing, log I/O and the visualizer. [Ordinary Build fixture](../../tests/test_surface_native_build_ordinary.py) · [App fixture and reset](../../tests/application_state/database_fixture.py)
+
+Each cell gives the median paired difference in milliseconds, enabled minus disabled, followed by the observed range. The request-start clock reports a nominal 1 ns resolution. Variability between pairs is much larger.
+
+| HTTP request start to | Anchored difference [min, max] | Source-required difference [min, max] |
+| --- | ---: | ---: |
+| First Jev dispatch | +8.3 [−11.4, +33.7] | −0.7 [−5.0, +31.2] |
+| Verified writer-ready | +32.0 [+0.6, +130.9] | +18.1 [−26.0, +316.5] |
+| Local writer dispatch | +32.9 [+4.3, +126.3] | +19.3 [−30.7, +312.9] |
+| Local writer SDK result | +32.9 [+4.3, +143.0] | +19.3 [−30.6, +312.9] |
+| Reply captured by host | +32.2 [+1.3, +140.9] | +21.0 [−32.5, +307.9] |
+| Durable writer completion | +31.7 [−3.2, +141.4] | +26.1 [−32.2, +308.2] |
+| Terminal HTTP response | +33.1 [−1.2, +142.7] | +34.4 [−24.1, +317.3] |
+
+The enabled arm spent a median **1.407 ms** encoding its approximately 40 KB anchored trace and **8.426 ms** encoding its approximately 48 KB source-required trace. The anchored trace retained all 53 spans. The source trace retained 47 of 59, plus all 39 App and 36 work rows. Both arms made equal counted calls within each pair. Anchored used 363 driver SELECTs, 38 mutation-tagged statements, 66 explicit commits, three Jev calls and one writer call, with none of the four watched source adapter operations. Source-required used 671 SELECTs, 71 mutation-tagged statements, 96 commits, five Jev calls, one writer call and seven watched source adapter calls. These are fixture counts for the entire HTTP route. They include read-only commits and say nothing about database rows scanned.
+
+The paired provider response JSON, saved reply text and segment text matched. Replaying each saved request returned its existing completion and made no further provider calls. Source-required reopened two citations per turn and the ordered excerpt digests matched across arms. The anchored completion matched after accounting for fresh turn identifiers and verifying each completion against its own receipt digest. The source completion still differed in its Graph assertion citations. An earlier probe let the synthetic World identity vary, and the order of two equal-content-set excerpts differed in five of six source pairs. The fixed World resolved that ordering difference in these trials. The remaining Graph binding variation keeps source-required completion parity open.
+
+The encoding comparison isolates part of diagnostic cost. The HTTP deltas include phase collection, in-memory encoding and normal fixture timing variation. Their observed ranges are too wide to resolve a single-digit millisecond HTTP cost or put an upper bound on production overhead.
+
+### Local browser Send and saved render
+
+The local measurement covers the real Build composer, streaming HTTP route, writer preview, verified saved transcript and reload. It used the Buddy application tree at `ff31e997aa`, a production-mode UI bundle with a test-only switch for the Build timing observer, loopback Chrome, fixed Jev and streaming writer responses, synthetic in-memory Core, and one disposable PostgreSQL App clone reset between arms. The browser switch bypassed the diagnostic timing object only. Both arms followed the same submission, streaming, validation, settlement and replay paths. The host switch skipped diagnostic phase and storage spans, transport record collection and diagnostic emission. Required context records and recovery remained enabled. [Browser timing owner](../../apps/live-control-ui/src/agentInteraction/browserReplyTiming.ts) · [Ordinary stream owner](../../apps/live_control_server/services/build_construction_stream.py)
+
+Both arms used independent browser click, fetch and DOM observers. A loopback ASGI clock endpoint bracketed the browser-to-host offset with eight same-origin round trips before and eight after each Send. Every trial had an overlapping bound, **0.493–0.763 ms** wide. Aligned server milestones use its midpoint. Browser render measurements use DOM availability before paint. Network conditions, hosted auth, production PostgreSQL and the production log sink require their own verification.
+
+Six alternating pairs per case completed. Values are from the click to each milestone. The paired columns give the median of the on-minus-off differences and the observed range, in milliseconds.
+
+| Send to | Anchored on / off | Anchored paired change [range] | Source-required on / off | Source-required paired change [range] |
+| --- | ---: | ---: | ---: | ---: |
+| Browser fetch | 55.5 / 55.2 | +0.6 [−0.6, +1.6] | 55.1 / 55.4 | −0.1 [−1.4, +0.7] |
+| ASGI ingress | 56.7 / 56.3 | +0.7 [−0.5, +2.0] | 56.2 / 56.6 | −0.1 [−1.5, +0.8] |
+| First Jev dispatch | 387.3 / 387.5 | +1.0 [−10.4, +13.0] | 383.8 / 387.4 | −3.4 [−36.2, +32.4] |
+| Verified writer-ready | 1,097.3 / 1,074.9 | +22.0 [−1.9, +86.1] | 2,107.9 / 2,101.9 | +10.4 [−18.4, +44.9] |
+| Local writer dispatch | 1,160.2 / 1,138.6 | +21.7 [−5.4, +82.2] | 2,177.3 / 2,170.5 | +11.8 [−20.8, +41.7] |
+| First usable preview | 1,162.6 / 1,141.1 | +21.7 [−5.4, +441.4] | 2,182.2 / 2,175.3 | +11.8 [−20.6, +41.5] |
+| End of HTTP response | 1,349.4 / 1,328.8 | +27.1 [−14.2, +457.6] | 2,423.8 / 2,399.1 | +25.7 [+2.8, +60.4] |
+| Saved reply in the DOM | 1,375.8 / 1,355.6 | +29.3 [−15.2, +453.6] | 2,451.2 / 2,424.9 | +25.9 [+4.2, +61.4] |
+
+The source-required case had the most consistent difference from first preview to the end of the response. The median paired increase in that interval was **17.7 ms**, with all six between **11.4 and 23.4 ms**. The main diagnostic record took **16.431 ms** to project and encode, followed by **0.077 ms** to write to a local file sink. It occupied about 47.7 KB and retained 24 of 48 ordinary spans and all 47 App and 41 retrieval-work rows. Anchored took **0.900 ms** to encode and **0.073 ms** to write, at about 23.1 KB with 25 of 25 spans. Projection runs before the response ends and its direct measurement accounts for most of the observed difference in the source tail. Per-span collection and production log I/O remain unquantified. In the anchored case one pair differed by about **359 ms** between writer dispatch and preview despite the same fixture output. The trace leaves that difference unexplained.
+
+Across the six pairs, the 95% paired-mean interval half-width for Send to first Jev was **9 ms anchored** and **26 ms source-required**. For Send to saved render it was **219 ms anchored** and **24 ms source-required**. These describe sampling precision under the paired-mean assumptions. The anchored outlier makes its saved-render estimate particularly unstable.
+
+Both arms received the same fixture-provider response JSON, produced matching completion evidence after normalizing fresh turn identifiers and checking receipt bindings, and reopened the saved reply. Both reopened two exact source citations in each source-required trial. Replay made no further provider calls. Anchored made two Jev calls with zero observed native source adapter calls. Source-required made seven Jev calls and seven observed native source adapter calls. Both made one writer call. Mutation statement counts matched in every pair. Whole-browser SELECT and explicit commit counts varied slightly in both directions. These counts include product reads outside the turn POST and read-only transactions, so the aggregate alone cannot prove identical App work.
+
+Two follow-up pairs per case tagged statements and commits by HTTP request. All four had exact work-count parity inside the turn POST, including **307 SELECTs and 46 commits anchored** and **955 SELECTs and 116 commits source-required**. The differences in the counted Send-to-render interval occurred on the GET routes for conversation history and active messages. The follow-up localizes the variation to those owners in its samples. It leaves the timing and count behavior of the hosted history reads open.
+
+The visualizer was opened after measuring the saved reply. Opening the Trace disclosure took a median **1.1 ms** to display its tabs in both cases. Selecting Execution timeline took **318.4 ms** to display recorded activity on anchored turns (range **315.8–319.6 ms**) and **37.8 ms** on source-required turns (range **32.8–328.5 ms**). Both diagnostics arms rendered the timeline from the required saved context record. Those timings include lazy UI and data access on the visualizer action and are outside Send-to-reply elapsed.
 
 ## Cross-surface observations and remaining work
 
@@ -97,6 +170,61 @@ The table below reconciles the eight retained server traces through writer-ready
 
 The interrupted rows use the interval from wire entry to the interruption where no headers arrived. A successful prior attempt also contributes to Plan's wire total. All three anchored traces retained their ordinary spans and still have unallocated time. The source cases have both retention losses and boundaries that lacked individual measurements. [Interrupted turns and trace retention](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209)
 
+### Before the first Jev dispatch
+
+Offsets are milliseconds from server trace start. Measured coverage is the union of the named App and retained host intervals clipped to first dispatch, excluding the dispatch and admission envelopes. The remainder is elapsed time without an exclusive attribution. The open windows can contain work observed by an envelope or lost to retention. This clock begins inside the route and does not cover browser preparation or all ingress and authentication. [Trace identities and browser bindings](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209)
+
+| Case | First dispatch | Measured coverage | Unallocated total | Largest unallocated interval | Interval duration |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Build anchored | 2,155.7 | 1,839.8 | 315.9 | 136.5–285.6 | 149.1 |
+| Build source | 5,578.5 | 4,233.8 | 1,344.7 | 0.0–923.8 | 923.8 |
+| Plan anchored | 7,202.1 | 3,584.6 | 3,617.5 | 1,244.4–4,663.7 | 3,419.3 |
+| Plan source | 4,832.3 | 2,629.5 | 2,202.8 | 404.1–2,512.0 | 2,107.9 |
+| Play anchored | 4,428.2 | 2,195.0 | 2,233.2 | 453.2–2,649.2 | 2,196.1 |
+| Play source | 5,129.3 | 2,663.7 | 2,465.6 | 579.8–2,999.9 | 2,420.1 |
+| Plan interrupted | 4,553.8 | 2,170.3 | 2,383.5 | 293.1–2,624.0 | 2,330.9 |
+| Play interrupted | 4,207.1 | 2,261.1 | 1,946.0 | 616.6–2,518.1 | 1,901.5 |
+
+On anchored Plan, runtime creation ended at **1,244.4 ms**, the admission envelope opened at **1,443.0 ms**, and the first named App acceptance operation began at **4,663.7 ms**. All 22 ordinary spans survived. The ordinary path creates a policy adapter, conditionally reads canonical conversation history and retained navigation, and enters the Plan harness before acceptance. These are call-path candidates for narrower measurement. The trace gives no per-operation time or evidence of which conditional reads ran in that window. [Plan and Play runtime dispatch](../../apps/live_control_server/services/agent_turn_service.py) · [HTTP route and stream entry](../../apps/live_control_server/routes/agent.py)
+
+On anchored Play, runtime creation ended at **453.2 ms**, native candidate preparation began at **2,649.2 ms**, and App acceptance began at **2,686.7 ms**. All 27 ordinary spans survived. For source-required Build, Plan, and Play, ordinary span retention was 0/33, 6/32, and 23/35 respectively. The gap offsets locate where to inspect the call path across surfaces. They cannot establish that those three source turns spent the time on the same work.
+
+#### App work before first dispatch in production
+
+The nonoverlapping App rows wholly before first Jev include acceptance, claim, authorization, prompt capture where separately recorded, and acknowledgement. Every listed SELECT and commit count is a driver count inside those rows. The mutation column also uses driver tags and is part of the named App time. [Signed-in trace and case identities](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209)
+
+| Case | Named App, ms | Outside named App, ms | Driver SELECT / mutation / commit | Mutation-tag time, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Build anchored | 1,351.2 | 804.5 | 61 / 11 / 7 | 881.4 |
+| Build source | 4,233.8 | 1,344.7 | 61 / 11 / 7 | 2,628.2 |
+| Plan anchored | 2,485.0 | 4,717.1 | 44 / 9 / 9 | 1,563.6 |
+| Plan source | 2,262.0 | 2,570.3 | 44 / 9 / 9 | 1,273.9 |
+| Play anchored | 1,646.7 | 2,781.5 | 49 / 12 / 9 | 876.2 |
+| Play source | 1,896.9 | 3,232.4 | 49 / 12 / 9 | 1,110.2 |
+| Plan interrupted | 1,870.4 | 2,683.4 | 44 / 9 / 9 | 1,031.1 |
+| Play interrupted | 1,572.8 | 2,634.3 | 49 / 12 / 9 | 1,032.5 |
+
+In each surface, the recorded statement and commit counts are the same across the cases. Build source took **2.883 s** longer than Build anchored inside the named rows, including **1.747 s** more under mutation-tagged statements. Plan anchored was slower than Plan source by **2.370 s** before first dispatch, of which **2.147 s** fell outside named App rows. Time outside the App rows still includes the host work identified above. Input and storage conditions varied, so neither contrast establishes the cost of changing source scope.
+
+#### Local admission call attribution
+
+Six focused local tests at `0aff42d9a4` ran the ordinary admission code with fixed transports and one disposable App clone. Build and Plan used the in-process HTTP route. Play called the same service and harness directly with a saved Run fixture, so its offsets begin at service entry. The controls exercise saved context; the anchored Build fixture carries an explicit Graph reference and still runs a Graph query before first dispatch. The rows below show timings within each case. The request-to-dispatch total uses a different start boundary from the earlier production table. [Build HTTP fixture](../../tests/test_surface_native_build_ordinary.py) · [Plan continuation fixture](../../tests/test_plan_authored_references.py) · [Plan source fixture](../../tests/test_native_plan_assertions.py) · [Play harness fixture](../../tests/test_play_authored_source_references.py)
+
+| Local case | Start to first wire, ms | Runtime created to App acceptance start, ms | App acceptance / claim / first send acknowledgement, ms | Driver SELECTs / explicit commits before wire |
+| --- | ---: | ---: | ---: | ---: |
+| Build anchored with saved mechanics | 495.4 | 26.1 | 63.5 / 57.4 / 59.6 | 89 / 19 |
+| Build source-required | 379.2 | 8.1 | 81.6 / 56.2 / 55.5 | 83 / 19 |
+| Plan saved-page continuation | 294.8 | 10.6 | 62.0 / 58.8 / 56.5 | 56 / 13 |
+| Plan source-required | 307.0 | 1.2 | 84.3 / 60.6 / 55.2 | 60 / 15 |
+| Play saved Run | 352.6 | 17.1 | 65.3 / 58.8 / 56.1 | 96 / 19 |
+| Play automatic source selection | 332.4 | 12.9 | 62.4 / 54.4 / 56.6 | 96 / 19 |
+
+The Plan continuation spent **9.65 ms of its 10.55 ms pre-acceptance interval** loading one completed turn, through four SELECTs and one read-only commit. Plan receipt preparation took another **0.69 ms**. In the two listed Play cases, the canonical history read returned zero turns and still took about **6.4–6.5 ms**, with three SELECTs and one read-only commit. Play also prepared the opening candidates before acceptance, within the pre-acceptance interval. The adapter constructor took at most **0.03 ms** per captured case. None exercised the conditional retained-navigation read. The shared history call defaults to up to 50 full turns, with each row reconstructed and decoded. The sample establishes that the shared path can read full history before acceptance. It leaves the cost in the 3.419 s production Plan gap unmeasured. [Shared runtime call path](../../apps/live_control_server/services/agent_turn_service.py) · [App history service](../../src/application_state/agent_conversation/service.py) · [Full-turn page reader](../../src/application_state/agent_conversation/repository.py)
+
+The local span nesting also distinguishes acceptance from first dispatch. Protected prompt storage took **13.0–50.1 ms** across the eight captured turns and was inside the authorization envelope. The two Build controls spent **48.7–52.9 ms** in update and readback inside the first acknowledgement. This stage measures the interval through returned state. The write, reconstruct, decode and validation costs still need their own measurements. Neither interval can be added to its enclosing authorization or acknowledgement. [First-dispatch owner](../../apps/live_control_server/services/agent_turn_service.py) · [App producer outcome](../../src/application_state/agent_conversation/service.py)
+
+### From writer-ready to saved reply
+
 The same six completed traces separate the writer's transport and App settlement. The named App union is clipped to ready through durable completion. It is part of elapsed time and can overlap the writer phases.
 
 | Case | Ready to writer dispatch | Writer dispatch to SDK result | Ready to durable completion | Named App within ready to durable |
@@ -111,6 +239,6 @@ The same six completed traces separate the writer's transport and App settlement
 The Build source trace dropped two App rows after writer-ready, so its 0.855 s is the visible App contribution. Server completion and browser saved render use separate clock origins in this matrix. [Writer correlations and saved-render marks](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209)
 
 1. **Final evidence selection.** Split the 2.700 s of initialization outside its catalog. Clip nested App and catalog intervals before attributing exclusive time.
-2. **Selected sources, ingress and delivery.** Join selection validation, grant-group preparation, source materialization and App progress rows to the shared source grants and outcomes. A grant-group span includes the existing App grant and claim-lock wait. A materialization span includes the World checks and Core work until their owner emits narrower timing. Measure browser preparation, ingress/authentication and saved-history hydration at their respective owners. Preserve unmatched work as explicitly unallocated until it is traced.
-3. **Cost of tracing.** The retained [browser replay](../../evals/README.md#latency-waterfall) reaches the local writer transport sink. Extend the fixed-input comparison through saved render using a deterministic writer response. Compare diagnostics on/off with an independent clock, identical durable behavior, and paired browser/server milestones. Test retention on the longer case and measure the visualizer separately. Report added storage and provider work, paired latency and measurement resolution. No complete overhead comparison has been retained yet.
+2. **Selected sources, ingress and delivery.** Join selection validation, grant-group preparation, source materialization and App progress rows to the shared source grants and outcomes. A grant-group span includes the existing App grant and claim-lock wait. A materialization span includes the World checks and Core work until their owner emits narrower timing. Correlate ASGI ingress and response completion with the turn trace. Existing hosted request timing ends at response-start and has no turn join. Time the hosted request auth, POST stream authorization and route auth at their respective owners. Mark pre-acceptance history load and receipt preparation, and keep saved-history hydration after the turn separate. Preserve unmatched work as explicitly unallocated until it is traced. [Hosted timing](../../apps/live_control_server/main.py) · [Turn route](../../apps/live_control_server/routes/agent.py)
+3. **Cost of tracing.** The controlled Build browser comparison covers Send, streamed preview and saved render, plus the separate visualizer action. The local turn POST had exact App work parity in the route-count follow-up. Verify hosted history reads and the production log sink and retain the measured range and clock uncertainty with the deployed traces.
 4. **Production qualification.** Repeat the anchored and source-required matrix on the installed instrumentation revision, with an interrupted or failed case. Record correlation, retention, exclusive work and measured clock uncertainty. Attribute every critical-path interval before closing objective 1.
