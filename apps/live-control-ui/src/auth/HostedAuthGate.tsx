@@ -5,6 +5,7 @@ import "./signedOutNavigation.css";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 function SignedOutNavigation() {
+  const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
   return <><a className="app-skip-link" href="#hosted-auth-content" onClick={(event) => {
     const content = document.getElementById("hosted-auth-content");
     if (!content) return;
@@ -13,8 +14,10 @@ function SignedOutNavigation() {
   }}>Skip to content</a><nav className="signed-out-nav" aria-label="Buddy navigation">
     <a className="signed-out-nav__brand" href="/">DungeonMind · Buddy</a>
     <div className="signed-out-nav__routes">
-      {APP_NAV_ITEMS.map(item => <a key={item.href} href={item.href}>{item.label}</a>)}
-      <a href="https://www.dungeonmind.net/">DungeonMind.net ↗</a>
+      {APP_NAV_ITEMS.map(item => <a key={item.href} href={item.href}
+        className={item.route === "build" || item.route === "plan" || item.route === "play" ? "signed-out-nav__primary" : undefined}
+        aria-current={item.href === pathname ? "page" : undefined}>{item.label}</a>)}
+      <a className="signed-out-nav__external" href="https://www.dungeonmind.net/">DungeonMind.net ↗</a>
     </div>
   </nav></>;
 }
