@@ -258,6 +258,7 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
 
     async def run():
         observed = []
+        previews = []
         lifecycle = []
         requests = []
 
@@ -275,6 +276,7 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
                     yield ("data: " + json.dumps(dict(type=kind, sequence_number=index, **fields))
                            + "\n\n").encode()
                 assert observed == ["The lantern", " lit the gate."]  # Before provider completion.
+                assert previews == [0]  # Before the first usable preview is sent, exactly once.
                 if not failed:
                     result = dict(id="rsp", object="response", created_at=1, status="completed",
                                   model=model, output=output)
@@ -297,7 +299,7 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
 
         provider = PlanWriterProvider(api_key="synthetic", transport=httpx.MockTransport(handle),
             dispatch_gate=TextDispatchGate(authorize, record),
-            sdk_event_observer=BuildAnswerObserver(observed.append))
+            sdk_event_observer=BuildAnswerObserver(observed.append, first_preview=lambda: previews.append(len(observed))))
         client = GenerationClient(text_providers={"openai": provider})
         schema = {
             "type": "object", "additionalProperties": False, "required": ["answer_segments"],

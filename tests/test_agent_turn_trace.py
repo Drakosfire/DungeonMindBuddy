@@ -471,6 +471,30 @@ def test_retained_jev_transport_bounds_attempt_count_and_keeps_only_host_timings
     assert len(('dmb_agent_turn_trace ' + trace_json_bytes(saved)).encode()) <= module.MAX_LOG_BYTES
 
 
+def test_writer_timing_is_log_only_and_stays_on_the_exact_attempt(monkeypatch):
+    from apps.live_control_server.services import agent_turn_trace as module
+
+    logs = []
+    monkeypatch.setattr(module, 'emit_baseline_trace_log',
+        lambda value: logs.append(module.retained_trace_payload(value)))
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id='client',
+        runtime='test', backend='test', mode='graph')
+    writer = dict(attempt_id='writer-attempt', authorization_id='writer-grant', streaming=True)
+    trace.observe_writer_timing('dispatch', **writer)
+    assert trace._writer_timing is None
+    trace.observe_writer_timing('ready', **writer)
+    trace.observe_writer_timing('first_preview', **writer)
+    first = trace._writer_timing['first_preview_offset_ms']
+    trace.observe_writer_timing('first_preview', **writer)
+    trace.observe_writer_timing('completion', **(writer | {'authorization_id': 'foreign'}))
+    trace._writer_timing['content'] = PRIVACY_SENTINEL
+    public = trace.finalize_and_log(status='error')
+    assert 'writer_timing' not in public
+    saved = logs[0]['writer_timing']
+    assert saved == {'provider_attempt_id': 'writer-attempt', 'authorization_event_id': 'writer-grant',
+        'streaming': True, 'ready_offset_ms': saved['ready_offset_ms'], 'first_preview_offset_ms': first}
+
+
 def test_failed_log_attempt_does_not_change_response_or_repeat(monkeypatch):
     import apps.live_control_server.services.agent_turn_trace as module
     calls = []

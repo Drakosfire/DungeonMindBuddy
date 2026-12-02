@@ -6,6 +6,7 @@ import json
 from time import monotonic, perf_counter
 from uuid import UUID, uuid4
 
+import httpx
 from generationengine.providers.openai_text import OpenAITextProvider
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.plan_jev_graph_packet import project
@@ -15,7 +16,7 @@ from application_state.agent_conversation.surface_source_answer import SOURCE_AT
 from .semantic_block_writing import SEMANTIC_BLOCK_WRITING
 from .hermes_product_prompt import BUDDY_SYSTEM_PROMPT, IMAGE_DIRECTION_INSTRUCTIONS
 from .native_rules_capture import NativeProviderReply
-from .agent_turn_trace import host_work_observer
+from .agent_turn_trace import WriterTimingMilestone, host_work_observer
 from .build_jev_writer import WriterCapacityError, WriterAccountingError
 
 from application_state.agent_conversation.surface_evidence_answer import INSTRUCTIONS as EVIDENCE_INSTRUCTIONS
@@ -146,6 +147,23 @@ class PlanWriterProvider(CapturedWriterProvider):
         options['input'] = messages
         options['service_tier'] = 'fast'
         return options
+
+
+class _ObservedWriterTransport(httpx.AsyncBaseTransport):
+    """Observe the actual wire below the existing SDK's authorization gate."""
+
+    def __init__(self, transport, observe):
+        self.transport = transport
+        self.observe = observe
+
+    async def handle_async_request(self, request):
+        self.observe("dispatch")
+        response = await self.transport.handle_async_request(request)
+        self.observe("response_headers")
+        return response
+
+    async def aclose(self):
+        await self.transport.aclose()
 
 
 class _ReplyRejected(ValueError):
@@ -589,6 +607,17 @@ class PlanJevWriter:
         self.output_limit_exceeded = False
         self.target_changed = False
 
+    def _note_timing(self, milestone: WriterTimingMilestone) -> None:
+        trace = getattr(self.adapter, "trace", None)
+        if self.shared and trace is not None and self.authorization is not None:
+            try:
+                trace.observe_writer_timing(milestone,
+                    attempt_id=str(self.authorization.provider_attempt_id),
+                    authorization_id=str(self.authorization.event_id), streaming=self._reply_sink is not None)
+            except Exception:
+                # Timing never changes writer authorization, delivery or recovery.
+                pass
+
     def authorize(self, prepared):
         from generationengine.text_dispatch import PreparedTextDispatch
         from .agent_turn_service import _json_node_count, _require_fresh_execution_append
@@ -625,6 +654,7 @@ class PlanJevWriter:
                 self.target_changed=self.rules.authoring is not None
                 raise
             self.prepared,self.authorization=prepared,event
+            self._note_timing("ready")
             return True
         native_plan = isinstance(a._broker_receipt(), t.PlanNativeContextReceiptV1)
         from application_state.agent_conversation.native_plan_assertions import NativePlanQueryV2
@@ -756,12 +786,15 @@ class PlanJevWriter:
                     preparation_started = None
                 return self.authorize(prepared)
             async def record(event): return self.record(event)
+            if trace is not None and self.shared:
+                transport = _ObservedWriterTransport(transport or httpx.AsyncHTTPTransport(retries=0), self._note_timing)
             options = {'dispatch_gate':TextDispatchGate(authorize,record),'transport':transport}
             if api_key is not None: options['api_key'] = api_key
             if self._reply_sink is not None:
                 from .build_reply_writer import BuildAnswerObserver
 
-                options["sdk_event_observer"] = BuildAnswerObserver(self._reply_sink)
+                options["sdk_event_observer"] = BuildAnswerObserver(self._reply_sink,
+                    first_preview=lambda: self._note_timing("first_preview"))
             provider = PlanWriterProvider(**options)
             client = GenerationClient(text_providers={'openai':provider})
         started = perf_counter()
@@ -783,6 +816,7 @@ class PlanJevWriter:
 
                 self._reply_sink(None)
                 result = await generate_build_reply(client, request)
+            self._note_timing("sdk_result")
             self.observe(result.observation,status='ok')
             if self.call is not None and provider.actual_response is not None:
                 self.call['response_service_tier'] = provider.actual_response.service_tier
@@ -791,6 +825,7 @@ class PlanJevWriter:
                 self.capture_draft(provider.actual_response)
             stage = self.failure_stage = 'capture'
             reply = self.capture(result,provider.actual_response,provider)
+            self._note_timing("reply_captured")
             if self.shared:
                 from application_state.agent_conversation.native_execution import NativePlanActionV3
                 self.capture_draft(provider.actual_response, selected_text=(reply.text
@@ -800,6 +835,7 @@ class PlanJevWriter:
                 self.adapter.context_capture.provider_usage([self.call])
                 self._usage_recorded = True
         except BaseException as exc:
+            self._note_timing("failed")
             response=provider.actual_response
             if response is not None and getattr(response,'status',None)=='incomplete':
                 self.output_limit_exceeded = getattr(getattr(response,'incomplete_details',None),'reason',None)=='max_output_tokens'
@@ -827,14 +863,18 @@ class PlanJevWriter:
                 try:
                     await client.aclose()
                 except BaseException:
+                    self._note_timing("failed")
                     self.adapter.context_capture.observe({"kind":"failure", "phase":"delivery",
                         "code":"plan_writer_cleanup_rejected"})
                     raise
         try:
             final_turn=self.adapter.stop()
             if final_turn is None: raise ValueError('Plan writer lost its current completion claim')
-            return self.rules.complete(final_turn,reply,**({"work_proof":self.proof} if self.shared else {}))
+            completed = self.rules.complete(final_turn,reply,**({"work_proof":self.proof} if self.shared else {}))
+            self._note_timing("completion")
+            return completed
         except BaseException:
+            self._note_timing("failed")
             self.adapter.context_capture.observe({'kind':'failure', 'phase':'delivery',
                 'code':'plan_writer_completion_rejected'})
             raise
