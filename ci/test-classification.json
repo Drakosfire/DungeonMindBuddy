@@ -151,6 +151,7 @@
       "apps/live-control-ui/src/chrome/AppChrome.surfaceInteraction.test.tsx",
       "apps/live-control-ui/src/chrome/AppChrome.test.tsx",
       "apps/live-control-ui/src/chrome/AppChromeWorldGraphStatus.test.tsx",
+      "apps/live-control-ui/src/chrome/CompactAppNavigation.guestSignIn.test.tsx",
       "apps/live-control-ui/src/chrome/CompactAppNavigation.test.tsx",
       "apps/live-control-ui/src/chrome/chromeBand.test.ts",
       "apps/live-control-ui/src/combat/CombatEncounterAssembly.test.tsx",

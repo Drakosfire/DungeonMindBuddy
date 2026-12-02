@@ -1,6 +1,6 @@
 # ONBOARD: Make sign-in available while exploring
 
-Status: ACTIVE under the user's navigation readiness goal. This serial slice starts at `origin/main` on `codex/guest-header-sign-in`. It owns the compact navigation, its styles and focused tests, plus this handoff. It does not change authentication, guest data, or World ownership.
+Status: ACTIVE under the user's navigation readiness goal. This serial slice starts at `origin/main` on `codex/guest-header-sign-in`. It owns the compact navigation, its styles and focused tests, the test classification entry for that test, plus this handoff. It does not change authentication, guest data, or World ownership.
 
 A visitor using a signed-out Buddy surface needs a visible way to sign in without returning to Home. Add a sign-in link to the shared guest header, returning to Home after authentication instead of carrying a guest World identifier into the signed-in account. Guest edits are not transferred to an account; warn before leaving an active guest Build session or the interactive guest Graph, and leave the user in place if they cancel. Other sign-in entry points and general guest draft recovery are outside this header slice and remain unverified. Do not show the link to authenticated or local-operator users. Verify the link and return destination, cancellation, and authenticated state at the navigation boundary, plus desktop and narrow layout in the browser. Independent exact-head review and ordinary release gates apply.
 
