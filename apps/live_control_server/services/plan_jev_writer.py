@@ -881,9 +881,13 @@ class PlanJevWriter:
                     raise
         try:
             with measure_storage("writer_completion"):
-                final_turn=self.adapter.stop()
-                if final_turn is None: raise ValueError('Plan writer lost its current completion claim')
-                completed = self.rules.complete(final_turn,reply,**({"work_proof":self.proof} if self.shared else {}))
+                with measure("writer_claim_shutdown"):
+                    final_turn = self.adapter.stop()
+                    if final_turn is None:
+                        raise ValueError('Plan writer lost its current completion claim')
+                with measure("writer_rules_completion"):
+                    completed = self.rules.complete(final_turn, reply,
+                        **({"work_proof": self.proof} if self.shared else {}))
             self._note_timing("completion")
             return completed
         except BaseException:

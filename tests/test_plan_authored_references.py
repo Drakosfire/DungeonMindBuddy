@@ -101,6 +101,7 @@ def test_ordinary_plan_finds_different_saved_source_after_discussion(
     import json
     from pathlib import Path
     from apps.live_control_server.services import agent_turn_trace
+    from tests.test_agent_turn_trace import assert_writer_completion_trace
 
     fixture_path = Path(__file__).parents[1] / 'evals/negative_retrieval/fixtures/development.json'
     fixture = next(row for row in json.loads(fixture_path.read_text())['cases']
@@ -125,6 +126,7 @@ def test_ordinary_plan_finds_different_saved_source_after_discussion(
         assert work["writer_sdk_preparation"]["end_offset_ms"] <= work["writer_wire_validation"]["start_offset_ms"]
         assert work["writer_pre_app_authorization"]["end_offset_ms"] <= writer_app["start_offset_ms"]
         assert writer_app["end_offset_ms"] <= trace["writer_timing"]["ready_offset_ms"]
+        assert_writer_completion_trace(trace)
 
 
 @pytest.mark.parametrize('mixed',[False,True])

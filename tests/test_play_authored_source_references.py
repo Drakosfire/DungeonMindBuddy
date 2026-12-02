@@ -953,6 +953,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     from application_state.agent_conversation import AgentConversationService
     from tests.application_state.test_native_play_graph_postgres import make_submission
     from tests.test_plan_jev_harness import Finish
+    from tests.test_agent_turn_trace import assert_writer_completion_trace
     import httpx2
     from tests.test_plan_jev_writer import WriterWire
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
@@ -1130,7 +1131,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         graph_resolver=lambda *_args:pytest.fail('No classic Graph fallback'),
         plan_graph_resolver=lambda *_args:pytest.fail('No legacy Play Graph bootstrap'))
     logs = []
-    if mode in {'work', 'automatic', 'receipt_failure'}:
+    if mode in {'work', 'automatic', 'rules', 'receipt_failure'}:
         monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
             lambda payload: logs.append(agent_turn_trace.retained_trace_payload(payload)))
     if mode == 'receipt_failure':
@@ -1210,8 +1211,10 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
 
     monkeypatch.setattr(repository, "_append_plan_session_events", record_append)
     response=execute_agent_turn(request,**kwargs)
+    if mode in {'work', 'automatic', 'rules'}:
+        [logged] = [log for log in logs if log.get('jev_transport')]
+        assert_writer_completion_trace(logged)
     if mode in {'work', 'automatic'}:
-        logged, = [log for log in logs if log.get('jev_transport')]
         admission, = [row for row in logged['retrieval_work']
                       if row['operation'] == 'turn_admission_receipt_preparation']
         acceptance, = [row for row in logged['app_storage'] if row['operation'] == 'durable_turn_accept']
