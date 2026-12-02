@@ -341,7 +341,15 @@ class PlanJevDriver:
             offered = {candidate.handle for candidate in dispatch.parent.candidates}
             if not set(selected.selected_handles) <= offered:
                 raise ValueError("Plan selection changed its offered catalog")
-            native_handles = {candidate.handle for candidate in self.native_sources.offered()}
+            from .corpus_source_navigation import NativeBodyNavigation
+            from .native_retrieval_runtime import CORPUS_READ_PREFIXES, conclude_final_batch, selected_corpus_batches
+
+            if type(self.native_sources) is NativeBodyNavigation:
+                # The committed ballot owns routing. The read owner checks live offers before grants.
+                native_handles = {handle for handle in selected.selected_handles
+                                  if handle.startswith(CORPUS_READ_PREFIXES)}
+            else:
+                native_handles = {candidate.handle for candidate in self.native_sources.offered()}
             from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1, selection_handle
             from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
             query = getattr(self.adapter, 'native_query', None)
@@ -389,8 +397,6 @@ class PlanJevDriver:
                         raise ValueError("Plan subject query cannot repeat")
                     self.attempted_queries.add(key)  # consume even when IO fails
                     self._graph_read("search", query=query)
-            from .native_retrieval_runtime import conclude_final_batch, selected_corpus_batches
-
             source_batches = {batch[0]: batch for batch in selected_corpus_batches(
                 selected.selected_handles, native_handles)}
             for handle in selected.selected_handles:
@@ -843,7 +849,7 @@ class PlanJevDriver:
         )
         from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
         from .native_object_navigation import object_candidates, object_read_state, read_selected_objects
-        from .native_retrieval_runtime import conclude_final_batch, selected_corpus_batches
+        from .native_retrieval_runtime import CORPUS_READ_PREFIXES, conclude_final_batch, selected_corpus_batches
         from .native_source_navigation import navigator
 
         adapter, rules, query = self.adapter, self.rules, self.adapter.native_query
@@ -876,7 +882,14 @@ class PlanJevDriver:
             settled = {sources._handle(g) for g in auths_read if g.event_id in reads}
             if grant is not None and search is not None:
                 settled.add(native_corpus_search_handle(grant.query_sha256))
-            native_offers = {row.handle for row in sources.offered()}
+            if previous is None:
+                native_offers = {row.handle for row in sources.offered()}
+            else:
+                if (previous.selection_event != selected or previous.parent.request_id != selected.decision_request_id
+                        or previous.parent.digest != selected.parent_request_sha256):
+                    raise ValueError('Pending native selection differs from its admitted ballot')
+                native_offers = {row.handle for row in previous.parent.candidates
+                                 if row.handle.startswith(CORPUS_READ_PREFIXES)}
             metadata = set(sources._keyword_catalog()) | {sources.expansion_handle()}
             known = object_handles | native_offers | settled | metadata | ({RULES_HANDLE} if rules is not None else set())
             known |= pages.keys()
