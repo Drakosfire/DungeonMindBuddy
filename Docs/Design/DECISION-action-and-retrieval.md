@@ -82,11 +82,24 @@ Reuse the current browser marks, agent trace and [latency waterfall](../../evals
 
 Qualify one ordinary anchored control and one source-required turn per surface through both browser entry and the correct terminal UI state. Use existing controlled transports to verify milestone ordering, scope and attempt correlation, streaming and terminal-only replies, cancellation, failure and supersession without paying for a retrieval benchmark writer. Keep a real signed-in production observation separate. Report Send→first usable reply and Send→saved transcript render, plus the dispatch→writer-ready subset, for comparable successful turns. For failures, report Send→visible failure and the last confirmed stage. A server or benchmark-only trace cannot qualify a user-visible latency claim. See the [current observability gaps](../Reports/REPORT-retrieval-rebuilds.md#send-to-reply-observability-gaps).
 
+## Justify every step after Send
+
+Once the ordinary route has correlated Send-to-reply observability, begin the review assuming every step after Send is needless latency. This applies to first-time work as well as repeated work, including browser staging, admission, model calls, retrieval, writing, settlement and rendering. An existing contract or implementation is a starting point for tracing the step's purpose. The burden of proof stays with retaining the step on the critical path.
+
+For each step, record its owner, what it contributes to the verified context package or delivery, and its exclusive wait and operation counts. Show what changes when it is bypassed in a controlled comparison. Context work must improve usable evidence, exact citation support or packet construction. An authority or durability check must enforce a specific invariant at the boundary that owns it. Delivery work must advance the requested visible or saved result. If a step is necessary, show why it must run at that moment and what the cheapest equivalent proof or result is.
+
+Delete work with no demonstrated contribution. Reuse a proof that still holds. Combine or overlap required steps when their dependencies permit it. Require runtime evidence for the resulting path, with the same authorized scope, required evidence, exact citation reopening and recovery. Choose the fastest measured path that meets those requirements. When evidence quality differs, show the change in usable evidence and exact citation support alongside the latency change. Preserve failures and unknown spans. When instrumentation is missing, close the measurement gap before claiming a step is cheap or a removal is a win.
+
+### Move required work off the critical path
+
+- **Warm resources and reuse known context.** Use existing clients, verified immutable artifacts and previously authorized material relevant to the known context. Key reusable evidence to its exact source revision and extent. Recheck current scope, access and requested freshness at use. Allow resource warmup and work already authorized by the current view before Send. New evidence acquisition still requires a concrete need.
+- **Use the client and background delivery where they own the work.** The browser can stage already-visible context or prepare an exact selection. The host verifies it through the existing owners before admitting evidence or committing an effect. Overlap independent work or defer work that the current result can safely omit. Keep persistence and settlement on the path when they are necessary for recovery or for the product's saved state. Measure the moved work, wasted warmups, misses, invalidation and foreground contention alongside the critical-path gain.
+
 ## Do each proof at its owning boundary
 
-For a fresh ordinary turn, a repeated operation needs a new fact to prove.
-At review, name the fact, its owner and the change that can invalidate it.
-If the earlier proof is still valid, reuse it or delete the repeated operation.
+For any repeated proof, name the new fact, its owner and the change that can
+invalidate the earlier proof. Reuse or delete a repeated operation when the
+earlier proof still holds.
 
 - **Validation and reads.** Reuse decoded immutable revision and binding proofs, verified body bytes and derived catalogs within their proven scope. Read only selected exact identities and extents. Resolve original membership once per batch. Refresh mutable access where it can change, invalidate cached membership when its authority epoch changes, and fence settlement against current access. Avoid rescanning the same catalog for each selected article, parsing the same body twice, or rereading already covered bytes.
 - **Settlement.** Keep one durable grant and one outcome commit per ordinary selected batch, with individual exact results. Fold observations and acknowledgements into those boundaries when one owner can prove ordering and recovery. Require a distinct external effect, newly acquired fact or recovery boundary for any extra commit. Report actual SQL and commit counts. Event counts do not establish either.
