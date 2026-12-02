@@ -11,6 +11,10 @@
   border-color: var(--ui-border-subtle);
   transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
 }
+.app-site-nav--compact .app-site-nav__routes a.app-site-nav__primary {
+  color: var(--ui-text-primary);
+  font-weight: 600;
+}
 .app-site-nav--compact .app-site-nav__routes a:hover {
   color: var(--ui-text-primary);
   border-color: var(--ui-border-strong);

@@ -22,6 +22,10 @@ describe("compact command-board navigation", () => {
     expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
       "Home", "Build", "Plan", "Play", "Graph", "Ingest", "Combat Tracker",
     ]);
+    for (const label of ["Build", "Plan", "Play"]) expect(within(nav).getByRole("link", { name: label })).toHaveClass("app-site-nav__primary");
+    expect(within(nav).getByRole("link", { name: "Graph" })).not.toHaveClass("app-site-nav__primary");
+    expect(within(nav).getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Build" })).not.toHaveAttribute("aria-current");
     expect(within(nav).queryByRole("button", {name: /(?:start|resume|review|open) tour/i})).not.toBeInTheDocument();
   });
   it("starts expanded and lets the compass collapse and reopen the route links", () => {
