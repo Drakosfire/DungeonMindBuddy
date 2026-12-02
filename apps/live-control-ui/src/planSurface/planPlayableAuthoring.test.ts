@@ -4,11 +4,60 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { insertPlanStructure, planStructureActions, promotePlanHeading } from './planPlayableAuthoring';
+import { insertPlanStructure, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
 function insert(kind:'scene'|'beat') {return insertPlanStructure(editor,kind,editor.state);}
+it('prepares plain one-shot notes for Play without losing or moving them',()=>{
+ mount('The Lantern at Hollow Bridge\n\nHook: A ferryman asks for help.\n\nScenes: Investigate the bridge; bargain with the spirit.\n\nTwist: The lantern keeps the spirits asleep.');
+ const before=editor.getJSON().content!;
+ prepareUnstructuredPlanForPlay(editor,editor.state);
+ const after=editor.getJSON().content!;
+ expect(after.slice(1)).toEqual(before);
+ const source=tiptapJsonToSemanticMarkdown(editor.getJSON());
+ expect(source).toContain('kind=beat');expect(source).toContain('The lantern keeps the spirits asleep.');
+ expect(indexPlayableStructureV2(editor.getJSON())).toMatchObject({status:'ready',index:{beats:[expect.objectContaining({beatKind:'spine'})]}});
+ editor.commands.undo();expect(editor.getJSON().content).toEqual(before);
+});
+it('preserves a title and makes existing section headings playable',()=>{
+ mount('# Adventure\n\nAn opening note.\n\n## The bridge\n\nA ferryman waits.\n\n## The marsh\n\nA spirit appears.');
+ const before=editor.getJSON().content!;
+ prepareUnstructuredPlanForPlay(editor,editor.state);
+ const after=editor.getJSON().content!;
+ expect(after[0]).toEqual(before[0]);
+ expect(after[2]).toEqual(before[1]);
+ expect(after[3].content).toEqual(before[2].content);
+ expect(after[5].content).toEqual(before[4].content);
+ expect(indexPlayableStructureV2(editor.getJSON())).toMatchObject({status:'ready',index:{beats:[expect.anything(),expect.anything(),expect.anything()]}});
+});
+it('refuses existing playable markers or an unsafe second title without edits',()=>{
+ mount('<!-- dmb-playable-element:v2 kind=beat id=beat:existing -->\n## Existing\n\nKeep me.');
+ let before=editor.getJSON();expect(()=>prepareUnstructuredPlanForPlay(editor,editor.state)).toThrow('contains playable markers');expect(editor.getJSON()).toEqual(before);
+ editor.destroy();mount('# First\n\nNotes.\n\n# Second\n\nMore notes.');
+ before=editor.getJSON();expect(()=>prepareUnstructuredPlanForPlay(editor,editor.state)).toThrow('one title');expect(editor.getJSON()).toEqual(before);
+});
+it('refuses a Plan that changed after preparation was requested',()=>{
+ mount('An opening note.');const captured=editor.state;editor.commands.insertContent(' New text.');
+ const before=editor.getJSON();expect(()=>prepareUnstructuredPlanForPlay(editor,captured)).toThrow('changed');expect(editor.getJSON()).toEqual(before);
+});
+it.each(['# Adventure','## Arrival\n\n## Finale'])('does not create an empty Play session from headings alone',source=>{
+ mount(source);const before=editor.getJSON();
+ expect(()=>prepareUnstructuredPlanForPlay(editor,editor.state)).toThrow('adventure notes');
+ expect(editor.getJSON()).toEqual(before);
+});
+it('does not start an empty first section when later sections contain notes',()=>{
+ mount('## Arrival\n\n## Finale\n\nThe spirits awaken.');const before=editor.getJSON();
+ expect(()=>prepareUnstructuredPlanForPlay(editor,editor.state)).toThrow('first section');
+ expect(editor.getJSON()).toEqual(before);
+});
+it('keeps an inline map as meaningful content in the first playable section',()=>{
+ mount('## Arrival\n\n![Map](dmb-media:73b40978-e638-4ab3-992d-5dc493e8d229 "dmb-image:v1 width=60 collapsed=true")\n\n## Finale\n\nThe spirits awaken.');
+ const before=editor.getJSON().content!;
+ prepareUnstructuredPlanForPlay(editor,editor.state);
+ expect(editor.getJSON().content![1]).toEqual(before[1]);
+ expect(tiptapJsonToSemanticMarkdown(editor.getJSON())).toContain('dmb-media:73b40978-e638-4ab3-992d-5dc493e8d229');
+});
 it('explicitly creates a v2 Beat and Scene on a blank Plan, preserving IDs through rename/undo/redo/reload',()=>{
  mount();const beat=insert('beat');expect(beat).toMatch(/^beat:/);
  const scene=insert('scene');expect(scene).toMatch(/^scene:/);

@@ -160,6 +160,71 @@ export function insertPlanStructure(editor: Editor, kind: Kind, expectedState: E
   return id;
 }
 
+/** Add playable headings to an ordinary Plan without moving or rewriting its content. */
+export function prepareUnstructuredPlanForPlay(editor: Editor, expectedState: EditorState) {
+  if (editor.isDestroyed || !editor.isEditable) throw new Error('This Plan is not editable.');
+  if (!editor.state.doc.eq(expectedState.doc)) throw new Error('The Plan changed. Try preparing it again.');
+  if (planCardScopeKey.getState(editor.state)?.active) throw new Error('Open Document view to prepare the whole Plan.');
+  const original = editor.state.doc;
+  const json = original.toJSON();
+  const markdown = tiptapJsonToSemanticMarkdown(json);
+  if (!markdown.trim()) throw new Error('Add some adventure notes before preparing this Plan.');
+  if (markdown.includes('dmb-playable-element:')) throw new Error('This Plan contains playable markers or marker examples. Review those in Document view before preparing it for Play.');
+  const hasPlayableContent = (node: PMNode) => {
+    if (node.textContent.trim()) return true;
+    let media = node.type.name === 'mediaImage';
+    node.descendants(child => { if (child.type.name === 'mediaImage') media = true; });
+    return media;
+  };
+  let hasBody = false;
+  original.forEach(node => {
+    if (node.type.name !== 'heading' && hasPlayableContent(node)) hasBody = true;
+  });
+  if (!hasBody) throw new Error('Add some adventure notes beneath the headings before preparing this Plan.');
+  let titleEnd = 0;
+  let firstBeatPosition: number | null = null;
+  const headings: number[] = [];
+  const bodyPositions: number[] = [];
+  original.forEach((node, pos, index) => {
+    if (node.type.name !== 'heading') {
+      if (hasPlayableContent(node)) bodyPositions.push(pos);
+      return;
+    }
+    if (node.attrs.level === 1) {
+      if (index !== 0) throw new Error('Keep one title at the top, or use the playable structure tools for this Plan.');
+      titleEnd = pos + node.nodeSize;
+    }
+    if (node.attrs.level === 2 && !isTableCaptionAt(json.content ?? [], index)) {
+      headings.push(pos);
+      if (firstBeatPosition === null) firstBeatPosition = pos;
+    }
+  });
+  if (firstBeatPosition !== null) {
+    const openingEnd = headings.find(pos => pos > firstBeatPosition!) ?? original.content.size;
+    if (!bodyPositions.some(pos => pos >= titleEnd && pos < openingEnd)) {
+      throw new Error('Add notes to the first section before preparing this Plan for Play.');
+    }
+  }
+  let tr = editor.state.tr;
+  for (const pos of headings) {
+    const node = original.nodeAt(pos)!;
+    tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, playableElementKind:'beat',
+      playableElementId:generatePlayableElementId('beat'), playableElementVersion:'v2', playableBeatKind:'spine' });
+  }
+  // Text before the first section needs its own Beat. An existing H1 stays a title.
+  if (firstBeatPosition === null || firstBeatPosition > titleEnd) {
+    const heading = editor.schema.nodes.heading.create({ level:2, playableElementKind:'beat',
+      playableElementId:generatePlayableElementId('beat'), playableElementVersion:'v2', playableBeatKind:'spine' },
+      editor.schema.text('Opening'));
+    tr = tr.insert(titleEnd, heading);
+  }
+  const indexed = indexPlayableStructureV2(tr.doc.toJSON());
+  if (indexed.status !== 'ready' || indexed.index.beats.length === 0) throw new Error('This Plan could not be safely prepared for Play.');
+  verifyRoundtrip(editor, tr.doc);
+  editor.view.dispatch(closeHistory(tr));
+  if (!editor.state.doc.eq(tr.doc)) throw new Error('Open Document view to prepare the whole Plan.');
+}
+
 
 type DecisionContext = {ownerId:string; kind:'beat'|'scene'|'choice'; beatId:string; sceneId:string|null; end:number; start:number};
 /** Top-level H2/H3 boundaries own descendants, including paragraphs, tables and lists. */

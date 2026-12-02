@@ -3038,6 +3038,59 @@ it("keeps the checked-in Session 29 linked Plan safely editable after root-quote
   expect(JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null").markdown).toBe(session29Plan);
 });
 
+it("offers preparation when a marker appears only inside a fenced example", async () => {
+  const notes = 'A clue.\n\n```text\ndmb-playable-element: example\n```\n';
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, notes);
+  const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
+  render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const prepare = await screen.findByRole("button", {name:"Prepare Plan for Play"});
+  expect(prepare).toBeDisabled();
+  expect(await screen.findByRole("alert", {name:"Markdown preservation warning"})).toBeInTheDocument();
+  expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("dmb-playable-element: example");
+});
+
+it("prepares saved one-shot notes for Play, saves them, and opens the saved Plan", async () => {
+  const notes = "The Lantern at Hollow Bridge\n\nHook: Find the stolen lantern.\n\nTwist: The lantern keeps the spirits asleep.\n";
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, notes);
+  const prior = await liveApi.getWorldOwnedPlanCommittedRevision(savedAgentPlanId);
+  const getCommitted = vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision).mockResolvedValue({...prior, has_divergent_working_copy:false});
+  vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockImplementation(async request => ({
+    schema_version:"dmb_tiptap_markdown_write_prepare_v2",scope_mode:"world",world_id:worldId,
+    document_id:savedAgentPlanId,title:request.title!,target_relpath:record.target_relpath!,
+    target_display_path:record.target_relpath!,registry_revision:8,file_exists:true,
+    writer_ok:true,writer_confirm_token:"prepare-prose-plan",warnings:[],diagnostics:[],
+  }));
+  const commit = vi.spyOn(liveApi, "commitWorldOwnedPlanMarkdownWrite").mockImplementation(async request => {
+    const savedMarkdown = request.markdown.replace(/\n+$/, "") + "\n";
+    const digest = createHash("sha256").update(savedMarkdown).digest("hex");
+    getCommitted.mockResolvedValue({...prior, object_revision:9, revision_n:5,
+      work_revision_id:"dddddddd-dddd-4ddd-8ddd-dddddddddddd", markdown:savedMarkdown,
+      content_sha256:digest, has_divergent_working_copy:false});
+    return {schema_version:"dmb_tiptap_markdown_write_commit_v2",scope_mode:"world",world_id:worldId,
+      document_id:savedAgentPlanId,title:request.title!,target_relpath:record.target_relpath!,
+      target_display_path:record.target_relpath!,registry_revision:9,committed_revision:9,
+      committed_record:{...record,revision:9},normalized_content_sha256:digest,
+      writer_ok:true,writer_phase:"commit",diagnostics:[]};
+  });
+  const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
+  render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const prepare = await screen.findByRole("button", {name:"Prepare Plan for Play"});
+  await waitFor(() => expect(prepare).toBeEnabled());
+  await waitFor(() => expect(screen.getByTestId("world-plan-start-play")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("world-plan-start-play"));
+  expect(screen.getByTestId("world-plan-start-play-error")).toHaveTextContent("Prepare this Plan for Play first");
+  fireEvent.click(prepare);
+  await waitFor(() => expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Opening"));
+  expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("The lantern keeps the spirits asleep.");
+  await act(async () => { capturedPlanControls().save(); });
+  await waitFor(() => expect(commit).toHaveBeenCalledOnce());
+  expect(commit.mock.calls[0][0].markdown).toContain("kind=beat");
+  expect(commit.mock.calls[0][0].markdown).toContain("Hook: Find the stolen lantern.");
+  await waitFor(() => expect(screen.getByTestId("world-plan-start-play")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("world-plan-start-play"));
+  await screen.findByRole("heading", {name:"Play this Plan"});
+});
+
 it("opens shared session preparation from the exact saved Plan without unmounting its scene", async () => {
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   const committed = {
