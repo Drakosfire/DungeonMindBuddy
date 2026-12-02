@@ -169,8 +169,8 @@ def _turn_reference_rows(conn, turn_id, *, lock=False):
 
 
 @storage_phase("locked_load")
-def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=False):
-    """Read the complete storage image without constructing mutable JSON models.
+def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True):
+    """Read the locked storage image with a compact inline execution proof.
 
     This is a transaction-local guard input, not an admission receipt. Its caller
     must retain the root lock, validate the initial complete Turn and join fresh
@@ -282,7 +282,7 @@ def _settle_plan_checkpoint(conn, row, *, prior_revision, prior_attempt):
         return
     execution = _read_plan_checkpoint(conn, row["turn_id"], prior_revision, prior_attempt)
     world_id = row["world_id"]
-    before = _lock_plan_session_image(conn, world_id, row["turn_id"])
+    before = _lock_plan_session_image(conn, world_id, row["turn_id"], execution_digest=False)
     stored = conn.execute(
         "WITH expected AS (SELECT %s::jsonb AS execution) "
         "UPDATE agent.turn SET graph_context_execution=expected.execution FROM expected "
@@ -293,7 +293,7 @@ def _settle_plan_checkpoint(conn, row, *, prior_revision, prior_attempt):
     ).fetchone()
     if stored is None or stored[0] != stored[1]:
         raise ApplicationStateIntegrityError("Plan settlement changed its execution")
-    after = _lock_plan_session_image(conn, world_id, row["turn_id"])
+    after = _lock_plan_session_image(conn, world_id, row["turn_id"], execution_digest=False)
     expected_root = dict(before[0]) | {"graph_context_execution": bytes(stored[1])}
     if after is None or dict(after[0]) != expected_root or after[1:] != before[1:]:
         raise ApplicationStateIntegrityError("Plan settlement changed its locked storage image")
@@ -491,7 +491,7 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image):
         raise ApplicationStateIntegrityError("Plan writer settlement differs from its SQL acknowledgement")
     if not _retire_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt):
         raise ApplicationStateIntegrityError("Plan writer settlement lost its checkpoint")
-    after = _lock_plan_session_image(conn, turn.world_id, turn.turn_id, execution_digest=True)
+    after = _lock_plan_session_image(conn, turn.world_id, turn.turn_id)
     expected = prior | {"revision": ack["revision"], "updated_at": ack["updated_at"],
                         "graph_context_execution": bytes(ack["expected"])}
     if (after is None or dict(after[0]) != expected or after[1:] != before[1:]

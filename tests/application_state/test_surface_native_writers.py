@@ -696,17 +696,17 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
             lock_image = repository._lock_plan_session_image
             compact_sizes = []
 
-            def observe_compact_image(conn, world_id, turn_id, *, execution_digest=False):
+            def observe_compact_image(conn, world_id, turn_id, *, execution_digest=True):
+                assert execution_digest
                 image = lock_image(conn, world_id, turn_id, execution_digest=execution_digest)
-                if execution_digest:
-                    compact_sizes.append(len(dict(image[0])["graph_context_execution"]))
+                compact_sizes.append(len(dict(image[0])["graph_context_execution"]))
                 return image
 
             patch.setattr(repository, "lock_turn", unexpected_reopen)
             patch.setattr(repository, "_lock_plan_session_image", observe_compact_image)
             updated, fresh = session.execute(PlanSessionCommand.WRITER, **fields)
             assert fresh
-            assert compact_sizes == [32]
+            assert compact_sizes == [32, 32, 32]
     if failure is None:
         assert statement_modes == ["compact"]
     elif failure == "after_commit":
