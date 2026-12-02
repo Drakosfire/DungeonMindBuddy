@@ -752,6 +752,16 @@ describe("canonical local guest entry", () => {
     await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/build?world=world-a"));
   });
 
+  it("preserves the local-operator Graph creation destination", async () => {
+    window.history.replaceState({}, "", "/graph");
+    vi.stubGlobal("fetch", managedServerFetch());
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Start creating a World" }));
+    await screen.findByLabelText("New World name");
+    expect(screen.getByRole("button", { name: "Create World and open Graph" })).toBeInTheDocument();
+  });
+
   it("keeps the selected World title and error when its managed graph cannot be read", async () => {
     vi.stubEnv("PROD", true);
     window.history.replaceState({}, "", "/graph?world=world-a");
