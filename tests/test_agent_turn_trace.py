@@ -454,7 +454,8 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together():
     trace = AgentTurnTraceBuilder(
         agent_thread_id="thread", turn_id="client", runtime="test", backend="test", mode="graph",
     ).finalize(status="ok")
-    # #5502's live Build lookup produced 33 spans, 33 App operations and five model calls.
+    # #5508's live Build lookup retained 33 spans, 39 App operations and six model
+    # calls. Allow for the new cumulative labels and per-occurrence details.
     trace["spans"] = [
         {
             "span_id": f"span-source-{index:04d}",
@@ -468,12 +469,12 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together():
             "attributes": {"count": 1, "result_count": 3, "start_offset_ms": index * 1000,
                            "end_offset_ms": index * 1000 + 333.333},
         }
-        for index in range(33)
+        for index in range(41)
     ]
     trace["model_calls"] = [
         {"call_id": f"call-{index}", "provider_attempt_id": f"attempt-{index}", "status": "ok",
          "request_summary": {"message_count": 3, "request_char_count": 2048}}
-        for index in range(5)
+        for index in range(6)
     ]
     trace["app_storage"] = [
         {
@@ -489,25 +490,69 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together():
                 )
             },
         }
-        for index in range(33)
+        for index in range(39)
     ]
     trace["app_storage_operation_count"] = len(trace["app_storage"])
     trace["jev_transport"] = [
         {"provider_attempt_id": f"attempt-{index}", "dispatch_offset_ms": index * 6000.0,
          "response_headers_offset_ms": index * 6000.0 + 500.0}
-        for index in range(4)
+        for index in range(5)
     ]
     trace["jev_transport_attempt_count"] = len(trace["jev_transport"])
-    trace["writer_timing"] = {"provider_attempt_id": "attempt-4", "ready_offset_ms": 34_000.0}
+    trace["writer_timing"] = {"provider_attempt_id": "attempt-5", "ready_offset_ms": 40_000.0}
+    trace["retrieval_work"] = [
+        {"operation": "controller_pre_app_authorization", "start_offset_ms": index * 1000.0,
+         "end_offset_ms": index * 1000.0 + 500.0, "failed": False}
+        for index in range(18)
+    ]
+    trace["retrieval_work_interval_count"] = len(trace["retrieval_work"])
 
     saved = retained_trace_payload(trace)
     size = len(("dmb_agent_turn_trace " + trace_json_bytes(saved)).encode("utf-8"))
     assert 24_000 < size <= MAX_LOG_BYTES
     assert saved["retention"]["complete"] is True
-    assert len(saved["spans"]) == len(saved["app_storage"]) == 33
-    assert len(saved["model_calls"]) == 5
-    assert len(saved["jev_transport"]) == 4
-    assert saved["writer_timing"]["ready_offset_ms"] == 34_000.0
+    assert len(saved["spans"]) == 41
+    assert len(saved["app_storage"]) == 39
+    assert len(saved["model_calls"]) == 6
+    assert len(saved["jev_transport"]) == 5
+    assert saved["writer_timing"]["ready_offset_ms"] == 40_000.0
+    assert saved["retrieval_work"] == trace["retrieval_work"]
+
+
+def test_retrieval_work_keeps_occurrence_offsets_and_failure_in_bounded_log_only_rows(monkeypatch):
+    from apps.live_control_server.services import agent_turn_trace as module
+
+    logs = []
+    monkeypatch.setattr(module, "emit_baseline_trace_log",
+        lambda value: logs.append(module.retained_trace_payload(value)))
+    monkeypatch.setattr(module, "MAX_RETRIEVAL_WORK_INTERVALS", 2)
+    ticks = iter((10., 11., 11.25, 12., 13., 14., 15., 16., 17.))
+    monkeypatch.setattr(module.time, "monotonic", lambda: next(ticks, 30.))
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="client",
+        runtime="test", backend="test", mode="graph")
+
+    for fail in (False, True, False):
+        if fail:
+            with pytest.raises(ValueError, match=PRIVACY_SENTINEL):
+                with trace.measure_host_work("plan_jev_request_preparation"):
+                    raise ValueError(PRIVACY_SENTINEL)
+        else:
+            with trace.measure_host_work("plan_jev_request_preparation"):
+                pass
+    with trace.measure_host_work("unrelated_host_work"):
+        pass
+    trace._retrieval_work[0]["request"] = PRIVACY_SENTINEL
+    assert "retrieval_work" not in trace.finalize_and_log(status="error")
+    saved, = logs
+    assert saved["retention"]["complete"] is False
+    assert saved["retention"]["original_retrieval_work_intervals"] == 3
+    assert saved["retrieval_work"] == [
+        {"operation": "plan_jev_request_preparation", "start_offset_ms": 1000.0,
+         "end_offset_ms": 1250.0, "failed": False},
+        {"operation": "plan_jev_request_preparation", "start_offset_ms": 2000.0,
+         "end_offset_ms": 3000.0, "failed": True},
+    ]
+    assert PRIVACY_SENTINEL not in json.dumps(saved)
 
 
 def test_retained_jev_transport_bounds_attempt_count_and_keeps_only_host_timings(monkeypatch):

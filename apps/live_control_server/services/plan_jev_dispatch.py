@@ -1,6 +1,6 @@
 """Plan-owned actual Jev dispatch. Host bindings never enter model state."""
 from hashlib import sha256
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from contextvars import ContextVar
 import json
 import httpx2
@@ -360,16 +360,19 @@ class PlanJevDispatch:
 
     def authorize(self, prepared):
         trace = getattr(self.adapter, "trace", None)
-        with trace.measure_host_work('controller_authorization') if trace is not None else nullcontext():
+        measure = trace.measure_host_work if trace is not None else lambda _: nullcontext()
+        with measure("controller_authorization"), ExitStack() as preparation:
+            preparation.enter_context(measure("controller_pre_app_authorization"))
             from .agent_turn_service import AgentTurnServiceError, _json_node_count, _require_fresh_execution_append
             from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeParentV1
 
             author_scope = type(self.parent) is NativePlanAuthorScopeParentV1
             semantic = author_scope or isinstance(self.parent, PlanRequestedWorkInputV1)
-            if semantic:
-                validate_prepared_requested_work(self.parent,prepared)
-            else:
-                validate_prepared_decision(self.parent,prepared,controller_accounting=self._native_accounting())
+            with measure("controller_wire_validation"):
+                if semantic:
+                    validate_prepared_requested_work(self.parent,prepared)
+                else:
+                    validate_prepared_decision(self.parent,prepared,controller_accounting=self._native_accounting())
             a = self.adapter
             pending = self._pending_prefix is not None
             if (a.failure is not None or self.prepared is not None
@@ -387,8 +390,9 @@ class PlanJevDispatch:
                     raise ValueError("Native Build decision counter differs from its actual policy")
                 from .build_jev_accounting import DecisionCapacityError
                 try:
-                    view = prepared_view(prepared, json.loads(prepared.body)["state"],
-                        accounting=a._build_jev_accounting, host_phase=self._host_phase())
+                    with measure("controller_envelope_accounting"):
+                        view = prepared_view(prepared, json.loads(prepared.body)["state"],
+                            accounting=a._build_jev_accounting, host_phase=self._host_phase())
                 except DecisionCapacityError as exc:
                     if not pending:
                         raise
@@ -423,8 +427,9 @@ class PlanJevDispatch:
             self.parent = self.parent.model_copy(update={"parent_attempt_id": UUID(prepared.attempt_id),
                 "scope_sha256": selected_scope(turn)})
             raw = view["payloadJson"]
-            estimate = (a._build_jev_accounting.estimate(json.loads(raw)) if native_build else
-                len(raw.encode()) + 64 * (1 + _json_node_count(json.loads(raw))))
+            with measure("controller_input_size_estimate"):
+                estimate = (a._build_jev_accounting.estimate(json.loads(raw)) if native_build else
+                    len(raw.encode()) + 64 * (1 + _json_node_count(json.loads(raw))))
             if not native_build and a.budget["contextLimitTokens"] is not None and estimate + a.budget["outputReserveTokens"] > a.budget["contextLimitTokens"]:
                 raise ValueError("Plan Jev actual request exceeds the existing provider context allowance")
             from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1, NativePlanOpeningAuthorizedV1
@@ -459,6 +464,7 @@ class PlanJevDispatch:
                 included_graph_event_ids=[], included_source_read_event_ids=[],
                 **({"build_context":build_context} if native else {}), **opening_fields)
             self.proof = {"parent_request_json": self.parent.model_dump_json(by_alias=True), "request_json": raw}
+            preparation.close()
             if pending:
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     "authorize_pending_native_retrieval", "authorization", auth,
@@ -686,7 +692,7 @@ class PlanJevDispatch:
                         api_key=api_key, select_context=self.select_context, trace=trace)
             started = perf_counter()
             try:
-                with trace.measure_host_work("plan_jev_request_preparation") if detailed else nullcontext():
+                with trace.measure_host_work("plan_jev_request_preparation") if trace is not None else nullcontext():
                     from application_state.agent_conversation.native_plan_opening import (
                         NativePlanAuthorScopeParentV1, prepare_author_scope_decision,
                     )

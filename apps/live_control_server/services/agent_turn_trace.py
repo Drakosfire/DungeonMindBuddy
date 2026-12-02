@@ -43,6 +43,21 @@ WriterTimingMilestone = Literal[
 ]
 MAX_JEV_TRANSPORT_ATTEMPTS = 32
 MAX_APP_STORAGE_OPERATIONS = 96
+MAX_RETRIEVAL_WORK_INTERVALS = 64
+
+_RETRIEVAL_WORK_OPERATIONS = frozenset({
+    "pending_rules_restore",
+    "settled_retrieval_pass",
+    "settled_retrieval_offer_projection",
+    "retrieval_selection_apply",
+    "retrieval_candidate_preparation",
+    "plan_jev_request_preparation",
+    "controller_pre_app_authorization",
+    "controller_wire_validation",
+    "controller_envelope_accounting",
+    "controller_input_size_estimate",
+})
+_WORK_INTERVAL_KEYS = ("operation", "start_offset_ms", "end_offset_ms", "failed")
 
 _JEV_TRANSPORT_KEYS = (
     "provider_attempt_id", "dispatch_offset_ms", "response_headers_offset_ms",
@@ -610,9 +625,17 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
             out["retention"]["complete"] = False
     if writer := trace.get("writer_timing"):
         out["writer_timing"] = _log_scalars(writer, _WRITER_TIMING_KEYS)
+    if intervals := trace.get("retrieval_work_interval_count", 0):
+        out["retrieval_work"] = [
+            _log_scalars(row, _WORK_INTERVAL_KEYS) for row in trace.get("retrieval_work", ())
+            if row.get("operation") in _RETRIEVAL_WORK_OPERATIONS
+        ]
+        out["retention"]["original_retrieval_work_intervals"] = intervals
+        if len(out["retrieval_work"]) != intervals:
+            out["retention"]["complete"] = False
     if operations := trace.get("app_storage_operation_count", 0):
         out["app_storage"] = [
-            _log_scalars(row, ("operation", "start_offset_ms", "end_offset_ms", "failed")) | {
+            _log_scalars(row, _WORK_INTERVAL_KEYS) | {
                 "metrics": {name: _log_scalars(value, ("count", "failures", "elapsed_ms"))
                             for name, value in row["metrics"].items() if name in STORAGE_METRIC_NAMES},
             }
@@ -630,6 +653,8 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
         out["retention"]["complete"] = False
         if out["spans"]:
             out["spans"].pop()
+        elif out.get("retrieval_work"):
+            out["retrieval_work"].pop()
         elif out["model_calls"]:
             out["model_calls"].pop()
         elif out.get("app_storage"):
@@ -691,6 +716,8 @@ class AgentTurnTraceBuilder:
         self._writer_timing: dict[str, str | float | bool] | None = None
         self._app_storage: list[dict[str, Any]] = []
         self._app_storage_operation_count = 0
+        self._retrieval_work: list[dict[str, Any]] = []
+        self._retrieval_work_interval_count = 0
 
     @contextmanager
     def measure_app_storage(self, operation: str) -> Iterator[None]:
@@ -792,6 +819,15 @@ class AgentTurnTraceBuilder:
             if observer is not None:
                 observer(self.trace_id, name, started, ended, failed)
             with self._host_work_lock:
+                if name in _RETRIEVAL_WORK_OPERATIONS:
+                    self._retrieval_work_interval_count += 1
+                    if len(self._retrieval_work) < MAX_RETRIEVAL_WORK_INTERVALS:
+                        self._retrieval_work.append({
+                            "operation": name,
+                            "start_offset_ms": round((started - self._started_mono) * 1000, 1),
+                            "end_offset_ms": round((ended - self._started_mono) * 1000, 1),
+                            "failed": failed,
+                        })
                 span = self._host_work_spans.get(name)
                 if span is None:
                     span = dict(span_id=new_span_id(), parent_span_id=None,
@@ -1042,6 +1078,8 @@ class AgentTurnTraceBuilder:
                 emit_baseline_trace_log(dict(trace, spans=logged_spans, correlation=dict(self.correlation),
                     jev_transport=tuple(self._jev_transport.values()),
                     jev_transport_attempt_count=self._jev_transport_attempt_count,
+                    retrieval_work=self._retrieval_work,
+                    retrieval_work_interval_count=self._retrieval_work_interval_count,
                     writer_timing=self._writer_timing, app_storage=self._app_storage,
                     app_storage_operation_count=self._app_storage_operation_count))
             except Exception:

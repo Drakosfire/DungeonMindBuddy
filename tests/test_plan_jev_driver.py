@@ -173,6 +173,17 @@ def test_shared_anchors_and_objects_read_once_with_actual_plan_decisions(plan_ad
         {'label': 'Park pond', 'kind': 'World entity: location'}, {'label': 'Footbridge', 'kind': 'World entity: location'},
         {'label': 'Synthetic park journal', 'kind': 'Unavailable source section catalog; navigation only'}]
     assert all(body['state']['dialogue_reference'] == frame['dialogue_reference'] for body in transport.calls)
+    assert "retrieval_work" not in host.finalize_and_log(status="ok")
+    saved = json.loads(dispatches[-1][-1])
+    stages = (
+        "retrieval_candidate_preparation", "plan_jev_request_preparation", "controller_pre_app_authorization",
+    )
+    rounds = [[row for row in saved["retrieval_work"] if row["operation"] == name] for name in stages]
+    assert all(len(rows) == len(transport.calls) for rows in rounds)
+    for candidates, request, authorization, wire in zip(*rounds, saved["jev_transport"], strict=True):
+        assert candidates["end_offset_ms"] <= request["start_offset_ms"]
+        assert request["end_offset_ms"] <= authorization["start_offset_ms"]
+        assert authorization["end_offset_ms"] <= wire["dispatch_offset_ms"]
 
 
 @pytest.mark.parametrize('dialogue', [
