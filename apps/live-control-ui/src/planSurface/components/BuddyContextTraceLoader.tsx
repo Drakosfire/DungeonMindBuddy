@@ -7,14 +7,16 @@ const BuddyContextTrace = deferredComponent(() => import('./BuddyContextTrace').
 
 interface Props {
   replyDetails?: boolean
+  omitEvidence?: boolean
   enabled: boolean
   worldId: string
   turnId: string
   conversationId: string
 }
 
-export function BuddyContextTraceLoader({ enabled, worldId, turnId, conversationId, replyDetails }: Props) {
+export function BuddyContextTraceLoader({ enabled, worldId, turnId, conversationId, replyDetails, omitEvidence }: Props) {
   const tab = useContext(TraceTabContext)
+  enabled = enabled && !(omitEvidence && tab === 'evidence')
   const { data, error: message, refresh, running } = useBuddyTurnInspection({ worldId, conversationId, turnId }, enabled)
   if (!enabled) return null
   const error = message ? <div><p role="alert">{message}</p><button type="button" onClick={refresh}>Retry trace read</button></div> : null

@@ -7273,27 +7273,27 @@ export function WorldPlanAgentConversation({
         && turn.idempotency_key === liveRetrieval.idempotencyKey)) return null;
     return renderLiveRetrieval();
   };
-  const renderReplyDetails = (turn: WorldAgentConversationHistoryTurn, loaded: boolean, content?: React.ReactNode, previewReady = false, savedReview = false) => {
+  const renderReplyDetails = (turn: WorldAgentConversationHistoryTurn, loaded: boolean, content?: React.ReactNode, previewReady = false, savedReview = false, citations?: React.ReactNode) => {
     const key = `${verifiedWorldId}\u001f${turn.turn_id}`;
     const open = Boolean(openedTraceTurns[key]);
     return <><ConversationReplyDetails key={`details:${scopeKey}:${turn.turn_id}`} id={`buddy-details-${turn.turn_id}`}
       open={open} onOpenChange={next => setOpenedTraceTurns(current => current[key] === next ? current : {...current, [key]: next})}
       loaded={loaded} load={signal => inspectSavedMessage(turn, signal)} reviewLabel={savedReview ? 'Review new page' : undefined}
       showSources={Boolean(!previewReady && turn.assistant_text && turn.lifecycle_status === 'completed' && !buildCompose.items.some(item => item.originTurnId === turn.turn_id))}>
-      <TraceEvidence>{open && buildCompose.items.find(item => item.originTurnId === turn.turn_id)?.details}</TraceEvidence>
-      {verifiedWorldId && history?.conversation_id && <BuddyContextTraceLoader enabled={open} replyDetails
+      {!guestBuildActive() && verifiedWorldId && history?.conversation_id && <BuddyContextTraceLoader enabled={open} replyDetails omitEvidence
         worldId={verifiedWorldId} turnId={turn.turn_id} conversationId={history.conversation_id}/>}
-      <TraceEvidence>{content}</TraceEvidence>
-      <TraceEvidence>{turn.lifecycle_status !== 'completed' && renderGraphContextHistory(turn)}</TraceEvidence>
-      <TraceDiagnostics><details>
-        <summary>Saved turn information</summary>
-        <p className="world-plan-agent-conversation__context">Turn {turn.sequence} · {turn.lifecycle_status} · {historyTurnProvenanceLabel(turn)}</p>
-        {turn.lifecycle_status === 'completed' && renderGraphContextHistory(turn)}
-      </details></TraceDiagnostics>
-      <TraceEvidence>
-        {open && verifiedWorldId && history?.conversation_id && turn.lifecycle_status !== "accepted" && turn.lifecycle_status !== "running" &&
-          <BuddyInlineRetrieval worldId={verifiedWorldId} turnId={turn.turn_id} conversationId={history.conversation_id} />}
-      </TraceEvidence>
+      <TraceDiagnostics>
+        {open && buildCompose.items.find(item => item.originTurnId === turn.turn_id)?.details}
+        {content}
+        <details>
+          <summary>Saved turn information</summary>
+          <p className="world-plan-agent-conversation__context">Turn {turn.sequence} · {turn.lifecycle_status} · {historyTurnProvenanceLabel(turn)}</p>
+          {renderGraphContextHistory(turn)}
+        </details>
+      </TraceDiagnostics>
+      {open && !guestBuildActive() && verifiedWorldId && history?.conversation_id
+        ? <BuddyInlineRetrieval evidence worldId={verifiedWorldId} turnId={turn.turn_id} conversationId={history.conversation_id} citations={citations} />
+        : <TraceEvidence>{citations}</TraceEvidence>}
     </ConversationReplyDetails></>;
   };
   const renderConversationEvent = (event: WorldConversationDisplayEvent,
@@ -7613,8 +7613,6 @@ export function WorldPlanAgentConversation({
         ) : null}
         <div className="world-plan-agent-conversation__turn-debug">
           {renderReplyDetails(turn, true, <>
-            {openedTraceTurns[`${verifiedWorldId}\u001f${turn.turn_id}`] && hasSurfaceEvidence
-              && turn.lifecycle_status === "completed" && renderSurfaceEvidence(true)}
             <div className="world-plan-agent-conversation__reply-heading">
               {turn.lifecycle_status === "completed" && sourcedCompletion
                 && replySourceLabel(sourcedCompletion.answer_context_status, turn.provenance.surface_id) ? (
@@ -7649,6 +7647,8 @@ export function WorldPlanAgentConversation({
             {targetReceipt ? (
               <p role={targetReceipt.startsWith("Target receipt unavailable") ? "alert" : "note"}>{targetReceipt}</p>
             ) : null}
+          </>, false, false, <>
+            {hasSurfaceEvidence && turn.lifecycle_status === "completed" && renderSurfaceEvidence(true)}
             {renderSourceActions(turn)}
           </>)}
         </div>
