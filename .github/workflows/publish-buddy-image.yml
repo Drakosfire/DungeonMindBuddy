@@ -12,7 +12,7 @@ on:
         required: false
         type: string
       serving_parent:
-        description: Exact currently serving source SHA for a serving overlay
+        description: Exact currently serving source SHA for an overlay or App reader fence
         required: false
         type: string
       hosted_guest_graph:
@@ -126,10 +126,14 @@ jobs:
           [[ "$GUEST_BUILD_PROPOSALS" == 0 || "$GUEST_BUILD_PROPOSALS" == 1 ]]
           [[ "$GUEST_BUILD_PROPOSALS" == 0 || "$GUEST_PLAY_BUDDY" == 1 ]]
           [[ "$GUEST_MEDIA" == 0 || ( -n "$SERVING_PR" && -n "$SERVING_PARENT" ) ]]
-          if [[ -z "$SERVING_PR" && -z "$SERVING_PARENT" ]]; then
+          if [[ -n "$SERVING_PARENT" ]]; then
+            [[ "$SERVING_PARENT" =~ ^[0-9a-f]{40}$ && "$SERVING_PARENT" != "$REVISION" ]]
+            git cat-file -e "$SERVING_PARENT^{commit}"
+          fi
+          if [[ -z "$SERVING_PR" ]]; then
             git rev-list --first-parent HEAD | grep -Fx "$REVISION" >/dev/null
           else
-            [[ "$GUEST_GRAPH" == 1 ]]
+            [[ "$GUEST_GRAPH" == 1 && -n "$SERVING_PARENT" ]]
             python3 scripts/verify_buddy_serving_release.py --revision "$REVISION" --parent "$SERVING_PARENT" --pr "$SERVING_PR"
           fi
           install -m 700 scripts/verify_guest_graph_release.sh "$RUNNER_TEMP/verify-buddy-guest-graph"
@@ -147,7 +151,6 @@ jobs:
           GUEST_BUDDY: ${{ inputs.hosted_guest_buddy && '1' || '0' }}
           GUEST_PLAY_BUDDY: ${{ inputs.hosted_guest_play_buddy && '1' || '0' }}
           GUEST_BUILD_PROPOSALS: ${{ inputs.hosted_guest_build_proposals && '1' || '0' }}
-          SERVING_PR: ${{ inputs.serving_pr }}
           SERVING_PARENT: ${{ inputs.serving_parent }}
         shell: bash
         run: |
@@ -168,7 +171,7 @@ jobs:
           if [[ "$GUEST_BUILD_PROPOSALS" == 1 ]]; then tag="$tag-build-proposals"; guest_config="$guest_config;build-proposals=1"; fi
           image="ghcr.io/${GITHUB_REPOSITORY,,}:$tag"
           parent_label=()
-          if [[ -n "$SERVING_PR" ]]; then
+          if [[ -n "$SERVING_PARENT" ]]; then
             [[ "$SERVING_PARENT" =~ ^[0-9a-f]{40}$ ]]
             parent_label=(--label "org.dungeonmindbuddy.serving-parent=$SERVING_PARENT")
           fi
@@ -187,7 +190,7 @@ jobs:
             --build-arg VITE_GUEST_HOME_PUBLIC_ID= \
             "${parent_label[@]}" --label "org.opencontainers.image.revision=$REVISION" \
             --label "org.dungeonmindbuddy.guest-build=$guest_config" --tag "$image" --load .
-          if [[ -n "$SERVING_PR" ]]; then
+          if [[ -n "$SERVING_PARENT" ]]; then
             test "$(docker image inspect --format '{{index .Config.Labels "org.dungeonmindbuddy.serving-parent"}}' "$image")" = "$SERVING_PARENT"
           fi
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.dungeonmindbuddy.guest-build"}}' "$image")" = "$REVISION $guest_config"

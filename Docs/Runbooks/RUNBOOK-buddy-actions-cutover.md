@@ -128,6 +128,12 @@ candidate_image_id=$(docker buildx imagetools inspect --raw "$registry_ref" |
 registry_digest=${registry_ref##*@}
 ```
 
+For an App reader fence from main, also supply `serving_parent` with
+the currently serving source SHA. Leave `serving_pr` empty. The publisher
+verifies that the candidate is on main's first-parent history and attaches
+the predecessor to the image label. The reader-fence dispatcher checks the
+label against the sealed packet and the healthy serving identity.
+
 For a guest Graph serving overlay, first merge its reviewed PR into the exact
 serving branch. Set the protected `buddy-image-release` environment variable
 `BUDDY_SERVING_RELEASE_BRANCH` to that branch. Dispatch the publisher from
