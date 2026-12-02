@@ -11,6 +11,7 @@ from application_state.agent_conversation.service import (
     _ready_dsn,
 )
 from application_state.unit_of_work import unit_of_work
+from application_state.storage_observation import storage_phase
 from application_state.errors import (
     ApplicationStateIntegrityError,
     ApplicationStateConflictError,
@@ -317,7 +318,7 @@ _VARIANT_APPROVAL_PREVIEW_SELECT = """(
 def _message_page(conn, world, conversation, limit, before_sequence, *, metadata=False, retry_lineage=False):
     """Bounded message display; never load execution or a full context receipt."""
     from . import repository as repo
-    from .authored_reference_preview import SELECT as reference_select, project as reference_preview
+    from .authored_reference_preview import SELECT as reference_select
     from .conversation_drafts import CANONICAL_REVIEWED_DRAFT
 
     presentation = (""",failure_code,completion,
@@ -333,27 +334,39 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
         (t.status='completed' AND t.surface_id='build' AND
         """ + CANONICAL_REVIEWED_DRAFT + """) AS variant_draft_reviewed,
         t.answer_composition_kind, """ + reference_select + ", " + repo._rules_summary_select("t")) if metadata else ""
-    rows = conn.execute(
-        f"""SELECT turn_id,sequence,status,user_text,assistant_text,idempotency_key,
-            revision,world_id,surface_resolution,surface_id,surface_instance_id,attempt{presentation}
-        FROM agent.turn t WHERE world_id=%s AND conversation_id=%s
-            AND (%s::bigint IS NULL OR sequence<%s)
-        ORDER BY sequence DESC LIMIT %s""",
-        (world, conversation, before_sequence, before_sequence, limit + 1),
-    ).fetchall()
+    with storage_phase("history_message_fetch"):
+        rows = conn.execute(
+            f"""SELECT turn_id,sequence,status,user_text,assistant_text,idempotency_key,
+                revision,world_id,surface_resolution,surface_id,surface_instance_id,attempt{presentation}
+            FROM agent.turn t WHERE world_id=%s AND conversation_id=%s
+                AND (%s::bigint IS NULL OR sequence<%s)
+            ORDER BY sequence DESC LIMIT %s""",
+            (world, conversation, before_sequence, before_sequence, limit + 1),
+        ).fetchall()
     page = list(reversed(rows[:limit]))
-    references = repo._turn_reference_page(conn, page) if metadata else {}
+    with storage_phase("history_message_references"):
+        references = repo._turn_reference_page(conn, page) if metadata else {}
     lineage = {}
     if retry_lineage and page:
-        lineage = {row["id"]: row for row in conn.execute(
-            """SELECT page.id, i.root_id, i.predecessor_id, i.ordinal, o.successor_id
-            FROM unnest(%s::uuid[]) AS page(id)
-            LEFT JOIN agent.turn_retry i ON i.successor_id=page.id
-                AND i.world_id=%s AND i.conversation_id=%s
-            LEFT JOIN agent.turn_retry o ON o.predecessor_id=page.id
-                AND o.world_id=%s AND o.conversation_id=%s""",
-            ([row["turn_id"] for row in page], world, conversation, world, conversation),
-        ).fetchall()}
+        with storage_phase("history_retry_lineage"):
+            lineage = {row["id"]: row for row in conn.execute(
+                """SELECT page.id, i.root_id, i.predecessor_id, i.ordinal, o.successor_id
+                FROM unnest(%s::uuid[]) AS page(id)
+                LEFT JOIN agent.turn_retry i ON i.successor_id=page.id
+                    AND i.world_id=%s AND i.conversation_id=%s
+                LEFT JOIN agent.turn_retry o ON o.predecessor_id=page.id
+                    AND o.world_id=%s AND o.conversation_id=%s""",
+                ([row["turn_id"] for row in page], world, conversation, world, conversation),
+            ).fetchall()}
+    with storage_phase("history_message_projection"):
+        messages = _project_message_rows(page, world, conversation, metadata, references, lineage)
+    return messages, page[0]["sequence"] if len(rows) > limit else None
+
+
+def _project_message_rows(page, world, conversation, metadata, references, lineage):
+    from . import repository as repo
+    from .authored_reference_preview import project as reference_preview
+
     messages = []
     for row in page:
         message = {
@@ -395,7 +408,7 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
             if interaction:
                 message["author_interaction"] = interaction
         messages.append(message)
-    return messages, page[0]["sequence"] if len(rows) > limit else None
+    return messages
 
 
 def _message_selector(limit, before_sequence):
@@ -442,10 +455,13 @@ def read_active_messages(
     from application_state.errors import ApplicationStateIntegrityError
 
     _message_selector(limit, before_sequence)
-    with unit_of_work(_ready_dsn()) as conn:
+    with storage_phase("history_schema_readiness"):
+        dsn = _ready_dsn()
+    with unit_of_work(dsn) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         conn.row_factory = dict_row
-        pointer, active = repo.get_active_conversation_snapshot(conn, world)
+        with storage_phase("history_active_pointer"):
+            pointer, active = repo.get_active_conversation_snapshot(conn, world)
         ident = pointer.active_conversation_id if pointer else None
         if (
             (active.conversation_id if active else None) != ident

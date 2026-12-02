@@ -24,7 +24,11 @@ from fastapi.responses import (
 from apps.live_control_server.routes.conversation_library import router as conversation_library_router
 from apps.live_control_server.routes.conversation_work_plans import router as conversation_work_plans_router
 from apps.live_control_server.routes.rules_lookup import router as rules_lookup_router
-from apps.live_control_server.services.agent_turn_http_timing import AgentTurnHttpTiming
+from apps.live_control_server.services.agent_turn_http_timing import (
+    HISTORY_REQUEST_HEADER,
+    ActiveMessageHttpTiming,
+    AgentTurnHttpTiming,
+)
 
 from apps.live_control_server.routes.media_images import router as media_images_router
 
@@ -559,8 +563,11 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             await dms_http_client.aclose()
 
 
+_ACTIVE_MESSAGE_TIMING_PATH = re.compile(r"/api/live/agent/worlds/[^/]+/conversations/active/messages")
+
+
 class HostedRequestTiming:
-    """Log bounded route timings and correlate the hosted agent turn."""
+    """Log bounded timings for the hosted turn and its active-message refresh."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -574,15 +581,19 @@ class HostedRequestTiming:
         started = monotonic()
         status = 500
         headers_at = None
-        turn_timing = None
+        timing = None
+        history = None
         if scope["method"] == "POST" and scope["path"] == "/api/live/agent/turn":
-            turn_timing = AgentTurnHttpTiming(started)
-            scope.setdefault("state", {})["agent_turn_http_timing"] = turn_timing
+            timing = AgentTurnHttpTiming(started)
+            scope.setdefault("state", {})["agent_turn_http_timing"] = timing
+        elif scope["method"] == "GET" and _ACTIVE_MESSAGE_TIMING_PATH.fullmatch(scope["path"]):
+            timing = history = ActiveMessageHttpTiming(started)
+            scope.setdefault("state", {})["active_message_http_timing"] = history
 
         async def observe_receive() -> Message:
             message = await receive()
-            if turn_timing is not None and message["type"] == "http.disconnect":
-                turn_timing.mark("client_disconnect")
+            if timing is not None and message["type"] == "http.disconnect":
+                timing.mark("client_disconnect")
             return message
 
         async def observe(message: Message) -> None:
@@ -590,29 +601,35 @@ class HostedRequestTiming:
             if message["type"] == "http.response.start":
                 status = message["status"]
                 headers_at = monotonic()
-                if turn_timing is not None:
-                    turn_timing.mark("response_start", at=headers_at)
-            final_body = (turn_timing is not None and message["type"] == "http.response.body"
-                          and not message.get("more_body", False))
+                if timing is not None:
+                    timing.mark("response_start", at=headers_at)
+                if history is not None and status == 200:
+                    message["headers"] = [*message.get("headers", ()),
+                                          (HISTORY_REQUEST_HEADER, history.trace_id.encode("ascii"))]
+            is_body = message["type"] == "http.response.body"
+            if history is not None and is_body:
+                history.body_bytes += len(message.get("body", b""))
+            final_body = timing is not None and is_body and not message.get("more_body", False)
             if final_body:
-                turn_timing.mark("response_body_send_start")
+                timing.mark("response_body_send_start")
             await send(message)
             if final_body:
-                turn_timing.mark("response_body_sent")
+                timing.mark("response_body_sent")
 
         try:
-            await self.app(scope, observe_receive if turn_timing is not None else receive, observe)
+            await self.app(scope, observe_receive if timing is not None else receive, observe)
         finally:
             ended = monotonic()
             route = getattr(scope.get("route"), "path", "<unmatched>")
             elapsed_ms = ((headers_at if headers_at is not None else ended) - started) * 1000
-            turn_details = ""
-            if turn_timing is not None and self.logger.isEnabledFor(logging.INFO):
-                turn_timing.mark("request_exit", at=ended)
-                turn_details = " turn_timing=" + json.dumps(turn_timing.log_record(), separators=(",", ":"))
+            details = ""
+            if timing is not None and self.logger.isEnabledFor(logging.INFO):
+                timing.mark("request_exit", at=ended)
+                key = "history_timing" if history is not None else "turn_timing"
+                details = f" {key}=" + json.dumps(timing.log_record(), separators=(",", ":"))
             self.logger.info(
                 "buddy_request method=%s route=%s status=%d response_start_ms=%.1f%s",
-                scope["method"], route, status, elapsed_ms, turn_details,
+                scope["method"], route, status, elapsed_ms, details,
             )
 
 

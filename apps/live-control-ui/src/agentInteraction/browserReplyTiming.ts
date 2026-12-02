@@ -8,7 +8,7 @@ export type BrowserSendStep = "working-context" | "conversation-start" | "commit
 export type BrowserHistoryStep = "active-message-request" | "active-message-json" | "active-message-validation"
   | "message-projection" | "pending-correlation" | "exact-receipt-read" | "exact-receipt-verification"
   | "history-verification" | "history-reconciliation";
-export type ObserveHistoryStep = (step: BrowserHistoryStep) => (() => void) | undefined;
+export type ObserveHistoryStep = (step: BrowserHistoryStep) => ((serverRequestId?: string) => void) | undefined;
 
 type BrowserInterval<Step> = {
   step: Step;
@@ -17,12 +17,13 @@ type BrowserInterval<Step> = {
 };
 
 type HistoryOutcome = "completed" | "failed" | "aborted";
+type HistoryInterval = BrowserInterval<BrowserHistoryStep> & { serverRequestId?: string };
 type HistoryRefresh = {
   number: number;
   startMs: number;
   endMs: number | null;
   outcome: HistoryOutcome | null;
-  work: BrowserInterval<BrowserHistoryStep>[];
+  work: HistoryInterval[];
   omittedSteps: number;
 };
 type SavedReplySource = "active-messages" | "verified-history";
@@ -87,10 +88,14 @@ export class BrowserReplyTiming {
         refresh.omittedSteps++;
         return undefined;
       }
-      const interval: BrowserInterval<BrowserHistoryStep> = {step, startMs: performance.now() - this.sendAt, endMs: null};
+      const interval: HistoryInterval = {step, startMs: performance.now() - this.sendAt, endMs: null};
       refresh.work.push(interval);
-      return () => {
-        if (!refresh.outcome && interval.endMs === null) interval.endMs = performance.now() - this.sendAt;
+      return serverRequestId => {
+        if (refresh.outcome || interval.endMs !== null) return;
+        interval.endMs = performance.now() - this.sendAt;
+        if (step === "active-message-request" && serverRequestId && /^[a-f0-9]{32}$/.test(serverRequestId)) {
+          interval.serverRequestId = serverRequestId;
+        }
       };
     };
     return {
