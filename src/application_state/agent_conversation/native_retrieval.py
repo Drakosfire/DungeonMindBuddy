@@ -160,10 +160,11 @@ def owner(turn):
 
 
 def source_pins(receipt, execution=None):
-    from .native_corpus import NativeCorpusAuthorityV1
-    from .native_plan_statements import NativePlanQueryV1
-
+    from .native_context import BuildPendingContextReceiptV1
     from .native_execution import uses_build_source_observation
+
+    if type(receipt) is BuildPendingContextReceiptV1 and execution is None:
+        raise ValueError("Pending Build source pins require the settled execution")
     if uses_build_source_observation(execution):
         from .build_pending_native import observed_build_source
         source = observed_build_source(receipt, execution)
@@ -179,6 +180,13 @@ def source_pins(receipt, execution=None):
 
             authority = effective_plan_source_authority(receipt, execution.events)
             query = effective_native_query(receipt, execution)
+    return _source_pins(authority, query)
+
+
+def _source_pins(authority, query):
+    from .native_corpus import NativeCorpusAuthorityV1
+    from .native_plan_statements import NativePlanQueryV1
+
     available = isinstance(authority, NativeCorpusAuthorityV1)
     return dict(
         source_authority_status="available" if available else "unavailable",
@@ -199,9 +207,27 @@ def source_expansion_selected(turn):
         for event in turn.graph_context_execution.events)
 
 
-def scope_digest(turn):
+def _ballot_binding(turn):
+    from .native_execution import uses_build_source_observation
+
+    if uses_build_source_observation(getattr(turn, "graph_context_execution", None)):
+        from .build_pending_native import pending_native_owner
+
+        receipt, execution, settlement = pending_native_owner(turn)
+        return receipt, execution, _source_pins(settlement.source_authority, settlement.native_query)
     receipt, execution = owner(turn)
-    return _scope_digest(turn, receipt, execution, source_pins(receipt, execution))
+    return receipt, execution, source_pins(receipt, execution)
+
+
+def retrieval_ballot_scope(turn):
+    """Validate the current owner once and project the ballot scope and pins together."""
+    receipt, execution, pins = _ballot_binding(turn)
+    return execution, _scope_digest(turn, receipt, execution, pins), pins
+
+
+def scope_digest(turn):
+    _, digest, _ = retrieval_ballot_scope(turn)
+    return digest
 
 
 def _scope_digest(turn, receipt, execution, pins):
@@ -231,8 +257,8 @@ def controller_accounting(execution):
 
 
 def verify_input(turn, auth, proof):
-    receipt, execution = owner(turn)
-    return _verify_input(turn, receipt, execution, auth, proof, source_pins(receipt, execution))
+    receipt, execution, pins = _ballot_binding(turn)
+    return _verify_input(turn, receipt, execution, auth, proof, pins)
 
 
 def _verify_input(turn, receipt, execution, auth, proof, pins):
@@ -351,7 +377,7 @@ def verify_selection(turn, event, proof, trace):
     from .jev_retrieval_contract import decode_selection, validate_source_selection
     from generationengine.types import DecisionResult
 
-    receipt, execution = owner(turn)
+    receipt, execution, pins = _ballot_binding(turn)
     if (
         type(event) not in NATIVE_RETRIEVAL_SELECTION_TYPES
         or not isinstance(proof, dict)
@@ -370,7 +396,6 @@ def verify_selection(turn, event, proof, trace):
         or auth.provider_attempt_id != event.controller_attempt_id
     ):
         raise ValueError("Native selection lacks its current native controller")
-    pins = source_pins(receipt, execution)
     parent = _verify_input(
         turn, receipt, execution, auth,
         {key: proof[key] for key in ("parent_request_json", "request_json")}, pins,
