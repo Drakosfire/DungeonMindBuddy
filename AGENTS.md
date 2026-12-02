@@ -30,6 +30,8 @@ Keep host metadata out of serialized model inputs, including tool results. Resol
 
 Paid model calls are authorized for assigned work and goals, including experiments, controls and retries, without per-call approval. TypeSafe Jev and Buddy’s configured OpenAI writer may receive the request and the user's corpus context selected for the task, including Elderwyld. Isolate benchmarks, disable the writer for retrieval benchmarks, keep gold and evaluator notes local, and record usage and available costs.
 
+This standing authority also covers rules-ingestion work through Buddy’s configured DeepSeek V4.1 Flash route. It may receive the source passages and intermediate extraction context selected for the assigned run. Keep gold, expected rulings, and blind-review notes local. Record the requested and returned model IDs, uncached input, cached input, output tokens, and available cost by arm and pass. Honor any user-set spending cap. Keep Writer out of rules-ingestion evaluations.
+
 ## Reporting
 
 Use the fewest output tokens that convey the result accurately and completely.
