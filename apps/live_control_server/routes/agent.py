@@ -71,6 +71,7 @@ from apps.live_control_server.services.agent_play_surface_context import (
     resolve_historical_world_play_turn_snapshot,
     resolve_world_play_session_turn_snapshot,
 )
+from apps.live_control_server.services.agent_turn_http_timing import active_turn_http_timing
 from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder, new_trace_id
 from apps.live_control_server.services.agent_turn_service import (
     AgentPlanWorldGraphBootstrap,
@@ -2539,7 +2540,8 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
         from apps.live_control_server.services.build_construction_stream import turn_stream
         return turn_stream(lambda: _execute_agent_turn(body, request), body.turn_id,
                            include_reply=kind == "build" and request.headers.get("x-buddy-reply-stream") == "1",
-                           include_retrieval=include_retrieval, include_construction=kind == "build")
+                           include_retrieval=include_retrieval, include_construction=kind == "build",
+                           timing=timing)
     return _execute_agent_turn(body, request)
 
 
@@ -2565,6 +2567,7 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
         http_started_monotonic=timing.started_monotonic if timing is not None else None,
     )
     auth_span = trace.start_phase("route_auth")
+    timing_token = active_turn_http_timing.set(timing)
     try:
         try:
             principal = _chat_turn_principal(body, request)
@@ -2602,11 +2605,14 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
                 request, world_id, authorize_local=enforce_native_graph_gm),
             native_statement_transport=getattr(request.app.state, "native_statement_writer_transport", None),
         )
+        if timing is not None:
+            timing.mark("runtime_response_ready")
         if getattr(request.state, "guest_conversation_world", None) is not None:
             from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
             require_conversation_access(request, body.owner_scope.world_id, authorize_local=enforce_native_graph_gm)
         _finalize_unlogged_agent_trace(trace, status="ok")
-        return result.model_dump(mode="json", by_alias=True)
+        with timing.phase("route_response_dump") if timing is not None else nullcontext():
+            return result.model_dump(mode="json", by_alias=True)
     except AgentTurnServiceError as exc:
         _finalize_unlogged_agent_trace(trace, status="error")
         if body.plan_context_policy is not None and exc.provider_dispatched is False:
@@ -2646,6 +2652,8 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
     except Exception:
         _finalize_unlogged_agent_trace(trace, status="error")
         raise
+    finally:
+        active_turn_http_timing.reset(timing_token)
 
 
 class BuildSourceWithdrawal(BaseModel):

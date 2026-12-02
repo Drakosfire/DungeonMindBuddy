@@ -2,11 +2,13 @@
 import asyncio
 import json
 import threading
+from time import monotonic
 
 from fastapi import HTTPException
 import pytest
 
 from apps.live_control_server.services import build_construction_stream as stream
+from apps.live_control_server.services.agent_turn_http_timing import AgentTurnHttpTiming
 
 TABLE = '| Name | Work |\n| --- | --- |\n| Nia | Lantern \\| repair |\n'
 
@@ -136,6 +138,34 @@ def test_disconnect_retires_only_delivery_and_the_command_finishes():
             await task
         await asyncio.sleep(0)
         assert calls==[1] and not stream._running
+    asyncio.run(run())
+
+
+def test_failed_terminal_send_leaves_delivery_end_unobserved():
+    async def run():
+        timing = AgentTurnHttpTiming(monotonic())
+        calls = []
+
+        def work():
+            calls.append(1)
+            return {"answer": "durably saved"}
+
+        async def send(message):
+            if message["type"] == "http.response.body":
+                assert b'"answer": "durably saved"' in message["body"]
+                raise OSError("observer disconnected")
+
+        response = stream.turn_stream(work, "turn", timing=timing)
+        with pytest.raises(OSError, match="observer disconnected"):
+            await response.stream_response(send)
+        await response.body_iterator.aclose()
+
+        offsets = timing.offsets_ms
+        assert offsets["stream_terminal_enqueued"] <= offsets["stream_terminal_frame_start"]
+        assert offsets["stream_terminal_frame_end"] <= offsets["stream_terminal_delivery_start"]
+        assert "stream_terminal_delivery_end" not in offsets
+        assert calls == [1]
+
     asyncio.run(run())
 
 

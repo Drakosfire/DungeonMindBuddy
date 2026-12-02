@@ -1,6 +1,7 @@
 """Log-only timings for the existing hosted turn request."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from time import monotonic
 
@@ -26,3 +27,18 @@ class AgentTurnHttpTiming:
 
     def log_record(self) -> dict:
         return {"trace_id": self.trace_id, "offsets_ms": self.offsets_ms.copy()}
+
+
+# Only the owned turn worker binds this. A completed live turn can also
+# project a saved receipt with a second trace before returning its response.
+active_turn_http_timing: ContextVar[AgentTurnHttpTiming | None] = ContextVar(
+    "active_turn_http_timing", default=None,
+)
+
+
+def trace_log_phase(trace_id: str | None, phase: str):
+    timing = active_turn_http_timing.get()
+    if timing is None:
+        return nullcontext()
+    prefix = "turn_trace" if trace_id == timing.trace_id else "receipt_trace"
+    return timing.phase(f"{prefix}_{phase}")
