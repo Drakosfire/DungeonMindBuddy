@@ -102,20 +102,25 @@ export function shouldInterceptPrimaryNavigationClick(
   return isPrimaryAppHref(href);
 }
 
-export function navigatePrimaryAppHref(href: string, options?: { allowBuildTargetChange: boolean }): void {
+export function primaryAppNavigationTarget(href: string, options?: { allowBuildTargetChange: boolean }): string | null {
   const url = resolveSameOriginUrl(href);
-  if (!url) return;
+  if (!url) return null;
   const pathname = normalizeAppPathname(url.pathname);
-  if (!isPrimaryAppPathname(pathname)) return;
+  if (!isPrimaryAppPathname(pathname)) return null;
   if (normalizeAppPathname(window.location.pathname) === pathname) {
     const currentWorld = new URLSearchParams(window.location.search).get("world");
     const nextWorld = url.searchParams.get("world");
     const changesBuildTarget = pathname === "/build" && (options?.allowBuildTargetChange
       || (url.searchParams.has("draft") && url.searchParams.has("revision")));
-    if (currentWorld === nextWorld && pathname !== "/statblock" && !changesBuildTarget) return;
+    if (currentWorld === nextWorld && pathname !== "/statblock" && !changesBuildTarget) return null;
   }
   const next = `${pathname}${url.search}${url.hash}`;
-  if (getAppLocationSnapshot() === next) return;
+  return getAppLocationSnapshot() === next ? null : next;
+}
+
+export function navigatePrimaryAppHref(href: string, options?: { allowBuildTargetChange: boolean }): void {
+  const next = primaryAppNavigationTarget(href, options);
+  if (!next) return;
   window.history.pushState({}, "", next);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }

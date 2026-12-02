@@ -1,12 +1,13 @@
 import { useCampaignTrashScope } from "../workspaceLifecycle/campaignTrashScope";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
-import { useLayoutEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { APP_NAV_ITEMS, type AppRouteKey } from "./appChromeConfig";
-import { interceptPrimaryNavigationClick } from "./appNavigation";
+import { interceptPrimaryNavigationClick, primaryAppNavigationTarget, shouldInterceptPrimaryNavigationClick } from "./appNavigation";
 import { AppChromeWorldGraphStatus } from "./AppChromeWorldGraphStatus";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { WorldSelector } from "../selectedWorld/WorldSelector";
+import { canChangeWorld } from "../selectedWorld/worldChangeGuard";
 import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigation";
 import { AppearanceControl } from "../ui/AppearanceControl";
 import "./CompactAppNavigation.css";
@@ -62,6 +63,16 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
     setExpanded(false);
     launcher.current?.focus();
   };
+  const navigate = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (shouldInterceptPrimaryNavigationClick(event, event.currentTarget)
+      && primaryAppNavigationTarget(event.currentTarget.href) !== null
+      && !canChangeWorld()
+      && !window.confirm("Leave without saving your statblock edits?")) {
+      event.preventDefault();
+      return;
+    }
+    interceptPrimaryNavigationClick(event);
+  };
   return <nav className="app-site-nav app-site-nav--compact" aria-label="Command board navigation" data-expanded={expanded}>
     <button ref={launcher} className="app-nav-compass" type="button" aria-label={expanded ? "Close navigation" : "Open navigation"}
       aria-expanded={expanded} aria-controls={routesId} title={expanded ? "Close navigation" : "Navigate Buddy"}
@@ -85,7 +96,7 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
       {APP_NAV_ITEMS.map((item) => <a key={item.href}
         href={item.route && !localOnly && world.kind === "managed" ? worldScopedSurfaceHref(item.href, world.worldId) : item.href}
         className={[item.route === activeRoute && "active", (item.route === "build" || item.route === "plan" || item.route === "play") && "app-site-nav__primary"].filter(Boolean).join(" ") || undefined} aria-current={item.route === activeRoute ? "page" : undefined}
-        onClick={interceptPrimaryNavigationClick}>
+        onClick={navigate}>
         {item.label}
       </a>)}
     </div>

@@ -1,4 +1,4 @@
-/** Active, volatile editors can require a save before a World change. */
+/** Active PDF reviews can require a save before a World or header surface change. */
 const guards = new Set<() => boolean>();
 
 export function registerWorldChangeGuard(guard: () => boolean): () => void {

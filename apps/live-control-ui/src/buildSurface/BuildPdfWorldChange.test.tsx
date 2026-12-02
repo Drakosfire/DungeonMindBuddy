@@ -6,6 +6,7 @@ import { baseCandidateDefinition } from "../test/statblockEditorFixtures";
 import { WorldSelector } from "../selectedWorld/WorldSelector";
 import { canChangeWorld } from "../selectedWorld/worldChangeGuard";
 import { BuildPdfStatblockReview } from "./BuildPdfStatblockReview";
+import { CompactAppNavigation } from "../chrome/CompactAppNavigation";
 
 vi.mock("../api/liveApi", async importOriginal => ({ ...await importOriginal<typeof import("../api/liveApi")>(), authenticatedApiFetch: vi.fn(), listWorldContainers: vi.fn(), createWorldContainer: vi.fn() }));
 vi.mock("../selectedWorld/SelectedWorldContext", () => ({
@@ -14,6 +15,8 @@ vi.mock("../selectedWorld/SelectedWorldContext", () => ({
   SELECTED_WORLD_LOCATION_CHANGED_EVENT: "selected-world-test",
 }));
 vi.mock("./BuildPdfPreview", () => ({ PdfPages: () => null }));
+vi.mock("../chrome/AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatus: () => null }));
+vi.mock("../workspaceLifecycle/WorkspaceTrashControl", () => ({ WorkspaceTrashControl: () => null }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 it("keeps an unsaved review when selecting or creating a World, and permits selection after saving", async () => {
@@ -69,4 +72,48 @@ it("does not leave edits made while World creation is in flight", async () => {
   expect(window.location.search).toContain("world=world-a");
   view.unmount();
   expect(canChangeWorld()).toBe(true);
+});
+
+it("protects an unsaved PDF review from header navigation and permits leaving after save", async () => {
+  window.history.replaceState({}, "", "/build?world=world-a&pdfReview=review");
+  const regions = [{ source_revision_id: "srev:test", content_sha256: "a".repeat(64), page: 2, left: 0, top: 0, right: 1, bottom: 1 }];
+  vi.mocked(authenticatedApiFetch).mockImplementation(async (_path, init) => {
+    const definition = init?.method === "PUT" ? JSON.parse(String(init.body)).definition : baseCandidateDefinition();
+    return { response: Response.json({ revision: init?.method === "PUT" ? 5 : 4, definition, regions }) } as Awaited<ReturnType<typeof authenticatedApiFetch>>;
+  });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const user = userEvent.setup();
+  render(<><CompactAppNavigation activeRoute="build" /><BuildPdfStatblockReview worldId="world-a" reviewId="review" /></>);
+  const name = await screen.findByRole("textbox", { name: "Creature name" });
+  fireEvent.change(name, { target: { value: "Unsaved creature" } });
+  document.addEventListener("click", (event) => event.preventDefault(), { once: true });
+  fireEvent.click(screen.getByRole("link", { name: "Plan" }), { ctrlKey: true });
+  expect(confirm).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("link", { name: "Plan" }));
+  expect(confirm).toHaveBeenCalledWith("Leave without saving your statblock edits?");
+  expect(window.location.pathname + window.location.search).toBe("/build?world=world-a&pdfReview=review");
+  expect(name).toHaveValue("Unsaved creature");
+  await user.click(screen.getByRole("button", { name: "Save review draft" }));
+  await waitFor(() => expect(screen.getByText("Draft saved")).toBeInTheDocument());
+  await user.click(screen.getByRole("link", { name: "Plan" }));
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(window.location.pathname + window.location.search).toBe("/plan?world=world-a");
+  confirm.mockRestore();
+});
+
+it("does not prompt for a no-op Build link and permits an explicit discard to another surface", async () => {
+  window.history.replaceState({}, "", "/build?world=world-a&pdfReview=review");
+  const regions = [{ source_revision_id: "srev:test", content_sha256: "a".repeat(64), page: 2, left: 0, top: 0, right: 1, bottom: 1 }];
+  vi.mocked(authenticatedApiFetch).mockResolvedValue({ response: Response.json({ revision: 4, definition: baseCandidateDefinition(), regions }) } as Awaited<ReturnType<typeof authenticatedApiFetch>>);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  const user = userEvent.setup();
+  render(<><CompactAppNavigation activeRoute="build" /><BuildPdfStatblockReview worldId="world-a" reviewId="review" /></>);
+  fireEvent.change(await screen.findByRole("textbox", { name: "Creature name" }), { target: { value: "Unsaved creature" } });
+  await user.click(screen.getByRole("link", { name: "Build" }));
+  expect(confirm).not.toHaveBeenCalled();
+  expect(window.location.pathname + window.location.search).toBe("/build?world=world-a&pdfReview=review");
+  await user.click(screen.getByRole("link", { name: "Graph" }));
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(window.location.pathname + window.location.search).toBe("/graph?world=world-a");
+  confirm.mockRestore();
 });
