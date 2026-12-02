@@ -56,6 +56,14 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "controller_wire_validation",
     "controller_envelope_accounting",
     "controller_input_size_estimate",
+    "build_writer_selection_initialize",
+    "build_writer_selection_material",
+    "build_writer_selection_catalog",
+    "build_writer_selection_controller_stage",
+    "build_writer_selection_request_preparation",
+    "build_writer_selection_authorization",
+    "build_writer_selection_sending_acknowledgement",
+    "build_writer_selection_response_settlement",
 })
 _WORK_INTERVAL_KEYS = ("operation", "start_offset_ms", "end_offset_ms", "failed")
 

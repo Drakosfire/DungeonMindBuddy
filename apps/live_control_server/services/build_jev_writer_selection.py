@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import nullcontext
 from uuid import uuid4
 
 from application_state.agent_conversation import types as ledger
@@ -14,6 +15,11 @@ from .build_jev_transitions import DecisionIntent, DecisionQuestion
 
 class WriterSelectionDriver:
     def __init__(self, adapter, acquisition_driver, terminal):
+        self._measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
+        with self._measure("build_writer_selection_initialize"):
+            self._initialize(adapter, acquisition_driver, terminal)
+
+    def _initialize(self, adapter, acquisition_driver, terminal):
         if not selection.enabled(adapter._broker_execution().policy):
             raise ValueError("Writer selection requires its frozen policy")
         if adapter.context_capture is None or terminal.get("status") == "refused":
@@ -51,15 +57,17 @@ class WriterSelectionDriver:
 
     def _optional_material(self):
         from application_state.agent_conversation.authored_graph_references import source_event_ids
-        graph, sources, sections = self.acquisition_driver._material()
-        mandatory = {str(eid) for eid in source_event_ids(self.adapter._broker_execution())}
-        return graph, tuple(sorted(set(sources) - mandatory)), sections
+        with self._measure("build_writer_selection_material"):
+            graph, sources, sections = self.acquisition_driver._material()
+            mandatory = {str(eid) for eid in source_event_ids(self.adapter._broker_execution())}
+            return graph, tuple(sorted(set(sources) - mandatory)), sections
 
     def _catalog(self):
-        if self._optional_material() != self._material:
-            raise ValueError("Acquired material changed during writer selection")
-        return selection.acquired_catalog(self.adapter._broker_execution(),
-            self.adapter.context_capture.trace.model_dump(mode="json", by_alias=True))
+        with self._measure("build_writer_selection_catalog"):
+            if self._optional_material() != self._material:
+                raise ValueError("Acquired material changed during writer selection")
+            return selection.acquired_catalog(self.adapter._broker_execution(),
+                self.adapter.context_capture.trace.model_dump(mode="json", by_alias=True))
 
     def stage(self):
         a = self.adapter

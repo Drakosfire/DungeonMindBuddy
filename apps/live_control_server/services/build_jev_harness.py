@@ -666,11 +666,20 @@ class BuildJevHarness:
                 adapter.stop()
 
     async def _decide(self, adapter, driver):
+        from .build_jev_writer_selection import WriterSelectionDriver
+
         self.failure_stage = "controller_prepare"
         trace = getattr(adapter, "trace", None)
-        measure = getattr(trace, "phase_before_first_jev", nullcontext)
+        measure_opening = getattr(trace, "phase_before_first_jev", nullcontext)
+        writer_selection = isinstance(driver, WriterSelectionDriver)
+        if writer_selection:
+            measure = getattr(trace, "measure_host_work", nullcontext)
+            prefix = "build_writer_selection_"
+        else:
+            measure = measure_opening
+            prefix = "build_first_jev_"
 
-        with measure("build_first_jev_controller_stage"):
+        with measure(prefix + "controller_stage"):
             plan, intent = driver.stage(), driver.step
         admission_failure = None
         preparation = ExitStack()
@@ -678,7 +687,7 @@ class BuildJevHarness:
         async def authorize(prepared):
             nonlocal admission_failure
             preparation.close()
-            with measure("build_first_jev_authorization"):
+            with measure(prefix + "authorization"):
                 accepted = driver.authorize(prepared)
                 if accepted:
                     # Retain author input after the claim, before a controller failure can lose it.
@@ -692,7 +701,7 @@ class BuildJevHarness:
                 return accepted
 
         async def record(event):
-            with (measure("build_first_jev_sending_acknowledgement")
+            with (measure(prefix + "sending_acknowledgement")
                   if event.outcome == "sending" else nullcontext()):
                 acknowledged = adapter.record_prepared_build_decision(event)
             if acknowledged:
@@ -741,7 +750,7 @@ class BuildJevHarness:
         started = time.perf_counter()
         try:
             self.failure_stage = "controller_dispatch"
-            preparation.enter_context(measure("build_first_jev_request_preparation"))
+            preparation.enter_context(measure(prefix + "request_preparation"))
             result = await client.decide(
                 DecisionRequest(
                     provider=decision_policy.PROVIDER,
@@ -824,7 +833,7 @@ class BuildJevHarness:
                             # The driver emits the checked clarification without admitting work.
                             conversation_only = True
                 if not conversation_only:
-                    with measure("build_deferred_graph_settlement"):
+                    with measure_opening("build_deferred_graph_settlement"):
                         from .build_construction_stream import observe_native_discovery, observe_retrieval
 
                         observe_retrieval({'stage': 'native_retrieval'})
@@ -835,11 +844,11 @@ class BuildJevHarness:
                         observe_native_discovery(prepared[1])
                 else:
                     adapter.prepare_deferred_build_query = None
-            from .build_jev_writer_selection import WriterSelectionDriver
             self.failure_stage = "controller_validation"
             try:
-                if isinstance(driver, WriterSelectionDriver):
-                    driver.accept_response(result)
+                if writer_selection:
+                    with measure("build_writer_selection_response_settlement"):
+                        driver.accept_response(result)
                 else:
                     options = {"split_proof": split_proof} if split_proof is not None else {}
                     driver.accept_decision(decision_policy.MODEL, sdk_answers(result), actual_response=result, **options)

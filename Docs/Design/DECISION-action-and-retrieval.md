@@ -68,6 +68,8 @@ The [regression ledger and release map](../Reports/REPORT-retrieval-rebuilds.md#
 
 The [shared retrieval execution roadmap](../Roadmaps/ROADMAP-shared-retrieval.md) captures the goal, the observability gate, and the evidence required before moving to the next slice.
 
+The [Send-to-saved-reply study](../Reports/REPORT-send-to-saved-reply-observability.md) records the traced boundaries, unallocated time, and the qualification evidence still needed.
+
 Use the ordinary signed-in Build, Plan and Play routes. Trace one correlated turn and attempt across the browser, server, App, Core and provider boundaries. Keep two distinct measurements. Retrieval experiments stop at the verified writer-ready packet with writer transport off. Product delivery evidence follows the real response through rendering and a saved transcript. Keep the retrieval clock and six-second target separate from Send-to-visible timings.
 
 | Boundary | Record |

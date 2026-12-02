@@ -3040,6 +3040,37 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
         assert opened.json()['content']
 
 
+def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.services import agent_turn_trace
+
+    logs = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+                        lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False, native_body='direct_support')
+    assert case.turn.status == 'completed' and case.turn.completion.native_body_citations
+    authorization, = [event for event in case.turn.graph_context_execution.events
+        if type(event) is t.ProviderAttemptAuthorizedEventV5 and event.context_phase == 'writer_selection']
+    trace, = [log for log in logs if log.get('correlation', {}).get('durable_turn_id') == str(case.turn.turn_id)
+        and any(row['provider_attempt_id'] == str(authorization.provider_attempt_id)
+                for row in log.get('jev_transport', ()))]
+    attempt, = [row for row in trace['jev_transport']
+                if row['provider_attempt_id'] == str(authorization.provider_attempt_id)]
+    phases = ('initialize', 'controller_stage', 'request_preparation', 'authorization', 'sending_acknowledgement')
+    rows = trace['retrieval_work']
+    previous_end = 0
+    for phase in phases:
+        interval, = [row for row in rows if row['operation'] == f'build_writer_selection_{phase}']
+        assert not interval['failed']
+        assert previous_end <= interval['start_offset_ms'] <= interval['end_offset_ms'] <= attempt['dispatch_offset_ms']
+        previous_end = interval['end_offset_ms']
+    response, = [row for row in rows if row['operation'] == 'build_writer_selection_response_settlement']
+    assert attempt['response_body_offset_ms'] <= response['start_offset_ms'] <= response['end_offset_ms']
+    assert response['end_offset_ms'] <= trace['writer_timing']['ready_offset_ms']
+    catalogs = [row for row in rows if row['operation'] == 'build_writer_selection_catalog']
+    assert len(catalogs) == 4
+    assert sum(row['operation'] == 'build_writer_selection_material' for row in rows) == 5
+
+
 @pytest.mark.parametrize("interrupt_after,finish_after_reads", [
     (None, False), (None, True), ("grant", True), ("observation", True),
 ])
