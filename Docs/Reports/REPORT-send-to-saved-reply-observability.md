@@ -54,6 +54,24 @@ Read the rows top to bottom. They partition **38,868.5–71,272.3 ms** on the se
 
 The source span named `native_source_materialization` totals **6.280 s across the turn**. It is cumulative and includes World checks on the call path. It cannot be added to the source windows or the settled pass. The exact source grants and settlements above come from the [shared source navigator](../../apps/live_control_server/services/corpus_source_navigation.py), the [Core source adapter](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py), and the [shared retrieval driver](../../apps/live_control_server/services/plan_jev_driver.py). The final ballot belongs to the [Build writer-selection driver](../../apps/live_control_server/services/build_jev_writer_selection.py) and its [ordinary harness](../../apps/live_control_server/services/build_jev_harness.py).
 
+## Deployed writer-selection timing
+
+The signed-in Build replay at `a7916d0835`, trace `agent-trace-4762af38c58e`, saved its reply in **117.595 s** and reopened both citations. The verified writer packet was ready **85.688 s** from server trace start. The new marks account for **2,869.2 of 2,883.2 ms** between the end of the settled pass and the start of App authorization. This leaves **14.0 ms** in transitions between measured stages. The two live turns used the same question and variable provider output. [Deployment and correlated trace](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
+
+| Phase before App authorization | Time in this replay |
+| --- | ---: |
+| Initialize writer selection | 2,701.6 ms |
+| Stage the request | 4.2 ms |
+| Prepare the SDK request | 80.8 ms |
+| Host portion of authorization before App begins | 82.6 ms |
+| Between measured stages | 14.0 ms |
+
+The first catalog took **2.1 ms inside initialization**. All four catalog constructions took **5.9 ms** across the turn. Initialization still needs a split among the terminal proof, frozen opening request read, semantic state and question construction. App authorization, protected prompt capture and SDK-entry acknowledgement are separately bracketed in the receipt. The log retained all **33** work rows, **42** App rows and **5** Jev attempts. It retained **37 of 49** ordinary spans. [Phase offsets and retention](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
+
+## Measured cost of encoding trace records
+
+Twenty-four alternating local pairs isolated retention projection and UTF-8 JSON encoding using fixed metadata and the same clock. The retained Build shape encoded **37,202 bytes** in a median **1.009 ms**. A synthetic pressure case repeated the same rows to the App and retrieval count limits and took **106.956 ms**. It retained 72 of 96 App rows, zero of 64 retrieval-work rows, and zero ordinary spans. The synthetic case measures a potential cost under pressure. The ordinary browser-facing cost and the visualizer-open cost still require their own pairs. [Encoding probe and results](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
+
 ## Cross-surface observations and remaining work
 
 The earlier signed-in run at `815e3d08e9` reached saved render on all six controls. The anchored controls recorded zero fresh source settlements. Each source-required turn closed one read batch and reopened a body citation. Two additional turns interrupted before Jev headers and showed a visible failure in Plan at **15.064 s** and Play at **10.574 s**. Their saved turns remained interrupted. The 24,000-byte trace cap omitted ordinary spans in several source cases. [Signed-in matrix and bindings](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209) · [Retention work](https://github.com/Drakosfire/DungeonMindBuddy/pull/5503#issuecomment-7338221979)
@@ -64,7 +82,35 @@ The earlier signed-in run at `815e3d08e9` reached saved render on all six contro
 | Plan | 20.788 s | 44.113 s |
 | Play | 13.365 s | 24.561 s |
 
-1. **Final evidence selection.** Attribute initialization, optional material projection, catalog construction, staging, SDK request preparation, authorization, SDK acknowledgement and response settlement with monotonic offsets. Clip nested App and catalog intervals before attributing exclusive time. The baseline's 4.032 s is only a bracket.
-2. **Selected sources, ingress and delivery.** Measure the outstanding boundaries separately at their owning call paths. Include source offer preparation, progress persistence, World binding reads, Core retrieval, actual pre-dispatch browser work, ingress/authentication, and saved-history hydration. Preserve unmatched work as explicitly unallocated until it is traced.
+The table below reconciles the eight retained server traces through writer-ready, or through trace end on interruption. `Other measured` is the union of exclusive retained host phases and headers-to-body time outside App and the Jev wire window. It excludes the `runtime_dispatch` and `runtime_to_admission` umbrellas. Named App windows include work performed by callbacks inside those windows. App and the Jev wire windows have zero overlap in these retained cases. Headers-to-body time can overlap App and is counted once. Values are rounded from the server offsets. [Trace IDs and browser outcomes](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209)
+
+| Case | Server cutoff | First Jev dispatch | Named App | Jev wire | Other measured | Unallocated | Ordinary spans retained |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Build anchored | 19.097 s | 2.156 s | 13.558 s | 0.867 s | 0.573 s | 4.099 s | 21/21 |
+| Build source | 43.583 s | 5.579 s | 29.336 s | 1.734 s | 0.552 s | 11.961 s | 0/33 |
+| Plan anchored | 15.682 s | 7.202 s | 8.199 s | 0.913 s | 1.367 s | 5.203 s | 22/22 |
+| Plan source | 32.685 s | 4.832 s | 17.713 s | 1.380 s | 0.552 s | 13.040 s | 6/32 |
+| Play anchored | 6.384 s | 4.428 s | 2.935 s | 0.282 s | 0.588 s | 2.578 s | 27/27 |
+| Play source | 17.503 s | 5.129 s | 7.855 s | 0.748 s | 1.075 s | 7.825 s | 23/35 |
+| Plan interrupted | 13.185 s | 4.554 s | 4.046 s | 5.433 s | 0.339 s | 3.367 s | 21/21 |
+| Play interrupted | 10.102 s | 4.207 s | 1.863 s | 5.065 s | 0.688 s | 2.486 s | 25/25 |
+
+The interrupted rows use the interval from wire entry to the interruption where no headers arrived. A successful prior attempt also contributes to Plan's wire total. All three anchored traces retained their ordinary spans and still have unallocated time. The source cases have both retention losses and boundaries that lacked individual measurements. [Interrupted turns and trace retention](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209)
+
+The same six completed traces separate the writer's transport and App settlement. The named App union is clipped to ready through durable completion. It is part of elapsed time and can overlap the writer phases.
+
+| Case | Ready to writer dispatch | Writer dispatch to SDK result | Ready to durable completion | Named App within ready to durable |
+| --- | ---: | ---: | ---: | ---: |
+| Build anchored | 1.121 s | 2.649 s | 8.490 s | 5.641 s |
+| Build source | 0.859 s | 2.247 s | 7.923 s | 0.855 s |
+| Plan anchored | 0.569 s | 0.922 s | 3.471 s | 2.380 s |
+| Plan source | 2.768 s | 1.595 s | 9.627 s | 6.682 s |
+| Play anchored | 0.600 s | 1.562 s | 6.037 s | 3.750 s |
+| Play source | 0.636 s | 2.170 s | 6.014 s | 3.673 s |
+
+The Build source trace dropped two App rows after writer-ready, so its 0.855 s is the visible App contribution. Server completion and browser saved render use separate clock origins in this matrix. [Writer correlations and saved-render marks](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209)
+
+1. **Final evidence selection.** Split the 2.700 s of initialization outside its catalog. Clip nested App and catalog intervals before attributing exclusive time.
+2. **Selected sources, ingress and delivery.** Join selection validation, grant-group preparation, source materialization and App progress rows to the shared source grants and outcomes. A grant-group span includes the existing App grant and claim-lock wait. A materialization span includes the World checks and Core work until their owner emits narrower timing. Measure browser preparation, ingress/authentication and saved-history hydration at their respective owners. Preserve unmatched work as explicitly unallocated until it is traced.
 3. **Cost of tracing.** The retained [browser replay](../../evals/README.md#latency-waterfall) reaches the local writer transport sink. Extend the fixed-input comparison through saved render using a deterministic writer response. Compare diagnostics on/off with an independent clock, identical durable behavior, and paired browser/server milestones. Test retention on the longer case and measure the visualizer separately. Report added storage and provider work, paired latency and measurement resolution. No complete overhead comparison has been retained yet.
 4. **Production qualification.** Repeat the anchored and source-required matrix on the installed instrumentation revision, with an interrupted or failed case. Record correlation, retention, exclusive work and measured clock uncertainty. Attribute every critical-path interval before closing objective 1.

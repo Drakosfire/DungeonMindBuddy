@@ -1,6 +1,6 @@
 # Shared retrieval execution roadmap
 
-Captured December 2, 2026. **Runtime work is paused. Resume at objective 1.** The [shared retrieval decision](../Design/DECISION-action-and-retrieval.md) governs behavior. The [Buddy product roadmap](ROADMAP-demo.md) owns product sequencing. Use the [retrieval audit](../Reports/REPORT-retrieval-rebuilds.md) for historical evidence and qualified wins.
+Captured December 2, 2026. **Objective 1 is active. Retrieval and tracing optimizations wait for the full observability report.** The [shared retrieval decision](../Design/DECISION-action-and-retrieval.md) governs behavior. The [Buddy product roadmap](ROADMAP-demo.md) owns product sequencing. Use the [retrieval audit](../Reports/REPORT-retrieval-rebuilds.md) for historical evidence and qualified wins.
 
 ## Goal
 
@@ -10,7 +10,7 @@ Start each slice from freshly fetched `main`. Deliver one focused PR at a time. 
 
 ## 1. Account for the turn from Send to saved reply
 
-The first deliverable after resumption is the step-by-step observability study. Assemble an ordered ledger from the retained signed-in traces and the actual Build, Plan, and Play call paths. Give each step its owner, purpose, start and end boundary, occurrence count, exclusive elapsed time, overlapping work, and evidence link. Include explicit skipped, failed, and unknown stages. Reconcile the ledger to wall time and report clock uncertainty where browser and server measurements join.
+The [step-by-step observability study](../Reports/REPORT-send-to-saved-reply-observability.md) is the first deliverable. Assemble an ordered ledger from the retained signed-in traces and the actual Build, Plan, and Play call paths. Give each step its owner, purpose, start and end boundary, occurrence count, exclusive elapsed time, overlapping work, and evidence link. Include explicit skipped, failed, and unknown stages. Reconcile the ledger to wall time and report clock uncertainty where browser and server measurements join.
 
 The study covers these boundaries:
 
