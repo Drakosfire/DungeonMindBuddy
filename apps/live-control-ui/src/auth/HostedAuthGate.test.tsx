@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +20,24 @@ afterEach(() => {
 });
 
 describe("HostedAuthGate", () => {
+  it.each([
+    [401, "Sign in to DungeonMind", "Sign in with DungeonMind"],
+    [503, "Sign-in status is unavailable", "Retry"],
+  ] as const)("lets keyboard users skip navigation in the %s state", async (status, heading, action) => {
+    window.history.replaceState({}, "", "/plan?panel=notes#section");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(status, {})));
+    const user = userEvent.setup();
+    render(<HostedAuthGate enabled><div>Protected</div></HostedAuthGate>);
+    await screen.findByRole("heading", { name: heading });
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Skip to content" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("main")).toHaveFocus();
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe("/plan?panel=notes#section");
+    await user.tab();
+    expect(screen.getByRole(status === 401 ? "link" : "button", { name: action })).toHaveFocus();
+  });
+
   it("keeps the intended Buddy route in the sign-in link when signed out", async () => {
     window.history.replaceState({}, "", "/play/run-7?panel=history#turn-3");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(401, { status: "signed_out" })));
