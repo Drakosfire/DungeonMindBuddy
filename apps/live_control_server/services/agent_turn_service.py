@@ -107,6 +107,7 @@ from apps.live_control_server.services.agent_runtime import (
     descriptor_for_runtime,
 )
 from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder, host_work_observer
+from apps.live_control_server.services.agent_turn_http_timing import reply_projection_phase
 from apps.live_control_server.services.agent_runtime_evidence import run_with_private_evidence
 from apps.live_control_server.services.agent_context_trace_collector import ContextTraceCollector
 from apps.live_control_server.services.agent_context_trace_projection import graph_operation_observation
@@ -6033,8 +6034,9 @@ def project_plan_authoring_proposal(turn, *, service=None):
     if envelope.status != 'completed' or not choices or choices[-1].requested_work != 'write_current_page':
         return None
     owner = service if service is not None else AgentConversationService()
-    return owner.get_plan_authoring_proposal_for_turn(world_id=envelope.world_id,
-        conversation_id=envelope.conversation_id, turn_id=envelope.turn_id, attempt=envelope.attempt)
+    with reply_projection_phase("receipt_plan_proposal_read", app_storage=True):
+        return owner.get_plan_authoring_proposal_for_turn(world_id=envelope.world_id,
+            conversation_id=envelope.conversation_id, turn_id=envelope.turn_id, attempt=envelope.attempt)
 
 
 def _completed_turn_replay(
@@ -6049,7 +6051,11 @@ def _completed_turn_replay(
     mixed = isinstance(turn, MixedCompletedTurnV1)
     if mixed:
         try:
-            turn = MixedCompletedTurnV1.model_validate_json(turn.model_dump_json(by_alias=True))
+            with reply_projection_phase("receipt_mixed_dump"):
+                encoded_turn = turn.model_dump_json(by_alias=True)
+            with reply_projection_phase("receipt_mixed_validation"):
+                turn = MixedCompletedTurnV1.model_validate_json(encoded_turn)
+            del encoded_turn  # The original round trip does not retain these bytes during projection.
         except ValueError as exc:
             raise AgentTurnServiceError("The stored mixed answer is invalid.",
                 code="turn_receipt_unverifiable", status_code=409) from exc
@@ -6065,7 +6071,8 @@ def _completed_turn_replay(
     observed_build = pending_build or (shared_native and type(stored_receipt.native_query) is NativeBuildRequestQueryV1)
     if observed_build:
         if not mixed:
-            _validate_policy_turn_record(stored_context, require_completed=True)
+            with reply_projection_phase("receipt_build_record_validation"):
+                _validate_policy_turn_record(stored_context, require_completed=True)
         if (request.reviewed_step is not None or request.build_authored_references is not None
                 or request.owner_scope is None or request.owner_scope.kind != 'world'
                 or request.owner_scope.world_id != turn_meta.world_id
@@ -6080,8 +6087,9 @@ def _completed_turn_replay(
     if shared_native:
         from application_state.agent_conversation.native_execution import effective_native_query, validate_request_identity
         from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1
-        validate_request_identity(stored_receipt,stored_context.graph_context_execution,turn_meta)
-        query = effective_native_query(stored_receipt, stored_context.graph_context_execution)
+        with reply_projection_phase("receipt_native_identity"):
+            validate_request_identity(stored_receipt,stored_context.graph_context_execution,turn_meta)
+            query = effective_native_query(stored_receipt, stored_context.graph_context_execution)
         native_authority = query.authority if isinstance(query,NativePlanQueryV1) else None
     from application_state.agent_conversation.types import LoreSaveReviewReference
 
@@ -6184,10 +6192,11 @@ def _completed_turn_replay(
     plan_context = None
     play_context = None
     if _governed_graph_turn(request) and not mixed and lore_reference is None:
-        if request.surface.surface_id == "play":
-            play_context = project_play_turn_context(turn, delivery_replay=True)
-        else:
-            plan_context = project_plan_turn_context(turn, delivery_replay=True)
+        with reply_projection_phase("receipt_base_context_projection"):
+            if request.surface.surface_id == "play":
+                play_context = project_play_turn_context(turn, delivery_replay=True)
+            else:
+                plan_context = project_plan_turn_context(turn, delivery_replay=True)
         if turn_meta.status != "completed":
             raise AgentTurnServiceError(
                 "Only a completed governed Graph turn can be delivered as a replay.",
@@ -6307,25 +6316,30 @@ def _completed_turn_replay(
         from .play_source_presentation import project_play_source_context
         play_rules = request.surface.surface_id == "play" and request.graph_request.mode == "none" and request.primary_work is not None
         response_model = AgentPlayRulesTurnResponseV1 if play_rules else AgentRulesTurnResponseV1
-        return response_model.model_validate({
-            **response.model_dump(mode="python", by_alias=True),
-            **({"play_source_context":project_play_source_context(turn,delivery_replay=True).model_dump(mode="python",by_alias=True)} if play_rules else {}),
-            "schema": "dmb_agent_play_rules_turn_response_v1" if play_rules else "dmb_agent_rules_turn_response_v1",
-            "answer": {**response.answer.model_dump(mode="python"),
-                "graph_grounded": turn.accepted_binding.graph_used},
-            "rules_context": project_rules_answer_context(turn, delivery_replay=True).model_dump(mode="python", by_alias=True),
-        })
+        with reply_projection_phase("receipt_variant_response"):
+            payload = {
+                **response.model_dump(mode="python", by_alias=True),
+                **({"play_source_context":project_play_source_context(turn,delivery_replay=True).model_dump(mode="python",by_alias=True)} if play_rules else {}),
+                "schema": "dmb_agent_play_rules_turn_response_v1" if play_rules else "dmb_agent_rules_turn_response_v1",
+                "answer": {**response.answer.model_dump(mode="python"),
+                    "graph_grounded": turn.accepted_binding.graph_used},
+            }
+            with reply_projection_phase("receipt_rules_context_projection"):
+                payload["rules_context"] = project_rules_answer_context(turn, delivery_replay=True).model_dump(mode="python", by_alias=True)
+            return response_model.model_validate(payload)
     if _governed_build_turn(request) and lore_reference is None:
-        return AgentBuildGraphTurnResponseV1.model_validate({
-            **response.model_dump(mode="json", by_alias=True),
-            "knowledge_context": plan_context.model_dump(mode="json", by_alias=True),
-        })
+        with reply_projection_phase("receipt_variant_response"):
+            return AgentBuildGraphTurnResponseV1.model_validate({
+                **response.model_dump(mode="json", by_alias=True),
+                "knowledge_context": plan_context.model_dump(mode="json", by_alias=True),
+            })
     if play_context is not None:
-        return AgentPlayGraphTurnResponseV1.model_validate({
-            **response.model_dump(mode="python", by_alias=True),
-            "schema": "dmb_agent_play_graph_turn_response_v1",
-            "play_context": play_context.model_dump(mode="python", by_alias=True),
-        })
+        with reply_projection_phase("receipt_variant_response"):
+            return AgentPlayGraphTurnResponseV1.model_validate({
+                **response.model_dump(mode="python", by_alias=True),
+                "schema": "dmb_agent_play_graph_turn_response_v1",
+                "play_context": play_context.model_dump(mode="python", by_alias=True),
+            })
     if request.surface.surface_id == "play" and request.graph_request.mode == "none" and request.primary_work is not None:
         from apps.live_control_server.models.agent_turn import AgentPlaySourceTurnResponseV1
         from .play_source_presentation import project_play_source_context
@@ -6334,13 +6348,14 @@ def _completed_turn_replay(
             "play_source_context":project_play_source_context(turn,delivery_replay=True).model_dump(mode="python",by_alias=True)})
     if request.plan_context_policy is None:
         return response
-    return AgentTurnResponseV2.model_validate(
-        {
-            **response.model_dump(mode="json", by_alias=True),
-            "schema": "dmb_agent_turn_response_v2",
-            "plan_context": plan_context.model_dump(mode="json", by_alias=True),
-        }
-    )
+    with reply_projection_phase("receipt_variant_response"):
+        return AgentTurnResponseV2.model_validate(
+            {
+                **response.model_dump(mode="json", by_alias=True),
+                "schema": "dmb_agent_turn_response_v2",
+                "plan_context": plan_context.model_dump(mode="json", by_alias=True),
+            }
+        )
 
 
 def project_play_turn_context(

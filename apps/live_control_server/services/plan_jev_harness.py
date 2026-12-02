@@ -284,6 +284,7 @@ class PlanJevHarness:
                         "Plan claim cleanup failed; preserving the original execution failure")
 
     def execute_response(self, adapter, *, owner, trace, dialogue=(), retained_navigation=()):
+        from .agent_turn_http_timing import reply_projection_phase
         from .agent_turn_service import AgentTurnServiceError, _completed_turn_replay, _interrupt_policy_delivery
         span=trace.start_phase('runtime_dispatch')
         try:
@@ -317,8 +318,10 @@ class PlanJevHarness:
         trace.complete_phase(span)
         final=trace.finalize_and_log(status='ok',model_calls=self.calls,observed_model_call_count=len(self.calls),
             hermes_fields={'conversation_context':'structured'})
-        response=_completed_turn_replay(adapter.request,owner=owner,turn=completed)
-        payload=response.model_dump(mode='json',by_alias=True)
+        with reply_projection_phase("fresh_reply_receipt_projection"):
+            response = _completed_turn_replay(adapter.request, owner=owner, turn=completed)
+        with reply_projection_phase("fresh_reply_response_dump"):
+            payload = response.model_dump(mode='json', by_alias=True)
         payload['answer']['trace']=final
         # The durable projection deliberately omits live work on a replay. A
         # fresh response must carry the committed basis resolved for this turn.
@@ -329,7 +332,8 @@ class PlanJevHarness:
         if payload.get('rules_context') is not None:
             for key in ('base_context','unclaimed_context'):
                 if payload['rules_context'].get(key) is not None: payload['rules_context'][key]['delivery_replay']=False
-        return type(response).model_validate_json(json.dumps(payload))
+        with reply_projection_phase("fresh_reply_response_validation"):
+            return type(response).model_validate_json(json.dumps(payload))
 
 
 def default_plan_jev_runtime():

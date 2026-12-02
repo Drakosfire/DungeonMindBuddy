@@ -170,7 +170,8 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
     from apps.live_control_server.main import HostedRequestTiming
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import agent_turn_trace, build_construction_stream, hosted_native_graph_access
-    from apps.live_control_server.services.agent_turn_http_timing import active_turn_http_timing
+    from apps.live_control_server.services.agent_turn_http_timing import active_turn_http_timing, reply_projection_phase
+    from application_state.storage_observation import storage_phase
     from tests.test_agent_turn_route import _payload
 
     path = "/api/live/agent/turn"
@@ -197,14 +198,19 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
 
     def execute_turn(_body, *, trace_builder, **_kwargs):
         if mode == "stream_error":
-            raise HTTPException(503, detail={"code": "saved_turn_needs_checking"})
+            with reply_projection_phase("fresh_reply_receipt_projection"):
+                raise HTTPException(503, detail={"code": "saved_turn_needs_checking"})
         if mode == "stream":
             trace_builder.finalize_and_log(status="ok", model_calls=[])
-            receipt = agent_turn_trace.AgentTurnTraceBuilder(
-                agent_thread_id=None, turn_id=_body.turn_id,
-                runtime="durable_receipt", backend="application_state", mode="replay",
-            )
-            receipt.finalize_and_log(status="ok", model_calls=[])
+            with reply_projection_phase("fresh_reply_receipt_projection"):
+                receipt = agent_turn_trace.AgentTurnTraceBuilder(
+                    agent_thread_id=None, turn_id=_body.turn_id,
+                    runtime="durable_receipt", backend="application_state", mode="replay",
+                )
+                receipt.finalize_and_log(status="ok", model_calls=[])
+                with reply_projection_phase("receipt_plan_proposal_read", app_storage=True):
+                    with storage_phase("sql_select"):
+                        pass
         return SimpleNamespace(model_dump=lambda **_: {"answer": "saved"})
 
     monkeypatch.setattr(agent_turn_trace.LOGGER, "info", capture_log)
@@ -296,11 +302,16 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
             if mode == "stream":
                 assert traces[1]["trace_id"] != trace["trace_id"]
                 assert traces[1]["mode"] == "replay"
-                assert_ordered(*primary, *trace_boundaries("receipt_trace"), "runtime_response_ready")
+                assert_ordered(*primary, "fresh_reply_receipt_projection_start", *trace_boundaries("receipt_trace"),
+                               "receipt_plan_proposal_read_start", "receipt_plan_proposal_read_end",
+                               "fresh_reply_receipt_projection_end", "runtime_response_ready")
+                storage = timing["app_storage"]["receipt_plan_proposal_read"]
+                assert set(storage) == {"sql_select"} and storage["sql_select"]["count"] == 1
             elif mode == "stream_error":
                 assert trace["status"] == "error"
                 assert "runtime_response_ready" not in offsets
                 assert "route_response_dump_start" not in offsets
+                assert_ordered("fresh_reply_receipt_projection_start", "fresh_reply_receipt_projection_end", primary[0])
                 assert_ordered(*primary, "stream_terminal_enqueued")
             else:
                 assert_ordered("runtime_response_ready", *primary, "route_response_dump_start")

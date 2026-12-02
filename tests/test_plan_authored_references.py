@@ -100,7 +100,10 @@ def test_ordinary_plan_finds_different_saved_source_after_discussion(
         lane, tmp_path, monkeypatch, native_read_admission_probes):
     import json
     from pathlib import Path
+    from time import monotonic
+    from apps.live_control_server.routes import agent
     from apps.live_control_server.services import agent_turn_trace
+    from apps.live_control_server.services.agent_turn_http_timing import AgentTurnHttpTiming, active_turn_http_timing
     from tests.test_agent_turn_trace import assert_writer_completion_trace, assert_writer_post_app_authorization_trace
     from tests.test_plan_jev_dispatch import assert_controller_sdk_trace
 
@@ -110,8 +113,33 @@ def test_ordinary_plan_finds_different_saved_source_after_discussion(
     retained = []
     monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
                         lambda trace: retained.append(agent_turn_trace.retained_trace_payload(trace)))
+    execute = agent.execute_agent_turn
+    timings = []
+
+    def capture_projection_timing(*args, **kwargs):
+        timing = AgentTurnHttpTiming(monotonic(), trace_id=kwargs["trace_builder"].trace_id)
+        token = active_turn_http_timing.set(timing)
+        try:
+            return execute(*args, **kwargs)
+        finally:
+            active_turn_http_timing.reset(token)
+            timings.append(timing)
+
+    monkeypatch.setattr(agent, "execute_agent_turn", capture_projection_timing)
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
         native_read_admission_probes, related_page=True, saved_page_only=True, different_saved_source=fixture)
+    fresh = [timing for timing in timings if "fresh_reply_receipt_projection_start" in timing.offsets_ms]
+    assert len(fresh) == 2
+    for timing in fresh:
+        markers = [timing.offsets_ms[name] for name in (
+            "turn_trace_log_snapshot_end", "fresh_reply_receipt_projection_start", "receipt_trace_finalize_start",
+            "receipt_trace_log_snapshot_end", "receipt_base_context_projection_start", "receipt_base_context_projection_end",
+            "receipt_variant_response_start", "receipt_variant_response_end", "fresh_reply_receipt_projection_end",
+            "fresh_reply_response_dump_start", "fresh_reply_response_dump_end",
+            "fresh_reply_response_validation_start", "fresh_reply_response_validation_end",
+        )]
+        assert markers == sorted(markers)
+        assert "app_storage" not in timing.log_record()
     first, continued = [trace for trace in retained if trace.get("jev_transport")]
     history, = [row for row in continued["app_storage"]
                 if row["operation"] == "turn_opening_conversation_history"]

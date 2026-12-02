@@ -157,6 +157,7 @@ class BuildJevHarness:
         return result
 
     def execute_response(self, adapter, *, owner, trace):
+        from .agent_turn_http_timing import reply_projection_phase
         from .agent_turn_service import (
             AgentTurnServiceError,
             _completed_turn_replay,
@@ -209,8 +210,10 @@ class BuildJevHarness:
             observed_model_call_count=len(self.calls),
             hermes_fields={"conversation_context": "structured"},
         )
-        response = _completed_turn_replay(adapter.request, owner=owner, turn=completed)
-        payload = response.model_dump(mode="json", by_alias=True)
+        with reply_projection_phase("fresh_reply_receipt_projection"):
+            response = _completed_turn_replay(adapter.request, owner=owner, turn=completed)
+        with reply_projection_phase("fresh_reply_response_dump"):
+            payload = response.model_dump(mode="json", by_alias=True)
         payload["primary_work"]["revision_used"] = adapter.work.build_source.revision
         payload["answer"]["trace"] = final_trace
         if isinstance(response, AgentRulesTurnResponseV1):
@@ -220,9 +223,11 @@ class BuildJevHarness:
             unclaimed_context = payload["rules_context"]["unclaimed_context"]
             if unclaimed_context is not None:
                 unclaimed_context["delivery_replay"] = False
-            return AgentRulesTurnResponseV1.model_validate_json(json.dumps(payload))
+            with reply_projection_phase("fresh_reply_response_validation"):
+                return AgentRulesTurnResponseV1.model_validate_json(json.dumps(payload))
         payload["knowledge_context"]["delivery_replay"] = False
-        return AgentBuildGraphTurnResponseV1.model_validate(payload)
+        with reply_projection_phase("fresh_reply_response_validation"):
+            return AgentBuildGraphTurnResponseV1.model_validate(payload)
 
     def execute(self, adapter):
         self.calls, self.timings, self._inflight = [], [], {}
