@@ -48,11 +48,14 @@ def _replay_query(receipt, execution, *, stop=None):
     query = receipt.get("native_query") if isinstance(receipt, dict) else None
     if not isinstance(query, dict) or query.get("schema") not in {
         "dmb_native_build_query_pending_v1", "dmb_native_plan_graph_query_pending_v1",
-        "dmb_native_play_world_pending_v1",
+        "dmb_native_play_world_pending_v1", "dmb_native_build_request_query_v1",
     }:
         return query
     from .native_context import (
-        NativeBuildQueryPendingV1, NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1,
+        NativeBuildQueryPendingV1,
+        NativeBuildRequestQueryV1,
+        NativePlanGraphQueryPendingV1,
+        NativePlayWorldPendingV1,
         SurfaceNativeContextReceiptV1,
     )
     from .native_execution import SurfaceNativeExecutionV1, _join_context_binding, effective_native_query
@@ -63,7 +66,9 @@ def _replay_query(receipt, execution, *, stop=None):
     ))
     _join_context_binding(context, ledger)
     query = effective_native_query(context, ledger)
-    if query is None or isinstance(query, (NativeBuildQueryPendingV1, NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1)):
+    if query is None or isinstance(query, (
+        NativeBuildQueryPendingV1, NativeBuildRequestQueryV1, NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1,
+    )):
         return None
     return query.model_dump(mode="json", by_alias=True)
 
