@@ -340,11 +340,33 @@ def child(image, values, *, code=None, args=(), network, mounts=()):
         save(name + "-closure.json", {"name": name, "closure": "verified_absent"})
 
 
-SNAP = """import os,json,psycopg
+SNAP = """import hashlib,os,json,psycopg
 from dataclasses import asdict
+from alembic.script import ScriptDirectory
+from alembic.util import CommandError
 from application_state import cli
-from application_state.authority import _DOMAIN_TABLES,_fingerprint_table
+from application_state.authority import _DOMAIN_TABLES,_fingerprint_table,DomainFingerprint
 url=os.environ['DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL']
+def recovery_schema_required(current):
+ if current is None: raise RuntimeError('Missing App schema in recovery snapshot')
+ script = ScriptDirectory.from_config(cli.alembic_config())
+ pending = [current]
+ seen = set()
+ while pending:
+  revision = pending.pop()
+  if revision is None or revision in seen: continue
+  if revision == '20261202_0225': return True
+  seen.add(revision)
+  try: node = script.get_revision(revision)
+  except CommandError:
+   # This exact old serving stamp is admitted by the separately validated
+   # App-lineage bridge and predates the recovery episode migration.
+   if revision == '20261130_0221': continue
+   raise
+  if node is None: raise RuntimeError('Unknown App schema in recovery snapshot')
+  parents = node.down_revision
+  pending.extend(parents if isinstance(parents, tuple) else [parents])
+ return False
 def snapshot():
  wanted={'content.work_object','content.work_revision','content.working_copy','agent.conversation','agent.turn','agent.turn_reference','agent.turn_rules_execution'}
  with psycopg.connect(url,options='-c default_transaction_read_only=on') as c:
@@ -357,7 +379,21 @@ def snapshot():
       ('mechanics_revision.pdf_portrait', 'mechanics_revision.pdf_portrait', 'statblock_id, review_id'),
       ('combat.scene_template_version', 'combat.scene_template_version', 'encounter_id, revision'),
   ]
-  return [asdict(_fingerprint_table(c, *spec)) for spec in domains]
+  result = [asdict(_fingerprint_table(c, *spec)) for spec in domains]
+  recovery = [('agent.recovery_episode','agent.recovery_episode','episode_id'),
+              ('agent.recovery_attempt','agent.recovery_attempt','attempt_id')]
+  present = [c.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is not None
+             for _,table,_ in recovery]
+  required = recovery_schema_required(cli._revision_from_connection(c))
+  if any(present) and not all(present):
+   raise RuntimeError('Incomplete recovery accounting schema')
+  if not any(present) and required:
+   raise RuntimeError('Recovery accounting schema is missing')
+  for domain,table,order in recovery:
+   item = (_fingerprint_table(c,domain,table,order) if all(present)
+           else DomainFingerprint(domain,0,hashlib.sha256(b'').hexdigest()))
+   result.append(asdict(item))
+  return result
 """
 MIGRATE = (
     SNAP
@@ -527,7 +563,7 @@ print(json.dumps({'sha256': checksum, 'fingerprint': fingerprint['digest']}))
         )
         assert migration == {
             "head": TARGET_SCHEMA,
-            "domains": 12,
+            "domains": 14,
             "targeted_rows_unchanged": True,
         }
         proof.update(migration)
@@ -575,7 +611,7 @@ def protected_snapshot(admin, network):
             code=SNAP + "print(json.dumps(snapshot()))", network=network,
         ).strip().splitlines()[-1]
     )
-    assert len(snapshot) == 12, "Incomplete protected App snapshot"
+    assert len(snapshot) == 14, "Incomplete protected App snapshot"
     return snapshot
 
 

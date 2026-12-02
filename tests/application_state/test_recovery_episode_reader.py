@@ -255,3 +255,99 @@ def test_backup_restore_verifies_recovery_accounting(root, application_state_dsn
             patch.setenv("DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL", target)
             snapshot = read_build_episode(*root)
             assert snapshot.episode_id == episode and snapshot.attempts == 1
+
+
+def _fence_snapshot():
+    import ast
+    from pathlib import Path
+    source = ast.parse(Path("deploy/production/app-fence-program/operator.py").read_text())
+    node = next(n for n in source.body if isinstance(n, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == "SNAP" for t in n.targets))
+    namespace = {}
+    exec(compile(ast.literal_eval(node.value), "<app-fence-snapshot>", "exec"), namespace)
+    return namespace
+
+
+def test_fence_snapshot_tracks_recovery_records(root, application_state_dsn):
+    snapshot = _fence_snapshot()["snapshot"]
+    before = snapshot()
+    episode = insert_episode(application_state_dsn, root)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("INSERT INTO agent.recovery_attempt VALUES (%s,%s,1,now())", (uuid4(), episode))
+    after = snapshot()
+    assert len(before) == len(after) == 14
+    for name in ("agent.recovery_episode", "agent.recovery_attempt"):
+        previous = next(x for x in before if x["name"] == name)
+        current = next(x for x in after if x["name"] == name)
+        assert previous["row_count"] == 0 and current["row_count"] == 1
+        assert previous["digest"] != current["digest"]
+
+
+def test_fence_snapshot_preserves_empty_pre_reader_schema(application_state_dsn):
+    from alembic import command
+    from application_state import cli
+
+    snapshot = _fence_snapshot()["snapshot"]
+    after = snapshot()
+    command.downgrade(cli.alembic_config(), "20261201_0224")
+    before = snapshot()
+    assert before == after
+    cli.upgrade_to_head()
+    assert snapshot() == before
+
+
+def test_fence_snapshot_rejects_missing_current_tables(application_state_dsn):
+    snapshot = _fence_snapshot()["snapshot"]
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("DROP TABLE agent.recovery_attempt")
+    with pytest.raises(RuntimeError, match="Incomplete recovery accounting schema"):
+        snapshot()
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("DROP TABLE agent.recovery_episode")
+    with pytest.raises(RuntimeError, match="Recovery accounting schema is missing"):
+        snapshot()
+
+
+def test_fence_snapshot_rejects_unknown_schema():
+    from alembic.util import CommandError
+    required = _fence_snapshot()["recovery_schema_required"]
+    assert required("20261130_0221") is False
+    assert required("20261201_0224") is False
+    assert required("20261202_0225") is True
+    with pytest.raises(RuntimeError, match="Missing App schema"):
+        required(None)
+    with pytest.raises(CommandError):
+        required("not-a-known-revision")
+
+
+def test_fence_migrate_output_satisfies_rehearsal_contract(application_state_dsn, capsys):
+    import ast
+    import json
+    from pathlib import Path
+    from alembic import command
+    from application_state import cli
+
+    source = ast.parse(Path("deploy/production/app-fence-program/operator.py").read_text())
+    assignments = {target.id: node.value for node in source.body if isinstance(node, ast.Assign)
+                   for target in node.targets if isinstance(target, ast.Name)}
+    source_revision, target_revision = "20261201_0224", "20261202_0225"
+    namespace = {"SOURCE_SCHEMA": source_revision, "TARGET_SCHEMA": target_revision}
+    namespace["SNAP"] = ast.literal_eval(assignments["SNAP"])
+    migrate = eval(compile(ast.Expression(assignments["MIGRATE"]), "<migrate-proof>", "eval"), namespace)
+    command.downgrade(cli.alembic_config(), source_revision)
+    exec(compile(migrate, "<migrate-proof>", "exec"), {})
+    output = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    function = next(n for n in source.body if isinstance(n, ast.FunctionDef) and n.name == "final_rehearsal")
+    assertion = next(n for n in ast.walk(function) if isinstance(n, ast.Assert)
+                     and isinstance(n.test, ast.Compare) and isinstance(n.test.left, ast.Name)
+                     and n.test.left.id == "migration")
+    expected = eval(compile(ast.Expression(assertion.test.comparators[0]), "<rehearsal-contract>", "eval"), namespace)
+    assert output == expected == {"head": target_revision, "domains": 14, "targeted_rows_unchanged": True}
+
+
+def test_fence_snapshot_rejects_unversioned_database_with_tables(application_state_dsn):
+    snapshot = _fence_snapshot()["snapshot"]
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("DELETE FROM application_state.schema_migrations")
+    with pytest.raises(RuntimeError, match="Missing App schema"):
+        snapshot()
