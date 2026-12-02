@@ -2050,19 +2050,36 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const graph = Object.fromEntries(Object.keys(wire.graph).map(key => [key, key === "status" ? "not_requested" : null]));
     const mark = (phase: string) => performance.getEntriesByName(`buddy-reply:build:${phase}`, "mark")[0] as PerformanceMark;
     const idempotency_key = await expectedHistoryCorrelationKey(WORLD, request.turn_id);
-    const savedHistory: WorldAgentConversationHistoryResponse = {...history(), schema:"dmb_agent_conversation_history_v3",
-      turns:[{...saved, turn_id:"44444444-4444-4444-8444-444444444444", user_text:request.message, idempotency_key}]};
+    let savedAnswer = "Saved Build answer";
+    const savedHistory = (): WorldAgentConversationHistoryResponse => ({...history(), schema:"dmb_agent_conversation_history_v3",
+      turns:[{...saved, assistant_text:savedAnswer, turn_id:"44444444-4444-4444-8444-444444444444", user_text:request.message, idempotency_key}]});
     let releaseFullReceipt: (() => void) | undefined;
     if (historyFirst) {
       const fullReceipt = new Promise<WorldAgentConversationHistoryResponse>(resolve => {
-        releaseFullReceipt = () => resolve(savedHistory);
+        releaseFullReceipt = () => resolve(savedHistory());
       });
       vi.mocked(getWorldAgentConversationHistory).mockImplementation(async (_world, options) =>
-        options?.limit === 1 ? fullReceipt : savedHistory);
-      fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));
-      await screen.findByText("Saved Build answer");
-      await waitFor(() => expect(mark("saved-reply-render")).toBeDefined());
-      expect(mark("terminal-received")).toBeUndefined();
+        options?.limit === 1 ? fullReceipt : savedHistory());
+      const frames: FrameRequestCallback[] = [];
+      const frameSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
+      const refresh = () => fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));
+      try {
+        refresh();
+        const first = (await screen.findByText(savedAnswer)).closest(".world-plan-agent-conversation__message--assistant");
+        const obsolete = frames.splice(0);
+        expect(obsolete.length).toBeGreaterThan(0);
+        savedAnswer = "Saved Build answer after refresh";
+        refresh();
+        const current = (await screen.findByText(savedAnswer)).closest(".world-plan-agent-conversation__message--assistant");
+        expect(current).toBe(first);
+        await act(async () => { for (const callback of obsolete) callback(performance.now()); });
+        expect(mark("saved-reply-render")).toBeUndefined();
+        await act(async () => { for (const callback of frames.splice(0)) callback(performance.now()); });
+        expect(mark("saved-reply-render")).toBeDefined();
+        expect(mark("terminal-received")).toBeUndefined();
+      } finally {
+        frameSpy.mockRestore();
+      }
     }
     await act(async () => {
       transport?.onTerminal?.();
@@ -2092,13 +2109,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
       await act(async () => releaseFullReceipt?.());
     } else {
       expect(mark("saved-reply-render")).toBeUndefined();
-      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(savedHistory);
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(savedHistory());
       fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));
     }
-    await screen.findByText("Saved Build answer");
+    await screen.findByText(savedAnswer);
     await waitFor(() => expect(mark("saved-reply-render")).toBeDefined());
     if (!historyFirst) expect(mark("saved-reply-render").startTime).toBeGreaterThan(mark("terminal-received").startTime);
-    const article = screen.getByText("Saved Build answer").closest("article")!;
+    const article = screen.getByText(savedAnswer).closest("article")!;
     fireEvent.click(within(article).getByText("Trace", {selector:"summary"}));
     fireEvent.click(within(article).getByRole("tab", {name:"Diagnostics"}));
     const work = await within(article).findByRole("table", {name:"Browser Send preparation"});

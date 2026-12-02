@@ -3078,11 +3078,13 @@ export function WorldPlanAgentConversation({
     if (!matched && !awaitingKey) return;
     const publication = snapshot ? historyPublications.current?.get(snapshot) : undefined;
     const committedAt = publication ? performance.now() : null;
+    let attached = true;
+    const observesCommit = () => attached && node.isConnected && replyTiming.current === timing && surfaceVisibleRef.current;
     requestAnimationFrame(() => {
-      if (!node.isConnected || replyTiming.current !== timing || !surfaceVisibleRef.current) return;
+      if (!observesCommit()) return;
       const renderedAt = performance.now();
       const record = () => {
-        if (replyTiming.current !== timing || !timing.matchesSaved(turn, conversationId)) return;
+        if (!observesCommit() || !timing.matchesSaved(turn, conversationId)) return;
         if (completed) {
           if (committedAt !== null) timing.recordSavedPublication(publication, committedAt);
           timing.mark("first-reply-render", renderedAt, turn.turn_id);
@@ -3092,6 +3094,8 @@ export function WorldPlanAgentConversation({
       if (matched) record();
       else void awaitingKey?.then(record);
     });
+    // React can keep the element connected while committing a different snapshot.
+    return () => { attached = false; };
   }
 
   function observeReplyTransport(timing: BrowserReplyTiming | null) {
@@ -3709,6 +3713,7 @@ export function WorldPlanAgentConversation({
             }
           }
         } catch (reason) {
+          refreshFailed = true;
           setPendingAskLoadError(reason instanceof Error
             ? reason.message
             : "Browser storage is unavailable for pending Ask recovery.");
@@ -7253,7 +7258,7 @@ export function WorldPlanAgentConversation({
         {hasLightweightReply && <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
           ref={node => {
             if (turn.lifecycle_status !== "completed" || turn.assistant_text?.trim() || pageSuggestion || reviewedDraftReply) {
-              observeSavedReply(node, turn, messagePage);
+              return observeSavedReply(node, turn, messagePage);
             }
           }}>
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
