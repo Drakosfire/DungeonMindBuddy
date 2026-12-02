@@ -226,21 +226,31 @@ def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True):
 
 
 def _activate_plan_checkpoint(conn, turn):
-    count = len(turn.graph_context_execution.events)
-    conn.execute(
-        "INSERT INTO agent.plan_execution_checkpoint "
-        "(turn_id, revision, attempt, base_count, event_count) VALUES (%s,%s,%s,%s,%s) "
-        "ON CONFLICT (turn_id) DO NOTHING",
-        (turn.turn_id, turn.revision, turn.attempt, count, count),
-    )
+    return _lock_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt,
+        len(turn.graph_context_execution.events), start=True)[2]
 
 
+def _lock_plan_checkpoint(conn, turn_id, revision, attempt, count, *, start=False):
+    """Bind the marker to a root the caller already holds locked."""
     checkpoint = conn.execute(
-        "SELECT base_count FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
-        (turn.turn_id,),
+        "SELECT revision, attempt, base_count, event_count "
+        "FROM agent.plan_execution_checkpoint WHERE turn_id=%s FOR UPDATE",
+        (turn_id,),
     ).fetchone()
-    _verify_plan_checkpoint(conn, turn, checkpoint[0])
-    return checkpoint[0]
+    if checkpoint is None and start:
+        expected = (turn_id, revision, attempt, count, count)
+        inserted = conn.execute(
+            "INSERT INTO agent.plan_execution_checkpoint "
+            "(turn_id, revision, attempt, base_count, event_count) VALUES (%s,%s,%s,%s,%s) "
+            "RETURNING turn_id, revision, attempt, base_count, event_count",
+            expected,
+        ).fetchone()
+        if inserted != expected:
+            raise ApplicationStateIntegrityError("Plan checkpoint creation differs from its locked root")
+        return inserted[1:]
+    if checkpoint is None or checkpoint[:2] != (revision, attempt) or checkpoint[3] != count:
+        raise ApplicationStateIntegrityError("Plan event append differs from its checkpoint")
+    return checkpoint
 
 
 def _verify_plan_checkpoint(conn, turn, base_count):
@@ -312,21 +322,15 @@ def _finish_plan_checkpoint(conn, turn):
 
 
 @storage_phase("write_readback")
-def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, prior_count):
+def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, prior_count, start_checkpoint=False):
     """Advance the existing claim and acknowledge only the newly admitted events."""
     prior = dict(before[0])
     if (prior["world_id"], prior["turn_id"], prior["status"]) != (world_id, turn_id, "running"):
         raise ApplicationStateIntegrityError("Plan event append requires its running locked root")
     if len(execution.events) <= prior_count:
         raise ApplicationStateIntegrityError("Plan event append requires a nonempty suffix")
-    checkpoint = conn.execute(
-        "SELECT revision, attempt, base_count, event_count "
-        "FROM agent.plan_execution_checkpoint WHERE turn_id=%s FOR UPDATE",
-        (turn_id,),
-    ).fetchone()
-    if (checkpoint is None or checkpoint[:2] != (prior["revision"], prior["attempt"])
-            or checkpoint[3] != prior_count):
-        raise ApplicationStateIntegrityError("Plan event append differs from its checkpoint")
+    checkpoint = _lock_plan_checkpoint(conn, turn_id, prior["revision"], prior["attempt"], prior_count,
+        start=start_checkpoint)
     started = database_clock(conn)
     root_ack = conn.execute(
         "UPDATE agent.turn SET revision = revision + 1, updated_at = clock_timestamp() "
@@ -374,7 +378,7 @@ def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, p
     return after
 
 
-def append_retrieval_checkpoint(conn, previous, execution):
+def append_retrieval_checkpoint(conn, previous, execution, *, start_checkpoint=False):
     """Persist a validated retrieval continuation through the shared suffix store."""
     from .native_execution import NATIVE_WRITER_TYPES, _join_turn_fields, _join_turn_lifecycle
 
@@ -391,9 +395,12 @@ def append_retrieval_checkpoint(conn, previous, execution):
     if (root["revision"], root["attempt"]) != (previous.revision, previous.attempt):
         return None
     if type(execution.events[-1]) in NATIVE_WRITER_TYPES:
+        if start_checkpoint:
+            _activate_plan_checkpoint(conn, previous)
         return _persist_plan_writer_frontier(conn, previous, execution, image)
     after = _append_plan_session_events(conn, world_id=previous.world_id,
-        turn_id=previous.turn_id, before=image, execution=execution, prior_count=prior_count)
+        turn_id=previous.turn_id, before=image, execution=execution, prior_count=prior_count,
+        start_checkpoint=start_checkpoint)
     if after is None:
         return None
     root = dict(after[0])

@@ -2744,8 +2744,7 @@ class AgentConversationService:
                 elif (type(execution) is SurfaceNativeExecutionV1
                         and type(execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1)
                         and starts_source_checkpoint):
-                    repo._activate_plan_checkpoint(conn, turn)
-                    updated = repo.append_retrieval_checkpoint(conn, turn, updated_execution)
+                    updated = repo.append_retrieval_checkpoint(conn, turn, updated_execution, start_checkpoint=True)
                 else:
                     updated = self._persist_execution_append(
                         conn, world_id=world_id, turn_id=turn_id,
@@ -4090,8 +4089,7 @@ class AgentConversationService:
             raise ApplicationStateValidationError(str(exc)) from exc
         if turn.claim_expires_at <= repo.database_clock(conn):
             raise ApplicationStateConflictError('Pending retrieval claim expired before append')
-        repo._activate_plan_checkpoint(conn, turn)
-        updated = repo.append_retrieval_checkpoint(conn, turn, execution)
+        updated = repo.append_retrieval_checkpoint(conn, turn, execution, start_checkpoint=True)
         if updated is None:
             raise ApplicationStateConflictError('Pending retrieval lost its claim fence')
         return updated, True
