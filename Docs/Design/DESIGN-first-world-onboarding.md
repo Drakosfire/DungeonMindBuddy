@@ -10,6 +10,14 @@ A new user should learn Buddy by making a small piece of their own adventure. Th
 
 Use the product's established visual language: dark framing, warm paper, readable serif headings and restrained gold accents. Help should feel like part of the workspaces. Do not add another boutique landing page or replace ordinary Buddy surfaces with a special onboarding application.
 
+## Aspirational surface order and visual quality
+
+Arrange the primary navigation in the order **Home → Build → Plan → Play → Graph → Ingest → Combat Tracker**. Build, Plan and Play should be the first and most prominent working surfaces; the remaining destinations stay easy to discover and use throughout the journey. This is a target for the shared navigation, not a claim about the current order. Preserve direct access, keyboard navigation, clear active state and usable overflow at narrow widths.
+
+The creator's mockups set an aspirational quality bar across the existing surfaces: warm, inviting fantasy atmosphere; legible parchment workspaces within a dark shell; meaningful character, place and adventure imagery where available; strong typography; clearly named actions; and source-backed details that make the World feel alive. Each surface must still prioritize its real task, readable content, accessible contrast, actual user control and responsive layout. The mockup's Lantern Archive, characters and mechanics are illustrative placeholders, not Sizzek canon or implementation specifications. Do not copy invented sidebar items, mandatory imagery, false relationships, or unverified capabilities from the mockups. Their buttons depict intended interactions, not evidence those interactions currently work.
+
+The [Sizzek surface assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) compares the deployed signed-in and signed-out views against that direction, with observations and limitations separated from proposed work.
+
 ## First open: an invitation to make an adventure
 
 The first visit should answer three questions at a glance: **What can I make? Can I see it in action? Where do I begin?** The immediate audience is the friend commissioned to create a one-shot, so the page speaks to that job while remaining useful to other visitors. This is a design proposal, not a description of currently deployed behavior or a claim that every action works today.

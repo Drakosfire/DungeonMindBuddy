@@ -14,6 +14,8 @@ The signed-out Sizzek experience should use Buddy's normal surfaces to show an e
 
 The [first-open design](../Design/DESIGN-first-world-onboarding.md#first-open-an-invitation-to-make-an-adventure) invites the commissioned creator to make a one-shot, explore the existing Sizzek example or create their own World, and progress from a source to reviewed graph knowledge and a playable scene. Present this through the existing Home and product surfaces, with optional written guides, captioned videos and contextual help. Do not claim the desired flow is live until its relevant signed-out and signed-in actions have been verified.
 
+The target navigation order is Home, **Build, Plan, Play**, Graph, Ingest and Combat Tracker, with the three main working surfaces prominent. The [design quality target](../Design/DESIGN-first-world-onboarding.md#aspirational-surface-order-and-visual-quality) and [dated Sizzek surface assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) connect the mockups to concrete product and presentation gaps.
+
 ## Baseline and evidence
 
 A signed-in production walkthrough on **28 November 2026** used a newly created, isolated World and a small original lighthouse adventure. A separate visual walkthrough covered Home, Graph, Plan, Play, Ingest, Build and Combat at approximately 1280 × 720. The observed production revision was `bef1f4b59c1caa85d973b4ceaaa3eb639a4d80b8` earlier in the audit; the final revision was not rechecked. These are historical observations, not assertions about the current deployment. Reproduce and update them against the candidate being changed.
