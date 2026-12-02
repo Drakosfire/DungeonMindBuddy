@@ -271,6 +271,21 @@ The Build reply and citation reopened after reload. The browser saved at **122.0
 
 The fresh Build, Plan and Play harnesses publish the primary trace, project the completed durable receipt, then dump and validate a fresh delivery response. The POST receipt now brackets durable projection and the fresh dump and validation. Within durable projection it times mixed receipt encoding and validation before the nested receipt trace. After that log it times the stored base or Rules context and the variant response. The Rules context also times its own mixed receipt round trip. The admitted Plan authoring route can read a stored proposal during projection. That existing App read has a separate timed driver record when it runs. Count these intervals once when they nest. Work after an interrupted HTTP request exits may still complete and appear in the durable turn, outside that POST timing record. [Durable projection](../../apps/live_control_server/services/agent_turn_service.py) · [Mixed Rules presentation](../../apps/live_control_server/services/rules_answer_presentation.py) · [POST timing owner](../../apps/live_control_server/services/agent_turn_http_timing.py)
 
+On deployed `ff43d551cb`, a source-required Build turn accounted for **920.0 of 923.5 ms (99.6%)** from primary log return to runtime response-ready. The outer projection span is excluded from this union. Mixed receipt reconstruction and the Plan proposal read were skipped on this Build variant. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46995176547) · [Joined production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5606#issuecomment-7362194203)
+
+| Measured work | Start–end from ASGI ingress, ms | Elapsed, ms |
+| --- | ---: | ---: |
+| Full saved Turn record validation | 109,335.1–109,701.9 | 366.8 |
+| Native identity check and query resolution | 109,702.7–109,898.1 | 195.4 |
+| Nested receipt trace | 109,898.4–109,898.8 | 0.4 |
+| Base context projection | 109,898.8–110,253.0 | 354.2 |
+| Durable response variant construction | 110,253.2–110,255.2 | 2.0 |
+| Fresh response dump and validation | 110,257.2–110,258.4 | 1.2 |
+
+The base context projector calls the same full Turn record validator again. Its separate cost inside the **354.2 ms** context projection remains unmeasured. This establishes repeated validation on the ordinary fresh path. The earlier **2.070 s** gap came from a separate turn and remains unsplit in its own trace. [Durable reply and context projector](../../apps/live_control_server/services/agent_turn_service.py) · [Phase offsets](https://github.com/Drakosfire/DungeonMindBuddy/pull/5606#issuecomment-7362194203)
+
+The reply saved at **110.773 s** from browser Send, then reopened with its supporting citation. Server POST coverage was **95.3% of 110.261 s**, excluding background renewal and the projection umbrella. Only **20.3 ms** remained outside timed windows after durable completion. The largest remaining gap was **1,145.3 ms** between prompt capture and the named SDK-entry App operation. A renewal held the same claim lock during **1,134.0 ms** of that gap. The SDK-entry path acquires the lock before its App timing starts. The exact foreground wait at that boundary remains unmeasured. [Joined server and browser evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/5606#issuecomment-7362194203)
+
 ## Measured cost of encoding trace records
 
 Twenty-four alternating local pairs isolated retention projection and UTF-8 JSON encoding using fixed metadata and the same clock. The retained Build shape encoded **37,202 bytes** in a median **1.009 ms**. A synthetic pressure case repeated the same rows to the App and retrieval count limits and took **106.956 ms**. It retained 72 of 96 App rows, zero of 64 retrieval-work rows, and zero ordinary spans. [Encoding probe and results](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
