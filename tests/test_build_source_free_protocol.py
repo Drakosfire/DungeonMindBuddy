@@ -711,9 +711,11 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
             **({'native_world_id': 'foreign-native'} if state.foreign_source else {}))
         query = prepared_query(authority).model_copy(update={'question': current.user_text})
         return authority, query
-    def persist(_conn, *, locked_turn, expected_revision, execution):
+    def persist(_conn, *, world_id, turn_id, expected_revision, execution, locked_turn=None):
         assert _conn is conn and state.depth == 1
-        assert locked_turn is state.turn
+        assert (world_id, turn_id) == (state.turn.world_id, state.turn.turn_id)
+        if locked_turn is not None:
+            assert locked_turn is state.turn
         if state.cas_failure:
             return None
         assert state.turn.revision == expected_revision
@@ -724,8 +726,8 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
     monkeypatch.setattr(service, '_persist_execution_append', persist)
     monkeypatch.setattr(repository, '_activate_plan_checkpoint', lambda _conn, current: len(current.graph_context_execution.events))
     monkeypatch.setattr(repository, 'append_retrieval_checkpoint',
-        lambda _conn, current, execution: persist(_conn, locked_turn=current,
-            expected_revision=current.revision, execution=execution))
+        lambda _conn, current, execution: persist(_conn, world_id=current.world_id, turn_id=current.turn_id,
+            locked_turn=current, expected_revision=current.revision, execution=execution))
     state.service, state.authorize = service, authorize
     event_id = uuid4()
     def run(*, revision=2, event=event_id, attempt=1):
@@ -1276,6 +1278,54 @@ def pending_page_dispatch_harness(monkeypatch):
             authorization=authorization, prepared_request_json=request, initial_request_json=first_request,
             authorize_current_access=state.authorize)
     return state, run, auth, raw
+
+
+def test_pending_page_dispatch_reloads_turn_after_generic_access_callback_mutates_it(monkeypatch):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import AgentConversationService, repository
+
+    state, run, _, _ = pending_page_dispatch_harness(monkeypatch)
+    clean = state.turn.model_copy(deep=True)
+    initial = state.turn
+    prefix = clean.graph_context_execution.model_copy(deep=True)
+    original_query = state.conn.execute
+    locks, appended = [], []
+
+    def lock(_conn, world_id, turn_id):
+        assert (world_id, turn_id) == (clean.world_id, clean.turn_id)
+        locks.append(True)
+        return initial if len(locks) == 1 else clean
+
+    def authorize(_conn, current, _pages):
+        assert current is initial
+        current.user_text = 'callback mutation'
+        return True
+
+    def query(sql, args):
+        if sql == 'SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s':
+            assert args == (clean.turn_id,)
+            return SimpleNamespace(fetchone=lambda: (1,))
+        return original_query(sql, args)
+
+    def append(_conn, previous, execution):
+        assert previous is clean and previous is not initial
+        assert previous.user_text != initial.user_text
+        assert previous.graph_context_execution == prefix
+        assert execution.events[:-1] == prefix.events
+        appended.append(previous)
+        return clean.model_copy(update={'revision': clean.revision + 1, 'graph_context_execution': execution})
+
+    monkeypatch.setattr(state.service, '_lock_execution_append_turn', lock)
+    monkeypatch.setattr(state.service, '_persist_execution_append',
+        AgentConversationService._persist_execution_append.__get__(state.service))
+    monkeypatch.setattr(repository, 'append_retrieval_checkpoint', append)
+    state.conn.execute = query
+    state.authorize = authorize
+    admitted, fresh = run()
+    assert fresh and admitted.revision == clean.revision + 1
+    assert len(locks) == 2 and appended == [clean]
+    assert admitted.user_text == clean.user_text
+    assert admitted.graph_context_execution.events[:-1] == prefix.events
 
 
 def test_locked_pending_page_dispatch_is_one_shot_and_replays_original_call_nonfresh(monkeypatch):

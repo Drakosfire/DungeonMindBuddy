@@ -326,6 +326,14 @@ def _ordinary_mutation_turn(turn: TurnReadModel | None, conversation_id: UUID) -
     return turn
 
 
+def _locked_pending_append_input(turn, authorize_current_access):
+    from .build_app_access import PendingBuildWorldAccess
+
+    # An open host callback received the mutable Turn. The ordinary access
+    # owner passes only its World ID to the external authority.
+    return turn if type(authorize_current_access) is PendingBuildWorldAccess else None
+
+
 def _lock_completion_app_pointer(conn, world_id, conversation_id, authorize_current_access):
     if authorize_current_access is None:
         return None
@@ -1896,20 +1904,22 @@ class AgentConversationService:
     def _lock_execution_append_turn(self, conn, world_id, turn_id):
         return repo.lock_turn(conn, world_id, turn_id)
 
-    def _persist_execution_append(self, conn, *, locked_turn, expected_revision, execution):
-        """Persist through the transaction that loaded and locked this Turn."""
+    def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution,
+                                  locked_turn=None):
+        """Reuse a locked Turn only while it remains private to admission."""
         from .native_execution import BuildPendingExecutionV1, NativeBuildActionV1, NativePlayActionV1, SurfaceNativeExecutionV1
 
-        if locked_turn.revision != expected_revision:
-            return None
-        world_id, turn_id = locked_turn.world_id, locked_turn.turn_id
         checkpoint_surface = (type(execution) is BuildPendingExecutionV1
             or (type(execution) is SurfaceNativeExecutionV1
                 and type(execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1)))
         if checkpoint_surface and conn.execute(
             "SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn_id,),
         ).fetchone() is not None:
-            return repo.append_retrieval_checkpoint(conn, locked_turn, execution)
+            previous = locked_turn if locked_turn is not None else self._lock_execution_append_turn(conn, world_id, turn_id)
+            if previous is None or (previous.world_id, previous.turn_id, previous.revision) != (
+                    world_id, turn_id, expected_revision):
+                return None
+            return repo.append_retrieval_checkpoint(conn, previous, execution)
         return repo.update_graph_execution(conn, world_id=world_id, turn_id=turn_id,
             expected_revision=expected_revision, execution=execution)
 
@@ -1947,8 +1957,8 @@ class AgentConversationService:
                     turn.graph_context_execution, authorization, prepared_request)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, locked_turn=turn,
-                expected_revision=expected_revision, execution=prospective)
+            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                expected_revision=expected_revision, execution=prospective, locked_turn=turn)
             if updated is None:
                 raise ApplicationStateConflictError('Graph-need claim expired during authorization')
         return updated, True
@@ -1982,8 +1992,8 @@ class AgentConversationService:
                     update={'events': [*execution.events, observed]}))
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, locked_turn=turn,
-                expected_revision=expected_revision, execution=prospective)
+            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                expected_revision=expected_revision, execution=prospective, locked_turn=turn)
             if updated is None:
                 raise ApplicationStateConflictError('Graph-need claim expired during result admission')
         return updated, True
@@ -2044,8 +2054,8 @@ class AgentConversationService:
                     action=action, event_id=event_id, query=query, reason=reason, source_authority=source_authority)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, locked_turn=turn,
-                expected_revision=expected_revision, execution=prospective)
+            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                expected_revision=expected_revision, execution=prospective, locked_turn=turn)
             if updated is None:
                 raise ApplicationStateConflictError('Graph claim expired during transition admission')
         return updated, True
@@ -2245,8 +2255,8 @@ class AgentConversationService:
                     raise ApplicationStateValidationError(str(exc)) from exc
                 if not fresh:
                     return turn,False
-                updated = self._persist_execution_append(conn, locked_turn=turn,
-                    expected_revision=expected_revision, execution=prospective)
+                updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                    expected_revision=expected_revision, execution=prospective, locked_turn=turn)
                 if updated is None:
                     raise ApplicationStateConflictError("Native writer claim expired during atomic admission")
                 return updated,True
@@ -2737,8 +2747,10 @@ class AgentConversationService:
                     updated = repo.append_retrieval_checkpoint(conn, turn, updated_execution)
                 else:
                     updated = self._persist_execution_append(
-                        conn, locked_turn=turn,
+                        conn, world_id=world_id, turn_id=turn_id,
                         expected_revision=expected_revision, execution=updated_execution,
+                        locked_turn=turn if (native_source_materializer is None
+                            or type(native_source_materializer) is _NativeReadOperation) else None,
                     )
             if (
                 updated is not None and isinstance(event, ValidatedSourceReadEventV2)
@@ -3025,8 +3037,9 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Current App access changed during pending writer admission')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending writer claim expired during input verification')
-            updated = self._persist_execution_append(conn, locked_turn=turn,
-                expected_revision=expected_revision, execution=prospective)
+            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                expected_revision=expected_revision, execution=prospective,
+                locked_turn=_locked_pending_append_input(turn, authorize_current_access))
             if updated is None:
                 raise ApplicationStateConflictError('Pending writer lost its claim before atomic admission')
             return updated, True
@@ -3062,7 +3075,8 @@ class AgentConversationService:
                 self._validate_pending_prompt(conn, turn, writers[0], prepared_request_json)
             elif outcome.outcome == 'response_received' and (not outcome.request_id or not outcome.response_sha256):
                 raise ApplicationStateValidationError('Pending writer response requires its exact selected text acknowledgement')
-            return self._append_pending_checked(conn, turn, outcome, expected_revision)
+            return self._append_pending_checked(conn, turn, outcome, expected_revision,
+                authorize_current_access=authorize_current_access)
 
     def authorize_pending_writer_selection(self, world_id, conversation_id, turn_id, *,
                                            expected_revision, expected_attempt, authorization,
@@ -3108,7 +3122,8 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == authorization:
                     return turn, False
                 raise ApplicationStateConflictError('Pending writer selection reused a changed authorization')
-            return self._append_pending_checked(conn, turn, authorization, expected_revision)
+            return self._append_pending_checked(conn, turn, authorization, expected_revision,
+                authorize_current_access=authorize_current_access)
 
     def record_pending_build_writer_selection(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, selection, producer_proof, authorize_current_access):
@@ -3142,7 +3157,8 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:
                 raise ApplicationStateConflictError('Current App access changed during retained selection')
-            return self._append_pending_checked(conn, turn, selection, expected_revision)
+            return self._append_pending_checked(conn, turn, selection, expected_revision,
+                authorize_current_access=authorize_current_access)
 
     def admit_pending_build_prior_body_evidence(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, authorize_current_access):
@@ -3183,7 +3199,8 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, None) is not True:
                 raise ApplicationStateConflictError('Current App access changed during retained capture')
-            return self._append_pending_checked(conn, turn, event, expected_revision)
+            return self._append_pending_checked(conn, turn, event, expected_revision,
+                authorize_current_access=authorize_current_access)
 
     def admit_build_prior_body_evidence(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id):
@@ -3611,8 +3628,9 @@ class AgentConversationService:
                     prior.model_copy(update={'events': [*prior.events, settlement]}))
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, locked_turn=current,
-                expected_revision=expected_revision, execution=execution)
+            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                expected_revision=expected_revision, execution=execution,
+                locked_turn=_locked_pending_append_input(current, authorize_current_access))
             if updated is None:
                 raise ApplicationStateConflictError('Pending source claim changed before append')
             return updated, True
@@ -3756,8 +3774,9 @@ class AgentConversationService:
                 effective_pending_app_catalog(current.graph_context_receipt, execution)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, locked_turn=current,
-                expected_revision=expected_revision, execution=execution)
+            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                expected_revision=expected_revision, execution=execution,
+                locked_turn=_locked_pending_append_input(current, authorize_current_access))
             if updated is None:
                 raise ApplicationStateConflictError('Pending App catalog claim changed before append')
             return updated, True
@@ -3832,7 +3851,8 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, None) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize the opening intent')
-            return self._append_pending_checked(conn, turn, decision, expected_revision, allow_native_build_intent=True)
+            return self._append_pending_checked(conn, turn, decision, expected_revision,
+                authorize_current_access=authorize_current_access, allow_native_build_intent=True)
 
     def _build_image_offer_locked(self, conn, turn):
         """Rebuild an image offer from the exact current saved composed page."""
@@ -3893,7 +3913,8 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, authorization.discovered_pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize source scope')
-            return self._append_pending_checked(conn, turn, authorization, expected_revision, allow_native_build_intent=True)
+            return self._append_pending_checked(conn, turn, authorization, expected_revision,
+                authorize_current_access=authorize_current_access, allow_native_build_intent=True)
 
     def authorize_pending_app_coverage(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, authorization, prepared_request_json,
@@ -3937,7 +3958,8 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == authorization:
                     return turn, False
                 raise ApplicationStateConflictError('App coverage authorization identity was already used')
-            return self._append_pending_checked(conn, turn, authorization, expected_revision)
+            return self._append_pending_checked(conn, turn, authorization, expected_revision,
+                authorize_current_access=authorize_current_access)
 
     def record_pending_app_coverage(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, decision, producer_proof, authorize_current_access):
@@ -3979,7 +4001,8 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('App coverage verdict claim expired during proof')
             if prior:
                 return turn, False
-            return self._append_pending_checked(conn, turn, decision, expected_revision)
+            return self._append_pending_checked(conn, turn, decision, expected_revision,
+                authorize_current_access=authorize_current_access)
 
     @staticmethod
     def _require_pending_native_rules_closed(conn, turn):
@@ -4231,8 +4254,9 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending page-selection claim expired during validation')
-            updated = self._persist_execution_append(conn, locked_turn=turn,
-                expected_revision=expected_revision, execution=execution)
+            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                expected_revision=expected_revision, execution=execution,
+                locked_turn=_locked_pending_append_input(turn, authorize_current_access))
             if updated is None:
                 raise ApplicationStateConflictError('Pending page-selection claim changed before append')
             return updated, True
@@ -4293,9 +4317,11 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Pending controller already has an observed SDK outcome')
             if type(authorization) is NativeRetrievalAuthorizedV1:
                 return self._append_pending_retrieval_suffix(conn, turn, (outcome,))
-            return self._append_pending_checked(conn, turn, outcome, expected_revision)
+            return self._append_pending_checked(conn, turn, outcome, expected_revision,
+                authorize_current_access=authorize_current_access)
 
-    def _append_pending_checked(self, conn, turn, event, expected_revision, *, allow_native_build_intent=False):
+    def _append_pending_checked(self, conn, turn, event, expected_revision, *,
+                                authorize_current_access, allow_native_build_intent=False):
         """Append only after the caller's locked claim and proof checks."""
         from .native_execution import SurfaceNativeExecutionV1, uses_build_source_observation
         prior = turn.graph_context_execution
@@ -4309,8 +4335,9 @@ class AgentConversationService:
             raise ApplicationStateValidationError(str(exc)) from exc
         if turn.claim_expires_at <= repo.database_clock(conn):
             raise ApplicationStateConflictError('Pending claim expired before verified append')
-        updated = self._persist_execution_append(conn, locked_turn=turn,
-            expected_revision=expected_revision, execution=execution)
+        updated = self._persist_execution_append(conn, world_id=turn.world_id, turn_id=turn.turn_id,
+            expected_revision=expected_revision, execution=execution,
+            locked_turn=_locked_pending_append_input(turn, authorize_current_access))
         if updated is None:
             raise ApplicationStateConflictError('Pending verified append lost its claim fence')
         return updated, True
@@ -4363,7 +4390,8 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Pending outcome identity was reused with changed content')
             if type(authorization) is NativeRetrievalAuthorizedV1:
                 return self._append_pending_retrieval_suffix(conn, turn, (outcome,))
-            return self._append_pending_checked(conn, turn, outcome, expected_revision)
+            return self._append_pending_checked(conn, turn, outcome, expected_revision,
+                authorize_current_access=authorize_current_access)
 
     def record_pending_app_page_selection(self, world_id, conversation_id, turn_id, *,
                                           expected_revision, expected_attempt, selection,
@@ -4409,7 +4437,8 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Pending page choice claim expired during validation')
             if prior:
                 return turn, False
-            return self._append_pending_checked(conn, turn, selection, expected_revision)
+            return self._append_pending_checked(conn, turn, selection, expected_revision,
+                authorize_current_access=authorize_current_access)
 
     def read_pending_app_page(self, world_id, conversation_id, turn_id, *,
                               expected_revision, expected_attempt, document_id, event_id, read_id,
@@ -4486,7 +4515,8 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Pending request or execution changed during saved-page materialization')
             if authorize_current_access(conn, current, (read.page,)) is not True:
                 raise ApplicationStateConflictError('Current App access changed during saved-page materialization')
-            return self._append_pending_checked(conn, current, read, expected_revision)
+            return self._append_pending_checked(conn, current, read, expected_revision,
+                authorize_current_access=authorize_current_access)
 
     def authorize_pending_build_opening_with_prompt(self, world_id, conversation_id, turn_id, *,
                                                     expected_revision, expected_attempt,
@@ -4532,7 +4562,8 @@ class AgentConversationService:
             if any(getattr(prior, 'provider_attempt_id', None) == event.provider_attempt_id
                    for prior in turn.graph_context_execution.events):
                 raise ApplicationStateConflictError('Pending opening provider authorization is already committed')
-            updated, fresh = self._append_pending_checked(conn, turn, event, expected_revision)
+            updated, fresh = self._append_pending_checked(conn, turn, event, expected_revision,
+                authorize_current_access=authorize_current_access)
             trace = append_opening_prompt_locked(conn, updated, trace_id, prompt, authorized)
             return updated, fresh, trace
 
