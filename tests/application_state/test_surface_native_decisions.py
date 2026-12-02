@@ -37,6 +37,7 @@ from application_state.agent_conversation.plan_jev_decision import (
     _source_pins,
 )
 from application_state.errors import (
+    ApplicationStateIntegrityError,
     ApplicationStateValidationError,
     ApplicationStateConflictError,
 )
@@ -86,13 +87,28 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
                 assert changed != before
                 assert dict(changed[0])['revision'] == turn.revision
             assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
-        repo._activate_plan_checkpoint(conn, turn)
         execution = turn.graph_context_execution
         count = len(execution.events)
         event = execution.events[-1].model_copy(update={"sequence": count})
         candidate = execution.model_copy(update={"events": [*execution.events, event]})
         append_fields = dict(world_id=turn.world_id, turn_id=turn.turn_id,
             before=before, execution=candidate, prior_count=count)
+        with pytest.raises(ApplicationStateIntegrityError, match='differs from its checkpoint'):
+            repo._append_plan_session_events(conn, **append_fields)
+        with conn.transaction(force_rollback=True):
+            acknowledged = repo._append_plan_session_events(conn, **append_fields, start_checkpoint=True)
+            assert dict(acknowledged[0])['revision'] == turn.revision + 1
+            assert repo._read_plan_checkpoint(conn, turn.turn_id, turn.revision + 1, turn.attempt) == (
+                candidate.model_dump(mode="json", by_alias=True)
+            )
+        assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
+        assert repo._activate_plan_checkpoint(conn, turn) == count
+        with conn.transaction(force_rollback=True):
+            conn.execute("UPDATE agent.plan_execution_checkpoint SET revision = revision + 1 WHERE turn_id = %s",
+                         (turn.turn_id,))
+            with pytest.raises(ApplicationStateIntegrityError, match='differs from its checkpoint'):
+                repo._append_plan_session_events(conn, **append_fields, start_checkpoint=True)
+            assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
         with conn.transaction(force_rollback=True):
             acknowledged = repo._append_plan_session_events(conn, **append_fields)
             assert dict(acknowledged[0])['revision'] == turn.revision + 1
@@ -119,7 +135,6 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
                          "RETURN NEW; END $$")
             conn.execute("CREATE TRIGGER change_session_ack BEFORE UPDATE ON agent.turn "
                          "FOR EACH ROW EXECUTE FUNCTION pg_temp.change_session_ack()")
-            from application_state.errors import ApplicationStateIntegrityError
             with pytest.raises(ApplicationStateIntegrityError, match='acknowledgement changed'):
                 repo._append_plan_session_events(conn, **append_fields)
         assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
