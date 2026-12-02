@@ -112,13 +112,16 @@ def migration_password(text):
 
 
 def meta(image, sha):
+    # The dispatcher validates this sealed manifest under the deployment lock.
+    guest_build = json.loads((ROOT / "manifest.json").read_text())["guest_build"]
+    assert type(guest_build) is str and guest_build
     m = json.loads(docker("image", "inspect", image).stdout)[0]
     assert m["Id"] == image
     assert m["Config"]["Labels"]["org.opencontainers.image.revision"] == sha
     assert (
         m["Config"]["Labels"]["org.dungeonmindbuddy.guest-build"]
-        == "review=0;page=0;home=;graph=1;build=1;plan=1;play=1;media=1;buddy=1;play-buddy=1;build-proposals=1"
-    )
+        == guest_build
+    ), "App-fence image guest label differs from the approved packet"
     assert m["Config"]["User"] == "10001:10001"
     return m
 
