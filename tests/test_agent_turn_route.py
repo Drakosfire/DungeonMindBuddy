@@ -3597,7 +3597,8 @@ def test_claim_renewer_serializes_latest_revision_fence() -> None:
     assert service.revisions[-1] == final_turn.revision - 1
 
 
-def test_writer_claim_wait_overlaps_observed_background_renewal(monkeypatch) -> None:
+@pytest.mark.parametrize("operation", ["writer_rules_claim_lock_wait", "sdk_entry_claim_lock_wait", "prompt_capture_claim_lock_wait"])
+def test_claim_wait_overlaps_observed_background_renewal(monkeypatch, operation) -> None:
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event, RLock
 
@@ -3635,20 +3636,25 @@ def test_writer_claim_wait_overlaps_observed_background_renewal(monkeypatch) -> 
     renewer = _TurnClaimRenewer(ClaimService(), initial, renewal_interval_seconds=0.01,
                                 state_lock=state_lock, trace=trace)
 
-    def enter_writer():
-        with _writer_rules_claim_lock(state_lock, trace.measure_host_work):
-            return renewer._turn.revision
+    def enter_foreground():
+        if operation == "writer_rules_claim_lock_wait":
+            with _writer_rules_claim_lock(state_lock, trace.measure_host_work):
+                return renewer._turn.revision
+        with agent_turn_trace.observe_claim_lock_waits(trace, operation):
+            return renewer.current_turn().revision
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         try:
             assert renewal_entered.wait(5)
-            writer = pool.submit(enter_writer)
+            foreground = pool.submit(enter_foreground)
             assert wait_entered.wait(5)
-            assert not writer.done()
+            assert not foreground.done()
+            # Keep the synthetic contention above the retained 0.1 ms resolution.
+            Event().wait(0.002)
         finally:
             release_renewal.set()
             final_turn, error = renewer.stop_and_join()
-        assert writer.result(timeout=5) == final_turn.revision
+        assert foreground.result(timeout=5) == final_turn.revision
     assert error is None
 
     result = trace.finalize_and_log(status="ok")
@@ -3656,7 +3662,7 @@ def test_writer_claim_wait_overlaps_observed_background_renewal(monkeypatch) -> 
     [raw] = logs
     retained = agent_turn_trace.retained_trace_payload(raw)
     [wait] = [row for row in retained["retrieval_work"]
-              if row["operation"] == "writer_rules_claim_lock_wait"]
+              if row["operation"] == operation]
     first_renewal = retained["app_storage"][0]
     assert first_renewal["operation"] == "turn_claim_renewal_lock_hold"
     assert first_renewal["metrics"]["sql_select"]["count"] == 1

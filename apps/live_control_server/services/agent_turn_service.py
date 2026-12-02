@@ -106,7 +106,9 @@ from apps.live_control_server.services.agent_runtime import (
     AgentWorldScope,
     descriptor_for_runtime,
 )
-from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder, host_work_observer
+from apps.live_control_server.services.agent_turn_trace import (
+    AgentTurnTraceBuilder, host_work_observer, observe_claim_lock_waits, observed_claim_lock,
+)
 from apps.live_control_server.services.agent_turn_http_timing import reply_projection_phase
 from apps.live_control_server.services.agent_runtime_evidence import run_with_private_evidence
 from apps.live_control_server.services.agent_context_trace_collector import ContextTraceCollector
@@ -1759,7 +1761,7 @@ class _TurnClaimRenewer:
         self._claim = turn
 
     def current_turn(self) -> Turn:
-        with self._lock:
+        with observed_claim_lock(self._lock):
             return self._turn
 
     def update_turn(self, turn: Turn) -> None:
@@ -1819,7 +1821,7 @@ class _ClaimFence:
             "record_build_draft_context": "first_jev_build_draft_context_append",
         }.get(method_name)
         measure = getattr(self.trace, "phase_before_first_jev", nullcontext)
-        with (measure(phase_name) if phase_name is not None else nullcontext()), self.renewer._lock:
+        with (measure(phase_name) if phase_name is not None else nullcontext()), observed_claim_lock(self.renewer._lock):
             # Retain the existing span boundary: claim-lock queue time is not
             # relabelled as execution work by the shared source commit owner.
             with self.trace.measure_host_work("execution_append") if self.trace is not None else nullcontext():
@@ -1855,13 +1857,13 @@ class _ClaimFence:
                 execution.execution_policy_sha256)
 
     def plan_provider_checkpoint(self, attempt_id):
-        with self.renewer._lock:
+        with observed_claim_lock(self.renewer._lock):
             if self.renewer._session is not None:
                 return self.renewer._session.provider_checkpoint(attempt_id)
             return None
 
     def commit_plan_provider_outcome(self, outcome):
-        with self.renewer._lock:
+        with observed_claim_lock(self.renewer._lock):
             if self.renewer._session is None:
                 return False
             with self.trace.measure_host_work("execution_append") if self.trace is not None else nullcontext():
@@ -1880,7 +1882,7 @@ class _ClaimFence:
 
     def _commit(self, method_name, *, source_events_only=False, outcome_only=False, **fields):
         measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
-        with self.renewer._lock, measure_storage(method_name):
+        with observed_claim_lock(self.renewer._lock), measure_storage(method_name):
             if self.renewer._error is not None:
                 raise ApplicationStateError('APP-STATE claim owner has stopped after a failed operation') from self.renewer._error
             current = self.renewer._claim
@@ -2139,7 +2141,7 @@ class _PolicyExecutionAdapter:
         if self.context_capture is None:
             raise ValueError("prompt capture requires an active trace")
         measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
-        with measure_storage("capture_prepared_prompt"):
+        with measure_storage("capture_prepared_prompt"), observe_claim_lock_waits(self.trace, "prompt_capture_claim_lock_wait"):
             self.context_capture.capture_prompt(view, authorization, observe_authorization=observe_authorization)
 
     def _is_build_turn(self) -> bool:
@@ -3513,6 +3515,12 @@ class _PolicyExecutionAdapter:
         return transition is not None and self.record_lifecycle({"transition": transition, "statusCode": event.http_status})
 
     def record_lifecycle(self, lifecycle: Mapping[str, Any], *, opening_authorization=None) -> bool:
+        scope = (observe_claim_lock_waits(self.trace, "sdk_entry_claim_lock_wait")
+                 if lifecycle.get("transition") == "sdk_entered" else nullcontext())
+        with scope:
+            return self._record_lifecycle(lifecycle, opening_authorization=opening_authorization)
+
+    def _record_lifecycle(self, lifecycle: Mapping[str, Any], *, opening_authorization=None) -> bool:
         try:
             if self.fence is None or self.last_provider_attempt_id is None:
                 return False

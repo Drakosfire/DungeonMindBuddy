@@ -648,7 +648,7 @@ def test_writer_work_survives_retrieval_work_count_and_byte_limits(monkeypatch):
     for _ in range(6):
         with trace.measure_host_work("plan_jev_request_preparation"):
             pass
-    writer_operations = ["writer_post_app_authorization", "writer_rules_claim_lock_wait", "writer_rules_ledger_reload"]
+    writer_operations = ["writer_post_app_authorization", "sdk_entry_claim_lock_wait", "prompt_capture_claim_lock_wait"]
     for operation in writer_operations:
         with trace.measure_host_work(operation):
             pass
@@ -671,6 +671,36 @@ def test_writer_work_survives_retrieval_work_count_and_byte_limits(monkeypatch):
     assert trimmed["retention"]["original_retrieval_work_intervals"] == 9
     assert not trimmed["retention"]["complete"]
     assert len((module.LOG_EVENT + " " + trace_json_bytes(trimmed)).encode()) <= byte_budget
+
+
+def test_claim_wait_retains_only_measurable_acquisitions_and_resets_on_failure(monkeypatch):
+    from threading import Lock
+    from types import SimpleNamespace
+    from apps.live_control_server.services import agent_turn_trace as module
+
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="client",
+        runtime="test", backend="test", mode="graph")
+    logs = []
+    monkeypatch.setattr(module, "emit_baseline_trace_log", logs.append)
+    origin = trace._started_mono
+    samples = iter(origin + step for step in (0.001, 0.00105, 0.002, 0.004))
+    lock = Lock()
+    with monkeypatch.context() as clock:
+        clock.setattr(module, "time", SimpleNamespace(monotonic=lambda: next(samples)))
+        with pytest.raises(ValueError, match="application rejection"):
+            with module.observe_claim_lock_waits(trace, "sdk_entry_claim_lock_wait"):
+                with module.observed_claim_lock(lock):
+                    pass
+                with module.observed_claim_lock(lock):
+                    raise ValueError("application rejection")
+        assert module.observed_claim_lock(lock) is lock and not lock.locked()
+
+    trace.finalize_and_log(status="error")
+    [raw] = logs
+    assert module.retained_trace_payload(raw)["retrieval_work"] == [{
+        "operation": "sdk_entry_claim_lock_wait", "start_offset_ms": 2.0,
+        "end_offset_ms": 4.0, "failed": False,
+    }]
 
 
 def test_retained_jev_transport_bounds_attempt_count_and_keeps_only_host_timings(monkeypatch):
