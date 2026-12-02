@@ -84,7 +84,7 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
     <div id={routesId} ref={routes} className="app-site-nav__routes" hidden={!expanded} onKeyDown={dismiss}>
       {APP_NAV_ITEMS.map((item) => <a key={item.href}
         href={item.route && !localOnly && world.kind === "managed" ? worldScopedSurfaceHref(item.href, world.worldId) : item.href}
-        className={item.route === activeRoute ? "active" : undefined} aria-current={item.route === activeRoute ? "page" : undefined}
+        className={[item.route === activeRoute && "active", (item.route === "build" || item.route === "plan" || item.route === "play") && "app-site-nav__primary"].filter(Boolean).join(" ") || undefined} aria-current={item.route === activeRoute ? "page" : undefined}
         onClick={interceptPrimaryNavigationClick}>
         {item.label}
       </a>)}
