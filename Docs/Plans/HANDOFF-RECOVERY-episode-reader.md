@@ -1,15 +1,16 @@
 # Recovery episode reader
 
-**BLOCKED for migration implementation; PRIME owns design under the user's recovery goal.**
-The active [App lineage bridge #5462](https://github.com/Drakosfire/DungeonMindBuddy/pull/5462)
-changes migration discovery, historical revision files and the shared graph
-from this same base. Do not edit the migration graph until its owning lane is
-settled or an explicit compatible split is agreed; re-anchor the eventual
-reader on the resulting parent. Continue independent reader design.
+**ACTIVE stacked reader; PRIME owns design and implementation under the user's recovery goal.**
+Parent [App lineage bridge #5462](https://github.com/Drakosfire/DungeonMindBuddy/pull/5462)
+at `69c6ac866c939a485bf9fcfc3105d0e870b795fc` owns migration discovery and the
+existing shared graph. This slice adds only a successor migration and its own
+reader and tests; it must not edit parent-owned files. Merge #5462 first, then
+re-anchor this branch on its actual merge and repeat exact-head tests and review.
+If the parent changes, revalidate the split and rebase before completion.
 
-Original base `327df0b711aa29e3aecb7b02ff7103eae65c3d8b`; branch
+Stack base `69c6ac866c939a485bf9fcfc3105d0e870b795fc`; branch
 `codex/recovery-episode-reader`; checkout is the existing Buddy lane. This is a
-serial, independently reviewable reader prerequisite. The pending serving
+stacked, independently reviewable reader prerequisite. The pending serving
 release may be qualified independently; do not activate the later budget
 producer before the actual compatible reader/forward-recovery floor is deployed.
 The cross-owner [proposal](https://github.com/Drakosfire/DungeonOverMind/pull/117)
