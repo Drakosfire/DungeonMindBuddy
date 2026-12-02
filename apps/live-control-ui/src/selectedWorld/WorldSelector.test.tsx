@@ -209,8 +209,8 @@ it("offers hosted creation only when advertised and reuses the retry key", async
   vi.mocked(createWorldContainer).mockRejectedValueOnce(new Error("Connection lost"))
     .mockResolvedValueOnce({ schema_version: "dmb_world_container_record_v1", world_id: "carnival", name: "Carnival", source_root_relpath: "corpus/carnival", created_at: "2026-01-01T00:00:00Z" });
   const user = userEvent.setup();
-  render(<HostedAuthGate enabled><SelectedWorldProvider locationSnapshot="/"><WorldSelector /></SelectedWorldProvider></HostedAuthGate>);
-  await user.click(await screen.findByRole("button", { name: "World: Choose" }));
+  render(<HostedAuthGate enabled><SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider></HostedAuthGate>);
+  await user.click(await screen.findByRole("button", { name: "Start creating a World" }));
   await user.type(await screen.findByLabelText("New World name"), "Carnival");
   await user.click(screen.getByRole("button", { name: /Create World/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Connection lost");
@@ -265,4 +265,33 @@ it("discards an old owner's pending World list after the account changes", async
     source_root_relpath: "corpus/secret-a", created_at: "2026-01-01T00:00:00Z",
   }] }));
   expect(screen.queryByText("Owner A secret")).not.toBeInTheDocument();
+});
+
+it("offers a direct creation entry and returns focus on Escape", async () => {
+  vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [] });
+  const user = userEvent.setup();
+  render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact creationPath="/" /></SelectedWorldProvider>);
+  const entry = screen.getByRole("button", {name: "Start creating a World"});
+  expect(entry).toHaveTextContent("Create World");
+  expect(listWorldContainers).not.toHaveBeenCalled();
+  await user.click(entry);
+  const name = await screen.findByLabelText("New World name");
+  await waitFor(() => expect(name).toHaveFocus());
+  expect(entry).toHaveAttribute("aria-expanded", "true");
+  await user.keyboard("{Escape}");
+  expect(entry).toHaveFocus();
+  expect(entry).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByLabelText("New World name")).not.toBeInTheDocument();
+  expect(createWorldContainer).not.toHaveBeenCalled();
+});
+
+it("explains unavailable hosted creation without offering a mutation", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ status: "authenticated", subject: "owner-a" })));
+  vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [], creation_available: false });
+  const user = userEvent.setup();
+  render(<HostedAuthGate enabled><SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider></HostedAuthGate>);
+  await user.click(await screen.findByRole("button", { name: "Start creating a World" }));
+  expect(await screen.findByText("World creation is not available for this account on this deployment.")).toBeInTheDocument();
+  expect(screen.queryByLabelText("New World name")).not.toBeInTheDocument();
+  expect(createWorldContainer).not.toHaveBeenCalled();
 });
