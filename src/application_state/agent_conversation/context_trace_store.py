@@ -23,6 +23,8 @@ from application_state.agent_conversation.context_trace import (
     TraceContextDecision,
     TurnContextTraceV1,
 )
+from application_state.cli import assert_connection_at_head
+from application_state.config import load_runtime_dsn
 from application_state.errors import (
     ApplicationStateConflictError,
     ApplicationStateNotFoundError,
@@ -323,11 +325,10 @@ class TurnContextTraceStore:
         expected_revision: int, attempt: int, trace_id: UUID,
         observation: ContextTraceObservation,
     ) -> TurnContextTraceV1:
-        from application_state.agent_conversation.service import _ready_dsn
-
         prompt_attempt = (str(observation.provider_attempt_id)
                           if type(observation) is TracePromptReference else None)
-        with self._unit_of_work(_ready_dsn()) as conn:
+        with self._unit_of_work(load_runtime_dsn()) as conn:
+            assert_connection_at_head(conn)
             turn = conn.execute(
                 "SELECT conversation_id, status, revision, attempt, claim_expires_at, "
                 "clock_timestamp() AS now, sequence FROM agent.turn "
