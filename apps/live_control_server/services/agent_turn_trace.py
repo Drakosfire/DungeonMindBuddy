@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterator, Literal
 
 from apps.live_control_server.services.hermes_graph_agent_contract import MAX_ID_CHARS
+from application_state.storage_observation import STORAGE_METRIC_NAMES, observe_storage
 from llm.planner_pricing import usage_cost_usd
 
 SCHEMA = "dmb_agent_turn_trace_v1"
@@ -41,6 +42,7 @@ WriterTimingMilestone = Literal[
     "reply_captured", "completion", "failed",
 ]
 MAX_JEV_TRANSPORT_ATTEMPTS = 32
+MAX_APP_STORAGE_OPERATIONS = 96
 
 _JEV_TRANSPORT_KEYS = (
     "provider_attempt_id", "dispatch_offset_ms", "response_headers_offset_ms",
@@ -607,6 +609,17 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
             out["retention"]["complete"] = False
     if writer := trace.get("writer_timing"):
         out["writer_timing"] = _log_scalars(writer, _WRITER_TIMING_KEYS)
+    if operations := trace.get("app_storage_operation_count", 0):
+        out["app_storage"] = [
+            _log_scalars(row, ("operation", "start_offset_ms", "end_offset_ms", "failed")) | {
+                "metrics": {name: _log_scalars(value, ("count", "failures", "elapsed_ms"))
+                            for name, value in row["metrics"].items() if name in STORAGE_METRIC_NAMES},
+            }
+            for row in trace.get("app_storage", ())
+        ]
+        out["retention"]["original_app_storage_operations"] = operations
+        if len(out["app_storage"]) != operations:
+            out["retention"]["complete"] = False
     # Error fallback's empty call list does not establish absence of dispatch.
     if trace.get("status") != "ok" and not calls:
         out["usage"]["model_call_count"] = None
@@ -618,6 +631,8 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
             out["spans"].pop()
         elif out["model_calls"]:
             out["model_calls"].pop()
+        elif out.get("app_storage"):
+            out["app_storage"].pop()
         elif out.get("jev_transport"):
             out["jev_transport"].pop()
         else:
@@ -673,6 +688,33 @@ class AgentTurnTraceBuilder:
         self._jev_transport: dict[str, dict[str, str | float]] = {}
         self._jev_transport_attempt_count = 0
         self._writer_timing: dict[str, str | float | bool] | None = None
+        self._app_storage: list[dict[str, Any]] = []
+        self._app_storage_operation_count = 0
+
+    @contextmanager
+    def measure_app_storage(self, operation: str) -> Iterator[None]:
+        """Measure one foreground App operation without duplicating nested scopes."""
+        started = time.monotonic()
+        failed = False
+        with observe_storage() as metrics:
+            try:
+                yield
+            except BaseException:
+                failed = True
+                raise
+            finally:
+                if metrics is not None:
+                    self._app_storage_operation_count += 1
+                    if len(self._app_storage) < MAX_APP_STORAGE_OPERATIONS:
+                        self._app_storage.append({
+                            "operation": operation,
+                            "start_offset_ms": round((started - self._started_mono) * 1000, 1),
+                            "end_offset_ms": round((time.monotonic() - self._started_mono) * 1000, 1),
+                            "failed": failed,
+                            "metrics": {name: {"count": metric.count, "failures": metric.failures,
+                                               "elapsed_ms": round(metric.elapsed_ns / 1_000_000, 1)}
+                                        for name, metric in metrics.items()},
+                        })
 
     def observe_writer_timing(
         self, milestone: WriterTimingMilestone, *, attempt_id: str, authorization_id: str, streaming: bool,
@@ -999,7 +1041,8 @@ class AgentTurnTraceBuilder:
                 emit_baseline_trace_log(dict(trace, spans=logged_spans, correlation=dict(self.correlation),
                     jev_transport=tuple(self._jev_transport.values()),
                     jev_transport_attempt_count=self._jev_transport_attempt_count,
-                    writer_timing=self._writer_timing))
+                    writer_timing=self._writer_timing, app_storage=self._app_storage,
+                    app_storage_operation_count=self._app_storage_operation_count))
             except Exception:
                 # Observability must neither change authority nor trigger a provider replay.
                 pass

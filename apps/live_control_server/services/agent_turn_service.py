@@ -1875,7 +1875,8 @@ class _ClaimFence:
         return self._commit(method_name, **fields)
 
     def _commit(self, method_name, *, source_events_only=False, outcome_only=False, **fields):
-        with self.renewer._lock:
+        measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
+        with self.renewer._lock, measure_storage(method_name):
             if self.renewer._error is not None:
                 raise ApplicationStateError('APP-STATE claim owner has stopped after a failed operation') from self.renewer._error
             current = self.renewer._claim
@@ -2133,7 +2134,9 @@ class _PolicyExecutionAdapter:
     def _capture_prepared_prompt(self, view: Mapping[str, Any], authorization: Any, *, observe_authorization: bool = True) -> None:
         if self.context_capture is None:
             raise ValueError("prompt capture requires an active trace")
-        self.context_capture.capture_prompt(view, authorization, observe_authorization=observe_authorization)
+        measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
+        with measure_storage("capture_prepared_prompt"):
+            self.context_capture.capture_prompt(view, authorization, observe_authorization=observe_authorization)
 
     def _is_build_turn(self) -> bool:
         return _governed_build_turn(self.request)
@@ -2427,7 +2430,8 @@ class _PolicyExecutionAdapter:
                        if self.expected_conversation_id is not None else {}),
                 )
             else:
-                with self.trace.phase("durable_turn_accept"):
+                measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
+                with self.trace.phase("durable_turn_accept"), measure_storage("durable_turn_accept"):
                     accepted = _accept_world_turn(
                         self.service, self.request, world_id=self.world_id,
                         provenance=provenance, submitted_intent=self.submitted_intent,
@@ -2512,7 +2516,11 @@ class _PolicyExecutionAdapter:
             and is_semantic_build_input(self.turn.graph_context_receipt)
             and not self.turn.graph_context_execution.events
         )
-        with self.trace.phase("durable_turn_claim") if self.trace is not None else nullcontext():
+        measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
+        with (
+            self.trace.phase("durable_turn_claim") if self.trace is not None else nullcontext(),
+            measure_storage("durable_turn_claim"),
+        ):
             if capture_with_claim:
                 claim, capture = self.service.claim_build_with_draft(
                     self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,

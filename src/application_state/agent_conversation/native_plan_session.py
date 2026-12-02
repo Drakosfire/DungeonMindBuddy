@@ -19,6 +19,7 @@ from threading import RLock
 from pydantic import BaseModel, TypeAdapter
 
 from application_state.errors import ApplicationStateValidationError, ApplicationStateConflictError, ApplicationStateIntegrityError
+from application_state.storage_observation import storage_phase
 from application_state.unit_of_work import unit_of_work
 from . import repository as repo
 from .native_execution import (
@@ -141,6 +142,7 @@ class _SessionAdmission(AgentConversationService):
             _locked_plan_read_turn.reset(token)
         return tuple(_owned_event(e) for e in produced) if type(produced) is tuple else _owned_event(produced)
 
+    @storage_phase("execution_validation")
     def _bind_execution_append(self, context, execution):
         prior = self._owner._committed.graph_context_execution
         count = len(prior.events)
