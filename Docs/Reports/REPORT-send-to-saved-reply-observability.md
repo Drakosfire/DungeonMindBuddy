@@ -6,6 +6,8 @@
 
 **Plan before dispatch.** In a signed-in source turn, the committed-revision GET consumed **387.1 of 393.1 ms** before browser dispatch. Browser verification took **0.1 ms**. Hosted World access, the revision read, and binding the result to the authorized World recorded **eight connections and 21 SELECT tags** for that one GET. [Production Plan committed revision](#production-plan-committed-revision)
 
+**Play saved delivery.** The current saved-scene and source-required turns rendered at **19.304 s** and **51.218 s**. Both published the active-message response before the final full-history GET finished. The source turn's eight joined full-history reads recorded **80 App connections, 120 SELECT tags, and 40 commits**. The saved-scene turn still ran a **1.677 s** Graph statement query. [Production Play saved delivery](#production-play-saved-delivery)
+
 **Hosted history reads.** In a signed-in Plan turn, the slowest active-message poll took **1.918 s** in the browser and **1.846 s** from server ingress to response headers. The page projection took **0.2 ms**. The successful reply's final history GET used four measured App connections and ten SELECTs across handler scope and the page read. [Hosted active-message receipt](#hosted-active-message-receipt)
 
 **Source-required Build handoff.** In one ordinary source-required Build turn on `d4d636f08a`, the browser spent **1.724 s** from terminal reply validation to the saved DOM frame. The active-message request accounted for **1.712 s**. A separate **3.470 s** full receipt read outlasted the saved frame. The browser recorded **26 active-message reads** during the Send. [Browser history and saved publication](#browser-history-and-saved-publication)
@@ -490,10 +492,14 @@ Server coverage below is the union of explicit ASGI ingress stages and bridge-ad
 | `596d54e791` Build source | 138.802 | 131.560 | 94.8% | 7.242 |
 | `d4d636f08a` Build source | 122.285 | 114.186 | 93.4% | 8.099 |
 | `26b70367a6` Plan source | 39.932 | 36.582 | 91.6% | 3.350 |
+| `6403fa6f20` Play saved scene | 18.824 | 17.625 | 93.6% | 1.199 |
+| `6403fa6f20` Play source | 50.808 | 48.947 | 96.3% | 1.861 |
 
 The older three anchored controls retained all ordinary spans and predate the later controller and completion splits. The Plan control failed its grounded-answer check and still qualifies the clock join. The Build source captures have different inputs to the provider and different instrumentation revisions. The table describes coverage in these observations. [Anchored controls](https://github.com/Drakosfire/DungeonMindBuddy/pull/5544#issuecomment-7353746933) · [Writer boundaries](https://github.com/Drakosfire/DungeonMindBuddy/pull/5558#issuecomment-7355862551) · [Controller preparation](https://github.com/Drakosfire/DungeonMindBuddy/pull/5560#issuecomment-7356686795) · [Terminal handoff](https://github.com/Drakosfire/DungeonMindBuddy/pull/5568#issuecomment-7357418472) · [Browser delivery](https://github.com/Drakosfire/DungeonMindBuddy/pull/5573#issuecomment-7358034478)
 
 The `26b70367a6` Plan source POST retained all **56 ordinary spans, 40 App operations, 34 work intervals, three Jev attempts, and four model calls**. The unbracketed time includes **2,852.3 ms** before writer-ready, **138.7 ms** from ready to durable completion, and **359.3 ms** afterward. The coverage denominator excludes browser work, the standalone revision GET, and the parallel history requests. [Plan source timing receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5588#issuecomment-7359984066)
+
+The `6403fa6f20` Play controls retained every recorded row. The saved-scene POST left **925.6 / 173.3 / 100.4 ms** outside measured windows before writer-ready, from ready to durable save, and after save, respectively. The source POST left **1,029.1 / 544.2 / 287.9 ms** across the same intervals. The largest continuous source gap was **536.2 ms** between reply capture and App completion. These are POST measurements on the joined host clock. [Play POST ledger](https://github.com/Drakosfire/DungeonMindBuddy/pull/5582#issuecomment-7360230941)
 
 In the `ee4cf03fc8` Build trace **4,781.2 ms** falls outside retained windows before writer-ready, **290.2 ms** between writer-ready and durable save, and **2,647.2 ms** from save to final server handoff. Of the first amount, **4,764.0 ms** is after the turn trace starts. Two intervals of **959.1 ms** and **1,039.9 ms** run from a Jev body being consumed to App selection settlement starting. The **4,910.3 ms** App acceptance interval also has at least **2,669.3 ms** beyond all the finer captured App metrics. This last gap is inside the bracketed percentage. [Retained controller and storage intervals](https://github.com/Drakosfire/DungeonMindBuddy/pull/5560#issuecomment-7356686795)
 
@@ -594,9 +600,36 @@ Refresh 24 supplied the saved DOM from the active-message page. That GET took **
 
 The turn trace retained all **53 App operations, 74 work intervals, six Jev attempts, and seven model calls**, and **20 of 70** ordinary spans. Jev dispatch through headers totaled **2,515.5 ms**. The production trace encoding interval was **1,080.9 ms**, after durable completion. The paired tracing cost, including the hosted log sink and contention, still needs controlled measurement. [Turn and HTTP receipts](https://github.com/Drakosfire/DungeonMindBuddy/pull/5582#issuecomment-7359456300)
 
+#### Production Play saved delivery
+
+Two ordinary signed-in turns on `6403fa6f20` used the same saved Run. The anchored reply quoted the exact scene heading and reopened after reload. The source-required reply and its supporting document passage also reopened under the same durable turn. The first citation disclosure collapsed during reload hydration. A second open displayed the supporting sentence through the browser's existing binding and digest checks. The Run stayed on the original scene. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46979795789) · [Joined Play receipts and exact offsets](https://github.com/Drakosfire/DungeonMindBuddy/pull/5582#issuecomment-7360230941)
+
+| Play checkpoint | Saved scene | Source required |
+| --- | ---: | ---: |
+| Browser Send to dispatch | 2.7 ms | 1.1 ms |
+| Host POST ingress to first Jev | 4,096.0 ms | 3,326.0 ms |
+| Jev attempts / total dispatch to headers | 2 / 814.4 ms | 3 / 1,169.5 ms |
+| Host POST ingress to writer-ready | 13,409.0 ms | 38,744.4 ms |
+| Browser Send to validated terminal reply | 18,927.2 ms | 50,859.0 ms |
+| Browser Send to first usable and saved DOM | 19,304.2 ms | 51,217.8 ms |
+
+Both turns ran shared source authority and Graph preparation after the first Jev response. The saved-scene request asked Buddy to stay in the current scene and skip outside search. Its **1,677.3 ms** Graph statement query and two App source preparation operations ran with zero fresh materializations and zero native read-batch closures. The source-required turn ran two selected-source passes, four grant-group envelopes, three materializations, and one native read-batch closure. The preparation decision depends on the pending type and admitted intent. Neither trace contains the intent's skip field as a separate observation. [Play deferred preparation](../../apps/live_control_server/services/agent_turn_service.py) · [Play preparation guard](../../apps/live_control_server/services/plan_jev_driver.py) · [Jev and App ledger](https://github.com/Drakosfire/DungeonMindBuddy/pull/5582#issuecomment-7360230941)
+
+| Play history boundary | Saved scene | Source required |
+| --- | ---: | ---: |
+| Active-message requests observed / retained and joined | 8 / 8 | 16 / 8 |
+| Browser time to final active-message headers | 370.8 ms | 346.1 ms |
+| Host time to final active-message headers | 315.9 ms | 293.7 ms |
+| Full-history requests joined | 6 | 8 |
+| Joined full-history browser time to headers, summed | 4,215.1 ms | 16,082.3 ms |
+| Joined full-history App connections / SELECT tags / commits | 60 / 90 / 30 | 80 / 120 / 40 |
+| Last full-history headers after the saved frame | 701.3 ms | 1,360.3 ms |
+
+The active-message page published the first saved DOM in both cases. The anchored turn retired refresh 7 without a captured end or ID for its full-history request. The source turn's slowest joined full-history request took **3,327.1 ms** to browser headers. The hosted App snapshot took **2,114.4 ms** and projection **905.6 ms** inside that request. The browser retained eight of the 16 source refreshes. Both runs recorded zero Build retry-context reads. The summed GET durations overlap the POST, and the final full read in each turn outlasted the saved frame. Their effect on turn latency remains unmeasured. [Browser and host request joins](https://github.com/Drakosfire/DungeonMindBuddy/pull/5582#issuecomment-7360230941)
+
 #### Remaining delivery measurements
 
 1. **Writer packet preparation.** In the retained Build source trace `agent-trace-fd7aa3282778`, the largest continuous interval outside retained App, retrieval-work, and host-phase windows runs **63,102.2–70,296.1 ms**. It begins after writer evidence selection settlement and ends when App writer authorization begins. On that image, client-setup and SDK preparation timing required a local observer and 17 ordinary spans were omitted. Treat the 7.194 s as unallocated in that capture. The shared writer now records packet composition, client setup, SDK preparation to the authorization callback, wire validation, and native pre-App authorization. Evidence frame, work frame, and output-schema construction nest inside composition. Input accounting and work commitment nest inside pre-App authorization. The App authorization is a separate storage envelope. Reconcile with a union to avoid double counting and retain any uncovered transitions. Count and byte limits favor writer preparation over other retrieval-work intervals within the same budget and still report omitted records. The [live measurement above](#shared-writer-preparation-in-production) accounts for the corresponding interval on #5547 and identifies the client-setup and post-acknowledgement splits still needed. [Earlier Build receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5528#issuecomment-7352575511) · [Shared writer](../../apps/live_control_server/services/plan_jev_writer.py)
-2. **Browser preparation and delivery.** Reconcile the unmatched final history request and missing terminal receipt in the Build sample. The current Plan source sample joined its revision read and saved-message page. Its final full-history request started and lost observation at refresh retirement. Account for that boundary and qualify the current saved delivery on Play. Keep browser and server clocks separate until their alignment is measured. Preserve unmatched work as explicitly unallocated until it is traced. [Hosted timing](../../apps/live_control_server/main.py) · [Conversation send and recovery owner](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx)
+2. **Browser preparation and delivery.** Reconcile the unmatched final history request and missing terminal receipt in the Build sample. The Plan source and Play saved-scene samples lost one full-history observation at refresh retirement. Keep browser and server clocks separate until their alignment is measured. Preserve unmatched work and browser-to-host residuals as explicitly unallocated until they are traced. [Hosted timing](../../apps/live_control_server/main.py) · [Conversation send and recovery owner](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx)
 3. **Cost of tracing.** The controlled Build browser comparison covers Send, streamed preview and saved render, plus the separate visualizer action. The local turn POST had exact App work parity in the route-count follow-up. Verify hosted history reads and the production log sink and retain the measured range and clock uncertainty with the deployed traces.
 4. **Production qualification.** Use the correlated matrix above as the deployed baseline. Recheck the affected ordinary boundaries as each observability PR ships. Record correlation, retention, exclusive work, and measured clock uncertainty. Attribute every critical-path interval before closing objective 1.
