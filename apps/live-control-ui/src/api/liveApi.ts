@@ -4,7 +4,7 @@ import {verifyNativeThreatReply,type NativeThreatReply,type PreparedNativeThreat
 import {verifyWorldCreatureCatalog} from './worldMechanicsTypes';
 import type {NativeSourceCatalog,NativeSourceBody,NativeSourceSelection,PublishedNativeRecap} from './nativeSourceInspection';
 import type {InspectionScope,InspectionPin,InspectionSelection,NativeGraphCatalog,NativeGraphEntity,NativeGraphSource,NativeGraphPdfRegion} from "./nativeGraphInspection";
-import {readBuildConstructionStream,ConstructionStreamError,type BuildObjectConstructionProgress} from './buildConstructionStream';
+import {readBuildConstructionStream,matchesTerminalReply,ConstructionStreamError,type BuildObjectConstructionProgress} from './buildConstructionStream';
 import type {
   ArtifactReadResponse,
   CapabilityReadResponse,
@@ -2846,20 +2846,25 @@ export async function postIndexAgentTurn(
   });
 }
 
+interface WorldReplyTransportObserver {
+  onDispatch?: () => void;
+  onTerminal?: () => void;
+}
+
 export function postWorldPlanAgentTurn(
   request: WorldPlanAgentTurnRequestV1,
   onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
-  onDispatch?: () => void,
+  observer?: WorldReplyTransportObserver,
 ): Promise<WorldPlanAgentTurnResponse> {
-  return postWorldConversationTurn(request, undefined, undefined, onRetrieval, onDispatch);
+  return postWorldConversationTurn(request, undefined, undefined, onRetrieval, observer);
 }
 
 export function postWorldPlayAgentTurn(
   request: WorldPlayAgentTurnRequestV1,
   onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
-  onDispatch?: () => void,
+  observer?: WorldReplyTransportObserver,
 ): Promise<WorldPlanAgentTurnResponse> {
-  return postWorldConversationTurn(request, undefined, undefined, onRetrieval, onDispatch);
+  return postWorldConversationTurn(request, undefined, undefined, onRetrieval, observer);
 }
 
 export async function postWorldBuildAgentTurn(
@@ -2867,9 +2872,9 @@ export async function postWorldBuildAgentTurn(
   onProgress?: (progress: BuildObjectConstructionProgress) => void,
   onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
   onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
-  onDispatch?: () => void,
+  observer?: WorldReplyTransportObserver,
 ): Promise<WorldPlanAgentTurnResponse> {
-  return postWorldConversationTurn(request, onProgress, onReply, onRetrieval, onDispatch);
+  return postWorldConversationTurn(request, onProgress, onReply, onRetrieval, observer);
 }
 
 async function postWorldConversationTurn(
@@ -2877,15 +2882,19 @@ async function postWorldConversationTurn(
   onProgress: (progress: BuildObjectConstructionProgress) => void = () => undefined,
   onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
   onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
-  onDispatch?: () => void,
+  observer?: WorldReplyTransportObserver,
 ): Promise<WorldPlanAgentTurnResponse> {
   if ((!onRetrieval && request.primary_work.kind !== "build")
     || (guestBuildActive() && (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1"
       || import.meta.env.VITE_HOSTED_GUEST_PLAN_BUDDY === "1"
       || import.meta.env.VITE_HOSTED_GUEST_PLAY_BUDDY === "1"))) {
-    return apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn", {
+    const result = await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn", {
       method: "POST", body: JSON.stringify(request),
-    }, undefined, onDispatch);
+    }, undefined, observer?.onDispatch);
+    if (observer?.onTerminal && matchesTerminalReply(request, result)) {
+      try { observer.onTerminal(); } catch { /* Observation only. */ }
+    }
+    return result;
   }
   try{
     return await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn",
@@ -2893,7 +2902,7 @@ async function postWorldConversationTurn(
         Accept:"text/event-stream", ...(onReply ? {"X-Buddy-Reply-Stream": "1"} : {}),
         ...(onRetrieval ? {"X-Buddy-Retrieval-Stream": "1"} : {}),
       }},
-      (response,assertCurrent)=>readBuildConstructionStream(response,request,onProgress,assertCurrent,onReply,onRetrieval), onDispatch);
+      (response,assertCurrent)=>readBuildConstructionStream(response,request,onProgress,assertCurrent,onReply,onRetrieval,observer?.onTerminal), observer?.onDispatch);
   }catch(reason){
     if(reason instanceof ConstructionStreamError){
       const detail=reason.detail as {message?:unknown;code?:unknown}|null;

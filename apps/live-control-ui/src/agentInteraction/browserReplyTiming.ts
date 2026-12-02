@@ -2,10 +2,10 @@ import type { WorldAgentConversationHistoryTurn } from "../api/types";
 
 type Surface = "build" | "plan" | "play";
 export type BrowserReplyPhase = "send" | "request-dispatch" | "context-ready" | "first-reply-render"
-  | "terminal-received" | "saved-reply-render" | "failure-render";
+  | "terminal-received" | "reply-validated" | "saved-reply-render" | "failure-render";
 
 const phases: readonly BrowserReplyPhase[] = ["send", "request-dispatch", "context-ready", "first-reply-render",
-  "terminal-received", "saved-reply-render", "failure-render"];
+  "terminal-received", "reply-validated", "saved-reply-render", "failure-render"];
 const current = new Map<Surface, symbol>();
 
 /** One local timing record per surface. Marks contain identity and elapsed time only. */

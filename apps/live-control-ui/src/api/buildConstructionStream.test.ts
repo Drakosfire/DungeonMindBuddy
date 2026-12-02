@@ -35,6 +35,22 @@ describe('one-request construction observation',()=>{
   expect(seen).not.toHaveBeenCalled();
   await expect(readBuildConstructionStream(response([{...frame('result',{response:{}}),client_turn_id:'other'}]),request,seen)).rejects.toThrow('another request');
  });
+ it('observes a matching terminal before reply details are interpreted',async()=>{
+  const matching = {...request, client_thread_id:"thread", surface:{surface_id:"build",instance_id:"instance"},
+    owner_scope:{world_id:"world"}} as WorldBuildAgentTurnRequestV1;
+  const result = {turn_id:"client", client_thread_id:"thread", surface:matching.surface,
+    owner_scope:{owner_id:"world"}, knowledge_context:{invalid:true}};
+  const terminal = vi.fn();
+  const read = (event:unknown) => readBuildConstructionStream(response([event]),matching,vi.fn(),undefined,undefined,undefined,terminal);
+  expect(await read(frame('result',{response:result}))).toEqual(result);
+  expect(terminal).toHaveBeenCalledTimes(1);
+  terminal.mockClear();
+  await read(frame('result',{response:{...result,client_thread_id:"other"}}));
+  await expect(read({...frame('error',{status:409}),client_turn_id:"other"})).rejects.toThrow('another request');
+  expect(terminal).not.toHaveBeenCalled();
+  await expect(read(frame('error',{status:409}))).rejects.toBeInstanceOf(ConstructionStreamError);
+  expect(terminal).toHaveBeenCalledTimes(1);
+ });
  it('preview failure cannot discard an observed final outcome',async()=>{
   const result={schema:'answer'};
   expect(await readBuildConstructionStream(response([frame('construction',{progress}),frame('result',{response:result})]),request,()=>{throw new Error('retired');})).toEqual(result);

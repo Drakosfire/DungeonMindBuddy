@@ -129,8 +129,9 @@ Each mark carries the client turn ID. Saved reply marks also carry the durable
 turn ID, bound by the existing saved-message correlation.
 
 Send is the submit-handler time. Request dispatch is the first conversation
-`fetch` entry. Terminal receipt records arrival of the correlated response
-payload and saved reply render records the connected reply DOM at an animation
+`fetch` entry. Terminal receipt records a correlated result payload or stream
+error before reply validation. Reply validation has its own milestone. Saved reply
+render records the connected reply DOM at an animation
 frame. The first reply render may come from a Build stream preview or the
 saved reply. The frame is a DOM observation before paint. Missing marks remain
 unknown, and an interrupted reply can record a rendered failure instead.

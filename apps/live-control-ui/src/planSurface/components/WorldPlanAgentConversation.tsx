@@ -3088,6 +3088,15 @@ export function WorldPlanAgentConversation({
     });
   }
 
+  function observeReplyTransport(timing: BrowserReplyTiming | null) {
+    if (!timing) return undefined;
+    const ownsTiming = () => latestRef.current.mounted && replyTiming.current === timing;
+    return {
+      onDispatch: () => { if (ownsTiming()) timing.mark("request-dispatch"); },
+      onTerminal: () => { if (ownsTiming()) timing.mark("terminal-received"); },
+    };
+  }
+
   function observeReplyFailure(node: HTMLElement | null, message: string) {
     const timing = replyTiming.current;
     if (!node || !visible || timing?.failure !== message || !timing.needs("failure-render")) return;
@@ -4214,8 +4223,7 @@ export function WorldPlanAgentConversation({
           scopeKey: originScopeKey, conversationId: originConversationId, turnId: envelope.request.turn_id, surface: "plan", idempotencyKey,
           frames: [...(current?.turnId === envelope.request.turn_id && !current.interrupted ? current.frames : []), ...frames],
         }));
-      }, timing ? () => { if (replyTiming.current === timing) timing.mark("request-dispatch"); } : undefined);
-      const terminalAt = timing ? performance.now() : undefined;
+      }, observeReplyTransport(timing));
       // The captured request is authoritative even when this SPA component has unmounted.
       const validation = await validateWorldPlanResponse(response, envelope.request);
       if (!validation.ok) throw new Error(validation.message);
@@ -4245,6 +4253,12 @@ export function WorldPlanAgentConversation({
         throw new Error("The durable Ask result did not identify its original World conversation and committed basis. The saved request remains available for exact recovery.");
       }
 
+      if (timing && isCurrent() && replyTiming.current === timing
+        && (!originConversationId || originConversationId === validation.value.conversationId)) {
+        timing.conversationId = validation.value.conversationId;
+        timing.mark("reply-validated");
+      }
+
       const clearResult = clearPendingAskIfUnchanged(stored);
       dispatchPendingAskSettlement(stored, clearResult);
       sharedConversation?.setPendingTurn((current) => current?.turnId === envelope.request.turn_id ? null : current);
@@ -4253,12 +4267,6 @@ export function WorldPlanAgentConversation({
         setPendingAskLoadError(clearResult.message);
       }
       if (!isCurrent()) return;
-
-      if (timing && replyTiming.current === timing
-        && (!originConversationId || originConversationId === validation.value.conversationId)) {
-        timing.conversationId = validation.value.conversationId;
-        timing.mark("terminal-received", terminalAt);
-      }
 
       const currentlyActiveConversationId = historySnapshotRef.current?.active_conversation_id ?? null;
       const belongsToPreviousConversation = Boolean(
@@ -4729,7 +4737,7 @@ export function WorldPlanAgentConversation({
     const originConversationId = historySnapshotRef.current?.conversation_id ?? null;
     const timing = replyTiming.current?.turnId === request.turn_id ? replyTiming.current : null;
     if (timing) timing.conversationId = originConversationId;
-    const markDispatch = timing ? () => { if (replyTiming.current === timing) timing.mark("request-dispatch"); } : undefined;
+    const transportObserver = observeReplyTransport(timing);
     const observeBuildReply = request.primary_work.kind === "build" && sendStartedAt !== undefined;
     if (observeBuildReply) buildReplyObserver.current = {token, scopeKey, conversationId: originConversationId};
     let constructionRetired=false;
@@ -4782,11 +4790,10 @@ export function WorldPlanAgentConversation({
               text: (current?.turnId === request.turn_id ? current.text : "") + event.text,
               sequence: event.sequence,
             }));
-          } : undefined, observeBuildReply ? observeRetrieval : undefined, markDispatch)
+          } : undefined, observeBuildReply ? observeRetrieval : undefined, transportObserver)
         : sendStartedAt !== undefined
-          ? postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1, observeRetrieval, markDispatch)
+          ? postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1, observeRetrieval, transportObserver)
           : postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1));
-      const terminalAt = timing ? performance.now() : undefined;
 
       if (requestRef.current?.token !== token || !latestRef.current.mounted) return;
       const mixed = response.schema === 'dmb_agent_rules_turn_response_v1' || response.schema === 'dmb_agent_play_rules_turn_response_v1';
@@ -4885,6 +4892,13 @@ export function WorldPlanAgentConversation({
           throw new Error("The reply did not match the saved Run edition, scene and World Graph. Its recovery record was retained.");
         }
       }
+      const responseConversationId = response.conversation.conversation_id;
+      if (timing && requestRef.current?.token === token && latestRef.current.mounted
+        && replyTiming.current === timing && response.answer.status === "ok" && responseConversationId
+        && (!originConversationId || responseConversationId === originConversationId)) {
+        timing.conversationId = responseConversationId;
+        timing.mark("reply-validated");
+      }
       if(request.primary_work.kind==='build'){
         const completedContext=mixed?response.rules_context.base_context:'knowledge_context' in response?response.knowledge_context:undefined;
         const collaboration=isBuildKnowledgeContext(completedContext,request.owner_scope.world_id)&&completedContext.completion&&'collaboration' in completedContext.completion?completedContext.completion.collaboration:null;
@@ -4906,12 +4920,6 @@ export function WorldPlanAgentConversation({
         }
       }
       if (requestRef.current?.token !== token || !latestRef.current.mounted) return;
-      const responseConversationId = response.conversation.conversation_id;
-      if (timing && replyTiming.current === timing && response.answer.status === "ok" && responseConversationId
-        && (!originConversationId || responseConversationId === originConversationId)) {
-        timing.conversationId = responseConversationId;
-        timing.mark("terminal-received", terminalAt);
-      }
       if (await clearSavedPlayTurn(stored,true)) sharedConversation?.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
     } catch (reason) {
