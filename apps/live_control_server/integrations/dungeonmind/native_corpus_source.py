@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Any
 
 from dungeonmind.application.vnext import (
+    list_admitted_native_text_sources,
     open_admitted_native_text,
     open_admitted_native_text_batch,
     open_native_text_source_access_context,
@@ -474,32 +475,67 @@ def _refresh_native_context(prepared, *, authority, principal, scope: ExitStack 
     return fresh
 
 
+def _direct_source_index(access):
+    index = {}
+    for item in list_admitted_native_text_sources(access).sources:
+        key = (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id,
+               item.source_revision.content_sha256)
+        index.setdefault(key, item)
+    return index
+
+
+class DirectNativeSourceBatch:
+    """Resolve consecutive direct grants using one original and one fresh catalog."""
+
+    def __init__(self, prepared, authority, scope):
+        self.prepared = prepared
+        self.authority = authority
+        reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
+        if reuse_connection is not None:
+            scope.enter_context(reuse_connection())
+        self.original_index = None
+        self.fresh_epoch = None
+
+    def read(self, *, source_artifact_id, source_revision_id, content_sha256):
+        with ExitStack() as read_scope:
+            fresh = _refresh_native_context(
+                self.prepared, authority=self.authority, principal=self.prepared.principal,
+                scope=read_scope,
+            )
+            return self._read_fresh(fresh, source_artifact_id, source_revision_id, content_sha256)
+
+    def _read_fresh(self, fresh, source_artifact_id, source_revision_id, content_sha256):
+        from application_state.agent_conversation.native_corpus import build_native_full_document
+
+        if self.original_index is None:
+            self.original_index = _direct_source_index(self.prepared.access)
+        if fresh.access.source_view.epoch != self.fresh_epoch:
+            self.fresh_index = _direct_source_index(fresh.access)
+            self.fresh_epoch = fresh.access.source_view.epoch
+        key = (source_artifact_id, source_revision_id, content_sha256)
+        if key not in self.original_index:
+            raise ValueError("Direct source choice is absent from its original admitted catalogue")
+        eligible = self.fresh_index.get(key)
+        if eligible is None:
+            return None  # Revoked or unavailable; never substitute a different source.
+        for evidence_ref_id in sorted(eligible.evidence_ref_ids):
+            result = open_native_corpus_member(fresh, evidence_ref_id)
+            if result is None:
+                continue
+            member, body = result
+            if (member.artifact.source_artifact_id, member.revision.source_revision_id,
+                    member.revision.content_sha256) != key:
+                raise ValueError("Direct source opening changed the exact selected revision")
+            result = build_native_full_document(fresh.authority, member, body)
+            _guest_access(self.prepared.principal, self.authority.managed_world_id)
+            return result
+        return None
+
+
 def read_direct_native_source(prepared, *, authority, source_artifact_id, source_revision_id, content_sha256):
     """Read one explicit original catalogue choice through refreshed Core access."""
-    from dungeonmind.application.vnext import list_admitted_native_text_sources
-    from application_state.agent_conversation.native_corpus import build_native_body_catalog, select_native_full_document
-
-    def matches(item):
-        return (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id,
-                item.source_revision.content_sha256) == (source_artifact_id, source_revision_id, content_sha256)
-
-    fresh = _refresh_native_context(prepared, authority=authority, principal=prepared.principal)
-    # The original revision is membership authority. A current source bearing a
-    # similar name, or one admitted later, cannot satisfy this selection.
-    if not any(matches(item) for item in list_admitted_native_text_sources(prepared.access).sources):
-        raise ValueError("Direct source choice is absent from its original admitted catalogue")
-    eligible = [item for item in list_admitted_native_text_sources(fresh.access).sources if matches(item)]
-    if not eligible:
-        return None  # Revoked or unavailable; never substitute a different source.
-    for evidence_ref_id in sorted(eligible[0].evidence_ref_ids):
-        result = open_native_corpus_member(fresh, evidence_ref_id)
-        if result is None:
-            continue
-        member, body = result
-        if (member.artifact.source_artifact_id, member.revision.source_revision_id,
-                member.revision.content_sha256) != (source_artifact_id, source_revision_id, content_sha256):
-            raise ValueError("Direct source opening changed the exact selected revision")
-        catalog = build_native_body_catalog(fresh.authority, member, body)
-        _guest_access(prepared.principal, authority.managed_world_id)
-        return catalog, select_native_full_document(catalog, body)
-    return None
+    with ExitStack() as scope:
+        return DirectNativeSourceBatch(prepared, authority, scope).read(
+            source_artifact_id=source_artifact_id, source_revision_id=source_revision_id,
+            content_sha256=content_sha256,
+        )

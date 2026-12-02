@@ -817,18 +817,13 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
         from application_state.agent_conversation.native_reads import NativeBodyCapture
         from ..integrations.dungeonmind.native_corpus_source import (
-            NativeCorpusContext, read_native_corpus_member, read_direct_native_source,
+            DirectNativeSourceBatch, NativeCorpusContext, read_native_corpus_member,
         )
         a = self.adapter
         context = getattr(a, "native_corpus_context", None)
         if not isinstance(context, NativeCorpusContext) or not _navigation_source_context_matches(a, context):
             raise ValueError("Native navigation requires its original trusted source context")
         reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
-
-        def read_direct(grant):
-            return read_direct_native_source(context, authority=grant.authority,
-                source_artifact_id=grant.source_artifact_id, source_revision_id=grant.source_revision_id,
-                content_sha256=grant.content_sha256)
 
         def read_member(authority, member):
             nonlocal reuse_connection
@@ -920,11 +915,14 @@ class NativeBodyNavigation:
                 trace = getattr(a, 'trace', None)
                 reads = []
                 try:
-                    for h, grant, label in direct_group:
-                        observe_native_retrieval(a, operation, h, label=label)
-                        with trace.measure_host_work('native_source_materialization') if trace is not None else nullcontext():
-                            result = read_direct(grant)
-                        reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
+                    with ExitStack() as direct_scope:
+                        batch = DirectNativeSourceBatch(context, direct_group[0][1].authority, direct_scope)
+                        for h, grant, label in direct_group:
+                            observe_native_retrieval(a, operation, h, label=label)
+                            with trace.measure_host_work('native_source_materialization') if trace is not None else nullcontext():
+                                result = batch.read(source_artifact_id=grant.source_artifact_id,
+                                    source_revision_id=grant.source_revision_id, content_sha256=grant.content_sha256)
+                            reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
                 finally:
                     if reads:
                         outcomes = self._commit('observe_native_direct_sources', reads=tuple(reads))

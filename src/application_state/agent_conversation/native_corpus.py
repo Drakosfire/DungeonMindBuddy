@@ -290,6 +290,16 @@ def select_native_full_document(catalog, markdown):
     """Only the explicit full-document action may call this producing selector."""
     if build_native_body_catalog(catalog.authority, catalog.source, markdown) != catalog:
         raise ValueError("Native catalog differs from the exact source body")
+    return _project_native_full_document(catalog, markdown)
+
+
+def build_native_full_document(authority, source, markdown):
+    """Build the verified catalog and full-document excerpt from the same bytes."""
+    catalog = build_native_body_catalog(authority, source, markdown)
+    return catalog, _project_native_full_document(catalog, markdown)
+
+
+def _project_native_full_document(catalog, markdown):
     section = full_document_section(catalog)
     return NativeCorpusExcerptV1(catalog_sha256=catalog.catalog_sha256,
         selector_policy="native_full_document_v1", section=section,
