@@ -1,5 +1,6 @@
 """Observations of issued native reads; the acquisition owner retains authority."""
 
+from contextlib import nullcontext
 
 _SOURCE_OPERATIONS = {
     'source_search': 'search',
@@ -21,14 +22,18 @@ def observe_native_retrieval(adapter, operation, target, *, completed=False, una
     capture = getattr(adapter, 'context_capture', None)
     if capture is None:
         return
-    capture.observe(_progress(operation, target, label, completed=completed, unavailable=unavailable))
+    measure = getattr(getattr(adapter, 'trace', None), 'measure_app_storage', nullcontext)
+    with measure('record_native_source_progress') if source_action else nullcontext():
+        capture.observe(_progress(operation, target, label, completed=completed, unavailable=unavailable))
 
 
 def observe_native_retrieval_completions(adapter, operation, completions):
     capture = getattr(adapter, 'context_capture', None)
     if capture is not None:
-        capture.observe_progress(tuple(_progress(operation, handle, label, completed=True,
-            unavailable=unavailable) for handle, label, unavailable in completions))
+        measure = getattr(getattr(adapter, 'trace', None), 'measure_app_storage', nullcontext)
+        with measure('record_native_source_progress'):
+            capture.observe_progress(tuple(_progress(operation, handle, label, completed=True,
+                unavailable=unavailable) for handle, label, unavailable in completions))
 
 
 def _progress(operation, target, label, *, completed, unavailable):

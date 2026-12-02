@@ -826,7 +826,9 @@ class NativeBodyNavigation:
         # its own durable grant and outcome boundaries.
         from application_state.agent_conversation.service import reuse_source_append_connection
 
-        with reuse_source_append_connection(), closing(ExitStack()) as source_session:
+        measure = getattr(getattr(self.adapter, "trace", None), "measure_host_work", nullcontext)
+        with (measure("native_source_selection"), reuse_source_append_connection(),
+              closing(ExitStack()) as source_session):
             return self._select_with_read_session(handles, source_session)
 
     def _select_with_read_session(self, handles, source_session):
@@ -836,13 +838,19 @@ class NativeBodyNavigation:
             DirectNativeSourceBatch, NativeCorpusContext, read_native_corpus_member,
         )
         a = self.adapter
-        context = getattr(a, "native_corpus_context", None)
-        if not isinstance(context, NativeCorpusContext):
-            raise ValueError("Native navigation requires its original trusted source context")
-        authority, _ = _navigation_source(a)
-        if not _navigation_source_context_matches(a, context, authority):
-            raise ValueError("Native navigation requires its original trusted source context")
-        reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
+        measure = getattr(getattr(a, "trace", None), "measure_host_work", nullcontext)
+        with measure("native_source_selection_validation"):
+            context = getattr(a, "native_corpus_context", None)
+            if not isinstance(context, NativeCorpusContext):
+                raise ValueError("Native navigation requires its original trusted source context")
+            authority, _ = _navigation_source(a)
+            if not _navigation_source_context_matches(a, context, authority):
+                raise ValueError("Native navigation requires its original trusted source context")
+            reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
+            offered = {row.handle for row in self.offered()}
+            if (not handles or len(set(handles)) != len(handles)
+                    or any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles)):
+                raise ValueError("Native source selection differs from its offered current catalog")
 
         def read_member(authority, member):
             nonlocal reuse_connection
@@ -854,16 +862,12 @@ class NativeBodyNavigation:
                 authority=authority, member=member, principal=context.principal, prepared=context,
             )
 
-        offered = {row.handle for row in self.offered()}
-        if (not handles or len(set(handles)) != len(handles)
-                or any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles)):
-            raise ValueError("Native source selection differs from its offered current catalog")
         from .native_retrieval_activity import observe_native_retrieval, observe_native_retrieval_completions
         completed_handles = set()
         for index, handle in enumerate(handles):
             if handle in completed_handles or handle not in offered:
                 continue  # Its exact text was already read in this selected batch.
-            with a.fence.renewer._lock:
+            with measure("native_source_grant_group"), a.fence.renewer._lock:
                 session = a.fence.renewer._session
                 turn = a.fence.renewer._turn if session is None else None
                 world_id, user_text = ((turn.world_id, turn.user_text) if turn is not None
@@ -947,14 +951,13 @@ class NativeBodyNavigation:
                     body_group = tuple((h, g, self._read_label(catalogs[digest], g.section_id))
                         for (h, digest, _), g in zip(extents, grants, strict=True))
             if is_direct:
-                trace = getattr(a, 'trace', None)
                 reads = []
                 try:
                     with ExitStack() as direct_scope:
                         batch = DirectNativeSourceBatch(context, direct_group[0][1].authority, direct_scope)
                         for h, grant, label in direct_group:
                             observe_native_retrieval(a, operation, h, label=label)
-                            with trace.measure_host_work('native_source_materialization') if trace is not None else nullcontext():
+                            with measure('native_source_materialization'):
                                 result = batch.read(source_artifact_id=grant.source_artifact_id,
                                     source_revision_id=grant.source_revision_id, content_sha256=grant.content_sha256)
                             reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
@@ -969,14 +972,13 @@ class NativeBodyNavigation:
             if not is_direct and not is_search:
                 captures = {}
                 reads = []
-                trace = getattr(a, "trace", None)
                 try:
                     for h, grant, label in body_group:
                         observe_native_retrieval(a, operation, h, label=label)
                         digest = grant.catalog_sha256
                         if digest not in captures:
                             member = catalogs[digest].source
-                            with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
+                            with measure("native_source_materialization"):
                                 text = read_member(body_authority, member)
                             captures[digest] = NativeBodyCapture(body_authority, member, text)
                         reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id))
