@@ -60,13 +60,15 @@ def main():
 
 def bind_rules(rules, source, lines, offsets, page):
     valid, rejected, bindings = [], [], []
+    line_numbers = {str(number): number for number in source}
     for ordinal, rule in enumerate(rules, 1):
         selectors = rule.get("evidence_lines") if isinstance(rule, dict) else None
         if (not isinstance(selectors, list) or not selectors or
-                any(type(n) is not int or n not in source for n in selectors)):
+                any(type(n) not in (int, str) or str(n) not in line_numbers for n in selectors)):
             rejected.append({"ordinal": ordinal, "reason": "missing_or_invalid_evidence", "proposal": rule})
             continue
-        valid.append(rule)
+        selectors = [line_numbers[str(n)] for n in selectors]
+        valid.append({**rule, "evidence_lines": selectors})
         bindings.append([{"pdf_page": page, "line": n, "start_byte": offsets[n-1],
                           "end_byte": offsets[n], "sha256": sha256(lines[n-1].encode()).hexdigest()}
                          for n in selectors])
