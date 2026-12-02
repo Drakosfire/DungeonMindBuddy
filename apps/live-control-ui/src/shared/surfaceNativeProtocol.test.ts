@@ -463,6 +463,24 @@ it('accepts a pending Plan no-Graph proposal without invented citation membershi
   expect(isSurfaceNativeContext({...c,receipt:{...c.receipt,native_query:pending},completion:answer},work,()=>true)).toBe(true);
 });
 
+it.each(['valid', 'wrong-world', 'unexpected-authority', 'extra-key', 'wrong-surface', 'wrong-assembler'])(
+  'binds the deferred Plan source receipt without granting Graph authority: %s', mutation => {
+    const receipt = structuredClone(openingWire.context.receipt);
+    const { native_query: query, work_context: scope } = receipt;
+    const pending = {...receipt,
+      source_authority: {schema:'dmb_native_plan_source_pending_v1', managed_world_id:scope.plan_basis.world_id},
+      native_query: {schema:'dmb_native_plan_graph_query_pending_v1', question:query.question},
+    };
+    if (mutation === 'wrong-world') pending.source_authority.managed_world_id = 'foreign';
+    if (mutation === 'unexpected-authority') Object.assign(pending.native_query, {authority:query.authority});
+    if (mutation === 'extra-key') Object.assign(pending.source_authority, {revision_id:'invented'});
+    if (mutation === 'wrong-surface') Object.assign(pending, {work_context:playWire.response.play_context.receipt.work_context});
+    if (mutation === 'wrong-assembler') Object.assign(pending, {assembled_input:playWire.response.play_context.receipt.assembled_input});
+    expect(isSurfaceNativeReceipt(pending, (value):value is SurfaceNativeWorkContextV1 =>
+      typeof value === 'object' && value !== null && 'surface_id' in value)).toBe(mutation === 'valid');
+  },
+);
+
 it.each(['valid','wrong-question','foreign-receipt','foreign-surface','wrong-query','extra','citation'])('validates host uncertainty clarification without claims: %s', mutation=>{
   const c=structuredClone(openingWire.context), q=c.receipt.native_query;
   const pending={schema:'dmb_native_plan_graph_query_pending_v1',authority:q.authority,question:q.question};

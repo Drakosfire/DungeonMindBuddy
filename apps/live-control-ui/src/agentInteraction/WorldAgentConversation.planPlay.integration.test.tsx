@@ -3,6 +3,8 @@ import {readActiveConversationMessages, readConversationMessages, readConversati
 import pendingBuildWire from '../test/pending-build-page-api.json';
 import * as hostedAuth from "../auth/HostedAuthGate";
 import * as guestSession from '../guestWorld/guestBuildSession';
+import nativePlanOpeningWire from '../test/surface-native-plan-opening-http.json';
+import sharedPlayWire from '../test/surface-native-play-http.json';
 import nativeBuildWire from '../test/surface-native-build-http.json';
 import {WorldGuidedTour} from '../guidedTour/WorldGuidedTour';
 import {useGuidedTour} from '../guidedTour/GuidedTour';
@@ -2158,6 +2160,89 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(diagnostics).toHaveTextContent(`${(mark("saved-reply-render").startTime - mark("send").startTime).toFixed(1)} ms`);
     if (!validReply) expect(diagnostics).toHaveTextContent("Reply validatedUnobserved");
 
+  });
+
+  it.each(["plan", "play"] as const)("validates and reopens the ordinary %s deferred source reply", async surface => {
+    let current: WorldAgentConversationHistoryResponse = history();
+    vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
+    const savedAnswer = "Saved reply without fresh acquisition.";
+    const planSeed = nativePlanOpeningWire.context;
+    async function pendingReply(request: WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1) {
+      const summary = turn(surface, 1, savedAnswer);
+      const deferredPlay = {schema:"dmb_native_play_world_pending_v1", managed_world_id:WORLD, question:request.message};
+      let provenance, work, query, source, input;
+      if (request.primary_work.kind === "plan") {
+        const plan = request as WorldPlanAgentTurnRequestV1;
+        expect(plan.plan_context_policy?.schema).toBe("dmb_plan_context_policy_v2");
+        const basis = {world_id:WORLD, document_id:"plan-one", object_revision:7,
+          work_revision_id:WORK_REVISION, revision_n:2, content_sha256:SHA};
+        work = {surface_id:"plan",plan_basis:basis,plan_context_policy:plan.plan_context_policy,playable_target:null};
+        provenance = {...summary.provenance,primary_work:{...summary.provenance.primary_work,
+          revision:"7",object_revision:7,work_revision_id:WORK_REVISION,revision_n:2,content_sha256:SHA}};
+        source = {schema:"dmb_native_plan_source_pending_v1",managed_world_id:WORLD};
+        query = {schema:"dmb_native_plan_graph_query_pending_v1",question:request.message};
+        input = planSeed.receipt.assembled_input;
+      } else {
+        const native = nativePlayContextFixture(request as WorldPlayAgentTurnRequestV1);
+        const {play_basis,play_sources,play_source_frame_sha256} = native.receipt;
+        work = {surface_id:"play",play_basis,play_sources,play_source_frame_sha256};
+        const bound = nativePlayProvenanceFixture(native);
+        provenance = {...bound,supporting_work:bound.supporting_work.filter(ref =>
+          ref.kind !== "dmb_play_graph_binding_v1" && ref.kind !== "world_graph_revision")};
+        source = query = deferredPlay;
+        input = sharedPlayWire.response.play_context.receipt.assembled_input;
+      }
+      const receiptBody = {schema:"dmb_surface_native_context_receipt_v1",receipt_serializer_version:"canonical-json-utf8-v1",
+        provenance_sha256:await sha256Hex(canonicalJson(provenance)),
+        work_context:work,source_authority:source,native_query:query,assembled_input:input};
+      const context_receipt_sha256 = await sha256Hex(canonicalJson(receiptBody));
+      const context = {...planSeed,delivery_replay:false,receipt:{...receiptBody,context_receipt_sha256},
+        completion:{...planSeed.completion!,surface_id:surface,context_receipt_sha256,answer_context_status:"creative_proposal",
+          answer_segments:[{kind:"proposal",label:"invented_idea",text:savedAnswer}],saved_source_citations:[],
+          native_body_citations:[],native_clause_citations:[],native_assertion_citations:[]}};
+      const field = surface === "plan" ? "plan_context" : "play_context";
+      const idempotency_key = await expectedHistoryCorrelationKey(WORLD, request.turn_id);
+      current = {...history(),schema:"dmb_agent_conversation_history_v3",turns:[{
+        ...summary,turn_id:"44444444-4444-4444-8444-444444444444",user_text:request.message,idempotency_key,provenance,
+        [field]:{...context,delivery_replay:true},
+      }]};
+      return context;
+    }
+    if (surface === "plan") vi.mocked(postWorldPlanAgentTurn).mockImplementation(async (request, _, observer) => {
+      observer?.onDispatch?.();
+      const context = await pendingReply(request);
+      observer?.onTerminal?.();
+      const base = planResponse(request);
+      return {...base,schema:"dmb_agent_turn_response_v2",plan_context:context,answer:{...base.answer,text:savedAnswer}} as Awaited<ReturnType<typeof postWorldPlanAgentTurn>>;
+    });
+    else vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (request, _, observer) => {
+      observer?.onDispatch?.();
+      const context = await pendingReply(request);
+      observer?.onTerminal?.();
+      const base = playResponse(request);
+      const graph = {...base.graph,status:"replayed",world_id:null,revision_id:null,campaign_id:null,
+        head_revision_id:null,is_head:null,focus:{kind:"none",session_id:null,campaign_id:null}};
+      return {...base,play_context:context,answer:{...base.answer,text:savedAnswer},graph} as Awaited<ReturnType<typeof postWorldPlayAgentTurn>>;
+    });
+
+    render(<Harness initial={surface} />);
+    fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+    const input = await screen.findByLabelText("Message DungeonBuddy");
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, {target:{value:"Use only these words, with no sources."}});
+    fireEvent.click(screen.getByRole("button", {name:"Send message"}));
+    await waitFor(() => expect(performance.getEntriesByName(`buddy-reply:${surface}:reply-validated`)).toHaveLength(1));
+    const article = await waitFor(() => {
+      const saved = document.querySelector('article[data-turn-id="44444444-4444-4444-8444-444444444444"]');
+      expect(saved).toHaveTextContent(savedAnswer);
+      return saved!;
+    });
+    fireEvent.click(within(article).getByText("Trace", {selector:"summary"}));
+    fireEvent.click(within(article).getByRole("tab", {name:"Diagnostics"}));
+    await waitFor(() => expect(getWorldAgentConversationHistory).toHaveBeenCalledWith(WORLD,
+      expect.objectContaining({limit:1,beforeSequence:2,includeTurnCorrelation:true})));
+    await waitFor(() => expect(screen.queryByText("Loading reply details…")).not.toBeInTheDocument());
+    expect(within(article).queryByText(/invalid Graph-context receipt/)).not.toBeInTheDocument();
   });
 
   it("shows recovery only after an active Build request becomes uncertain, including after remount", async () => {

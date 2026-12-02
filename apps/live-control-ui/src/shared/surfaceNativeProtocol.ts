@@ -52,12 +52,26 @@ export function isSurfaceNativeReceipt(v:unknown,validateWork:(work:unknown)=>wo
       &&isBuildConversationObservation(q.conversation_observation)
       &&isBuildSourceObservation(a,world)&&isNativeProviderInput(v.assembled_input,'native_build_pending_initial_v3');
   }
+  // A pending receipt binds admitted work, with no acquired Graph authority.
+  if (exact(a, ['schema', 'managed_world_id']) && a.schema === 'dmb_native_plan_source_pending_v1') {
+    return v.work_context.surface_id === 'plan' && a.managed_world_id === world
+      && exact(q, ['schema', 'question']) && q.schema === 'dmb_native_plan_graph_query_pending_v1'
+      && text(q.question) && isNativePlanRequestAdmission(v.assembled_input);
+  }
+  if (exact(a, ['schema', 'managed_world_id', 'question']) && a.schema === 'dmb_native_play_world_pending_v1') {
+    return v.work_context.surface_id === 'play' && a.managed_world_id === world && text(a.question)
+      && exact(q, ['schema', 'managed_world_id', 'question']) && q.schema === a.schema
+      && q.managed_world_id === world && q.question === a.question
+      && isNativeProviderInput(v.assembled_input, 'surface_native_initial_v1');
+  }
   if(!isNativeSourceAuthority(a,world))return false;
   if(isNativeBuildQueryPending(q,world)) {
     if(v.work_context.surface_id!=='build'||!('schema_version' in a)
       ||!isNativeProviderInput(v.assembled_input,'native_build_semantic_initial_v2'))return false;
   } else if(isNativePlanGraphQueryPending(q,world)) {
-    if(v.work_context.surface_id!=='plan'||!isNativePlanRequestAdmission(v.assembled_input))return false;
+    if(v.work_context.surface_id!=='plan'||!('schema_version' in a)||!q.authority
+      ||q.authority.scope_mode!=='world'||q.authority.campaign_id!==null||q.authority.session_id!==null
+      ||!isNativePlanRequestAdmission(v.assembled_input))return false;
   } else if(!isNativeGraphQuery(q,world))return false;
   const authority = 'authority' in q ? q.authority : undefined;
   if(authority&&'schema_version' in a&&['native_world_id','binding_version','revision_id','domain_ref','profile_ref','acquisition_epoch'].some(k=>canonical(a[k as keyof typeof a])!==canonical(authority[k as keyof typeof authority])))return false;
@@ -163,7 +177,7 @@ export function isSurfaceNativeCompletion(
         if(!observed?.binding||c.managed_world_id!==observed.managed_world_id
           ||c.native_world_id!==observed.binding.native_world_id
           ||c.read_revision_id!==(deferredHead?settledRevision:observed.requested_revision_id??observed.observed_head_revision_id))return false;
-      } else if(q.schema==='dmb_native_plan_query_unavailable_v1'||q.schema==='dmb_native_plan_graph_query_pending_v1'||c.managed_world_id!==q.authority.managed_world_id||c.native_world_id!==q.authority.native_world_id||c.read_revision_id!==q.authority.revision_id)return false;
+      } else if(q.schema==='dmb_native_plan_query_unavailable_v1'||q.schema==='dmb_native_plan_graph_query_pending_v1'||q.schema==='dmb_native_play_world_pending_v1'||c.managed_world_id!==q.authority.managed_world_id||c.native_world_id!==q.authority.native_world_id||c.read_revision_id!==q.authority.revision_id)return false;
       if(family==='native_clause_citations') {
         const key=canonical([c.statement_id,c.campaign_id]);
         const matches=q===null||q.schema==='dmb_native_build_query_pending_v1'?projected.statements.has(key)

@@ -93,7 +93,8 @@ export function sharedPlayGraphResponseMatches(receipt:unknown,graph:unknown):bo
     ||graph.head_revision_id!==null||graph.is_head!==null||!keys(graph.focus,['kind','session_id','campaign_id'])
     ||graph.focus.kind!=='none'||graph.focus.session_id!==null||graph.focus.campaign_id!==null)return false;
   const query=receipt.native_query;
-  return query.schema==='dmb_native_plan_query_unavailable_v1'?graph.world_id===null&&graph.revision_id===null
+  return query.schema==='dmb_native_plan_query_unavailable_v1'||query.schema==='dmb_native_play_world_pending_v1'
+    ? graph.world_id===null&&graph.revision_id===null
     :query.schema!=='dmb_native_plan_graph_query_pending_v1'&&'authority' in query
       &&graph.world_id===query.authority.native_world_id&&graph.revision_id===query.authority.revision_id;
 }
