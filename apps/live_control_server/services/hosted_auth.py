@@ -15,6 +15,7 @@ import inspect
 import re
 from pathlib import Path
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import nullcontext
 from typing import Any
 from urllib.parse import unquote, urlsplit
 from starlette.concurrency import run_in_threadpool
@@ -539,6 +540,8 @@ def install_hosted_request_boundary(
     async def hosted_request_boundary(request: Request, call_next):
         if request.url.path != "/api" and not request.url.path.startswith("/api/"):
             return await call_next(request)
+        timing = getattr(request.state, "agent_turn_http_timing", None)
+        measure = timing.phase if timing is not None else nullcontext
 
         environment = deployment_environment()
         mode = auth_mode()
@@ -594,24 +597,23 @@ def install_hosted_request_boundary(
             return await call_next(request)
 
         if request.url.path != LOGOUT_PATH:
-            resolver = getattr(request.app.state, "dms_principal_resolver", None)
-            if resolver is None:
-                return JSONResponse(
-                    status_code=503,
-                    content={"detail": {"code": "hosted_auth_unavailable"}},
-                )
-            if hasattr(resolver, "resolve"):
-                resolution = await resolver.resolve(request)
-                if resolution.status == "unavailable":
+            with measure("hosted_principal"):
+                resolver = getattr(request.app.state, "dms_principal_resolver", None)
+                if resolver is None:
                     return JSONResponse(
                         status_code=503,
-                        content={
-                            "detail": {"code": "authentication_service_unavailable"}
-                        },
+                        content={"detail": {"code": "hosted_auth_unavailable"}},
                     )
-                principal = resolution.principal
-            else:
-                principal = await resolver(request)
+                if hasattr(resolver, "resolve"):
+                    resolution = await resolver.resolve(request)
+                    if resolution.status == "unavailable":
+                        return JSONResponse(
+                            status_code=503,
+                            content={"detail": {"code": "authentication_service_unavailable"}},
+                        )
+                    principal = resolution.principal
+                else:
+                    principal = await resolver(request)
             if principal is None:
                 from apps.live_control_server.services.guest_build_access import (
                     admit_guest_build_request, matches_guest_build_route, require_guest_build_world,
@@ -651,7 +653,8 @@ def install_hosted_request_boundary(
 
         if request.method.upper() not in SAFE_METHODS:
             try:
-                require_hosted_write_origin(request)
+                with measure("hosted_write_origin"):
+                    require_hosted_write_origin(request)
             except HTTPException as exc:
                 return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
@@ -710,25 +713,27 @@ def install_hosted_request_boundary(
             else:
                 # Sealed Worldbuilding plans include both managed and native IDs.
                 # The exact resolver validates both against the saved run and World binding.
-                requested_world_ids = await request_world_ids(
-                    request,
-                    collect_body_worlds=(method, route_path) != (
-                        "POST", "/api/live/extract-promote/worldbuilding/confirm",
-                    ),
+                with measure("hosted_world_selectors"):
+                    requested_world_ids = await request_world_ids(
+                        request,
+                        collect_body_worlds=(method, route_path) != (
+                            "POST", "/api/live/extract-promote/worldbuilding/confirm",
+                        ),
+                    )
+            with measure("hosted_world_access"):
+                resolved_world_id = await _resolve_authoritative_world_id(request, resolver)
+                if requested_world_ids and requested_world_ids != frozenset({resolved_world_id}):
+                    raise HTTPException(
+                        status_code=403,
+                        detail={"code": "hosted_world_context_mismatch"},
+                    )
+                principal = getattr(request.state, "dms_principal", None)
+                await run_in_threadpool(
+                    authorize_world_access,
+                    principal.subject if principal is not None else "",
+                    frozenset({resolved_world_id}),
+                    access=hosted_world_access(),
                 )
-            resolved_world_id = await _resolve_authoritative_world_id(request, resolver)
-            if requested_world_ids and requested_world_ids != frozenset({resolved_world_id}):
-                raise HTTPException(
-                    status_code=403,
-                    detail={"code": "hosted_world_context_mismatch"},
-                )
-            principal = getattr(request.state, "dms_principal", None)
-            await run_in_threadpool(
-                authorize_world_access,
-                principal.subject if principal is not None else "",
-                frozenset({resolved_world_id}),
-                access=hosted_world_access(),
-            )
         except HTTPException as exc:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
         response = await call_next(request)

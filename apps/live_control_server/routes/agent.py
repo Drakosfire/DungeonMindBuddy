@@ -2520,8 +2520,12 @@ def post_new_world_conversation(
 
 @router.post("/turn", response_model=None)
 def post_agent_turn(body: AgentTurnRequest, request: Request):
+    timing = getattr(getattr(request, "state", None), "agent_turn_http_timing", None)
+    if timing is not None:
+        timing.mark("route_entry")
     if request.headers.get("accept") == "text/event-stream":
-        _chat_turn_principal(body, request)
+        with timing.phase("stream_preflight_auth") if timing is not None else nullcontext():
+            _chat_turn_principal(body, request)
         include_retrieval = request.headers.get("x-buddy-retrieval-stream") == "1"
         kind = getattr(body.primary_work, "kind", None)
         retrieval_surface = (body.surface.surface_id, kind) in {("plan", "plan"), ("play", "run")}
@@ -2552,6 +2556,9 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
         backend="unresolved",
         mode="unresolved",
     )
+    timing = getattr(getattr(request, "state", None), "agent_turn_http_timing", None)
+    if timing is not None:
+        timing.bind_trace(trace.trace_id, trace.started_monotonic)
     auth_span = trace.start_phase("route_auth")
     try:
         try:

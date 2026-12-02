@@ -861,6 +861,10 @@ class AgentTurnTraceBuilder:
     def elapsed_ms(self) -> int:
         return max(0, int((time.monotonic() - self._started_mono) * 1000))
 
+    @property
+    def started_monotonic(self) -> float:
+        return self._started_mono
+
     def add_warning(self, warning: str) -> None:
         text = str(warning or "").strip()
         if text and text not in self.warnings:

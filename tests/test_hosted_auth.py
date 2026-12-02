@@ -160,6 +160,116 @@ def _hosted_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(TRUSTED_FRONTEND_ORIGINS_ENV, FRONTEND_ORIGIN)
 
 
+@pytest.mark.parametrize("mode", ["json", "stream", "denied"])
+def test_hosted_turn_http_timing_correlates_only_the_existing_request(
+    mode, tmp_path, monkeypatch, caplog,
+):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from apps.live_control_server.main import HostedRequestTiming
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.services import agent_turn_trace, hosted_native_graph_access
+    from tests.test_agent_turn_route import _payload
+
+    path = "/api/live/agent/turn"
+    principal = DmsPrincipal("synthetic-managed-user")
+    principal_reads = Mock()
+
+    async def resolve_principal(_request):
+        principal_reads()
+        return None if mode == "denied" else principal
+
+    world_owner = Mock(return_value=principal.subject)
+    monkeypatch.setattr(hosted_native_graph_access.catalog, "get_world_owner", world_owner)
+    monkeypatch.setattr(hosted_native_graph_access, "_owned_world",
+        lambda subject, world: SimpleNamespace(world_id=world))
+    monkeypatch.setattr(agent, "_conversation_service", lambda _request: None)
+    monkeypatch.setattr(agent, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(agent, "session_dir", lambda: tmp_path / "session")
+    traces = []
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log", traces.append)
+    execute = Mock(return_value=SimpleNamespace(model_dump=lambda **_: {"answer": "saved"}))
+    monkeypatch.setattr(agent, "execute_agent_turn", execute)
+
+    app = FastAPI()
+    app.state.dms_principal_resolver = resolve_principal
+    app.include_router(agent.router, prefix="/api/live")
+    install_hosted_request_boundary(app, world_scope_resolvers={
+        ("POST", path): hosted_native_graph_access.resolve_hosted_chat_turn,
+    })
+    app.add_middleware(HostedRequestTiming)
+    headers = {"Origin": FRONTEND_ORIGIN}
+    if mode == "stream":
+        headers["Accept"] = "text/event-stream"
+    payload = _payload() | {
+        "turn_id": "synthetic-client-turn",
+        "message": "synthetic-private-prompt",
+        "surface": {"surface_id": "build", "instance_id": "synthetic-build"},
+        "owner_scope": {"kind": "world", "world_id": "world-alpha"},
+        "primary_work": {"kind": "build", "object_id": "synthetic-page",
+                         "expected_revision": 1, "expected_content_sha256": "a" * 64},
+        "client_work_state": "saved_clean",
+    }
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        response = _AsyncASGITestClient(app).post(path, json=payload, headers=headers)
+    [entry] = [record.getMessage() for record in caplog.records if "turn_timing=" in record.getMessage()]
+    timing = json.loads(entry.split("turn_timing=", 1)[1])
+    offsets = timing["offsets_ms"]
+    assert offsets["hosted_principal_start"] <= offsets["hosted_principal_end"]
+    assert offsets["hosted_principal_end"] <= offsets["response_start"] <= offsets["response_body_sent"]
+    assert offsets["response_body_sent"] <= offsets["request_exit"]
+    assert all(value not in entry for value in (payload["turn_id"], payload["message"], principal.subject, "world-alpha"))
+    principal_reads.assert_called_once()
+    if mode == "denied":
+        assert response.status_code == 401
+        assert timing["trace_id"] is None and not traces and "route_entry" not in offsets
+        execute.assert_not_called()
+        world_owner.assert_not_called()
+    else:
+        assert response.status_code == 200
+        execute.assert_called_once()
+        assert world_owner.call_count == (2 if mode == "stream" else 1)
+        [trace] = traces
+        assert timing["trace_id"] == trace["trace_id"]
+        route_auth = next(span for span in trace["spans"] if span["name"] == "route_auth")
+        assert route_auth["status"] == "ok"
+        assert offsets["hosted_principal_end"] <= offsets["hosted_write_origin_start"]
+        assert offsets["hosted_write_origin_end"] <= offsets["hosted_world_selectors_start"]
+        assert offsets["hosted_world_selectors_end"] <= offsets["hosted_world_access_start"]
+        assert offsets["hosted_world_access_end"] <= offsets["route_entry"] <= offsets["turn_trace_start"]
+        if mode == "stream":
+            assert offsets["route_entry"] <= offsets["stream_preflight_auth_start"]
+            assert offsets["stream_preflight_auth_end"] <= offsets["turn_trace_start"]
+            assert response.headers["content-type"].startswith("text/event-stream")
+        else:
+            assert "stream_preflight_auth_start" not in offsets
+            assert response.json() == {"answer": "saved"}
+
+
+def test_hosted_turn_http_timing_distinguishes_disconnect_from_completed_body(caplog):
+    from apps.live_control_server.main import HostedRequestTiming
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def send(_message):
+        pass
+
+    async def interrupt(_scope, read, write):
+        await write({"type": "http.response.start", "status": 200, "headers": []})
+        assert await read() == {"type": "http.disconnect"}
+
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        asyncio.run(HostedRequestTiming(interrupt)(
+            {"type": "http", "method": "POST", "path": "/api/live/agent/turn"}, receive, send,
+        ))
+    [entry] = [record.getMessage() for record in caplog.records if "turn_timing=" in record.getMessage()]
+    offsets = json.loads(entry.split("turn_timing=", 1)[1])["offsets_ms"]
+    assert offsets["response_start"] <= offsets["client_disconnect"] <= offsets["request_exit"]
+    assert "response_body_sent" not in offsets
+
+
 def test_signed_out_request_is_rejected_before_route_execution() -> None:
     client, observed = _app(principal=None)
 
