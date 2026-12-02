@@ -68,9 +68,8 @@ describe("World selector", () => {
 
     await user.click(await screen.findByRole("button", { name: "Switch World: World B" }));
     expect(screen.getByRole("link", { name: "Open this World in Build" })).toHaveAttribute("href", "/build?world=world-b");
-    expect(screen.getByText(/creating a World reserves its identity/i)).toBeInTheDocument();
-    expect(screen.getByText(/native graph initialization is not available in this explorer yet/i)).toBeInTheDocument();
-    expect(screen.getByText(/compatible existing Worlds can be explored here/i)).toBeInTheDocument();
+    expect(screen.getByText(/A new World starts empty/i)).toBeInTheDocument();
+    expect(screen.getByText(/cannot set up a new World yet/i)).toBeInTheDocument();
     expect(screen.queryByText(/initialize its first native graph through the reviewed Build workflow/i)).not.toBeInTheDocument();
   });
 
@@ -103,7 +102,7 @@ describe("World selector", () => {
     render(<SelectedWorldProvider locationSnapshot="/plan"><WorldSelector /></SelectedWorldProvider>);
     await user.click(screen.getByRole("button", { name: "World: Choose" }));
     await user.type(screen.getByLabelText("New World name"), "The Glass Orchard");
-    await user.click(screen.getByRole("button", { name: "Create World and Plan" }));
+    await user.click(screen.getByRole("button", { name: "Create World and open Plan" }));
     await waitFor(() => expect(window.location.search).toBe("?world=glass-orchard"));
     expect(window.location.pathname).toBe("/plan");
     expect(createWorldContainer).toHaveBeenCalledWith({ name: "The Glass Orchard" });
@@ -196,7 +195,7 @@ it("offers only already-owned existing Worlds in hosted mode, with no creation s
   render(<HostedAuthGate enabled><SelectedWorldProvider locationSnapshot="/"><WorldSelector /></SelectedWorldProvider></HostedAuthGate>);
   fireEvent.click(await screen.findByRole("button", { name: "World: Choose" }));
   await screen.findByText("No existing Worlds owned by this account are available on this deployment.");
-  expect(screen.getByText(/Only existing Worlds already owned/)).toBeInTheDocument();
+  expect(screen.getByText(/Your available Worlds are listed here/)).toBeInTheDocument();
   expect(screen.queryByLabelText("New World name")).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "New World in Build" })).not.toBeInTheDocument();
   expect(createWorldContainer).not.toHaveBeenCalled();
@@ -276,6 +275,7 @@ it("offers a direct creation entry and returns focus on Escape", async () => {
   expect(listWorldContainers).not.toHaveBeenCalled();
   await user.click(entry);
   const name = await screen.findByLabelText("New World name");
+  expect(screen.queryByRole("link", { name: "New World in Build" })).not.toBeInTheDocument();
   await waitFor(() => expect(name).toHaveFocus());
   expect(entry).toHaveAttribute("aria-expanded", "true");
   await user.keyboard("{Escape}");
@@ -283,6 +283,16 @@ it("offers a direct creation entry and returns focus on Escape", async () => {
   expect(entry).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByLabelText("New World name")).not.toBeInTheDocument();
   expect(createWorldContainer).not.toHaveBeenCalled();
+});
+
+it("names Graph as the destination when creating from Graph", async () => {
+  vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [] });
+  const user = userEvent.setup();
+  render(<SelectedWorldProvider locationSnapshot="/graph"><WorldSelector compact creationPath="/graph" /></SelectedWorldProvider>);
+  await user.click(screen.getByRole("button", { name: "Start creating a World" }));
+  await screen.findByLabelText("New World name");
+  expect(screen.getByRole("button", { name: "Create World and open Graph" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /open Plan/ })).not.toBeInTheDocument();
 });
 
 it("does not steal focus when the World list finishes after the user moves on", async () => {

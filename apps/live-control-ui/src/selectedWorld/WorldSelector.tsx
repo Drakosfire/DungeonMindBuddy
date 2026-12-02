@@ -193,17 +193,17 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
               <input ref={createInput} value={newWorldName} maxLength={100} disabled={creatingWorld} onChange={(event) => setNewWorldName(event.target.value)} />
             </label>
             <button type="submit" disabled={!newWorldName.trim() || creatingWorld}>
-              {creatingWorld ? "Creating…" : creationPath === "/" ? "Create World" : "Create World and Plan"}
+              {creatingWorld ? "Creating…" : creationPath === "/graph" ? "Create World and open Graph" : creationPath === "/plan" ? "Create World and open Plan" : "Create World"}
             </button>
             {error && status !== "error" ? <p role="alert">{error}</p> : null}
           </form> : null}
-          {canCreate ? <a href={worldScopedSurfaceHref("/build", selected.kind === "managed" ? selected.worldId : null)}>
-            {selected.kind === "managed" ? "Open this World in Build" : "New World in Build"}
+          {canCreate && selected.kind === "managed" ? <a href={worldScopedSurfaceHref("/build", selected.worldId)}>
+            Open this World in Build
           </a> : null}
           {status === "ready" ? <p className="app-world-selector__hint">
             {canCreate
-              ? "Creating a World reserves its identity. Native graph initialization is not available in this explorer yet; compatible existing Worlds can be explored here. Open this World in Build to manage its content."
-              : "Only existing Worlds already owned by your signed-in account and enabled on this deployment are listed. World creation is not available here."}
+              ? "A new World starts empty. Add content in Build. The Graph explorer can open compatible existing Worlds, but cannot set up a new World yet."
+              : "Your available Worlds are listed here. Creating a World is not available for this account."}
           </p> : null}
           {selected.kind === "error" ? (
             <button type="button" onClick={retrySelection}>Retry selection</button>
