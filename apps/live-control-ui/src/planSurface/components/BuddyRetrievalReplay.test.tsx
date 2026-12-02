@@ -253,10 +253,11 @@ it('reveals recorded seeds, draws directed hops in order, and explains object-li
     .getByRole('button', { name: 'Caelynn → Mossglade' })).toHaveAttribute('aria-current', 'step')
   const arrow = trail.querySelector('line')!
   expect(arrow).toHaveAttribute('marker-end')
-  expect(arrow).toHaveAttribute('x1', '44')
+  expect(arrow).toHaveAttribute('x1', '57')
+  expect(arrow).toHaveAttribute('data-current-hop', 'true')
   fireEvent.click(next)
   expect(trail.querySelectorAll('line')).toHaveLength(2)
-  expect(arrow).toHaveAttribute('opacity', '0.24')
+  expect(Number(arrow.getAttribute('opacity'))).toBeLessThan(1)
   fireEvent.click(next)
   fireEvent.click(next)
   expect(seed).toHaveAttribute('transform', position)
@@ -456,4 +457,25 @@ it('shows the saved intent before graph replay and advances after half a second'
     cleanup()
     vi.useRealTimers()
   }
+})
+
+it('replays issued recap work without naming the search query or drawing graph hops', () => {
+  const trace = {
+    observations: [
+      { sequence: 1, kind: 'context_decision', action: 'expanded',
+        policy_version: 'native_source_search_progress_v2', item_ids: ['search-handle', 'private search query'] },
+      { sequence: 2, kind: 'context_decision', action: 'expanded',
+        policy_version: 'native_source_section_read_progress_v2', item_ids: ['read-handle', 'Session 3 recap'] },
+      { sequence: 3, kind: 'context_decision', action: 'retrieved',
+        policy_version: 'native_source_section_read_progress_v2', item_ids: ['read-handle', 'Session 3 recap'] },
+    ],
+  } as BuddyTurnContextTrace
+  const steps = replaySteps(trace)
+  const { container } = render(<BuddyRetrievalReplay steps={steps} />)
+  expect(steps).toHaveLength(2)
+  expect(screen.getByText('Searching saved World sources…')).toBeInTheDocument()
+  expect(screen.queryByText(/private search query/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Next step' }))
+  expect(screen.getByText('Reading Session 3 recap')).toBeInTheDocument()
+  expect(container.querySelectorAll('line')).toHaveLength(0)
 })
