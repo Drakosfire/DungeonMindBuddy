@@ -40,10 +40,14 @@ def test_named_source_progress_uses_existing_codec_and_preserves_exact_target(op
 
 @pytest.mark.parametrize("direct_source",[False,True])
 def test_ordinary_native_progress_is_durable_before_core_io_and_outside_claim_lock(lane,tmp_path,monkeypatch,direct_source):
+    from apps.live_control_server.services import agent_turn_trace
     from apps.live_control_server.services.agent_context_trace_collector import ContextTraceCollector
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
     from tests.test_surface_native_build_ordinary import _fresh_case
     captures=[]; before_io=[]
+    logs = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+                        lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
     original_observe=ContextTraceCollector.observe
     def observe(self,fields):
         if fields.get('policy_version','').endswith('_progress_v2'):
@@ -87,6 +91,23 @@ def test_ordinary_native_progress_is_durable_before_core_io_and_outside_claim_lo
         pair=[row for row in progress if row.policy_version==policy and row.item_ids==items]
         assert [row.action for row in pair]==['expanded','retrieved']
     assert case.turn.status=='completed' and case.turn.completion.native_body_citations
+    trace, = [log for log in logs if log.get('correlation', {}).get('durable_turn_id') == str(case.turn.turn_id)
+              and 'ready_offset_ms' in log.get('writer_timing', {})]
+    intervals = trace['retrieval_work']
+    selection = [row for row in intervals if row['operation'] == 'native_source_selection']
+    validation = [row for row in intervals if row['operation'] == 'native_source_selection_validation']
+    grants = [row for row in intervals if row['operation'] == 'native_source_grant_group']
+    materialization = [row for row in intervals if row['operation'] == 'native_source_materialization']
+    assert selection and len(selection) == len(validation)
+    assert len(grants) == (1 if direct_source else 2)
+    assert len(materialization) == len(before_io)
+    assert all(any(grant['end_offset_ms'] <= read['start_offset_ms'] for grant in grants)
+               for read in materialization)
+    recorded = [row for row in trace['app_storage'] if row['operation'] == 'record_native_source_progress']
+    assert len(recorded) == len(materialization) + len(grants)
+    assert all(row['metrics'].get('sql_select', {}).get('count', 0) > 0 for row in recorded)
+    assert recorded[0]['end_offset_ms'] <= materialization[0]['start_offset_ms']
+    assert materialization[-1]['end_offset_ms'] <= recorded[-1]['start_offset_ms']
     # _fresh_case also verifies exact ordinary replay makes no additional provider call,
     # and opens the accepted support through its existing citation owner.
 
