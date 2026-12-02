@@ -46,6 +46,7 @@ MAX_APP_STORAGE_OPERATIONS = 96
 MAX_RETRIEVAL_WORK_INTERVALS = 64
 
 _RETRIEVAL_WORK_OPERATIONS = frozenset({
+    "turn_admission_receipt_preparation",
     "pending_rules_restore",
     "settled_retrieval_pass",
     "settled_retrieval_offer_projection",
