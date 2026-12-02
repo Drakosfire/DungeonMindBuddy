@@ -869,9 +869,9 @@ class PlanJevDriver:
         sources = self.native_sources
         pages = {plan_handle(page): page for page in shared_build_page_catalog(execution.events) or ()}
         read_pages = {plan_handle(read.page) for read in execution.events if type(read) is RelatedPageRead}
+        object_catalog = object_record_catalog(query) if type(query) is NativeGraphQueryV4 else None
         if selected is not None:
-            object_handles = ({u.handle for u in object_record_catalog(query).units}
-                              if type(query) is NativeGraphQueryV4 else set())
+            object_handles = {unit.handle for unit in object_catalog.units} if object_catalog is not None else set()
             grant, search, auths_read, reads = sources._events()
             settled = {sources._handle(g) for g in auths_read if g.event_id in reads}
             if grant is not None and search is not None:
@@ -891,7 +891,7 @@ class PlanJevDriver:
                         document_id=pages[handle].document_id, materialize_page=materialize,
                         authorize_current_access=adapter.pending_build_access)
                     read_pages.add(handle)
-            read_selected_objects(adapter, query, selected.selected_handles)
+            read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog)
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.
             eligible_reads = native_offers - settled - metadata
@@ -904,14 +904,13 @@ class PlanJevDriver:
             if conclude_final_batch(adapter, selected.event_id):
                 return None
         offers, examined = (), ()
-        if type(query) is NativeGraphQueryV4:
+        if object_catalog is not None:
             state = object_read_state(adapter._broker_execution())
-            catalog = object_record_catalog(query)
             attempts = dict(statement_attempts=state['statement'][2], assertion_attempts=state['assertion'][2])
             opened = {(family == 'assertion', identity) for family, (_, _, _, records) in state.items()
                       for identity in records}
-            offers = object_candidates(catalog, **attempts)
-            examined = object_candidates(catalog, examined=True, opened=opened, **attempts)
+            offers = object_candidates(object_catalog, **attempts)
+            examined = object_candidates(object_catalog, examined=True, opened=opened, **attempts)
         candidates = [*offers, *sources.offered()]
         reviewed = [*examined, *sources.examined()]
         for handle, page in pages.items():
