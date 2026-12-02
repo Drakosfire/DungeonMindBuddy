@@ -837,6 +837,7 @@
       "tests/application_state/test_play_session_review_postgres.py",
       "tests/application_state/test_play_session_summary.py",
       "tests/application_state/test_prepared_table_receipts_postgres.py",
+      "tests/application_state/test_recovery_episode_reader.py",
       "tests/application_state/test_relationship_review_postgres.py",
       "tests/application_state/test_reviewed_work_plan.py",
       "tests/application_state/test_rules_authority_backup.py",
