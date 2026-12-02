@@ -213,3 +213,45 @@ def test_expired_guest_cleanup_erases_accounting(guests, monkeypatch, applicatio
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT count(*) FROM agent.recovery_episode WHERE episode_id=%s", (episode,)).fetchone()[0] == 0
         assert conn.execute("SELECT count(*) FROM agent.recovery_attempt WHERE episode_id=%s", (episode,)).fetchone()[0] == 0
+
+
+def test_backup_restore_verifies_recovery_accounting(root, application_state_dsn,
+                                                      application_state_database, tmp_path, monkeypatch):
+    from dataclasses import replace
+    from application_state.authority import backup_authority, compare_fingerprints, compute_fingerprint, restore_authority
+    from tests.application_state.conftest import empty_app_state
+
+    before = compute_fingerprint(application_state_dsn)
+    episode = insert_episode(application_state_dsn, root)
+    with_episode = compute_fingerprint(application_state_dsn)
+    assert any("agent.recovery_episode" in item for item in compare_fingerprints(before, with_episode))
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("INSERT INTO agent.recovery_attempt VALUES (%s,%s,1,now())", (uuid4(), episode))
+    expected = compute_fingerprint(application_state_dsn)
+    assert any("agent.recovery_attempt" in item for item in compare_fingerprints(with_episode, expected))
+    domains = {item.name: item for item in expected.domains}
+    assert domains["agent.recovery_episode"].row_count == 1
+    assert domains["agent.recovery_attempt"].row_count == 1
+    old = replace(expected, domains=tuple(item for item in expected.domains
+        if item.name not in {"agent.recovery_episode", "agent.recovery_attempt"}))
+    missing = compare_fingerprints(old, expected)
+    assert len(missing) == 2
+    assert any("agent.recovery_episode" in item for item in missing)
+    assert any("agent.recovery_attempt" in item for item in missing)
+    backup = tmp_path / "recovery-accounting.dump"
+    saved = backup_authority(source_dsn=application_state_dsn, out_path=backup)
+    assert saved.fingerprint == expected
+    with empty_app_state(application_state_database) as target:
+        old_report = restore_authority(source_dsn=None, target_dsn=target, backup_path=backup,
+                                       expect_fingerprint=old)
+        assert not old_report.ready
+        assert any("agent.recovery_episode" in item for item in old_report.mismatches)
+        assert any("agent.recovery_attempt" in item for item in old_report.mismatches)
+    with empty_app_state(application_state_database) as target:
+        report = restore_authority(source_dsn=None, target_dsn=target, backup_path=backup)
+        assert report.ready and not report.mismatches
+        assert compare_fingerprints(expected, compute_fingerprint(target)) == []
+        with monkeypatch.context() as patch:
+            patch.setenv("DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL", target)
+            snapshot = read_build_episode(*root)
+            assert snapshot.episode_id == episode and snapshot.attempts == 1

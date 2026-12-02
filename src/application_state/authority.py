@@ -69,6 +69,9 @@ FINGERPRINT_SCHEMA = "dmb_application_state_fingerprint_v1"
 
 # Explicit APP-STATE verification coverage in fixed fingerprint order.
 # This is not a complete inventory of all durable Agent/runtime tables.
+# Before recovery accounting is produced, backup/restore operators must use a
+# verifier that covers both recovery tables. Older verifiers can accept older
+# sidecars without checking them; this list does not fence those old processes.
 # (domain name, fully qualified table, row-order column)
 _DOMAIN_TABLES: tuple[tuple[str, str, str], ...] = (
     ("content.work_object", "content.work_object", "work_object_id"),
@@ -88,6 +91,8 @@ _DOMAIN_TABLES: tuple[tuple[str, str, str], ...] = (
     ("agent.turn", "agent.turn", "turn_id"),
     ("agent.turn_reference", "agent.turn_reference", "turn_id, reference_role, ordinal"),
     ("agent.turn_rules_execution", "agent.turn_rules_execution", "turn_id, product_attempt"),
+    ("agent.recovery_episode", "agent.recovery_episode", "episode_id"),
+    ("agent.recovery_attempt", "agent.recovery_attempt", "attempt_id"),
 )
 
 # Schemas that mark a database as already holding APP-STATE (restore must refuse).

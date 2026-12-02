@@ -67,7 +67,7 @@ def test_real_dump_restore_preserves_mixed_base_rules_replay_and_exact_citation(
             item for item in expected.domains if not item.name.startswith("agent.")
         ),
     )
-    assert len(compare_fingerprints(old, expected)) == 4
+    assert len(compare_fingerprints(old, expected)) == 6
     ref = completed.accepted_binding.support_table[0]
     selector = RulesHistoricalPassageRequestV1(
         world_id=build.world_id,
