@@ -29,3 +29,19 @@ Update the [action catalog](evals/plan-authoring-benchmark.md#action-catalog) wh
 Keep host metadata out of serialized model inputs, including tool results. Resolve model-facing aliases on the host. Follow the [prompt policy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/Guides/GUIDE-model-prompt-context-boundary.md).
 
 Paid calls are authorized for assigned work. TypeSafe Jev and Buddy’s configured OpenAI writer may receive the request and Buddy-selected Elderwyld context. Isolate benchmarks, disable the writer for retrieval benchmarks, keep gold and evaluator notes local, and record usage and available costs.
+
+## Reporting
+
+Use the fewest output tokens that convey the result accurately and completely.
+Include evidence, caveats, and blockers that affect the user's decision. Answer
+one-shot questions once.
+
+Resume from the latest verified state. Keep the goal text, previous replies,
+and answers to one-shot questions as working context. Share new evidence,
+completed changes, changed blockers, decisions that need user input, and final
+completion. An automatic continuation alone does not call for a status recap.
+
+When nothing material has changed, continue authorized work or poll the
+confirmed running task. Surface the same blocker again only when user action
+becomes necessary or the goal status changes. Keep required escalation and
+completion checks in force.
