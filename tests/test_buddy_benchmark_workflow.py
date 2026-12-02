@@ -1086,6 +1086,18 @@ def test_context_capture_accepts_only_the_supported_native_policy():
         'graph_source': 'reviewed_native_graph'}}, 'world', context_only=True)
 
 
+def test_build_writer_off_refuses_multi_turn_manifest_before_dispatch(tmp_path, monkeypatch):
+    monkeypatch.delenv('DMB_AGENT_GRAPH_LOCAL_PROFILE', raising=False)
+    monkeypatch.setattr(w, 'verify_runtime', lambda *_: None)
+    manifest = {'pins': [{}], 'runtime': {}, 'conversation_mode': 'build_sequence',
+                'cases': [{'id': 'first'}, {'id': 'second'}]}
+    with pytest.raises(ValueError, match='Writer-off Build capture requires one turn'):
+        w._capture(manifest, tmp_path, tmp_path / 'output', context_only=True, writer_transport=True,
+                   detailed_trace=False, browser_case=None, cohort_member=False,
+                   build_fixture=False, live_build=False)
+    assert not list(tmp_path.iterdir())
+
+
 def test_context_report_does_not_relabel_old_response_as_context_success(retained):
     _, case, _ = retained
     result = w.report_case(case | {'capture_boundary': 'context_ready'}, Path('.'))
@@ -1136,6 +1148,30 @@ def test_transport_capture_intercepts_exact_bytes_and_never_delegates(tmp_path, 
     assert not list(tmp_path.iterdir())
 
 
+def test_build_context_denies_alternate_writer_transport(tmp_path, monkeypatch):
+    import asyncio
+    import httpx
+    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+    from evals.buddy_benchmark.context_capture import ContextCapture, WriterIODenied
+
+    def alternate(harness, _adapter):
+        request = httpx.Request('POST', 'https://api.openai.com/v1/responses')
+        return asyncio.run(harness.writer_transport.handle_async_request(request))
+
+    def forwarded(_request):
+        pytest.fail('The alternate Build writer reached its original transport')
+
+    monkeypatch.setattr(BuildJevHarness, 'execute', alternate)
+    supplied = httpx.MockTransport(forwarded)
+    harness = BuildJevHarness(writer_transport=supplied)
+    stop = ContextCapture(tmp_path, writer_transport=True, surface_id='build')
+    with stop.install(), pytest.raises(RuntimeError, match='Unexpected Build writer stopped') as failure:
+        harness.execute(None)
+    assert isinstance(failure.value.__cause__, WriterIODenied)
+    assert stop.guard_hits == 1 and stop.authorization_calls == 0 and not stop.stop_issued
+    assert stop.transport_sink is None and harness.writer_transport is supplied
+
+
 @pytest.mark.parametrize('failure', [False, ValueError('rejected input')])
 def test_failed_context_authorization_cannot_emit_a_ready_packet(tmp_path, monkeypatch, failure):
     from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
@@ -1146,12 +1182,15 @@ def test_failed_context_authorization_cannot_emit_a_ready_packet(tmp_path, monke
         return failure
     monkeypatch.setattr(PlanJevWriter, 'authorize', reject)
     stop = ContextCapture(tmp_path)
+    work = SimpleNamespace(surface_id='plan')
+    turn = SimpleNamespace(graph_context_receipt=SimpleNamespace(work_context=work))
+    writer = SimpleNamespace(shared=True, adapter=SimpleNamespace(turn=turn))
     with stop.install():
         if failure is False:
-            assert PlanJevWriter.authorize(SimpleNamespace(shared=True), object()) is False
+            assert PlanJevWriter.authorize(writer, object()) is False
         else:
             with pytest.raises(ValueError, match='rejected input'):
-                PlanJevWriter.authorize(SimpleNamespace(shared=True), object())
+                PlanJevWriter.authorize(writer, object())
     assert not stop.stop_issued and not list(tmp_path.iterdir())
 
 
