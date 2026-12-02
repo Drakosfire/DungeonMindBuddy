@@ -143,6 +143,30 @@ without provider calls first, then verify the two ordinary dispatched
 ballots and exact citation reopening. Preserve the integrated cohort and
 serving and rollback gates. The release owner still owns activation.
 
+### Ordinary ballot qualification and current witnesses
+
+On exact Buddy head `3e9490862722927a665156b7e7a55cc1ecf95988` with Core
+`2206af191f2b494b70f89e6fcbe6e541ced1d428`, a restored Event-enabled fixture
+returned 32 truncated rows per registered question. All 64 reopened exactly.
+The paired ordinary Build HTTP captures used local Jev decisions. Q04 kept
+188 offers, with six relabeled by Event data. Q09 kept 192 offers, with nine
+relabeled. Neither displaced any ordinary offers. The original Q09 question
+reopened four exact sections, including its required extent in both modes.
+A separate Q04-shaped control added seven nonlexical offers and reopened one
+of them exactly. That control proves nomination and reopening. The registered
+questions prove relabeling under controlled selection. [Exact-head fixture evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/5445)
+
+On the later serving tree `3bea8d80f9fc`, the isolated ordinary writer-off
+Q04 and Q09 turns with live Jev and Event offers off covered all 12 required
+items and reopened all 714 offered citations. Native Graph assertions covered
+the former Q04 miss and an exact passage covered the former Q09 miss. The
+current read-only evaluator authenticated its activation on the retained Graph
+revision, which carries no Event terms. These receipts establish a current
+Event-off baseline. A decision to activate needs a demonstrated incremental
+benefit on ordinary turns and the existing production acceptance evidence.
+Use a qualified isolated Event projection for any incremental comparison and
+keep witness scoring local. [Current baseline, costs and limitations](../Reports/REPORT-retrieval-rebuilds.md#current-q04-and-q09-on-the-ordinary-build-route)
+
 ## Serving and rollback reader cutover
 
 The [focused Plan recovery fixture](../../tests/application_state/test_surface_native_acquisition.py)

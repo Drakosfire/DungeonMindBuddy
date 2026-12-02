@@ -72,6 +72,30 @@ The main Plan timing pilot exposes the two independent cost axes. Q05 control→
 
 Timing starts matter. In the separate Q01 **Plan browser** capture EQ7la7, click→request was 589.8 ms, dispatch→first Jev transport entry 3,686.825 ms and dispatch→writer-ready 7,876.377 ms. Detailed host tracing ended 203.347 ms after ready. The local transport intercept stopped the writer; a 503 here was expected. Writer-ready, entering local SDK transport, a paid writer response and completion visible in the browser are distinct endpoints. Never add first-Jev to dispatch→ready. Retain missing boundary timestamps as unknown. [Capture contract](../Plans/HANDOFF-RETRIEVAL-q01-writer-transport-capture.md) · [clock alignment](../Plans/HANDOFF-RETRIEVAL-q01-trace-clock-alignment.md)
 
+### Current Q04 and Q09 on the ordinary Build route
+
+Both historical misses were covered on `3bea8d80f9fc733ceb21debc8ece3b7c2378302a` with Event offers off. The original Q04 miss now qualified through native Graph assertions. The original Q09 miss qualified with exact passage citations. Q04 covered two required items that passage citations alone did not support. This establishes that both questions can reach full coverage on the current ordinary path. The registered cohort and serving timing gates are still open. [Serving revision receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46874186741) · [Event qualification history](../Plans/HANDOFF-RETRIEVAL-buddy-event-passage-consumer.md#ordinary-ballot-qualification-and-current-witnesses)
+
+The two registered questions ran as fresh ordinary Build HTTP turns, serially on one disposable App clone with the same read-only Elderwyld evaluator and grouped witness predicate. Jev was live. Each turn reached the local writer transport guard and made zero external writer calls. The App clone was removed and the Core inventory matched. The first setup attempt was refused before dispatch because one interrupted Build sequence accepts only one turn. Its clone was also removed. [Ordinary writer-off capture boundary](../../evals/buddy_benchmark/workflow.py)
+
+| Measure | Q04 | Q09 |
+| --- | ---: | ---: |
+| Required evidence, #5376 → current | 3/4 → 4/4 | 7/8 → 8/8 |
+| Exact citation handles reopened, current | 610 | 104 |
+| Dispatch to writer-ready, #5376 → current | 8.154 → 25.219 s | 29.329 → 36.987 s |
+| Dispatch to local writer transport, current | 25.948 s | 37.530 s |
+| Completed Jev calls, #5376 → current | 3 → 5 | 12 → 10 |
+| Recorded Jev call durations, sum | 7.812 s | 13.410 s |
+| Jev input / output tokens | 91,467 / 10,917 | 199,638 / 30,542 |
+| Observed whole-source / section reads | 21 / 11 | 24 / 21 |
+| Source append spans / elapsed union | 8 / 6.216 s | 20 / 7.713 s |
+| Final evidence selection input tokens / units judged irrelevant | 54,232 / 31 of 32 | 75,908 / 41 of 45 |
+| Prepared writer request bytes | 234,425 | 80,214 |
+
+The last vote left one uncertain unit in Q04 and four direct-support units in Q09. Q04's 610 reopened handles comprised one passage and 609 assertion citations. Q09's comprised four passages and 100 assertion citations. Dropping the final vote and passing through everything would discard the measured filtering. Prioritize earlier evidence admission and repeated settlement for a fixed-input comparison. Freeze the exact selected work, count physical reads and durable commits separately, and require the same evidence and exact citation proof at writer-ready. Retain an ordinary writer-off check to detect a loss of coverage after the change.
+
+The historical pair used the same registered questions and scoring rule with a different runtime and different selections. The timing changes are observed differences. Jev `duration_ms` includes host/transport work and is distinct from dispatch to response headers. Source append spans sit inside larger retrieval intervals and do not count transactions. The capture establishes neither SQL transaction counts nor browser reply latency. Pricing was unavailable. The private capture is under `.codex/buddy-0226-fingerprint/DungeonMindBuddy/out/app-settlement-check/current-q04-q09.O5jFZF`. Its qualification SHA-256 is `98fb3443064dedaac3934e7e3bf99414174968e441540eca87d1f19b91baa18b`.
+
 ### Search experiments
 
 The 31-case Q/D/Forest comparison held ordinary Jev and the writer transport stop constant while changing seeded navigation. There was no hard final-packet cap. MPNet depth 10/20/30/40/50 achieved 95/93/93/99/101 of 119 versus 119 ordinary. Writer-ready medians were 7.31/6.90/6.98/6.94/7.05 s versus 7.34; p95 13.73/16.66/16.70/24.04/15.50 versus 12.50. Jev calls were 106/103/112/107/103 versus 113. Median writer text shrank from 11,023 tokens to 6,506 at depth 50, yet Jev input nearly doubled. Two Q16 trace-binding failures remain in the denominator. Across 184 delivered packets, 47,963 handles reopened (74,828 constituent spans). The four raw artifact digests match the published inventory. More Graph recovery beyond seeds and smaller writer packets did not offset lost evidence. The treatment also changed offer/overlap handling; this does not isolate encoder quality. [Per-case measurements and raw capture inventory](mpnet-jev-2026-11-28/README.md)
