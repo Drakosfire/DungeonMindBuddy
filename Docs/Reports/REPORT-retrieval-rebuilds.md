@@ -105,6 +105,14 @@ For each subsequent change, record the base and exact candidate, selected worklo
 
 ## Send-to-reply observability gaps
 
+The signed-in production receipt at `815e3d08e9` covers an anchored and source-required turn on each surface. All six replies reopened after reload. The anchored turns had zero fresh source settlements. Each source-required turn closed one read batch and reopened its one body citation. Two more turns interrupted in Jev delivery before response headers. Both durably recorded the interruption, and the browser observed the visible failure at 15.064 s in Plan and 10.574 s in Play. [Production receipt and exact trace joins](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209)
+
+On source-required Build, the four Jev wire-to-header intervals totaled 1.734 s. The turn recorded 29.336 s in foreground App-owned operations before writer-ready, including the Jev acknowledgements and 2.915 s in the external source materialization callback. Use the union of overlapping intervals to measure elapsed time. The App scope recorded 806 SQL driver calls and 87 successful root commits, including read-only transactions. Anchored Build spent 1.969 s admitting prior body evidence, including seventeen Turn decode/validation calls, then 6.318 s authorizing the writer. These traces locate work to investigate. The settled cases used different inputs, and the registered writer-off cohort remains the comparison gate.
+
+The 24,000-byte limit on that release displaced every ordinary span and two late App rows on source-required Build. The durable App batch counts resolved completion, while source-level timing still needed the missing spans. The retained log budget must fit the source and App timings in one record. Truncation counters still distinguish missing observations on larger turns.
+
+### Earlier instrumentation baseline
+
 The live Build lookup on `f248600a18` established first Jev transport at 1.67 s after App admission, about 2.46 s after the sampled Enter time. The trace bracketed 9.27 s from the source-scope response capture to the first retrieval ballot authorization, then 29.26 and 29.57 s from retrieval response captures to the next authorizations. App durably completed the reply 100.35 s after admission. That capture did not measure when the saved reply became visible. Exact first dispatch came from the correlated server marker. The later intervals end at authorization and do not establish subsequent transport timings. [Serving receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46807404484)
 
 | Existing evidence | Gap to close |
@@ -113,7 +121,7 @@ The live Build lookup on `f248600a18` established first Jev transport at 1.67 s 
 | The agent trace records monotonic server phases, a first Jev transport marker and host-work spans. The visualizer shows recorded observation offsets. [Server timing source](https://github.com/Drakosfire/DungeonMindBuddy/blob/96caac09c0/apps/live_control_server/services/agent_turn_trace.py#L630-L765) | The visualizer's origin is server-side. A model authorization is not a transport timestamp. Cumulative append and materialization measurements overlap and leave gaps. They do not establish the cost of each locked load, validation, SQL write, acknowledgement or commit on the ordinary route. |
 | The offline waterfall aligns retained browser and server clocks where it has matching evidence and stops retrieval at writer-ready or the local writer sink. [Existing capture and report](../../evals/README.md#latency-waterfall) | A writer-off capture cannot measure first streamed answer or saved-browser render. Reuse its clock and overlap accounting for the separate full-delivery trace. |
 
-The first instrumentation slice belongs in the shared conversation delivery owner. Extend the existing browser milestones to ordinary Build, Plan and Play through dispatch, first usable UI reply and verified terminal render. Prove correlation and ordering with controlled responses for streamed and terminal-only success and a failed or interrupted request. Extend server attribution separately at the owner of the largest unexplained interval. Avoid new persistence and preserve the writer-off stop for retrieval comparisons.
+The shared conversation delivery owner now records these milestones. Add further attribution at the owner of the largest unexplained interval. Preserve the writer-off stop for retrieval comparisons and use the ordinary signed-in path to measure reply delivery.
 
 ## Engineering causes and corrective order
 

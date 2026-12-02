@@ -448,6 +448,68 @@ def test_retained_trace_allowlist_size_and_unknown_accounting():
     assert saved['spans'][0]['attributes'] == {'count': 2}
 
 
+def test_retained_source_turn_keeps_spans_and_app_storage_together():
+    from apps.live_control_server.services.agent_turn_trace import MAX_LOG_BYTES, retained_trace_payload
+
+    trace = AgentTurnTraceBuilder(
+        agent_thread_id="thread", turn_id="client", runtime="test", backend="test", mode="graph",
+    ).finalize(status="ok")
+    # #5502's live Build lookup produced 33 spans, 33 App operations and five model calls.
+    trace["spans"] = [
+        {
+            "span_id": f"span-source-{index:04d}",
+            "parent_span_id": "span-runtime-dispatch",
+            "kind": "tool",
+            "name": "source_read",
+            "status": "ok",
+            "started_at": "2026-12-02T06:00:00.000000Z",
+            "completed_at": "2026-12-02T06:00:00.333333Z",
+            "duration_ms": 333.333,
+            "attributes": {"count": 1, "result_count": 3, "start_offset_ms": index * 1000,
+                           "end_offset_ms": index * 1000 + 333.333},
+        }
+        for index in range(33)
+    ]
+    trace["model_calls"] = [
+        {"call_id": f"call-{index}", "provider_attempt_id": f"attempt-{index}", "status": "ok",
+         "request_summary": {"message_count": 3, "request_char_count": 2048}}
+        for index in range(5)
+    ]
+    trace["app_storage"] = [
+        {
+            "operation": "observe_pending_native_read",
+            "start_offset_ms": index * 1000.0 + 333.4,
+            "end_offset_ms": index * 1000.0 + 777.7,
+            "failed": False,
+            "metrics": {
+                name: {"count": 2, "failures": 0, "elapsed_ms": 240.7}
+                for name in (
+                    "connection", "sql_select", "sql_mutation", "sql_other", "commit",
+                    "locked_load", "turn_decode_validation", "execution_validation", "write_readback",
+                )
+            },
+        }
+        for index in range(33)
+    ]
+    trace["app_storage_operation_count"] = len(trace["app_storage"])
+    trace["jev_transport"] = [
+        {"provider_attempt_id": f"attempt-{index}", "dispatch_offset_ms": index * 6000.0,
+         "response_headers_offset_ms": index * 6000.0 + 500.0}
+        for index in range(4)
+    ]
+    trace["jev_transport_attempt_count"] = len(trace["jev_transport"])
+    trace["writer_timing"] = {"provider_attempt_id": "attempt-4", "ready_offset_ms": 34_000.0}
+
+    saved = retained_trace_payload(trace)
+    size = len(("dmb_agent_turn_trace " + trace_json_bytes(saved)).encode("utf-8"))
+    assert 24_000 < size <= MAX_LOG_BYTES
+    assert saved["retention"]["complete"] is True
+    assert len(saved["spans"]) == len(saved["app_storage"]) == 33
+    assert len(saved["model_calls"]) == 5
+    assert len(saved["jev_transport"]) == 4
+    assert saved["writer_timing"]["ready_offset_ms"] == 34_000.0
+
+
 def test_retained_jev_transport_bounds_attempt_count_and_keeps_only_host_timings(monkeypatch):
     from apps.live_control_server.services import agent_turn_trace as module
 
