@@ -2,6 +2,8 @@
 
 **Status:** proposed product and learning design, 2 December 2026. Companion: [first World onboarding roadmap](../Roadmaps/ROADMAP-first-world-onboarding.md). The design describes the intended experience; it does not claim that current production supports every action. Implementation must respect the [source-to-World authoring contract](DESIGN-source-to-world-authoring-interaction-contract.md) and the existing [interaction language](ui-language/DESIGN-interaction-layer-language.md).
 
+The [one-shot creator problem brief](DESIGN-one-shot-creator-problems.md) defines the immediate commissioned creator, the intended deliverable, and the assumptions to validate with them.
+
 ## Design intent
 
 A new user should learn Buddy by making a small piece of their own adventure. The UI makes the next useful action visible, tutorials explain goals in context, and short videos demonstrate real workflows. Teaching follows **demonstrate → do together → try independently**: show one example, invite a small action with support, then let the learner apply the same idea to their own material. Users may skip any lesson, return later, or begin with existing notes.

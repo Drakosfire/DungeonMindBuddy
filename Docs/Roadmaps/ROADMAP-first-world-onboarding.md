@@ -2,6 +2,8 @@
 
 **Status:** proposed, 2 December 2026. This is one product-readiness workstream: the user journey, product and UI fixes, written tutorials, short videos, contextual help, and new-user validation belong together. The [companion design](../Design/DESIGN-first-world-onboarding.md) describes the experience and teaching sequence. This roadmap is not an implementation lease, release authorization, or claim that any item has shipped.
 
+The [one-shot creator problem brief](../Design/DESIGN-one-shot-creator-problems.md) grounds this work in the commissioned creator’s needs and proposed handoff.
+
 ## Outcome
 
 A new user can arrive at Buddy, create their own World, start with an immediately usable empty graph, write or import a source, review what Buddy extracts, explore and extend the resulting graph, ask Buddy for grounded and creative help, and prepare and run a small one-shot. They can learn progressively through concise written references, short captioned workflow videos, and in-context control explanations, then return to those materials when needed.
