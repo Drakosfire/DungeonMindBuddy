@@ -455,7 +455,9 @@ def read_active_messages(
     from application_state.errors import ApplicationStateIntegrityError
 
     _message_selector(limit, before_sequence)
-    with unit_of_work(_ready_dsn()) as conn:
+    with storage_phase("history_schema_readiness"):
+        dsn = _ready_dsn()
+    with unit_of_work(dsn) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         conn.row_factory = dict_row
         with storage_phase("history_active_pointer"):

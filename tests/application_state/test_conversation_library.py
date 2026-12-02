@@ -351,7 +351,14 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
 
     monkeypatch.setattr(repo, "_turn_from_row", forbidden)
     original = psycopg.Cursor.execute
+    original_connect = psycopg.Connection.connect.__func__
     selects = []
+    connections = 0
+
+    def audited_connect(connection_class, *args, **kwargs):
+        nonlocal connections
+        connections += 1
+        return original_connect(connection_class, *args, **kwargs)
 
     def audited(cursor, query, *args, **kwargs):
         if isinstance(query, str) and query.lstrip().lower().startswith("select"):
@@ -380,18 +387,22 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
             "world-one", limit=2, before_sequence=page["next_before_sequence"]
         )
         archived = library.read_messages("world-one", cid, limit=2)
+        patch.setattr(psycopg.Connection, "connect", classmethod(audited_connect))
         selects.clear()
         plain = library.read_active_messages("world-one", limit=2, retry_lineage=True)
+        original_connections = connections
         original_selects = selects.copy()
+        connections = 0
         selects.clear()
         with observe_storage() as measured:
             observed = library.read_active_messages("world-one", limit=2, retry_lineage=True)
     assert observed == plain
     assert selects == original_selects
     assert measured["sql_select"].count == len(original_selects)
-    assert measured["connection"].count == measured["commit"].count == 1
+    assert measured["connection"].count == connections == original_connections == 2
+    assert measured["commit"].count == 1
     assert "sql_mutation" not in measured
-    for phase in ("history_active_pointer", "history_message_fetch", "history_message_references",
+    for phase in ("history_schema_readiness", "history_active_pointer", "history_message_fetch", "history_message_references",
                   "history_retry_lineage", "history_message_projection"):
         assert measured[phase].count == 1 and measured[phase].failures == 0
     assert page["conversation_id"] == page["active_conversation_id"] == str(cid)

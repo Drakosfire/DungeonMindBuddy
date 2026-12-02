@@ -11,7 +11,7 @@ STORAGE_METRIC_NAMES = frozenset({
     "connection", "sql_select", "sql_mutation", "sql_other", "sql_batch",
     "commit", "rollback", "transaction_unconfirmed", "locked_load", "turn_decode_validation",
     "execution_validation", "write_readback", "source_materialization",
-    "history_active_pointer", "history_message_fetch", "history_message_references",
+    "history_schema_readiness", "history_active_pointer", "history_message_fetch", "history_message_references",
     "history_retry_lineage", "history_message_projection",
 })
 
