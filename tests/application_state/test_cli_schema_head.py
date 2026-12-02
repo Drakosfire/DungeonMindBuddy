@@ -47,6 +47,29 @@ def test_each_database_and_revision_is_checked_after_discovery(monkeypatch):
     assert factory.call_count == 1
 
 
+def test_observed_app_storage_counts_schema_read_and_confirmed_root_transactions(application_state_dsn):
+    from application_state.storage_observation import observe_storage
+    from application_state.unit_of_work import unit_of_work
+
+    with observe_storage() as metrics:
+        cli.assert_at_head(dsn=application_state_dsn)
+        with unit_of_work(application_state_dsn) as conn:
+            conn.execute("CREATE TEMP TABLE observation_fixture (value integer)")
+            with conn.transaction():
+                conn.execute("INSERT INTO observation_fixture VALUES (%s)", (2,))
+            with conn.transaction():
+                conn.execute("UPDATE observation_fixture SET value=3")
+                raise psycopg.Rollback()
+            assert conn.execute("SELECT value FROM observation_fixture").fetchone() == (2,)
+        with pytest.raises(psycopg.errors.DivisionByZero):
+            with unit_of_work(application_state_dsn) as conn:
+                conn.execute("SELECT 1/0")
+    assert {name: (metric.count, metric.failures) for name, metric in metrics.items()} == {
+        "connection": (3, 0), "sql_select": (2, 0), "sql_mutation": (2, 0),
+        "sql_other": (2, 1), "commit": (1, 0), "rollback": (1, 0),
+    }
+
+
 @pytest.mark.parametrize("failure", [[], ["one", "two"], RuntimeError("malformed tree")])
 def test_failed_installed_discovery_is_not_cached(monkeypatch, failure):
     factory = discovery(monkeypatch, [failure, ["installed"]])

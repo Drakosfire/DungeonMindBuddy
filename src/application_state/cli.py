@@ -14,6 +14,7 @@ from alembic.script import ScriptDirectory
 
 from application_state.config import APPLICATION_STATE_DSN_ENV, load_runtime_dsn
 from application_state.errors import ApplicationStateMigrationError, ApplicationStateUnavailableError
+from application_state.storage_observation import connect_with_observation
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 
@@ -58,7 +59,7 @@ def _read_current_revision(dsn: str, *, periodic: bool = False) -> str | None:
 
     limits = {"connect_timeout": 2, "options": "-c statement_timeout=1000"} if periodic else {}
     try:
-        with psycopg.connect(dsn, autocommit=True, **limits) as conn:
+        with connect_with_observation(dsn, autocommit=True, **limits) as conn:
             return _revision_from_connection(conn)
     except psycopg.errors.UndefinedTable:
         return None

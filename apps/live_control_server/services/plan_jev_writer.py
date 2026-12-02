@@ -770,6 +770,7 @@ class PlanJevWriter:
 
     async def run(self, *, transport=None, api_key=None):
         trace = getattr(self.adapter, "trace", None)
+        measure_storage = getattr(trace, "measure_app_storage", nullcontext)
         observer = host_work_observer.get()
         detailed = trace is not None and observer is not None
         with trace.measure_host_work("plan_writer_client_setup") if detailed else nullcontext():
@@ -824,7 +825,8 @@ class PlanJevWriter:
             if not self.shared:
                 self.capture_draft(provider.actual_response)
             stage = self.failure_stage = 'capture'
-            reply = self.capture(result,provider.actual_response,provider)
+            with measure_storage("writer_reply_capture"):
+                reply = self.capture(result,provider.actual_response,provider)
             self._note_timing("reply_captured")
             if self.shared:
                 from application_state.agent_conversation.native_execution import NativePlanActionV3
@@ -868,9 +870,10 @@ class PlanJevWriter:
                         "code":"plan_writer_cleanup_rejected"})
                     raise
         try:
-            final_turn=self.adapter.stop()
-            if final_turn is None: raise ValueError('Plan writer lost its current completion claim')
-            completed = self.rules.complete(final_turn,reply,**({"work_proof":self.proof} if self.shared else {}))
+            with measure_storage("writer_completion"):
+                final_turn=self.adapter.stop()
+                if final_turn is None: raise ValueError('Plan writer lost its current completion claim')
+                completed = self.rules.complete(final_turn,reply,**({"work_proof":self.proof} if self.shared else {}))
             self._note_timing("completion")
             return completed
         except BaseException:

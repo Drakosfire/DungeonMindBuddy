@@ -50,6 +50,7 @@ from application_state.agent_conversation.types import (
 )
 from .rules_authority_reads import MixedCompletedTurnV1, MixedHistoryAttributionV1, TurnReadModel
 from application_state.errors import ApplicationStateIntegrityError
+from application_state.storage_observation import storage_phase
 
 _CONVERSATION_COLS = """
     conversation_id, world_id, status, revision, next_turn_sequence,
@@ -167,6 +168,7 @@ def _turn_reference_rows(conn, turn_id, *, lock=False):
     return rows
 
 
+@storage_phase("locked_load")
 def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=False):
     """Read the complete storage image without constructing mutable JSON models.
 
@@ -309,6 +311,7 @@ def _finish_plan_checkpoint(conn, turn):
         raise ApplicationStateIntegrityError("Plan writer frontier differs from its committed events")
 
 
+@storage_phase("write_readback")
 def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, prior_count):
     """Advance the existing claim and acknowledge only the newly admitted events."""
     prior = dict(before[0])
@@ -417,6 +420,7 @@ def _writer_prefix_digest(prefix):
     return sha256(b"\x01" + json.dumps(ordered, ensure_ascii=False).encode()).digest()
 
 
+@storage_phase("write_readback")
 def _persist_plan_writer_frontier(conn, turn, execution, session_image):
     """Settle the ordered checkpoint with its newly admitted writer event."""
     prior_count = len(turn.graph_context_execution.events)
@@ -645,7 +649,8 @@ def _turn_from_row(
         value = fields.get(key)
         if isinstance(value, dict) and value.get("schema") == model.model_fields["schema_"].default:
             try:
-                fields[key] = model.model_validate_json(json.dumps(value, ensure_ascii=False))
+                with storage_phase("turn_decode_validation"):
+                    fields[key] = model.model_validate_json(json.dumps(value, ensure_ascii=False))
             except ValidationError as exc:
                 if model in integrity_models:
                     raise ApplicationStateIntegrityError("Stored native context failed typed validation") from exc
@@ -654,7 +659,8 @@ def _turn_from_row(
     root_error = None
     if shared_base:
         try:
-            shared_turn = Turn.model_validate_json(to_json(fields))
+            with storage_phase("turn_decode_validation"):
+                shared_turn = Turn.model_validate_json(to_json(fields))
         except ValidationError as exc:
             # Preserve component-codec error priority before summary/root checks,
             # without a second decode of either the components or the Turn.
@@ -678,7 +684,11 @@ def _turn_from_row(
                 raise ApplicationStateIntegrityError("Native completion differs from its captured producing output") from root_error
             raise root_error
         try:
-            turn = shared_turn if shared_base else Turn(**fields)
+            if shared_base:
+                turn = shared_turn
+            else:
+                with storage_phase("turn_decode_validation"):
+                    turn = Turn(**fields)
         except ValidationError as exc:
             if isinstance(fields.get("graph_context_receipt"), (NativeStatementContextReceiptV1, SurfaceNativeContextReceiptV1)):
                 raise ApplicationStateIntegrityError("Native completion differs from its captured producing output") from exc
@@ -1173,7 +1183,7 @@ def get_turn(conn: psycopg.Connection, world_id: str, turn_id: UUID) -> TurnRead
 
 
 def lock_turn(conn: psycopg.Connection, world_id: str, turn_id: UUID) -> TurnReadModel | None:
-    with conn.cursor(row_factory=dict_row) as cur:
+    with storage_phase("locked_load"), conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"SELECT {_TURN_LOCK_COLS} FROM agent.turn WHERE world_id = %s AND turn_id = %s FOR UPDATE",
             (world_id, turn_id),
@@ -1984,6 +1994,7 @@ def complete_prepared_build_turn(
     return None if row is None else _turn_from_row(conn, row)
 
 
+@storage_phase("write_readback")
 def update_graph_execution(
     conn: psycopg.Connection,
     *,

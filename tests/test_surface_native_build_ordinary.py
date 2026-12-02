@@ -3481,6 +3481,14 @@ def test_native_authorization_is_visible_before_actual_provider_transport(lane,t
                    ('response_headers', 'sdk_result', 'reply_captured', 'completion')]
         assert offsets == sorted(offsets)
         assert 'failed_offset_ms' not in timing
+        storage = {row['operation']: row for row in adapter.trace._app_storage}
+        assert storage['durable_turn_accept']['metrics']['commit']['count'] > 0
+        assert storage['durable_turn_claim']['metrics']['commit']['count'] > 0
+        for operation in ('writer_reply_capture', 'writer_completion'):
+            metrics = storage[operation]['metrics']
+            assert metrics['sql_select']['count'] > 0
+            assert metrics['sql_mutation']['count'] > 0
+            assert metrics['commit']['count'] > 0
 
 
 @pytest.mark.parametrize('mutation',[None,'race','newer_page','question','reference','revision','unknown','write_capability'])

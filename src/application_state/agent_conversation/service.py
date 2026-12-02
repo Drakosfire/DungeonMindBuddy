@@ -109,6 +109,7 @@ from application_state.errors import (
     ApplicationStateValidationError,
 )
 from application_state.engine import connect
+from application_state.storage_observation import storage_phase
 from application_state.unit_of_work import unit_of_work
 
 if TYPE_CHECKING:
@@ -1914,6 +1915,7 @@ class AgentConversationService:
     def _materialize_execution_source(self, materialize, conn, turn):
         return materialize(conn, turn)
 
+    @storage_phase("execution_validation")
     def _bind_execution_append(self, context, execution):
         from .native_context import BuildPendingContextReceiptV1
         from .native_execution import BuildPendingExecutionV1, validate_context_binding
@@ -3569,7 +3571,8 @@ class AgentConversationService:
                       t.canonical_sha256(before.graph_context_execution),
                       before.submitted_intent_fingerprint_v2)
         # No App transaction/row lock remains held during external source IO.
-        prepared = materialize_source(before)
+        with storage_phase("source_materialization"):
+            prepared = materialize_source(before)
         if (type(prepared) is not tuple or len(prepared) != 2
                 or type(prepared[0]) is not t.NativeCorpusAuthorityV1
                 or type(prepared[1]) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)):
@@ -4018,7 +4021,8 @@ class AgentConversationService:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             try:
-                validated_receipt, validated_execution, _ = pending_native_owner(turn)
+                with storage_phase("execution_validation"):
+                    validated_receipt, validated_execution, _ = pending_native_owner(turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             pages = pending_writer_access_pages(turn)
@@ -4055,7 +4059,8 @@ class AgentConversationService:
         from .native_execution import _append_owned_pending_read_events
 
         try:
-            execution = _append_owned_pending_read_events(turn, events)
+            with storage_phase("execution_validation"):
+                execution = _append_owned_pending_read_events(turn, events)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
         if turn.claim_expires_at <= repo.database_clock(conn):

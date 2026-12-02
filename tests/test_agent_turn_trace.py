@@ -6,6 +6,8 @@ import json
 import logging
 from typing import Any
 
+import pytest
+
 from apps.live_control_server.services.agent_turn_trace import (
     SCHEMA,
     AgentTurnTraceBuilder,
@@ -493,6 +495,39 @@ def test_writer_timing_is_log_only_and_stays_on_the_exact_attempt(monkeypatch):
     saved = logs[0]['writer_timing']
     assert saved == {'provider_attempt_id': 'writer-attempt', 'authorization_event_id': 'writer-grant',
         'streaming': True, 'ready_offset_ms': saved['ready_offset_ms'], 'first_preview_offset_ms': first}
+
+
+def test_app_storage_is_log_only_bounded_and_never_double_counts_nested_scopes(monkeypatch):
+    from application_state.storage_observation import storage_phase
+    from apps.live_control_server.services import agent_turn_trace as module
+
+    logs = []
+    monkeypatch.setattr(module, 'emit_baseline_trace_log',
+        lambda value: logs.append(module.retained_trace_payload(value)))
+    monkeypatch.setattr(module, 'MAX_APP_STORAGE_OPERATIONS', 2)
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id='client',
+        runtime='test', backend='test', mode='graph')
+    with trace.measure_app_storage('writer_reply_capture'):
+        with trace.measure_app_storage('record_provider_outcome'), storage_phase('execution_validation'):
+            pass
+        with storage_phase(PRIVACY_SENTINEL):
+            pass
+    with pytest.raises(ValueError):
+        with trace.measure_app_storage('writer_completion'), storage_phase('turn_decode_validation'):
+            raise ValueError('synthetic failure')
+    with trace.measure_app_storage('later'):
+        pass
+    assert 'app_storage' not in trace.finalize_and_log(status='error')
+    saved, = logs
+    assert saved['retention']['complete'] is False
+    assert saved['retention']['original_app_storage_operations'] == 3
+    capture, completion = saved['app_storage']
+    assert capture['operation'] == 'writer_reply_capture' and not capture['failed']
+    assert set(capture['metrics']) == {'execution_validation'}
+    assert capture['metrics']['execution_validation']['count'] == 1
+    assert completion['operation'] == 'writer_completion' and completion['failed']
+    assert completion['metrics']['turn_decode_validation']['failures'] == 1
+    assert capture['start_offset_ms'] <= capture['end_offset_ms'] <= completion['start_offset_ms']
 
 
 def test_failed_log_attempt_does_not_change_response_or_repeat(monkeypatch):
