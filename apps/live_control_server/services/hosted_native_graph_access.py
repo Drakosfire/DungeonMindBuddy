@@ -533,7 +533,14 @@ def require_conversation_access(
         return
     if getattr(request.state, "hosted_conversation_world", None) != world_id:
         raise _denied()
-    _owned_world(_hosted_subject(request), world_id)
+    subject = _hosted_subject(request)
+    hosted_auth.authorize_world_access(subject, frozenset({world_id}), access=hosted_auth.hosted_world_access())
+    try:
+        owner = catalog.get_world_owner(world_id)
+    except Exception:
+        raise _unavailable() from None
+    if owner != subject:
+        raise _denied()
 
 
 async def resolve_hosted_build_pdf_world(request: Request) -> str:

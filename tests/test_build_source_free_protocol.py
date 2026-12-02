@@ -2379,7 +2379,7 @@ def test_agent_route_injects_existing_live_conversation_authorizer(monkeypatch):
     from pathlib import Path
     from apps.live_control_server.routes import agent as route
     from apps.live_control_server.services import hosted_native_graph_access as access_owner
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()), state=SimpleNamespace())
     body = SimpleNamespace(turn_id=str(uuid4()))
     calls, allowed = [], {'value': True}
     def require(actual_request, world_id, *, authorize_local):

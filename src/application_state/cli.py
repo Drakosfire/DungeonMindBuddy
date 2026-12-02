@@ -46,11 +46,20 @@ def _revision_from_connection(conn) -> str | None:
     rows = conn.execute(
         "SELECT version_num FROM application_state.schema_migrations LIMIT 2"
     ).fetchall()
-    if len(rows) > 1:
+    return _single_revision([row[0] for row in rows])
+
+
+def _single_revision(revisions: list[str]) -> str | None:
+    if len(revisions) > 1:
         raise ApplicationStateMigrationError(
             "application-state migration table contains multiple revisions"
         )
-    return str(rows[0][0]) if rows else None
+    return str(revisions[0]) if revisions else None
+
+
+def assert_observed_schema_at_head(revisions: list[str]) -> None:
+    """Check a schema stamp read in the same statement as an App projection."""
+    _require_current_revision(_single_revision(revisions), _alembic_head())
 
 
 def _read_current_revision(dsn: str, *, periodic: bool = False) -> str | None:

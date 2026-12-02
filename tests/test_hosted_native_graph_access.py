@@ -217,11 +217,17 @@ def hosted(monkeypatch, request):
         record = records.get(world_id)
         return StoredWorld(copy.deepcopy(record), 1) if record else None
 
+    def get_world_owner(world_id):
+        catalog_reads.append(world_id)
+        record = records.get(world_id)
+        return record.owner_subject if record else None
+
     def list_worlds():
         catalog_reads.append("*")
         return [StoredWorld(copy.deepcopy(record), 1) for record in records.values()]
 
     monkeypatch.setattr(catalog, "get_world", get_world)
+    monkeypatch.setattr(catalog, "get_world_owner", get_world_owner)
     monkeypatch.setattr(catalog, "list_worlds", list_worlds)
     monkeypatch.setattr(catalog, "list_owned_worlds", lambda subject, ids: [
         stored for stored in list_worlds()
@@ -3838,6 +3844,19 @@ def test_hosted_citation_read_binds_world_and_saved_turn(hosted, monkeypatch):
     opened.assert_called_once_with(
         world_id="managed", turn_id=turn_id, citation_index=0, service=conversation_service,
     )
+    with monkeypatch.context() as changed:
+        changed.setattr(catalog, "get_world_owner", lambda world_id: None)
+        assert hosted.client.request("GET", path).status_code == 403
+
+    def unavailable(world_id):
+        raise ApplicationStateUnavailableError('internal ownership read failure')
+
+    with monkeypatch.context() as changed:
+        changed.setattr(catalog, "get_world_owner", unavailable)
+        refused = hosted.client.request("GET", path)
+        assert refused.status_code == 503
+        assert 'internal ownership read failure' not in refused.text
+    assert opened.call_count == 1
 
 
 def test_hosted_chat_turn_reaches_executor_with_exact_world_principal(hosted, monkeypatch):
