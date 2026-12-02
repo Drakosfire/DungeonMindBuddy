@@ -230,3 +230,17 @@
   font-size: 1rem;
   font-variant-emoji: text;
 }
+
+.buddy-retrieval-replay[data-graph-first] .buddy-retrieval-replay__canvas {
+  height: clamp(18rem, 48vh, 31rem);
+}
+
+.buddy-retrieval-replay[data-graph-first] .buddy-retrieval-replay__controls {
+  gap: .35rem;
+}
+
+.buddy-retrieval-replay[data-graph-first] input[type="range"] {
+  flex: 1 1 8rem;
+  min-inline-size: 4rem;
+  accent-color: var(--crawl-gold);
+}
