@@ -10,7 +10,7 @@ from application_state.migrations.app_catalog_digest import app_catalog_digest
 
 
 _SOURCE = "20261130_0221"
-_SOURCE_CATALOG = "37bf5e2935ea7ab40579cabe924a7712da69fc4ffa071ae0bc17ee5c67725e9b"
+_SOURCE_CATALOG = "1927d86ca97d521823a64f6ff12f6bddf5e8d142731321eb06a3dfa1eedf066c"
 # At this point in main, every catalog difference except the retry migrations
 # is reconciled by this bridge. Alembic then owns the canonical suffix.
 _MAIN_BEFORE_RETRY = "20261128_0208"

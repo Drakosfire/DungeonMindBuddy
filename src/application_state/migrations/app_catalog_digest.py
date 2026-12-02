@@ -6,6 +6,8 @@ from hashlib import sha256
 from sqlalchemy import text
 
 
+# Keep UNION identities as text: a schema name in the first arm would otherwise
+# coerce qualified names to PostgreSQL's 63-byte name type.
 _CATALOG_QUERY = """
 WITH namespaces AS (
     SELECT oid, nspname
@@ -16,7 +18,7 @@ WITH namespaces AS (
     FROM pg_class c JOIN namespaces n ON n.oid = c.relnamespace
     WHERE c.relkind IN ('r','p','f','v','m','S','c')
 ), objects AS (
-    SELECT 'schema' AS kind, nspname AS identity, '{}'::jsonb AS definition
+    SELECT 'schema' AS kind, nspname::text AS identity, '{}'::jsonb AS definition
     FROM namespaces
     UNION ALL
     SELECT 'relation', format('%I.%I', nspname, relname),
