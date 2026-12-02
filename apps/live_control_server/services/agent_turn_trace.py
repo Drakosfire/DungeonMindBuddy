@@ -61,6 +61,7 @@ _WRITER_WORK_OPERATIONS = frozenset({
     "writer_input_accounting",
     "writer_work_commitment",
     "writer_post_app_authorization",
+    "writer_rules_claim_lock_wait",
     "writer_rules_owner_binding",
     "writer_rules_ledger_reload",
     "writer_claim_shutdown",
@@ -774,6 +775,7 @@ class AgentTurnTraceBuilder:
         self._jev_transport: dict[str, dict[str, str | float]] = {}
         self._jev_transport_attempt_count = 0
         self._writer_timing: dict[str, str | float | bool] | None = None
+        self._app_storage_lock = Lock()
         self._app_storage: list[dict[str, Any]] = []
         self._app_storage_operation_count = 0
         self._retrieval_work: list[dict[str, Any]] = []
@@ -781,7 +783,7 @@ class AgentTurnTraceBuilder:
 
     @contextmanager
     def measure_app_storage(self, operation: str) -> Iterator[None]:
-        """Measure one foreground App operation without duplicating nested scopes."""
+        """Measure one App operation without duplicating thread-local nested scopes."""
         started = time.monotonic()
         failed = False
         with observe_storage() as metrics:
@@ -792,17 +794,19 @@ class AgentTurnTraceBuilder:
                 raise
             finally:
                 if metrics is not None:
-                    self._app_storage_operation_count += 1
-                    if len(self._app_storage) < MAX_APP_STORAGE_OPERATIONS:
-                        self._app_storage.append({
-                            "operation": operation,
-                            "start_offset_ms": round((started - self._started_mono) * 1000, 1),
-                            "end_offset_ms": round((time.monotonic() - self._started_mono) * 1000, 1),
-                            "failed": failed,
-                            "metrics": {name: {"count": metric.count, "failures": metric.failures,
-                                               "elapsed_ms": round(metric.elapsed_ns / 1_000_000, 1)}
-                                        for name, metric in metrics.items()},
-                        })
+                    ended = time.monotonic()
+                    with self._app_storage_lock:
+                        self._app_storage_operation_count += 1
+                        if len(self._app_storage) < MAX_APP_STORAGE_OPERATIONS:
+                            self._app_storage.append({
+                                "operation": operation,
+                                "start_offset_ms": round((started - self._started_mono) * 1000, 1),
+                                "end_offset_ms": round((ended - self._started_mono) * 1000, 1),
+                                "failed": failed,
+                                "metrics": {name: {"count": metric.count, "failures": metric.failures,
+                                                   "elapsed_ms": round(metric.elapsed_ns / 1_000_000, 1)}
+                                            for name, metric in metrics.items()},
+                            })
 
     def observe_writer_timing(
         self, milestone: WriterTimingMilestone, *, attempt_id: str, authorization_id: str, streaming: bool,
@@ -1132,6 +1136,9 @@ class AgentTurnTraceBuilder:
             self.logged = True
             try:
                 with trace_log_phase(self.trace_id, "log_snapshot"):
+                    with self._app_storage_lock:
+                        app_storage = tuple(self._app_storage)
+                        app_storage_operation_count = self._app_storage_operation_count
                     logged_spans = [
                         dict(span, attributes={
                             **span["attributes"],
@@ -1146,8 +1153,8 @@ class AgentTurnTraceBuilder:
                         jev_transport_attempt_count=self._jev_transport_attempt_count,
                         retrieval_work=self._retrieval_work,
                         retrieval_work_interval_count=self._retrieval_work_interval_count,
-                        writer_timing=self._writer_timing, app_storage=self._app_storage,
-                        app_storage_operation_count=self._app_storage_operation_count)
+                        writer_timing=self._writer_timing, app_storage=app_storage,
+                        app_storage_operation_count=app_storage_operation_count)
                 emit_baseline_trace_log(logged_trace)
             except Exception:
                 # Observability must neither change authority nor trigger a provider replay.

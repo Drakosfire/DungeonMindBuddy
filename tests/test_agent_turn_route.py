@@ -3597,6 +3597,74 @@ def test_claim_renewer_serializes_latest_revision_fence() -> None:
     assert service.revisions[-1] == final_turn.revision - 1
 
 
+def test_writer_claim_wait_overlaps_observed_background_renewal(monkeypatch) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, RLock
+
+    from application_state.storage_observation import storage_phase
+    from apps.live_control_server.services import agent_turn_trace
+    from apps.live_control_server.services.agent_turn_service import _TurnClaimRenewer
+    from apps.live_control_server.services.plan_jev_rules_runtime import _writer_rules_claim_lock
+
+    renewal_entered, release_renewal, wait_entered = Event(), Event(), Event()
+    initial = _durable_turn(world_id="world-renew-worker-test", status="running", revision=5)
+
+    class StateLock:
+        lock = RLock()
+
+        def __enter__(self):
+            if not self.lock.acquire(blocking=False):
+                wait_entered.set()
+                self.lock.acquire()
+
+        def __exit__(self, *_):
+            self.lock.release()
+
+    class ClaimService:
+        def renew_turn_claim(self, *_args, expected_revision, lease_seconds):
+            with storage_phase("sql_select"):
+                renewal_entered.set()
+                assert release_renewal.wait(5)
+            return initial.model_copy(update={"revision": expected_revision + 1})
+
+    trace = agent_turn_trace.AgentTurnTraceBuilder(agent_thread_id=None, turn_id="writer-claim-wait",
+        runtime="test", backend="test", mode="graph")
+    logs = []
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log", logs.append)
+    state_lock = StateLock()
+    renewer = _TurnClaimRenewer(ClaimService(), initial, renewal_interval_seconds=0.01,
+                                state_lock=state_lock, trace=trace)
+
+    def enter_writer():
+        with _writer_rules_claim_lock(state_lock, trace.measure_host_work):
+            return renewer._turn.revision
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            assert renewal_entered.wait(5)
+            writer = pool.submit(enter_writer)
+            assert wait_entered.wait(5)
+            assert not writer.done()
+        finally:
+            release_renewal.set()
+            final_turn, error = renewer.stop_and_join()
+        assert writer.result(timeout=5) == final_turn.revision
+    assert error is None
+
+    result = trace.finalize_and_log(status="ok")
+    assert "app_storage" not in result
+    [raw] = logs
+    retained = agent_turn_trace.retained_trace_payload(raw)
+    [wait] = [row for row in retained["retrieval_work"]
+              if row["operation"] == "writer_rules_claim_lock_wait"]
+    first_renewal = retained["app_storage"][0]
+    assert first_renewal["operation"] == "turn_claim_renewal_lock_hold"
+    assert first_renewal["metrics"]["sql_select"]["count"] == 1
+    assert not (wait["failed"] or first_renewal["failed"])
+    assert (first_renewal["start_offset_ms"] <= wait["start_offset_ms"]
+            <= first_renewal["end_offset_ms"] <= wait["end_offset_ms"])
+
+
 def test_request_validation_rejects_unknown_or_contradictory_fields() -> None:
     from apps.live_control_server.models.agent_turn import AgentTurnRequest
 

@@ -1,5 +1,5 @@
 """Lazy Plan Rules binding: actual selected question, no invented tool call."""
-from contextlib import nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 
 from application_state.agent_conversation.plan_jev_rules_lookup import prepare_authorization
 from application_state.agent_conversation.plan_jev_decision import _owner
@@ -7,6 +7,14 @@ from application_state.agent_conversation.rules_authority_plan_packet import bui
 from application_state.agent_conversation.rules_authority_policy import rules_capability, RulesCapabilityV1
 from .native_rules_runtime import NativeRulesRuntime
 from . import rules_lookup_broker as broker
+
+
+@contextmanager
+def _writer_rules_claim_lock(lock, measure):
+    with ExitStack() as acquired:
+        with measure("writer_rules_claim_lock_wait"):
+            acquired.enter_context(lock)
+        yield
 
 
 class PlanRulesRuntime:
@@ -99,7 +107,7 @@ class PlanRulesRuntime:
         a = self.adapter
         measure = getattr(getattr(a, "trace", None), "measure_host_work", nullcontext)
         native = self._initialize()
-        with a.fence.renewer._lock:
+        with _writer_rules_claim_lock(a.fence.renewer._lock, measure):
             with measure("writer_rules_owner_binding"):
                 turn = native._bind()
             from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1
