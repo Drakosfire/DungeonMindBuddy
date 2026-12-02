@@ -81,7 +81,7 @@ export function ManagedWorldGraph({ worldTitle, stateScopeId, openBuildHref, fre
   const currentApi = useMemo(() => api && freshInitialRead
     ? { ...api, readInitialGraph: () => api.readGraph() } : api, [api, freshInitialRead]);
   return currentApi
-    ? <NativeGraphDemo api={currentApi} embedded mode="managed" worldTitle={worldTitle} stateScopeId={stateScopeId} openBuildHref={openBuildHref} entityOnlyDetails={auth.status === "authenticated"} readOnly={auth.status === "authenticated"} />
+    ? <NativeGraphDemo api={currentApi} embedded mode="managed" worldTitle={worldTitle} stateScopeId={stateScopeId} openBuildHref={openBuildHref} entityOnlyDetails={auth.status === "authenticated"} />
     : <main className="app-status" role="status">Loading World graph…</main>;
 }
 
