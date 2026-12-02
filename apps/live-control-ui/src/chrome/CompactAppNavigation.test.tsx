@@ -12,10 +12,16 @@ import {createWalkthrough} from '../guidedTour/protocol';
 import {writeWalkthrough,pointerKey,recordKey} from '../guidedTour/storage';
 
 vi.mock("../selectedWorld/SelectedWorldContext", () => ({ useSelectedWorld: () => ({ kind: "managed", worldId: "elderwyld", name: "Elderwyld" }) }));
-vi.mock("../selectedWorld/WorldSelector", () => ({ WorldSelector: () => <button>Switch World: Elderwyld</button> }));
+vi.mock("../selectedWorld/WorldSelector", () => ({ WorldSelector: ({ creationPath }: { creationPath: string }) => <button data-creation-path={creationPath}>Switch World: Elderwyld</button> }));
 vi.mock("./AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatus: (props: { activeRoute?: string }) => <button data-active-route={props.activeRoute}>World graph: Elderwyld · Ready</button> }));
 
 describe("compact command-board navigation", () => {
+  it("preserves creation destinations while a World is selected", () => {
+    const view = render(<CompactAppNavigation activeRoute="graph" />);
+    expect(screen.getByRole("button", { name: "Switch World: Elderwyld" })).toHaveAttribute("data-creation-path", "/graph");
+    view.rerender(<CompactAppNavigation activeRoute="build" />);
+    expect(screen.getByRole("button", { name: "Switch World: Elderwyld" })).toHaveAttribute("data-creation-path", "/plan");
+  });
   it("prioritizes the creation workflow and does not expose the unfinished tour", () => {
     render(<GuidedTourProvider worldId="elderwyld"><CompactAppNavigation activeRoute="plan" /></GuidedTourProvider>);
     const nav = screen.getByRole("navigation", {name: "Command board navigation"});
