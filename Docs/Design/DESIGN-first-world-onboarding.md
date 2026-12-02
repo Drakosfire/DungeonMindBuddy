@@ -10,6 +10,65 @@ A new user should learn Buddy by making a small piece of their own adventure. Th
 
 Use the product's established visual language: dark framing, warm paper, readable serif headings and restrained gold accents. Help should feel like part of the workspaces. Do not add another boutique landing page or replace ordinary Buddy surfaces with a special onboarding application.
 
+## First open: an invitation to make an adventure
+
+The first visit should answer three questions at a glance: **What can I make? Can I see it in action? Where do I begin?** The immediate audience is the friend commissioned to create a one-shot, so the page speaks to that job while remaining useful to other visitors. This is a design proposal, not a description of currently deployed behavior or a claim that every action works today.
+
+Use the existing Buddy Home and the normal Graph, Build, Plan, Play and Combat surfaces. Preserve the established ink, parchment and gold visual language, with evocative adventure content and a clear reading order. Avoid another landing page, a blocking wizard, setup questionnaire or compulsory tour. The desired experience has as little friction as practical; sign-in remains necessary for an owned World, and review remains necessary before publishing extracted knowledge.
+
+### Signed out: show the destination and let them try it
+
+The existing Home introduces the task in the first viewport:
+
+> **Make your next one-shot.**
+> Bring an idea to life: build the people and places, connect your notes, and prepare an adventure for the table.
+
+Present two clearly labeled actions together:
+
+- **Create your World** is the primary action. If signed out, explain that sign-in is needed to save a personal World, then return the creator to World creation after sign-in. Do not create or modify a World until the user confirms its name.
+- **Explore the example** opens the existing player-safe Sizzek one-shot in ordinary Buddy surfaces without signing in. Use the verified one-shot title when it is known; do not invent one. Give a concise orientation to the example and a clear route back to creating a World.
+
+A small, real example from that one-shot should reveal the product's value: select a character or place in Graph, see a meaningful description and a named connection, open the supporting source, and move into a prepared scene. Present Graph, Build, Plan, Play and Combat as ways to explore the same adventure, using normal navigation. Include a short, optional “See how Buddy helps” explanation where a cited answer or creative suggestion is available; accurately label a saved answer, and do not depict unverified live actions as available. Do not fill this preview with another invented adventure or imply the visitor's edits are the author's private content.
+
+The entry should feel inviting through a particular piece of the adventure, useful copy and the existing visual craft. Avoid a wall of feature names, internal system terms, or a checklist that must be completed before exploration. Offer a quiet, persistent link to written help and a short captioned introduction for those who want them. The demo must not require the tutorial or the video.
+
+### Signed in: move directly into making
+
+If the user has no selected World, keep **Create your World** prominent and retain a secondary route to the example. Ask only for the World name needed to create it; defer optional choices. On success, open the actual new World and show an immediately usable empty graph with an inviting, actionable prompt:
+
+> **Your World starts here.**
+> Add a person, place or idea, or bring in notes you already have.
+
+Offer direct paths to write a first page and bring existing notes into Build, alongside graph creation/editing when those actions are supported. A compact optional “How to begin” reference and matching short video should be reachable here. Do not automatically write example text, create objects, or make a user watch a video. Treat provisioning, failure and retry states honestly, preserving entered work.
+
+For a returning user, make it easy to continue their last relevant World or select another, while keeping Create World visible. Do not assume an unverified ability to recover a particular last document. Help should be accessible from the workspace when needed, not only on Home.
+
+### First useful loop: source to graph to Buddy
+
+1. **Start with a small idea.** In Build, create or import a source, add a short premise, save it and see a clear saved state. Offer an optional original example and a written guide; the friend can use their own material.
+2. **See what Buddy found.** From the saved source, start extraction. Show suggested people, places and relationships in readable language with supporting excerpts. The user can reject or correct mistakes and explicitly confirm what enters the World.
+3. **Explore the result.** Open Graph with the accepted objects visible and legible. Select a node, follow a named relationship and check its source. Offer a direct supported path to add or revise an object or connection, then show the saved change.
+4. **Ask for useful help.** Offer an example creative request and a separate question connecting two sources. Distinguish a proposed edit from an answer; show citations and uncertainty, let the creator accept or reject changes, and make saving and reopening clear.
+5. **Bring it to the table.** From the creator's own material, make a playable Plan, open it in Play and prepare an encounter. Explain Beats and Scenes where they are needed. Show the creator how to deliver the agreed artifact only after its sharing or export path is verified.
+
+Use **demonstrate → guided attempt → independent action** throughout. The first demonstration is brief and dismissible; the written guide and short captioned video remain available. The learner should be able to skip guidance, move between surfaces and return to it without losing their place or work. The tutorial should never claim completion based on a button click alone: a saved page, reviewed graph item or playable scene is the visible outcome.
+
+### A worked first visit
+
+The friend opens Buddy and sees **Make your next one-shot**. They explore the Sizzek example and click a character, follow a connection and open its source. They return to Home, choose **Create your World**, sign in if needed and name it. In the new empty World they choose **Write a first page**, enter a premise and save. They ask Buddy to suggest an atmospheric detail, inspect and accept the change, and reopen the page. They extract and review its people and places, reject an incorrect suggestion, and find an accepted connection on the graph. They can now continue independently or open the next written guide or short video for preparing a scene. This is an intended outcome to validate with the real creator, not evidence that the whole flow currently works.
+
+### Interaction and trust checks
+
+- Make the primary action obvious at desktop and narrow widths, with readable contrast, visible focus and keyboard access. Keep secondary options available without competing for attention.
+- Keep demo content and the creator's World visibly distinct. Explain what is saved, what is only a suggestion, and what is or is not shared; verify the actual handoff before promising a link, export or public access.
+- The requested keyboard help mode explains visible controls without covering them or overlapping other explanations. If simultaneous labels cannot fit, provide an associated, keyboard-navigable fallback. Written guides and videos remain discoverable without the shortcut.
+- Never force a tour, ask unnecessary questions before the user can begin, or equate guidance with a functioning product. Avoid friction by removing unnecessary steps, not by removing source review, authentication or meaningful user choice.
+- Treat “zero friction” as the design ambition to test, not a measured result. Observe the commissioned creator completing the actual agreed work, including what they do outside Buddy, where they need help and whether the result is useful to the recipient.
+
+### Reference patterns and limits
+
+[Weavy's web onboarding](https://mobbin.com/flows/47bd11f5-9c11-4d8d-a1f8-a16ec6e09178?tab=screens) places a create action and tutorial library in its workspace. [Miro's web tutorial](https://mobbin.com/flows/8b9e6af8-0a9c-422f-9285-73e5c96183fb?tab=screens) places explanations beside canvas controls. [beehiiv's web tutorial](https://mobbin.com/flows/2e01960d-3001-4150-9de1-f4e1fa95a825?tab=screens) presents a task sequence toward publishing. These are observed interface patterns, not evidence of effectiveness for Buddy; validate the proposed first visit with its creator rather than copying a tour.
+
 ## The journey
 
 | Stage | User intent and expected visible result | First lesson and gradual release |
