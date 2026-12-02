@@ -353,12 +353,26 @@ submitted release that changes these fixed fields. Keep the forced SSH command,
 deploy key and sudoers grant scoped to the existing dispatcher. A new recovery
 program or infrastructure policy requires a separately reviewed installation.
 
-For each compatible release, review the qualification evidence and the exact
-`manifest.json`, `release.json` and `qualification.json` privately, through
-the release lane. Have an independent reviewer verify the manifest fingerprint
-against the private data. Merge only that fingerprint as one lowercase SHA-256
-line in `deploy/production/app-fence-releases/<candidate-sha>.sha256` on Buddy
-main. Keep release and recovery metadata out of the public repository.
+Review the cutover in this order:
+
+1. Before dispatch, review the pinned release, operator, and preflight
+   evidence privately through the release lane. Identify the archive used
+   in preflight and distinguish a disposable fixture from a production
+   backup. Review the exact `manifest.json`, `release.json`, and
+   `qualification.json` together. Have an independent reviewer verify
+   the manifest fingerprint against these files. Merge only the fingerprint
+   as one lowercase SHA-256 line in
+   `deploy/production/app-fence-releases/<candidate-sha>.sha256`.
+2. During dispatch, the installed operator drains Buddy writers and creates
+   a fresh production App backup. It restores that archive in isolation,
+   checks its fingerprint, rehearses migration and verifies forward recovery.
+   It records the result in the private release journal. It checks the live
+   App stamp and writer closure again before starting production migration.
+   If the restore rehearsal fails, the operator does not start the migration.
+
+Keep release and recovery metadata out of the public repository. The approved
+fingerprint authorizes the workflow to test the pinned release. The fresh
+production restore receipt is produced by that workflow and gates migration.
 
 For v2, package the reviewed inputs with the offline builder. Use the exact
 reviewed program directory and a new private output directory. The pins file
