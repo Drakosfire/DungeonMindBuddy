@@ -1732,11 +1732,13 @@ class _TurnClaimRenewer:
         lease_seconds: int = 120,
         renewal_interval_seconds: int = 30,
         state_lock: Lock | None = None,
+        trace: AgentTurnTraceBuilder | None = None,
     ) -> None:
         self._service = service
         self._turn = turn
         self._lease_seconds = lease_seconds
         self._renewal_interval_seconds = renewal_interval_seconds
+        self._measure_renewal = getattr(trace, "measure_app_storage", nullcontext)
         self._stop = Event()
         self._lock = state_lock or RLock()
         self._session = None
@@ -1769,17 +1771,18 @@ class _TurnClaimRenewer:
                 if self._stop.is_set():
                     return
                 try:
-                    if self._session is not None:
-                        self._turn = self._session.renew(expected_revision=self._claim.revision,
-                            lease_seconds=self._lease_seconds)
-                        continue
-                    self._turn = self._service.renew_turn_claim(
-                        self._turn.world_id,
-                        self._turn.conversation_id,
-                        self._turn.turn_id,
-                        expected_revision=self._turn.revision,
-                        lease_seconds=self._lease_seconds,
-                    )
+                    with self._measure_renewal("turn_claim_renewal_lock_hold"):
+                        if self._session is not None:
+                            self._turn = self._session.renew(expected_revision=self._claim.revision,
+                                lease_seconds=self._lease_seconds)
+                            continue
+                        self._turn = self._service.renew_turn_claim(
+                            self._turn.world_id,
+                            self._turn.conversation_id,
+                            self._turn.turn_id,
+                            expected_revision=self._turn.revision,
+                            lease_seconds=self._lease_seconds,
+                        )
                 except Exception as exc:
                     self._error = exc
                     self._stop.set()
@@ -1799,7 +1802,7 @@ class _ClaimFence:
         self.service = service
         self.trace = trace
         self.pending_build_access = pending_build_access
-        self.renewer = _TurnClaimRenewer(service, turn)
+        self.renewer = _TurnClaimRenewer(service, turn, trace=trace)
 
     @property
     def turn(self) -> Turn:
