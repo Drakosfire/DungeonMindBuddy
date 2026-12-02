@@ -2,6 +2,72 @@
 
 **Baseline reconstruction.** In the retained source-required Build turn, **32.404 s** elapsed after Jev returned the selected-source decision and before the final evidence-selection request went on the wire. The union of named App intervals covered **16.907 s**. The other **15.497 s** includes source work, App operations outside those named intervals, and host preparation. The trace brackets 4.032 s between the end of the settled retrieval pass and the start of App writer-selection authorization. That is the first gap this study instruments. [Production trace and serving image](https://github.com/Drakosfire/DungeonMindBuddy/pull/5522#issuecomment-7346718180)
 
+**Current production finding.** On `6eddc28622`, Jev's five request-to-headers intervals covered **2.541 s** of the **75.795 s** before Build's writer packet was ready. Named App intervals covered **47.846 s**. The new selected-source marks account for all but **64 ms inside one 16.373 s pass**. The whole turn still has **10.829 s** before writer-ready outside retained timed intervals, with 17 ordinary spans omitted. The saved-scene Play control also ran a **2.442 s** Graph statement-query envelope despite an explicit request to stay within the current scene. [Source-work instrumentation and deployment](https://github.com/Drakosfire/DungeonMindBuddy/pull/5528)
+
+## Production matrix after shared source instrumentation
+
+The seven signed-in turns below ran through ordinary Buddy Send on `6eddc28622b5298f8157dc3f634e8c8dee4c44c9`, registry digest `sha256:3894b76c228ae165ab9fb3f46f6da2669b3f69823dfab6a81f8c70ec1413104f`. Each surface used its saved work. The source-required turns asked the same question about the original Longmont Session 3 recap. All six replies reopened after reload under the same durable turn; the three source-required citations reopened and displayed the supporting sentence. This was a browser reopen check. The captured evidence does not include independent byte and digest comparison. Build and Play linked the full document. Plan linked the named recap passage. Build reported partial retrieval. [Image publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46927821279) · [Production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46928413342) · [Build live receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5528#issuecomment-7352575511)
+
+Each browser column is milliseconds from that browser's Send handler. First visible and saved refer to observations before paint. The server offsets below use a separate clock. A dash denotes an unobserved marker. The interrupted browser lost its timing marks when reloaded.
+
+| Ordinary case | Dispatch | Context ready received | First usable DOM | Terminal received | Reply validated | Saved DOM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Build saved page | 7.0 | 7,562.0 | 10,621.6 | 12,335.2 | 12,336.3 | 12,844.5 |
+| Build source | 9.7 | 68,902 | 81,234 | 103,229 | 103,232 | 103,081 |
+| Plan saved page | 232.6 | — | 13,434.9 | 13,005.7 | 13,006.7 | 13,434.9 |
+| Plan source | 236.2 | — | 41,684.5 | 41,298.8 | 41,300.7 | 41,684.5 |
+| Play saved scene | 3.7 | — | 16,913.3 | 16,345.1 | 16,346.5 | 16,913.3 |
+| Play source | 3.8 | — | 48,202.9 | — | — | 48,202.9 |
+| Play reload during delivery | — | — | — | — | — | — |
+
+Build source rendered the saved reply before the original terminal mark. Play source rendered a saved reply while terminal receipt and validation stayed unobserved. The durable history and POST response can reach the UI separately. This capture leaves the exact delivery path for the missing Play marks unresolved. A first Plan control attempt also stayed at “Getting things ready” after Send following a new-conversation click. Its draft remained visible and no corresponding terminal trace was found in the bounded log check. A fresh control after history settled completed. The stall has no correlated trace or proven cause. [Browser timing owner](../../apps/live-control-ui/src/agentInteraction/browserReplyTiming.ts) · [Conversation send and recovery owner](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx)
+
+The interrupted Play browser reloaded while the accepted turn had no assistant reply. The recovery panel initially showed the saved request; the same durable turn then rendered a successful reply without a Retry click. The host retained one live attempt with three Jev calls and one writer call, plus one zero-ms durable replay with no provider dispatch. This verifies browser delivery interruption and saved-history recovery. The server continued to completion.
+
+### Correlated server ledger
+
+Offsets are milliseconds since the turn trace started inside the route. Add `agent-trace-` to each trace suffix to find the allowlisted server record. The durable turn ID correlates the browser card. Writer dispatch is transport entry. The reported model token totals include Jev and the writer. Prices were unavailable for these calls.
+
+| Case | Trace suffix | Durable turn ID | First Jev | Jev calls | Writer ready | Writer dispatch | Reply captured | Durable completion |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Build saved page | `f2423e4b3bbd` | `fea6631c-e6b5-470a-9ef9-04084a18308f` | 2,389.0 | 2 | 8,084.0 | 8,458.7 | 11,122.3 | 11,911.3 |
+| Build source | `fd7aa3282778` | `a6dd7faa-93a2-4a02-9c4e-87677af6ef8e` | 3,046.0 | 5 | 75,794.7 | 77,555.4 | 86,957.2 | 101,452.8 |
+| Plan saved page | `5281b1b3aa12` | `a43fdf6d-3daf-4e41-b71e-a1e9848ffd2d` | 2,307.0 | 2 | 8,381.5 | 8,855.1 | 11,194.4 | 12,393.2 |
+| Plan source | `0b726280fb56` | `db4fa909-b852-4f76-a4ee-c055d05b9e26` | 2,555.3 | 3 | 30,603.8 | 32,754.9 | 37,004.7 | 40,440.5 |
+| Play saved scene | `c594519b89da` | `d5e21cdb-bcb4-4cc3-ba63-8bcbf801438f` | 2,117.1 | 2 | 11,277.3 | 11,883.9 | 13,830.8 | 15,967.0 |
+| Play source | `a2c08b59cd27` | `f99d6133-de04-4fe2-99f6-e61a5d5744f0` | 2,457.3 | 3 | 31,688.9 | 34,230.2 | 39,977.9 | 46,373.8 |
+| Play reload during delivery | `ff91d1ef3bba` | `922167a7-738a-4733-87b9-2f242b19c53e` | 2,374.5 | 3 | 27,862.1 | 29,117.3 | 35,619.9 | 40,950.1 |
+
+The next columns partition the server window through writer-ready. First take the union of named App intervals, then add disjoint Jev dispatch-to-headers time. **Other timed** adds only previously uncovered parts of retained host phases, retrieval-work intervals, and Jev headers-to-body intervals. Runtime-dispatch and admission umbrellas are excluded. The remaining column is time outside those windows. Timed envelopes can still contain work without its own mark. Read-only transactions contribute to the driver commit count, and driver tags do not establish the database's scan work.
+
+| Case | App union, ms | Jev wire, ms | Other timed, ms | Outside timed windows, ms | App rows | SELECT / mutation / commit | Spans retained | Reported tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Build saved page | 5,804.2 | 730.8 | 786.7 | 762.3 | 18 | 251 / 28 / 28 | 25/25 | 3,395 |
+| Build source | 47,845.5 | 2,540.8 | 14,579.6 | 10,828.8 | 44 | 761 / 69 / 72 | 35/52 | 62,205 |
+| Plan saved page | 5,675.8 | 1,119.9 | 539.2 | 1,046.6 | 17 | 189 / 26 / 31 | 26/26 | 9,285 |
+| Plan source | 20,156.1 | 1,249.5 | 4,931.2 | 4,267.0 | 39 | 390 / 51 / 56 | 39/39 | 31,057 |
+| Play saved scene | 5,389.2 | 668.3 | 4,412.1 | 807.7 | 19 | 262 / 37 / 32 | 37/37 | 18,189 |
+| Play source | 21,150.6 | 1,122.0 | 7,768.1 | 1,648.2 | 39 | 528 / 64 / 55 | 42/42 | 53,686 |
+| Play reload during delivery | 18,731.3 | 1,178.9 | 6,398.4 | 1,553.5 | 41 | 536 / 64 / 57 | 42/42 | 54,950 |
+
+All Jev attempts and all named App and retrieval-work rows survived. App counts are for the full turn. Their intervals include nested statement times, decoding and validation, write/readback, and explicit commits. Omitting 17 ordinary spans makes the Build source timed coverage incomplete. The remaining interval on Plan source survives full retention, so trace retention alone cannot explain it. These are single live observations with different passage offers, graph work, packet sizes, and model outputs. They do not isolate the effect of a runtime change or quantify any speedup.
+
+### Source and Graph ownership
+
+| Case | Selected-source windows | Grant groups | Materialization windows | Materialization time, cumulative |
+| --- | ---: | ---: | ---: | ---: |
+| All three saved-work controls | 0 | 0 | 0 | 0 ms |
+| Build source | 1 | 2 | 3 | 1,946.5 ms |
+| Plan source | 1 | 2 | 3 | 1,647.6 ms |
+| Play source | 2 | 4 | 3 | 3,342.4 ms |
+| Play reload during delivery | 2 | 3 | 4 | 2,268.5 ms |
+
+Grant and materialization counts are measured calls to the instrumented boundaries. Multiple grants can occur in one selection. The materialization windows can include authority checks and cannot be added to the enclosing selection or App unions. The Build selection (25,330.0–41,703.2 ms) included 1,421.1 ms of selection validation, two grants, three materializations, and five App progress records. The named App union within this window was 12,915 ms. Validation, grant and materialization windows covered another 9,106 ms, including 5,712 ms overlapping App. The combined coverage left just 64 ms. The wider third-body to fourth-dispatch gap was 17,060.7–49,439.5 ms, including the pass around selection and 3,043 ms of settled offer projection after selection. [Shared source boundary](../../apps/live_control_server/services/corpus_source_navigation.py)
+
+The saved Build and Plan controls have complete retention with no recorded native Graph projection or source materialization. Build still authorized the source-scope decision. Play did record source authority, two existing source-preparation App rows, and a Graph projection, entity search, complete entity read and match catalog. Its source authority spanned 3,273.0–3,922.9 ms and the statement-query envelope ran 3,923.0–6,365.4 ms, between the first Jev response body at 2,703.8 ms and second dispatch at 8,410.6 ms. The reply used the current Run scene and no fresh source body materialization was recorded. The trace establishes that this control went through Graph preparation. It has no explicit skip or routing reason. [Shared preparation and runtime dispatch](../../apps/live_control_server/services/agent_turn_service.py)
+
+The current matrix verifies the shared source instrumentation, saved replies, and delivery interruption recovery. It leaves browser Send preparation in Plan, the missing Play terminal marks, hosted ingress and authentication, pre-acceptance history and receipt work, and saved-history hydration open. It provides no paired hosted estimate of trace overhead. These gaps remain part of the observability gate.
+
 ## Evidence and clocks
 
 The first reconstruction uses the ordinary signed-in Build turn at `5ef3400eac`, server trace `agent-trace-c1fa80b7b1d9`. All 42 named App rows, 18 retrieval-work rows, five Jev attempts, and 41 ordinary spans survived retention. The browser trace joined to the same turn through the first Jev attempt. Use each clock for differences within that process. The receipt supplies identity correlation. It lacks a measured browser/server clock offset and uncertainty for this turn. The prior signed-in matrix supplies cross-surface coverage and failure controls. [Build receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5522#issuecomment-7346718180) · [Cross-surface receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209)
@@ -238,7 +304,7 @@ The same six completed traces separate the writer's transport and App settlement
 
 The Build source trace dropped two App rows after writer-ready, so its 0.855 s is the visible App contribution. Server completion and browser saved render use separate clock origins in this matrix. [Writer correlations and saved-render marks](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209)
 
-1. **Final evidence selection.** Split the 2.700 s of initialization outside its catalog. Clip nested App and catalog intervals before attributing exclusive time.
-2. **Selected sources, ingress and delivery.** Join selection validation, grant-group preparation, source materialization and App progress rows to the shared source grants and outcomes. A grant-group span includes the existing App grant and claim-lock wait. A materialization span includes the World checks and Core work until their owner emits narrower timing. Correlate ASGI ingress and response completion with the turn trace. Existing hosted request timing ends at response-start and has no turn join. Time the hosted request auth, POST stream authorization and route auth at their respective owners. Mark pre-acceptance history load and receipt preparation, and keep saved-history hydration after the turn separate. Preserve unmatched work as explicitly unallocated until it is traced. [Hosted timing](../../apps/live_control_server/main.py) · [Turn route](../../apps/live_control_server/routes/agent.py)
+1. **Final evidence selection.** Clip nested App and catalog intervals before attributing exclusive time. Inspect what remains outside the measured initialization, authorization, and acknowledgement envelopes.
+2. **Ingress and delivery.** Correlate ASGI ingress and response completion with the turn trace. Existing hosted request timing ends at response-start and has no turn join. Time hosted request auth, POST stream authorization, and route auth at their respective owners. Mark pre-acceptance history load and receipt preparation, and keep saved-history hydration after the turn separate. Preserve unmatched work as explicitly unallocated until it is traced. [Hosted timing](../../apps/live_control_server/main.py) · [Turn route](../../apps/live_control_server/routes/agent.py)
 3. **Cost of tracing.** The controlled Build browser comparison covers Send, streamed preview and saved render, plus the separate visualizer action. The local turn POST had exact App work parity in the route-count follow-up. Verify hosted history reads and the production log sink and retain the measured range and clock uncertainty with the deployed traces.
-4. **Production qualification.** Repeat the anchored and source-required matrix on the installed instrumentation revision, with an interrupted or failed case. Record correlation, retention, exclusive work and measured clock uncertainty. Attribute every critical-path interval before closing objective 1.
+4. **Production qualification.** Use the correlated matrix above as the deployed baseline. Recheck the affected ordinary boundaries as each observability PR ships. Record correlation, retention, exclusive work, and measured clock uncertainty. Attribute every critical-path interval before closing objective 1.
