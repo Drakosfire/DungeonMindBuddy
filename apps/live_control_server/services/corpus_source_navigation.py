@@ -236,21 +236,22 @@ class CorpusSourceNavigation:
                  'source_revision': self.revision_metadata(next(h for h,c in owner.catalogs.items() if c.event_id == hit.catalog_event_id))} for hit in matches]}
 
 
-def _navigation_source_authority(adapter):
+def _navigation_source(adapter, *, turn=None):
+    """Resolve source authority and the Graph query joined by pending Build."""
     if adapter.fence is None:
-        return adapter.native_source_authority
-    turn = adapter.fence.turn
+        return adapter.native_source_authority, None
+    if turn is None:
+        turn = adapter.fence.turn
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     if uses_build_source_observation(turn.graph_context_execution):
         from application_state.agent_conversation.build_pending_native import pending_native_owner
         _, _, settlement = pending_native_owner(turn)
-        return settlement.source_authority
+        return settlement.source_authority, settlement.native_query
     from application_state.agent_conversation.native_plan_graph_need import effective_plan_source_authority
-    return effective_plan_source_authority(turn.graph_context_receipt, turn.graph_context_execution.events)
+    return effective_plan_source_authority(turn.graph_context_receipt, turn.graph_context_execution.events), None
 
 
-def _navigation_source_context_matches(adapter, context):
-    authority = _navigation_source_authority(adapter)
+def _navigation_source_context_matches(adapter, context, authority):
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     if adapter.fence is not None and uses_build_source_observation(adapter.fence.turn.graph_context_execution):
         return (context.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
@@ -274,10 +275,11 @@ class NativeBodyNavigation:
     def __init__(self, adapter):
         from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
         from ..integrations.dungeonmind.native_corpus_source import NativeCorpusContext
-        authority = _navigation_source_authority(adapter)
+        authority, _ = _navigation_source(adapter)
         context = getattr(adapter, "native_corpus_context", None)
         if isinstance(authority, NativeCorpusAuthorityV1) and (
-                not isinstance(context, NativeCorpusContext) or not _navigation_source_context_matches(adapter, context)):
+                not isinstance(context, NativeCorpusContext)
+                or not _navigation_source_context_matches(adapter, context, authority)):
             raise ValueError("Native navigation requires its original trusted source context")
         self.adapter = adapter
         self._source_display = None
@@ -378,7 +380,7 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.native_retrieval import source_expansion_selected
         return source_expansion_selected(self.adapter.fence.turn)
 
-    def _scoped_offers(self, rows, search, *, event_nominations=frozenset()):
+    def _scoped_offers(self, rows, search, *, query=None, event_nominations=frozenset()):
         turn = self.adapter.fence.turn
         if type(turn.graph_context_receipt) not in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1):
             return tuple(rows)
@@ -400,12 +402,14 @@ class NativeBodyNavigation:
         rank_opening = (search is not None and pairs is None and not keywords
                         and request_source_discovery_enabled(
                             turn.graph_context_receipt, turn.graph_context_execution))
+        if query is None:
+            query = _navigation_query(turn)
         excluded = post_cutoff_source_pairs(turn.user_text, self._source_display)
         excluded |= post_named_recap_source_pairs(
-            getattr(_navigation_query(turn), "named_recap_bound", None),
+            getattr(query, "named_recap_bound", None),
             self._source_display,
         )
-        focus = (getattr(_navigation_query(turn), "episode_campaign_focus", None)
+        focus = (getattr(query, "episode_campaign_focus", None)
                  if search is not None else None)
         if pairs is None and not keywords and not rank_opening and not excluded and focus is None:
             return tuple(rows)
@@ -560,8 +564,10 @@ class NativeBodyNavigation:
                 or plan_opening_excludes_corpus_discovery(turn.graph_context_execution.events)):
             return
         request_owned = request_source_discovery_enabled(turn.graph_context_receipt, turn.graph_context_execution)
-        if (not (request_owned or initial_source_discovery_enabled(turn.graph_context_execution))
-                or not isinstance(_navigation_source_authority(self.adapter), NativeCorpusAuthorityV1)):
+        if not (request_owned or initial_source_discovery_enabled(turn.graph_context_execution)):
+            return
+        authority, _ = _navigation_source(a, turn=turn)
+        if not isinstance(authority, NativeCorpusAuthorityV1):
             return
         grant_type = NativePlanRequestSearchAuthorizedV1 if request_owned else NativeInitialSourceSearchAuthorizedV1
         method = 'authorize_native_plan_request_search' if request_owned else 'authorize_initial_native_source_search'
@@ -610,7 +616,8 @@ class NativeBodyNavigation:
                 kind='Source lexical navigation; not evidence or semantic completeness'))
             return tuple(rows)
         turn = self.adapter.fence.turn
-        if not isinstance(_navigation_source_authority(self.adapter), NativeCorpusAuthorityV1):
+        authority, query = _navigation_source(self.adapter, turn=turn)
+        if not isinstance(authority, NativeCorpusAuthorityV1):
             return ()
         grant, search, auths, reads = self._events()
         from application_state.agent_conversation.native_corpus import (
@@ -659,7 +666,7 @@ class NativeBodyNavigation:
                 label="Search admitted native source sections for the current question",
                 kind="Source lexical navigation; not evidence or semantic completeness"))
             rows.extend(self._keyword_offers())
-            return self._scoped_offers(rows, search)
+            return self._scoped_offers(rows, search, query=query)
         plan = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None) == "plan"
 
         def opened(catalog, start, end, *, section_vote=False):
@@ -710,14 +717,14 @@ class NativeBodyNavigation:
                 rows.append(RetrievalCandidate(handle=handle,
                     label="Read full document: " + name + " · matched terms: " + ", ".join(terms),
                     kind="Explicit full-document read"))
-        return self._scoped_offers(rows, search, event_nominations=event_nominations)
+        return self._scoped_offers(rows, search, query=query, event_nominations=event_nominations)
 
     def examined(self):
         from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1, native_corpus_search_handle
         if self.adapter.fence is None:
             return ()
         turn = self.adapter.fence.turn
-        authority = _navigation_source_authority(self.adapter)
+        authority, _ = _navigation_source(self.adapter, turn=turn)
         if authority is None:
             return ()
         if not isinstance(authority, NativeCorpusAuthorityV1):
@@ -821,7 +828,10 @@ class NativeBodyNavigation:
         )
         a = self.adapter
         context = getattr(a, "native_corpus_context", None)
-        if not isinstance(context, NativeCorpusContext) or not _navigation_source_context_matches(a, context):
+        if not isinstance(context, NativeCorpusContext):
+            raise ValueError("Native navigation requires its original trusted source context")
+        authority, _ = _navigation_source(a)
+        if not _navigation_source_context_matches(a, context, authority):
             raise ValueError("Native navigation requires its original trusted source context")
         reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
 
