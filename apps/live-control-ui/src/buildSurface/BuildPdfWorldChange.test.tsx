@@ -8,6 +8,8 @@ import { canChangeWorld } from "../selectedWorld/worldChangeGuard";
 import { BuildPdfStatblockReview } from "./BuildPdfStatblockReview";
 import { CompactAppNavigation } from "../chrome/CompactAppNavigation";
 
+const authHarness = vi.hoisted(() => ({ status: "local_operator" as "local_operator" | "authenticated" }));
+vi.mock("../auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({ status: authHarness.status, subject: authHarness.status === "authenticated" ? "owner" : null, displayName: "Owner" }) }));
 vi.mock("../api/liveApi", async importOriginal => ({ ...await importOriginal<typeof import("../api/liveApi")>(), authenticatedApiFetch: vi.fn(), listWorldContainers: vi.fn(), createWorldContainer: vi.fn() }));
 vi.mock("../selectedWorld/SelectedWorldContext", () => ({
   useSelectedWorld: () => ({ kind: "managed", worldId: "world-a", name: "World A" }),
@@ -17,7 +19,7 @@ vi.mock("../selectedWorld/SelectedWorldContext", () => ({
 vi.mock("./BuildPdfPreview", () => ({ PdfPages: () => null }));
 vi.mock("../chrome/AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatus: () => null }));
 vi.mock("../workspaceLifecycle/WorkspaceTrashControl", () => ({ WorkspaceTrashControl: () => null }));
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); authHarness.status = "local_operator"; });
 
 it("keeps an unsaved review when selecting or creating a World, and permits selection after saving", async () => {
   window.history.replaceState({}, "", "/build?world=world-a&pdfReview=review");
@@ -116,4 +118,54 @@ it("does not prompt for a no-op Build link and permits an explicit discard to an
   expect(confirm).toHaveBeenCalledTimes(1);
   expect(window.location.pathname + window.location.search).toBe("/graph?world=world-a");
   confirm.mockRestore();
+});
+
+it("requires a review save before sign-out and keeps a modal open until logout resolves", async () => {
+  authHarness.status = "authenticated";
+  window.history.replaceState({}, "", "/build?world=world-a&pdfReview=review");
+  const regions = [{ source_revision_id: "srev:test", content_sha256: "a".repeat(64), page: 2, left: 0, top: 0, right: 1, bottom: 1 }];
+  vi.mocked(authenticatedApiFetch).mockImplementation(async (_path, init) => {
+    const definition = init?.method === "PUT" ? JSON.parse(String(init.body)).definition : baseCandidateDefinition();
+    return { response: Response.json({ revision: init?.method === "PUT" ? 5 : 4, definition, regions }) } as Awaited<ReturnType<typeof authenticatedApiFetch>>;
+  });
+  let finishLogout!: (response: Response) => void;
+  const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { finishLogout = resolve; }));
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  render(<><CompactAppNavigation activeRoute="build" /><BuildPdfStatblockReview worldId="world-a" reviewId="review" /></>);
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="Signing out"]')!;
+  const showModal = vi.fn(() => dialog.setAttribute("open", ""));
+  Object.defineProperty(dialog, "showModal", { value: showModal });
+  Object.defineProperty(dialog, "close", { value() { dialog.removeAttribute("open"); } });
+  const name = await screen.findByRole("textbox", { name: "Creature name" });
+  fireEvent.change(name, { target: { value: "Unsaved creature" } });
+  await user.click(screen.getByLabelText("Account: Owner"));
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(screen.getByText("Save your statblock review draft, then try signing out again.")).toBeInTheDocument();
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(name).toHaveValue("Unsaved creature");
+  await user.click(screen.getByRole("button", { name: "Save review draft" }));
+  await waitFor(() => expect(screen.getByText("Draft saved")).toBeInTheDocument());
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(showModal).toHaveBeenCalledTimes(1);
+  expect(dialog).toHaveAttribute("open");
+  expect(fetchMock).toHaveBeenCalledWith("/api/auth/logout", expect.objectContaining({ method: "POST", credentials: "same-origin" }));
+  expect(fireEvent(dialog, new Event("cancel", { cancelable: true }))).toBe(false);
+  finishLogout(new Response(null, { status: 503 }));
+  expect(await screen.findByText("Sign-out failed. Try again.")).toBeInTheDocument();
+  expect(dialog).not.toHaveAttribute("open");
+});
+
+it("does not post logout when the protective modal cannot open", async () => {
+  authHarness.status = "authenticated";
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  render(<CompactAppNavigation activeRoute="build" />);
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="Signing out"]')!;
+  Object.defineProperty(dialog, "showModal", { value() { throw new Error("unavailable"); } });
+  await user.click(screen.getByLabelText("Account: Owner"));
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(screen.getByText("Sign-out failed. Try again.")).toBeInTheDocument();
 });
