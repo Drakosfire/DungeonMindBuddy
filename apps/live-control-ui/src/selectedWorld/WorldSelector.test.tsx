@@ -52,6 +52,27 @@ describe("World selector", () => {
     expect(listWorldContainers).toHaveBeenCalledTimes(1);
   });
 
+  it("shows an opening state until the selected World resolves", async () => {
+    let resolve!: (value: Awaited<ReturnType<typeof listWorldContainers>>) => void;
+    vi.mocked(listWorldContainers).mockReturnValue(new Promise((done) => { resolve = done; }));
+    render(<SelectedWorldProvider locationSnapshot="/plan?world=world-b"><WorldSelector compact /></SelectedWorldProvider>);
+    expect(screen.getByRole("button", { name: "Opening World…; choose another World" })).toHaveTextContent("Opening World…");
+    await act(async () => resolve({ schema_version: "dmb_world_container_registry_v1", records: [{
+      schema_version: "dmb_world_container_record_v1", world_id: "world-b", name: "World B",
+      source_root_relpath: "corpus/world-b", created_at: "2026-01-01T00:00:00Z",
+    }] }));
+    expect(await screen.findByRole("button", { name: "Switch World: World B" })).toBeInTheDocument();
+  });
+
+  it("retains the unavailable state and retry option when selection fails", async () => {
+    vi.mocked(listWorldContainers).mockRejectedValue(new Error("registry unavailable"));
+    const user = userEvent.setup();
+    render(<SelectedWorldProvider locationSnapshot="/plan?world=missing"><WorldSelector compact /></SelectedWorldProvider>);
+    const trigger = await screen.findByRole("button", { name: "Switch World: Unavailable" });
+    await user.click(trigger);
+    expect(await screen.findByRole("button", { name: "Retry selection" })).toBeInTheDocument();
+  });
+
   it("explains that a new World reserves identity without promising native graph setup", async () => {
     vi.mocked(listWorldContainers).mockResolvedValue({
       schema_version: "dmb_world_container_registry_v1",
