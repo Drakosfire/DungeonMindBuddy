@@ -583,10 +583,13 @@ print(json.dumps({'sha256': checksum, 'fingerprint': fingerprint['digest']}))
             assert inspect(identifier)["Config"]["Labels"]["buddy.test.owner"] == OWNER
             docker("stop", "--time", "12", identifier, ok=False, timeout=22)
         # docker stop can return before automatic removal has completed.
-        for _ in range(21):
-            if not docker("ps", "-aq", "--filter", "label=" + owner_label).stdout.split():
+        deadline = time.monotonic() + 5
+        while (remaining := deadline - time.monotonic()) > 0:
+            if not docker(
+                "ps", "-aq", "--filter", "label=" + owner_label, timeout=remaining
+            ).stdout.split():
                 break
-            time.sleep(0.25)
+            time.sleep(min(0.25, max(0, deadline - time.monotonic())))
         else:
             raise RuntimeError("Owned rehearsal containers remain after stop")
         networks = docker(
