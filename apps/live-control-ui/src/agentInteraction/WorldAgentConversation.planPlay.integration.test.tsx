@@ -2080,6 +2080,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await screen.findByText("Saved Build answer");
     await waitFor(() => expect(mark("saved-reply-render")).toBeDefined());
     expect(mark("saved-reply-render").startTime).toBeGreaterThan(mark("terminal-received").startTime);
+    const article = screen.getByText("Saved Build answer").closest("article")!;
+    fireEvent.click(within(article).getByText("Trace", {selector:"summary"}));
+    fireEvent.click(within(article).getByRole("tab", {name:"Diagnostics"}));
+    const work = await within(article).findByRole("table", {name:"Browser Send preparation"});
+    expect(work).toHaveTextContent("Save recovery request");
+    expect(work).not.toHaveTextContent("Unobserved");
   });
 
   it.each([
@@ -2160,7 +2166,18 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(diagnostics).toHaveTextContent("Saved reply rendered");
     expect(diagnostics).toHaveTextContent(`${(mark("saved-reply-render").startTime - mark("send").startTime).toFixed(1)} ms`);
     if (!validReply) expect(diagnostics).toHaveTextContent("Reply validatedUnobserved");
-
+    const work = within(diagnostics).getByRole("table", {name:"Browser Send preparation"});
+    const recovery = within(work).getByRole("row", {name:/Save recovery request/});
+    const recoveryEnd = parseFloat(within(recovery).getAllByRole("cell")[1].textContent!);
+    const dispatchMs = mark("request-dispatch").startTime - mark("send").startTime;
+    expect(recoveryEnd).toBeLessThanOrEqual(Number(dispatchMs.toFixed(1)));
+    if (surface === "plan") {
+      const revision = within(work).getByRole("row", {name:/Read and verify committed Plan revision/});
+      const revisionEnd = parseFloat(within(revision).getAllByRole("cell")[1].textContent!);
+      expect(revisionEnd).toBeLessThanOrEqual(parseFloat(within(recovery).getAllByRole("cell")[0].textContent!));
+    } else {
+      expect(work).not.toHaveTextContent("committed Plan revision");
+    }
   });
 
   it.each([

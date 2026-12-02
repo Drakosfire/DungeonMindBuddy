@@ -1,5 +1,5 @@
 import './BuddyEvidence.css';
-import type { BrowserReplyPhase, BrowserReplyTiming } from '../../agentInteraction/browserReplyTiming';
+import type { BrowserReplyPhase, BrowserReplyTiming, BrowserSendStep } from '../../agentInteraction/browserReplyTiming';
 import type { WorldAgentConversationHistoryTurn } from '../../api/types';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
@@ -24,6 +24,13 @@ const browserPhaseLabels: Record<BrowserReplyPhase, string> = {
   "saved-reply-render": "Saved reply rendered",
   "failure-render": "Failure rendered",
 };
+const browserSendLabels: Record<BrowserSendStep, string> = {
+  "working-context": "Capture working context",
+  "conversation-start": "Start and verify conversation",
+  "committed-revision": "Read and verify committed Plan revision",
+  "authoring-capture": "Bind Plan authoring context",
+  "recovery-envelope": "Save recovery request",
+};
 
 export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: {
   open: boolean;
@@ -35,6 +42,7 @@ export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: 
   if (!open || tab !== 'diagnostics' || !timing?.matchesSaved(turn, conversationId)) return null;
   const elapsed = timing.elapsedFromSend();
   if (!elapsed) return null;
+  const sendIntervals = timing.sendIntervals();
   return <section aria-label="Browser reply timing">
     <h4>Browser reply timing</h4>
     <p>Elapsed from the Send handler on this browser. Render marks observe the reply DOM before paint.</p>
@@ -42,6 +50,15 @@ export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: 
       <dt>{browserPhaseLabels[phase]}</dt>
       <dd>{elapsedMs === null ? 'Unobserved' : `${elapsedMs.toFixed(1)} ms`}</dd>
     </div>)}</dl>
+    {sendIntervals.length > 0 && <table aria-label="Browser Send preparation">
+      <thead><tr><th>Work</th><th>Start from Send</th><th>End from Send</th><th>Elapsed</th></tr></thead>
+      <tbody>{sendIntervals.map(({step, startMs, endMs}) => <tr key={step}>
+        <th scope="row">{browserSendLabels[step]}</th>
+        <td>{startMs.toFixed(1)} ms</td>
+        <td>{endMs === null ? 'Unobserved' : `${endMs.toFixed(1)} ms`}</td>
+        <td>{endMs === null ? 'Unobserved' : `${(endMs - startMs).toFixed(1)} ms`}</td>
+      </tr>)}</tbody>
+    </table>}
   </section>;
 }
 

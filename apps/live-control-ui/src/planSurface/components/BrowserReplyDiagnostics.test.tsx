@@ -8,6 +8,9 @@ it("reads local marks only for the matching current turn with Diagnostics open",
   const timing = new BrowserReplyTiming("build", "scope", "client", performance.now());
   timing.conversationId = "conversation";
   timing.idempotencyKey = "correlation";
+  const finish = timing.startSendWork("recovery-envelope");
+  expect(timing.startSendWork("recovery-envelope")).toBeUndefined();
+  finish?.();
   timing.mark("saved-reply-render", undefined, "saved");
   const turn = {
     turn_id: "saved", idempotency_key: "correlation",
@@ -26,9 +29,13 @@ it("reads local marks only for the matching current turn with Diagnostics open",
     expect(screen.queryByRole("region", {name:"Browser reply timing"})).not.toBeInTheDocument();
     rerender(panel(true));
     expect(screen.getByRole("region", {name:"Browser reply timing"})).toHaveTextContent("Saved reply rendered");
+    const sendWork = screen.getByRole("table", {name:"Browser Send preparation"});
+    expect(sendWork).toHaveTextContent("Save recovery request");
+    expect(sendWork).not.toHaveTextContent("Unobserved");
     expect(read).toHaveBeenCalled();
 
     new BrowserReplyTiming("build", "scope", "new-client", performance.now());
+    expect(timing.sendIntervals()).toEqual([]);
     read.mockClear();
     rerender(panel(true));
     expect(read).not.toHaveBeenCalled();
