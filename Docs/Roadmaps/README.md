@@ -8,6 +8,12 @@ roadmap for the connected Buddy demonstration. Its bounded assignment is
 The [2026-09-26 reconciliation](../Reports/REPORT-DEMO-roadmap-reconciliation-2026-09-26.md)
 records the transfer and ownership boundaries.
 
+## Shared retrieval
+
+The [shared retrieval execution roadmap](ROADMAP-shared-retrieval.md) records
+the Build, Plan, and Play goal, the observability-first delivery sequence, and
+the production acceptance evidence required to finish.
+
 ## Independent authorities
 
 - [`../Design/ARCHITECTURE-campaign-supergraph.md`](../Design/ARCHITECTURE-campaign-supergraph.md)
