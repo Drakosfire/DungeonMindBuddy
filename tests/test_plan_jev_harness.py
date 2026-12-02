@@ -57,8 +57,30 @@ def route_case(a,tmp_path,*,status='completed'):
 
 
 def test_turn_service_plan_harness_delivers_and_replays_without_another_call(plan_adapter,tmp_path):
+    from time import monotonic
+    from apps.live_control_server.services.agent_turn_http_timing import AgentTurnHttpTiming, active_turn_http_timing
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+
     harness,decisions,wire,kwargs=route_case(plan_adapter,tmp_path)
-    response=execute_agent_turn(plan_adapter.request,**kwargs)
+    timing = AgentTurnHttpTiming(monotonic())
+    trace_builder = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=plan_adapter.request.turn_id,
+        runtime="pending", backend="pending", mode="pending")
+    timing.trace_id = trace_builder.trace_id
+    token = active_turn_http_timing.set(timing)
+    try:
+        response = execute_agent_turn(plan_adapter.request, trace_builder=trace_builder, **kwargs)
+    finally:
+        active_turn_http_timing.reset(token)
+    offsets = timing.offsets_ms
+    markers = [offsets[name] for name in (
+        "turn_trace_log_emit_end", "fresh_reply_receipt_projection_start", "receipt_trace_finalize_start",
+        "receipt_trace_log_emit_end", "receipt_base_context_projection_start", "receipt_base_context_projection_end",
+        "receipt_variant_response_start", "receipt_variant_response_end", "fresh_reply_receipt_projection_end",
+        "fresh_reply_response_dump_start", "fresh_reply_response_dump_end",
+        "fresh_reply_response_validation_start", "fresh_reply_response_validation_end",
+    )]
+    assert markers == sorted(markers)
+    assert "app_storage" not in timing.log_record()
     assert response.answer.status=='ok' and 'proposed visit' in response.answer.text
     assert response.plan_context.delivery_replay is False
     assert response.primary_work.content_basis == plan_adapter.work.content_basis

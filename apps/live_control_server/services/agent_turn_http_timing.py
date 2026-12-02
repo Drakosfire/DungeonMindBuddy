@@ -17,6 +17,7 @@ class AgentTurnHttpTiming:
     started_monotonic: float
     offsets_ms: dict[str, float] = field(default_factory=dict)
     trace_id: str | None = None
+    storage: dict[str, dict] = field(default_factory=dict, kw_only=True)
 
     def mark(self, boundary: str, at: float | None = None) -> None:
         if boundary not in self.offsets_ms:
@@ -31,20 +32,6 @@ class AgentTurnHttpTiming:
         finally:
             self.mark(f"{boundary}_end")
 
-    def log_record(self) -> dict:
-        return {"trace_id": self.trace_id, "offsets_ms": self.offsets_ms.copy()}
-
-
-@dataclass(slots=True)
-class AgentReadHttpTiming(AgentTurnHttpTiming):
-    receipt_header: bytes = field(kw_only=True)
-    log_key: str = field(kw_only=True)
-    trace_id: str = field(default_factory=lambda: uuid4().hex)
-    rows: int | None = None
-    body_bytes: int = 0
-    warmup: str = "not_scheduled"
-    storage: dict[str, dict] = field(default_factory=dict)
-
     @contextmanager
     def measure_storage(self, boundary: str):
         with self.phase(boundary), observe_storage() as metrics:
@@ -57,6 +44,22 @@ class AgentReadHttpTiming(AgentTurnHttpTiming):
                                "elapsed_ms": round(item.elapsed_ns / 1_000_000, 1)}
                         for name, item in metrics.items()
                     }
+
+    def log_record(self) -> dict:
+        record = {"trace_id": self.trace_id, "offsets_ms": self.offsets_ms.copy()}
+        if self.storage:
+            record["app_storage"] = self.storage.copy()
+        return record
+
+
+@dataclass(slots=True)
+class AgentReadHttpTiming(AgentTurnHttpTiming):
+    receipt_header: bytes = field(kw_only=True)
+    log_key: str = field(kw_only=True)
+    trace_id: str = field(default_factory=lambda: uuid4().hex)
+    rows: int | None = None
+    body_bytes: int = 0
+    warmup: str = "not_scheduled"
 
     def log_record(self) -> dict:
         return {**AgentTurnHttpTiming.log_record(self), "rows": self.rows,
@@ -76,3 +79,11 @@ def trace_log_phase(trace_id: str | None, phase: str):
         return nullcontext()
     prefix = "turn_trace" if trace_id == timing.trace_id else "receipt_trace"
     return timing.phase(f"{prefix}_{phase}")
+
+
+def reply_projection_phase(boundary: str, *, app_storage: bool = False):
+    """Use the turn POST clock for fixed response construction boundaries."""
+    timing = active_turn_http_timing.get()
+    if timing is None:
+        return nullcontext()
+    return timing.measure_storage(boundary) if app_storage else timing.phase(boundary)
