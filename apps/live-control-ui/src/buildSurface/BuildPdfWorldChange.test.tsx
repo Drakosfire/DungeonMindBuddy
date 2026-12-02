@@ -42,6 +42,9 @@ it("keeps an unsaved review when selecting or creating a World, and permits sele
   expect(name).toHaveValue("Unsaved creature");
   await user.click(screen.getByRole("button", { name: "Save review draft" }));
   await waitFor(() => expect(screen.getByText("Draft saved")).toBeInTheDocument());
+  await user.click(screen.getByRole("button", { name: "Start creating a World" }));
+  await user.click(screen.getByRole("button", { name: "Switch World: World A" }));
+  expect(screen.queryByText(/Save your statblock review draft before/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "World B" }));
   expect(window.location.search).toBe("?world=world-b");
 });

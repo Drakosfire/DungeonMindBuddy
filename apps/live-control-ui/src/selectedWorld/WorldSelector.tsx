@@ -123,10 +123,12 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
       if (event.key !== "Escape" || !open) return;
       event.preventDefault();
       event.stopPropagation();
+      setWorldChangeError(null);
       setOpen(false);
       (opener.current === "create" ? createTrigger : selectTrigger).current?.focus();
     }}>
       {compact ? <button ref={createTrigger} className="app-world-selector__create" type="button" aria-label="Start creating a World" aria-controls={menuId} aria-expanded={open && createIntent} onClick={() => {
+        setWorldChangeError(null);
         opener.current = "create";
         if (open && createIntent) {
           setOpen(false);
@@ -137,6 +139,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
         if (!open) void refresh();
       }}>Create World</button> : null}
       <button ref={selectTrigger} type="button" aria-controls={menuId} aria-expanded={open} aria-label={compact ? compactAction : undefined} title={compact ? compactAction : undefined} onClick={() => {
+        setWorldChangeError(null);
         opener.current = "select";
         if (open && createIntent) {
           setCreateIntent(false);
