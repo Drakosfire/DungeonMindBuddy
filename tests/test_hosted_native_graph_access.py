@@ -834,6 +834,65 @@ def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch):
     assert repository.get_revision(reserved.native_world_id, receipt.published_revision_id) is not None
 
 
+def test_graph_open_rejects_semantic_successor_to_valid_genesis(hosted, monkeypatch):
+    from datetime import datetime, UTC
+    from application_state.world_catalog.types import NativeGraphProvisioningRecord
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from dungeonmind.application.vnext.materialization import encode_native_graph_payload
+    from dungeonmind.contracts.vnext import Entity
+    from dungeonmind.contracts.vnext.knowledge import PublishKnowledgeRevisionCommand
+    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
+
+    x = hosted
+    reserved = NativeGraphProvisioningRecord(
+        native_world_id="world:" + "3" * 32, provisioning_id="provision:" + "4" * 32,
+    )
+    x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
+    repository = InMemoryNativeSourceEvidenceRepository()
+    monkeypatch.setattr(source, "_repository", lambda: repository)
+    source._ensure_native_source_space(repository, "managed", reserved.native_world_id)
+    root = repository.get_revision(reserved.native_world_id, repository.get_head(reserved.native_world_id).head_revision_id)
+    repository.publish_revision(PublishKnowledgeRevisionCommand(
+        space_id=reserved.native_world_id, parent_revision_id=root.revision.revision_id,
+        expected_parent_revision_id=root.revision.revision_id, operation_ids=["semantic-successor"],
+        graph_schema=root.revision.graph_schema,
+        graph_payload=encode_native_graph_payload(entities={"ent:unreviewed": Entity(entity_id="ent:unreviewed")},
+                                                 assertions={}, aliases={}, evidence={}),
+        domain_contract_ref=root.revision.domain_contract_ref,
+        semantic_profile_ref=root.revision.semantic_profile_ref, created_at=datetime(2026, 11, 10, tzinfo=UTC),
+    ))
+    head = repository.get_head(reserved.native_world_id)
+    path = access.WORLD_INITIALIZE_GRAPH_PATH + "?managed_world_id=managed"
+    assert x.client.request("POST", path).status_code == 503
+    assert x.records["managed"].native_graph_binding == reserved
+    assert repository.get_head(reserved.native_world_id) == head
+
+
+def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeypatch):
+    from application_state.world_catalog.types import NativeGraphProvisioningRecord
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
+
+    x = hosted
+    reserved = NativeGraphProvisioningRecord(
+        native_world_id="world:" + "5" * 32, provisioning_id="provision:" + "6" * 32,
+    )
+    x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
+    repository = InMemoryNativeSourceEvidenceRepository()
+    monkeypatch.setattr(source, "_repository", lambda: repository)
+    original = source._ensure_native_source_space
+    def change_reservation(*args, **kwargs):
+        original(*args, **kwargs)
+        changed = reserved.model_copy(update={"provisioning_id": "provision:" + "7" * 32})
+        x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": changed})
+    monkeypatch.setattr(source, "_ensure_native_source_space", change_reservation)
+    path = access.WORLD_INITIALIZE_GRAPH_PATH + "?managed_world_id=managed"
+    assert x.client.request("POST", path).status_code == 409
+    assert x.records["managed"].native_graph_binding.status == "provisioning"
+    assert x.records["managed"].native_graph_binding.provisioning_id == "provision:" + "7" * 32
+    assert repository.get_head(reserved.native_world_id) is not None
+
+
 def test_owner_collection_returns_only_allowlisted_owned_sanitized_records(hosted):
     x = hosted
     before = _snapshot(x.lane.repo)
