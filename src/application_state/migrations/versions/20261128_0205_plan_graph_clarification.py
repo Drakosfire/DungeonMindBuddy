@@ -71,14 +71,12 @@ _CLARIFICATION = """
 """
 
 
-def upgrade():
-    conn = op.get_bind()
-    conn.exec_driver_sql("LOCK TABLE agent.turn IN ACCESS EXCLUSIVE MODE")
+def storage_definition():
     if _native._NATIVE.count(_ANCHOR) != 1:
         raise RuntimeError('Native completion predicate changed before Plan clarification migration')
     predicate = _native._NATIVE.replace(_ANCHOR, _CLARIFICATION, 1)
     parameters = ','.join(name + ' ' + kind for name, kind in _shape._ARGS)
-    conn.exec_driver_sql('CREATE FUNCTION ' + _FUNCTION + '(' + parameters + ''')
+    return ('CREATE FUNCTION ' + _FUNCTION + '(' + parameters + ''')
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE CALLED ON NULL INPUT
 PARALLEL SAFE SECURITY INVOKER SET search_path=pg_catalog AS $plan_clarification$
 BEGIN
@@ -91,6 +89,12 @@ BEGIN
     RETURN COALESCE((''' + predicate + '''),FALSE);
 END
 $plan_clarification$''')
+
+
+def upgrade():
+    conn = op.get_bind()
+    conn.exec_driver_sql("LOCK TABLE agent.turn IN ACCESS EXCLUSIVE MODE")
+    conn.exec_driver_sql(storage_definition())
     definition = conn.exec_driver_sql(
         "SELECT pg_get_functiondef('agent.validate_turn_graph_write()'::regprocedure)"
     ).scalar_one()

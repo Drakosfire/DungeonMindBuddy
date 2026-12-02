@@ -54,11 +54,9 @@ _FUNCTION = 'agent.pending_build_storage_shape_once'
 _CALL = _FUNCTION + '(' + ','.join(name for name, _ in _ARGS) + ')'
 
 
-def upgrade():
+def storage_definition():
     parameters = ','.join(name + ' ' + kind for name, kind in _ARGS)
-    conn = op.get_bind()
-    conn.exec_driver_sql("LOCK TABLE agent.turn IN ACCESS EXCLUSIVE MODE")
-    conn.exec_driver_sql('CREATE FUNCTION ' + _FUNCTION + '(' + parameters + ''')
+    return ('CREATE FUNCTION ' + _FUNCTION + '(' + parameters + ''')
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE CALLED ON NULL INPUT
 PARALLEL SAFE SECURITY INVOKER SET search_path=pg_catalog AS $pending_storage$
 BEGIN
@@ -71,6 +69,12 @@ BEGIN
     RETURN COALESCE((''' + _PENDING + '''),FALSE);
 END
 $pending_storage$''')
+
+
+def upgrade():
+    conn = op.get_bind()
+    conn.exec_driver_sql("LOCK TABLE agent.turn IN ACCESS EXCLUSIVE MODE")
+    conn.exec_driver_sql(storage_definition())
     owner = import_module(
         'application_state.migrations.versions.20261123_0196_turn_lifecycle_write_guard'
     )
