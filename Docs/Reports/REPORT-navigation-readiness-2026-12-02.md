@@ -1,0 +1,26 @@
+# Navigation readiness: first-World audit
+
+**Observed 2 December 2026.** This report covers the shared navigation and immediate World chooser, not the readiness of every Buddy surface. The deployed navigation candidate was `ee4cf03fc8cde82ebb3a801ff8905b40bfe756d7`, activated by [deployment run 46954321330](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46954321330). The preceding navigation release was also checked in signed-in and signed-out browser sessions. Results are observations by the author, not a usability study or accessibility certification.
+
+## What a creator can do
+
+- The shared navigation presents Home, Build, Plan, Play, Graph, Ingest and Combat Tracker in that order. The active destination has a theme-accented state. The unfinished tour is no longer offered or mounted; focused tests check that saved tour data is left intact ([#5555](https://github.com/Drakosfire/DungeonMindBuddy/pull/5555)).
+- A signed-in user can select a World or choose **Create World** directly. In the production browser, an isolated World named **Navigation Readiness Audit — December 2026** was created from Home, selected, and reopened after refresh. Its Home linked to Build, which opened the empty Build workspace with first-step choices. The World was retained for future audit use.
+- With Sizzek selected, navigation links retained that World. At 390 × 844, destinations wrapped instead of requiring horizontal scrolling. A long World name was visually truncated while the full name remained in the chooser's accessible label. The responsive visual order now follows keyboard order ([#5557](https://github.com/Drakosfire/DungeonMindBuddy/pull/5557), [#5561](https://github.com/Drakosfire/DungeonMindBuddy/pull/5561)).
+- The create form receives focus when ready, Escape returns focus to its opener, and loading no longer claims creation is unavailable. A delayed-response test checks that the form does not steal focus after a user moves elsewhere. The chooser names Graph or Plan when that is where creation will open, and explains the new-World graph limitation in plain language ([#5563](https://github.com/Drakosfire/DungeonMindBuddy/pull/5563)).
+
+## Remaining gaps and next owners
+
+| Priority | Finding and reproduction | Owning area / next action |
+| --- | --- | --- |
+| High | A freshly created World has no usable native Graph binding. Create a World, choose Graph, and the workspace reports that the graph is unavailable; refresh preserves the World but does not initialize the graph. The Graph state offers a path back to Build. | World creation and Graph initialization. Provide an immediately usable empty graph and verify creation, isolation and reopen through the real app. Navigation cannot supply the missing graph. |
+| High | The observed signed-out Home showed the mill sample, and Graph reported its hosted playground unavailable. The reordered navigation was visible, but the Sizzek demo was not verified as a working guest destination. | Guest release and onboarding owners. Restore or enable the ordinary signed-out Sizzek surfaces before adding a navigation promise to them; verify the deployed configuration and actual guest actions. |
+| Medium | The signed-in no-World Home currently says “Choose a World” and offers a chooser. The new navigation button makes creation reachable, but this alone does not establish that a first-time creator understands what to make or where to begin. | First-World onboarding and Home. Test with the commissioned creator; connect the existing Home and Build experience to the one-shot brief and gradual teaching design. |
+| Medium | The requested keyboard help mode and its non-overlapping control explanations were not tested or delivered by these navigation changes. | Contextual help owner. Verify coverage, keyboard access, dense-layout placement, and that labels do not obscure or overlap their controls. |
+| Medium | The navigation remains visually restrained compared with the aspirational surface mockups. Gold/teal active states and mobile wrapping were visually checked, but overall delight and discoverability have not been validated with the intended creator. | Design and onboarding. Observe an actual first-use session and use its findings to prioritize further polish. |
+
+## Evidence and limits
+
+Focused tests for the final selector and compact navigation change passed 34 cases. Local desktop and narrow browser checks covered the default and Deep Teal appearance. Live checks covered signed-in no-World, Sizzek, a long World name, and a newly created World; signed-out Home and navigation were checked on the immediately preceding release. Readiness and signed-out authentication passed in the deployment workflow. The final release's signed-in chooser, Graph destination label and Escape focus were checked in the browser.
+
+These checks do not prove that a new user can navigate without explanation, that every surface works in the new World, or that a screen reader has been tested end to end. The production creation check did not create a document or test ingestion. No independent creator has yet attempted the journey. The broader [onboarding roadmap](../Roadmaps/ROADMAP-first-world-onboarding.md) owns those validations and the tutorials and videos.
