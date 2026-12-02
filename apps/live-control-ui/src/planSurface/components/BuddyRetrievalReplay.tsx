@@ -3,8 +3,6 @@ import { ReplayNodeFinding } from "./ReplayNodeFinding"
 import { NodeOverview } from "../../graphLens/NodeOverview"
 import { GraphNodeViewer } from "../../graphLens/GraphNodeViewer"
 import { getWorldAgentReplayIdentities } from '../../api/liveApi'
-import { GraphCircleGlyph } from '../../localWorld/worldGraphCanvas/GraphCircleGlyph'
-import { graphTypeColor } from '../../localWorld/worldGraphCanvas/graphTypeStyles'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { BuddyReplayAssertion } from './BuddyReplayAssertion'
 import { BuddyHistoricalSourcePassage } from './BuddyHistoricalSourcePassage'
@@ -20,6 +18,7 @@ export type RetrievalStep = Pick<GraphStep, 'sequence' | 'revision_pin' | 'reque
     writerEvidence?: boolean
     frame?: string
     hop?: { relationship_id: string; from_node_id: string; to_node_id: string }
+    source?: { operation: "search" | "read"; label: string | null; separatelyOrdered?: boolean }
     intent?: NonNullable<BuddyTurnContextTrace['retrieval_intent']>
     pruning?: { reason: string; total: number; ids: string[] }
   }
@@ -38,9 +37,22 @@ const intentLabels: Readonly<Record<string, string>> = {
 }
 
 export function RetrievalIntent({ options, selected }: NonNullable<BuddyTurnContextTrace['retrieval_intent']>) {
-  return <ul>{options.map(option => <li key={option}>
-    {intentLabels[option] ?? 'Other recorded option'}{option === selected && <strong> · Selected</strong>}
-  </li>)}</ul>
+  return <div className="buddy-crawl-intent">
+    <span className="buddy-crawl-intent__origin">Choose retrieval context</span>
+    <ul className="buddy-crawl-intent__branches" style={{ gridTemplateColumns: `repeat(${Math.max(1, options.length)}, minmax(0, 1fr))` }}>
+      {options.map(option => <li key={option} data-selected={option === selected || undefined}>
+        {intentLabels[option] ?? 'Other recorded option'}{option === selected && <strong> · Selected</strong>}
+      </li>)}
+    </ul>
+  </div>
+}
+
+export function RetrievalSourceBeat({ operation, label, separatelyOrdered }: NonNullable<RetrievalStep['source']>) {
+  return <div className="buddy-crawl__source-beat"><p>{operation === 'search'
+    ? 'Searching saved World sources…'
+    : label ? `Reading ${label}` : 'Reading a saved World source…'}</p>
+    {separatelyOrdered && <small>The saved trace records source order separately from graph steps.</small>}
+  </div>
 }
 
 export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
@@ -100,16 +112,28 @@ export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
       },
     }
   }
+  const sourceSteps = trace.observations.flatMap((event): RetrievalStep[] => {
+    if (event.kind !== 'context_decision' || event.action !== 'expanded') return []
+    const match = /^native_source_(search|document_read|section_read)_progress_v([12])$/.exec(event.policy_version)
+    if (!match || event.item_ids.length !== Number(match[2])) return []
+    const search = match[1] === 'search'
+    const label = search ? null : event.item_ids[1]?.trim() || null
+    return [{ ...discoveryFrame(search ? 'Search saved World sources' : label ? `Read ${label}` : 'Read a saved World source', []),
+      sequence: event.sequence, source: { operation: search ? 'search' : 'read', label,
+        separatelyOrdered: steps.length > 0 || Boolean(discovery?.hops.length) } }]
+  })
   const intent = trace.retrieval_intent
     ? [{ ...discoveryFrame('How Buddy looked for context', []), intent: trace.retrieval_intent }] : []
-  if (!discovery?.hops.length) return [...intent, ...steps]
+  // Native graph steps use ledger order. Source activity has only observation order.
+  const recorded = [...steps, ...sourceSteps.sort((left, right) => left.sequence - right.sequence)]
+  if (!discovery?.hops.length) return [...intent, ...recorded]
   return [
     ...intent,
     discoveryFrame('Starting nodes', discovery.seed_ids),
     ...discovery.hops.map((hop, index) => discoveryFrame(
       `Native discovery hop ${index + 1}`, [hop.from_node_id, hop.to_node_id], hop,
     )),
-    ...steps,
+    ...recorded,
   ]
 }
 
@@ -208,7 +232,7 @@ function displayNodeName(node: RetrievalStep['result']['nodes'][number]) {
 export function layoutTrail(steps: readonly {
   hop?: RetrievalStep['hop'];
   result: Pick<RetrievalStep['result'], 'nodes' | 'discovery_relationship_ids' | 'relationships'>;
-}[], fixedColumns?: number) {
+}[]) {
   const objects = new Map<string, { node: RetrievalStep['result']['nodes'][number]; visits: number[]; x: number; y: number }>()
   for (const [position, step] of steps.entries()) {
     for (const node of step.result.nodes) {
@@ -234,14 +258,16 @@ export function layoutTrail(steps: readonly {
       return from && to ? [{ id: edge.relationship_id, from, to, directed: false }] : []
     })
   })
-  const columns = fixedColumns ?? Math.max(1, Math.ceil(Math.sqrt(objects.size * 1.65)))
-  let offset = 0
-  for (const object of objects.values()) {
-    object.x = 44 + (offset % columns) * 88
-    object.y = 44 + Math.floor(offset / columns) * 88
-    offset += 1
+  // Keep the demo's branched arrangement as the trail grows, extending it
+  // downward in fixed groups so an arriving node cannot move earlier nodes.
+  const slots = [[79, 99], [259, 62], [259, 155], [438, 99], [438, 159], [79, 164]]
+  const rowHeight = 215
+  for (const [offset, object] of [...objects.values()].entries()) {
+    const [x, y] = slots[offset % slots.length]
+    object.x = x
+    object.y = y + Math.floor(offset / slots.length) * rowHeight
   }
-  return { objects, edgesByStep, width: columns * 88, height: Math.max(88, Math.ceil(objects.size / columns) * 88) }
+  return { objects, edgesByStep, width: 528, height: Math.max(1, Math.ceil(objects.size / slots.length)) * rowHeight }
 }
 
 function keepStepVisible(pane: HTMLElement | null) {
@@ -267,20 +293,43 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
   inspectedId: string | null
 }) {
   const arrow = useId()
-  return <div className="buddy-retrieval-replay__canvas">
-    <svg viewBox={`0 0 ${layout.width} ${layout.height}`} role="group" aria-label="Recorded graph nodes">
+  const viewport = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const pane = viewport.current
+    if (!pane || !pane.clientWidth) return
+    const endpoint = layout.edgesByStep[active]?.find(edge => edge.directed)?.to
+    const current = endpoint ?? [...layout.objects.values()].find(entry => entry.visits.includes(active))
+    if (!current) return
+    const y = current.y * pane.clientWidth / layout.width
+    const padding = 42
+    if (y < pane.scrollTop + padding || y > pane.scrollTop + pane.clientHeight - padding) {
+      pane.scrollTop = Math.max(0, y - pane.clientHeight / 2)
+    }
+  }, [active, layout, wide])
+  return <div ref={viewport} className="buddy-retrieval-replay__canvas">
+    <svg width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`} role="group" aria-label="Recorded graph nodes">
       <defs><marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
-        <path d="M 0 0 L 10 5 L 0 10 z" fill="#a76a23" />
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--crawl-gold)" />
       </marker></defs>
       {layout.edgesByStep.slice(0, active + 1).flatMap((edges, position) =>
         edges.filter(edge => position === active || edge.directed).map(({ id, from, to, directed }) => {
           const dx = to.x - from.x
           const dy = to.y - from.y
           const distance = Math.hypot(dx, dy)
-          const inset = directed && distance > 0 ? 26 / distance : 0
-          return <line key={`${position}:${id}`} className="buddy-retrieval-replay__hop" aria-hidden="true"
-            opacity={position === active ? 1 : 0.24} markerEnd={directed ? `url(#${arrow})` : undefined}
-            x1={from.x} y1={from.y} x2={to.x - dx * inset} y2={to.y - dy * inset} />
+          const inset = distance > 0 ? Math.min(13 / distance, 0.45) : 0
+          const startX = from.x + dx * inset
+          const startY = from.y + dy * inset
+          const endX = to.x - dx * inset
+          const endY = to.y - dy * inset
+          const bend = Math.min(24, distance / 5)
+          const controlX = (startX + endX) / 2 - (distance ? dy / distance * bend : 0)
+          const controlY = (startY + endY) / 2 + (distance ? dx / distance * bend : 0)
+          return <path key={`${position}:${id}`} className="buddy-retrieval-replay__hop" aria-hidden="true"
+            pathLength="1" data-current-hop={directed && position === active || undefined}
+            opacity={position === active ? 1 : 0.28} markerEnd={directed ? `url(#${arrow})` : undefined}
+            d={directed
+              ? `M ${startX} ${startY} Q ${controlX} ${controlY} ${endX} ${endY}`
+              : `M ${startX} ${startY} L ${endX} ${endY}`} />
         }))}
       {[...layout.objects.values()].map(({ node, visits, x, y }) => {
         const current = visits.includes(active)
@@ -302,10 +351,12 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
             }
           }}>
           <title>{name}</title>
-          <g style={{ color: graphTypeColor(presentation.kind) }}>
-            <GraphCircleGlyph center={0} radius={24} kind={presentation.kind} name="" showLabels={false} fullCorpus />
-          </g>
-          {(wide || current) && <text className="buddy-retrieval-replay__label" y="39" textAnchor="middle">
+          {current && <circle className="buddy-crawl__halo" r="15" />}
+          {presentation.kind === 'event' || presentation.kind === 'source'
+            ? <rect className="buddy-crawl__node" data-kind={presentation.kind} x="-10" y="-10" width="20" height="20"
+                rx={presentation.kind === 'event' ? 6 : 3} />
+            : <circle className="buddy-crawl__node" r="10" />}
+          {(wide || current) && <text className="buddy-retrieval-replay__label" y="28" textAnchor="middle">
             {name.length > 14 ? `${name.slice(0, 13)}…` : name}
           </text>}
         </g>
@@ -550,8 +601,9 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
     return stepLabel(item)
   }
   const replay = (
-    <section className="buddy-retrieval-replay" aria-label="Retrieval replay">
-      {!step.intent && <div data-wide={spacious}>
+    <section className="buddy-retrieval-replay buddy-crawl" aria-label="Retrieval replay">
+      {step.source && <RetrievalSourceBeat {...step.source} />}
+      {!step.intent && !step.source && <div data-wide={spacious}>
         <Trail layout={rows} active={index} wide={spacious} resolve={resolve} pruned={prunedIds} inspect={inspect} inspectedId={inspectedId} reveal={steps.some(item => item.hop || item.pruning)} />
       </div>}
       <div className="buddy-retrieval-replay__controls">
@@ -571,7 +623,7 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
       {wide && trace && trace.writer_evidence_sequences == null && !steps.some(item => item.writerEvidence) && <p>Writer evidence was unavailable for this attempt.</p>}
       <p className="buddy-retrieval-replay__caption">{readableStep(step, index)}</p>
       {step.intent && <RetrievalIntent {...step.intent} />}
-      {!step.intent && <p className="buddy-retrieval-replay__legend">
+      {!step.intent && !step.source && <p className="buddy-retrieval-replay__legend">
         <strong>Current step</strong> · Faded: visited · Dashed: excluded
       </p>}
       <details>
