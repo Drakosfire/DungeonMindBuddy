@@ -1,6 +1,7 @@
 import { useCampaignTrashScope } from "../workspaceLifecycle/campaignTrashScope";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
-import { useHostedAuthStatus } from "../auth/HostedAuthGate";
+import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGate";
+import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { APP_NAV_ITEMS, type AppRouteKey } from "./appChromeConfig";
 import { interceptPrimaryNavigationClick, primaryAppNavigationTarget, shouldInterceptPrimaryNavigationClick } from "./appNavigation";
@@ -120,6 +121,9 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
     {!localOnly ? <div className="app-nav-world-context">{campaignTrash ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} /> : world.kind === "managed" ? <WorkspaceTrashControl worldId={world.worldId} current={null} onTrashed={() => undefined} /> : null}<WorldSelector compact creationPath={auth.status === "authenticated" && world.kind === "legacy" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/plan"} /><AppChromeWorldGraphStatus activeRoute={activeRoute} /></div> : null}
     {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
     <AppearanceControl key={activeRoute} />
+    {auth.status === "signed_out" && <a className="app-nav-sign-in" href={dungeonMindLoginHref("/")} onClick={(event) => {
+      if ((guestBuildActive() || activeRoute === "graph" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") && !window.confirm("Your guest work won't be moved to your account. Copy anything you want to keep before signing in. Continue?")) event.preventDefault();
+    }}>Sign in</a>}
     {auth.status === "authenticated" && <details>
       <summary aria-label={`Account: ${auth.displayName ?? auth.subject}`}>
         {auth.displayName ?? auth.subject}
