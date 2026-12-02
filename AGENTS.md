@@ -8,7 +8,9 @@ Unless the user explicitly narrows the task, completion includes merging the PR.
 
 Deliver one reviewable outcome per PR. Verify, inspect the cumulative diff, commit, push and open the PR. Once dependencies land, required checks pass and acceptance gates are satisfied, merge by expected head SHA and verify. Executable changes require independent approval of that head. Documentation and policy permit self-review.
 
-The assignment authorizes routine cutover. Follow the [deployment runbook](Docs/Runbooks/RUNBOOK-buddy-production-deployment.md), verify rollback compatibility and test live while signed in when required. If blocked, report the gate and what remains.
+The assignment authorizes routine cutover. Follow the [deployment runbook](Docs/Runbooks/RUNBOOK-buddy-production-deployment.md) and test live while signed in when required. If blocked, report the gate and what remains.
+
+Backward compatibility is opt-in. Allow breaking changes to internal APIs, schemas and stored formats. Skip compatibility shims, old-reader support, dual-format rollout and older-image rollback verification unless the user explicitly requires compatibility. Preserve saved user data and use forward recovery when an older image cannot read the current state.
 
 ## Review and verification
 
