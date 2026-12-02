@@ -350,3 +350,25 @@ it("switches between creation and World selection without another list request",
   expect(create).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByLabelText("New World name")).not.toBeInTheDocument();
 });
+
+it("keeps visual and keyboard order aligned for creation and selection", async () => {
+  vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [{
+    schema_version: "dmb_world_container_record_v1", world_id: "world-a", name: "World A",
+    source_root_relpath: "corpus/world-a", created_at: "2026-01-01T00:00:00Z",
+  }] });
+  const user = userEvent.setup();
+  render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider>);
+  const create = screen.getByRole("button", { name: "Start creating a World" });
+  const select = screen.getByRole("button", { name: "Switch World: Choose" });
+  await user.click(create);
+  const name = await screen.findByLabelText("New World name");
+  const world = screen.getByRole("button", { name: "World A" });
+  await waitFor(() => expect(name).toHaveFocus());
+  await user.tab();
+  expect(world).toHaveFocus();
+  await user.click(select);
+  await user.tab();
+  expect(screen.getByRole("button", { name: "World A" })).toHaveFocus();
+  await user.tab();
+  expect(screen.getByLabelText("New World name")).toHaveFocus();
+});
