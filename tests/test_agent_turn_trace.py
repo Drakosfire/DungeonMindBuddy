@@ -614,6 +614,27 @@ def assert_writer_completion_trace(trace):
             <= trace["writer_timing"]["completion_offset_ms"])
 
 
+def assert_writer_post_app_authorization_trace(trace):
+    app = trace["app_storage"]
+    [authorization] = [row for row in app if row["operation"] in
+                       {"authorize_native_writer", "authorize_pending_build_writer"}]
+    [rules] = [row for row in app if row["operation"] == "writer_rules_authorization"]
+    work = {row["operation"]: row for row in trace["retrieval_work"]}
+    post = work["writer_post_app_authorization"]
+    binding = work["writer_rules_owner_binding"]
+    reload = work["writer_rules_ledger_reload"]
+    writer = trace["writer_timing"]
+    [capture] = [row for row in app if row["operation"] == "capture_prepared_prompt"
+                 and post["end_offset_ms"] <= row["start_offset_ms"] <= writer["ready_offset_ms"]]
+    assert not any(row["failed"] for row in (authorization, post, rules, binding, reload, capture))
+    assert (authorization["end_offset_ms"] <= post["start_offset_ms"]
+            <= rules["start_offset_ms"] <= binding["start_offset_ms"] <= binding["end_offset_ms"]
+            <= reload["start_offset_ms"] <= reload["end_offset_ms"] <= rules["end_offset_ms"]
+            <= post["end_offset_ms"] <= capture["start_offset_ms"] <= capture["end_offset_ms"]
+            <= writer["ready_offset_ms"] <= writer["dispatch_offset_ms"])
+    assert rules["metrics"]["sql_select"]["count"] > 0
+
+
 def test_writer_work_survives_retrieval_work_count_and_byte_limits(monkeypatch):
     from apps.live_control_server.services import agent_turn_trace as module
 
@@ -625,8 +646,7 @@ def test_writer_work_survives_retrieval_work_count_and_byte_limits(monkeypatch):
     for _ in range(6):
         with trace.measure_host_work("plan_jev_request_preparation"):
             pass
-    writer_operations = ["build_writer_selection_response_settlement",
-                         "writer_packet_composition", "writer_result_acceptance"]
+    writer_operations = ["writer_post_app_authorization", "writer_rules_owner_binding", "writer_rules_ledger_reload"]
     for operation in writer_operations:
         with trace.measure_host_work(operation):
             pass
