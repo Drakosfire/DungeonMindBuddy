@@ -91,6 +91,24 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
   if (!canList) return null;
 
   const worldLabel = selected.kind === "managed" ? selected.name : selected.kind === "legacy" ? "Choose" : "Unavailable";
+  const worldOptions = status === "ready" ? <>
+    {worlds.length === 0 ? <p>{canCreate ? "No managed Worlds yet." : "No existing Worlds owned by this account are available on this deployment."}</p> : null}
+    {worlds.map((world) => (
+      <button
+        key={world.world_id}
+        type="button"
+        aria-current={selected.kind === "managed" && selected.worldId === world.world_id ? "true" : undefined}
+        onClick={() => {
+          if (selected.kind !== "managed" || selected.worldId !== world.world_id) {
+            selectWorldFromLocation(world.world_id);
+          }
+          setOpen(false);
+        }}
+      >
+        {world.name}
+      </button>
+    ))}
+  </> : null;
   return (
     <div className="app-world-selector" data-testid="world-selector" onKeyDown={(event) => {
       if (event.key !== "Escape" || !open) return;
@@ -131,22 +149,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
               <button type="button" onClick={() => void refresh()}>Retry World list</button>
             </div>
           ) : null}
-          {status === "ready" && worlds.length === 0 ? <p>{canCreate ? "No managed Worlds yet." : "No existing Worlds owned by this account are available on this deployment."}</p> : null}
-          {status === "ready" ? worlds.map((world) => (
-            <button
-              key={world.world_id}
-              type="button"
-              aria-current={selected.kind === "managed" && selected.worldId === world.world_id ? "true" : undefined}
-              onClick={() => {
-                if (selected.kind !== "managed" || selected.worldId !== world.world_id) {
-                  selectWorldFromLocation(world.world_id);
-                }
-                setOpen(false);
-              }}
-            >
-              {world.name}
-            </button>
-          )) : null}
+          {!createIntent ? worldOptions : null}
           {canCreate ? <form onSubmit={(event) => {
             event.preventDefault();
             const name = newWorldName.trim();
@@ -197,6 +200,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
             </button>
             {error && status !== "error" ? <p role="alert">{error}</p> : null}
           </form> : null}
+          {createIntent ? worldOptions : null}
           {canCreate && selected.kind === "managed" ? <a href={worldScopedSurfaceHref("/build", selected.worldId)}>
             Open this World in Build
           </a> : null}

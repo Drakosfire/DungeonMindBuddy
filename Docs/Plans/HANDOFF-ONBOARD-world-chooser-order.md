@@ -1,0 +1,5 @@
+# ONBOARD: Align World chooser reading order
+
+Status: ACTIVE under the user's navigation-readiness goal. Serial successor to #5557 and #5563, based on fetched `origin/main`; branch `codex/world-chooser-reading-order`. Write lease: World selector ordering, compact navigation rules for that menu, focused selector tests, and this handoff. No API, auth, World data, creation, or navigation destination changes.
+
+On the deployed signed-in Home, choose Create World. The form is visually first, but the accessibility tree lists Worlds before it; after focus lands on the blank name field, Tab skips the disabled submit button and moves straight to Appearance rather than the visually next World. Put the form and World options in the same DOM and visual order: creation first when entered via Create World, options first when entered via Switch World. Preserve loading, unavailable, account-change and request-race behavior and do not steal focus. Verify both entry modes with keyboard tests and browser layout, then obtain independent exact-head review.
