@@ -120,7 +120,7 @@ it("does not prompt for a no-op Build link and permits an explicit discard to an
   confirm.mockRestore();
 });
 
-it("requires a review save before sign-out and keeps a modal open until logout resolves", async () => {
+it("allows cancelling, saving, or explicitly discarding a review before sign-out", async () => {
   authHarness.status = "authenticated";
   window.history.replaceState({}, "", "/build?world=world-a&pdfReview=review");
   const regions = [{ source_revision_id: "srev:test", content_sha256: "a".repeat(64), page: 2, left: 0, top: 0, right: 1, bottom: 1 }];
@@ -131,6 +131,7 @@ it("requires a review save before sign-out and keeps a modal open until logout r
   let finishLogout!: (response: Response) => void;
   const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { finishLogout = resolve; }));
   vi.stubGlobal("fetch", fetchMock);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   const user = userEvent.setup();
   render(<><CompactAppNavigation activeRoute="build" /><BuildPdfStatblockReview worldId="world-a" reviewId="review" /></>);
   const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="Signing out"]')!;
@@ -141,7 +142,7 @@ it("requires a review save before sign-out and keeps a modal open until logout r
   fireEvent.change(name, { target: { value: "Unsaved creature" } });
   await user.click(screen.getByLabelText("Account: Owner"));
   await user.click(screen.getByRole("button", { name: "Sign out" }));
-  expect(screen.getByText("Save your statblock review draft, then try signing out again.")).toBeInTheDocument();
+  expect(confirm).toHaveBeenCalledWith("Sign out without saving your statblock edits?");
   expect(fetchMock).not.toHaveBeenCalled();
   expect(name).toHaveValue("Unsaved creature");
   await user.click(screen.getByRole("button", { name: "Save review draft" }));
@@ -154,6 +155,15 @@ it("requires a review save before sign-out and keeps a modal open until logout r
   finishLogout(new Response(null, { status: 503 }));
   expect(await screen.findByText("Sign-out failed. Try again.")).toBeInTheDocument();
   expect(dialog).not.toHaveAttribute("open");
+  fireEvent.change(name, { target: { value: "Another unsaved change" } });
+  confirm.mockReturnValue(true);
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  finishLogout(new Response(null, { status: 503 }));
+  await waitFor(() => expect(dialog).not.toHaveAttribute("open"));
+  expect(name).toHaveValue("Another unsaved change");
+  confirm.mockRestore();
 });
 
 it("does not post logout when the protective modal cannot open", async () => {
