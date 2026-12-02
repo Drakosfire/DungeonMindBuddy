@@ -1,9 +1,9 @@
 """One exact Plan writer dispatch; no retrieval tools, retries or repair loop."""
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
 from hashlib import sha256
 import json
-from time import monotonic, perf_counter
+from time import perf_counter
 from uuid import UUID, uuid4
 
 import httpx
@@ -16,7 +16,7 @@ from application_state.agent_conversation.surface_source_answer import SOURCE_AT
 from .semantic_block_writing import SEMANTIC_BLOCK_WRITING
 from .hermes_product_prompt import BUDDY_SYSTEM_PROMPT, IMAGE_DIRECTION_INSTRUCTIONS
 from .native_rules_capture import NativeProviderReply
-from .agent_turn_trace import WriterTimingMilestone, host_work_observer
+from .agent_turn_trace import WriterTimingMilestone
 from .build_jev_writer import WriterCapacityError, WriterAccountingError
 
 from application_state.agent_conversation.surface_evidence_answer import INSTRUCTIONS as EVIDENCE_INSTRUCTIONS
@@ -180,72 +180,76 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
     from generationengine.text_dispatch import PreparedTextDispatch
     from .agent_turn_service import _json_node_count, _require_fresh_execution_append
     from application_state.agent_conversation.native_execution import NativeWriterAuthorizedV1, native_read_event_ids
-    policy=adapter._broker_execution().policy
-    model=policy.provider_roles.writer.model
-    budget=policy.writer_context_budget
-    reserve=budget.output_reserve_tokens if budget is not None else adapter.budget['outputReserveTokens']
-    limit=budget.context_limit_tokens if budget is not None else adapter.budget['contextLimitTokens']
-    if (not isinstance(prepared,PreparedTextDispatch)
-            or (prepared.provider,prepared.model,prepared.api_mode,prepared.method,prepared.url)
-                !=('openai',model,'responses','POST','https://api.openai.com/v1/responses')
-            or len(prepared.body)!=prepared.body_size or sha256(prepared.body).hexdigest()!=prepared.body_sha256
-            or strict_json(prepared.body.decode())!=expected):
-        raise ValueError('Native writer actual request differs from its staged owner request')
-    from application_state.agent_conversation.native_writer import validate_output_request
-    validate_output_request(expected,reserve)
-    from application_state.agent_conversation.native_execution import NativeWriterEstimatedBudgetV1
-    if isinstance(budget, NativeWriterEstimatedBudgetV1):
-        from .build_jev_accounting import ExperimentalAccounting
-        accounting = getattr(adapter, '_build_jev_accounting', None)
-        if (not isinstance(accounting, ExperimentalAccounting)
-                or accounting.descriptor != policy.controller_continuation_accounting.model_dump(mode='json')
-                or accounting.tokenizer_version != budget.tokenizer_version):
-            raise WriterAccountingError('Native writer requires its prepared offline accounting; the retained request was not sent.')
-        try:
-            from application_state.agent_conversation.build_proposal_input import proposal_packet_text
-            if isinstance(expected.get('input'), list) and proposal_packet_text(expected) is not None:
-                # The image is encoded as pixels by the provider. Counting its base64
-                # as prose would reject valid images before SDK dispatch.
-                estimate = accounting.estimate({**expected, 'input': proposal_packet_text(expected)}) + 4096
+    measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
+    with measure("writer_pre_app_authorization"):
+        policy=adapter._broker_execution().policy
+        model=policy.provider_roles.writer.model
+        budget=policy.writer_context_budget
+        reserve=budget.output_reserve_tokens if budget is not None else adapter.budget['outputReserveTokens']
+        limit=budget.context_limit_tokens if budget is not None else adapter.budget['contextLimitTokens']
+        if (not isinstance(prepared,PreparedTextDispatch)
+                or (prepared.provider,prepared.model,prepared.api_mode,prepared.method,prepared.url)
+                    !=('openai',model,'responses','POST','https://api.openai.com/v1/responses')
+                or len(prepared.body)!=prepared.body_size or sha256(prepared.body).hexdigest()!=prepared.body_sha256
+                or strict_json(prepared.body.decode())!=expected):
+            raise ValueError('Native writer actual request differs from its staged owner request')
+        from application_state.agent_conversation.native_writer import validate_output_request
+        validate_output_request(expected,reserve)
+        from application_state.agent_conversation.native_execution import NativeWriterEstimatedBudgetV1
+        with measure("writer_input_accounting"):
+            if isinstance(budget, NativeWriterEstimatedBudgetV1):
+                from .build_jev_accounting import ExperimentalAccounting
+                accounting = getattr(adapter, '_build_jev_accounting', None)
+                if (not isinstance(accounting, ExperimentalAccounting)
+                        or accounting.descriptor != policy.controller_continuation_accounting.model_dump(mode='json')
+                        or accounting.tokenizer_version != budget.tokenizer_version):
+                    raise WriterAccountingError('Native writer requires its prepared offline accounting; the retained request was not sent.')
+                try:
+                    from application_state.agent_conversation.build_proposal_input import proposal_packet_text
+                    if isinstance(expected.get('input'), list) and proposal_packet_text(expected) is not None:
+                        # The image is encoded as pixels by the provider. Counting its base64
+                        # as prose would reject valid images before SDK dispatch.
+                        estimate = accounting.estimate({**expected, 'input': proposal_packet_text(expected)}) + 4096
+                    else:
+                        estimate = accounting.estimate(expected)
+                except Exception as exc:
+                    raise WriterAccountingError('Native writer input could not be counted; the retained request was not sent.') from exc
+                input_kind, estimator = 'estimated_token_count', budget.estimator
             else:
-                estimate = accounting.estimate(expected)
-        except Exception as exc:
-            raise WriterAccountingError('Native writer input could not be counted; the retained request was not sent.') from exc
-        input_kind, estimator = 'estimated_token_count', budget.estimator
-    else:
-        estimate=len(prepared.body)+64*(1+_json_node_count(expected))
-        input_kind, estimator = 'conservative_upper_bound', adapter.budget['estimator']
-    if limit is not None and estimate+reserve>limit:
-        raise WriterCapacityError('Native writer exceeds the existing provider context allowance. The request is retained; the writing provider was not called. Narrow the requested context before retrying.',
-            code='build_writer_context_over_budget', actual=estimate+reserve, limit=limit)
-    from application_state.agent_conversation.native_execution import NativeBuildActionV1, NativeBuildWriterAuthorizedV2
-    from application_state.agent_conversation.native_build_work_view import frame_in_request, is_semantic_frame
-    from application_state.agent_conversation.build_proposal_input import proposal_packet_text
-    build_text = proposal_packet_text(expected)
-    work_view = strict_json(build_text).get('surface_work') if build_text is not None else frame_in_request(expected)
-    writer_type, work_commitment = NativeWriterAuthorizedV1, {}
-    if type(policy.action) is NativeBuildActionV1 and is_semantic_frame(work_view):
-        from application_state.agent_conversation.native_writer import model_work_frame
-        turn=adapter.fence.turn
-        host_work=model_work_frame(turn.graph_context_receipt,turn.graph_context_execution,
-            provenance=turn.provenance,idempotency_key=turn.idempotency_key,work_proof=proof,
-            world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,attempt=turn.attempt,
-                play_context_receipt=turn.play_context_receipt if turn.graph_context_receipt.work_context.surface_id=='play' else None)
-        writer_type=NativeBuildWriterAuthorizedV2
-        work_commitment={'work_frame_sha256':canonical_sha256(host_work)}
-    event=writer_type(event_id=uuid4(),sequence=len(adapter._broker_execution().events),
-        provider_attempt_id=UUID(prepared.attempt_id),envelope_sha256=prepared.body_sha256,
-        serializer_version='openai-sdk-json-v1',provider='openai',model=model,api_mode='responses',
-        tool_schema_sha256=canonical_sha256([]),input_accounting_kind=input_kind,
-        input_estimator=estimator,input_tokens=estimate,output_token_reserve=reserve,
-        frame_sha256=canonical_sha256(frame),included_graph_event_ids=[],included_source_read_event_ids=[],
-        included_assertion_ids=[],included_relationship_ids=[],included_evidence_ref_ids=[],
-        native_read_event_ids=native_read_event_ids(adapter._broker_execution().events),
-        compact_plan_editor_prose=compact_plan_editor_prose,
-        compact_plan_graph_qualifications=compact_plan_graph_qualifications,
-        deduplicate_plan_recap_prose=deduplicate_plan_recap_prose, **work_commitment)
-    from application_state.agent_conversation.native_execution import uses_build_source_observation
-    pending = uses_build_source_observation(adapter._broker_execution())
+                estimate=len(prepared.body)+64*(1+_json_node_count(expected))
+                input_kind, estimator = 'conservative_upper_bound', adapter.budget['estimator']
+        if limit is not None and estimate+reserve>limit:
+            raise WriterCapacityError('Native writer exceeds the existing provider context allowance. The request is retained; the writing provider was not called. Narrow the requested context before retrying.',
+                code='build_writer_context_over_budget', actual=estimate+reserve, limit=limit)
+        from application_state.agent_conversation.native_execution import NativeBuildActionV1, NativeBuildWriterAuthorizedV2
+        from application_state.agent_conversation.native_build_work_view import frame_in_request, is_semantic_frame
+        from application_state.agent_conversation.build_proposal_input import proposal_packet_text
+        build_text = proposal_packet_text(expected)
+        work_view = strict_json(build_text).get('surface_work') if build_text is not None else frame_in_request(expected)
+        writer_type, work_commitment = NativeWriterAuthorizedV1, {}
+        if type(policy.action) is NativeBuildActionV1 and is_semantic_frame(work_view):
+            from application_state.agent_conversation.native_writer import model_work_frame
+            turn=adapter.fence.turn
+            with measure("writer_work_commitment"):
+                host_work=model_work_frame(turn.graph_context_receipt,turn.graph_context_execution,
+                    provenance=turn.provenance,idempotency_key=turn.idempotency_key,work_proof=proof,
+                    world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,attempt=turn.attempt,
+                    play_context_receipt=turn.play_context_receipt if turn.graph_context_receipt.work_context.surface_id=='play' else None)
+                writer_type=NativeBuildWriterAuthorizedV2
+                work_commitment={'work_frame_sha256':canonical_sha256(host_work)}
+        event=writer_type(event_id=uuid4(),sequence=len(adapter._broker_execution().events),
+            provider_attempt_id=UUID(prepared.attempt_id),envelope_sha256=prepared.body_sha256,
+            serializer_version='openai-sdk-json-v1',provider='openai',model=model,api_mode='responses',
+            tool_schema_sha256=canonical_sha256([]),input_accounting_kind=input_kind,
+            input_estimator=estimator,input_tokens=estimate,output_token_reserve=reserve,
+            frame_sha256=canonical_sha256(frame),included_graph_event_ids=[],included_source_read_event_ids=[],
+            included_assertion_ids=[],included_relationship_ids=[],included_evidence_ref_ids=[],
+            native_read_event_ids=native_read_event_ids(adapter._broker_execution().events),
+            compact_plan_editor_prose=compact_plan_editor_prose,
+            compact_plan_graph_qualifications=compact_plan_graph_qualifications,
+            deduplicate_plan_recap_prose=deduplicate_plan_recap_prose, **work_commitment)
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+        pending = uses_build_source_observation(adapter._broker_execution())
     adapter.turn=_require_fresh_execution_append(adapter.fence.append(
         'authorize_pending_build_writer' if pending else 'authorize_native_writer','authorization',event,
         expected_rules_revision=rules.native.record.revision,prepared_request_json=prepared.body.decode(),work_proof=proof,
@@ -373,6 +377,11 @@ def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active
 
 class PlanJevWriter:
     def __init__(self, adapter, proof, rules, *, dialogue=()):
+        measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
+        with measure("writer_packet_composition"):
+            self._compose_packet(adapter, proof, rules, dialogue=dialogue, measure=measure)
+
+    def _compose_packet(self, adapter, proof, rules, *, dialogue, measure):
         self.adapter, self.proof, self.rules = adapter, proof, rules
         self.failure_stage = 'prepare'
         native_budget = getattr(adapter.fence.turn.graph_context_execution.policy,'writer_context_budget',None)
@@ -396,12 +405,14 @@ class PlanJevWriter:
             from application_state.agent_conversation.native_execution import NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3
             plan_prose = (type(turn.graph_context_execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)
                           and getattr(rules, 'authoring', None) is None)
-            self.frame=model_frame(turn.graph_context_receipt,turn.graph_context_execution,
-                                   passages_only=plan_prose)
-            self.work_frame=model_work_frame(turn.graph_context_receipt,turn.graph_context_execution,
-                provenance=turn.provenance,idempotency_key=turn.idempotency_key,work_proof=proof,
-                world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,attempt=turn.attempt,
-                play_context_receipt=turn.play_context_receipt if turn.graph_context_receipt.work_context.surface_id=='play' else None)
+            with measure("writer_evidence_frame"):
+                self.frame=model_frame(turn.graph_context_receipt,turn.graph_context_execution,
+                                       passages_only=plan_prose)
+            with measure("writer_work_frame"):
+                self.work_frame=model_work_frame(turn.graph_context_receipt,turn.graph_context_execution,
+                    provenance=turn.provenance,idempotency_key=turn.idempotency_key,work_proof=proof,
+                    world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,attempt=turn.attempt,
+                    play_context_receipt=turn.play_context_receipt if turn.graph_context_receipt.work_context.surface_id=='play' else None)
             self.provider_frame=semantic_frame(
                 self.frame, project_managed_images=isinstance(turn.graph_context_execution.policy.action, NativeBuildActionV1),
             )
@@ -433,10 +444,11 @@ class PlanJevWriter:
                     self.work_frame, turn.graph_context_execution, include_variant=variant_format, variant_edits=variant_format,
                     variant_passage_review=format_version in {9, 10, 11}, bind_lore_page=True,
                 )
-            self.output_format=native_output_format(self.frame,rule_frame,
-                self.work_frame | self.provider_work,
-                build_local=self.work_frame.get('schema') not in {PLAN_WORK_SCHEMA,PLAY_WORK_SCHEMA},
-                format_version=format_version, execution=turn.graph_context_execution)
+            with measure("writer_output_schema"):
+                self.output_format=native_output_format(self.frame,rule_frame,
+                    self.work_frame | self.provider_work,
+                    build_local=self.work_frame.get('schema') not in {PLAN_WORK_SCHEMA,PLAY_WORK_SCHEMA},
+                    format_version=format_version, execution=turn.graph_context_execution)
             # Discussion ends with current evidence rather than prior assistant
             # prose. Keep the exact frames; authoring keeps its current draft last.
             frames=((self.provider_work,rule_frame,self.provider_frame)
@@ -625,19 +637,21 @@ class PlanJevWriter:
                 or getattr(self.adapter, "_build_native_acquisition_services", None) is not None
                 or getattr(self.adapter, "_plan_graph_read_services", None) is not None):
             return False
-        if (not isinstance(prepared, PreparedTextDispatch)
-                or (prepared.provider, prepared.model, prepared.api_mode, prepared.method, prepared.url)
-                != ('openai', self.model, 'responses', 'POST', 'https://api.openai.com/v1/responses')
-                or len(prepared.body) != prepared.body_size or sha256(prepared.body).hexdigest() != prepared.body_sha256):
-            raise ValueError('Plan writer actual dispatch identity differs')
-        a = self.adapter
-        from application_state.agent_conversation.native_writer import output_request_fields
-        expected = {'model': self.model, 'input': self.messages, 'instructions': self.instructions,
-            **output_request_fields(self.output_reserve), 'text': {'format': self.output_format},
-            'tools': [], 'stream': self._reply_sink is not None,
-            'reasoning': {'effort': self.reasoning_effort}, 'service_tier': 'fast'}
-        if strict_json(prepared.body.decode()) != expected:
-            raise ValueError('Plan writer actual request differs from staged evidence/instructions')
+        measure = getattr(getattr(self.adapter, "trace", None), "measure_host_work", nullcontext)
+        with measure("writer_wire_validation"):
+            if (not isinstance(prepared, PreparedTextDispatch)
+                    or (prepared.provider, prepared.model, prepared.api_mode, prepared.method, prepared.url)
+                    != ('openai', self.model, 'responses', 'POST', 'https://api.openai.com/v1/responses')
+                    or len(prepared.body) != prepared.body_size or sha256(prepared.body).hexdigest() != prepared.body_sha256):
+                raise ValueError('Plan writer actual dispatch identity differs')
+            a = self.adapter
+            from application_state.agent_conversation.native_writer import output_request_fields
+            expected = {'model': self.model, 'input': self.messages, 'instructions': self.instructions,
+                **output_request_fields(self.output_reserve), 'text': {'format': self.output_format},
+                'tools': [], 'stream': self._reply_sink is not None,
+                'reasoning': {'effort': self.reasoning_effort}, 'service_tier': 'fast'}
+            if strict_json(prepared.body.decode()) != expected:
+                raise ValueError('Plan writer actual request differs from staged evidence/instructions')
         projection = self.projection
         estimate = 0 if self.shared else len(prepared.body) + 64 * (1 + _json_node_count(expected))
         if not self.shared and self.context_limit is not None and estimate + self.output_reserve > self.context_limit:
@@ -771,20 +785,16 @@ class PlanJevWriter:
     async def run(self, *, transport=None, api_key=None):
         trace = getattr(self.adapter, "trace", None)
         measure_storage = getattr(trace, "measure_app_storage", nullcontext)
-        observer = host_work_observer.get()
-        detailed = trace is not None and observer is not None
-        with trace.measure_host_work("plan_writer_client_setup") if detailed else nullcontext():
+        measure = getattr(trace, "measure_host_work", nullcontext)
+        sdk_preparation = ExitStack()
+        with measure("writer_client_setup"):
             from generationengine import GenerationClient, TextRequest
             from generationengine.text_dispatch import TextDispatchGate
             from application_state.agent_conversation.native_build_work_view import VARIANT_PASSAGE_FORMATS
 
-            preparation_started = None
-
             async def authorize(prepared):
-                nonlocal preparation_started
-                if preparation_started is not None:
-                    observer(trace.trace_id, "writer_sdk_preparation", preparation_started, monotonic(), False)
-                    preparation_started = None
+                # Authorization receives the actual SDK request, before network entry.
+                sdk_preparation.close()
                 return self.authorize(prepared)
             async def record(event): return self.record(event)
             if trace is not None and self.shared:
@@ -801,22 +811,22 @@ class PlanJevWriter:
         started = perf_counter()
         stage = self.failure_stage = "generation"
         try:
-            if observer is not None and trace is not None:
-                preparation_started = monotonic()
-            request = TextRequest(provider='openai',model=self.model,
-                user_prompt=json.dumps(self.messages,ensure_ascii=False),system_prompt=self.instructions,
-                temperature=None,reasoning_effort=self.reasoning_effort,max_output_tokens=self.output_reserve or None,
-                json_schema=self.output_format['schema'],schema_name=self.output_format['name'],
-                # Passage review can take longer than the default writer deadline.
-                deadline_ms=120_000 if self.output_format['name'] in VARIANT_PASSAGE_FORMATS else None,
-                max_conformance_retries=0,max_transport_retries=0)
-            if self._reply_sink is None:
-                result = await client.generate_structured(request)
-            else:
-                from .build_reply_writer import generate_build_reply
+            with sdk_preparation:
+                sdk_preparation.enter_context(measure("writer_sdk_preparation"))
+                request = TextRequest(provider='openai',model=self.model,
+                    user_prompt=json.dumps(self.messages,ensure_ascii=False),system_prompt=self.instructions,
+                    temperature=None,reasoning_effort=self.reasoning_effort,max_output_tokens=self.output_reserve or None,
+                    json_schema=self.output_format['schema'],schema_name=self.output_format['name'],
+                    # Passage review can take longer than the default writer deadline.
+                    deadline_ms=120_000 if self.output_format['name'] in VARIANT_PASSAGE_FORMATS else None,
+                    max_conformance_retries=0,max_transport_retries=0)
+                if self._reply_sink is None:
+                    result = await client.generate_structured(request)
+                else:
+                    from .build_reply_writer import generate_build_reply
 
-                self._reply_sink(None)
-                result = await generate_build_reply(client, request)
+                    self._reply_sink(None)
+                    result = await generate_build_reply(client, request)
             self._note_timing("sdk_result")
             self.observe(result.observation,status='ok')
             if self.call is not None and provider.actual_response is not None:

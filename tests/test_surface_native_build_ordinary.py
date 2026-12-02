@@ -3069,7 +3069,26 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
         previous_end = interval['end_offset_ms']
     response, = [row for row in rows if row['operation'] == 'build_writer_selection_response_settlement']
     assert attempt['response_body_offset_ms'] <= response['start_offset_ms'] <= response['end_offset_ms']
-    assert response['end_offset_ms'] <= trace['writer_timing']['ready_offset_ms']
+    previous_end = response['end_offset_ms']
+    for operation in ('writer_packet_composition', 'writer_client_setup', 'writer_sdk_preparation',
+                      'writer_wire_validation', 'writer_pre_app_authorization'):
+        interval, = [row for row in rows if row['operation'] == operation]
+        assert not interval['failed']
+        assert previous_end <= interval['start_offset_ms'] <= interval['end_offset_ms']
+        previous_end = interval['end_offset_ms']
+    writer_app, = [row for row in trace['app_storage']
+                   if row['operation'] in {'authorize_pending_build_writer', 'authorize_native_writer'}]
+    assert previous_end <= writer_app['start_offset_ms'] <= writer_app['end_offset_ms']
+    writer = trace['writer_timing']
+    assert writer_app['end_offset_ms'] <= writer['ready_offset_ms'] <= writer['dispatch_offset_ms']
+    intervals = {row['operation']:row for row in rows}
+    for child, parent in [('writer_evidence_frame', 'writer_packet_composition'),
+                          ('writer_work_frame', 'writer_packet_composition'),
+                          ('writer_output_schema', 'writer_packet_composition'),
+                          ('writer_input_accounting', 'writer_pre_app_authorization')]:
+        assert intervals[parent]['start_offset_ms'] <= intervals[child]['start_offset_ms']
+        assert intervals[child]['end_offset_ms'] <= intervals[parent]['end_offset_ms']
+    assert len(case.writer.calls) == 1
     catalogs = [row for row in rows if row['operation'] == 'build_writer_selection_catalog']
     assert len(catalogs) == 4
     assert sum(row['operation'] == 'build_writer_selection_material' for row in rows) == 5

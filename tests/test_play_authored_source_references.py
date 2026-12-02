@@ -1218,6 +1218,15 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert not admission['failed']
         assert 0 <= admission['start_offset_ms'] <= admission['end_offset_ms'] <= acceptance['start_offset_ms']
         assert acceptance['end_offset_ms'] <= logged['jev_transport'][0]['dispatch_offset_ms']
+        segments = {row['operation']: row for row in logged['retrieval_work']}
+        packet = segments['writer_packet_composition']
+        sdk = segments['writer_sdk_preparation']
+        pre_app = segments['writer_pre_app_authorization']
+        writer_app, = [row for row in logged['app_storage'] if row['operation'] == 'authorize_native_writer']
+        assert not any(row['failed'] for row in (packet, sdk, pre_app, writer_app))
+        assert packet['end_offset_ms'] <= sdk['start_offset_ms'] <= sdk['end_offset_ms'] <= pre_app['start_offset_ms']
+        assert pre_app['end_offset_ms'] <= writer_app['start_offset_ms']
+        assert writer_app['end_offset_ms'] <= logged['writer_timing']['ready_offset_ms']
     assert response.answer.status=='ok'  and response.answer.text.startswith('Saved native note 🦉.')
     delivered=response.rules_context.base_context if mode=='rules' else response.play_context
     assert type(delivered.receipt) is SurfaceNativeContextReceiptV1

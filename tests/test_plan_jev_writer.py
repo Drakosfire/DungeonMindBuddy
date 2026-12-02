@@ -704,3 +704,34 @@ def test_context_capacity_refusal_preserves_gate_cause_without_provider_entry(pl
     assert unvalidated_texts(plan_adapter) == [] and plan_adapter.fence.turn.completion is None
     failures = [(r.phase,r.code) for r in plan_adapter.context_capture.trace.observations if r.kind == 'failure']
     assert failures == [('context_build', 'build_writer_context_over_budget')]
+
+
+def test_sdk_preparation_failure_retains_its_end_before_any_writer_authorization(plan_adapter, monkeypatch):
+    from generationengine import GenerationClient
+    from apps.live_control_server.services import agent_turn_trace
+
+    trace = agent_turn_trace.AgentTurnTraceBuilder(
+        agent_thread_id=None, turn_id=None, runtime="test", backend="test", mode="graph",
+    )
+    plan_adapter.trace = trace
+    writer = stage_graph(plan_adapter)
+    wire = WriterWire(plan_adapter, '')
+    failure = ValueError("synthetic writer SDK failure before authorization")
+
+    async def fail_before_authorization(*args, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(GenerationClient, "generate_structured", fail_before_authorization)
+    with pytest.raises(ValueError) as raised:
+        asyncio.run(writer.run(transport=wire, api_key="synthetic-not-secret"))
+    assert raised.value is failure
+    logs = []
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
+        lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
+    trace.finalize_and_log(status="error")
+    [logged] = logs
+    work = {row["operation"]: row for row in logged["retrieval_work"]}
+    sdk = work["writer_sdk_preparation"]
+    assert sdk["failed"] and sdk["start_offset_ms"] <= sdk["end_offset_ms"]
+    assert "writer_wire_validation" not in work and "writer_timing" not in logged
+    assert not wire.calls and writer.authorization is None

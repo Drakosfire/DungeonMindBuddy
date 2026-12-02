@@ -261,8 +261,7 @@ class PlanJevHarness:
             if detailed:
                 completed_at = monotonic()
                 observer(trace.trace_id, "plan_retrieval_complete", completed_at, completed_at, False)
-            with trace.measure_host_work("plan_writer_composition") if detailed else nullcontext():
-                writer = PlanJevWriter(adapter, proof, rules)
+            writer = PlanJevWriter(adapter, proof, rules)
             completed = asyncio.run(writer.run(transport=self.writer_transport, api_key=self.writer_api_key))
             adapter.turn = completed.envelope if isinstance(completed, MixedCompletedTurnV1) else completed
             return completed
