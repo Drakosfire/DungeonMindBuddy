@@ -556,6 +556,23 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(getWorldAgentTurnContextTrace).not.toHaveBeenCalled();
     } finally { guest.mockRestore(); vi.unstubAllEnvs(); }
   });
+  it('opens guest reply Evidence without requesting an owner trace', async () => {
+    const guest = vi.spyOn(guestSession, 'guestBuildActive').mockReturnValue(true);
+    try {
+      vi.mocked(getWorldAgentTurnContextTrace).mockClear();
+      const row = turn('plan', 1, 'Saved guest reply');
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([{
+        ...row, provenance: {...row.provenance, surface_id: 'build'},
+      }]));
+      render(<Harness initial="build" buildBridge={retryBridge()} />);
+      fireEvent.click(await screen.findByRole('button', {name: 'Open', exact: true}));
+      fireEvent.click(await screen.findByText('Trace', {selector: 'summary'}));
+      expect(await screen.findByRole('tabpanel', {name: 'Evidence'})).toBeVisible();
+      expect(screen.queryByRole('region', {name: 'Retrieval evidence'})).toBeNull();
+      expect(getWorldAgentTurnContextTrace).not.toHaveBeenCalled();
+    } finally { guest.mockRestore(); }
+  });
+
   it('keeps a guest Build question on an unsaved page without sending it', async () => {
     vi.stubEnv('VITE_HOSTED_GUEST_BUILD_BUDDY', '1');
     const guest = vi.spyOn(guestSession, 'guestBuildActive').mockReturnValue(true);
@@ -685,7 +702,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(screen.queryByText('Retrieval trail', {exact: true})).toBeNull();
       const article = completed.closest('article')!;
       fireEvent.click(within(article).getByText('Trace', {exact: true}));
-      expect(await within(article).findByText('Retrieval trail', {exact: true})).toBeInTheDocument();
+      expect(await within(article).findByRole('region', {name: 'Retrieval evidence'})).toBeInTheDocument();
     } else if (mode === 'stream interrupted') {
       act(() => observe!([retrieval]));
       await screen.findByRole('region', { name: 'Live retrieval trail' });
@@ -2357,6 +2374,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const debug = trace.closest('details')!;
     expect(debug).not.toHaveAttribute('open');
     fireEvent.click(trace);
+    fireEvent.click(await screen.findByRole('tab', {name: 'Diagnostics'}));
     const failureText = await screen.findByText(surface === 'build'
       ? 'This reply stopped before it finished. Your saved source was not changed.'
       : surface === 'play' ? 'This reply stopped before it finished. No Run change was applied.'

@@ -1299,3 +1299,7 @@
   background: transparent;
   color: var(--ui-text-secondary, #b8c0ce);
 }
+
+.world-plan-agent-conversation__turn-details[open]:has(.buddy-evidence-viewer) {
+  inline-size: 100%;
+}

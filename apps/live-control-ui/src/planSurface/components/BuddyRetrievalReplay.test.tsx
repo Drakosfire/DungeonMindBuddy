@@ -494,3 +494,18 @@ it('keeps native ledger and saved-source observation ordering separate', () => {
   expect(steps.map(step => step.sequence)).toEqual([100, 5, 8])
   expect(steps.slice(1).map(step => step.source?.separatelyOrdered)).toEqual([true, true])
 })
+
+it('uses a compact step control and keeps the graph on source beats in Evidence', () => {
+  const start = lookup(1, 'Lysandra')
+  const source: RetrievalStep = {
+    ...lookup(2, 'Unused'),
+    source: {operation: 'read', label: 'Session 3 recap'},
+    result: {...start.result, nodes: []},
+  }
+  render(<BuddyRetrievalReplay steps={[start, source]} graphFirst />)
+  expect(screen.queryByRole('list', {name: 'Recorded retrieval steps'})).toBeNull()
+  expect(screen.getByRole('group', {name: 'Recorded graph nodes'})).toBeInTheDocument()
+  fireEvent.change(screen.getByRole('slider', {name: 'Replay step'}), {target: {value: '2'}})
+  expect(screen.getByText('Reading Session 3 recap')).toBeInTheDocument()
+  expect(screen.getByRole('group', {name: 'Recorded graph nodes'})).toBeInTheDocument()
+})
