@@ -597,6 +597,7 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
     out = _log_scalars(trace, (
         "schema", "trace_id", "agent_thread_id", "turn_id", "runtime", "backend",
         "mode", "status", "started_at", "completed_at", "elapsed_ms", "provider", "model",
+        "http_start_to_turn_trace_ms",
     ))
     out["correlation"] = _log_scalars(trace.get("correlation", {}), (
         "durable_turn_id", "conversation_id", "attempt",
@@ -704,6 +705,7 @@ class AgentTurnTraceBuilder:
         backend: str,
         mode: str,
         trace_id: str | None = None,
+        http_started_monotonic: float | None = None,
     ) -> None:
         self.trace_id = trace_id or new_trace_id()
         self.agent_thread_id = agent_thread_id
@@ -713,6 +715,10 @@ class AgentTurnTraceBuilder:
         self.mode = mode
         self.started_at = utc_now_z()
         self._started_mono = time.monotonic()
+        self._http_start_to_turn_trace_ms = (
+            None if http_started_monotonic is None
+            else round((self._started_mono - http_started_monotonic) * 1000, 1)
+        )
         self.spans: list[dict[str, Any]] = []
         self.warnings: list[str] = []
         self.logged = False
@@ -860,10 +866,6 @@ class AgentTurnTraceBuilder:
 
     def elapsed_ms(self) -> int:
         return max(0, int((time.monotonic() - self._started_mono) * 1000))
-
-    @property
-    def started_monotonic(self) -> float:
-        return self._started_mono
 
     def add_warning(self, warning: str) -> None:
         text = str(warning or "").strip()
@@ -1093,6 +1095,8 @@ class AgentTurnTraceBuilder:
                     for span in trace["spans"]
                 ]
                 emit_baseline_trace_log(dict(trace, spans=logged_spans, correlation=dict(self.correlation),
+                    **({"http_start_to_turn_trace_ms": self._http_start_to_turn_trace_ms}
+                       if self._http_start_to_turn_trace_ms is not None else {}),
                     jev_transport=tuple(self._jev_transport.values()),
                     jev_transport_attempt_count=self._jev_transport_attempt_count,
                     retrieval_work=self._retrieval_work,

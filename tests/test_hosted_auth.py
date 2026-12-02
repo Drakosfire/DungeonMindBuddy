@@ -160,7 +160,7 @@ def _hosted_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(TRUSTED_FRONTEND_ORIGINS_ENV, FRONTEND_ORIGIN)
 
 
-@pytest.mark.parametrize("mode", ["json", "stream", "denied"])
+@pytest.mark.parametrize("mode", ["json", "stream", "late_stream", "denied"])
 def test_hosted_turn_http_timing_correlates_only_the_existing_request(
     mode, tmp_path, monkeypatch, caplog,
 ):
@@ -169,7 +169,7 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
 
     from apps.live_control_server.main import HostedRequestTiming
     from apps.live_control_server.routes import agent
-    from apps.live_control_server.services import agent_turn_trace, hosted_native_graph_access
+    from apps.live_control_server.services import agent_turn_trace, build_construction_stream, hosted_native_graph_access
     from tests.test_agent_turn_route import _payload
 
     path = "/api/live/agent/turn"
@@ -188,9 +188,17 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
     monkeypatch.setattr(agent, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(agent, "session_dir", lambda: tmp_path / "session")
     traces = []
-    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log", traces.append)
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
+        lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
     execute = Mock(return_value=SimpleNamespace(model_dump=lambda **_: {"answer": "saved"}))
     monkeypatch.setattr(agent, "execute_agent_turn", execute)
+    deferred_workers = []
+    if mode == "late_stream":
+        def defer_stream(worker, *_args, **_kwargs):
+            deferred_workers.append(worker)
+            return StreamingResponse(iter(()), media_type="text/event-stream")
+
+        monkeypatch.setattr(build_construction_stream, "turn_stream", defer_stream)
 
     app = FastAPI()
     app.state.dms_principal_resolver = resolve_principal
@@ -200,7 +208,8 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
     })
     app.add_middleware(HostedRequestTiming)
     headers = {"Origin": FRONTEND_ORIGIN}
-    if mode == "stream":
+    streamed = mode in {"stream", "late_stream"}
+    if streamed:
         headers["Accept"] = "text/event-stream"
     payload = _payload() | {
         "turn_id": "synthetic-client-turn",
@@ -228,19 +237,29 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
         world_owner.assert_not_called()
     else:
         assert response.status_code == 200
+        if mode == "late_stream":
+            assert timing["trace_id"] is not None and not traces
+            execute.assert_not_called()
+            [worker] = deferred_workers
+            assert worker() == {"answer": "saved"}
         execute.assert_called_once()
-        assert world_owner.call_count == (2 if mode == "stream" else 1)
+        assert world_owner.call_count == (2 if streamed else 1)
         [trace] = traces
         assert timing["trace_id"] == trace["trace_id"]
+        trace_start = trace["http_start_to_turn_trace_ms"]
         route_auth = next(span for span in trace["spans"] if span["name"] == "route_auth")
         assert route_auth["status"] == "ok"
         assert offsets["hosted_principal_end"] <= offsets["hosted_write_origin_start"]
         assert offsets["hosted_write_origin_end"] <= offsets["hosted_world_selectors_start"]
         assert offsets["hosted_world_selectors_end"] <= offsets["hosted_world_access_start"]
-        assert offsets["hosted_world_access_end"] <= offsets["route_entry"] <= offsets["turn_trace_start"]
-        if mode == "stream":
+        assert offsets["hosted_world_access_end"] <= offsets["route_entry"] <= trace_start
+        if mode == "late_stream":
+            assert offsets["request_exit"] <= trace_start
+        else:
+            assert trace_start <= offsets["request_exit"]
+        if streamed:
             assert offsets["route_entry"] <= offsets["stream_preflight_auth_start"]
-            assert offsets["stream_preflight_auth_end"] <= offsets["turn_trace_start"]
+            assert offsets["stream_preflight_auth_end"] <= trace_start
             assert response.headers["content-type"].startswith("text/event-stream")
         else:
             assert "stream_preflight_auth_start" not in offsets

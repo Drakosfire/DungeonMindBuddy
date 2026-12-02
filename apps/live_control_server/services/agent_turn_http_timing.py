@@ -9,7 +9,7 @@ from time import monotonic
 class AgentTurnHttpTiming:
     started_monotonic: float
     offsets_ms: dict[str, float] = field(default_factory=dict)
-    trace_binding: tuple[str, float] | None = None
+    trace_id: str | None = None
 
     def mark(self, boundary: str, at: float | None = None) -> None:
         if boundary not in self.offsets_ms:
@@ -24,15 +24,5 @@ class AgentTurnHttpTiming:
         finally:
             self.mark(f"{boundary}_end")
 
-    def bind_trace(self, trace_id: str, started_monotonic: float) -> None:
-        # The streaming worker may bind after the HTTP observer disconnects.
-        self.trace_binding = (trace_id, started_monotonic)
-
     def log_record(self) -> dict:
-        binding = self.trace_binding
-        offsets = self.offsets_ms.copy()
-        trace_id = None
-        if binding is not None:
-            trace_id, started_monotonic = binding
-            offsets["turn_trace_start"] = round((started_monotonic - self.started_monotonic) * 1000, 1)
-        return {"trace_id": trace_id, "offsets_ms": offsets}
+        return {"trace_id": self.trace_id, "offsets_ms": self.offsets_ms.copy()}

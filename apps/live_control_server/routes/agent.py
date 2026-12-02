@@ -71,7 +71,7 @@ from apps.live_control_server.services.agent_play_surface_context import (
     resolve_historical_world_play_turn_snapshot,
     resolve_world_play_session_turn_snapshot,
 )
-from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder, new_trace_id
 from apps.live_control_server.services.agent_turn_service import (
     AgentPlanWorldGraphBootstrap,
     BuildSavedSourceBasis,
@@ -2523,7 +2523,8 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
     timing = getattr(getattr(request, "state", None), "agent_turn_http_timing", None)
     if timing is not None:
         timing.mark("route_entry")
-    if request.headers.get("accept") == "text/event-stream":
+    streamed = request.headers.get("accept") == "text/event-stream"
+    if streamed:
         with timing.phase("stream_preflight_auth") if timing is not None else nullcontext():
             _chat_turn_principal(body, request)
         include_retrieval = request.headers.get("x-buddy-retrieval-stream") == "1"
@@ -2531,6 +2532,10 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
         retrieval_surface = (body.surface.surface_id, kind) in {("plan", "plan"), ("play", "run")}
         if kind != "build" and not (include_retrieval and retrieval_surface):
             raise HTTPException(422, detail="This turn does not support the requested stream")
+    if timing is not None:
+        # A streaming worker can start after the HTTP observer exits.
+        timing.trace_id = new_trace_id()
+    if streamed:
         from apps.live_control_server.services.build_construction_stream import turn_stream
         return turn_stream(lambda: _execute_agent_turn(body, request), body.turn_id,
                            include_reply=kind == "build" and request.headers.get("x-buddy-reply-stream") == "1",
@@ -2549,16 +2554,16 @@ def _chat_turn_principal(body: AgentTurnRequest, request: Request):
 def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, Any]:
     # Authorization is a prerequisite for every turn, including Graph none.
     # It runs before World/receipt/DB resolution and before runtime lookup.
+    timing = getattr(getattr(request, "state", None), "agent_turn_http_timing", None)
     trace = AgentTurnTraceBuilder(
         agent_thread_id=None,
         turn_id=body.turn_id,
         runtime="unresolved",
         backend="unresolved",
         mode="unresolved",
+        trace_id=timing.trace_id if timing is not None else None,
+        http_started_monotonic=timing.started_monotonic if timing is not None else None,
     )
-    timing = getattr(getattr(request, "state", None), "agent_turn_http_timing", None)
-    if timing is not None:
-        timing.bind_trace(trace.trace_id, trace.started_monotonic)
     auth_span = trace.start_phase("route_auth")
     try:
         try:
