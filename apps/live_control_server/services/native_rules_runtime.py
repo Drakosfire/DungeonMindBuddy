@@ -6,6 +6,7 @@ constructed only by the trusted native-turn parent; it is not a route flag.
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from uuid import UUID, uuid4
 
 from application_state.agent_conversation.rules_authority_completion import (
@@ -382,7 +383,7 @@ class NativeRulesRuntime:
             self.last_reply = None
             return {"resultJson": delivery.prepared.raw_output, "retrievalSession": None}
 
-    def complete(self, turn, reply, *, accept_base=None, accept_mixed=None, work_proof=None):
+    def complete(self, turn, reply, *, accept_base=None, accept_mixed=None, work_proof=None, measure=nullcontext):
         if ((accept_base is None)!=(accept_mixed is None)
                 or accept_base is not None and (not callable(accept_base) or not callable(accept_mixed))):
             raise ValueError("Native completion requires both callable domain owners or neither")
@@ -444,17 +445,19 @@ class NativeRulesRuntime:
             proof = proof.model_copy(update={"graph_packets": packets})
         if self.record.execution.budget_use.calls == 0:
             from application_state.agent_conversation.native_rules_output import normalize_unused_native_output
-            normalized = normalize_unused_native_output(
-                turn, self.record.execution, proof,**(dict(work_proof=work_proof,trace=trace,
-                    include_variant=True) if shared else {}))
-            completion, bindings, text = normalized[:3]
-            if shared and normalized[3] is not None:
-                from .conversation_variant_save import validate_variant_review
-                proof = proof.model_copy(update={
-                    "variant_validation": validate_variant_review(normalized[3].definition),
-                })
+            with measure("writer_output_normalization"):
+                normalized = normalize_unused_native_output(
+                    turn, self.record.execution, proof, **(dict(work_proof=work_proof, trace=trace,
+                        include_variant=True) if shared else {}))
+                completion, bindings, text = normalized[:3]
+                if shared and normalized[3] is not None:
+                    from .conversation_variant_save import validate_variant_review
+                    proof = proof.model_copy(update={
+                        "variant_validation": validate_variant_review(normalized[3].definition),
+                    })
             if self.adapter.context_capture is not None:
-                self.adapter.context_capture.answer_context(text)
+                with measure("writer_answer_context"):
+                    self.adapter.context_capture.answer_context(text)
             result=TurnResult(
                 world_id=turn.world_id, conversation_id=turn.conversation_id,
                 turn_id=turn.turn_id, expected_revision=turn.revision,
@@ -463,25 +466,27 @@ class NativeRulesRuntime:
                     if completion is not None else None),
                 claim_graph_event_ids=bindings,
             )
-            if accept_base is not None:
-                return accept_base(result,proof,self.record.revision)
-            complete = (self.adapter.service.complete_pending_native_base_turn if pending
-                else self.adapter.service.complete_native_base_turn)
-            return complete(result, output_proof=proof, expected_rules_revision=self.record.revision,
-                **({'work_proof':work_proof} if shared else {}),
-                **({'authorize_current_access':self.adapter.pending_build_access} if pending else {}))
-        if shared:
-            from application_state.agent_conversation.native_rules_output import normalize_shared_native_output
-            normalized=normalize_shared_native_output(turn.graph_context_receipt,turn.graph_context_execution,
-                self.record.execution,proof,reply,trace=trace,work_proof=work_proof,
-                idempotency_key=turn.idempotency_key,submitted_intent_fingerprint=turn.submitted_intent_fingerprint_v2,
-                world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,
-                attempt=turn.attempt,provenance=turn.provenance,play_context_receipt=turn.play_context_receipt)
-        else:
-            normalized = normalize_native_mixed_output(
-                turn, turn.graph_context_execution, self.record.execution, proof, reply,
-                graph_support=self.adapter.build_claim_evidence.get(self.adapter.producing_provider_attempt_id),
-            )
+            with measure("writer_result_acceptance"):
+                if accept_base is not None:
+                    return accept_base(result, proof, self.record.revision)
+                complete = (self.adapter.service.complete_pending_native_base_turn if pending
+                    else self.adapter.service.complete_native_base_turn)
+                return complete(result, output_proof=proof, expected_rules_revision=self.record.revision,
+                    **({'work_proof': work_proof} if shared else {}),
+                    **({'authorize_current_access': self.adapter.pending_build_access} if pending else {}))
+        with measure("writer_output_normalization"):
+            if shared:
+                from application_state.agent_conversation.native_rules_output import normalize_shared_native_output
+                normalized = normalize_shared_native_output(turn.graph_context_receipt, turn.graph_context_execution,
+                    self.record.execution, proof, reply, trace=trace, work_proof=work_proof,
+                    idempotency_key=turn.idempotency_key, submitted_intent_fingerprint=turn.submitted_intent_fingerprint_v2,
+                    world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
+                    attempt=turn.attempt, provenance=turn.provenance, play_context_receipt=turn.play_context_receipt)
+            else:
+                normalized = normalize_native_mixed_output(
+                    turn, turn.graph_context_execution, self.record.execution, proof, reply,
+                    graph_support=self.adapter.build_claim_evidence.get(self.adapter.producing_provider_attempt_id),
+                )
         base = None
         if normalized.base_completion is not None:
             base_text = "\n".join(item.text for item in normalized.base_completion.answer_segments)
@@ -500,11 +505,13 @@ class NativeRulesRuntime:
             base_result=base, output_proof=proof,
         )
         if self.adapter.context_capture is not None:
-            self.adapter.context_capture.answer_context(normalized.assistant_text)
-        if accept_mixed is not None:
-            return accept_mixed(result)
-        return self.adapter.service.complete_mixed_turn(
-            result,
-            **({'work_proof': work_proof} if shared else {}),
-            **({'authorize_current_access': self.adapter.pending_build_access} if pending else {}),
-        )
+            with measure("writer_answer_context"):
+                self.adapter.context_capture.answer_context(normalized.assistant_text)
+        with measure("writer_result_acceptance"):
+            if accept_mixed is not None:
+                return accept_mixed(result)
+            return self.adapter.service.complete_mixed_turn(
+                result,
+                **({'work_proof': work_proof} if shared else {}),
+                **({'authorize_current_access': self.adapter.pending_build_access} if pending else {}),
+            )

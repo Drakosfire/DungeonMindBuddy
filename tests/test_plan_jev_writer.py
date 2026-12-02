@@ -187,6 +187,11 @@ def test_plan_writer_stops_renewal_and_uses_its_final_revision(plan_adapter,monk
 
 def test_plan_writer_refuses_completion_when_renewal_error_is_reported(plan_adapter,monkeypatch):
     from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+        runtime="test", backend="test", mode="graph")
+    plan_adapter.trace = trace
     writer=stage_graph(plan_adapter)
     original_stop=plan_adapter.stop
     def failed_stop():
@@ -201,6 +206,9 @@ def test_plan_writer_refuses_completion_when_renewal_error_is_reported(plan_adap
     assert error.value.code=='turn_claim_indeterminate' and len(wire.calls)==1 and wire.closed
     turn=plan_adapter.service.list_turns(plan_adapter.world_id,plan_adapter.turn.conversation_id)[0]
     assert turn.status!='completed'
+    work = {row["operation"]: row for row in trace._retrieval_work}
+    assert work["writer_claim_shutdown"]["failed"]
+    assert "writer_rules_completion" not in work and "writer_result_acceptance" not in work
 
 
 def test_session_quote_name_and_owner_come_from_exact_writer_input(plan_adapter):
@@ -435,11 +443,16 @@ def test_unexpected_tool_reply_preserves_only_actual_output_text_as_debug(plan_a
 
 
 def test_completion_refusal_keeps_debug_output_and_phase(plan_adapter, monkeypatch):  # noqa: F811
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+        runtime="test", backend="test", mode="graph")
+    plan_adapter.trace = trace
     writer = stage_graph(plan_adapter)
     raw = json.dumps(graph_answer())
-    def refuse(*_args):
+    def refuse(*_args, **_kwargs):
         raise ValueError('synthetic completion refusal with private details')
-    monkeypatch.setattr(writer.rules, 'complete', refuse)
+    monkeypatch.setattr(plan_adapter.service, 'complete_native_base_turn', refuse)
     wire = WriterWire(plan_adapter, raw)
     with pytest.raises(ValueError, match='synthetic completion refusal'):
         asyncio.run(writer.run(transport=wire, api_key='synthetic-not-secret'))
@@ -448,6 +461,10 @@ def test_completion_refusal_keeps_debug_output_and_phase(plan_adapter, monkeypat
     assert len(wire.calls) == 1 and wire.closed and plan_adapter.fence.turn.completion is None
     assert 'private details' not in json.dumps([row.model_dump(mode='json')
         for row in plan_adapter.context_capture.trace.observations if row.kind == 'failure'])
+    work = {row["operation"]: row for row in trace._retrieval_work}
+    assert not work["writer_claim_shutdown"]["failed"]
+    assert not work["writer_output_normalization"]["failed"]
+    assert work["writer_result_acceptance"]["failed"] and work["writer_rules_completion"]["failed"]
 
 
 def test_failed_debug_capture_is_not_retried_or_accepted(plan_adapter, monkeypatch):  # noqa: F811

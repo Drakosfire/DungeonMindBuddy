@@ -1,4 +1,6 @@
 """Lazy Plan Rules binding: actual selected question, no invented tool call."""
+from contextlib import nullcontext
+
 from application_state.agent_conversation.plan_jev_rules_lookup import prepare_authorization
 from application_state.agent_conversation.plan_jev_decision import _owner
 from application_state.agent_conversation.rules_authority_plan_packet import build_plan_rules_frame
@@ -132,8 +134,9 @@ class PlanRulesRuntime:
         return self._initialize().capture_reply(reply)
 
     def complete(self, turn, reply, *, work_proof=None):
+        measure = getattr(getattr(self.adapter, 'trace', None), 'measure_host_work', nullcontext)
         if self.authoring is None:
-            return self._initialize().complete(turn,reply,work_proof=work_proof)
+            return self._initialize().complete(turn, reply, work_proof=work_proof, measure=measure)
         from application_state.agent_conversation.plan_authoring import prepare_authoring_proposal
         action,capture=self.authoring
         def accept_base(result,proof,rules_revision):
@@ -143,4 +146,5 @@ class PlanRulesRuntime:
         def accept_mixed(result):
             proposal=prepare_authoring_proposal(action,capture,turn,result,result.output_proof)
             return self.adapter.service.complete_plan_authoring_mixed_turn(result,proposal=proposal,**({'work_proof':work_proof} if work_proof is not None else {}))
-        return self._initialize().complete(turn,reply,accept_base=accept_base,accept_mixed=accept_mixed,work_proof=work_proof)
+        return self._initialize().complete(turn, reply, accept_base=accept_base, accept_mixed=accept_mixed,
+                                           work_proof=work_proof, measure=measure)

@@ -45,7 +45,7 @@ MAX_JEV_TRANSPORT_ATTEMPTS = 32
 MAX_APP_STORAGE_OPERATIONS = 96
 MAX_RETRIEVAL_WORK_INTERVALS = 64
 
-_WRITER_PREPARATION_OPERATIONS = frozenset({
+_WRITER_WORK_OPERATIONS = frozenset({
     "writer_packet_composition",
     "writer_evidence_frame",
     "writer_work_frame",
@@ -56,6 +56,11 @@ _WRITER_PREPARATION_OPERATIONS = frozenset({
     "writer_pre_app_authorization",
     "writer_input_accounting",
     "writer_work_commitment",
+    "writer_claim_shutdown",
+    "writer_rules_completion",
+    "writer_output_normalization",
+    "writer_answer_context",
+    "writer_result_acceptance",
 })
 _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "turn_admission_receipt_preparation",
@@ -81,7 +86,7 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "build_writer_selection_authorization",
     "build_writer_selection_sending_acknowledgement",
     "build_writer_selection_response_settlement",
-}) | _WRITER_PREPARATION_OPERATIONS
+}) | _WRITER_WORK_OPERATIONS
 _WORK_INTERVAL_KEYS = ("operation", "start_offset_ms", "end_offset_ms", "failed")
 
 _JEV_TRANSPORT_KEYS = (
@@ -606,7 +611,7 @@ def _log_metrics(value: Any, keys: Iterable[str]) -> dict[str, Any]:
 
 def _discard_latest_non_writer_work(rows: list[dict[str, Any]]) -> bool:
     for index in range(len(rows) - 1, -1, -1):
-        if rows[index]["operation"] not in _WRITER_PREPARATION_OPERATIONS:
+        if rows[index]["operation"] not in _WRITER_WORK_OPERATIONS:
             del rows[index]
             return True
     return False
@@ -862,7 +867,7 @@ class AgentTurnTraceBuilder:
                 if name in _RETRIEVAL_WORK_OPERATIONS:
                     self._retrieval_work_interval_count += 1
                     if (len(self._retrieval_work) < MAX_RETRIEVAL_WORK_INTERVALS
-                            or (name in _WRITER_PREPARATION_OPERATIONS
+                            or (name in _WRITER_WORK_OPERATIONS
                                 and _discard_latest_non_writer_work(self._retrieval_work))):
                         self._retrieval_work.append({
                             "operation": name,

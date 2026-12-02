@@ -555,7 +555,25 @@ def test_retrieval_work_keeps_occurrence_offsets_and_failure_in_bounded_log_only
     assert PRIVACY_SENTINEL not in json.dumps(saved)
 
 
-def test_writer_preparation_survives_retrieval_work_count_and_byte_limits(monkeypatch):
+def assert_writer_completion_trace(trace):
+    [completion] = [row for row in trace["app_storage"] if row["operation"] == "writer_completion"]
+    names = ("writer_claim_shutdown", "writer_rules_completion", "writer_output_normalization",
+             "writer_answer_context", "writer_result_acceptance")
+    shutdown, rules, output, capture, accept = [
+        next(row for row in trace["retrieval_work"] if row["operation"] == name) for name in names
+    ]
+    assert not any(row["failed"] for row in (completion, shutdown, rules, output, capture, accept))
+    assert (trace["writer_timing"]["reply_captured_offset_ms"]
+            <= completion["start_offset_ms"] <= shutdown["start_offset_ms"]
+            <= shutdown["end_offset_ms"] <= rules["start_offset_ms"]
+            <= output["start_offset_ms"] <= output["end_offset_ms"]
+            <= capture["start_offset_ms"] <= capture["end_offset_ms"]
+            <= accept["start_offset_ms"] <= accept["end_offset_ms"]
+            <= rules["end_offset_ms"] <= completion["end_offset_ms"]
+            <= trace["writer_timing"]["completion_offset_ms"])
+
+
+def test_writer_work_survives_retrieval_work_count_and_byte_limits(monkeypatch):
     from apps.live_control_server.services import agent_turn_trace as module
 
     logs = []
@@ -566,7 +584,7 @@ def test_writer_preparation_survives_retrieval_work_count_and_byte_limits(monkey
     for _ in range(6):
         with trace.measure_host_work("plan_jev_request_preparation"):
             pass
-    writer_operations = ["writer_packet_composition", "writer_sdk_preparation"]
+    writer_operations = ["writer_packet_composition", "writer_result_acceptance"]
     for operation in writer_operations:
         with trace.measure_host_work(operation):
             pass
