@@ -90,22 +90,58 @@ def test_creation_routes_cancel_and_replay(application_state_dsn, hosted, tmp_pa
 def test_hosted_cancellation_rechecks_authority_before_insertion(
     application_state_dsn, hosted, tmp_path, monkeypatch,
 ):
-    from apps.live_control_server.routes import combat_scene_templates
+    from apps.live_control_server.services import hosted_native_graph_access
 
     body = _source(hosted, tmp_path)
     preview = hosted.client.request("POST", "/api/live/world-play-runs/v2/preparation?world_id=managed", json=body)
     assert preview.status_code == 200, preview.text
-    original = combat_scene_templates.require_hosted_plan_world_context
+    original = hosted_native_graph_access.require_hosted_plan_world_context
     calls = []
     def transfer_and_deny(request, world_id):
         calls.append(world_id)
-        hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
+        if len(calls) == 2:
+            hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
         original(request, world_id)
-    monkeypatch.setattr(combat_scene_templates, "require_hosted_plan_world_context", transfer_and_deny)
+    monkeypatch.setattr(hosted_native_graph_access, "require_hosted_plan_world_context", transfer_and_deny)
     run_id = uuid4()
     response = hosted.client.request("POST",
         f"/api/live/world-play-runs/v2/{run_id}/creation:cancel?world_id=managed",
         json=preview.json()["request"])
     assert response.status_code == 403, response.text
-    assert calls == ["managed"]
+    assert calls == ["managed", "managed"]
     assert _counts(application_state_dsn, run_id) == (0, 0, 0)
+
+
+def test_hosted_provisioning_world_can_start_saved_plan_without_graph(
+    application_state_dsn, hosted, tmp_path,
+):
+    from application_state.world_catalog.types import NativeGraphProvisioningRecord
+
+    body = _source(hosted, tmp_path)
+    active = hosted.records["managed"].native_graph_binding
+    hosted.records["managed"] = hosted.records["managed"].model_copy(update={
+        "native_graph_binding": NativeGraphProvisioningRecord(
+            native_world_id="world:" + "a" * 32, provisioning_id="provision:" + "b" * 32,
+        ),
+    })
+    path = "/api/live/world-play-runs/v2/preparation?world_id=managed"
+    assert hosted.client.request("POST", path, json=body, session="other-session").status_code == 403
+    stale = {**body, "expected_playable_content_sha256": "0" * 64}
+    assert hosted.client.request("POST", path, json=stale).status_code == 409
+    preview = hosted.client.request("POST", path, json=body)
+    assert preview.status_code == 200, preview.text
+    intent = preview.json()["request"]
+    run_id = uuid4()
+    run_path = f"/api/live/world-play-runs/v2/{run_id}?world_id=managed"
+    assert hosted.client.request("PUT", run_path, json=intent, session="other-session").status_code == 403
+    result = hosted.client.request("PUT", run_path, json=intent)
+    assert result.status_code == 200, result.text
+    assert result.json()["run"]["run_id"] == str(run_id)
+    assert hosted.client.request("PUT", run_path, json=intent).json() == result.json()
+    assert hosted.client.request("GET", f"/api/live/world-play-runs/v2/{run_id}/creation?world_id=managed").json() == result.json()
+    record = hosted.records["managed"]
+    hosted.records["managed"] = record.model_copy(update={"native_graph_binding": None})
+    assert hosted.client.request("POST", path, json=body).status_code == 409
+    assert hosted.client.request("PUT", run_path, json=intent).status_code == 409
+    hosted.records["managed"] = record.model_copy(update={"native_graph_binding": active.model_copy(update={"status": "inactive"})})
+    assert hosted.client.request("POST", path, json=body).status_code == 409

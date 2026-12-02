@@ -254,8 +254,6 @@ def put_world_play_active_run_v2(
 
 from application_state.play.session_encounter_types import WorldSessionCreateRequest, WorldSessionSourceRequest
 from application_state.play import session_encounters
-from apps.live_control_server.routes.combat_encounters import _verified_world
-from apps.live_control_server.routes.combat_scene_templates import call
 from apps.live_control_server.services.play_run_registry import world_session_outcome
 
 
@@ -271,23 +269,55 @@ def _authorize_world_session(request: Request, world_id: str) -> bool:
     return False
 
 
+def _verified_play_world(world_id: str) -> str:
+    """Admit owned source identity without granting access to a pending Graph."""
+    from apps.live_control_server.services.managed_world_graph_projection import (
+        resolve_managed_source_identity, WorldGraphProjectionServiceError,
+    )
+    try:
+        return resolve_managed_source_identity(world_id).managed_world_id
+    except WorldGraphProjectionServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+def _call_world_session(http_request: Request, fn, *, world_id: str, write: bool = False, **kwargs):
+    from application_state.errors import ApplicationStateError
+
+    hosted = _authorize_world_session(http_request, world_id)
+    world_id = _verified_play_world(world_id)
+    if hosted and write:
+        kwargs["authorize"] = lambda: _authorize_world_session(http_request, world_id)
+    try:
+        result = fn(world_id=world_id, **kwargs)
+    except ApplicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    if hosted:
+        _authorize_world_session(http_request, world_id)
+    return result
+
+
 @router.post("/world-play-runs/v2/preparation")
 def preview_world_session(
     body: WorldSessionSourceRequest, request: Request,
     world_id: str = Query(min_length=1), entry_scene_id: str | None = None,
 ):
-    _authorize_world_session(request, world_id)
-    return call(request, session_encounters.preparation_preview, world_id=_verified_world(world_id), request=body, entry_scene_id=entry_scene_id)
+    return _call_world_session(request, session_encounters.preparation_preview, world_id=world_id, request=body, entry_scene_id=entry_scene_id)
 
 
 @router.put("/world-play-runs/v2/{run_id}")
 def put_world_play_run_v2(run_id: str, body: WorldSessionCreateRequest, request: Request, world_id: str = Query(min_length=1)):
-    _authorize_world_session(request, world_id)
+    hosted = _authorize_world_session(request, world_id)
     try:
         from apps.live_control_server.services.guest_build_access import guest_play_capacity
         guest = getattr(request.state, "guest_build_world", None)
-        return create_or_replay_world_play_run(world_id=_verified_world(world_id), run_id=run_id, request=body,
-            **({"authorize_creation": lambda conn, world, replay: guest_play_capacity(request, conn, world, replay)} if guest else {}))
+        verified_world = _verified_play_world(world_id)
+        def authorize_creation(conn, world, replay):
+            if hosted:
+                _authorize_world_session(request, world)
+            if guest:
+                guest_play_capacity(request, conn, world, replay)
+        return create_or_replay_world_play_run(world_id=verified_world, run_id=run_id, request=body,
+            **({"authorize_creation": authorize_creation} if hosted or guest else {}))
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -296,7 +326,7 @@ def put_world_play_run_v2(run_id: str, body: WorldSessionCreateRequest, request:
 def inspect_world_session(run_id: UUID, request: Request, world_id: str = Query(min_length=1)):
     hosted = _authorize_world_session(request, world_id)
     try:
-        return world_session_outcome(call(request, session_encounters.inspect_creation, world_id=_verified_world(world_id), run_id=run_id))
+        return world_session_outcome(_call_world_session(request, session_encounters.inspect_creation, world_id=world_id, run_id=run_id))
     except HTTPException as exc:
         if hosted and exc.status_code == 409:
             return None
@@ -305,8 +335,7 @@ def inspect_world_session(run_id: UUID, request: Request, world_id: str = Query(
 
 @router.post("/world-play-runs/v2/{run_id}/creation:cancel")
 def cancel_world_session(run_id: UUID, body: WorldSessionCreateRequest, request: Request, world_id: str = Query(min_length=1)):
-    _authorize_world_session(request, world_id)
-    return world_session_outcome(call(request, session_encounters.cancel_creation, write=True, world_id=_verified_world(world_id), run_id=run_id, request=body))
+    return world_session_outcome(_call_world_session(request, session_encounters.cancel_creation, write=True, world_id=world_id, run_id=run_id, request=body))
 
 
 @router.get("/world-play-runs/v2/{run_id}", response_model=WorldPlayRunRecord)
