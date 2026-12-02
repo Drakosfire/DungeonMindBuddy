@@ -3590,6 +3590,34 @@ def test_pending_writer_rules_cas_failure_never_admits_or_dispatches_writer(monk
         assert writer.prepared is None and state.materialized == 0
 
 
+def test_pending_writer_rules_reload_failure_is_traced_and_blocks_dispatch(monkeypatch):
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services import agent_turn_trace as trace_module
+
+    logs = []
+    monkeypatch.setattr(trace_module, "emit_baseline_trace_log", logs.append)
+    with pending_writer_dispatch_case(monkeypatch) as (state, adapter, rules, writer, prepared):
+        def reject_reload(scope, *, expected_turn_revision):
+            raise ApplicationStateConflictError("Rules ledger changed")
+
+        monkeypatch.setattr(state.service, "begin_rules_execution", reject_reload)
+        adapter.trace = trace_module.AgentTurnTraceBuilder(agent_thread_id=None, turn_id="test",
+            runtime="test", backend="test", mode="graph")
+        with pytest.raises(ApplicationStateConflictError, match="Rules ledger changed"):
+            writer.authorize(prepared)
+        assert writer.prepared is None and writer.authorization is None
+        adapter.trace.finalize_and_log(status="error")
+
+    [logged] = logs
+    trace = trace_module.retained_trace_payload(logged)
+    assert "writer_timing" not in trace
+    [rules] = trace["app_storage"]
+    assert rules["operation"] == "writer_rules_authorization" and rules["failed"]
+    failed = {row["operation"]: row["failed"] for row in trace["retrieval_work"]}
+    assert not failed["writer_rules_owner_binding"]
+    assert failed["writer_rules_ledger_reload"] and failed["writer_post_app_authorization"]
+
+
 def test_pending_writer_actual_serialized_request_omits_host_bindings_and_preserves_all_dialogue(monkeypatch):
     with pending_writer_dispatch_case(monkeypatch) as (state, adapter, rules, writer, prepared):
         body = json.loads(prepared.body)

@@ -180,7 +180,9 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
     from generationengine.text_dispatch import PreparedTextDispatch
     from .agent_turn_service import _json_node_count, _require_fresh_execution_append
     from application_state.agent_conversation.native_execution import NativeWriterAuthorizedV1, native_read_event_ids
-    measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
+    trace = getattr(adapter, "trace", None)
+    measure = getattr(trace, "measure_host_work", nullcontext)
+    measure_storage = getattr(trace, "measure_app_storage", nullcontext)
     with measure("writer_pre_app_authorization"):
         policy=adapter._broker_execution().policy
         model=policy.provider_roles.writer.model
@@ -256,12 +258,14 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         **({'authorize_current_access': adapter.pending_build_access} if pending else {}),
         **({'authoring_reservation':{'action_id':rules.authoring[0].action_id,'capture':rules.authoring[1]}}
             if rules.authoring is not None else {})))
-    adapter.last_provider_attempt_id=event.provider_attempt_id
-    if pending:
-        adapter._prepared_build_writer = prepared
-    view=dict(provider='openai',model=model,apiMode='responses',payloadJson=prepared.body.decode(),
-        payloadSha256=prepared.body_sha256,payloadUtf8Bytes=prepared.body_size)
-    rules.authorize(view)
+    with measure("writer_post_app_authorization"):
+        adapter.last_provider_attempt_id=event.provider_attempt_id
+        if pending:
+            adapter._prepared_build_writer = prepared
+        view=dict(provider='openai',model=model,apiMode='responses',payloadJson=prepared.body.decode(),
+            payloadSha256=prepared.body_sha256,payloadUtf8Bytes=prepared.body_size)
+        with measure_storage("writer_rules_authorization"):
+            rules.authorize(view)
     adapter._capture_prepared_prompt(view,event)
     return event
 

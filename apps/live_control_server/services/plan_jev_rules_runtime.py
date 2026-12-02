@@ -97,14 +97,18 @@ class PlanRulesRuntime:
         from application_state.agent_conversation.rules_authority_events import (
             RulesPlanPacketProviderAuthorizedV1, RulesPlanPacketProviderIncludedV1)
         a = self.adapter
+        measure = getattr(getattr(a, "trace", None), "measure_host_work", nullcontext)
         native = self._initialize()
         with a.fence.renewer._lock:
-            turn = native._bind()
+            with measure("writer_rules_owner_binding"):
+                turn = native._bind()
             from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1
             if type(turn.graph_context_receipt) in (SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1):
                 # The owning APP append already admitted writer + Rules input in
                 # one transaction. Read that same ledger, without a second grant.
-                native.record=a.service.begin_rules_execution(native.record.execution.scope,expected_turn_revision=turn.revision)
+                with measure("writer_rules_ledger_reload"):
+                    native.record = a.service.begin_rules_execution(
+                        native.record.execution.scope, expected_turn_revision=turn.revision)
                 from application_state.agent_conversation.rules_authority_events import RulesProviderIncludedV1
                 if not any(type(e) is RulesProviderIncludedV1 and e.provider_attempt_id==a.last_provider_attempt_id
                         and e.request_envelope_sha256==view['payloadSha256'] for e in native.record.execution.events):

@@ -3041,7 +3041,7 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
 
 
 def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt(lane, tmp_path, monkeypatch):
-    from tests.test_agent_turn_trace import assert_writer_completion_trace
+    from tests.test_agent_turn_trace import assert_writer_completion_trace, assert_writer_post_app_authorization_trace
     from tests.test_plan_jev_dispatch import assert_controller_sdk_trace
     from apps.live_control_server.services import agent_turn_trace
 
@@ -3084,6 +3084,7 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
     assert previous_end <= writer_app['start_offset_ms'] <= writer_app['end_offset_ms']
     writer = trace['writer_timing']
     assert writer_app['end_offset_ms'] <= writer['ready_offset_ms'] <= writer['dispatch_offset_ms']
+    assert_writer_post_app_authorization_trace(trace)
     assert_writer_completion_trace(trace)
     intervals = {row['operation']:row for row in rows}
     for child, parent in [('writer_evidence_frame', 'writer_packet_composition'),

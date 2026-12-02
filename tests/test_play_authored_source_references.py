@@ -953,7 +953,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     from application_state.agent_conversation import AgentConversationService
     from tests.application_state.test_native_play_graph_postgres import make_submission
     from tests.test_plan_jev_harness import Finish
-    from tests.test_agent_turn_trace import assert_writer_completion_trace
+    from tests.test_agent_turn_trace import assert_writer_completion_trace, assert_writer_post_app_authorization_trace
     from tests.test_plan_jev_dispatch import assert_controller_sdk_trace
     import httpx2
     from tests.test_plan_jev_writer import WriterWire
@@ -1232,6 +1232,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert packet['end_offset_ms'] <= sdk['start_offset_ms'] <= sdk['end_offset_ms'] <= pre_app['start_offset_ms']
         assert pre_app['end_offset_ms'] <= writer_app['start_offset_ms']
         assert writer_app['end_offset_ms'] <= logged['writer_timing']['ready_offset_ms']
+        assert_writer_post_app_authorization_trace(logged)
     assert response.answer.status=='ok'  and response.answer.text.startswith('Saved native note 🦉.')
     delivered=response.rules_context.base_context if mode=='rules' else response.play_context
     assert type(delivered.receipt) is SurfaceNativeContextReceiptV1
