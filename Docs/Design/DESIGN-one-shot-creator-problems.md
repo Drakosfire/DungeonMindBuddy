@@ -34,6 +34,8 @@ The first experience should speak to the assignment: **make a one-shot and get i
 
 Show the outcome before explaining the architecture. A concise example can let the creator open a character or location in the graph, see the associated source, and follow a connection into a prepared scene. The creator should then be able to start their own World, add a small piece of source text and see their own result. Demonstrate Buddy assisting with a concrete creative task and a question that connects information, while showing review, citations and uncertainty. Only present live, editable, savable, or shareable actions when verified in the relevant signed-in or guest context.
 
+The [first-open design](DESIGN-first-world-onboarding.md#first-open-an-invitation-to-make-an-adventure) specifies the proposed Home actions, example, first useful loop and teaching support.
+
 A strong invitation might say: **“Bring an adventure idea. Build the people, places and scenes. Get it ready to run.”** This is proposed copy to test with the friend, not an established message or claim that every step works today. Let them choose whether to explore a demo, start creating, or consult help; do not require a long tour before they can work. The unfinished tour should be removed and reconsidered separately.
 
 ## Learning and evidence

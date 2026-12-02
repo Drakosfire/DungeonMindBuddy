@@ -10,6 +10,10 @@ A new user can arrive at Buddy, create their own World, start with an immediatel
 
 The signed-out Sizzek experience should use Buddy's normal surfaces to show an existing example and invite exploration. The first-World journey teaches creation in the user's own World. Do not invent additional landing pages or confuse the public demo with the learner's authored World.
 
+## First-open direction
+
+The [first-open design](../Design/DESIGN-first-world-onboarding.md#first-open-an-invitation-to-make-an-adventure) invites the commissioned creator to make a one-shot, explore the existing Sizzek example or create their own World, and progress from a source to reviewed graph knowledge and a playable scene. Present this through the existing Home and product surfaces, with optional written guides, captioned videos and contextual help. Do not claim the desired flow is live until its relevant signed-out and signed-in actions have been verified.
+
 ## Baseline and evidence
 
 A signed-in production walkthrough on **28 November 2026** used a newly created, isolated World and a small original lighthouse adventure. A separate visual walkthrough covered Home, Graph, Plan, Play, Ingest, Build and Combat at approximately 1280 × 720. The observed production revision was `bef1f4b59c1caa85d973b4ceaaa3eb639a4d80b8` earlier in the audit; the final revision was not rechecked. These are historical observations, not assertions about the current deployment. Reproduce and update them against the candidate being changed.
