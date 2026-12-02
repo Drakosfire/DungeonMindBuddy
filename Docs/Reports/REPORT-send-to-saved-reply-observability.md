@@ -54,6 +54,26 @@ Read the rows top to bottom. They partition **38,868.5–71,272.3 ms** on the se
 
 The source span named `native_source_materialization` totals **6.280 s across the turn**. It is cumulative and includes World checks on the call path. It cannot be added to the source windows or the settled pass. The exact source grants and settlements above come from the [shared source navigator](../../apps/live_control_server/services/corpus_source_navigation.py), the [Core source adapter](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py), and the [shared retrieval driver](../../apps/live_control_server/services/plan_jev_driver.py). The final ballot belongs to the [Build writer-selection driver](../../apps/live_control_server/services/build_jev_writer_selection.py) and its [ordinary harness](../../apps/live_control_server/services/build_jev_harness.py).
 
+### Where the named App time went
+
+Both retained Build runs had nine nonoverlapping App rows between the fourth response body and the fifth dispatch. The rows had identical counts in the metric categories below. Amounts are cumulative seconds within the named App windows. A locked-load scope includes SELECTs and row transfer. The write/readback scope includes SQL and acknowledgement checks. A statement can mutate data and still have a SELECT command tag, as the execution-event suffix insert does. The driver timers include the round trip. [Storage measurement owner](../../src/application_state/storage_observation.py) · [Locked image and suffix write](../../src/application_state/agent_conversation/repository.py)
+
+| Observed scope | Count in each run | `5ef3400eac`, s | `a7916d0835`, s |
+| --- | ---: | ---: | ---: |
+| Connection setup | 34 | 1.299 | 1.316 |
+| Driver SELECT tag | 197 | 2.578 | 2.444 |
+| Driver mutation tag | 17 | 0.068 | 0.092 |
+| Locked load | 24 | 1.808 | 1.789 |
+| Turn decode and validation | 8 | 4.075 | 3.887 |
+| Execution validation | 13 | 3.444 | 3.805 |
+| Write and readback | 8 | 0.301 | 0.279 |
+| Explicit root commit | 12 | 0.269 | 0.651 |
+| Named App wall time | 9 rows | 16.907 | 18.535 |
+| Outside the named App rows | — | 15.497 | 12.991 |
+| Fourth body to fifth dispatch | — | 32.404 | 31.526 |
+
+The metric sum overstates measured coverage whenever scopes nest. Even if every metric were disjoint, subtracting their sum would still leave at least **3.06 s** and **4.27 s** unassigned *inside* the named App rows. These are lower bounds, separate from the time outside the rows. The baseline batch closure illustrates the owner sequence. It took **3.490 s** and recorded one Turn decode at **1.036 s** and two execution-validation calls totaling **0.822 s**. The service loads the owned turn, validates the pending execution, runs the closed producer, then validates the appended execution before persisting it. The next Build replay had the same counts and spent **2.158 s** on that operation. These timings establish where time accumulated in each capture. The replay does not isolate the effect of a code change. [Pending source operation](../../src/application_state/agent_conversation/service.py) · [Baseline production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5522#issuecomment-7346718180) · [Replay production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
+
 ## Deployed writer-selection timing
 
 The signed-in Build replay at `a7916d0835`, trace `agent-trace-4762af38c58e`, saved its reply in **117.595 s** and reopened both citations. The verified writer packet was ready **85.688 s** from server trace start. The new marks account for **2,869.2 of 2,883.2 ms** between the end of the settled pass and the start of App authorization. This leaves **14.0 ms** in transitions between measured stages. The two live turns used the same question and variable provider output. [Deployment and correlated trace](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
@@ -168,6 +188,23 @@ Offsets are milliseconds from server trace start. Measured coverage is the union
 On anchored Plan, runtime creation ended at **1,244.4 ms**, the admission envelope opened at **1,443.0 ms**, and the first named App acceptance operation began at **4,663.7 ms**. All 22 ordinary spans survived. The ordinary path creates a policy adapter, conditionally reads canonical conversation history and retained navigation, and enters the Plan harness before acceptance. These are call-path candidates for narrower measurement. The trace gives no per-operation time or evidence of which conditional reads ran in that window. [Plan and Play runtime dispatch](../../apps/live_control_server/services/agent_turn_service.py) · [HTTP route and stream entry](../../apps/live_control_server/routes/agent.py)
 
 On anchored Play, runtime creation ended at **453.2 ms**, native candidate preparation began at **2,649.2 ms**, and App acceptance began at **2,686.7 ms**. All 27 ordinary spans survived. For source-required Build, Plan, and Play, ordinary span retention was 0/33, 6/32, and 23/35 respectively. The gap offsets locate where to inspect the call path across surfaces. They cannot establish that those three source turns spent the time on the same work.
+
+#### App work before first dispatch in production
+
+The nonoverlapping App rows wholly before first Jev include acceptance, claim, authorization, prompt capture where separately recorded, and acknowledgement. Every listed SELECT and commit count is a driver count inside those rows. The mutation column also uses driver tags and is part of the named App time. [Signed-in trace and case identities](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209)
+
+| Case | Named App, ms | Outside named App, ms | Driver SELECT / mutation / commit | Mutation-tag time, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Build anchored | 1,351.2 | 804.5 | 61 / 11 / 7 | 881.4 |
+| Build source | 4,233.8 | 1,344.7 | 61 / 11 / 7 | 2,628.2 |
+| Plan anchored | 2,485.0 | 4,717.1 | 44 / 9 / 9 | 1,563.6 |
+| Plan source | 2,262.0 | 2,570.3 | 44 / 9 / 9 | 1,273.9 |
+| Play anchored | 1,646.7 | 2,781.5 | 49 / 12 / 9 | 876.2 |
+| Play source | 1,896.9 | 3,232.4 | 49 / 12 / 9 | 1,110.2 |
+| Plan interrupted | 1,870.4 | 2,683.4 | 44 / 9 / 9 | 1,031.1 |
+| Play interrupted | 1,572.8 | 2,634.3 | 49 / 12 / 9 | 1,032.5 |
+
+In each surface, the recorded statement and commit counts are the same across the cases. Build source took **2.883 s** longer than Build anchored inside the named rows, including **1.747 s** more under mutation-tagged statements. Plan anchored was slower than Plan source by **2.370 s** before first dispatch, of which **2.147 s** fell outside named App rows. Time outside the App rows still includes the host work identified above. Input and storage conditions varied, so neither contrast establishes the cost of changing source scope.
 
 #### Local admission call attribution
 
