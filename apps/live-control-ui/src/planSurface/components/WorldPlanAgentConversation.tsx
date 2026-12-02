@@ -1,4 +1,4 @@
-import { BrowserReplyTiming } from "../../agentInteraction/browserReplyTiming";
+import { BrowserReplyTiming, type HistoryPublicationTiming, type ObserveHistoryStep } from "../../agentInteraction/browserReplyTiming";
 import { AppearanceControl } from "../../ui/AppearanceControl";
 import { appearanceAccentRequest, type AppearanceAccent } from "../../ui/appearanceSettings";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../../auth/HostedAuthGate";
@@ -3041,6 +3041,7 @@ export function WorldPlanAgentConversation({
   } | null>(null);
   const buildReplyObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null} | null>(null);
   const replyTiming = useRef<BrowserReplyTiming | null>(null);
+  const historyPublications = useRef<WeakMap<object, HistoryPublicationTiming> | null>(null);
   const observedBuildConversationId = history?.conversation_id;
   useLayoutEffect(() => {
     const observer = buildReplyObserver.current;
@@ -3058,7 +3059,7 @@ export function WorldPlanAgentConversation({
         && observedBuildConversationId !== timing.conversationId))) replyTiming.current = null;
   }, [scopeKey, retrievalSurface, observedBuildConversationId]);
 
-  function observeSavedReply(node: HTMLElement | null, turn: WorldAgentConversationHistoryTurn) {
+  function observeSavedReply(node: HTMLElement | null, turn: WorldAgentConversationHistoryTurn, snapshot?: object | null) {
     const timing = replyTiming.current;
     const conversationId = history?.conversation_id ?? null;
     if (!node || !visible || !timing) return;
@@ -3075,17 +3076,26 @@ export function WorldPlanAgentConversation({
       && submittedMessage?.id === timing.turnId && turn.user_text === submittedMessage.message
       ? timing.correlation : null;
     if (!matched && !awaitingKey) return;
+    const publication = snapshot ? historyPublications.current?.get(snapshot) : undefined;
+    const committedAt = publication ? performance.now() : null;
+    let attached = true;
+    const observesCommit = () => attached && node.isConnected && replyTiming.current === timing && surfaceVisibleRef.current;
     requestAnimationFrame(() => {
-      if (!node.isConnected || replyTiming.current !== timing || !surfaceVisibleRef.current) return;
+      if (!observesCommit()) return;
       const renderedAt = performance.now();
       const record = () => {
-        if (replyTiming.current !== timing || !timing.matchesSaved(turn, conversationId)) return;
-        if (completed) timing.mark("first-reply-render", renderedAt, turn.turn_id);
+        if (!observesCommit() || !timing.matchesSaved(turn, conversationId)) return;
+        if (completed) {
+          if (committedAt !== null) timing.recordSavedPublication(publication, committedAt);
+          timing.mark("first-reply-render", renderedAt, turn.turn_id);
+        }
         timing.mark(phase, renderedAt, turn.turn_id);
       };
       if (matched) record();
       else void awaitingKey?.then(record);
     });
+    // React can keep the element connected while committing a different snapshot.
+    return () => { attached = false; };
   }
 
   function observeReplyTransport(timing: BrowserReplyTiming | null) {
@@ -3560,19 +3570,31 @@ export function WorldPlanAgentConversation({
     }
 
     const controller = new AbortController();
+    const observedRefresh = replyTiming.current?.scopeKey === scopeKey
+      ? replyTiming.current.startHistoryRefresh() : undefined;
+    const observe = observedRefresh?.start;
+    let refreshFailed = false;
+    function observePublication(snapshot: object, source: HistoryPublicationTiming["source"]) {
+      if (observedRefresh) (historyPublications.current ??= new WeakMap()).set(snapshot, observedRefresh.publication(source));
+    }
     let pendingAtRead: StoredPendingAsk[] = [];
     setHistoryLoading(true);
     historyReadBusy.current = generation;
-    void readActiveConversationMessages(verifiedWorldId, undefined, controller.signal)
+    void readActiveConversationMessages(verifiedWorldId, undefined, controller.signal, observe)
       .then(async light => {
-        const metadata = messagePresentation(light);
-        if (!isWorldConversationHistory(metadata) || metadata.world_id !== verifiedWorldId) throw new Error('The World conversation response did not match the selected World or contained invalid saved-message metadata.');
+        const finishProjection = observe?.("message-projection");
+        let metadata: WorldAgentConversationHistoryResponseV3;
+        try {
+          metadata = messagePresentation(light);
+          if (!isWorldConversationHistory(metadata) || metadata.world_id !== verifiedWorldId) throw new Error('The World conversation response did not match the selected World or contained invalid saved-message metadata.');
+        } finally { finishProjection?.(); }
         if (!active || generation !== historyGenerationRef.current) return null;
         const reset = confirmedResetRef.current;
         if (reset?.worldId === verifiedWorldId && (metadata.pointer_revision < reset.pointerRevision
           || metadata.pointer_revision === reset.pointerRevision && metadata.conversation_id !== reset.conversationId)) throw new Error('The refreshed transcript has not reached the confirmed new conversation. Refresh history again.');
         const previousRevisions = new Map(messagePageRef.current?.messages.map(row => [row.turn_id, row.revision]) ?? []);
         const revisions = new Map(light.messages.map(row => [row.turn_id, row.revision]));
+        observePublication(light, "active-messages");
         messagePageRef.current = light; setMessagePage(light);
         const current = historySnapshotRef.current;
         // The verified aggregate accepts every current full-turn variant, including
@@ -3588,10 +3610,12 @@ export function WorldPlanAgentConversation({
         historySnapshotRef.current = page; setHistory(page);
         pendingAtRead = documentId && !isReadOnly ? readPendingAsks(verifiedWorldId, documentId) : [];
         const keys = new Set<string>();
+        const finishCorrelation = observe?.("pending-correlation");
         if (pendingPlayTurn) { const key = await worldTurnIdempotencyKey(verifiedWorldId, pendingPlayTurn.request.turn_id); if (key) keys.add(key); }
         if (sharedConversation?.pendingTurn) { const key = await worldTurnIdempotencyKey(verifiedWorldId, sharedConversation.pendingTurn.turnId); if (key) keys.add(key); }
         if (submittedMessage?.scopeKey === scopeKey) { const key = submittedMessage.idempotencyKey ?? await worldTurnIdempotencyKey(verifiedWorldId, submittedMessage.id); if (key) keys.add(key); }
         if (documentId && !isReadOnly) for (const stored of pendingAtRead) { if (stored.envelope) { const key = await pendingPlanAskIdempotencyKey(stored); if (key) keys.add(key); } }
+        finishCorrelation?.();
         for (const row of metadata.turns) {
           // Keep full receipt recovery available once the local Send loses its response.
           if (requestRef.current && sharedConversation?.pendingTurn?.surface === "plan"
@@ -3599,7 +3623,7 @@ export function WorldPlanAgentConversation({
           const exactPendingTurn = row.turn_id === pendingPlayTurn?.request.turn_id;
           if ((!exactPendingTurn && !keys.has(row.idempotency_key))
             || page.turns.some(turn => sameSavedMessage(turn, row))) continue;
-          const full = await readExactMessageTurn(metadata, row, controller.signal);
+          const full = await readExactMessageTurn(metadata, row, controller.signal, observe);
           if (!active || generation !== historyGenerationRef.current) return null;
           page = { ...page, turns: mergeHistoryTurns(page.turns, [full]) };
         }
@@ -3607,10 +3631,13 @@ export function WorldPlanAgentConversation({
       })
       .then(async (page) => {
         if (!page || !active || generation !== historyGenerationRef.current) return;
+        const finishVerification = observe?.("history-verification");
         const validState = isWorldConversationHistory(page)
           && page.world_id === verifiedWorldId
           && await areHistoryReceiptDigestsBound(page);
+        finishVerification?.();
         if (!validState) {
+          refreshFailed = true;
           setHistoryError("The World conversation response did not match the selected World or contained an invalid Graph-context receipt. Refresh history before continuing.");
           settleRefreshFailure();
           return;
@@ -3619,6 +3646,7 @@ export function WorldPlanAgentConversation({
         sharedConversation?.setPendingTurn((current) => current && current.surface !== "plan" && page.turns.some((turn) =>
           turn.turn_id === current.turnId && ["completed", "failed", "interrupted"].includes(turn.lifecycle_status)) ? null : current);
         setHistoryError(null);
+        const finishReconciliation = observe?.("history-reconciliation");
         const readOnlyConfirmed = pendingPlayTurn && await confirmedReadOnlyTurn(page, pendingPlayTurn);
         if (!active || generation !== historyGenerationRef.current) return;
         if (pendingPlayTurn && readOnlyConfirmed) {
@@ -3637,6 +3665,8 @@ export function WorldPlanAgentConversation({
         }
         try {
           if (isReadOnly || !documentId || !scopeMatches) {
+            finishReconciliation?.();
+            observePublication(page, "verified-history");
             historySnapshotRef.current = page;
             setHistory(page);
             setHistoryLoading(false);
@@ -3683,10 +3713,12 @@ export function WorldPlanAgentConversation({
             }
           }
         } catch (reason) {
+          refreshFailed = true;
           setPendingAskLoadError(reason instanceof Error
             ? reason.message
             : "Browser storage is unavailable for pending Ask recovery.");
         }
+        finishReconciliation?.();
         const matchingNotice = confirmedAskNotice && confirmedAskNoticeRef.current === confirmedAskNotice
           && await confirmedAskHistoryMatches(page, confirmedAskNotice.stored,
             confirmedAskNotice.conversationId, confirmedAskNotice.answer);
@@ -3694,6 +3726,7 @@ export function WorldPlanAgentConversation({
         const reset = confirmedResetRef.current;
         if (reset?.worldId === verifiedWorldId && (page.pointer_revision < reset.pointerRevision
           || (page.pointer_revision === reset.pointerRevision && page.conversation_id !== reset.conversationId))) {
+          refreshFailed = true;
           setHistoryError("The refreshed transcript has not reached the confirmed new conversation. Refresh history again.");
           return;
         }
@@ -3701,6 +3734,7 @@ export function WorldPlanAgentConversation({
         const settledPage = inspected && sameHistoryPointer(inspected, page)
           ? { ...page, turns: mergeHistoryTurns(inspected.turns.filter(full => !page.turns.some(turn => turn.turn_id === full.turn_id)), page.turns) }
           : page;
+        observePublication(settledPage, "verified-history");
         historySnapshotRef.current = settledPage;
         setHistory(settledPage);
         if (matchingNotice && confirmedAskNotice
@@ -3714,6 +3748,7 @@ export function WorldPlanAgentConversation({
         }
       })
       .catch((reason: unknown) => {
+        refreshFailed = true;
         if (active && generation === historyGenerationRef.current) {
           setHistoryError(localOperatorCredentialFailure(reason, "refresh World history")
             ?? (reason instanceof Error ? reason.message : "Could not load the World conversation."));
@@ -3721,10 +3756,12 @@ export function WorldPlanAgentConversation({
         }
       })
       .finally(() => {
+        observedRefresh?.finish(controller.signal.aborted ? "aborted" : refreshFailed ? "failed" : "completed");
         if (historyReadBusy.current === generation) historyReadBusy.current = null;
         if (active && generation === historyGenerationRef.current) setHistoryLoading(false);
       });
-    return () => { if (historyReadBusy.current === generation) historyReadBusy.current = null; active = false; controller.abort(); olderHistoryReadRef.current?.abort(); };
+    return () => { if (historyReadBusy.current === generation) historyReadBusy.current = null; active = false;
+      observedRefresh?.finish("aborted"); controller.abort(); olderHistoryReadRef.current?.abort(); };
   }, [historyRequested, scopeKey, scopeMatches, verifiedWorldId, documentId, historyRefreshNonce, sharedConversation?.historyRefreshNonce,
     sharedConversation?.pendingTurn?.surface, pendingPlayTurn?.serialized, isReadOnly, visible]);
 
@@ -5340,13 +5377,21 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function readExactMessageTurn(snapshot: WorldAgentConversationHistoryResponse, row: WorldAgentConversationHistoryTurn, signal?: AbortSignal) {
-    const page = await getWorldAgentConversationHistory(snapshot.world_id, { limit: 1, beforeSequence: row.sequence + 1, includeTurnCorrelation: true, signal });
-    if (!isWorldConversationHistory(page) || !await areHistoryReceiptDigestsBound(page))
-      throw new Error('Reply details contained an invalid Graph-context receipt. The saved message and page suggestion were kept.');
-    if (!sameHistoryPointer(snapshot, page) || page.turns.length !== 1 || !sameSavedMessage(page.turns[0], row))
-      throw new Error('Reply details no longer match this saved message. Refresh the conversation before opening them again.');
-    return page.turns[0];
+  async function readExactMessageTurn(snapshot: WorldAgentConversationHistoryResponse, row: WorldAgentConversationHistoryTurn,
+    signal?: AbortSignal, observe?: ObserveHistoryStep) {
+    const finishRead = observe?.("exact-receipt-read");
+    let page: WorldAgentConversationHistoryResponse;
+    try {
+      page = await getWorldAgentConversationHistory(snapshot.world_id, { limit: 1, beforeSequence: row.sequence + 1, includeTurnCorrelation: true, signal });
+    } finally { finishRead?.(); }
+    const finishVerification = observe?.("exact-receipt-verification");
+    try {
+      if (!isWorldConversationHistory(page) || !await areHistoryReceiptDigestsBound(page))
+        throw new Error('Reply details contained an invalid Graph-context receipt. The saved message and page suggestion were kept.');
+      if (!sameHistoryPointer(snapshot, page) || page.turns.length !== 1 || !sameSavedMessage(page.turns[0], row))
+        throw new Error('Reply details no longer match this saved message. Refresh the conversation before opening them again.');
+      return page.turns[0];
+    } finally { finishVerification?.(); }
   }
   async function retrySavedMessage(row: WorldAgentConversationHistoryTurn, originalRequest?: "resume" | "selection") {
     const snapshot = messagePageRef.current ? messagePresentation(messagePageRef.current) : null;
@@ -7213,7 +7258,7 @@ export function WorldPlanAgentConversation({
         {hasLightweightReply && <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
           ref={node => {
             if (turn.lifecycle_status !== "completed" || turn.assistant_text?.trim() || pageSuggestion || reviewedDraftReply) {
-              observeSavedReply(node, turn);
+              return observeSavedReply(node, turn, messagePage);
             }
           }}>
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
@@ -7309,7 +7354,7 @@ export function WorldPlanAgentConversation({
           ? renderLiveRetrieval() : renderTurnRetrieval(turn)}
         {turn.assistant_text || hasObjectOnlyBuildReply(turn) ? (
           <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
-            ref={node => observeSavedReply(node, turn)}>
+            ref={node => observeSavedReply(node, turn, history)}>
             <div className="world-plan-agent-conversation__reply-heading">
               <span className="world-plan-agent-conversation__speaker">Buddy</span>
 

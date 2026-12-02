@@ -5,6 +5,7 @@ export type SavedStatblockPdfSources = {
 import {readSavedCitationPreview,type SavedCitationPreview} from './savedCitationPreview';
 import type {AuthoredReferenceInput} from './types';
 import {isAuthoredReferences} from '../agentInteraction/authoredGraphReferences';
+import type {ObserveHistoryStep} from '../agentInteraction/browserReplyTiming';
 import {decodeRetryContext,type TurnRetryContext} from './conversationRetryApi';
 import {authenticatedApiFetch,LiveApiError} from './liveApi';
 export interface ConversationSummary{conversation_id:string;world_id:string;title:string;name_revision:number;status:'active'|'archived'|'trashed';library_archived?:boolean;turn_count:number;created_at:string;updated_at:string}
@@ -17,8 +18,15 @@ export interface LibraryTurn{authored_references?:AuthoredReferenceInput;turn_id
 export interface LibraryTurns{schema:'dmb_conversation_library_turns_v3';world_id:string;conversation_id:string;turns:LibraryTurn[];next_before_sequence:number|null}
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v);
 const path=(world:string)=>'/api/live/agent/worlds/'+encodeURIComponent(world)+'/conversations';
-async function read(url:string,init?:RequestInit){
- const {response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json'}});const value=await response.json();
+async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep){
+ const finishRequest=observe?.('active-message-request');
+ let response: Response;
+ try { ({response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json'}})); }
+ finally { finishRequest?.(); }
+ const finishJson=observe?.('active-message-json');
+ let value: any;
+ try { value=await response.json(); }
+ finally { finishJson?.(); }
  if(!response.ok)throw new LiveApiError(typeof value.detail==='string'?value.detail:'Conversation library is unavailable.',response.status);
  return value;
 }
@@ -165,17 +173,24 @@ export interface ActiveConversationMessages {
   messages: (ConversationMessage & { retry_lineage?: {root_id:string; predecessor_id:string|null; successor_id:string|null; ordinal:number}; author_interaction?: import('./conversationRetryApi').AuthorInteraction; reply_object: LibraryReplyObject | null; authored_references: AuthoredReferenceInput | null; revision: number; idempotency_key: string; provenance: import('./types').AgentConversationTurnProvenanceV1; citation_preview: SavedCitationPreview; conversation_draft_available?: true; variant_draft_reviewed?: true; variant_approval_requested?: true; saved_statblocks?: {name: string; world_id: string; draft_id: string; revision_id: string; pdf_sources?: SavedStatblockPdfSources | null}[] })[];
   next_before_sequence: number | null;
 }
-export async function readActiveConversationMessages(world: string, before?: number, signal?: AbortSignal): Promise<ActiveConversationMessages> {
+export async function readActiveConversationMessages(world: string, before?: number, signal?: AbortSignal,
+  observe?: ObserveHistoryStep): Promise<ActiveConversationMessages> {
   const q = new URLSearchParams({ limit: '50', retry_lineage: 'true' }); if (before !== undefined) q.set('before_sequence', String(before));
   let v: any, fallback = false;
-  try { v = await read(path(world) + '/active/messages?' + q, { signal }); }
+  try { v = await read(path(world) + '/active/messages?' + q, { signal }, observe); }
   catch (error) {
     // A browser can keep this bundle after a rollback to the v4-only server.
     // Only its exact unsupported-selector response permits a display-only retry.
     if (!(error instanceof LiveApiError) || error.status !== 422 || error.message !== 'Unexpected or repeated conversation selector' || signal?.aborted) throw error;
     q.delete('retry_lineage'); fallback = true;
-    v = await read(path(world) + '/active/messages?' + q, { signal });
+    v = await read(path(world) + '/active/messages?' + q, { signal }, observe);
   }
+  const finishValidation = observe?.('active-message-validation');
+  try { return validateActiveMessages(v, world, before, fallback); }
+  finally { finishValidation?.(); }
+}
+
+function validateActiveMessages(v: any, world: string, before: number | undefined, fallback: boolean): ActiveConversationMessages {
   if (fallback && v?.schema !== 'dmb_active_conversation_messages_v4') throw new Error('Fallback message projection differs from the previous server.');
   if (!exactObject(v, ['schema', 'world_id', 'conversation_state', 'conversation_id', 'active_conversation_id', 'pointer_revision', 'messages', 'next_before_sequence'])
     || !['dmb_active_conversation_messages_v4','dmb_active_conversation_messages_v5'].includes(v.schema) || v.world_id !== world || !['active', 'absent'].includes(v.conversation_state)
