@@ -488,6 +488,43 @@ def test_one_operator_builds_recovery_proofs_for_two_schema_pairs(tmp_path, monk
         compile(proof, "app_fence_proof", "exec")
 
 
+@pytest.mark.parametrize("label", [
+    "review=0;page=0;home=;graph=1;build=1",
+    "review=0;page=0;home=;graph=1;build=1;plan=1;play=1;media=1;buddy=1;play-buddy=1;build-proposals=1",
+])
+def test_operator_uses_sealed_guest_label(tmp_path, monkeypatch, label):
+    program = Path(HELPER).parent / "app-fence-program"
+    for name in ("operator.py", "dogfood_engine_transport.py"):
+        (tmp_path / name).write_bytes((program / name).read_bytes())
+    (tmp_path / "release.json").write_text(json.dumps(dict(
+        app_fence_protocol="buddy_app_fence_packet_v2",
+        source_schema="20261130_0221", target_schema="20261201_0224",
+    )))
+    (tmp_path / "manifest.json").write_text(json.dumps({"guest_build": label}))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    loader = SourceFileLoader("released_operator", str(tmp_path / "operator.py"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    operator = importlib.util.module_from_spec(spec)
+    loader.exec_module(operator)
+
+    image = {"Id": IMAGE, "Config": {"User": "10001:10001", "Labels": {
+        "org.opencontainers.image.revision": REV,
+        "org.dungeonmindbuddy.guest-build": label,
+    }}}
+
+    def docker(*args):
+        assert args == ("image", "inspect", IMAGE)
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps([image]))
+
+    monkeypatch.setattr(operator, "docker", docker)
+    assert operator.meta(IMAGE, REV) == image
+    image["Config"]["Labels"]["org.dungeonmindbuddy.guest-build"] = label.replace(
+        "build=1", "build=0"
+    )
+    with pytest.raises(AssertionError, match="guest label differs"):
+        operator.meta(IMAGE, REV)
+
+
 @pytest.mark.parametrize("proof", ["matching", "changed", "missing"])
 def test_live_recovery_requires_pre_migration_row_parity(tmp_path, monkeypatch, proof):
     program = Path(HELPER).parent / "app-fence-program"

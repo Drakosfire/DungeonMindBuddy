@@ -310,7 +310,10 @@ to the v2 manifest. Put the same tool ID in `release.json` as `backup_tool`,
 and include the exact `source_schema` and `target_schema`. Other fixed
 fields come from the installed program policy. Set recovery revision and
 image to the candidate. The host applies the program's fixed recovery
-entry point, which pauses Buddy turn dispatch and preserves history and
+entry point. During preparation and before applying the transition, the
+operator verifies that the candidate and forward recovery images both match
+the exact `guest_build` label in the sealed manifest. The recovery entry
+point pauses Buddy turn dispatch and preserves history and
 citation routes. Qualify that recovery configuration against an isolated
 restored archive before sealing the release packet.
 
