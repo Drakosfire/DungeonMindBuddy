@@ -5382,7 +5382,10 @@ export function WorldPlanAgentConversation({
     const finishRead = observe?.("exact-receipt-read");
     let page: WorldAgentConversationHistoryResponse;
     try {
-      page = await getWorldAgentConversationHistory(snapshot.world_id, { limit: 1, beforeSequence: row.sequence + 1, includeTurnCorrelation: true, signal });
+      page = await getWorldAgentConversationHistory(snapshot.world_id, {
+        limit: 1, beforeSequence: row.sequence + 1, includeTurnCorrelation: true, signal,
+        ...(observe ? {observe} : {}),
+      });
     } finally { finishRead?.(); }
     const finishVerification = observe?.("exact-receipt-verification");
     try {

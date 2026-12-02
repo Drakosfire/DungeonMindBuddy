@@ -7,6 +7,7 @@ export type BrowserSendStep = "working-context" | "conversation-start" | "commit
   | "authoring-capture" | "recovery-envelope";
 export type BrowserHistoryStep = "active-message-request" | "active-message-json" | "active-message-validation"
   | "message-projection" | "pending-correlation" | "exact-receipt-read" | "exact-receipt-verification"
+  | "exact-receipt-request" | "exact-receipt-json" | "retry-context-request" | "retry-context-json" | "retry-context-validation"
   | "history-verification" | "history-reconciliation";
 export type ObserveHistoryStep = (step: BrowserHistoryStep) => ((serverRequestId?: string) => void) | undefined;
 
@@ -93,7 +94,8 @@ export class BrowserReplyTiming {
       return serverRequestId => {
         if (refresh.outcome || interval.endMs !== null) return;
         interval.endMs = performance.now() - this.sendAt;
-        if (step === "active-message-request" && serverRequestId && /^[a-f0-9]{32}$/.test(serverRequestId)) {
+        if ((step === "active-message-request" || step === "exact-receipt-request" || step === "retry-context-request")
+          && serverRequestId && /^[a-f0-9]{32}$/.test(serverRequestId)) {
           interval.serverRequestId = serverRequestId;
         }
       };

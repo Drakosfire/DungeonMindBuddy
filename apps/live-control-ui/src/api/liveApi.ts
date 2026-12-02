@@ -161,6 +161,7 @@ import type {
   ThreatQueryHydrationResponseV1,
 } from "./types";
 import { normalizeHermesOutboundConversationHistory } from "../agentInteraction/hermesConversationHistory";
+import type { ObserveHistoryStep } from "../agentInteraction/browserReplyTiming";
 import { WORLD_GRAPH_REVISION_COMMITTED_EVENT } from "../worldGraph/worldGraphRevisionEvents";
 import { shareInFlightRead, startReadWave } from "./inFlightReads";
 
@@ -1859,8 +1860,16 @@ export async function authenticatedApiFetch(path: string, init?: RequestInit, on
   return { ...result, response: response.ok ? admittedReadResponse(response, assertCurrent) : response };
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit, decode?: (response:Response, assertCurrent:()=>void)=>Promise<T>, onDispatch?: () => void): Promise<T> {
-  const { response, csrf, requestEpoch } = await authenticatedApiFetch(path, init, onDispatch);
+export const historyRequestHeader = "x-buddy-history-request";
+
+async function apiFetch<T>(path: string, init?: RequestInit, decode?: (response:Response, assertCurrent:()=>void)=>Promise<T>,
+  onDispatch?: () => void, observeHistory?: ObserveHistoryStep): Promise<T> {
+  const finishRequest = observeHistory?.("exact-receipt-request");
+  let result: Awaited<ReturnType<typeof authenticatedApiFetch>>;
+  try { result = await authenticatedApiFetch(path, init, onDispatch); }
+  catch (error) { finishRequest?.(); throw error; }
+  const { response, csrf, requestEpoch } = result;
+  if (finishRequest) finishRequest(response.headers.get(historyRequestHeader) ?? undefined);
   if (!response.ok) {
     blockStaleNativeGraphSession(response.status, csrf, requestEpoch);
     let detail = response.statusText;
@@ -1927,7 +1936,10 @@ async function apiFetch<T>(path: string, init?: RequestInit, decode?: (response:
         throw new LiveApiError("Local session changed during this reply. Check the saved request.",401,{code:"local_graph_session_changed"});
     });}finally{startReadWave();}
   }
-  return parseJsonBody<T>(response);
+  const finishJson = observeHistory?.("exact-receipt-json");
+  if (!finishJson) return parseJsonBody<T>(response);
+  try { return await parseJsonBody<T>(response); }
+  finally { finishJson(); }
 }
 
 /** Lifecycle statuses that may carry a typed publication envelope, including integrity (500). */
@@ -2989,6 +3001,7 @@ export interface WorldAgentConversationHistoryOptions {
   beforeSequence?: number;
   includeTurnCorrelation?: boolean;
   signal?: AbortSignal;
+  observe?: ObserveHistoryStep;
 }
 
 export async function getWorldAgentConversationHistory(
@@ -3003,11 +3016,12 @@ export async function getWorldAgentConversationHistory(
   const page = await apiFetch<WorldAgentConversationHistoryResponse>(
     `/api/live/agent/worlds/${encodeURIComponent(worldId)}/conversation${suffix}`,
     options.signal ? { signal: options.signal } : undefined,
+    undefined, undefined, options.observe,
   );
   const buildTurns = page.turns.filter(t=>t.provenance.surface_id==='build'&&t.provenance.primary_work.kind==='build');
   if(options.includeTurnCorrelation&&page.conversation_id&&buildTurns.length){
     const {readRetryContext}=await import('./conversationRetryApi');
-    const contexts=await readRetryContext(worldId,page.conversation_id,buildTurns.map(t=>t.turn_id),options.signal);
+    const contexts=await readRetryContext(worldId,page.conversation_id,buildTurns.map(t=>t.turn_id),options.signal,options.observe);
     return {...page,turns:page.turns.map(t=>contexts.has(t.turn_id)?{...t,retry_context:contexts.get(t.turn_id)}:t)} as WorldAgentConversationHistoryResponse;
   }
   return page;
