@@ -6,9 +6,11 @@ from importlib import import_module
 from alembic.operations import Operations
 
 from application_state.errors import ApplicationStateMigrationError
+from application_state.migrations.app_catalog_digest import app_catalog_digest
 
 
 _SOURCE = "20261130_0221"
+_SOURCE_CATALOG = "37bf5e2935ea7ab40579cabe924a7712da69fc4ffa071ae0bc17ee5c67725e9b"
 # At this point in main, every catalog difference except the retry migrations
 # is reconciled by this bridge. Alembic then owns the canonical suffix.
 _MAIN_BEFORE_RETRY = "20261128_0208"
@@ -76,6 +78,8 @@ def reconcile_serving_0221(conn, migration_context):
     if versions != [_SOURCE]:
         raise ApplicationStateMigrationError("Expected one serving 0221 stamp")
     conn.exec_driver_sql("LOCK TABLE agent.turn IN ACCESS EXCLUSIVE MODE")
+    if app_catalog_digest(conn) != _SOURCE_CATALOG:
+        raise ApplicationStateMigrationError("Unexpected 0221 App catalog")
     constraints = conn.exec_driver_sql(
         """SELECT conname, pg_get_constraintdef(oid), pg_get_expr(conbin, conrelid)
         FROM pg_constraint WHERE conrelid='agent.turn'::regclass
