@@ -19,6 +19,8 @@
       "apps/live-control-ui/src/App.guestPlay.test.tsx",
       "apps/live-control-ui/src/App.surfaceInteraction.test.tsx",
       "apps/live-control-ui/src/App.test.tsx",
+      "apps/live-control-ui/src/OpeningManagedWorldGraph.test.tsx",
+      "apps/live-control-ui/src/appEntryShared.initialGraph.test.tsx",
       "apps/live-control-ui/src/guestWorld/guestBuildSession.test.ts",
       "apps/live-control-ui/src/guestRelease/GuestReleasePage.test.tsx",
       "apps/live-control-ui/src/guestRelease/GuestReleaseSandbox.test.tsx",

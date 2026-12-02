@@ -1,5 +1,5 @@
 import "./statblocks/render/statblockCampaignTheme.css";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { createBuddyIndexGraphApi, type GuestSource } from "./nativeGraphDemo/buddyIndexGraphApi";
 import { AppChrome } from "./chrome/AppChrome";
@@ -19,6 +19,7 @@ import { WorldSelector } from "./selectedWorld/WorldSelector";
 import { GuestReleaseDrawer } from "./guestRelease/GuestReleaseDrawer";
 
 import { IsolatedEntry, ManagedWorldGraph, NativeGraphDemo } from "./appEntryShared";
+import { initializeWorldGraph } from "./api/liveApi";
 
 const LocalWorkspace = deferredComponent(
   () => import("./LocalWorkspace").then(module => ({ default: module.LocalWorkspace })),
@@ -86,6 +87,33 @@ function GuestNodeSources({ nodeId, read }: { readonly nodeId: string; readonly 
   return <section aria-label="Node sources"><h3>Sources</h3>{error ? <p role="alert">Sources are unavailable.</p> : sources === null ? <p>Opening sources…</p> : sources.length === 0 ? <p>No source excerpts are linked to this node.</p> : sources.map((source, index) => <details key={index}><summary>{source.role === "context" ? "Context" : "Source evidence"}: {source.claim}</summary><p>{source.qualification}</p><blockquote>{source.text}</blockquote></details>)}</section>;
 }
 
+export function OpeningManagedWorldGraph({ worldId, worldTitle, stateScopeId, needsInitialization }: {
+  readonly worldId: string; readonly worldTitle: string; readonly stateScopeId: string;
+  readonly needsInitialization: boolean;
+}) {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<"opening" | "ready" | "error">(needsInitialization ? "opening" : "ready");
+  const pending = useRef<{ worldId: string; result: ReturnType<typeof initializeWorldGraph> } | null>(null);
+  useEffect(() => {
+    if (!needsInitialization) { setState("ready"); return; }
+    let current = true;
+    setState("opening");
+    if (pending.current?.worldId !== worldId) {
+      pending.current = { worldId, result: initializeWorldGraph(worldId) };
+    }
+    const result = pending.current.result;
+    void result.then(() => {
+      if (current) setState("ready");
+    }, () => { if (current) setState("error"); }).finally(() => {
+      if (pending.current?.result === result) pending.current = null;
+    });
+    return () => { current = false; };
+  }, [worldId, needsInitialization, attempt]);
+  if (state === "opening") return <main className="app-status" role="status">Preparing your World graph…</main>;
+  if (state === "error") return <main className="app-status"><p role="alert">Your World graph could not be opened. Please try again.</p><button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button></main>;
+  return <ManagedWorldGraph worldTitle={worldTitle} stateScopeId={stateScopeId} openBuildHref={worldScopedSurfaceHref("/build", worldId)} freshInitialRead={needsInitialization} />;
+}
+
 function BuddyGraphPage({
   localOnlyNavigation = false,
   locationSnapshot,
@@ -108,9 +136,9 @@ function BuddyGraphPage({
 
   let explorer: ReactNode;
   if (managedWorldId && selectedWorld.kind === "managed") {
-    explorer = <ManagedWorldGraph key={stateScopeId}
+    explorer = <OpeningManagedWorldGraph key={stateScopeId} worldId={managedWorldId}
       worldTitle={selectedWorld.name} stateScopeId={stateScopeId}
-      openBuildHref={worldScopedSurfaceHref("/build", managedWorldId)} />;
+      needsInitialization={selectedWorld.graphStatus === "provisioning"} />;
   } else if (auth.status === "local_operator") {
     explorer = <NativeGraphDemo api={playgroundApi} embedded mode="playground" />;
   } else if (auth.status === "signed_out" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") {
