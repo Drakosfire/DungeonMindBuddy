@@ -10,6 +10,7 @@ describes is implemented or deployed.
 | I want to… | Start here |
 | --- | --- |
 | Run Buddy locally | [Local Play runbook](Runbooks/RUNBOOK-local-play-dogfood.md) and [frontend guide](../apps/live-control-ui/README.md) |
+| Plan first-World onboarding and teaching | [Onboarding roadmap](Roadmaps/ROADMAP-first-world-onboarding.md) and [first World design](Design/DESIGN-first-world-onboarding.md) |
 | Understand World knowledge and product boundaries | [Campaign and World architecture](Design/ARCHITECTURE-campaign-supergraph.md) |
 | Understand local World storage and recovery | [Local managed-World storage](Guides/GUIDE-local-world-storage.md) |
 | Understand source ingestion, evidence and publication | [Source ingestion contributor map](Guides/GUIDE-source-ingestion-and-evidence.md) and [source-to-World authoring contract](Design/DESIGN-source-to-world-authoring-interaction-contract.md) |
