@@ -170,9 +170,15 @@ export function prepareUnstructuredPlanForPlay(editor: Editor, expectedState: Ed
   const markdown = tiptapJsonToSemanticMarkdown(json);
   if (!markdown.trim()) throw new Error('Add some adventure notes before preparing this Plan.');
   if (markdown.includes('dmb-playable-element:')) throw new Error('This Plan contains playable markers or marker examples. Review those in Document view before preparing it for Play.');
+  const hasPlayableContent = (node: PMNode) => {
+    if (node.textContent.trim()) return true;
+    let media = node.type.name === 'mediaImage';
+    node.descendants(child => { if (child.type.name === 'mediaImage') media = true; });
+    return media;
+  };
   let hasBody = false;
   original.forEach(node => {
-    if (node.type.name !== 'heading' && (node.textContent.trim() || node.type.name === 'image')) hasBody = true;
+    if (node.type.name !== 'heading' && hasPlayableContent(node)) hasBody = true;
   });
   if (!hasBody) throw new Error('Add some adventure notes beneath the headings before preparing this Plan.');
   let titleEnd = 0;
@@ -181,7 +187,7 @@ export function prepareUnstructuredPlanForPlay(editor: Editor, expectedState: Ed
   const bodyPositions: number[] = [];
   original.forEach((node, pos, index) => {
     if (node.type.name !== 'heading') {
-      if (node.textContent.trim() || node.type.name === 'image') bodyPositions.push(pos);
+      if (hasPlayableContent(node)) bodyPositions.push(pos);
       return;
     }
     if (node.attrs.level === 1) {

@@ -51,6 +51,13 @@ it('does not start an empty first section when later sections contain notes',()=
  expect(()=>prepareUnstructuredPlanForPlay(editor,editor.state)).toThrow('first section');
  expect(editor.getJSON()).toEqual(before);
 });
+it('keeps an inline map as meaningful content in the first playable section',()=>{
+ mount('## Arrival\n\n![Map](dmb-media:73b40978-e638-4ab3-992d-5dc493e8d229 "dmb-image:v1 width=60 collapsed=true")\n\n## Finale\n\nThe spirits awaken.');
+ const before=editor.getJSON().content!;
+ prepareUnstructuredPlanForPlay(editor,editor.state);
+ expect(editor.getJSON().content![1]).toEqual(before[1]);
+ expect(tiptapJsonToSemanticMarkdown(editor.getJSON())).toContain('dmb-media:73b40978-e638-4ab3-992d-5dc493e8d229');
+});
 it('explicitly creates a v2 Beat and Scene on a blank Plan, preserving IDs through rename/undo/redo/reload',()=>{
  mount();const beat=insert('beat');expect(beat).toMatch(/^beat:/);
  const scene=insert('scene');expect(scene).toMatch(/^scene:/);
