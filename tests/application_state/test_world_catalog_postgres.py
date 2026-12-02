@@ -9,8 +9,10 @@ import psycopg
 import pytest
 
 from application_state.errors import (
-    ApplicationStateConflictError, ApplicationStateIntegrityError, ApplicationStateValidationError,
+    ApplicationStateConflictError, ApplicationStateIntegrityError, ApplicationStateMigrationError,
+    ApplicationStateValidationError,
 )
+from application_state.storage_observation import observe_storage
 from application_state.world_catalog import service
 from application_state.world_catalog.types import (
     NativeGraphBindingRecord, NativeGraphProvisioningRecord, WorldAccessGrant,
@@ -88,6 +90,30 @@ def test_catalog_connection_reuse_keeps_fresh_snapshots_and_closes_on_error(monk
     assert connections[0].closed
     assert service.get_world('elderwyld') == changed
     assert len(connections) == 1
+
+
+def test_world_owner_projection_uses_one_fresh_statement(application_state_dsn):
+    original = service.save_world(_world(), expected_revision=0)
+    service.save_world(_world('unowned', owner=None), expected_revision=0)
+    assert service.get_world_owner('absent') is None
+    assert service.get_world_owner('unowned') is None
+    with observe_storage() as counters:
+        assert service.get_world_owner('elderwyld') == original.record.owner_subject
+    assert counters['connection'].count == 1
+    assert counters['sql_select'].count == 1
+    assert 'commit' not in counters
+
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE workspace.managed_world SET owner_subject = %s WHERE world_id = %s",
+                     ('subject:subsequent-owner', 'elderwyld'))
+        assert service.get_world_owner('elderwyld') == 'subject:subsequent-owner'
+
+        conn.execute("INSERT INTO application_state.schema_migrations(version_num) VALUES (%s)", ('wrong_head',))
+        try:
+            with pytest.raises(ApplicationStateMigrationError, match='multiple revisions'):
+                service.get_world_owner('elderwyld')
+        finally:
+            conn.execute("DELETE FROM application_state.schema_migrations WHERE version_num = %s", ('wrong_head',))
 
 
 def test_metadata_cas_preserves_identity_and_rejects_stale_writer():

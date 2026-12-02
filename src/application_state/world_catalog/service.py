@@ -15,13 +15,14 @@ import psycopg
 from psycopg.rows import dict_row
 from pydantic import ValidationError
 
-from application_state.cli import assert_at_head, assert_connection_at_head
+from application_state.cli import assert_at_head, assert_connection_at_head, assert_observed_schema_at_head
 from application_state.config import load_runtime_dsn
 from application_state.engine import connect
 from application_state.errors import (
     ApplicationStateConflictError, ApplicationStateIntegrityError,
-    ApplicationStateValidationError, ApplicationStateNotFoundError,
+    ApplicationStateValidationError, ApplicationStateNotFoundError, ApplicationStateUnavailableError,
 )
+from application_state.storage_observation import connect_with_observation
 from application_state.unit_of_work import unit_of_work
 from application_state.world_catalog.types import (
     REGISTRY_SCHEMA, RECORD_SCHEMA, NativeGraphProvisioningRecord,
@@ -211,6 +212,21 @@ def _read_world(conn: psycopg.Connection, world_id: str) -> StoredWorld | None:
     assert_connection_at_head(conn)
     rows = _records(conn, world_id=world_id)
     return rows[0] if rows else None
+
+
+def get_world_owner(world_id: str) -> str | None:
+    """Read the current owner and schema stamp from one statement snapshot."""
+    try:
+        with connect_with_observation(load_runtime_dsn(), autocommit=True) as conn:
+            revisions, owner = conn.execute(
+                "SELECT ARRAY(SELECT version_num FROM application_state.schema_migrations LIMIT 2), "
+                "(SELECT owner_subject FROM workspace.managed_world WHERE world_id=%s)",
+                (world_id,),
+            ).fetchone()
+    except psycopg.Error as exc:
+        raise ApplicationStateUnavailableError('World ownership storage is unavailable.') from exc
+    assert_observed_schema_at_head(revisions)
+    return owner
 
 
 def _write(conn, record: WorldContainerRecord, *, revision: int) -> None:
