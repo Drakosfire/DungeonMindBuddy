@@ -386,10 +386,11 @@ def test_controller_accounting_preserves_refusal_and_exception_identity(monkeypa
         asyncio.run(dispatch.run(client=Client()))
     assert caught.value is failure
     if traced:
-        spans = {span['name']: span for span in trace.spans}
-        assert {name: span['attributes']['count'] for name, span in spans.items()} == {
-            'controller_authorization': 1, 'controller_lifecycle_acknowledgement': 1,
-            'controller_selection_acknowledgement': 1, 'controller_round': 1}
-        assert {name: span['attributes']['error_count'] for name, span in spans.items()} == {
-            'controller_authorization': 1, 'controller_lifecycle_acknowledgement': 0,
-            'controller_selection_acknowledgement': 1, 'controller_round': 1}
+        failures = {
+            'controller_authorization': 1, 'controller_pre_app_authorization': 1,
+            'controller_wire_validation': 1, 'controller_lifecycle_acknowledgement': 0,
+            'controller_selection_acknowledgement': 1, 'controller_round': 1,
+            'plan_jev_request_preparation': 0, 'controller_sdk_preparation': 1,
+        }
+        assert {span['name']: (span['attributes']['count'], span['attributes']['error_count'])
+                for span in trace.spans} == {name: (1, errors) for name, errors in failures.items()}
