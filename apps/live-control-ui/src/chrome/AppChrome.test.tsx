@@ -45,6 +45,25 @@ function ResponsiveHarness() {
 }
 
 describe("AppChrome Ingest peek composition", () => {
+  it("offers a first keyboard stop that moves focus past navigation to the main region", async () => {
+    const user = userEvent.setup();
+    render(<AgentInteractionProvider><PeekRegionProvider><AppChrome activeRoute="build"><main><button>First content action</button></main></AppChrome></PeekRegionProvider></AgentInteractionProvider>);
+    await user.tab();
+    const skip = screen.getByRole("link", { name: "Skip to content" });
+    expect(skip).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("main")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "First content action" })).toHaveFocus();
+  });
+
+  it("focuses the workspace when a surface has no main landmark", async () => {
+    const user = userEvent.setup();
+    render(<AgentInteractionProvider><PeekRegionProvider><AppChrome activeRoute="graph"><div>Graph canvas</div></AppChrome></PeekRegionProvider></AgentInteractionProvider>);
+    await user.click(screen.getByRole("link", { name: "Skip to content" }));
+    expect(document.querySelector(".app-wrap")).toHaveFocus();
+  });
+
   it("opts Plan into a bounded center with an initially hidden shared peek outside navigation", () => {
     render(<AgentInteractionProvider><PeekRegionProvider><AppChrome activeRoute="plan" workspaceLayout="bounded"><main>Plan dock</main></AppChrome></PeekRegionProvider></AgentInteractionProvider>);
     const workspace = document.querySelector(".app-chrome-workspace");
