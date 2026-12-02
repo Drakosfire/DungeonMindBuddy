@@ -43,9 +43,12 @@ WriterTimingMilestone = Literal[
 ]
 MAX_JEV_TRANSPORT_ATTEMPTS = 32
 MAX_APP_STORAGE_OPERATIONS = 96
-MAX_RETRIEVAL_WORK_INTERVALS = 64
+# A sourced turn with writer preparation and completion can exceed 64 rows.
+# The journal's byte limit still applies to the combined record.
+MAX_RETRIEVAL_WORK_INTERVALS = 96
 
 _WRITER_WORK_OPERATIONS = frozenset({
+    "build_writer_selection_response_settlement",
     "writer_packet_composition",
     "writer_evidence_frame",
     "writer_work_frame",
@@ -85,7 +88,6 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "build_writer_selection_request_preparation",
     "build_writer_selection_authorization",
     "build_writer_selection_sending_acknowledgement",
-    "build_writer_selection_response_settlement",
 }) | _WRITER_WORK_OPERATIONS
 _WORK_INTERVAL_KEYS = ("operation", "start_offset_ms", "end_offset_ms", "failed")
 
@@ -547,7 +549,7 @@ def strip_privacy_fields(value: Any) -> Any:
 
 def trace_json_bytes(trace: Mapping[str, Any]) -> str:
     safe = strip_privacy_fields(dict(trace))
-    return json.dumps(safe, sort_keys=True, default=str, ensure_ascii=False)
+    return json.dumps(safe, sort_keys=True, default=str, ensure_ascii=False, separators=(",", ":"))
 
 
 # Keep ordinary source spans alongside the foreground App and provider rows.

@@ -451,9 +451,17 @@ def test_retained_trace_allowlist_size_and_unknown_accounting():
 def test_retained_source_turn_keeps_spans_and_app_storage_together():
     from apps.live_control_server.services.agent_turn_trace import MAX_LOG_BYTES, retained_trace_payload
 
-    trace = AgentTurnTraceBuilder(
+    builder = AgentTurnTraceBuilder(
         agent_thread_id="thread", turn_id="client", runtime="test", backend="test", mode="graph",
-    ).finalize(status="ok")
+    )
+    completion_work = (
+        "build_writer_selection_response_settlement", "writer_claim_shutdown", "writer_rules_completion",
+        "writer_output_normalization", "writer_answer_context", "writer_result_acceptance",
+    )
+    for operation in ["controller_pre_app_authorization"] * 62 + list(completion_work):
+        with builder.measure_host_work(operation):
+            pass
+    trace = builder.finalize(status="ok")
     # #5508's live Build lookup retained 33 spans, 39 App operations and six model
     # calls. Allow for the new cumulative labels and per-occurrence details.
     trace["spans"] = [
@@ -500,12 +508,8 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together():
     ]
     trace["jev_transport_attempt_count"] = len(trace["jev_transport"])
     trace["writer_timing"] = {"provider_attempt_id": "attempt-5", "ready_offset_ms": 40_000.0}
-    trace["retrieval_work"] = [
-        {"operation": "controller_pre_app_authorization", "start_offset_ms": index * 1000.0,
-         "end_offset_ms": index * 1000.0 + 500.0, "failed": False}
-        for index in range(18)
-    ]
-    trace["retrieval_work_interval_count"] = len(trace["retrieval_work"])
+    trace["retrieval_work"] = builder._retrieval_work
+    trace["retrieval_work_interval_count"] = builder._retrieval_work_interval_count
 
     saved = retained_trace_payload(trace)
     size = len(("dmb_agent_turn_trace " + trace_json_bytes(saved)).encode("utf-8"))
@@ -516,6 +520,8 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together():
     assert len(saved["model_calls"]) == 6
     assert len(saved["jev_transport"]) == 5
     assert saved["writer_timing"]["ready_offset_ms"] == 40_000.0
+    assert len(saved["retrieval_work"]) == 68
+    assert tuple(row["operation"] for row in saved["retrieval_work"][-6:]) == completion_work
     assert saved["retrieval_work"] == trace["retrieval_work"]
 
 
@@ -584,7 +590,8 @@ def test_writer_work_survives_retrieval_work_count_and_byte_limits(monkeypatch):
     for _ in range(6):
         with trace.measure_host_work("plan_jev_request_preparation"):
             pass
-    writer_operations = ["writer_packet_composition", "writer_result_acceptance"]
+    writer_operations = ["build_writer_selection_response_settlement",
+                         "writer_packet_composition", "writer_result_acceptance"]
     for operation in writer_operations:
         with trace.measure_host_work(operation):
             pass
@@ -592,19 +599,19 @@ def test_writer_work_survives_retrieval_work_count_and_byte_limits(monkeypatch):
     [raw] = logs
     saved = module.retained_trace_payload(raw)
     assert saved["retention"]["complete"] is False
-    assert saved["retention"]["original_retrieval_work_intervals"] == 8
+    assert saved["retention"]["original_retrieval_work_intervals"] == 9
     assert [row["operation"] for row in saved["retrieval_work"]] == [
-        "plan_jev_request_preparation", "plan_jev_request_preparation", *writer_operations,
+        "plan_jev_request_preparation", *writer_operations,
     ]
 
     writer_only = module.retained_trace_payload(dict(
-        raw, spans=[], retrieval_work=saved["retrieval_work"][-2:],
+        raw, spans=[], retrieval_work=saved["retrieval_work"][-len(writer_operations):],
     ))
     byte_budget = len((module.LOG_EVENT + " " + trace_json_bytes(writer_only)).encode())
     monkeypatch.setattr(module, "MAX_LOG_BYTES", byte_budget)
     trimmed = module.retained_trace_payload(raw)
     assert [row["operation"] for row in trimmed["retrieval_work"]] == writer_operations
-    assert trimmed["retention"]["original_retrieval_work_intervals"] == 8
+    assert trimmed["retention"]["original_retrieval_work_intervals"] == 9
     assert not trimmed["retention"]["complete"]
     assert len((module.LOG_EVENT + " " + trace_json_bytes(trimmed)).encode()) <= byte_budget
 
