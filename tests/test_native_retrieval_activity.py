@@ -72,11 +72,11 @@ def test_ordinary_native_progress_is_durable_before_core_io_and_outside_claim_lo
         return original_read(**kwargs)
     monkeypatch.setattr(core,'capture_native_sources',search)
     monkeypatch.setattr(core,'read_native_corpus_member',read)
-    original_direct=core.read_direct_native_source
+    original_direct=core.DirectNativeSourceBatch.read
     def direct(*args,**kwargs):
         inspect_before_io()
         return original_direct(*args,**kwargs)
-    monkeypatch.setattr(core,'read_direct_native_source',direct)
+    monkeypatch.setattr(core.DirectNativeSourceBatch,'read',direct)
     case=_fresh_case(lane,tmp_path,monkeypatch,None,False,False,False,native_body='direct_support',direct_source=direct_source)
     rows=case.service.list_context_trace_attempts(world_id=case.world,turn_id=case.turn.turn_id)[-1].observations
     progress=[r for r in rows if r.kind=='context_decision' and r.policy_version.endswith('_progress_v2')]

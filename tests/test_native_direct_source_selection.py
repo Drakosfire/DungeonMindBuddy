@@ -1,5 +1,6 @@
 """Direct source choices reuse Core admission and native body writer/citation owners."""
 import asyncio
+from contextlib import ExitStack
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -43,6 +44,62 @@ def test_metadata_does_not_open_bodies_and_direct_read_refreshes_exact_source(la
     assert catalog.authority.acquisition_epoch > context.authority.acquisition_epoch
     assert catalog.authority.revision_id == context.authority.revision_id
     assert catalog.source.campaign_scope == catalog.source.session_scope == 'unestablished'
+
+
+def test_direct_batch_reuses_catalogs_and_builds_each_verified_result_once(lane, monkeypatch):
+    from application_state.agent_conversation import native_corpus
+
+    admit(lane)
+    admit(lane, 'second', body='# Second\n\nIndependent evidence.\n')
+    context = prepared(lane)
+    targets = [
+        dict(source_artifact_id=item.source_artifact.source_artifact_id,
+             source_revision_id=item.source_revision.source_revision_id,
+             content_sha256=item.source_revision.content_sha256)
+        for item in list_admitted_native_text_sources(context.access).sources
+    ]
+    original_build = native_corpus.build_native_body_catalog
+    calls = []
+
+    def count_list(access):
+        calls.append('list')
+        return list_admitted_native_text_sources(access)
+
+    def count_build(*args):
+        calls.append('build')
+        return original_build(*args)
+
+    monkeypatch.setattr(core, 'list_admitted_native_text_sources', count_list)
+    monkeypatch.setattr(native_corpus, 'build_native_body_catalog', count_build)
+    with ExitStack() as scope:
+        batch = core.DirectNativeSourceBatch(context, context.authority, scope)
+        results = [batch.read(**selection) for selection in targets]
+    assert calls == ['list', 'list', 'build', 'build']
+    monkeypatch.setattr(native_corpus, 'build_native_body_catalog', original_build)
+    for (catalog, excerpt), selection in zip(results, targets, strict=True):
+        assert catalog.source.revision.content_sha256 == selection['content_sha256']
+        assert excerpt == native_corpus.select_native_full_document(catalog, excerpt.text)
+
+
+def test_direct_batch_refreshes_admission_after_source_epoch_changes(lane, monkeypatch):
+    admit(lane)
+    context = prepared(lane)
+    selection = target(context)
+    epochs = []
+
+    def count_list(access):
+        epochs.append(access.source_view.epoch)
+        return list_admitted_native_text_sources(access)
+
+    monkeypatch.setattr(core, 'list_admitted_native_text_sources', count_list)
+    with ExitStack() as scope:
+        batch = core.DirectNativeSourceBatch(context, context.authority, scope)
+        first, _ = batch.read(**selection)
+        admit(lane, 'later', body='# Later source\n\nIndependent evidence.\n')
+        second, _ = batch.read(**selection)
+    assert second.authority.acquisition_epoch > first.authority.acquisition_epoch
+    assert epochs == [first.authority.acquisition_epoch, first.authority.acquisition_epoch,
+                      second.authority.acquisition_epoch]
 
 
 @pytest.mark.parametrize('changed', [dict(source_artifact_id='foreign'),
@@ -522,7 +579,7 @@ def test_ordinary_multiple_direct_sources_are_granted_before_each_read(publicati
     from application_state.agent_conversation import AgentConversationService
     adapters, calls, reads = [], [], []
     original_grant = AgentConversationService.authorize_native_direct_sources
-    original_read = core.read_direct_native_source
+    original_read = core.DirectNativeSourceBatch.read
 
     def grant(service, *args, **kwargs):
         result = original_grant(service, *args, **kwargs)
@@ -546,7 +603,7 @@ def test_ordinary_multiple_direct_sources_are_granted_before_each_read(publicati
         return original_read(context, **kwargs)
 
     monkeypatch.setattr(AgentConversationService, 'authorize_native_direct_sources', grant)
-    monkeypatch.setattr(core, 'read_direct_native_source', read)
+    monkeypatch.setattr(core.DirectNativeSourceBatch, 'read', read)
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
         native_body='direct_support', direct_source=True,
         native_source_text='# Additional source\nSeparate source evidence.\n',
@@ -572,7 +629,7 @@ def test_direct_grant_batch_cannot_cross_selected_search(application_state_dsn):
 def test_mid_group_read_failure_retains_grants_and_prior_observation(publication_lane, tmp_path, monkeypatch):
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.native_execution import NativeWriterAuthorizedV1
-    original = core.read_direct_native_source
+    original = core.DirectNativeSourceBatch.read
     adapters, reads = [], []
 
     def failing_read(*args, **kwargs):
@@ -581,7 +638,7 @@ def test_mid_group_read_failure_retains_grants_and_prior_observation(publication
             raise RuntimeError('Injected second source read failure')
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(core, 'read_direct_native_source', failing_read)
+    monkeypatch.setattr(core.DirectNativeSourceBatch, 'read', failing_read)
     with pytest.raises(AssertionError):  # Existing ordinary fixture requires HTTP200.
         _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
             native_body='direct_support', direct_source=True,

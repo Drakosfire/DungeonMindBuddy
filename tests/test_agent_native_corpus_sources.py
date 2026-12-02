@@ -795,7 +795,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         import psycopg
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
 
-        read_direct = native_corpus_source.read_direct_native_source
+        read_direct = native_corpus_source.DirectNativeSourceBatch.read
         save_outcomes = AgentConversationService.observe_native_direct_sources
 
         def check_direct_read_lock(*args, **kwargs):
@@ -812,7 +812,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
             direct_outcomes.extend(row['event_id'] for row in kwargs['reads'])
             return updated, fresh
 
-        monkeypatch.setattr(native_corpus_source, 'read_direct_native_source', check_direct_read_lock)
+        monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, 'read', check_direct_read_lock)
         monkeypatch.setattr(AgentConversationService, 'observe_native_direct_sources', observe_direct)
 
     constructions = []
