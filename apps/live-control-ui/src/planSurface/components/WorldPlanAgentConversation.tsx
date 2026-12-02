@@ -3060,15 +3060,31 @@ export function WorldPlanAgentConversation({
 
   function observeSavedReply(node: HTMLElement | null, turn: WorldAgentConversationHistoryTurn) {
     const timing = replyTiming.current;
-    if (!node || !visible || !timing?.matchesSaved(turn, history?.conversation_id ?? null)) return;
+    const conversationId = history?.conversation_id ?? null;
+    if (!node || !visible || !timing) return;
     const completed = turn.lifecycle_status === "completed";
     if (!completed && turn.lifecycle_status !== "failed" && turn.lifecycle_status !== "interrupted") return;
     const phase = completed ? "saved-reply-render" : "failure-render";
     if (!timing.needs(phase)) return;
+
+    const matched = timing.matchesSaved(turn, conversationId);
+    // A fast history refresh can render the new row before the reused digest
+    // resolves. Sample its frame now and publish only after the exact key joins.
+    const awaitingKey = timing.idempotencyKey === null && "idempotency_key" in turn
+      && conversationId === timing.conversationId && turn.provenance.surface_id === timing.surface
+      && submittedMessage?.id === timing.turnId && turn.user_text === submittedMessage.message
+      ? timing.correlation : null;
+    if (!matched && !awaitingKey) return;
     requestAnimationFrame(() => {
       if (!node.isConnected || replyTiming.current !== timing || !surfaceVisibleRef.current) return;
-      if (completed) timing.mark("first-reply-render", undefined, turn.turn_id);
-      timing.mark(phase, undefined, turn.turn_id);
+      const renderedAt = performance.now();
+      const record = () => {
+        if (replyTiming.current !== timing || !timing.matchesSaved(turn, conversationId)) return;
+        if (completed) timing.mark("first-reply-render", renderedAt, turn.turn_id);
+        timing.mark(phase, renderedAt, turn.turn_id);
+      };
+      if (matched) record();
+      else void awaitingKey?.then(record);
     });
   }
 
@@ -4185,7 +4201,9 @@ export function WorldPlanAgentConversation({
       const originConversationId = historySnapshotRef.current?.conversation_id ?? null;
       let idempotencyKey: string | null = null;
       if (timing) timing.conversationId = originConversationId;
-      void pendingPlanAskIdempotencyKey(stored).then(key => {
+      const correlation = pendingPlanAskIdempotencyKey(stored);
+      if (timing) timing.correlation = correlation;
+      void correlation.then(key => {
         idempotencyKey = key;
         if (timing) timing.idempotencyKey = key;
       });
@@ -4726,6 +4744,7 @@ export function WorldPlanAgentConversation({
         pointerRevision: historySnapshotRef.current?.pointer_revision ?? null,
         message: request.message, kind: "discuss" });
       const correlation=worldTurnIdempotencyKey(request.owner_scope.world_id,request.turn_id);
+      if (timing) timing.correlation = correlation;
       if(tourDispatch){
         const key=await correlation;
         if(requestRef.current?.token!==token||!latestRef.current.mounted||latestRef.current.verifiedWorldId!==request.owner_scope.world_id)return;

@@ -2075,7 +2075,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(mark("saved-reply-render").startTime).toBeGreaterThan(mark("terminal-received").startTime);
   });
 
-  it.each(["plan", "play"] as const)("records terminal-only %s timing through the correlated saved render", async surface => {
+  it.each([["plan", false], ["plan", true], ["play", false]] as const)(
+    "records terminal-only %s timing through the correlated saved render (defer key: %s)", async (surface, deferKey) => {
     let current: WorldAgentConversationHistoryResponse = history();
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
     async function saveReply(request: WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1, dispatch?: () => void) {
@@ -2104,10 +2105,27 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const input = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(input).toBeEnabled());
     fireEvent.change(input, {target:{value:"Check the saved timing answer"}});
+    let releaseKey: (() => void) | undefined;
+    const originalDigest = crypto.subtle.digest.bind(crypto.subtle);
+    const digestSpy = deferKey ? vi.spyOn(crypto.subtle, "digest").mockImplementation((algorithm, bytes) => {
+      if (algorithm !== "SHA-1" || releaseKey) return originalDigest(algorithm, bytes);
+      const value = originalDigest(algorithm, bytes);
+      return new Promise(resolve => { releaseKey = () => resolve(value); });
+    }) : undefined;
     fireEvent.click(screen.getByRole("button", {name:"Send message"}));
     await screen.findByText("Correlated saved timing answer");
     const mark = (phase: string) => performance.getEntriesByName(`buddy-reply:${surface}:${phase}`, "mark")[0] as PerformanceMark;
+    let releasedAt: number | undefined;
+    if (deferKey) {
+      await act(async () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+      expect(mark("saved-reply-render")).toBeUndefined();
+      expect(releaseKey).toBeDefined();
+      releasedAt = performance.now();
+      await act(async () => releaseKey!());
+      digestSpy?.mockRestore();
+    }
     await waitFor(() => expect(mark("saved-reply-render")).toBeDefined());
+    if (releasedAt !== undefined) expect(mark("saved-reply-render").startTime).toBeLessThanOrEqual(releasedAt);
     expect(mark("terminal-received").startTime).toBeGreaterThanOrEqual(mark("request-dispatch").startTime);
     expect(mark("saved-reply-render").startTime).toBeGreaterThanOrEqual(mark("terminal-received").startTime);
     expect(mark("first-reply-render").detail).toEqual({

@@ -14,6 +14,7 @@ export class BrowserReplyTiming {
   private readonly recorded = new Set<Phase>();
   conversationId: string | null = null;
   idempotencyKey: string | null = null;
+  correlation: Promise<string | null> | null = null;
   failure: string | null = null;
 
   constructor(readonly surface: Surface, readonly scopeKey: string, readonly turnId: string, sendAt: number) {
