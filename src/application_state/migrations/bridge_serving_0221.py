@@ -10,7 +10,13 @@ from application_state.migrations.app_catalog_digest import app_catalog_digest
 
 
 _SOURCE = "20261130_0221"
-_SOURCE_CATALOG = "1927d86ca97d521823a64f6ff12f6bddf5e8d142731321eb06a3dfa1eedf066c"
+# Production stores array-level casts on two validated Graph operation status
+# checks. PostgreSQL restore rewrites those casts onto the array elements. The
+# remaining catalog entries match exactly, so permit both complete signatures.
+_SOURCE_CATALOGS = frozenset({
+    "1927d86ca97d521823a64f6ff12f6bddf5e8d142731321eb06a3dfa1eedf066c",  # restored
+    "c68aca4513031f6aa757107c38570dc8bcbcbe5ddfc384724cd547cccadbeb6e",  # production
+})
 # At this point in main, every catalog difference except the retry migrations
 # is reconciled by this bridge. Alembic then owns the canonical suffix.
 _MAIN_BEFORE_RETRY = "20261128_0208"
@@ -78,7 +84,7 @@ def reconcile_serving_0221(conn, migration_context):
     if versions != [_SOURCE]:
         raise ApplicationStateMigrationError("Expected one serving 0221 stamp")
     conn.exec_driver_sql("LOCK TABLE agent.turn IN ACCESS EXCLUSIVE MODE")
-    if app_catalog_digest(conn) != _SOURCE_CATALOG:
+    if app_catalog_digest(conn) not in _SOURCE_CATALOGS:
         raise ApplicationStateMigrationError("Unexpected 0221 App catalog")
     constraints = conn.exec_driver_sql(
         """SELECT conname, pg_get_constraintdef(oid), pg_get_expr(conbin, conrelid)
