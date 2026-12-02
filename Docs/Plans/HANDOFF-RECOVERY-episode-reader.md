@@ -1,16 +1,14 @@
 # Recovery episode reader
 
 **ACTIVE stacked reader; PRIME owns design and implementation under the user's recovery goal.**
-Parent [App lineage bridge #5462](https://github.com/Drakosfire/DungeonMindBuddy/pull/5462)
-at `69c6ac866c939a485bf9fcfc3105d0e870b795fc` owns migration discovery and the
-existing shared graph. This slice adds only a successor migration and its own
-reader and tests; it must not edit parent-owned files. Merge #5462 first, then
-re-anchor this branch on its actual merge and repeat exact-head tests and review.
-If the parent changes, revalidate the split and rebase before completion.
+[App lineage bridge #5462](https://github.com/Drakosfire/DungeonMindBuddy/pull/5462)
+merged as `9c0a2415bbff781f6a12d27b79d2d1ad41520061`. This slice is rebased
+on current main and adds a successor migration without changing
+parent-owned files. Re-anchor and repeat checks if main changes.
 
-Stack base `69c6ac866c939a485bf9fcfc3105d0e870b795fc`; branch
+Base `c48eaf5d678238ed4e178557c480768119217e8a`; branch
 `codex/recovery-episode-reader`; checkout is the existing Buddy lane. This is a
-stacked, independently reviewable reader prerequisite. The pending serving
+serial, independently reviewable reader prerequisite. The pending serving
 release may be qualified independently; do not activate the later budget
 producer before the actual compatible reader/forward-recovery floor is deployed.
 The cross-owner [proposal](https://github.com/Drakosfire/DungeonOverMind/pull/117)
@@ -71,3 +69,9 @@ No numeric production budget, producer, rollout, or signed-in recovery claim is
 authorized by this reader alone. Successor slices own durable reservation,
 authorization and effect rechecks, user-visible exhaustion, measured limits,
 and obsolete path removal; preserve the full user goal across them.
+
+The current App authority fingerprint does not include recovery episodes or
+attempts. Before any producer writes records, its delivery must add and verify
+an owner-compatible backup/restore fingerprint for both tables, including old
+archive and forward-recovery behavior. The reader's existing protected-domain
+checks are not evidence that these new records survive a restore.
