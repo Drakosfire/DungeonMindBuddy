@@ -8618,10 +8618,9 @@ def execute_agent_turn(
                     managed_world_id=canonical_world_id, native_world_id=adapter.bootstrap.world_scope.world_id,
                     binding_version=adapter.bootstrap.binding_version, scope_mode='world',
                     admissibility_version='gm-v1', graph_revision=adapter.bootstrap.world_scope.revision_id)
-                with trace.measure_app_storage("turn_opening_retained_navigation"):
-                    retained_navigation = conversation_service.retained_graph_navigation(
-                        world_id=canonical_world_id, conversation_id=conversation_id,
-                        authority=authority, previous_turns=previous_turns)
+                retained_navigation = conversation_service.retained_graph_navigation(
+                    world_id=canonical_world_id, conversation_id=conversation_id,
+                    authority=authority, previous_turns=previous_turns)
             return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace,
                 dialogue=history, retained_navigation=retained_navigation)
         span_id = trace.start_phase("runtime_dispatch")

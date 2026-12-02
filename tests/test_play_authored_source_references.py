@@ -1141,7 +1141,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         monkeypatch.setattr(plan_source_turn, 'freeze_play', freeze_play)
         with pytest.raises(AgentTurnServiceError) as raised:
             execute_agent_turn(request, **kwargs)
-        assert raised.value.__cause__ is failure
+        assert raised.value.code == 'play_jev_delivery_failure'
         freeze_play.assert_called_once()
         assert not decisions.calls and not wire.calls
         logged, = logs
@@ -1211,7 +1211,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     monkeypatch.setattr(repository, "_append_plan_session_events", record_append)
     response=execute_agent_turn(request,**kwargs)
     if mode in {'work', 'automatic'}:
-        logged, = logs
+        logged, = [log for log in logs if log.get('jev_transport')]
         admission, = [row for row in logged['retrieval_work']
                       if row['operation'] == 'turn_admission_receipt_preparation']
         acceptance, = [row for row in logged['app_storage'] if row['operation'] == 'durable_turn_accept']

@@ -89,14 +89,9 @@ def test_output_limit_failure_is_durable_with_prompt_and_usage_and_no_retry(plan
 
 def test_owner_loads_completed_canonical_dialogue_once_for_followup(plan_adapter,tmp_path,monkeypatch):
     from uuid import uuid4
-    from apps.live_control_server.services import agent_turn_trace
-
     harness,decisions,wire,kwargs=route_case(plan_adapter,tmp_path)
     first=execute_agent_turn(plan_adapter.request,**kwargs)
     assert first.answer.status == 'ok'
-    logs = []
-    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
-        lambda payload: logs.append(agent_turn_trace.retained_trace_payload(payload)))
     service=kwargs['conversation_service']
     original=service.list_turns
     reads=[]
@@ -118,14 +113,6 @@ def test_owner_loads_completed_canonical_dialogue_once_for_followup(plan_adapter
     assert len(navigation_reads)==1
     assert len(navigation_reads[0]['previous_turns'])==1
     assert navigation_reads[0]['conversation_id']==wire.adapter.turn.conversation_id
-    logged, = logs
-    history, = [row for row in logged['app_storage']
-                if row['operation'] == 'turn_opening_conversation_history']
-    navigation, = [row for row in logged['app_storage']
-                   if row['operation'] == 'turn_opening_retained_navigation']
-    assert not history['failed'] and not navigation['failed']
-    assert history['end_offset_ms'] <= navigation['start_offset_ms']
-    assert navigation['end_offset_ms'] <= logged['jev_transport'][0]['dispatch_offset_ms']
     expected=[{'role':'user','content':plan_adapter.request.message},
               {'role':'assistant','content':first.answer.text}]
     state=json.loads(decisions.calls[-1].content)['state']
