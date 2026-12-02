@@ -256,7 +256,7 @@ describe("canonical local guest entry", () => {
     expect(await screen.findByRole("button", { name: "Lina, person" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /buddy graph playground/i })).toBeInTheDocument();
     expect(screen.queryByTestId("hosted-index-agent")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Switch World: Choose" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
     expectOnlyScopedIndexCalls(fetchMock);
 
     await user.click(await screen.findByText("Existing browser-only Worlds and notes"));
@@ -476,7 +476,7 @@ describe("canonical local guest entry", () => {
     expect(new Headers(calls.find(({ path }) => path.endsWith("/confirm"))?.init?.headers).get("X-DMB-Index-Graph-CSRF")).toBe("guest-csrf");
     expect(fetchMock.mock.calls.every(([path]) => String(path) === "/api/auth/session"
       || String(path).startsWith("/api/live/index-graph/"))).toBe(true);
-    expect(screen.getByRole("button", { name: "Switch World: Choose" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
   });
 
   it("shows recoverable session and malformed-graph errors instead of a browser-local fallback", async () => {
@@ -727,7 +727,7 @@ describe("canonical local guest entry", () => {
 
     expect(await screen.findByRole("heading", { name: "Choose a World" })).toBeInTheDocument();
     expect(screen.getByText(/Select a World to open this workspace/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Switch World: Choose" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([path]) => String(path) === "/api/live/native-graph-explorer/graph"
       || String(path).startsWith("/api/live/index-graph/"))).toBe(false);
   });
@@ -921,7 +921,7 @@ describe("canonical local guest entry", () => {
 
     const user = userEvent.setup();
     await user.click(await screen.findByLabelText("Account: Aster Example"));
-    expect(screen.getByRole("button", { name: "Switch World: Choose" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Sign-out failed");
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/logout", expect.objectContaining({
@@ -964,7 +964,7 @@ describe("canonical local guest entry", () => {
       render(<App />);
 
       expect(await screen.findByRole("heading", { name: "Choose a World" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Switch World: Choose" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
       expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(["/api/auth/session"]);
     },
   );

@@ -40,12 +40,12 @@ describe("World selector", () => {
     expect(window.location.search).toBe("?world=world-b");
   });
 
-  it("keeps compact World selection on demand with an explicit switch label", async () => {
+  it("offers an explicit World choice on demand when none is selected", async () => {
     vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [] });
     const user = userEvent.setup();
     render(<SelectedWorldProvider locationSnapshot="/plan"><WorldSelector compact /></SelectedWorldProvider>);
-    const trigger = screen.getByRole("button", { name: "Switch World: Choose" });
-    expect(trigger).toHaveTextContent("Choose");
+    const trigger = screen.getByRole("button", { name: "Choose World" });
+    expect(trigger).toHaveTextContent("Choose World");
     expect(listWorldContainers).not.toHaveBeenCalled();
     await user.click(trigger);
     expect(await screen.findByText("No managed Worlds yet.")).toBeInTheDocument();
@@ -120,7 +120,7 @@ describe("World selector", () => {
     });
     const user = userEvent.setup();
     render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact creationPath="/" /></SelectedWorldProvider>);
-    await user.click(screen.getByRole("button", { name: "Switch World: Choose" }));
+    await user.click(screen.getByRole("button", { name: "Choose World" }));
     await user.type(screen.getByLabelText("New World name"), "Graph Orchard");
     await user.click(screen.getByRole("button", { name: "Create World" }));
 
@@ -135,7 +135,7 @@ describe("World selector", () => {
     vi.mocked(createWorldContainer).mockImplementation(() => new Promise((resolve) => { resolveCreate = resolve; }));
     const user = userEvent.setup();
     render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact creationPath="/" /></SelectedWorldProvider>);
-    await user.click(screen.getByRole("button", { name: "Switch World: Choose" }));
+    await user.click(screen.getByRole("button", { name: "Choose World" }));
     await user.type(screen.getByLabelText("New World name"), "New World");
     await user.click(screen.getByRole("button", { name: "Create World" }));
 
@@ -170,7 +170,7 @@ describe("World selector", () => {
     vi.mocked(createWorldContainer).mockImplementation(() => new Promise((resolve) => { resolveCreate = resolve; }));
     const user = userEvent.setup();
     const view = render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact creationPath="/" /></SelectedWorldProvider>);
-    await user.click(screen.getByRole("button", { name: "Switch World: Choose" }));
+    await user.click(screen.getByRole("button", { name: "Choose World" }));
     await user.type(screen.getByLabelText("New World name"), world.name);
     await user.click(screen.getByRole("button", { name: "Create World" }));
     view.unmount();
@@ -180,7 +180,7 @@ describe("World selector", () => {
     expect(window.location.pathname + window.location.search).toBe("/");
 
     render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact creationPath="/" /></SelectedWorldProvider>);
-    await user.click(screen.getByRole("button", { name: "Switch World: Choose" }));
+    await user.click(screen.getByRole("button", { name: "Choose World" }));
     expect(await screen.findByRole("button", { name: world.name })).toBeInTheDocument();
     expect(window.location.pathname + window.location.search).toBe("/");
   });
@@ -337,7 +337,7 @@ it("switches between creation and World selection without another list request",
   const user = userEvent.setup();
   render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider>);
   const create = screen.getByRole("button", {name: "Start creating a World"});
-  const select = screen.getByRole("button", {name: "Switch World: Choose"});
+  const select = screen.getByRole("button", {name: "Choose World"});
   await user.click(create);
   await screen.findByLabelText("New World name");
   await user.click(select);
@@ -359,7 +359,7 @@ it("keeps visual and keyboard order aligned for creation and selection", async (
   const user = userEvent.setup();
   render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider>);
   const create = screen.getByRole("button", { name: "Start creating a World" });
-  const select = screen.getByRole("button", { name: "Switch World: Choose" });
+  const select = screen.getByRole("button", { name: "Choose World" });
   await user.click(create);
   const name = await screen.findByLabelText("New World name");
   const world = screen.getByRole("button", { name: "World A" });

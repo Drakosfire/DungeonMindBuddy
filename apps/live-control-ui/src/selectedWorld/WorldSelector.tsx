@@ -91,6 +91,8 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
   if (!canList) return null;
 
   const worldLabel = selected.kind === "managed" ? selected.name : selected.kind === "legacy" ? "Choose" : "Unavailable";
+  const compactLabel = selected.kind === "legacy" ? "Choose World" : worldLabel;
+  const compactAction = selected.kind === "legacy" ? "Choose World" : `Switch World: ${worldLabel}`;
   const worldOptions = status === "ready" ? <>
     {worlds.length === 0 ? <p>{canCreate ? "No managed Worlds yet." : "No existing Worlds owned by this account are available on this deployment."}</p> : null}
     {worlds.map((world) => (
@@ -127,7 +129,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
         setOpen(true);
         if (!open) void refresh();
       }}>Create World</button> : null}
-      <button ref={selectTrigger} type="button" aria-controls={menuId} aria-expanded={open} aria-label={compact ? `Switch World: ${worldLabel}` : undefined} title={compact ? `Switch World: ${worldLabel}` : undefined} onClick={() => {
+      <button ref={selectTrigger} type="button" aria-controls={menuId} aria-expanded={open} aria-label={compact ? compactAction : undefined} title={compact ? compactAction : undefined} onClick={() => {
         opener.current = "select";
         if (open && createIntent) {
           setCreateIntent(false);
@@ -137,7 +139,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
         setOpen((current) => !current);
         if (!open) void refresh();
       }}>
-        {compact ? <>{worldLabel} <span aria-hidden="true">▾</span></> : `World: ${worldLabel}`}
+        {compact ? <>{compactLabel} <span aria-hidden="true">▾</span></> : `World: ${worldLabel}`}
       </button>
       {open ? (
         <div id={menuId} className="app-world-selector__menu" aria-label="Select World" data-create-intent={createIntent}>
