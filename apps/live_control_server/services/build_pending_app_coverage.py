@@ -37,7 +37,11 @@ async def assess_pending_app_coverage(adapter, harness):
     if not uses_build_source_observation(adapter._broker_execution()):
         return None
     execution = adapter._broker_execution()
-    if not any(type(row) is ledger.RelatedPageRead for row in execution.events):
+    from application_state.agent_conversation.build_source_free import shared_build_page_catalog
+
+    if shared_build_page_catalog(execution.events) is not None or not any(
+        type(row) is ledger.RelatedPageRead for row in execution.events
+    ):
         return None
     if not callable(adapter.pending_build_access) or adapter.fence is None:
         raise ValueError('App coverage requires its actual current claim and access owner')

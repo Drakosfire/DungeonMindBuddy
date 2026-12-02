@@ -872,19 +872,34 @@ def _validate_build_request_events(execution):
             if (event.work_event_id != work.event_id
                     or event.pending_context_receipt_sha256 != execution.context_receipt_sha256):
                 raise ValueError("Pending App catalog differs from its evidence-seeking work")
+            if event.shared_ballot is True and (
+                    work.requested_work != 'discuss' or work.resolution.get('source_scope') != 'source_lookup'
+                    or work.resolution.get('barrier') is not None):
+                raise ValueError('Shared Build page offers require admitted source-required discussion')
             app_catalog_observed = True
             app_catalog = event
         elif type(event) is t.ProviderOutcomeEventV1:
             if page_controller is not None and event.provider_attempt_id == page_controller.provider_attempt_id:
                 page_outcome = event.outcome
         elif type(event) is t.RelatedPagesSelection:
-            if (page_selection is not None or page_controller is None or page_outcome != "response_received"
+            if (app_catalog is None or app_catalog.shared_ballot is True or page_selection is not None
+                    or page_controller is None or page_outcome != "response_received"
                     or event.controller_attempt_id != page_controller.provider_attempt_id
                     or event.controller_envelope_sha256 != page_controller.envelope_sha256
                     or not set(event.document_ids).issubset({page.document_id for page in app_catalog.pages})):
                 raise ValueError("App page selection requires its acknowledged catalog controller and exact choices")
             page_selection = event
         elif type(event) is t.RelatedPageRead:
+            if app_catalog is not None and app_catalog.shared_ballot is True:
+                from .build_source_free import shared_build_page_selection
+
+                pointer, selection = shared_build_page_selection(execution.events[:event.sequence], event.page.document_id)
+                if (not settled or selection.event_id != event.selection_event_id
+                        or event.page.document_id in page_reads
+                        or event.page.model_dump(exclude={'content_sha256'}) != pointer.model_dump()):
+                    raise ValueError('Shared Build page read differs from its exact selected saved pointer')
+                page_reads.add(event.page.document_id)
+                continue
             offered = {page.document_id: page for page in app_catalog.pages} if app_catalog else {}
             if (page_selection is None or event.selection_event_id != page_selection.event_id
                     or event.page.document_id not in page_selection.document_ids

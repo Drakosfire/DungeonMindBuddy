@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from uuid import UUID, uuid4
 
 from application_state.agent_conversation import types as ledger
@@ -60,9 +61,12 @@ async def acquire_pending_app_pages(adapter, harness):
         from .build_related_pages import discover
         _commit(adapter, 'observe_pending_build_app_catalog', event_id=uuid4(),
             discover_pages=lambda turn: discover(adapter.request),
+            shared_ballot_enabled=os.getenv('DMB_SHARED_RETRIEVAL_SAVED_PAGES') == '1',
             authorize_current_access=adapter.pending_build_access)
         catalog = effective_pending_app_catalog(receipt, adapter._broker_execution())
-    if not catalog:
+    from application_state.agent_conversation.build_source_free import shared_build_page_catalog
+
+    if not catalog or shared_build_page_catalog(adapter._broker_execution().events) is not None:
         return
     selections = [event for event in adapter._broker_execution().events if type(event) is RelatedPagesSelection]
     if not selections:

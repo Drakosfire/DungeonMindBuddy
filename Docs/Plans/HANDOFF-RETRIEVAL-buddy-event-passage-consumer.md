@@ -227,3 +227,18 @@ release lane.
    serving Graph revision, a compatible recovery receipt, and the signed-in
    and registered cohort acceptance evidence above. Recheck both capped
    witnesses locally and keep Gold local.
+
+## Shared opening ballot rollout
+
+Broad source lookup should use the shared retrieval ballot with the sources
+each surface is authorized to offer. Build can contribute saved-page pointers
+without first running separate page-selection and sufficiency votes. Anchored
+turns and explicit page scope keep their existing access behavior.
+
+Deploy the compatible reader with `DMB_SHARED_RETRIEVAL_SAVED_PAGES` unset.
+Verify it can reopen both old turns and turns from the enabled path. Make that
+reader the rollback image before setting the variable to `1` in the serving
+container. Disabling the flag stops new shared-page records while preserving
+the reader. Keep any image that lacks the reader out of rollback after
+activation. Remeasure ordinary signed-in Build, Plan and Play from Send to
+the first retrieval ballot. Record each decision and exact citation reopening.
