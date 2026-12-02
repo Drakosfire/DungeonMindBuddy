@@ -614,12 +614,11 @@ def _log_metrics(value: Any, keys: Iterable[str]) -> dict[str, Any]:
     return _log_scalars(value, keys) if isinstance(value, Mapping) else {}
 
 
-def _discard_latest_non_writer_work(rows: list[dict[str, Any]]) -> bool:
+def _discard_latest_non_writer_work(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
     for index in range(len(rows) - 1, -1, -1):
         if rows[index]["operation"] not in _WRITER_WORK_OPERATIONS:
-            del rows[index]
-            return True
-    return False
+            return rows.pop(index)
+    return None
 
 
 def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
@@ -693,25 +692,29 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
         out["usage"]["model_call_count"] = None
         out["usage"]["status"] = "unavailable"
         out["retention"]["provider_accounting"] = "unknown"
-    while len((LOG_EVENT + " " + trace_json_bytes(out)).encode("utf-8")) > MAX_LOG_BYTES:
+    encoded_bytes = len((LOG_EVENT + " " + trace_json_bytes(out)).encode("utf-8"))
+    if encoded_bytes <= MAX_LOG_BYTES:
+        return out
+    if out["retention"]["complete"]:
         out["retention"]["complete"] = False
-        if out["spans"]:
-            out["spans"].pop()
-        elif out.get("retrieval_work"):
-            if not _discard_latest_non_writer_work(out["retrieval_work"]):
-                out["retrieval_work"].pop()
-        elif out["model_calls"]:
-            out["model_calls"].pop()
-        elif out.get("app_storage"):
-            out["app_storage"].pop()
-        elif out.get("jev_transport"):
-            out["jev_transport"].pop()
-        else:
-            # Even unexpected metric growth must not exceed the journal bound.
-            for key in ("context_summary", "usage", "cost"):
-                out[key] = {}
-            out["warnings"] = []
-            break
+        encoded_bytes += 1  # The JSON literal false is one byte longer than true.
+
+    for key in ("spans", "retrieval_work", "model_calls", "app_storage", "jev_transport"):
+        rows = out.get(key)
+        while rows:
+            discarded = _discard_latest_non_writer_work(rows) if key == "retrieval_work" else None
+            if discarded is None:
+                discarded = rows.pop()
+            row_bytes = len(trace_json_bytes(discarded).encode("utf-8"))
+            # Compact JSON removes one comma when other rows remain in the array.
+            encoded_bytes -= row_bytes + (1 if rows else 0)
+            if encoded_bytes <= MAX_LOG_BYTES:
+                return out
+
+    # Keep the existing fallback if the remaining metadata itself is too large.
+    for key in ("context_summary", "usage", "cost"):
+        out[key] = {}
+    out["warnings"] = []
     return out
 
 
@@ -877,7 +880,7 @@ class AgentTurnTraceBuilder:
                     self._retrieval_work_interval_count += 1
                     if (len(self._retrieval_work) < MAX_RETRIEVAL_WORK_INTERVALS
                             or (name in _WRITER_WORK_OPERATIONS
-                                and _discard_latest_non_writer_work(self._retrieval_work))):
+                                and _discard_latest_non_writer_work(self._retrieval_work) is not None)):
                         self._retrieval_work.append({
                             "operation": name,
                             "start_offset_ms": round((started - self._started_mono) * 1000, 1),

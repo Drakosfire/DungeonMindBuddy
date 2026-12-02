@@ -448,6 +448,36 @@ def test_retained_trace_allowlist_size_and_unknown_accounting():
     assert saved['spans'][0]['attributes'] == {'count': 2}
 
 
+def test_retained_trace_drops_rows_at_exact_byte_limit_without_reencoding_payload(monkeypatch):
+    from apps.live_control_server.services import agent_turn_trace as module
+
+    trace = {"status": "ok", "spans": [
+        {"name": f"work-{index}", "attributes": {"count": index}}
+        for index in range(6)
+    ]}
+    expected = module.retained_trace_payload(trace)
+    expected["spans"] = expected["spans"][:2]
+    expected["retention"]["complete"] = False
+    expected_json = trace_json_bytes(expected)
+    monkeypatch.setattr(module, "MAX_LOG_BYTES", len((module.LOG_EVENT + " " + expected_json).encode("utf-8")))
+
+    whole_payload_encodes = 0
+    original_encode = module.trace_json_bytes
+
+    def spy(value):
+        nonlocal whole_payload_encodes
+        if "retention" in value and "spans" in value:
+            whole_payload_encodes += 1
+        return original_encode(value)
+
+    monkeypatch.setattr(module, "trace_json_bytes", spy)
+    saved = module.retained_trace_payload(trace)
+
+    assert trace_json_bytes(saved) == expected_json
+    assert saved["retention"]["complete"] is False
+    assert whole_payload_encodes == 1
+
+
 @pytest.mark.parametrize("work_count", [18, 68])
 def test_retained_source_turn_keeps_spans_and_app_storage_together(work_count):
     from apps.live_control_server.services.agent_turn_trace import MAX_LOG_BYTES, retained_trace_payload
