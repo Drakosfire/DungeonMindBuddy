@@ -1,6 +1,6 @@
 # Navigation readiness: first-World audit
 
-**Observed 2 December 2026.** This report covers the shared navigation and immediate World chooser, not the readiness of every Buddy surface. The latest checked navigation candidate was `692952f224b78a7d79ea0f4f03d803e036eba87b`, activated by [deployment run 46977507573](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46977507573). Earlier checks used preceding navigation releases; another release may have followed this observation. Results are observations by the author, not a usability study or accessibility certification.
+**Observed 2 December 2026.** This report covers the shared navigation and immediate World chooser, not the readiness of every Buddy surface. The latest checked navigation candidate was `02c091798e8786557e76aba7b15729d6de967be4`, activated by [deployment run 46982946050](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46982946050). Earlier checks used preceding navigation releases; another release may have followed this observation. Results are observations by the author, not a usability study or accessibility certification.
 
 ## What a creator can do
 
@@ -13,6 +13,8 @@
 - During an unsaved PDF statblock review, the World chooser prevents changing or creating a World until the review is saved ([#5577](https://github.com/Drakosfire/DungeonMindBuddy/pull/5577)). Same-tab header navigation and sign-out present a warning before discarding that review ([#5579](https://github.com/Drakosfire/DungeonMindBuddy/pull/5579), [#5580](https://github.com/Drakosfire/DungeonMindBuddy/pull/5580)). These protections are specific to that review; they do not establish protection for every editor or navigation path.
 - Signed-out visitors have a **Sign in** action in the shared header. It returns to Home without carrying a guest World identifier into the account. On an active guest Build session or interactive guest Graph, this action warns that guest work will not transfer; cancelling leaves the user in place ([#5585](https://github.com/Drakosfire/DungeonMindBuddy/pull/5585)). A production sign-out and sign-in round trip returned to the account; the guest-edit warning was checked locally with mocks, not real edits. Other sign-in entry points and guest recovery were not established by this check.
 - The World chooser says **Opening World…** while a selection is being resolved and retains **Unavailable** for a failure ([#5587](https://github.com/Drakosfire/DungeonMindBuddy/pull/5587)). The live Sizzek selection showed the opening state before resolving to its name and World-scoped links; focused tests covered a failure and retry.
+- A first-Tab **Skip to content** link now precedes navigation in the shared app shell and the separate sign-in and authentication-unavailable screens ([#5590](https://github.com/Drakosfire/DungeonMindBuddy/pull/5590), [#5592](https://github.com/Drakosfire/DungeonMindBuddy/pull/5592)). Live keyboard checks moved focus to Home content and, on a protected signed-out Plan, to the sign-in message and action. These checks do not establish end-to-end screen-reader behavior.
+- Protected signed-out pages now use dark navigation controls consistent with Buddy's header, emphasize Build, Plan and Play, and mark an exact current route ([#5594](https://github.com/Drakosfire/DungeonMindBuddy/pull/5594)). The live Plan sign-in screen was inspected at 320 × 700; an authentication outage was checked locally with a mock.
 
 ## Remaining gaps and next owners
 
@@ -32,3 +34,14 @@ Focused tests for the chooser-order change passed 35 cases; the primary-emphasis
 For the default theme on Home, the observed route text colors against the rendered dark background give approximate contrast ratios of 15.3:1 for primary routes, 10.1:1 for secondary routes, and 11.4:1 for active Home. This is a calculation from rendered colors, not an audit of every theme, state, control, zoom level, or assistive technology.
 
 These checks do not prove that a new user can navigate without explanation, that every surface works in the new World, or that a screen reader has been tested end to end. The production creation check did not create a document or test ingestion. No independent creator has yet attempted the journey. The broader [onboarding roadmap](../Roadmaps/ROADMAP-first-world-onboarding.md) owns those validations and the tutorials and videos.
+
+## First-use navigation exercise
+
+Ask the intended creator to think aloud, without naming the controls or explaining the tab order. Observe where they hesitate and what they expect each destination to contain.
+
+1. From a signed-out visit, find a way to begin creating an adventure and sign in.
+2. Start a new World with a recognizable test name. Find where to write the first adventure material, then find where to prepare and run it.
+3. Find the graph, return to the World, and find how to switch Worlds. Record any unavailable surface as a product limitation rather than coaching around it.
+4. Repeat the navigation with a keyboard at a narrow width. If the tester uses a screen reader, observe the same paths with their usual setup.
+
+Record the release and viewport, the tester's words, wrong turns, time to find each path, whether any help was needed, and any focus or labeling problem. Do not treat this exercise as proof that document creation, guest Sizzek, graph initialization, or the full one-shot workflow works. The navigation acceptance criterion remains unverified until an independent new user completes the principal paths without an explanation from the owner.
