@@ -235,6 +235,19 @@ Two follow-up pairs per case tagged statements and commits by HTTP request. All 
 
 The visualizer was opened after measuring the saved reply. Opening the Trace disclosure took a median **1.1 ms** to display its tabs in both cases. Selecting Execution timeline took **318.4 ms** to display recorded activity on anchored turns (range **315.8–319.6 ms**) and **37.8 ms** on source-required turns (range **32.8–328.5 ms**). Both diagnostics arms rendered the timeline from the required saved context record. Those timings include lazy UI and data access on the visualizer action and are outside Send-to-reply elapsed.
 
+### Production upper bound for terminal trace emission
+
+In the four joined, completed anchored turns below, the host samples the turn trace's `elapsed_ms` before projecting the allowlisted record, encoding it, and calling the logger. The handler or stream worker returns its final response after that call. Final response-body handoff follows. Subtract the trace start offset and recorded elapsed duration from the handoff offset on the joined server clock. The remainder is an upper bound on the blocking time of terminal trace projection, encoding, and the logger call in that sample. It also includes response construction, stream handoff where applicable, and ASGI send. [Trace finalization](../../apps/live_control_server/services/agent_turn_trace.py) · [Build response](../../apps/live_control_server/services/build_jev_harness.py) · [Plan and Play response](../../apps/live_control_server/services/agent_turn_service.py) · [Stream response](../../apps/live_control_server/services/build_construction_stream.py)
+
+| Revision and case | Trace suffix | Trace starts from ASGI entry, ms | Trace elapsed, ms | Final ASGI handoff, ms | Upper bound, ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `36ba65837c` Plan saved page | `6e276a1a4201` | 131.9 | 14,128 | 14,361.9 | 103 |
+| `0cbdd576d2` Build saved page | `fddc07677cb8` | 123.5 | 13,283 | 13,471.2 | 65 |
+| `0cbdd576d2` Plan saved page | `1c7e32613c64` | 157.9 | 14,814 | 15,096.3 | 125 |
+| `0cbdd576d2` Play saved scene | `1e6ef4953384` | 90.0 | 14,373 | 14,546.5 | 84 |
+
+The bound rounds up after allowing 0.1 ms for the two rounded offsets. The trace's integer duration is truncated, which can widen the bound by less than 1 ms. These four samples establish a ceiling of **65–125 ms** for the part of terminal trace emission that could delay the final server body. They leave its exclusive cost, earlier trace collection, asynchronous log handling and contention, and browser delivery unmeasured. The retained slow Build source turn lacks the HTTP join, so this bound does not cover a production trace near the retention limit. The fixed-input on/off estimates above apply to the local fixture. [Plan hosted receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5542#issuecomment-7353520540) · [Shared Send receipts](https://github.com/Drakosfire/DungeonMindBuddy/pull/5544#issuecomment-7353746933)
+
 ## Cross-surface observations and remaining work
 
 The earlier signed-in run at `815e3d08e9` reached saved render on all six controls. The anchored controls recorded zero fresh source settlements. Each source-required turn closed one read batch and reopened a body citation. Two additional turns interrupted before Jev headers and showed a visible failure in Plan at **15.064 s** and Play at **10.574 s**. Their saved turns remained interrupted. The 24,000-byte trace cap omitted ordinary spans in several source cases. [Signed-in matrix and bindings](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209) · [Retention work](https://github.com/Drakosfire/DungeonMindBuddy/pull/5503#issuecomment-7338221979)
