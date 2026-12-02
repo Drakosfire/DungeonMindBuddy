@@ -1,4 +1,3 @@
-import {useGuidedTour} from '../guidedTour/GuidedTour';
 import { useCampaignTrashScope } from "../workspaceLifecycle/campaignTrashScope";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
@@ -14,7 +13,6 @@ import "./CompactAppNavigation.css";
 
 export function CompactAppNavigation({ activeRoute, localOnly = false, primaryActionsRef }: { activeRoute: AppRouteKey; localOnly?: boolean; primaryActionsRef?: (element: HTMLDivElement | null) => void }) {
   const world = useSelectedWorld();
-  const tour = useGuidedTour();
   const auth = useHostedAuthStatus();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
@@ -92,7 +90,6 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
       </a>)}
     </div>
     {primaryActionsRef && <div className="app-nav-primary-actions" ref={primaryActionsRef} />}
-    {tour?<button className="app-nav-tour" type="button" onClick={()=>{if(tour.entryLabel==='Start tour'||tour.entryLabel==='Resume tour')tour.teach();else tour.open();}}>{tour.entryLabel}</button>:null}
     {!localOnly ? <div className="app-nav-world-context">{campaignTrash ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} /> : world.kind === "managed" ? <WorkspaceTrashControl worldId={world.worldId} current={null} onTrashed={() => undefined} /> : null}<WorldSelector compact creationPath={activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/plan"} /><AppChromeWorldGraphStatus activeRoute={activeRoute} /></div> : null}
     {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
     <AppearanceControl key={activeRoute} />

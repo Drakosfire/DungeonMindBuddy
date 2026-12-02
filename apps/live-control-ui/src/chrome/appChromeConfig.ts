@@ -23,9 +23,9 @@ export const APP_NAV_ITEMS: AppNavItem[] = [
     label: "Home",
   },
   {
-    route: "graph",
-    href: "/graph",
-    label: "Graph",
+    route: "build",
+    href: "/build",
+    label: "Build",
   },
   {
     route: "plan",
@@ -38,14 +38,14 @@ export const APP_NAV_ITEMS: AppNavItem[] = [
     label: "Play",
   },
   {
+    route: "graph",
+    href: "/graph",
+    label: "Graph",
+  },
+  {
     route: "ingest",
     href: "/ingest",
     label: "Ingest",
-  },
-  {
-    route: "build",
-    href: "/build",
-    label: "Build",
   },
   {
     route: "combat",
