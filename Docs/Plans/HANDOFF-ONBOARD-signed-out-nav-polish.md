@@ -1,0 +1,7 @@
+# ONBOARD: Align the signed-out navigation
+
+Status: ACTIVE under the user's navigation readiness goal. This serial slice starts at `origin/main` on `codex/signed-out-navigation-polish`. It owns the hosted authentication gate's navigation markup and styles, its focused tests, and this handoff. Authentication, route destinations and return-target rules do not change.
+
+The protected signed-out and authentication-unavailable pages use a plain, underlined navigation bar that differs from the rest of Buddy and does not identify the requested destination. Align it with the shared dark-and-gold controls, emphasize Build, Plan and Play, and mark an exact current route without falsely marking unknown paths. Retain the first-Tab skip link, all destinations, keyboard focus, and fail-closed auth behavior. Verify both authentication states and route/return-target cases with focused tests, check desktop and narrow browser layouts, and obtain independent exact-head review before the normal release gates.
+
+Local evidence: five focused auth-gate cases passed for route indication and emphasis, unknown paths, return target, skip-link keyboard behavior, and fail-closed status. Browser checks with isolated mock authentication showed the signed-out Plan header at desktop and 320 × 700, with no horizontal page overflow, and verified skip-to-main focus. A separate 503 mock showed the Build header and unavailable message. Local checks used Node 24 rather than the declared Node 22 runtime; screen-reader and production verification remain outstanding.

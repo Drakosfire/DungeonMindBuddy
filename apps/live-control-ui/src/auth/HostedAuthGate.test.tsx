@@ -57,6 +57,18 @@ describe("HostedAuthGate", () => {
     expect(within(navigation).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
     expect(within(navigation).getByRole("link", { name: "Graph" })).toHaveAttribute("href", "/graph");
     expect(within(navigation).getByRole("link", { name: "Build" })).toHaveAttribute("href", "/build");
+    expect(navigation.querySelector('[aria-current="page"]')).toBeNull();
+  });
+
+  it("marks the requested surface and emphasizes the creation workflow on the signed-out header", async () => {
+    window.history.replaceState({}, "", "/plan?panel=notes");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(401, { status: "signed_out" })));
+    render(<HostedAuthGate enabled><div>Protected</div></HostedAuthGate>);
+    const navigation = await screen.findByRole("navigation", { name: "Buddy navigation" });
+    expect(within(navigation).getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
+    for (const name of ["Build", "Plan", "Play"]) expect(within(navigation).getByRole("link", { name })).toHaveClass("signed-out-nav__primary");
+    expect(within(navigation).getByRole("link", { name: "Graph" })).not.toHaveAttribute("aria-current");
+    expect(within(navigation).getByRole("link", { name: /DungeonMind.net/ })).toHaveAttribute("href", "https://www.dungeonmind.net/");
   });
 
   it("permits signed-out children only when the caller marks the index playground exception", async () => {
