@@ -646,6 +646,7 @@ def hosted(monkeypatch, request):
             ("GET", f"{PDF_REVIEW}/publication/statblock"): access.resolve_hosted_build_pdf_world,
             ("POST", f"{PDF_REVIEW}/creature-draft"): access.resolve_hosted_build_pdf_world,
             ("GET", access.WORLD_LOOKUP_PATH): access.resolve_hosted_world_lookup,
+            ("POST", access.WORLD_INITIALIZE_GRAPH_PATH): access.resolve_hosted_graph_initialization,
         },
         collection_authorizers={("GET", COLLECTION): access.hosted_owner_collection},
     )
@@ -690,6 +691,147 @@ def _prepare(x):
 def _assert_unchanged(x, before, journal):
     assert _snapshot(x.lane.repo) == before
     assert InMemoryExplorerStore.rows == journal
+
+
+def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
+    from application_state.world_catalog.types import NativeGraphProvisioningRecord
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
+
+    x = hosted
+    reserved = NativeGraphProvisioningRecord(
+        native_world_id="world:" + "a" * 32, provisioning_id="provision:" + "b" * 32,
+    )
+    x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
+    repository = InMemoryNativeSourceEvidenceRepository()
+    monkeypatch.setattr(source, "_repository", lambda: repository)
+    monkeypatch.setattr(explorer_service.native, "repository", lambda: repository)
+    monkeypatch.setattr(explorer_service.native, "read_repository", lambda: repository)
+    def save(record, *, expected_revision):
+        assert expected_revision == 1
+        x.records[record.world_id] = record
+        return StoredWorld(record, 2)
+    monkeypatch.setattr(catalog, "save_world", save)
+    path = access.WORLD_INITIALIZE_GRAPH_PATH + "?managed_world_id=managed"
+
+    assert x.client.request("POST", path, session="other-session").status_code == 403
+    assert x.client.request("POST", path, session=None).status_code == 401
+    assert x.client.request("POST", path, origin="https://evil.example").status_code == 403
+    assert x.client.request("POST", path + "&managed_world_id=foreign").status_code == 403
+    assert repository.get_head(reserved.native_world_id) is None
+    first = x.client.request("POST", path)
+    assert first.status_code == 200, first.text
+    assert first.json()["native_graph_binding"]["status"] == "active"
+    head = repository.get_head(reserved.native_world_id)
+    assert head is not None
+    graph = x.client.post("graph", json={"managed_world_id": "managed"})
+    assert graph.status_code == 200, graph.text
+    assert graph.json()["graph"]["nodes"] == []
+    retry = x.client.request("POST", path)
+    assert retry.status_code == 200, retry.text
+    assert repository.get_head(reserved.native_world_id) == head
+
+
+def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activation(hosted, monkeypatch):
+    from application_state.world_catalog.types import NativeGraphProvisioningRecord
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
+
+    x = hosted
+    reserved = NativeGraphProvisioningRecord(
+        native_world_id="world:" + "c" * 32, provisioning_id="provision:" + "d" * 32,
+    )
+    x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
+    repository = InMemoryNativeSourceEvidenceRepository()
+    monkeypatch.setattr(source, "_repository", lambda: repository)
+    original = source._ensure_native_source_space
+    def revoke_after_genesis(*args, **kwargs):
+        original(*args, **kwargs)
+        x.records["managed"] = x.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
+    monkeypatch.setattr(source, "_ensure_native_source_space", revoke_after_genesis)
+    path = access.WORLD_INITIALIZE_GRAPH_PATH + "?managed_world_id=managed"
+    assert x.client.request("POST", path).status_code == 403
+    head = repository.get_head(reserved.native_world_id)
+    assert head is not None
+    assert x.records["managed"].native_graph_binding.status == "provisioning"
+    x.records["managed"] = x.records["managed"].model_copy(update={"owner_subject": OWNER})
+    monkeypatch.setattr(source, "_ensure_native_source_space", original)
+    def save(record, *, expected_revision):
+        assert expected_revision == 1
+        x.records[record.world_id] = record
+        return StoredWorld(record, 2)
+    monkeypatch.setattr(catalog, "save_world", save)
+    assert x.client.request("POST", path).status_code == 200
+    assert repository.get_head(reserved.native_world_id) == head
+
+
+def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch):
+    from application_state.world_catalog.types import NativeGraphProvisioningRecord
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
+    from dungeonmind.application.vnext import initialize_empty_knowledge_space
+    from datetime import datetime, UTC
+
+    x = hosted
+    reserved = NativeGraphProvisioningRecord(
+        native_world_id="world:" + "e" * 32, provisioning_id="provision:" + "f" * 32,
+    )
+    x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
+    repository = InMemoryNativeSourceEvidenceRepository()
+    domain, profile = source._genesis_descriptors()
+    initialize_empty_knowledge_space(repository=repository, space_id=reserved.native_world_id,
+        initialization_id="unrelated-genesis", created_at=datetime(2026, 11, 10, tzinfo=UTC),
+        domain_contract=domain, semantic_profile=profile)
+    head = repository.get_head(reserved.native_world_id)
+    monkeypatch.setattr(source, "_repository", lambda: repository)
+    path = access.WORLD_INITIALIZE_GRAPH_PATH + "?managed_world_id=managed"
+    assert x.client.request("POST", path).status_code == 503
+    assert x.records["managed"].native_graph_binding.status == "provisioning"
+    assert repository.get_head(reserved.native_world_id) == head
+
+
+def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch):
+    from hashlib import sha256
+    from datetime import datetime, UTC
+    from application_state.world_catalog.types import NativeGraphProvisioningRecord
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
+    from dungeonmind.application.vnext import publish_native_text_source_evidence
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+
+    x = hosted
+    reserved = NativeGraphProvisioningRecord(
+        native_world_id="world:" + "1" * 32, provisioning_id="provision:" + "2" * 32,
+    )
+    x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
+    repository = InMemoryNativeSourceEvidenceRepository()
+    monkeypatch.setattr(source, "_repository", lambda: repository)
+    source._ensure_native_source_space(repository, "managed", reserved.native_world_id)
+    text = "A lantern lights the bridge."
+    body_digest = sha256(text.encode()).hexdigest()
+    domain, profile = source._genesis_descriptors()
+    receipt = publish_native_text_source_evidence(repository=repository, domain_contract=domain,
+        semantic_profile=profile, request=NativeTextSourceAdmissionV1(
+            space_id=reserved.native_world_id, admission_id="source-test",
+            expected_parent_revision_id=repository.get_head(reserved.native_world_id).head_revision_id,
+            created_at=datetime(2026, 11, 10, tzinfo=UTC), body_text=text,
+            expected_body_sha256=body_digest, source_classification="dungeonbuddy.source:worldbuilding",
+            authority="primary", visibility={"kind": "labels_any", "labels": [GM_LABEL]},
+            origin={"namespace": "dungeonbuddy.source", "object_id": "page", "revision_id": "sha256:" + body_digest},
+            spans=[dict(client_ref="span:test", evidence_role="support", start_byte=0, end_byte=len(text.encode()),
+                        expected_slice_sha256=body_digest)],
+        ))
+    head = repository.get_head(reserved.native_world_id)
+    def save(record, *, expected_revision):
+        x.records[record.world_id] = record
+        return StoredWorld(record, expected_revision + 1)
+    monkeypatch.setattr(catalog, "save_world", save)
+    path = access.WORLD_INITIALIZE_GRAPH_PATH + "?managed_world_id=managed"
+    result = x.client.request("POST", path)
+    assert result.status_code == 200, result.text
+    assert repository.get_head(reserved.native_world_id) == head
+    assert repository.get_revision(reserved.native_world_id, receipt.published_revision_id) is not None
 
 
 def test_owner_collection_returns_only_allowlisted_owned_sanitized_records(hosted):

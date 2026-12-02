@@ -21,6 +21,7 @@ from apps.live_control_server.services.world_graph_binding import (
     WorldGraphBindingError,
     bind_native_graph,
     deactivate_native_graph_binding,
+    initialize_empty_world_graph,
 )
 
 router = APIRouter(prefix="/api/live", tags=["world-containers"])
@@ -86,6 +87,35 @@ def post_world_container(
         record = create_world_container(name=body.name)
     except WorldContainerRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    return WorldContainerPublicRecord.from_record(record)
+
+
+@router.post("/world-containers/initialize-graph", response_model=WorldContainerPublicRecord)
+def initialize_world_graph(request: Request, response: Response, managed_world_id: str) -> WorldContainerPublicRecord:
+    from apps.live_control_server.services import hosted_auth
+    from apps.live_control_server.services.hosted_native_graph_access import _hosted_subject, _owned_world
+
+    if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
+        if getattr(request.state, "hosted_graph_initialization_world", None) != managed_world_id:
+            raise HTTPException(status_code=403, detail={"code": "owned_world_access_required"})
+        subject = _hosted_subject(request)
+        hosted_auth.require_hosted_write_origin(request)
+        def authorize(world_id):
+            _owned_world(subject, world_id)
+    else:
+        enforce_native_graph_gm(request)
+        def authorize(world_id):
+            enforce_native_graph_gm(request)
+    try:
+        record = initialize_empty_world_graph(managed_world_id, authorize_world=authorize)
+        authorize(managed_world_id)
+    except HTTPException:
+        raise
+    except (WorldGraphBindingError, WorldContainerRegistryError) as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": "graph_initialization_failed", "message": str(exc)}) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail={"code": "graph_initialization_unavailable", "message": "The Graph could not be opened. Please retry."}) from exc
+    response.headers["Cache-Control"] = "no-store"
     return WorldContainerPublicRecord.from_record(record)
 
 

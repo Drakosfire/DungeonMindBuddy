@@ -145,6 +145,7 @@ from apps.live_control_server.services.hosted_native_graph_access import (
     INSPECTION_READ_PATH,
     WORLD_COLLECTION_PATH,
     WORLD_LOOKUP_PATH,
+    WORLD_INITIALIZE_GRAPH_PATH,
     hosted_owner_collection,
     hosted_owner_creation,
     resolve_hosted_build_pdf_world,
@@ -212,6 +213,7 @@ from apps.live_control_server.services.hosted_native_graph_access import (
     resolve_hosted_workspace_lifecycle,
     resolve_hosted_play_table_receipts,
     resolve_hosted_world_lookup,
+    resolve_hosted_graph_initialization,
 )
 from apps.live_control_server.routes.build_extraction import router as build_extraction_router
 from bootstrap_env import load_dungeonmindbuddy_dotenv
@@ -509,6 +511,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/extract-promote/runs/{run_id}/frozen-source-spans"): resolve_hosted_build_extraction,
     ("POST", "/api/live/extract-promote/runs/{run_id}/evidence-corrections"): resolve_hosted_worldbuilding_evidence_correction,
     ("GET", WORLD_LOOKUP_PATH): resolve_hosted_world_lookup,
+    ("POST", WORLD_INITIALIZE_GRAPH_PATH): resolve_hosted_graph_initialization,
     ("POST", COMPLETE_OBJECT_PATH): resolve_hosted_explorer_world,
     ("POST", "/api/live/native-graph-inspection/authoring-identities"): resolve_hosted_explorer_world,
     ("POST", INSPECTION_READ_PATH): resolve_hosted_explorer_world,

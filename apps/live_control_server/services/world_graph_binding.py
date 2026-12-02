@@ -486,6 +486,58 @@ def activate_native_source_graph(managed_world_id, *, identity, repository, publ
     return _save_binding_record(updated, revision)
 
 
+def initialize_empty_world_graph(managed_world_id, *, authorize_world):
+    """Initialize a reserved Graph, retaining any already-admitted sources."""
+    from types import SimpleNamespace
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from apps.live_control_server.services import native_first_world_publication as native
+
+    authorize_world(managed_world_id)
+    initial, revision = _load_binding_snapshot(_validate_world_id(managed_world_id))
+    binding = initial.native_graph_binding
+    if isinstance(binding, NativeGraphBindingRecord) and binding.status == "active":
+        return initial
+    if not isinstance(binding, NativeGraphProvisioningRecord):
+        raise WorldGraphBindingError("This World has no reserved Graph to initialize.")
+    def authorize_reservation(world_id):
+        authorize_world(world_id)
+        current, _ = _load_binding_snapshot(world_id)
+        if current.native_graph_binding != binding:
+            raise WorldGraphBindingError("The World Graph reservation changed. Please retry.")
+    repository = source._repository()
+    source._ensure_native_source_space(
+        repository, managed_world_id, binding.native_world_id, authorize_world=authorize_reservation,
+    )
+    head = repository.get_head(binding.native_world_id)
+    if head is None:
+        raise WorldGraphBindingError("The new Graph could not be initialized.", status_code=503)
+    stage = SimpleNamespace(
+        genesis_initialization_id=source._stable_id("dmb-world-genesis", binding.native_world_id),
+        genesis_created_at=initial.created_at,
+    )
+    # This verifies every revision is source-only and the exact, empty genesis
+    # belongs to this reservation; it never publishes semantic Graph content.
+    receipt = native._verify_genesis(repository, stage, binding.native_world_id, head.head_revision_id)
+    if receipt.space_id != binding.native_world_id or receipt.expected_parent_revision_id is not None:
+        raise WorldGraphBindingError("The new Graph initialization proof is invalid.")
+    authorize_world(managed_world_id)
+    current, current_revision = _load_binding_snapshot(managed_world_id)
+    if current_revision != revision or current != initial:
+        raise WorldGraphBindingError("The World changed while its Graph was opening. Please retry.")
+    latest = repository.get_head(binding.native_world_id)
+    if latest is None or latest.head_revision_id != head.head_revision_id:
+        raise WorldGraphBindingError("The Graph changed while opening. Please retry.")
+    active = NativeGraphBindingRecord(
+        native_world_id=binding.native_world_id, status="active",
+        binding_version=binding.binding_version, provisioning_id=binding.provisioning_id,
+        initialization_revision_id=receipt.published_revision_id,
+        validated_at=_utc_now_iso(), validated_head_revision_id=head.head_revision_id,
+    )
+    return _save_binding_record(initial.model_copy(update={
+        "native_graph_binding": active, "schema_version": RECORD_SCHEMA,
+    }), revision)
+
+
 def deactivate_native_graph_binding(
     managed_world_id: str,
     *,

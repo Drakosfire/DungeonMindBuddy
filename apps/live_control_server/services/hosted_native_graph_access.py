@@ -51,6 +51,7 @@ FIRST_WORLD_CONFIRM_PATH = "/api/live/extract-promote/worldbuilding/first-world/
 EXPLORER_PREFIX = "/api/live/native-graph-explorer"
 WORLD_COLLECTION_PATH = "/api/live/world-containers"
 WORLD_LOOKUP_PATH = f"{WORLD_COLLECTION_PATH}/lookup"
+WORLD_INITIALIZE_GRAPH_PATH = f"{WORLD_COLLECTION_PATH}/initialize-graph"
 BUILD_PDF_SOURCES_PATH = hosted_auth.BUILD_PDF_SOURCES_PATH
 BUILD_PAGE_INVENTORY_PATH = "/api/live/workspace-documents/pages/inventory"
 INSPECTION_READ_PATH = "/api/live/native-graph-inspection/read"
@@ -1357,6 +1358,18 @@ async def resolve_hosted_world_lookup(request: Request) -> str:
         raise _denied()
     world = _owned_world(subject, selectors[0][1])
     request.state.hosted_world_lookup_id = world.world_id
+    return world.world_id
+
+
+async def resolve_hosted_graph_initialization(request: Request) -> str:
+    subject = _hosted_subject(request)
+    selectors = request.query_params.multi_items()
+    if (request.method != "POST" or request.url.path != WORLD_INITIALIZE_GRAPH_PATH
+            or len(selectors) != 1 or selectors[0][0] != "managed_world_id"
+            or await request.body()):
+        raise _denied()
+    world = _owned_world(subject, selectors[0][1])
+    request.state.hosted_graph_initialization_world = world.world_id
     return world.world_id
 
 

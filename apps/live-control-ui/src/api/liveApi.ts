@@ -505,6 +505,7 @@ const HOSTED_EXPLORER_PATHS = new Set([
 ]);
 
 const HOSTED_WORLD_LOOKUP_PATH = "/api/live/world-containers/lookup";
+const HOSTED_WORLD_GRAPH_INITIALIZE_PATH = "/api/live/world-containers/initialize-graph";
 
 const HOSTED_PDF_UPLOAD_PATH = /^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/build-pdf-sources\?admission_id=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -1298,6 +1299,12 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     const worldId = query.get("managed_world_id");
     return method === "GET" && init?.body == null && worldId !== null && worldId !== ""
       && path === hostedWorldLookupPath(worldId);
+  }
+  if (path.startsWith(HOSTED_WORLD_GRAPH_INITIALIZE_PATH + "?")) {
+    const query = new URLSearchParams(path.slice(HOSTED_WORLD_GRAPH_INITIALIZE_PATH.length + 1));
+    const worldId = query.get("managed_world_id");
+    return method === "POST" && init?.body == null && !!worldId
+      && path === HOSTED_WORLD_GRAPH_INITIALIZE_PATH + "?" + new URLSearchParams({ managed_world_id: worldId });
   }
   if (method !== "POST") return false;
   if (path === "/api/live/native-graph-inspection/authoring-identities" ||
@@ -3586,6 +3593,13 @@ function hostedWorldLookupPath(worldId: string): string {
 
 export function getHostedWorldContainer(worldId: string, signal: AbortSignal): Promise<WorldContainerRecord> {
   return apiFetch<WorldContainerRecord>(hostedWorldLookupPath(worldId), { signal });
+}
+
+export function initializeWorldGraph(worldId: string): Promise<WorldContainerRecord> {
+  return apiFetch<WorldContainerRecord>(
+    HOSTED_WORLD_GRAPH_INITIALIZE_PATH + "?" + new URLSearchParams({ managed_world_id: worldId }),
+    { method: "POST" },
+  );
 }
 
 export async function listWorldContainers(signal?: AbortSignal): Promise<WorldContainersListResponse> {
