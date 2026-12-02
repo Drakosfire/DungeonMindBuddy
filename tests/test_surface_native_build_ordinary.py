@@ -3686,7 +3686,13 @@ def test_draft_acquires_optional_page_only_for_source_lookup(lane, tmp_path, mon
     assert any(event.kind == "build_saved_statblock_read_v1" for event in events)
 
 
-def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize("enabled", [False, True])
+def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypatch, enabled):
+    if enabled:
+        monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
+    else:
+        monkeypatch.delenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", raising=False)
+
     def send(client, world, body, _decisions):
         body["build_authored_references"] = None
         return client.post("/api/live/agent/turn", json=body)
@@ -3695,18 +3701,24 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
         lane, tmp_path, monkeypatch, None, True, False, False,
         requested_work="discuss", source_need="source_lookup", read_optional_page=True,
         cite_optional_page=True, finish_after_reads=True, capture_pending=True,
-        dispatch=send,
+        dispatch=send, future_app_verdict=None if enabled else "saved_pages_sufficient",
     )
     assert case.response.status_code == 200, case.response.text
     requests = [json.loads(call.content) for call in case.decisions.calls]
-    ballot = next(request for request in requests if "operation" in request["questions"])
-    assert any(candidate["kind"] == "Saved authored Worldbuilding page"
-               and candidate["label"] == "Optional lore" for candidate in ballot["state"]["candidates"])
-    assert all("source_requirement" not in request["questions"] for request in requests)
-    kinds = {event.kind for event in case.turn.graph_context_execution.events}
-    assert "build_app_page_selection_authorized_v1" not in kinds
-    assert "build_app_coverage_decided_v1" not in kinds
-    assert "native_read_batch_concluded_v1" in kinds
+    events = case.turn.graph_context_execution.events
+    kinds = {event.kind for event in events}
+    observed, = [event for event in events if event.kind == "build_app_page_catalog_observed_v1"]
+    assert ("shared_ballot" in observed.model_dump(mode="json")) is enabled
+    assert ("build_app_page_selection_authorized_v1" in kinds) is not enabled
+    assert ("build_app_coverage_decided_v1" in kinds) is not enabled
+    assert any("source_requirement" in request["questions"] for request in requests) is not enabled
+    if enabled:
+        ballot = next(request for request in requests if "operation" in request["questions"])
+        assert any(candidate["kind"] == "Saved authored Worldbuilding page"
+                   and candidate["label"] == "Optional lore" for candidate in ballot["state"]["candidates"])
+        assert "native_read_batch_concluded_v1" in kinds
+        monkeypatch.delenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES")
+
     claim, = [row for row in case.turn.completion.answer_segments if row.kind == "related_page_claim"]
     opened = case.client.get(
         f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{claim.read_id}"

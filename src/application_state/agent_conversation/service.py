@@ -3664,7 +3664,7 @@ class AgentConversationService:
 
     def observe_pending_build_app_catalog(self, world_id, conversation_id, turn_id, *,
                                           expected_revision, expected_attempt, event_id,
-                                          discover_pages, authorize_current_access):
+                                          discover_pages, authorize_current_access, shared_ballot_enabled=False):
         """Capture App navigation after selected lookup, independently of Core.
 
         Both callbacks are host owners. Access is App-only under the transaction;
@@ -3707,7 +3707,8 @@ class AgentConversationService:
         from .build_source_free import build_observations
         source, _ = build_observations(before.graph_context_receipt)
         shared_ballot = (
-            before.graph_context_execution.policy.build_request_opening is True
+            shared_ballot_enabled is True
+            and before.graph_context_execution.policy.build_request_opening is True
             and work.requested_work == 'discuss'
             and work.resolution.get('source_scope') == 'source_lookup'
             and work.resolution.get('barrier') is None
