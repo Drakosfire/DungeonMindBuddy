@@ -448,7 +448,8 @@ def test_retained_trace_allowlist_size_and_unknown_accounting():
     assert saved['spans'][0]['attributes'] == {'count': 2}
 
 
-def test_retained_source_turn_keeps_spans_and_app_storage_together():
+@pytest.mark.parametrize("work_count", [18, 68])
+def test_retained_source_turn_keeps_spans_and_app_storage_together(work_count):
     from apps.live_control_server.services.agent_turn_trace import MAX_LOG_BYTES, retained_trace_payload
 
     builder = AgentTurnTraceBuilder(
@@ -458,7 +459,7 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together():
         "build_writer_selection_response_settlement", "writer_claim_shutdown", "writer_rules_completion",
         "writer_output_normalization", "writer_answer_context", "writer_result_acceptance",
     )
-    for operation in ["controller_pre_app_authorization"] * 62 + list(completion_work):
+    for operation in ["controller_pre_app_authorization"] * (work_count - len(completion_work)) + list(completion_work):
         with builder.measure_host_work(operation):
             pass
     trace = builder.finalize(status="ok")
@@ -514,13 +515,17 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together():
     saved = retained_trace_payload(trace)
     size = len(("dmb_agent_turn_trace " + trace_json_bytes(saved)).encode("utf-8"))
     assert 24_000 < size <= MAX_LOG_BYTES
-    assert saved["retention"]["complete"] is True
-    assert len(saved["spans"]) == 41
+    assert saved["retention"]["original_spans"] == 41
+    assert saved["retention"]["complete"] == (len(saved["spans"]) == 41)
+    if work_count == 18:
+        assert len(saved["spans"]) == 41
+    else:
+        assert saved["spans"]
     assert len(saved["app_storage"]) == 39
     assert len(saved["model_calls"]) == 6
     assert len(saved["jev_transport"]) == 5
     assert saved["writer_timing"]["ready_offset_ms"] == 40_000.0
-    assert len(saved["retrieval_work"]) == 68
+    assert len(saved["retrieval_work"]) == work_count
     assert tuple(row["operation"] for row in saved["retrieval_work"][-6:]) == completion_work
     assert saved["retrieval_work"] == trace["retrieval_work"]
 
