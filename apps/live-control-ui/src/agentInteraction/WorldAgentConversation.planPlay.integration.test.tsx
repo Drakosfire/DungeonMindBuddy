@@ -1999,6 +1999,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await act(async () => observe({kind: "text", sequence: 3, text: "Late text"}));
     expect(screen.queryByText(/Late text/)).not.toBeInTheDocument();
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
+    if (ending === "disconnect") {
+      await waitFor(() => expect(performance.getEntriesByName("buddy-reply:build:failure-render")).toHaveLength(1));
+      expect(performance.getEntriesByName("buddy-reply:build:saved-reply-render")).toHaveLength(0);
+    }
   });
 
   it("records visible reply timing when the correlated terminal arrives before history hydration", async () => {
@@ -2011,35 +2015,122 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(input, {target: {value: "Describe Mirathorn"}});
     fireEvent.click(screen.getByRole("button", {name: "Send message"}));
     await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
-    const [request, , observe] = vi.mocked(postWorldBuildAgentTurn).mock.calls[0]!;
+    const [request, , observe, , dispatch] = vi.mocked(postWorldBuildAgentTurn).mock.calls[0]!;
+    dispatch!();
     await act(async () => {
       observe!({kind: "context_ready"});
       observe!({kind: "text", sequence: 1, text: "A lantern"});
     });
-    await waitFor(() => expect(performance.getEntriesByName("buddy-build-reply:visible")).toHaveLength(1));
+    await waitFor(() => expect(performance.getEntriesByName("buddy-reply:build:first-reply-render")).toHaveLength(1));
     await act(async () => {
       observe!({kind: "text", sequence: 2, text: " lights the path"});
     });
-    await waitFor(() => expect(performance.getEntriesByName("buddy-build-reply:visible")).toHaveLength(2));
+    await waitFor(() => expect(performance.getEntriesByName("buddy-reply:build:first-reply-render")).toHaveLength(1));
 
-    // Use the actual Build response envelope and leave history unchanged.
+    const context = structuredClone(pendingBuildWire);
+    const chat = history().conversation_id!;
+    context.receipt.work_context.source_basis = {world_id:WORLD, document_id:request.primary_work.object_id,
+      registry_revision:request.primary_work.expected_revision, content_sha256:request.primary_work.expected_content_sha256,
+      visibility:"internal"};
+    context.receipt.conversation_observation = {conversation_id:chat, pointer_revision:1};
+    context.receipt.source_observation.managed_world_id = WORLD;
+    const summary = turn("plan", 1, "Saved Build answer");
+    const saved = {...summary, provenance:{...summary.provenance, surface_id:"build", surface_instance_id:request.surface.instance_id,
+      primary_work:{...summary.provenance.primary_work, kind:"build", object_id:request.primary_work.object_id,
+        revision:String(request.primary_work.expected_revision), content_sha256:request.primary_work.expected_content_sha256,
+        object_revision:null}}};
+    context.receipt.provenance_sha256 = await sha256Hex(canonicalJson(saved.provenance));
+    const {context_receipt_sha256: _previous, ...payload} = context.receipt;
+    context.receipt.context_receipt_sha256 = await sha256Hex(canonicalJson(payload));
+    context.completion.context_receipt_sha256 = context.receipt.context_receipt_sha256;
     const wire = nativeBuildWire.response;
+    const graph = Object.fromEntries(Object.keys(wire.graph).map(key => [key, key === "status" ? "not_requested" : null]));
     await act(async () => resolve({
-      ...wire, turn_id: request.turn_id, client_thread_id: request.client_thread_id,
-      surface: {...wire.surface, instance_id: request.surface.instance_id},
-      owner_scope: {...wire.owner_scope, owner_id: request.owner_scope.world_id},
-      conversation: {
-        ...wire.conversation, turn_id: request.turn_id, client_thread_id: request.client_thread_id,
-        conversation_id: history([]).conversation_id,
-      },
+      ...wire, turn_id:request.turn_id, client_thread_id:request.client_thread_id,
+      surface:{...wire.surface, instance_id:request.surface.instance_id},
+      owner_scope:{...wire.owner_scope, owner_id:request.owner_scope.world_id},
+      primary_work:{...wire.primary_work, object_id:request.primary_work.object_id,
+        expected_revision:request.primary_work.expected_revision, revision_used:request.primary_work.expected_revision},
+      client_work_state_reported:request.client_work_state,
+      graph,
+      conversation:{...wire.conversation, turn_id:request.turn_id, client_thread_id:request.client_thread_id, conversation_id:chat},
+      answer:{...wire.answer, text:context.completion.answer_segments.map(segment => segment.text).join("\n"),
+        graph_grounded:false, status:"ok", code:null, message:null},
+      knowledge_context:context,
     } as Awaited<ReturnType<typeof postWorldBuildAgentTurn>>));
-    const transcript = screen.getByRole("region", {name: "World conversation transcript"});
-    const timing = JSON.parse(transcript.getAttribute("data-build-reply-timing") ?? "{}");
-    expect(timing.visibleUpdates).toBe(2);
-    expect(timing.sendToContextMs).toBeGreaterThanOrEqual(0);
-    expect(timing.contextToFirstVisibleMs).toBeGreaterThanOrEqual(0);
-    expect(timing.sendToTerminalMs).toBeGreaterThan(timing.sendToContextMs + timing.contextToFirstVisibleMs);
+    const mark = (phase: string) => performance.getEntriesByName(`buddy-reply:build:${phase}`, "mark")[0] as PerformanceMark;
+    await waitFor(() => expect(mark("terminal-received")).toBeDefined());
+    expect(mark("request-dispatch").startTime).toBeGreaterThanOrEqual(mark("send").startTime);
+    expect(mark("first-reply-render").startTime).toBeGreaterThanOrEqual(mark("context-ready").startTime);
+    expect(mark("terminal-received").startTime).toBeGreaterThan(mark("first-reply-render").startTime);
+    expect(mark("terminal-received").detail).toEqual({ turnId: request.turn_id });
+    expect(mark("saved-reply-render")).toBeUndefined();
     expect(screen.queryByText("A lantern lights the path")).not.toBeInTheDocument();
+    const idempotency_key = await expectedHistoryCorrelationKey(WORLD, request.turn_id);
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(), schema:"dmb_agent_conversation_history_v3",
+      turns:[{...saved, turn_id:"44444444-4444-4444-8444-444444444444", user_text:request.message, idempotency_key}]});
+    fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));
+    await screen.findByText("Saved Build answer");
+    await waitFor(() => expect(mark("saved-reply-render")).toBeDefined());
+    expect(mark("saved-reply-render").startTime).toBeGreaterThan(mark("terminal-received").startTime);
+  });
+
+  it.each([["plan", false], ["plan", true], ["play", false]] as const)(
+    "records terminal-only %s timing through the correlated saved render (defer key: %s)", async (surface, deferKey) => {
+    let current: WorldAgentConversationHistoryResponse = history();
+    vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
+    async function saveReply(request: WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1, dispatch?: () => void) {
+      dispatch!();
+      const summary = turn(surface, 1, "Correlated saved timing answer");
+      const idempotency_key = await expectedHistoryCorrelationKey(WORLD, request.turn_id);
+      current = {...history(), schema:"dmb_agent_conversation_history_v3", turns:[{
+        ...summary, turn_id:"44444444-4444-4444-8444-444444444444",
+        idempotency_key, user_text:request.message,
+      }]};
+    }
+    if (surface === "plan") {
+      vi.mocked(postWorldPlanAgentTurn).mockImplementation(async (request, _progress, dispatch) => {
+        await saveReply(request, dispatch);
+        return planResponse(request);
+      });
+    } else {
+      vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (request, _progress, dispatch) => {
+        await saveReply(request, dispatch);
+        return playResponse(request);
+      });
+    }
+    render(<Harness initial={surface} />);
+    fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+    if (surface === "plan") fireEvent.click(await screen.findByRole("button", {name:"Use Test World facts · On"}));
+    const input = await screen.findByLabelText("Message DungeonBuddy");
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, {target:{value:"Check the saved timing answer"}});
+    let releaseKey: (() => void) | undefined;
+    const originalDigest = crypto.subtle.digest.bind(crypto.subtle);
+    const digestSpy = deferKey ? vi.spyOn(crypto.subtle, "digest").mockImplementation((algorithm, bytes) => {
+      if (algorithm !== "SHA-1" || releaseKey) return originalDigest(algorithm, bytes);
+      const value = originalDigest(algorithm, bytes);
+      return new Promise(resolve => { releaseKey = () => resolve(value); });
+    }) : undefined;
+    fireEvent.click(screen.getByRole("button", {name:"Send message"}));
+    await screen.findByText("Correlated saved timing answer");
+    const mark = (phase: string) => performance.getEntriesByName(`buddy-reply:${surface}:${phase}`, "mark")[0] as PerformanceMark;
+    let releasedAt: number | undefined;
+    if (deferKey) {
+      await act(async () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+      expect(mark("saved-reply-render")).toBeUndefined();
+      expect(releaseKey).toBeDefined();
+      releasedAt = performance.now();
+      await act(async () => releaseKey!());
+      digestSpy?.mockRestore();
+    }
+    await waitFor(() => expect(mark("saved-reply-render")).toBeDefined());
+    if (releasedAt !== undefined) expect(mark("saved-reply-render").startTime).toBeLessThanOrEqual(releasedAt);
+    expect(mark("terminal-received").startTime).toBeGreaterThanOrEqual(mark("request-dispatch").startTime);
+    expect(mark("saved-reply-render").startTime).toBeGreaterThanOrEqual(mark("terminal-received").startTime);
+    expect(mark("first-reply-render").detail).toEqual({
+      turnId: mark("send").detail.turnId, savedTurnId: "44444444-4444-4444-8444-444444444444",
+    });
   });
 
   it("shows recovery only after an active Build request becomes uncertain, including after remount", async () => {
