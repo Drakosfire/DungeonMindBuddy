@@ -95,7 +95,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
 
   const worldLabel = selected.kind === "managed" ? selected.name : selected.kind === "legacy" ? "Choose" : selected.kind === "loading" ? "Opening World…" : "Unavailable";
   const compactLabel = selected.kind === "legacy" ? "Choose World" : worldLabel;
-  const compactAction = selected.kind === "legacy" ? "Choose World" : selected.kind === "loading" ? "Choose World; current World is opening" : `Switch World: ${worldLabel}`;
+  const compactAction = selected.kind === "legacy" ? "Choose World" : selected.kind === "loading" ? "Opening World…; choose another World" : `Switch World: ${worldLabel}`;
   const worldOptions = status === "ready" ? <>
     {worlds.length === 0 ? <p>{canCreate ? "No managed Worlds yet." : "No existing Worlds owned by this account are available on this deployment."}</p> : null}
     {worlds.map((world) => (

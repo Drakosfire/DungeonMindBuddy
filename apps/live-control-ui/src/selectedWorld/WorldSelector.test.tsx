@@ -56,7 +56,7 @@ describe("World selector", () => {
     let resolve!: (value: Awaited<ReturnType<typeof listWorldContainers>>) => void;
     vi.mocked(listWorldContainers).mockReturnValue(new Promise((done) => { resolve = done; }));
     render(<SelectedWorldProvider locationSnapshot="/plan?world=world-b"><WorldSelector compact /></SelectedWorldProvider>);
-    expect(screen.getByRole("button", { name: "Choose World; current World is opening" })).toHaveTextContent("Opening World…");
+    expect(screen.getByRole("button", { name: "Opening World…; choose another World" })).toHaveTextContent("Opening World…");
     await act(async () => resolve({ schema_version: "dmb_world_container_registry_v1", records: [{
       schema_version: "dmb_world_container_record_v1", world_id: "world-b", name: "World B",
       source_root_relpath: "corpus/world-b", created_at: "2026-01-01T00:00:00Z",
