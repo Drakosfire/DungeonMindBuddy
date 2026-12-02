@@ -385,6 +385,11 @@ def append_retrieval_checkpoint(conn, previous, execution):
             or execution.model_copy(update={"events": prefix.events}) != prefix):
         raise ApplicationStateIntegrityError("Retrieval append changed its committed history")
     image = _lock_plan_session_image(conn, previous.world_id, previous.turn_id)
+    if image is None:
+        return None
+    root = dict(image[0])
+    if (root["revision"], root["attempt"]) != (previous.revision, previous.attempt):
+        return None
     if type(execution.events[-1]) in NATIVE_WRITER_TYPES:
         return _persist_plan_writer_frontier(conn, previous, execution, image)
     after = _append_plan_session_events(conn, world_id=previous.world_id,

@@ -460,6 +460,14 @@ def test_shared_build_selected_batch_uses_real_app_checkpoint(application_state_
     assert fresh and recorded.graph_context_execution.events[-1] == observed
     replay, fresh = execute("observe_native_direct_sources", recorded, reads=outcomes)
     assert not fresh and replay == recorded
+    prospective = recorded.graph_context_execution.model_copy(
+        update={"events": [*recorded.graph_context_execution.events, closure]},
+    )
+    with unit_of_work(application_state_dsn) as conn:
+        repository.lock_turn(conn, world, turn_id)
+        stale = recorded.model_copy(update={"revision": recorded.revision - 1})
+        assert repository.append_retrieval_checkpoint(conn, stale, prospective) is None
+    assert service.inspect_turn(world_id=world, turn_id=turn_id) == recorded
     concluded, fresh = execute("conclude_native_read_batch", recorded,
         event_id=closure.event_id, selection_event_id=closure.selection_event_id)
     assert fresh and concluded.graph_context_execution.events[-3:] == [grant, observed, closure]
@@ -703,8 +711,9 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
             **({'native_world_id': 'foreign-native'} if state.foreign_source else {}))
         query = prepared_query(authority).model_copy(update={'question': current.user_text})
         return authority, query
-    def persist(_conn, *, world_id, turn_id, expected_revision, execution):
+    def persist(_conn, *, locked_turn, expected_revision, execution):
         assert _conn is conn and state.depth == 1
+        assert locked_turn is state.turn
         if state.cas_failure:
             return None
         assert state.turn.revision == expected_revision
@@ -715,8 +724,8 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
     monkeypatch.setattr(service, '_persist_execution_append', persist)
     monkeypatch.setattr(repository, '_activate_plan_checkpoint', lambda _conn, current: len(current.graph_context_execution.events))
     monkeypatch.setattr(repository, 'append_retrieval_checkpoint',
-        lambda _conn, current, execution: persist(_conn, world_id=current.world_id,
-            turn_id=current.turn_id, expected_revision=current.revision, execution=execution))
+        lambda _conn, current, execution: persist(_conn, locked_turn=current,
+            expected_revision=current.revision, execution=execution))
     state.service, state.authorize = service, authorize
     event_id = uuid4()
     def run(*, revision=2, event=event_id, attempt=1):

@@ -165,8 +165,10 @@ class _SessionAdmission(AgentConversationService):
             return _validate_owned_context_binding(
                 context, candidate, record_prefix=self._owner._record_prefix, verified_prefix_count=verified_count)
 
-    def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution):
+    def _persist_execution_append(self, conn, *, locked_turn, expected_revision, execution):
         owner = self._owner
+        if locked_turn is not owner._committed:
+            raise ApplicationStateIntegrityError('Session append differs from its guarded Turn')
         if expected_revision != owner._committed.revision:
             raise ApplicationStateConflictError('Session append has a stale revision')
         if type(execution.events[-1]) is NativeWriterAuthorizedV1:
@@ -175,8 +177,8 @@ class _SessionAdmission(AgentConversationService):
                 owner._pending = settled, None
             return settled
         with owner._measure("plan_append_storage_write_ack"):
-            image = repo._append_plan_session_events(conn, world_id=world_id,
-                turn_id=turn_id, before=owner._image, execution=execution,
+            image = repo._append_plan_session_events(conn, world_id=locked_turn.world_id,
+                turn_id=locked_turn.turn_id, before=owner._image, execution=execution,
                 prior_count=len(owner._committed.graph_context_execution.events))
         if image is None:
             return None

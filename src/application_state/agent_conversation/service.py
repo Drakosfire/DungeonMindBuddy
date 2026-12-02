@@ -1896,19 +1896,20 @@ class AgentConversationService:
     def _lock_execution_append_turn(self, conn, world_id, turn_id):
         return repo.lock_turn(conn, world_id, turn_id)
 
-    def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution):
+    def _persist_execution_append(self, conn, *, locked_turn, expected_revision, execution):
+        """Persist through the transaction that loaded and locked this Turn."""
         from .native_execution import BuildPendingExecutionV1, NativeBuildActionV1, NativePlayActionV1, SurfaceNativeExecutionV1
 
+        if locked_turn.revision != expected_revision:
+            return None
+        world_id, turn_id = locked_turn.world_id, locked_turn.turn_id
         checkpoint_surface = (type(execution) is BuildPendingExecutionV1
             or (type(execution) is SurfaceNativeExecutionV1
                 and type(execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1)))
         if checkpoint_surface and conn.execute(
             "SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn_id,),
         ).fetchone() is not None:
-            previous = self._lock_execution_append_turn(conn, world_id, turn_id)
-            if previous is None or previous.revision != expected_revision:
-                return None
-            return repo.append_retrieval_checkpoint(conn, previous, execution)
+            return repo.append_retrieval_checkpoint(conn, locked_turn, execution)
         return repo.update_graph_execution(conn, world_id=world_id, turn_id=turn_id,
             expected_revision=expected_revision, execution=execution)
 
@@ -1946,7 +1947,7 @@ class AgentConversationService:
                     turn.graph_context_execution, authorization, prepared_request)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+            updated = self._persist_execution_append(conn, locked_turn=turn,
                 expected_revision=expected_revision, execution=prospective)
             if updated is None:
                 raise ApplicationStateConflictError('Graph-need claim expired during authorization')
@@ -1981,7 +1982,7 @@ class AgentConversationService:
                     update={'events': [*execution.events, observed]}))
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+            updated = self._persist_execution_append(conn, locked_turn=turn,
                 expected_revision=expected_revision, execution=prospective)
             if updated is None:
                 raise ApplicationStateConflictError('Graph-need claim expired during result admission')
@@ -2043,7 +2044,7 @@ class AgentConversationService:
                     action=action, event_id=event_id, query=query, reason=reason, source_authority=source_authority)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+            updated = self._persist_execution_append(conn, locked_turn=turn,
                 expected_revision=expected_revision, execution=prospective)
             if updated is None:
                 raise ApplicationStateConflictError('Graph claim expired during transition admission')
@@ -2244,8 +2245,8 @@ class AgentConversationService:
                     raise ApplicationStateValidationError(str(exc)) from exc
                 if not fresh:
                     return turn,False
-                updated = self._persist_execution_append(conn,world_id=world_id,turn_id=turn_id,
-                    expected_revision=expected_revision,execution=prospective)
+                updated = self._persist_execution_append(conn, locked_turn=turn,
+                    expected_revision=expected_revision, execution=prospective)
                 if updated is None:
                     raise ApplicationStateConflictError("Native writer claim expired during atomic admission")
                 return updated,True
@@ -2736,7 +2737,7 @@ class AgentConversationService:
                     updated = repo.append_retrieval_checkpoint(conn, turn, updated_execution)
                 else:
                     updated = self._persist_execution_append(
-                        conn, world_id=world_id, turn_id=turn_id,
+                        conn, locked_turn=turn,
                         expected_revision=expected_revision, execution=updated_execution,
                     )
             if (
@@ -3024,7 +3025,7 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Current App access changed during pending writer admission')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending writer claim expired during input verification')
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+            updated = self._persist_execution_append(conn, locked_turn=turn,
                 expected_revision=expected_revision, execution=prospective)
             if updated is None:
                 raise ApplicationStateConflictError('Pending writer lost its claim before atomic admission')
@@ -3610,7 +3611,7 @@ class AgentConversationService:
                     prior.model_copy(update={'events': [*prior.events, settlement]}))
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+            updated = self._persist_execution_append(conn, locked_turn=current,
                 expected_revision=expected_revision, execution=execution)
             if updated is None:
                 raise ApplicationStateConflictError('Pending source claim changed before append')
@@ -3755,7 +3756,7 @@ class AgentConversationService:
                 effective_pending_app_catalog(current.graph_context_receipt, execution)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+            updated = self._persist_execution_append(conn, locked_turn=current,
                 expected_revision=expected_revision, execution=execution)
             if updated is None:
                 raise ApplicationStateConflictError('Pending App catalog claim changed before append')
@@ -4230,7 +4231,7 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending page-selection claim expired during validation')
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+            updated = self._persist_execution_append(conn, locked_turn=turn,
                 expected_revision=expected_revision, execution=execution)
             if updated is None:
                 raise ApplicationStateConflictError('Pending page-selection claim changed before append')
@@ -4308,7 +4309,7 @@ class AgentConversationService:
             raise ApplicationStateValidationError(str(exc)) from exc
         if turn.claim_expires_at <= repo.database_clock(conn):
             raise ApplicationStateConflictError('Pending claim expired before verified append')
-        updated = self._persist_execution_append(conn, world_id=turn.world_id, turn_id=turn.turn_id,
+        updated = self._persist_execution_append(conn, locked_turn=turn,
             expected_revision=expected_revision, execution=execution)
         if updated is None:
             raise ApplicationStateConflictError('Pending verified append lost its claim fence')
