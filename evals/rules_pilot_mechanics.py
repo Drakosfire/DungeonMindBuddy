@@ -7,6 +7,7 @@ from pathlib import Path
 from time import perf_counter
 
 from evals.rules_pilot_cli import add_paid_arguments, pilot_runner
+from evals.rules_pilot_source_branches import repeat_termination_evidence
 from evals.rules_pilot_spend import DEEPSEEK_FLASH
 
 PROMPT = """Extract explicitly supported tabletop rules from the numbered source.
@@ -112,9 +113,12 @@ def propose(packet, args):
     valid, rejected, bindings = bind_rules(result["rules"], payload["source"], lines, offsets, page)
     result["rules"] = valid
     with output.open("x") as f:
-        json.dump({"page": page, "model": DEEPSEEK_FLASH, "elapsed_s": elapsed,
-                   "usage": response["usage"], "proposals": result,
-                   "bindings": bindings, "rejected": rejected}, f, indent=2)
+        record = {"page": page, "model": DEEPSEEK_FLASH, "elapsed_s": elapsed,
+                  "usage": response["usage"], "proposals": result,
+                  "bindings": bindings, "rejected": rejected}
+        if args.explicit_branches:
+            record["source_branch_evidence"] = repeat_termination_evidence(packet["source_text"], page)
+        json.dump(record, f, indent=2)
     print(f"Page {page}: {len(bindings)} source-bound proposals, {elapsed:.2f}s")
 
 
