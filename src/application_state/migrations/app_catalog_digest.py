@@ -26,6 +26,11 @@ WITH namespaces AS (
                CASE WHEN relkind IN ('v','m') THEN pg_get_viewdef(oid) END)
     FROM relations
     UNION ALL
+    SELECT 'inheritance', format('%I.%I/%I.%I', c.nspname,c.relname,p.nspname,p.relname),
+           to_jsonb(i.inhseqno)
+    FROM pg_inherits i JOIN relations c ON c.oid=i.inhrelid
+    JOIN relations p ON p.oid=i.inhparent
+    UNION ALL
     SELECT 'column', format('%I.%I.%I', r.nspname, r.relname, a.attname),
            jsonb_build_array(a.attnum, format_type(a.atttypid,a.atttypmod),
                a.attnotnull, a.attidentity, a.attgenerated, col.collname,
@@ -59,7 +64,9 @@ WITH namespaces AS (
     UNION ALL
     SELECT 'policy',format('%I.%I.%I',r.nspname,r.relname,p.polname),
            jsonb_build_array(p.polcmd,p.polpermissive,
-               pg_get_expr(p.polqual,p.polrelid),pg_get_expr(p.polwithcheck,p.polrelid))
+               pg_get_expr(p.polqual,p.polrelid),pg_get_expr(p.polwithcheck,p.polrelid),
+               ARRAY(SELECT CASE WHEN role_id=0 THEN 'PUBLIC' ELSE pg_get_userbyid(role_id)::text END
+                   FROM unnest(p.polroles) AS role_id ORDER BY 1))
     FROM pg_policy p JOIN relations r ON r.oid=p.polrelid
     UNION ALL
     SELECT 'type',format('%I.%I',n.nspname,t.typname),
