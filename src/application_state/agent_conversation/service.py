@@ -19,6 +19,7 @@ from psycopg.pq import TransactionStatus
 from application_state.agent_conversation import repository as repo
 from application_state.agent_conversation.context_trace import (
     ContextTraceObservation,
+    TraceContextDecision,
     TraceSourcePassage,
     TraceHistoricalSourceReferenceV1,
     TurnContextTraceV1,
@@ -4716,11 +4717,12 @@ class AgentConversationService:
         self, *, world_id: str, conversation_id: UUID, turn_id: UUID,
         expected_revision: int, attempt: int, trace_id: UUID,
         observation: ContextTraceObservation,
+        following_decisions: tuple[TraceContextDecision, ...] = (),
     ) -> TurnContextTraceV1:
         return self._trace_store().append(
             world_id=_world_id(world_id), conversation_id=conversation_id,
             turn_id=turn_id, expected_revision=expected_revision, attempt=attempt,
-            trace_id=trace_id, observation=observation,
+            trace_id=trace_id, observation=observation, following_decisions=following_decisions,
         )
 
     def mark_context_trace_incomplete(

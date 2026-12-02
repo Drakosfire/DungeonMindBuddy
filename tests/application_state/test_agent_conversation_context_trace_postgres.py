@@ -97,6 +97,41 @@ def test_trace_append_checks_live_schema_on_one_connection(application_state_dsn
     assert saved.observations == [observation]
 
 
+def test_settled_progress_appends_in_order_with_one_trace_write(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import context_trace_store
+    from application_state.agent_conversation.context_trace import TraceContextDecision
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.storage_observation import observe_storage
+
+    service, turn, identity, _ = _setup_turn()
+    first, second = (TraceContextDecision(sequence=index, elapsed_ms=10, action=action,
+        item_ids=[f"passage:{index}"], reason_code=reason, policy_version="native_source_section_read_progress_v2")
+        for index, (action, reason) in enumerate((("retrieved", "question_relevance"), ("retained", "unavailable"))))
+    writes = []
+    save = context_trace_store._save_trace
+
+    def record_save(conn, trace):
+        writes.append(trace)
+        return save(conn, trace)
+
+    monkeypatch.setattr(context_trace_store, "_save_trace", record_save)
+    with pytest.raises(ApplicationStateValidationError, match="contiguous ordered sequences"):
+        service.append_context_trace(**identity, observation=first,
+            following_decisions=(second.model_copy(update={"sequence": 2}),))
+    with pytest.raises(ApplicationStateConflictError, match="stale or expired claim"):
+        service.append_context_trace(**(identity | {"expected_revision": turn.revision - 1}),
+            observation=first, following_decisions=(second,))
+    with observe_storage() as storage:
+        trace = service.append_context_trace(**identity, observation=first, following_decisions=(second,))
+    assert storage["connection"].count == storage["commit"].count == 1
+    assert trace.observations == [first, second]
+    assert service.append_context_trace(**identity, observation=first, following_decisions=(second,)) == trace
+    with pytest.raises(ApplicationStateConflictError, match="differs from the recorded"):
+        service.append_context_trace(**identity, observation=first,
+            following_decisions=(second.model_copy(update={"item_ids": ["changed"]}),))
+    assert writes == [trace]
+
+
 @pytest.mark.parametrize("terminal", ["completed", "failed", "interrupted"])
 def test_near_capacity_trace_preserves_core_terminal_and_marks_overflow(application_state_dsn, terminal):
     service, turn, identity, trace = _setup_turn()

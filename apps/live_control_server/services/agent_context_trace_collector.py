@@ -13,7 +13,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from application_state.agent_conversation.context_trace import (
     ContextTraceObservation, TraceSourcePassage, MAX_CONTEXT_TRACE_BYTES,
-    CONTEXT_TRACE_TERMINAL_RESERVE_BYTES,
+    CONTEXT_TRACE_TERMINAL_RESERVE_BYTES, MAX_CONTEXT_TRACE_OBSERVATIONS,
 )
 from application_state.agent_conversation.types import ProviderAttemptAuthorizedEventV1
 from application_state.errors import ApplicationStateValidationError
@@ -103,26 +103,57 @@ class ContextTraceCollector:
                 # The first durable gap survives even when no more trace fits.
                 self.capture_capacity_exhausted = True
 
-    def _append_observation_locked(self, observation):
+    def _append_observation_locked(self, observation, **kwargs):
         """All callers already hold the same claim lock; timing is observation only."""
         host_trace = getattr(self.fence, "trace", None)
         measure = getattr(host_trace, "phase_before_first_jev", nullcontext)
         with measure("first_jev_context_trace_append"):
             with host_trace.measure_host_work("trace_append") if host_trace is not None else nullcontext():
-                return self.fence.service.append_context_trace(**self._binding(), observation=observation)
+                return self.fence.service.append_context_trace(**self._binding(), observation=observation, **kwargs)
 
     def observe(self, fields: Mapping[str, Any]) -> None:
         with self.fence.renewer._lock:
-            if self._capture_exhausted():
+            self._observe_locked(fields)
+
+    def _observe_locked(self, fields: Mapping[str, Any]) -> None:
+        if self._capture_exhausted():
+            return
+        if len(self.trace.observations) >= MAX_CONTEXT_TRACE_OBSERVATIONS:
+            if self.trace.capture_status == "incomplete":
+                self.capture_capacity_exhausted = True
+            else:
+                self._mark_incomplete_locked("trace_event_limit")
+            return
+        observation = _OBSERVATION.validate_python({
+            **fields, "sequence": len(self.trace.observations),
+            "elapsed_ms": self.elapsed_ms,
+        })
+        try:
+            self.trace = self._append_observation_locked(observation)
+        except ApplicationStateValidationError:
+            self._mark_incomplete_locked("trace_observation_rejected")
+
+    def observe_progress(self, fields):
+        """Append the informational outcomes of one settled source group."""
+        with self.fence.renewer._lock:
+            if not fields or self._capture_exhausted():
                 return
-            observation = _OBSERVATION.validate_python({
-                **fields, "sequence": len(self.trace.observations),
-                "elapsed_ms": self.elapsed_ms,
-            })
-            try:
-                self.trace = self._append_observation_locked(observation)
-            except ApplicationStateValidationError:
-                self._mark_incomplete_locked("trace_observation_rejected")
+            start = len(self.trace.observations)
+            if 1 < len(fields) <= MAX_CONTEXT_TRACE_OBSERVATIONS - start:
+                elapsed = self.elapsed_ms
+                observations = tuple(_OBSERVATION.validate_python({
+                    **row, "sequence": start + index, "elapsed_ms": elapsed,
+                }) for index, row in enumerate(fields))
+                try:
+                    self.trace = self._append_observation_locked(
+                        observations[0], following_decisions=observations[1:])
+                    return
+                except ApplicationStateValidationError:
+                    # The atomic batch did not append. Keep the ordinary
+                    # per-observation capacity and incomplete-marker handling.
+                    pass
+            for row in fields:
+                self._observe_locked(row)
 
     def authored_reference(self, event: Any) -> None:
         """Observe only after its APP append; never create read/provider authority."""

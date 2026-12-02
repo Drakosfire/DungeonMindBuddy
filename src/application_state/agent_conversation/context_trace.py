@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_valid
 from .native_replay import NativeReplayAssertionStep, NativeDiscoveryReplay
 
 MAX_CONTEXT_TRACE_BYTES = 1_048_576
+MAX_CONTEXT_TRACE_OBSERVATIONS = 2048
 CONTEXT_TRACE_TERMINAL_RESERVE_BYTES = 4096
 MAX_SOURCE_PASSAGE_CHARS_PER_TURN = 96_000
 MAX_SOURCE_PASSAGE_CHARS_PER_READ = 12_000
@@ -445,7 +446,7 @@ class TurnContextTraceV1(TraceModel):
     terminal_status: Literal["completed", "failed", "interrupted"] | None = None
     capture_status: Literal["recording", "complete", "incomplete"] = "recording"
     capture_failure_code: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,63}$")
-    observations: list[ContextTraceObservation] = Field(max_length=2048)
+    observations: list[ContextTraceObservation] = Field(max_length=MAX_CONTEXT_TRACE_OBSERVATIONS)
     writer_evidence_sequences: list[int] | None = Field(default=None, max_length=2048)
     effective_retrieval_selections: list[EffectiveRetrievalSelection] | None = Field(default=None, max_length=2048, exclude_if=lambda value: value is None)
     native_assertion_steps: list[NativeReplayAssertionStep] | None = Field(default=None, max_length=2048)
