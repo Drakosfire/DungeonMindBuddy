@@ -18,7 +18,7 @@ from .native_corpus import (
     NativeEventPassageOfferV1, NativeEventPassageProjectionV1,
     build_native_body_catalog, native_corpus_search_handle, native_body_handle,
     plan_opening_excludes_corpus_discovery,
-    native_full_document_handle, select_native_full_document, select_native_body_excerpt,
+    native_full_document_handle, select_native_full_document, select_native_body_excerpt, selected_batch_covering_reads,
 )
 from .native_plan_statements import (
     NativePlanQueryV1, NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1,
@@ -458,7 +458,7 @@ def _body_handle(catalog, retrieval_kind, section_id):
 
 
 def _body_group(turn, execution, grants, *, settled=False):
-    """Bind consecutive extents to one selection and their exact catalogs."""
+    """Bind an ordered run of unread extents to one selection and its exact catalogs."""
     from . import types as t
     if not grants or len({g.event_id for g in grants}) != len(grants):
         raise ValueError('Native body group repeats a grant')
@@ -488,7 +488,19 @@ def _body_group(turn, execution, grants, *, settled=False):
             raise ValueError('Native body group changed its current controller')
     positions = [selection.selected_handles.index(h) for h in handles]
     if positions != list(range(positions[0], positions[0] + len(positions))):
-        raise ValueError('Native body group must follow consecutive selected order')
+        from .native_execution import NativePlanActionV2, NativePlanActionV3
+
+        selected_slice = selection.selected_handles[positions[0]:positions[-1] + 1]
+        granted = set(handles)
+        action = getattr(getattr(execution, 'policy', None), 'action', None)
+        require_passage = type(action) in (NativePlanActionV2, NativePlanActionV3)
+        # Recheck against the original prefix, including when settling or replaying
+        # the group. Its own outcomes cannot supply missing admission evidence.
+        if positions != sorted(positions) or any(
+                not selected_batch_covering_reads(execution, selection, handle, before_sequence=first.sequence,
+                    require_passage=require_passage, current_selection_only=True)
+                for handle in selected_slice if handle not in granted):
+            raise ValueError('Native body group must follow selected order across only covered sections')
     if len(grants) > 1 and (any(g.retrieval_kind != 'section' for g in grants)
             or any(native_full_document_handle(g.catalog_sha256) in selection.selected_handles for g in grants)):
         raise ValueError('Full-document coverage is a native body group boundary')
@@ -505,14 +517,16 @@ def authorize_body_reads_locked(turn, *, grants):
         provider_attempt_id=_selected_controller(turn, _body_handle(
             _body_catalog(execution, g['search_event_id'], g['catalog_sha256']), g['retrieval_kind'], g['section_id'])))
         for i, g in enumerate(grants))
-    _, selection = _body_group(turn, execution, proposed)
     priors = tuple(_prior_event(execution, g['event_id'], NativeBodyReadAuthorizedV1,
         **{k: v for k, v in g.items() if k != 'event_id'}) for g in grants)
     if any(priors):
-        if (not all(priors) or any(g.provider_attempt_id != selection.controller_attempt_id for g in priors)
+        if (not all(priors) or any(prior.provider_attempt_id != grant.provider_attempt_id
+                for prior, grant in zip(priors, proposed, strict=True))
                 or [g.sequence for g in priors] != list(range(priors[0].sequence, priors[0].sequence + len(priors)))):
             raise ValueError('Native body group replay is partial, reordered or cross-controller')
+        _body_group(turn, execution, priors)
         return priors
+    _body_group(turn, execution, proposed)
     observed = {e.authorization_event_id for e in execution.events if type(e) is NativeBodyReadObservedV1}
     if any(type(e) is NativeBodyReadAuthorizedV1 and e.event_id not in observed for e in execution.events):
         raise ValueError('Native body group has an unresolved capture; automatic replay is forbidden')

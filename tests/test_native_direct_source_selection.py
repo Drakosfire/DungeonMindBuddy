@@ -270,6 +270,8 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
 
 
 def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failure(publication_lane,tmp_path,monkeypatch):
+    from threading import RLock
+
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.native_corpus import acquired_body_reads
     case = _fresh_case(publication_lane,tmp_path,monkeypatch,None,False,False,False,
@@ -292,7 +294,8 @@ def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failu
         and isinstance(e,t.ProviderAttemptAuthorizedEventV1))
     prefix = execution.model_copy(update={'events':execution.events[:stop]})
     turn = case.turn.model_copy(update={'status':'running','graph_context_execution':prefix})
-    nav = NativeBodyNavigation(SimpleNamespace(fence=SimpleNamespace(turn=turn),
+    fence = SimpleNamespace(turn=turn, renewer=SimpleNamespace(_lock=RLock(), _session=None))
+    nav = NativeBodyNavigation(SimpleNamespace(fence=fence,
         native_corpus_context=case.writer.adapter.native_corpus_context))
     handle = next(h for h in batch.selected_handles if h.startswith('native-body:'))
     assert nav._fulfilled_in_current_selection(handle)
