@@ -6,7 +6,7 @@ merged as `9c0a2415bbff781f6a12d27b79d2d1ad41520061`. This slice is rebased
 on current main and adds a successor migration without changing
 parent-owned files. Re-anchor and repeat checks if main changes.
 
-Base `c48eaf5d678238ed4e178557c480768119217e8a`; branch
+Base `43f1d99dfbf37f3bb1429fd8ed105ebafa1f5edc`; branch
 `codex/recovery-episode-reader`; checkout is the existing Buddy lane. This is a
 serial, independently reviewable reader prerequisite. The pending serving
 release may be qualified independently; do not activate the later budget
@@ -50,7 +50,7 @@ identity and compatibility cases:
   episode linkage, not an assumed Build root or model-visible metadata.
 
 Exclusive expected write set: this handoff; one additive App migration and its
-scoped reader module; narrowly focused owning tests and, only if necessary,
+scoped reader module; narrowly focused owning tests and CI test classification; and, only if necessary,
 the existing App-state authority-domain listing needed for erasure or backup
 verification. No route, UI, producer, model prompt, retrieval implementation,
 production database, deployment, or shared service changes in this slice.
