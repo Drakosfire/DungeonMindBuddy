@@ -285,6 +285,18 @@ it("offers a direct creation entry and returns focus on Escape", async () => {
   expect(createWorldContainer).not.toHaveBeenCalled();
 });
 
+it("does not steal focus when the World list finishes after the user moves on", async () => {
+  let resolveList!: (value: Awaited<ReturnType<typeof listWorldContainers>>) => void;
+  vi.mocked(listWorldContainers).mockReturnValue(new Promise((resolve) => { resolveList = resolve; }));
+  const user = userEvent.setup();
+  render(<><SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider><button>Another action</button></>);
+  await user.click(screen.getByRole("button", { name: "Start creating a World" }));
+  await user.click(screen.getByRole("button", { name: "Another action" }));
+  await act(async () => resolveList({ schema_version: "dmb_world_container_registry_v1", records: [] }));
+  expect(screen.getByLabelText("New World name")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Another action" })).toHaveFocus();
+});
+
 it("explains unavailable hosted creation without offering a mutation", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ status: "authenticated", subject: "owner-a" })));
   vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [], creation_available: false });

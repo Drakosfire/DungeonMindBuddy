@@ -83,7 +83,9 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
   }, [canList]);
 
   useEffect(() => {
-    if (open && createIntent && status === "ready" && canCreate) createInput.current?.focus();
+    if (open && createIntent && status === "ready" && canCreate && document.activeElement === createTrigger.current) {
+      createInput.current?.focus();
+    }
   }, [open, createIntent, status, canCreate]);
 
   if (!canList) return null;
