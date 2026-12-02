@@ -1,7 +1,7 @@
 # Development and verification
 
 Start with the [repository README](../../README.md) for the locked local setup,
-then [AGENTS.md](../../AGENTS.md) and the authorized handoff for the current
+then [AGENTS.md](../../AGENTS.md) and the current assignment for the applicable
 verification standard, scope and isolation. This guide routes you to tools; it
 does not replace that policy or make every listed test necessary for every edit.
 
@@ -34,7 +34,7 @@ The [CI contract catalog](../../ci/contracts.json) is an inventory, not a test
 selection instruction. A test's inclusion in a large named contract does not
 require running every other test in it. The `inventory` action classifies test
 **files**; it does not establish case-level coverage. Focused database tests
-require the disposable isolation in [AGENTS.md](../../AGENTS.md#local-verification-standard-and-hosted-pause).
+require the disposable isolation below.
 Never use operator or live data as test fixtures.
 
 Database CI uses one owned App clone for the complete serial workstream, including
@@ -73,8 +73,11 @@ failure evidence; omit credentials and connection strings from reports.
 
 The [frontend guide](../../apps/live-control-ui/README.md#commands) lists local
 iteration commands. Select focused tests only for affected frontend behavior and
-honor the shared resource lock and scratch requirements in
-[AGENTS.md](../../AGENTS.md#local-verification-standard-and-hosted-pause).
+honor `/tmp/dungeonmind-frontend-verification-<uid>.lock`. For substantial
+browser, build or database scratch, check space on the Projects filesystem, then
+use `mktemp -d "$HOME/Projects/.codex/buddy-check.XXXXXX"`. Keep caches there.
+Close owned processes and connections before removing verified task-owned
+scratch, including after interruption.
 A working-tree run helps debugging but is not exact-commit evidence; a local
 result is not a GitHub-hosted status or a release-qualification claim.
 

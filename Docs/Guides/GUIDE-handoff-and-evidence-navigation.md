@@ -1,33 +1,9 @@
 # Finding current work and historical evidence
 
-Buddy has a large Plans collection because handoffs also preserve the history of
-completed slices. A filename, a placement on `main`, or an `ACTIVE` label in an
-old document is not by itself an assignment to start work. The repository's
-[agent policy](../../AGENTS.md) and the explicit current assignment govern how
-to establish authority and ownership.
-
-## Before taking a slice
-
-1. Re-anchor on the remote default branch and inspect relevant open PRs and
-   active work, including paths and external resources that could collide.
-2. Find the explicitly authorized, pinned handoff or bounded assignment. It may
-   live on `main`, a branch, a PR or another durable ref. Check the intended
-   outcome, base, write set, dependencies, topology and verification before
-   editing. A `BLOCKED` design does not allocate a write lease.
-3. Check the assignment against present evidence: was its predecessor merged,
-   was the slice superseded or completed, and does another open lane own a
-   needed path? Use the PR and Git history at the relevant exact revisions, not
-   just the status line. If required scope exceeds the lease, resolve ownership
-   under the applicable assignment before editing.
-4. Assignments name responsibilities for the work at hand. Do not infer a
-   standing role or a new dispatch from older process documents or old handoff
-   language. Explicit user instructions and [AGENTS.md](../../AGENTS.md) govern
-   over conflicting legacy material.
-
-A historical handoff can still explain a decision, scope or verification result.
-It does not silently authorize a rerun, a merge, provider calls, or use of
-private campaign inputs. Repository links and commit pins help locate evidence;
-a hash or a summary alone does not reproduce a missing private artifact.
+Use the current assignment and [agent policy](../../AGENTS.md) to establish
+scope. When an assignment references an earlier handoff, check its open
+dependencies, holds and ownership against the relevant PRs and revisions.
+An old `ACTIVE` label grants no authority.
 
 ## Follow an evidence trail
 

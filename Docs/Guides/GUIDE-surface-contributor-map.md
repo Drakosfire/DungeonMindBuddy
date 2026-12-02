@@ -73,8 +73,8 @@ change crosses those boundaries.
 
 These test files are entry points, not an exhaustive acceptance suite. Trace the
 specific server route, authorization and storage owner for a change, then use
-[repository verification policy](../../AGENTS.md#review-and-verification) and
-the applicable handoff to select exact-source checks. The local operator profile
+[repository verification policy](../../AGENTS.md#review-and-verification)
+to select exact-source checks. The local operator profile
 and a hosted signed-in session have different admission conditions; check the
 [deployment runbook](../Runbooks/RUNBOOK-buddy-production-deployment.md) and
 the actual release before claiming hosted availability.

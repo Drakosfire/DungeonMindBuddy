@@ -38,13 +38,9 @@ verification standard.
 
 ## Current work and historical material
 
-[AGENTS.md](../AGENTS.md) is the repository's operating policy. Before changing
-code, re-anchor on the remote default branch, inspect relevant open work, and
-read the explicitly authorized, pinned handoff for the assignment. A handoff
-may be on a branch or another durable reference; its location alone does not
-make it active. Current code and the owning contract establish the applicable
-behavior; dated plans, reports, and archived documents preserve context or
-evidence and may describe earlier states.
+[AGENTS.md](../AGENTS.md) is the repository's operating policy. Current code and the owning
+contract establish behavior. Dated plans and reports preserve earlier decisions
+and evidence.
 
 The [design source index](Design/INDEX-design-agent-source-set.md) is a dated
 curated reference, including a user-managed Project Sources snapshot. Check

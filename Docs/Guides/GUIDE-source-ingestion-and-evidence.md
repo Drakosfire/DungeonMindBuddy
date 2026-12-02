@@ -46,7 +46,7 @@ Choose tests for the actual boundary and source path; examples include
 and the publication coverage tests above. These are navigation leads, not an
 exhaustive suite or a substitute for the exact-source verification required by
 [AGENTS.md](../../AGENTS.md#review-and-verification). Follow database isolation
-and provider-use constraints in the applicable handoff and repository policy.
+and provider-use constraints in the assignment and repository policy.
 
 ## Evidence and history
 
