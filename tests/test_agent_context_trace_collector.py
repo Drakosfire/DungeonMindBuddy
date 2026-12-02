@@ -56,6 +56,22 @@ def test_observations_use_current_execution_revision_and_assigned_sequence():
     assert [item["expected_revision"] for item in store.bindings] == [4, 9]
 
 
+def test_progress_batch_keeps_last_trace_slot_and_marks_capacity():
+    from application_state.agent_conversation.context_trace import MAX_CONTEXT_TRACE_OBSERVATIONS, TraceContextDecision
+
+    capture, store, _ = collector()
+    row = dict(kind="context_decision", action="retrieved", item_ids=["one"],
+               reason_code="question_relevance", policy_version="native_source_section_read_progress_v2")
+    prior = [TraceContextDecision(sequence=index, elapsed_ms=0, **row)
+             for index in range(MAX_CONTEXT_TRACE_OBSERVATIONS - 1)]
+    capture.trace = store.trace = store.trace.model_copy(update={"observations": prior})
+    capture.observe_progress((row | {"item_ids": ["fits"]}, row | {"item_ids": ["past-limit"]}))
+    assert len(store.trace.observations) == MAX_CONTEXT_TRACE_OBSERVATIONS
+    assert store.trace.observations[-1].item_ids == ["fits"]
+    assert store.trace.capture_failure_code == "trace_event_limit"
+    assert len(store.bindings) == 1
+
+
 def test_trace_observations_keep_first_jev_timing_before_transport_only():
     from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
 

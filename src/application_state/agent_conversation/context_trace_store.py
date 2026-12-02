@@ -324,7 +324,11 @@ class TurnContextTraceStore:
         self, *, world_id: str, conversation_id: UUID, turn_id: UUID,
         expected_revision: int, attempt: int, trace_id: UUID,
         observation: ContextTraceObservation,
+        following_decisions: tuple[TraceContextDecision, ...] = (),
     ) -> TurnContextTraceV1:
+        additions = (observation, *following_decisions)
+        if following_decisions and any(type(item) is not TraceContextDecision for item in additions):
+            raise ApplicationStateValidationError("Trace progress batching requires observational decisions")
         prompt_attempt = (str(observation.provider_attempt_id)
                           if type(observation) is TracePromptReference else None)
         with self._unit_of_work(load_runtime_dsn()) as conn:
@@ -367,7 +371,8 @@ class TurnContextTraceStore:
             if isinstance(observation, TraceAuthoredGraphReferenceV1):
                 validate_authored_reference_observation(observation, execution, trace)
             if observation.sequence < len(trace.observations):
-                if trace.observations[observation.sequence] == observation:
+                recorded = trace.observations[observation.sequence:observation.sequence + len(additions)]
+                if tuple(recorded) == additions:
                     return trace
                 raise ApplicationStateConflictError("trace observation differs from the recorded event")
             if observation.sequence != len(trace.observations):
@@ -395,10 +400,14 @@ class TurnContextTraceStore:
             try:
                 updated = TurnContextTraceV1.model_validate({
                     **trace.model_dump(mode="python"),
-                    "observations": [*trace.observations, observation],
+                    "observations": [*trace.observations, *additions],
                 })
                 _save_trace(conn, updated)
             except (ValueError, ApplicationStateValidationError) as exc:
+                if following_decisions:
+                    # The collector can preserve an admissible prefix using the
+                    # single-observation path without first consuming the reserve.
+                    raise ApplicationStateValidationError(str(exc)) from exc
                 if "1 MiB per-attempt ceiling" in str(exc):
                     incomplete = TurnContextTraceV1.model_validate({
                         **trace.model_dump(mode="python"),
