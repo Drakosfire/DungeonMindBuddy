@@ -38,6 +38,8 @@ The full control ran the pilot profile and supplied its candidate node hints to 
 
 The edge pass sees the consolidated node inventory and source context. Its proposed edges stay in the candidate graph. The mechanics pass receives node hints, so the matched trial cannot isolate the edge pass's contribution. A positive result for node hints would justify testing a node-only or source-derived hint generator before retaining the full pass sequence.
 
+The `--explicit-branches` receipt includes `source_branch_evidence` for literal repeat-save termination clauses. Each match has a PDF page, line, UTF-8 byte range and digest. Use these spans to review proposals that omit a success outcome or mark it unresolved. Owner assignment and executable admission still require their own verification.
+
 | Boundary | Evidence to keep for the rules pilot |
 | --- | --- |
 | Prepared source | Packet text, table structure, owner headings, span handles and original PDF pages. Check that the audited clause reaches this boundary before attributing a miss to extraction. |

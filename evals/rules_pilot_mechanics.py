@@ -7,6 +7,7 @@ from pathlib import Path
 from time import perf_counter
 
 from evals.rules_pilot_cli import add_paid_arguments, pilot_runner
+from evals.rules_pilot_source_branches import repeat_termination_evidence
 from evals.rules_pilot_spend import DEEPSEEK_FLASH
 
 PROMPT = """Extract explicitly supported tabletop rules from the numbered source.
@@ -80,6 +81,15 @@ def propose(packet, args):
     suffix = "-explicit-branches" if args.explicit_branches else ""
     output = args.output / f"{args.stage}-page-{page:03}{suffix}.json"
     if output.exists():
+        if args.explicit_branches:
+            source_text = packet["source_text"]
+            source_sha256 = sha256(source_text.encode()).hexdigest()
+            sidecar = output.with_suffix(f".source-branches-{source_sha256}.json")
+            if not sidecar.exists():
+                sidecar.write_text(json.dumps({
+                    "source_sha256": source_sha256,
+                    "source_branch_evidence": repeat_termination_evidence(source_text, page),
+                }, indent=2) + "\n")
         return
     runner = pilot_runner(args, output.with_suffix(".provider.jsonl"))
     graph_dir = args.graph_dir or args.output / "initial"
@@ -112,9 +122,12 @@ def propose(packet, args):
     valid, rejected, bindings = bind_rules(result["rules"], payload["source"], lines, offsets, page)
     result["rules"] = valid
     with output.open("x") as f:
-        json.dump({"page": page, "model": DEEPSEEK_FLASH, "elapsed_s": elapsed,
-                   "usage": response["usage"], "proposals": result,
-                   "bindings": bindings, "rejected": rejected}, f, indent=2)
+        record = {"page": page, "model": DEEPSEEK_FLASH, "elapsed_s": elapsed,
+                  "usage": response["usage"], "proposals": result,
+                  "bindings": bindings, "rejected": rejected}
+        if args.explicit_branches:
+            record["source_branch_evidence"] = repeat_termination_evidence(packet["source_text"], page)
+        json.dump(record, f, indent=2)
     print(f"Page {page}: {len(bindings)} source-bound proposals, {elapsed:.2f}s")
 
 
