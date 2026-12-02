@@ -360,6 +360,22 @@ against the private data. Merge only that fingerprint as one lowercase SHA-256
 line in `deploy/production/app-fence-releases/<candidate-sha>.sha256` on Buddy
 main. Keep release and recovery metadata out of the public repository.
 
+For v2, package the reviewed inputs with the offline builder. Use the exact
+reviewed program directory and a new private output directory. The pins file
+contains the manifest fields except `files`, which the builder computes.
+
+```bash
+python3 deploy/production/build_app_fence_packet.py \
+  --pins "$pins" --release "$release" --qualification "$qualification" \
+  --program "$reviewed_program" --output "$private_output"
+```
+
+The builder checks the packet with the dispatcher validator, preserves the
+reviewed release and qualification bytes, and emits the fingerprint file and
+private `release-data.json`. Send only the fingerprint through the PR. The
+existing private review, host policy check, and final drained archive gate
+still apply.
+
 Stage a private environment secret `BUDDY_APP_FENCE_<candidate-sha>` in
 `buddy-production`. Its value is a JSON object keyed by the three filenames.
 Each value is the complete original UTF-8 file text, including the final

@@ -412,6 +412,22 @@ def test_reusable_staging_binds_release_pins_to_the_fixed_operator(helper, packe
     policy.chmod(0o600)
     for name in helper.PROGRAMS:
         (directory / name).rename(program / name)
+    if change is None:
+        loader = SourceFileLoader("packet_builder", str(HELPER.with_name("build_app_fence_packet.py")))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        builder = importlib.util.module_from_spec(spec)
+        loader.exec_module(builder)
+        pins = root / "pins.json"
+        pins.write_text(json.dumps({name: value for name, value in manifest.items() if name != "files"}))
+        output = root / "packaged"
+        fingerprint = builder.build(pins, directory / "release.json", qualification_path, program, output)
+        encoded = (output / "release-data.json").read_bytes()
+        assert json.loads(encoded)["qualification.json"] == qualification_path.read_text()
+        assert json.loads(encoded)["release.json"] == (directory / "release.json").read_text()
+        assert (output / (REV + ".sha256")).read_text() == fingerprint + "\n"
+        assert (output / "release-data.json").stat().st_mode & 0o777 == 0o600
+        args[-1] = fingerprint
+
     request = {}
     for name in helper.DATA_FILES:
         data = directory / name
@@ -419,8 +435,8 @@ def test_reusable_staging_binds_release_pins_to_the_fixed_operator(helper, packe
         data.unlink()
     directory.rmdir()
     kwargs = {"root": root, "uid": os.getuid()}
-    encoded = json.dumps(request).encode()
     if change:
+        encoded = json.dumps(request).encode()
         expected = {
             "schema-pair": "reusable operator release pin differs",
             "backup": "reusable operator release pin differs",
