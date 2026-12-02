@@ -70,6 +70,33 @@ def _setup_turn():
     return service, turn, identity, trace
 
 
+def test_trace_append_checks_live_schema_on_one_connection(application_state_dsn, monkeypatch):
+    from application_state import cli
+    from application_state.errors import ApplicationStateMigrationError
+    from application_state.storage_observation import observe_storage
+
+    service, _, identity, _ = _setup_turn()
+    observation = TraceContextSnapshot(sequence=0, elapsed_ms=0, stage="before", materials=[
+        TraceContextMaterial(item_id="question", state="model_context", role="user", text="question"),
+    ])
+
+    with monkeypatch.context() as stale:
+        stale.setattr(cli, "_alembic_head", lambda: "unexpected_test_head")
+        with observe_storage() as rejected, pytest.raises(ApplicationStateMigrationError, match="behind Alembic head"):
+            service.append_context_trace(**identity, observation=observation)
+    assert rejected["connection"].count == rejected["sql_select"].count == 1
+    assert "sql_mutation" not in rejected
+    assert "commit" not in rejected
+    assert service.list_context_trace_attempts(
+        world_id=identity["world_id"], turn_id=identity["turn_id"],
+    )[0].observations == []
+
+    with observe_storage() as accepted:
+        saved = service.append_context_trace(**identity, observation=observation)
+    assert accepted["connection"].count == accepted["commit"].count == 1
+    assert saved.observations == [observation]
+
+
 @pytest.mark.parametrize("terminal", ["completed", "failed", "interrupted"])
 def test_near_capacity_trace_preserves_core_terminal_and_marks_overflow(application_state_dsn, terminal):
     service, turn, identity, trace = _setup_turn()
