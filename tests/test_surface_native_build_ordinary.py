@@ -1221,6 +1221,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 or (saved_statblock and c['kind'].startswith('Saved statblock'))
                 or ((failure=='used_rules' or failure=='mixed_questions' and writer.review is not None) and c['kind']=='public_rules_lookup')
                 or (native_body and c['kind'] in ({'Explicit admitted full-source read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Explicit admitted full-source read; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
+            if read_optional_page:
+                selected.update(i for i, candidate in enumerate(candidates)
+                    if candidate['kind'] == 'Saved authored Worldbuilding page'
+                    and candidate['label'] == 'Optional lore')
             if stafl_target and candidates:
                 sections = {i for i, c in enumerate(candidates)
                     if c["kind"] in {"Exact source section", "Select passage from inspected source"}
@@ -1546,7 +1550,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             candidate = dict(schema=NATIVE_ANSWER_POLICY,
                 answer_segments=([dict(kind='native_assertion_claim', text='The Graph retains the qualified description.', assertion_handles=handles)] if handles else [])+([dict(kind='saved_source_claim',text='The saved page proposes a conversation.',section_read_ids=read_ids,supporting_quotes=[source_text(r) for r in sections])] if saved else []),
                 limitations=[], requested_detail_gaps=[], collaboration=self.review)
-            if future_app_verdict == 'saved_pages_sufficient':
+            if future_app_verdict == 'saved_pages_sufficient' or (cite_optional_page and current_work == 'discuss'):
                 related, = work['related_pages']
                 candidate['answer_segments'] = [dict(kind='related_page_claim',
                     text='The saved source contains the relevant note.', read_id=related['selection'],
@@ -3680,6 +3684,35 @@ def test_draft_acquires_optional_page_only_for_source_lookup(lane, tmp_path, mon
     assert any(isinstance(event, t.BuildDraftContextCapturedV1) for event in events)
     assert any(event.kind == "build_related_page_read_v1" for event in events) == (scope == "source_lookup")
     assert any(event.kind == "build_saved_statblock_read_v1" for event in events)
+
+
+def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypatch):
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work="discuss", source_need="source_lookup", read_optional_page=True,
+        cite_optional_page=True, finish_after_reads=True, capture_pending=True,
+        dispatch=send,
+    )
+    assert case.response.status_code == 200, case.response.text
+    requests = [json.loads(call.content) for call in case.decisions.calls]
+    ballot = next(request for request in requests if "operation" in request["questions"])
+    assert any(candidate["kind"] == "Saved authored Worldbuilding page"
+               and candidate["label"] == "Optional lore" for candidate in ballot["state"]["candidates"])
+    assert all("source_requirement" not in request["questions"] for request in requests)
+    kinds = {event.kind for event in case.turn.graph_context_execution.events}
+    assert "build_app_page_selection_authorized_v1" not in kinds
+    assert "build_app_coverage_decided_v1" not in kinds
+    assert "native_read_batch_concluded_v1" in kinds
+    claim, = [row for row in case.turn.completion.answer_segments if row.kind == "related_page_claim"]
+    opened = case.client.get(
+        f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{claim.read_id}"
+    )
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["markdown"] == "The linen inventory lists six towels."
 
 
 def test_anchored_discussion_only_offers_current_page_and_saved_mechanics(lane, tmp_path, monkeypatch):

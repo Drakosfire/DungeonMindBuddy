@@ -3704,6 +3704,16 @@ class AgentConversationService:
                       before.graph_context_execution.execution_policy_sha256,
                       t.canonical_sha256(before.graph_context_execution),
                       before.submitted_intent_fingerprint_v2)
+        from .build_source_free import build_observations
+        source, _ = build_observations(before.graph_context_receipt)
+        shared_ballot = (
+            before.graph_context_execution.policy.build_request_opening is True
+            and work.requested_work == 'discuss'
+            and work.resolution.get('source_scope') == 'source_lookup'
+            and work.resolution.get('barrier') is None
+            and source.binding is not None
+            and (source.requested_or_observed_revision is not None or source.deferred_head)
+        )
         pages = discover_pages(before)
         if type(pages) not in (list, tuple) or any(type(page) not in (dict, PagePointer) for page in pages):
             raise ApplicationStateValidationError('App discovery must return its actual page pointers')
@@ -3711,7 +3721,8 @@ class AgentConversationService:
             observed = BuildAppPageCatalogObservedV1.model_validate_json(json.dumps({
                 'event_id': str(event_id), 'sequence': sequence, 'work_event_id': str(work_event_id),
                 'pending_context_receipt_sha256': frozen[0], 'admitted_from_revision': expected_revision,
-                'pages': [page.model_dump(mode='json') if type(page) is PagePointer else page for page in pages]}))
+                'pages': [page.model_dump(mode='json') if type(page) is PagePointer else page for page in pages],
+                **({'shared_ballot': True} if shared_ballot else {})}))
             prepared_execution = type(before.graph_context_execution).model_validate_json(json.dumps(
                 before.graph_context_execution.model_dump(mode='json', by_alias=True) | {
                     'events': [event.model_dump(mode='json', by_alias=True)
@@ -4403,7 +4414,8 @@ class AgentConversationService:
         """
         from . import types as t
         from .build_related_pages import PagePointer, PageReference, RelatedPagesSelection, RelatedPageRead
-        from .build_source_free import BuildAppPageCatalogObservedV1
+        from .build_source_free import (BuildAppPageCatalogObservedV1, shared_build_page_catalog,
+            shared_build_page_selection)
         world_id = _world_id(world_id)
         if (any(type(value) is not UUID for value in (document_id, event_id, read_id))
                 or type(expected_revision) is not int or expected_revision < 1
@@ -4413,13 +4425,21 @@ class AgentConversationService:
         with unit_of_work(_ready_dsn()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
-            catalogs = [event for event in before.graph_context_execution.events
-                        if type(event) is BuildAppPageCatalogObservedV1]
-            selections = [event for event in before.graph_context_execution.events if type(event) is RelatedPagesSelection]
-            pointers = [page for catalog in catalogs for page in catalog.pages if page.document_id == document_id]
-            if len(selections) != 1 or len(pointers) != 1 or document_id not in selections[0].document_ids:
-                raise ApplicationStateValidationError('Pending page read lacks its actual admitted page choice')
-            pointer, = pointers
+            events = before.graph_context_execution.events
+            if shared_build_page_catalog(events) is not None:
+                try:
+                    pointer, selection = shared_build_page_selection(events, document_id)
+                except ValueError as exc:
+                    raise ApplicationStateValidationError(str(exc)) from exc
+            else:
+                catalogs = [event for event in before.graph_context_execution.events
+                            if type(event) is BuildAppPageCatalogObservedV1]
+                selections = [event for event in before.graph_context_execution.events if type(event) is RelatedPagesSelection]
+                pointers = [page for catalog in catalogs for page in catalog.pages if page.document_id == document_id]
+                if len(selections) != 1 or len(pointers) != 1 or document_id not in selections[0].document_ids:
+                    raise ApplicationStateValidationError('Pending page read lacks its actual admitted page choice')
+                pointer, = pointers
+                selection, = selections
             if authorize_current_access(conn, before, (pointer,)) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize the selected saved page')
             if before.claim_expires_at <= repo.database_clock(conn):
@@ -4433,7 +4453,7 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Pending saved page was already read or read identity was reused')
             if any(event.event_id == event_id for event in before.graph_context_execution.events):
                 raise ApplicationStateConflictError('Pending saved-page event identity is already in use')
-            selection_id, sequence = selections[0].event_id, len(before.graph_context_execution.events)
+            selection_id, sequence = selection.event_id, len(events)
             frozen = (before.graph_context_receipt.context_receipt_sha256,
                       before.graph_context_execution.execution_policy_sha256,
                       t.canonical_sha256(before.graph_context_execution), before.submitted_intent_fingerprint_v2)

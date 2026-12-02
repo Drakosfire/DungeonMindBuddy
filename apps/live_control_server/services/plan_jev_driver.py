@@ -832,6 +832,9 @@ class PlanJevDriver:
 
     def _settled_build_arguments(self, previous):
         """Apply a settled Build decision under its existing APP claim and offer the next round."""
+        from uuid import uuid4
+        from application_state.agent_conversation.build_source_free import shared_build_page_catalog
+        from application_state.agent_conversation.build_related_pages import RelatedPageRead, plan_handle
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
         from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
         from application_state.agent_conversation.native_retrieval import (
@@ -864,6 +867,8 @@ class PlanJevDriver:
         if self.native_sources is None:
             self.native_sources = navigator(adapter)
         sources = self.native_sources
+        pages = {plan_handle(page): page for page in shared_build_page_catalog(execution.events) or ()}
+        read_pages = {plan_handle(read.page) for read in execution.events if type(read) is RelatedPageRead}
         if selected is not None:
             object_handles = ({u.handle for u in object_record_catalog(query).units}
                               if type(query) is NativeGraphQueryV4 else set())
@@ -874,8 +879,18 @@ class PlanJevDriver:
             native_offers = {row.handle for row in sources.offered()}
             metadata = set(sources._keyword_catalog()) | {sources.expansion_handle()}
             known = object_handles | native_offers | settled | metadata | ({RULES_HANDLE} if rules is not None else set())
+            known |= pages.keys()
             if not set(selected.selected_handles) <= known:
                 raise ValueError('Pending native selection differs from its actual acquisition catalogue')
+            from .build_pending_app_pages import _commit
+            from .build_related_pages import materialize
+
+            for handle in selected.selected_handles:
+                if handle in pages and handle not in read_pages:
+                    _commit(adapter, 'read_pending_app_page', event_id=uuid4(), read_id=uuid4(),
+                        document_id=pages[handle].document_id, materialize_page=materialize,
+                        authorize_current_access=adapter.pending_build_access)
+                    read_pages.add(handle)
             read_selected_objects(adapter, query, selected.selected_handles)
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.
@@ -899,6 +914,9 @@ class PlanJevDriver:
             examined = object_candidates(catalog, examined=True, opened=opened, **attempts)
         candidates = [*offers, *sources.offered()]
         reviewed = [*examined, *sources.examined()]
+        for handle, page in pages.items():
+            (reviewed if handle in read_pages else candidates).append(RetrievalCandidate(
+                handle=handle, label=page.title, kind='Saved authored Worldbuilding page'))
         if rules is not None:
             (reviewed if rules.selected else candidates).append(rules_candidate())
         return dict(candidates=candidates, dialogue=self.dialogue,
