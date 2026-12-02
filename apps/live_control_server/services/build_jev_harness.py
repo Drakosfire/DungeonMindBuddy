@@ -622,7 +622,9 @@ class BuildJevHarness:
         try:
             proof = {}
             if pending:
-                rules.restore_pending()
+                trace = getattr(adapter, "trace", None)
+                with trace.measure_host_work("pending_rules_restore") if trace is not None else nullcontext():
+                    rules.restore_pending()
             if terminal is None:
                 retrieval = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, settled_build=pending)
                 proof = asyncio.run(retrieval.run(transport=self.decision_transport,

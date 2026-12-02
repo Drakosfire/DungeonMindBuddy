@@ -138,6 +138,22 @@ unknown, and an interrupted reply can record a rendered failure instead.
 These marks stay in the browser and add no requests. Use clock alignment
 before joining browser and server intervals.
 
+The server journal's `retrieval_work` rows use the same monotonic origin as
+App operations, Jev transport and writer timing. They retain individual
+occurrences of Rules restoration, settled retrieval passes, source and Graph
+offer construction, request preparation and the work before the App
+authorization append. Join rows by their offsets within the same turn trace.
+A settled pass includes its nested offer construction and App reads. Use
+interval unions and subtract the covered intersection before attributing host
+time. Cumulative spans and individual rows describe overlapping work.
+The pre-authorization interval includes the nested wire validation, Build
+envelope accounting and input-size estimate. Where Plan or Play admits work
+during preparation, the App intervals can also overlap it.
+Missing or trimmed rows remain unknown. Read
+`retention.original_retrieval_work_intervals` and `retention.complete`
+before attributing a gap. The rows carry only fixed operation labels,
+offsets and whether an exception escaped the interval.
+
 Retain individual intervals with the opt-in `capture-context --detailed-trace`
 switch. Render an existing capture without an evaluator or provider call.
 

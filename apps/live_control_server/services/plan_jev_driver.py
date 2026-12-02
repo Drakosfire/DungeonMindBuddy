@@ -903,23 +903,25 @@ class PlanJevDriver:
                 rules.lookup_selected(previous.proof['parent_request_json'])
             if conclude_final_batch(adapter, selected.event_id):
                 return None
-        offers, examined = (), ()
-        if object_catalog is not None:
-            state = object_read_state(adapter._broker_execution())
-            attempts = dict(statement_attempts=state['statement'][2], assertion_attempts=state['assertion'][2])
-            opened = {(family == 'assertion', identity) for family, (_, _, _, records) in state.items()
-                      for identity in records}
-            offers = object_candidates(object_catalog, **attempts)
-            examined = object_candidates(object_catalog, examined=True, opened=opened, **attempts)
-        candidates = [*offers, *sources.offered()]
-        reviewed = [*examined, *sources.examined()]
-        for handle, page in pages.items():
-            (reviewed if handle in read_pages else candidates).append(RetrievalCandidate(
-                handle=handle, label=page.title, kind='Saved authored Worldbuilding page'))
-        if rules is not None:
-            (reviewed if rules.selected else candidates).append(rules_candidate())
-        return dict(candidates=candidates, dialogue=self.dialogue,
-            examined_candidates=reviewed, allowed_operations=('select_candidates', 'finish_retrieval'))
+        trace = getattr(adapter, "trace", None)
+        with trace.measure_host_work("settled_retrieval_offer_projection") if trace is not None else nullcontext():
+            offers, examined = (), ()
+            if object_catalog is not None:
+                state = object_read_state(adapter._broker_execution())
+                attempts = dict(statement_attempts=state['statement'][2], assertion_attempts=state['assertion'][2])
+                opened = {(family == 'assertion', identity) for family, (_, _, _, records) in state.items()
+                          for identity in records}
+                offers = object_candidates(object_catalog, **attempts)
+                examined = object_candidates(object_catalog, examined=True, opened=opened, **attempts)
+            candidates = [*offers, *sources.offered()]
+            reviewed = [*examined, *sources.examined()]
+            for handle, page in pages.items():
+                (reviewed if handle in read_pages else candidates).append(RetrievalCandidate(
+                    handle=handle, label=page.title, kind='Saved authored Worldbuilding page'))
+            if rules is not None:
+                (reviewed if rules.selected else candidates).append(rules_candidate())
+            return dict(candidates=candidates, dialogue=self.dialogue,
+                examined_candidates=reviewed, allowed_operations=('select_candidates', 'finish_retrieval'))
 
     async def run(self, *, transport=None, api_key=None, observe_round=None):
         from application_state.agent_conversation.plan_contextual_targets import is_question
@@ -944,7 +946,8 @@ class PlanJevDriver:
 
         def advance(previous):
             if self.settled_build:
-                arguments = self._settled_build_arguments(previous)
+                with trace.measure_host_work("settled_retrieval_pass") if trace is not None else nullcontext():
+                    arguments = self._settled_build_arguments(previous)
                 if arguments is None:
                     self.finished = True
                     return None
