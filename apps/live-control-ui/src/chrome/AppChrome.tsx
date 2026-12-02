@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 
 import {
   BLANK_COMMAND_TARGET,
@@ -146,6 +146,8 @@ export function AppChrome({
   secondaryKindRef.current = secondaryContext?.kind ?? null;
   const savedNarrowScrollYRef = useRef<number | null>(null);
   const centerRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const contentId = useId();
   const chromeHeaderRef = useRef<HTMLElement | null>(null);
   const attachWorkspaceNavigation = useWorkspacePrimaryNavigation();
   useLayoutEffect(() => {
@@ -364,7 +366,7 @@ export function AppChrome({
   );
 
   const mainContent = (
-    <div className="app-wrap" data-workspace-layout={workspaceLayout}>
+    <div ref={contentRef} id={contentId} tabIndex={-1} className="app-wrap" data-workspace-layout={workspaceLayout}>
       {supportsSharedPeek || workspaceLayout === "bounded" ? (
         <div className="app-chrome-workspace">
           <div ref={centerRef} className="app-chrome-center" data-testid="app-chrome-center">
@@ -381,6 +383,13 @@ export function AppChrome({
   return (
     <div className={shellClassName}>
       <div className="app-shell-layout">
+        <a className="app-skip-link" href={`#${contentId}`} onClick={(event) => {
+          const target = contentRef.current?.querySelector<HTMLElement>("main, [role='main']") ?? contentRef.current;
+          if (!target) return;
+          event.preventDefault();
+          if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+          target.focus();
+        }}>Skip to content</a>
         {editToolboxLayout === "dock" ? editHost : null}
         <header ref={chromeHeaderRef} className="app-chrome-header" data-testid="app-chrome-header">
           {(!attachWorkspaceNavigation || localOnlyNavigation) && (
