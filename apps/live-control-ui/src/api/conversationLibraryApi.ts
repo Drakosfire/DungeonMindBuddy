@@ -22,7 +22,8 @@ async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep){
  const finishRequest=observe?.('active-message-request');
  let response: Response;
  try { ({response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json'}})); }
- finally { finishRequest?.(); }
+ catch (error) { finishRequest?.(); throw error; }
+ if (finishRequest) finishRequest(response.headers.get('x-buddy-history-request') ?? undefined);
  const finishJson=observe?.('active-message-json');
  let value: any;
  try { value=await response.json(); }

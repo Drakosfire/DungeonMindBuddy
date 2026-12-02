@@ -1,6 +1,7 @@
 """Authenticated conversation history and explicit APP-owned continuation."""
 
 from collections import OrderedDict
+from contextlib import nullcontext
 from hashlib import sha256
 import json
 import logging
@@ -15,6 +16,7 @@ from application_state.agent_conversation.retry import AuthoringRetryRequiredErr
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
 from apps.live_control_server.routes.agent import _verified_world_id, _conversation_service
+from apps.live_control_server.services.agent_turn_http_timing import ActiveMessageHttpTiming
 from application_state.agent_conversation.types import (
     ArchiveCommand, ConversationCommandReceipt, ConversationDeleteCommand, ConversationTrashCommand, ReopenCommand,
 )
@@ -62,17 +64,25 @@ _DIALOGUE_WARMUP_SNAPSHOT_LIMIT = 16
 _dialogue_warmup_logger = logging.getLogger("uvicorn.error")
 
 
-def _warm_build_dialogue(service, world, conversation, pointer_revision, slots):
+def _warm_build_dialogue(service, world, conversation, pointer_revision, slots, timing: ActiveMessageHttpTiming | None):
+    measure = timing.measure_storage if timing is not None else nullcontext
+    with measure("build_dialogue_warmup"):
+        outcome = _warm_build_dialogue_snapshot(service, world, conversation, pointer_revision, slots)
+    if timing is not None:
+        timing.warmup = outcome
+
+
+def _warm_build_dialogue_snapshot(service, world, conversation, pointer_revision, slots):
     if not _dialogue_warmup_lock.acquire(blocking=False):
-        return
+        return "lock_busy"
     started = monotonic()
     key = (world, conversation, pointer_revision, slots)
     try:
         if key in _dialogue_warmup_snapshots:
-            return
+            return "already_warm"
         pointer = service.get_world_pointer(world)
         if (pointer.active_conversation_id, pointer.revision) != (conversation, pointer_revision):
-            return
+            return "pointer_changed"
         service.list_build_dialogue(world, conversation)
         _dialogue_warmup_snapshots[key] = None
         if len(_dialogue_warmup_snapshots) > _DIALOGUE_WARMUP_SNAPSHOT_LIMIT:
@@ -81,11 +91,13 @@ def _warm_build_dialogue(service, world, conversation, pointer_revision, slots):
             "buddy_build_dialogue_warmup status=ready elapsed_ms=%.1f",
             (monotonic() - started) * 1000,
         )
+        return "ready"
     except Exception as exc:
         _dialogue_warmup_logger.warning(
             "buddy_build_dialogue_warmup status=error error_type=%s elapsed_ms=%.1f",
             type(exc).__name__, (monotonic() - started) * 1000,
         )
+        return "error"
     finally:
         _dialogue_warmup_lock.release()
 
@@ -99,11 +111,17 @@ def active_messages(
     before_sequence: int | None = Query(None, gt=0),
     retry_lineage: bool = Query(False),
 ):
-    world = scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
+    timing = getattr(request.state, "active_message_http_timing", None)
+    measure = timing.measure_storage if timing is not None else nullcontext
+    with measure("route_scope"):
+        world = scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
     options = {"limit": limit, "before_sequence": before_sequence}
     if retry_lineage:
         options["retry_lineage"] = True
-    page = call(library.read_active_messages, world, **options)
+    with measure("active_message_app_read"):
+        page = call(library.read_active_messages, world, **options)
+    if timing is not None:
+        timing.rows = len(page["messages"])
 
     if before_sequence is None and limit >= 6 and page.get("active_conversation_id"):
         rows = page["messages"][-6:]
@@ -118,7 +136,12 @@ def active_messages(
                 UUID(page["active_conversation_id"]),
                 page["pointer_revision"],
                 tuple((row["turn_id"], row["revision"], row["status"]) for row in rows),
+                timing,
             )
+            if timing is not None:
+                timing.warmup = "scheduled"
+    if timing is not None:
+        timing.mark("handler_return")
     return page
 
 

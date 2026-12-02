@@ -7,21 +7,24 @@ const cid='11111111-1111-4111-8111-111111111111',tid='22222222-2222-4222-8222-22
 const source={world_id:'world',conversation_id:cid,turn_id:tid,document_id:'page',surface_id:'build'};
 const object={kind:'questions',questions:[{text:'Which shop?'}],source};
 const page=()=>({schema:'dmb_conversation_library_turns_v3',world_id:'world',conversation_id:cid,turns:[{turn_id:tid,sequence:1,status:'completed',user_text:'Ask me',assistant_text:'',retry_context:null,reply_object:object}],next_before_sequence:null});
-function response(body:unknown){vi.mocked(authenticatedApiFetch).mockResolvedValue({response:Response.json(body)} as Awaited<ReturnType<typeof authenticatedApiFetch>>);}
+function response(body:unknown,headers?:HeadersInit){vi.mocked(authenticatedApiFetch).mockResolvedValue({response:Response.json(body,{headers})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);}
 beforeEach(()=>vi.clearAllMocks());
 it.each([true, false])('joins the active message request, JSON and validation once with valid owner=%s', async valid => {
  const steps: string[] = [];
+ const requestIds: string[] = [];
+ const requestId = 'a'.repeat(32);
  const observe: ObserveHistoryStep = (name: BrowserHistoryStep) => {
   steps.push(`start ${name}`);
-  return () => { steps.push(`end ${name}`); };
+  return id => { steps.push(`end ${name}`); if (id) requestIds.push(id); };
  };
  response({schema:'dmb_active_conversation_messages_v5',world_id:valid?'world':'other',
   conversation_state:'absent',conversation_id:null,active_conversation_id:null,pointer_revision:0,
-  messages:[],next_before_sequence:null});
+  messages:[],next_before_sequence:null},{'x-buddy-history-request':requestId});
  const read = readActiveConversationMessages('world', undefined, undefined, observe);
  if (valid) await expect(read).resolves.toMatchObject({conversation_state:'absent'});
  else await expect(read).rejects.toThrow('different owner');
  expect(authenticatedApiFetch).toHaveBeenCalledTimes(1);
+ expect(requestIds).toEqual([requestId]);
  expect(steps).toEqual(['start active-message-request','end active-message-request','start active-message-json',
   'end active-message-json','start active-message-validation','end active-message-validation']);
 });

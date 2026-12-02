@@ -354,6 +354,107 @@ def test_hosted_turn_http_timing_distinguishes_disconnect_from_completed_body(ca
     assert "response_body_send_start" not in offsets
 
 
+@pytest.mark.parametrize("case", ["warm", "already_warm", "denied", "app_error"])
+def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeypatch, caplog):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.storage_observation import storage_phase
+    from apps.live_control_server.main import HostedRequestTiming
+    from apps.live_control_server.routes import conversation_library as routes
+    from apps.live_control_server.services import hosted_native_graph_access as access
+
+    principal = DmsPrincipal("synthetic-managed-user")
+    world = "world-alpha"
+    path = f"/api/live/agent/worlds/{world}/conversations/active/messages"
+    conversation, turn = uuid4(), uuid4()
+    page = {
+        "active_conversation_id": str(conversation),
+        "pointer_revision": 4,
+        "messages": [{"turn_id": str(turn), "revision": 2, "status": "completed",
+                      "user_text": "synthetic-private-message", "provenance": {"surface_id": "build"}}],
+    }
+
+    def read_page(*_args, **_kwargs):
+        with storage_phase("history_message_fetch"):
+            if case == "app_error":
+                raise ApplicationStateConflictError("snapshot changed")
+            return page
+
+    def read_pointer(_world):
+        with storage_phase("history_active_pointer"):
+            return SimpleNamespace(active_conversation_id=conversation, revision=4)
+
+    read = Mock(side_effect=read_page)
+    service = SimpleNamespace(get_world_pointer=Mock(side_effect=read_pointer), list_build_dialogue=Mock())
+    snapshots = routes.OrderedDict()
+    if case == "already_warm":
+        snapshots[(world, conversation, 4, ((str(turn), 2, "completed"),))] = None
+    monkeypatch.setattr(routes, "_dialogue_warmup_snapshots", snapshots)
+    monkeypatch.setattr(routes.library, "read_active_messages", read)
+    monkeypatch.setattr(routes, "_verified_world_id", lambda value: value)
+    monkeypatch.setattr(routes, "_conversation_service", lambda _request: service)
+    monkeypatch.setattr(access.catalog, "get_world_owner", lambda _world: principal.subject)
+    monkeypatch.setattr(access, "_owned_world", lambda subject, world: SimpleNamespace(world_id=world))
+
+    app = FastAPI()
+    app.state.dms_principal_resolver = _resolver(None if case == "denied" else principal)
+    app.include_router(routes.router)
+    install_hosted_request_boundary(app, world_scope_resolvers={
+        ("GET", "/api/live/agent/worlds/{world_id}/conversations/active/messages"):
+            access.resolve_hosted_conversation_world,
+    })
+    app.add_middleware(HostedRequestTiming)
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        response = _AsyncASGITestClient(app).get(path, params={"retry_lineage": "true"})
+    [line] = [record.getMessage() for record in caplog.records if "history_timing=" in record.getMessage()]
+    receipt = json.loads(line.split("history_timing=", 1)[1])
+    offsets = receipt["offsets_ms"]
+    assert offsets["hosted_principal_end"] <= offsets["response_start"]
+    assert offsets["response_body_send_start"] <= offsets["response_body_sent"] <= offsets["request_exit"]
+    assert receipt["body_bytes"] == len(response.content)
+    assert all(identity not in line for identity in (
+        world, principal.subject, str(conversation), str(turn), page["messages"][0]["user_text"],
+    ))
+
+    if case == "denied":
+        assert response.status_code == 401
+        assert receipt["app_storage"] == {}
+        read.assert_not_called()
+    else:
+        assert offsets["hosted_world_access_end"] <= offsets["route_scope_start"]
+        assert offsets["route_scope_end"] <= offsets["active_message_app_read_start"]
+        read.assert_called_once_with(world, limit=50, before_sequence=None, retry_lineage=True)
+        fetch = receipt["app_storage"]["active_message_app_read"]["history_message_fetch"]
+        assert (fetch["count"], fetch["failures"]) == (1, int(case == "app_error"))
+
+    if case in {"warm", "already_warm"}:
+        assert response.status_code == 200 and response.json() == page
+        assert receipt["rows"] == 1
+        assert response.headers["x-buddy-history-request"] == receipt["trace_id"]
+        assert offsets["active_message_app_read_end"] <= offsets["handler_return"] <= offsets["response_start"]
+        assert offsets["response_start"] <= offsets["build_dialogue_warmup_start"]
+        assert offsets["build_dialogue_warmup_end"] <= offsets["request_exit"]
+        if case == "warm":
+            assert receipt["warmup"] == "ready"
+            assert receipt["app_storage"]["build_dialogue_warmup"]["history_active_pointer"]["count"] == 1
+            service.get_world_pointer.assert_called_once_with(world)
+            service.list_build_dialogue.assert_called_once_with(world, conversation)
+        else:
+            assert receipt["warmup"] == "already_warm"
+            assert receipt["app_storage"]["build_dialogue_warmup"] == {}
+    else:
+        assert response.status_code == (409 if case == "app_error" else 401)
+        assert "x-buddy-history-request" not in response.headers and receipt["rows"] is None
+        assert receipt["warmup"] == "not_scheduled"
+        assert "build_dialogue_warmup_start" not in offsets
+    if case != "warm":
+        service.get_world_pointer.assert_not_called()
+        service.list_build_dialogue.assert_not_called()
+
+
 def test_signed_out_request_is_rejected_before_route_execution() -> None:
     client, observed = _app(principal=None)
 

@@ -12,7 +12,10 @@ it("reads local marks only for the matching current turn with Diagnostics open",
   expect(timing.startSendWork("recovery-envelope")).toBeUndefined();
   finish?.();
   const refresh = timing.startHistoryRefresh()!;
-  refresh.start("active-message-request")?.();
+  const requestId = "2".repeat(32);
+  refresh.start("active-message-request")?.(requestId);
+  refresh.start("active-message-json")?.("3".repeat(32));
+  refresh.start("active-message-request")?.("not-an-id");
   const publication = refresh.publication("active-messages");
   refresh.finish("completed");
   timing.recordSavedPublication(publication, performance.now());
@@ -38,7 +41,11 @@ it("reads local marks only for the matching current turn with Diagnostics open",
     expect(sendWork).toHaveTextContent("Save recovery request");
     expect(sendWork).not.toHaveTextContent("Unobserved");
     expect(screen.getByRole("region", {name:"Browser saved reply delivery"})).toHaveTextContent("Active message page from refresh 1");
-    expect(screen.getByRole("table", {name:"Browser history refreshes"})).toHaveTextContent("Active messages request");
+    const history = screen.getByRole("table", {name:"Browser history refreshes"});
+    expect(history).toHaveTextContent("Active messages request");
+    expect(history).toHaveTextContent(requestId);
+    expect(history).not.toHaveTextContent("3".repeat(32));
+    expect(history).not.toHaveTextContent("not-an-id");
     expect(timing.startHistoryRefresh()).toBeUndefined();
     expect(read).toHaveBeenCalled();
 

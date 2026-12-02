@@ -340,6 +340,7 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
     application_state_dsn, monkeypatch
 ):
     from application_state.agent_conversation import repository as repo
+    from application_state.storage_observation import observe_storage
 
     service = AgentConversationService()
     cid = archive(service, 5, keep_active=True)
@@ -350,9 +351,11 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
 
     monkeypatch.setattr(repo, "_turn_from_row", forbidden)
     original = psycopg.Cursor.execute
+    selects = []
 
     def audited(cursor, query, *args, **kwargs):
         if isinstance(query, str) and query.lstrip().lower().startswith("select"):
+            selects.append(query)
             from application_state.agent_conversation.authored_reference_preview import SELECT as reference_select
             projections = query.replace(reference_select, "").replace(library._SAVED_STATBLOCK_PREVIEW_SELECT, "")
             if "AS variant_approval_requested" in projections:
@@ -377,6 +380,20 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
             "world-one", limit=2, before_sequence=page["next_before_sequence"]
         )
         archived = library.read_messages("world-one", cid, limit=2)
+        selects.clear()
+        plain = library.read_active_messages("world-one", limit=2, retry_lineage=True)
+        original_selects = selects.copy()
+        selects.clear()
+        with observe_storage() as measured:
+            observed = library.read_active_messages("world-one", limit=2, retry_lineage=True)
+    assert observed == plain
+    assert selects == original_selects
+    assert measured["sql_select"].count == len(original_selects)
+    assert measured["connection"].count == measured["commit"].count == 1
+    assert "sql_mutation" not in measured
+    for phase in ("history_active_pointer", "history_message_fetch", "history_message_references",
+                  "history_retry_lineage", "history_message_projection"):
+        assert measured[phase].count == 1 and measured[phase].failures == 0
     assert page["conversation_id"] == page["active_conversation_id"] == str(cid)
     assert page["pointer_revision"] == pointer.revision
     assert [row["sequence"] for row in page["messages"]] == [4, 5]

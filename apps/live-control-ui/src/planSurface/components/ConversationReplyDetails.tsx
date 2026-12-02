@@ -79,7 +79,7 @@ export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: 
       </p>}
       <p>{delivery.activeMessageRequests} active message requests observed. {delivery.omittedRefreshes} earlier refreshes omitted.</p>
       <table aria-label="Browser history refreshes">
-        <thead><tr><th>Refresh</th><th>Work</th><th>Start from Send</th><th>End from Send</th><th>Elapsed</th></tr></thead>
+        <thead><tr><th>Refresh</th><th>Work</th><th>Start from Send</th><th>End from Send</th><th>Elapsed</th><th>Server receipt</th></tr></thead>
         <tbody>{delivery.refreshes.map(refresh => <HistoryRefreshRows key={refresh.number} refresh={refresh} />)}</tbody>
       </table>
     </section>}
@@ -95,11 +95,11 @@ function HistoryRefreshRows({ refresh }: {
     <tr>
       <th scope="row">{refresh.number}</th>
       <td>Refresh {refresh.outcome ?? 'pending'}{refresh.omittedSteps > 0 && `, ${refresh.omittedSteps} steps omitted`}</td>
-      <td>{end(refresh.startMs)}</td><td>{end(refresh.endMs)}</td><td>{elapsed(refresh.startMs, refresh.endMs)}</td>
+      <td>{end(refresh.startMs)}</td><td>{end(refresh.endMs)}</td><td>{elapsed(refresh.startMs, refresh.endMs)}</td><td />
     </tr>
-    {refresh.work.map(({step, startMs, endMs}, index) => <tr key={index}>
+    {refresh.work.map(({step, startMs, endMs, serverRequestId}, index) => <tr key={index}>
       <td>{refresh.number}</td><th scope="row">{browserHistoryLabels[step]}</th>
-      <td>{end(startMs)}</td><td>{end(endMs)}</td><td>{elapsed(startMs, endMs)}</td>
+      <td>{end(startMs)}</td><td>{end(endMs)}</td><td>{elapsed(startMs, endMs)}</td><td>{serverRequestId}</td>
     </tr>)}
   </>;
 }
