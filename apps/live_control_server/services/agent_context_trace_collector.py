@@ -19,6 +19,7 @@ from application_state.agent_conversation.types import ProviderAttemptAuthorized
 from application_state.errors import ApplicationStateValidationError
 from apps.live_control_server.services.agent_context_compaction_report import ContextCompactionReport
 from apps.live_control_server.services.agent_conversation_context import ROUTE_MARKER
+from apps.live_control_server.services.agent_turn_trace import observed_claim_lock
 
 _OBSERVATION = TypeAdapter(ContextTraceObservation)
 # Exact APP-owned rejection reasons. Identity, fencing, validation and transport
@@ -112,7 +113,7 @@ class ContextTraceCollector:
                 return self.fence.service.append_context_trace(**self._binding(), observation=observation, **kwargs)
 
     def observe(self, fields: Mapping[str, Any]) -> None:
-        with self.fence.renewer._lock:
+        with observed_claim_lock(self.fence.renewer._lock):
             self._observe_locked(fields)
 
     def _observe_locked(self, fields: Mapping[str, Any]) -> None:
@@ -162,7 +163,7 @@ class ContextTraceCollector:
 
     def capture_prompt(self, view: Mapping[str, Any], authorization: Any, *, observe_authorization: bool = True) -> None:
         """Commit an exact request reference or refuse dispatch; never best effort."""
-        with self.fence.renewer._lock:
+        with observed_claim_lock(self.fence.renewer._lock):
             observation = self._prompt_reference(view, authorization)
             self.trace = self._append_observation_locked(observation)
             if observation not in self.trace.observations:
@@ -264,7 +265,7 @@ class ContextTraceCollector:
         """Correlate acknowledged SDK entry, never infer a join from call order."""
         if not isinstance(request_id, str) or not request_id.strip():
             return
-        with self.fence.renewer._lock:
+        with observed_claim_lock(self.fence.renewer._lock):
             if request_id in self.ambiguous_provider_requests:
                 return
             previous = self.provider_attempts_by_request.get(request_id)

@@ -47,6 +47,7 @@ MAX_APP_STORAGE_OPERATIONS = 96
 # A sourced turn with writer preparation and completion can exceed 64 rows.
 # The journal's byte limit still applies to the combined record.
 MAX_RETRIEVAL_WORK_INTERVALS = 96
+CLAIM_LOCK_WAIT_RESOLUTION_SECONDS = 0.0001
 
 _WRITER_WORK_OPERATIONS = frozenset({
     "build_writer_selection_response_settlement",
@@ -70,6 +71,8 @@ _WRITER_WORK_OPERATIONS = frozenset({
     "writer_answer_context",
     "writer_result_acceptance",
 })
+_CLAIM_LOCK_WAIT_OPERATIONS = frozenset({"sdk_entry_claim_lock_wait", "prompt_capture_claim_lock_wait"})
+_PRIORITY_WORK_OPERATIONS = _WRITER_WORK_OPERATIONS | _CLAIM_LOCK_WAIT_OPERATIONS
 _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "turn_admission_receipt_preparation",
     "pending_rules_restore",
@@ -95,7 +98,38 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "build_writer_selection_request_preparation",
     "build_writer_selection_authorization",
     "build_writer_selection_sending_acknowledgement",
-}) | _WRITER_WORK_OPERATIONS
+}) | _PRIORITY_WORK_OPERATIONS
+
+_claim_lock_wait_observer = ContextVar("claim_lock_wait_observer", default=None)
+
+
+@contextmanager
+def observe_claim_lock_waits(trace, operation):
+    observe = getattr(trace, "observe_claim_lock_wait", None)
+    token = _claim_lock_wait_observer.set((observe, operation) if observe is not None else None)
+    try:
+        yield
+    finally:
+        _claim_lock_wait_observer.reset(token)
+
+
+def observed_claim_lock(lock):
+    observer = _claim_lock_wait_observer.get()
+    return lock if observer is None else _measure_claim_lock(lock, *observer)
+
+
+@contextmanager
+def _measure_claim_lock(lock, observe, operation):
+    started = time.monotonic()
+    acquired = None
+    try:
+        with lock:
+            acquired = time.monotonic()
+            yield
+    finally:
+        # Record after releasing this acquisition.
+        if acquired is not None and acquired - started >= CLAIM_LOCK_WAIT_RESOLUTION_SECONDS:
+            observe(operation, started, acquired)
 _WORK_INTERVAL_KEYS = ("operation", "start_offset_ms", "end_offset_ms", "failed")
 
 _JEV_TRANSPORT_KEYS = (
@@ -618,9 +652,9 @@ def _log_metrics(value: Any, keys: Iterable[str]) -> dict[str, Any]:
     return _log_scalars(value, keys) if isinstance(value, Mapping) else {}
 
 
-def _discard_latest_non_writer_work(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+def _discard_latest_non_priority_work(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
     for index in range(len(rows) - 1, -1, -1):
-        if rows[index]["operation"] not in _WRITER_WORK_OPERATIONS:
+        if rows[index]["operation"] not in _PRIORITY_WORK_OPERATIONS:
             return rows.pop(index)
     return None
 
@@ -706,7 +740,7 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
     for key in ("spans", "retrieval_work", "model_calls", "app_storage", "jev_transport"):
         rows = out.get(key)
         while rows:
-            discarded = _discard_latest_non_writer_work(rows) if key == "retrieval_work" else None
+            discarded = _discard_latest_non_priority_work(rows) if key == "retrieval_work" else None
             if discarded is None:
                 discarded = rows.pop()
             row_bytes = len(trace_json_bytes(discarded).encode("utf-8"))
@@ -884,16 +918,7 @@ class AgentTurnTraceBuilder:
                 observer(self.trace_id, name, started, ended, failed)
             with self._host_work_lock:
                 if name in _RETRIEVAL_WORK_OPERATIONS:
-                    self._retrieval_work_interval_count += 1
-                    if (len(self._retrieval_work) < MAX_RETRIEVAL_WORK_INTERVALS
-                            or (name in _WRITER_WORK_OPERATIONS
-                                and _discard_latest_non_writer_work(self._retrieval_work) is not None)):
-                        self._retrieval_work.append({
-                            "operation": name,
-                            "start_offset_ms": round((started - self._started_mono) * 1000, 1),
-                            "end_offset_ms": round((ended - self._started_mono) * 1000, 1),
-                            "failed": failed,
-                        })
+                    self._record_work_interval(name, started, ended, failed=failed)
                 span = self._host_work_spans.get(name)
                 if span is None:
                     span = dict(span_id=new_span_id(), parent_span_id=None,
@@ -910,6 +935,23 @@ class AgentTurnTraceBuilder:
                 span["attributes"]["max_duration_ms"] = max(span["attributes"]["max_duration_ms"], duration)
                 if failed:
                     span["status"] = "error"
+
+    def _record_work_interval(self, operation: str, start: float, end: float, *, failed: bool) -> None:
+        self._retrieval_work_interval_count += 1
+        if (len(self._retrieval_work) < MAX_RETRIEVAL_WORK_INTERVALS
+                or (operation in _PRIORITY_WORK_OPERATIONS
+                    and _discard_latest_non_priority_work(self._retrieval_work) is not None)):
+            self._retrieval_work.append({
+                "operation": operation,
+                "start_offset_ms": round((start - self._started_mono) * 1000, 1),
+                "end_offset_ms": round((end - self._started_mono) * 1000, 1),
+                "failed": failed,
+            })
+
+    def observe_claim_lock_wait(self, operation: str, start: float, acquired: float) -> None:
+        if operation in _CLAIM_LOCK_WAIT_OPERATIONS:
+            with self._host_work_lock:
+                self._record_work_interval(operation, start, acquired, failed=False)
 
     def elapsed_ms(self) -> int:
         return max(0, int((time.monotonic() - self._started_mono) * 1000))

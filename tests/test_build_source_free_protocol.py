@@ -2651,7 +2651,7 @@ def pending_app_runtime_case(monkeypatch, *, seed=None, initial_request_json=Non
     adapter._broker_receipt = lambda: fence.turn.graph_context_receipt
     adapter._broker_execution = lambda: fence.turn.graph_context_execution
     adapter._is_build_turn = lambda: True
-    for name in ('record_prepared_build_decision', 'record_lifecycle', '_capture_prepared_prompt'):
+    for name in ('record_prepared_build_decision', 'record_lifecycle', '_record_lifecycle', '_capture_prepared_prompt'):
         setattr(adapter, name, MethodType(getattr(_PolicyExecutionAdapter, name), adapter))
     adapter.context_capture = ContextTraceCollector(fence, initial_trace=state.trace)
     try:
@@ -3428,7 +3428,7 @@ def pending_writer_dispatch_case(monkeypatch, *, source_free_work=None, lore_pag
         monkeypatch.setattr(state.service, 'append_context_trace', append_observation)
         monkeypatch.setattr(agent_prompt_evidence, 'store_prompt', lambda raw, **kwargs: uuid4())
         adapter.context_capture = ContextTraceCollector(adapter.fence, initial_trace=trace)
-        for name in ('record_lifecycle', '_capture_prepared_prompt', 'stop'):
+        for name in ('record_lifecycle', '_record_lifecycle', '_capture_prepared_prompt', 'stop'):
             setattr(adapter, name, MethodType(getattr(_PolicyExecutionAdapter, name), adapter))
         writer = PlanJevWriter(adapter, {}, rules, dialogue=getattr(adapter, 'app_test_dialogue', ()))
         body = {'model': writer.model, 'input': writer.messages, 'instructions': writer.instructions,
