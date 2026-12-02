@@ -658,6 +658,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
       act(() => observe!([mode === 'source-backed writing'
         ? { sequence: 2, stage: 'source', operation: 'search', label: null }
         : retrieval]));
+      const inline = await screen.findByRole('region', { name: 'Live retrieval trail' });
+      expect(inline.closest('article')).toHaveTextContent('Find Mossglade.');
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse retrieval trail' }));
+      expect(region()).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Trace · Retrieval trail' }));
       await screen.findByRole('region', { name: 'Live retrieval trail' });
       act(() => {
         reply!({ kind: 'context_ready' });
@@ -675,7 +680,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
         primary_work: { ...response.primary_work, kind: "build", object_id: "source-one" },
         answer: { ...response.answer, text },
       }));
-      expect(await screen.findByText(text)).toBeInTheDocument();
+      const completed = await screen.findByText(text);
+      expect(completed).toBeInTheDocument();
+      expect(screen.queryByText('Retrieval trail', {exact: true})).toBeNull();
+      const article = completed.closest('article')!;
+      fireEvent.click(within(article).getByText('Trace', {exact: true}));
+      expect(await within(article).findByText('Retrieval trail', {exact: true})).toBeInTheDocument();
     } else if (mode === 'stream interrupted') {
       act(() => observe!([retrieval]));
       await screen.findByRole('region', { name: 'Live retrieval trail' });
