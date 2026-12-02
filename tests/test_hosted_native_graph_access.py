@@ -421,13 +421,8 @@ def hosted(monkeypatch, request):
                or key[1] in {"/api/live/graph-authoring/object-kinds",
                              "/api/live/graph-authoring/prepare", "/api/live/graph-authoring/commit"}
                or key[1].startswith("/api/live/graph-authoring/document-relationship/")},
-            **{
-                (
-                    "POST",
-                    f"{EXPLORER}/{operation}",
-                ): access.resolve_hosted_explorer_world
-                for operation in OPERATIONS
-            },
+            **{("POST", f"{EXPLORER}/{operation}"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/{operation}")]
+               for operation in OPERATIONS},
             ("POST", INSPECTION): access.resolve_hosted_explorer_world,
             ("POST", "/api/live/native-graph-inspection/recap-page"): access.resolve_hosted_explorer_world,
             ("POST", "/api/live/native-graph-inspection/related-recaps"): access.resolve_hosted_explorer_world,
@@ -730,6 +725,42 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
     retry = x.client.request("POST", path)
     assert retry.status_code == 200, retry.text
     assert repository.get_head(reserved.native_world_id) == head
+    request = {
+        "managed_world_id": "managed", "native_world_id": reserved.native_world_id,
+        "binding_version": 1, "expected_revision_id": head.head_revision_id,
+        "operation_id": str(uuid4()), "kind": "create_object",
+        "name": "Hollow Bridge", "object_kind": "location",
+    }
+    prepared = x.client.post("prepare", json=request)
+    assert prepared.status_code == 200, prepared.text
+    assert prepared.json()["status"] == "prepared"
+    operation = {key: request[key] for key in ("managed_world_id", "operation_id")}
+    committed = x.client.post("confirm", json=operation)
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["status"] == "committed"
+    reopened = x.client.post("graph", json={"managed_world_id": "managed"})
+    assert reopened.status_code == 200, reopened.text
+    assert any(node["name"] == "Hollow Bridge" for node in reopened.json()["graph"]["nodes"])
+    bridge_id = committed.json()["created_node_id"]
+    second = {**request, "expected_revision_id": reopened.json()["graph"]["revision_id"],
+              "operation_id": str(uuid4()), "name": "Mira", "object_kind": "person"}
+    assert x.client.post("prepare", json=second).json()["status"] == "prepared"
+    second_result = x.client.post("confirm", json={key: second[key] for key in ("managed_world_id", "operation_id")})
+    assert second_result.status_code == 200, second_result.text
+    person_id = second_result.json()["created_node_id"]
+    graph = second_result.json()["graph"]["graph"]
+    connection = {"managed_world_id": "managed", "native_world_id": reserved.native_world_id,
+                  "binding_version": 1, "expected_revision_id": graph["revision_id"],
+                  "operation_id": str(uuid4()), "kind": "connect", "source_id": person_id,
+                  "target_id": bridge_id, "predicate": "located_in"}
+    prepared = x.client.post("prepare", json=connection)
+    assert prepared.status_code == 200, prepared.text
+    assert prepared.json()["status"] == "prepared"
+    result = x.client.post("confirm", json={key: connection[key] for key in ("managed_world_id", "operation_id")})
+    assert result.status_code == 200, result.text
+    reopened = x.client.post("graph", json={"managed_world_id": "managed"})
+    assert any(edge["source_id"] == person_id and edge["target_id"] == bridge_id
+               for edge in reopened.json()["graph"]["edges"])
 
 
 def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activation(hosted, monkeypatch):
@@ -955,13 +986,10 @@ def test_introspected_owner_reads_actual_native_graph_without_writes(hosted):
         == x.lane.repo.get_head(result["native_world_id"]).head_revision_id
     )
     assert result["graph"]["nodes"] == []
-    assert result["graph"]["capabilities"] == {
-        "create": False,
-        "connect": False,
-        "rename": False,
-        "delete": False,
-        "object_kinds": [],
-    }
+    capabilities = result["graph"]["capabilities"]
+    assert capabilities["create"] and capabilities["connect"]
+    assert "person" in capabilities["object_kinds"]
+    assert not capabilities["rename"] and not capabilities["delete"]
     assert x.app.dependency_overrides == {}
     assert x.catalog_reads and len(x.client.dms_requests) == 1
     outbound = x.client.dms_requests[0]

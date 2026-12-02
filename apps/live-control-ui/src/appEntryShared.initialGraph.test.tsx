@@ -9,10 +9,10 @@ vi.mock("./nativeGraphDemo/managedNativeGraphApi", () => ({
   createManagedNativeGraphApi: () => ({ api: { readGraph }, invalidate: vi.fn() }),
 }));
 vi.mock("./auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({ status: "authenticated" }) }));
-vi.mock("./ui/deferredComponent", () => ({ deferredComponent: () => ({ api }: { api: { readInitialGraph: () => Promise<string> } }) => {
+vi.mock("./ui/deferredComponent", () => ({ deferredComponent: () => ({ api, readOnly }: { api: { readInitialGraph: () => Promise<string> }; readOnly?: boolean }) => {
   const [state, setState] = useState("loading");
   useEffect(() => { void api.readInitialGraph().then(setState, () => setState("failed")); }, [api]);
-  return <div>{state}</div>;
+  return <div data-testid="graph-readonly" data-readonly={String(Boolean(readOnly))}>{state}</div>;
 } }));
 
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
@@ -25,6 +25,7 @@ it("reads the activated Graph without reusing a delayed pre-activation failure",
   await waitFor(() => expect(readGraph).toHaveBeenCalledTimes(1));
   view.rerender(<WarmWorldGraphProvider worldId="new-world"><ManagedWorldGraph worldTitle="World" stateScopeId="world" openBuildHref="/build" freshInitialRead /></WarmWorldGraphProvider>);
   expect(await screen.findByText("fresh graph")).toBeTruthy();
+  expect(screen.getByTestId("graph-readonly").getAttribute("data-readonly")).toBe("false");
   rejectOld(new Error("not active yet"));
   await waitFor(() => expect(screen.getByText("fresh graph")).toBeTruthy());
   expect(screen.queryByText("failed")).toBeNull();

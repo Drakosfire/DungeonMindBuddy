@@ -57,16 +57,7 @@ def graph(
         NativeGraphPrincipal, Depends(native_graph_explorer_dependency)
     ],
 ):
-    result = _call(service.graph, body, principal)
-    if principal.auth_method == "hosted_owner":
-        result["graph"]["capabilities"] = {
-            "create": False,
-            "connect": False,
-            "rename": False,
-            "delete": False,
-            "object_kinds": [],
-        }
-    return result
+    return _call(service.graph, body, principal)
 
 
 @router.post("/prepare")
