@@ -683,7 +683,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(screen.queryByText('Retrieval trail', {exact: true})).toBeNull();
       const article = completed.closest('article')!;
       fireEvent.click(within(article).getByText('Trace', {exact: true}));
-      expect(await within(article).findByText('Retrieval trail', {exact: true})).toBeInTheDocument();
+      expect(await within(article).findByRole('region', {name: 'Retrieval evidence'})).toBeInTheDocument();
     } else if (mode === 'stream interrupted') {
       act(() => observe!([retrieval]));
       await screen.findByRole('region', { name: 'Live retrieval trail' });

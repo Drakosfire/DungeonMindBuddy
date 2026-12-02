@@ -379,7 +379,7 @@ function indexPassages(trace: BuddyTurnContextTrace | undefined) {
   return index
 }
 
-export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: readonly RetrievalStep[]; trace?: BuddyTurnContextTrace; active?: boolean }) {
+export function BuddyRetrievalReplay({ steps, trace, active = true, graphFirst = false }: { steps: readonly RetrievalStep[]; trace?: BuddyTurnContextTrace; active?: boolean; graphFirst?: boolean }) {
   const [index, setIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
   useEffect(() => { if (!active) setPlaying(false) }, [active])
@@ -601,36 +601,40 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
     return stepLabel(item)
   }
   const replay = (
-    <section className="buddy-retrieval-replay buddy-crawl" aria-label="Retrieval replay">
-      {step.source && <RetrievalSourceBeat {...step.source} />}
-      {!step.intent && !step.source && <div data-wide={spacious}>
+    <section className="buddy-retrieval-replay buddy-crawl" data-graph-first={graphFirst || undefined} aria-label="Retrieval replay">
+      {graphFirst && step.intent && <RetrievalIntent {...step.intent} />}
+      {!step.intent && (!step.source || graphFirst && rows.objects.size > 0) && <div data-wide={spacious || graphFirst}>
         <Trail layout={rows} active={index} wide={spacious} resolve={resolve} pruned={prunedIds} inspect={inspect} inspectedId={inspectedId} reveal={steps.some(item => item.hop || item.pruning)} />
       </div>}
+      {step.source && <RetrievalSourceBeat {...step.source} />}
       <div className="buddy-retrieval-replay__controls">
-        <button type="button" aria-label="Play" title="Play" disabled={playing || steps.length < 2} onClick={() => {
+        <button type="button" aria-label={graphFirst && playing ? "Pause" : "Play"} title={graphFirst && playing ? "Pause" : "Play"} disabled={(!graphFirst && playing) || steps.length < 2} onClick={() => {
+          if (graphFirst && playing) { setPlaying(false); return }
           if (last) select(0)
           setPlaying(true)
-        }}><span aria-hidden="true">▶</span></button>
-        <button type="button" aria-label="Pause" title="Pause" disabled={!playing} onClick={() => setPlaying(false)}><span aria-hidden="true">Ⅱ</span></button>
+        }}><span aria-hidden="true">{graphFirst && playing ? "Ⅱ" : "▶"}</span></button>
+        {!graphFirst && <button type="button" aria-label="Pause" title="Pause" disabled={!playing} onClick={() => setPlaying(false)}><span aria-hidden="true">Ⅱ</span></button>}
         <button type="button" aria-label="Previous step" title="Previous step" disabled={index === 0} onClick={() => select(index - 1)}><span aria-hidden="true">⏮</span></button>
         <button type="button" aria-label="Next step" title="Next step" disabled={last} onClick={() => select(index + 1)}><span aria-hidden="true">⏭</span></button>
-        {!poppedOut && <button type="button" aria-expanded={wide} aria-label={wide ? "Collapse" : "Expand"} title={wide ? "Collapse" : "Expand"} onClick={() => setWide(value => !value)}><span aria-hidden="true">{wide ? "−" : "+"}</span></button>}
+        {!graphFirst && !poppedOut && <button type="button" aria-expanded={wide} aria-label={wide ? "Collapse" : "Expand"} title={wide ? "Collapse" : "Expand"} onClick={() => setWide(value => !value)}><span aria-hidden="true">{wide ? "−" : "+"}</span></button>}
         {poppedOut
           ? <button type="button" autoFocus aria-label="Return to conversation" title="Return to conversation" onClick={restoreInline}><span aria-hidden="true">↙</span></button>
           : <button ref={popoutTrigger} type="button" aria-haspopup="dialog" aria-label="Pop out replay" title="Pop out replay" onClick={() => setPoppedOut(true)}><span aria-hidden="true">↗</span></button>}
         <span role="status">Step {index + 1} of {steps.length}</span>
+        {graphFirst && <input aria-label="Replay step" type="range" min={1} max={steps.length}
+          value={index + 1} aria-valuetext={`Step ${index + 1} of ${steps.length}: ${readableStep(step, index)}`} onChange={event => select(event.currentTarget.valueAsNumber - 1)} />}
       </div>
       {wide && trace && trace.writer_evidence_sequences == null && !steps.some(item => item.writerEvidence) && <p>Writer evidence was unavailable for this attempt.</p>}
-      <p className="buddy-retrieval-replay__caption">{readableStep(step, index)}</p>
-      {step.intent && <RetrievalIntent {...step.intent} />}
-      {!step.intent && !step.source && <p className="buddy-retrieval-replay__legend">
+      {(!graphFirst || !step.source && !step.intent) && <p className="buddy-retrieval-replay__caption">{readableStep(step, index)}</p>}
+      {!graphFirst && step.intent && <RetrievalIntent {...step.intent} />}
+      {!graphFirst && !step.intent && !step.source && <p className="buddy-retrieval-replay__legend">
         <strong>Current step</strong> · Faded: visited · Dashed: excluded
       </p>}
-      <details>
+      {!graphFirst && <details>
         <summary>How playback works</summary>
         <p>Playback advances at a steady pace. Recorded arrows show discovery hops in their saved order. The replay groups discovery before other activity when the capture does not establish a shared sequence.</p>
-      </details>
-      <ol ref={list} className="buddy-retrieval-replay__steps" aria-label="Recorded retrieval steps">
+      </details>}
+      {!graphFirst && <ol ref={list} className="buddy-retrieval-replay__steps" aria-label="Recorded retrieval steps">
         {steps.map((item, position) => (
           <li key={stepKey(item)} data-replay-active={position === index ? true : undefined}>
             <button type="button" aria-current={position === index ? 'step' : undefined}
@@ -638,7 +642,7 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
               {!item.native && showsLookupResult(item) && writerObservations.has(item.sequence) && <strong> · Writer evidence</strong>}</button>
           </li>
         ))}
-      </ol>
+      </ol>}
       {showNodeDialog && inspected && inspectedNode && <dialog ref={nodeDialog}
         className="buddy-retrieval-replay__node-details" aria-label="Replay node details"
         onCancel={event => { event.preventDefault(); event.stopPropagation(); dismissNode() }}
