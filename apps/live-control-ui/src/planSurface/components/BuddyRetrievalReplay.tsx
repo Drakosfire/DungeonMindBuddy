@@ -18,7 +18,7 @@ export type RetrievalStep = Pick<GraphStep, 'sequence' | 'revision_pin' | 'reque
     writerEvidence?: boolean
     frame?: string
     hop?: { relationship_id: string; from_node_id: string; to_node_id: string }
-    source?: { operation: "search" | "read"; label: string | null }
+    source?: { operation: "search" | "read"; label: string | null; separatelyOrdered?: boolean }
     intent?: NonNullable<BuddyTurnContextTrace['retrieval_intent']>
     pruning?: { reason: string; total: number; ids: string[] }
   }
@@ -47,10 +47,12 @@ export function RetrievalIntent({ options, selected }: NonNullable<BuddyTurnCont
   </div>
 }
 
-export function RetrievalSourceBeat({ operation, label }: NonNullable<RetrievalStep['source']>) {
-  return <p className="buddy-crawl__source-beat">{operation === 'search'
+export function RetrievalSourceBeat({ operation, label, separatelyOrdered }: NonNullable<RetrievalStep['source']>) {
+  return <div className="buddy-crawl__source-beat"><p>{operation === 'search'
     ? 'Searching saved World sources…'
     : label ? `Reading ${label}` : 'Reading a saved World source…'}</p>
+    {separatelyOrdered && <small>The saved trace records source order separately from graph steps.</small>}
+  </div>
 }
 
 export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
@@ -117,12 +119,13 @@ export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
     const search = match[1] === 'search'
     const label = search ? null : event.item_ids[1]?.trim() || null
     return [{ ...discoveryFrame(search ? 'Search saved World sources' : label ? `Read ${label}` : 'Read a saved World source', []),
-      sequence: event.sequence, source: { operation: search ? 'search' : 'read', label } }]
+      sequence: event.sequence, source: { operation: search ? 'search' : 'read', label,
+        separatelyOrdered: steps.length > 0 || Boolean(discovery?.hops.length) } }]
   })
   const intent = trace.retrieval_intent
     ? [{ ...discoveryFrame('How Buddy looked for context', []), intent: trace.retrieval_intent }] : []
-  const recorded = [...steps, ...sourceSteps].sort((left, right) =>
-    (left.source ? left.sequence : order(left)) - (right.source ? right.sequence : order(right)))
+  // Native graph steps use ledger order. Source activity has only observation order.
+  const recorded = [...steps, ...sourceSteps.sort((left, right) => left.sequence - right.sequence)]
   if (!discovery?.hops.length) return [...intent, ...recorded]
   return [
     ...intent,
@@ -229,7 +232,7 @@ function displayNodeName(node: RetrievalStep['result']['nodes'][number]) {
 export function layoutTrail(steps: readonly {
   hop?: RetrievalStep['hop'];
   result: Pick<RetrievalStep['result'], 'nodes' | 'discovery_relationship_ids' | 'relationships'>;
-}[], fixedColumns?: number) {
+}[]) {
   const objects = new Map<string, { node: RetrievalStep['result']['nodes'][number]; visits: number[]; x: number; y: number }>()
   for (const [position, step] of steps.entries()) {
     for (const node of step.result.nodes) {
@@ -255,14 +258,16 @@ export function layoutTrail(steps: readonly {
       return from && to ? [{ id: edge.relationship_id, from, to, directed: false }] : []
     })
   })
-  const columns = fixedColumns ?? Math.max(1, Math.ceil(Math.sqrt(objects.size * 1.65)))
-  let offset = 0
-  for (const object of objects.values()) {
-    object.x = 44 + (offset % columns) * 88
-    object.y = 44 + Math.floor(offset / columns) * 88
-    offset += 1
+  // Keep the demo's branched arrangement as the trail grows, extending it
+  // downward in fixed groups so an arriving node cannot move earlier nodes.
+  const slots = [[79, 99], [259, 62], [259, 155], [438, 99], [438, 159], [79, 164]]
+  const rowHeight = 215
+  for (const [offset, object] of [...objects.values()].entries()) {
+    const [x, y] = slots[offset % slots.length]
+    object.x = x
+    object.y = y + Math.floor(offset / slots.length) * rowHeight
   }
-  return { objects, edgesByStep, width: columns * 88, height: Math.max(88, Math.ceil(objects.size / columns) * 88) }
+  return { objects, edgesByStep, width: 528, height: Math.max(1, Math.ceil(objects.size / slots.length)) * rowHeight }
 }
 
 function keepStepVisible(pane: HTMLElement | null) {
@@ -312,10 +317,19 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
           const dy = to.y - from.y
           const distance = Math.hypot(dx, dy)
           const inset = distance > 0 ? Math.min(13 / distance, 0.45) : 0
-          return <line key={`${position}:${id}`} className="buddy-retrieval-replay__hop" aria-hidden="true"
+          const startX = from.x + dx * inset
+          const startY = from.y + dy * inset
+          const endX = to.x - dx * inset
+          const endY = to.y - dy * inset
+          const bend = Math.min(24, distance / 5)
+          const controlX = (startX + endX) / 2 - (distance ? dy / distance * bend : 0)
+          const controlY = (startY + endY) / 2 + (distance ? dx / distance * bend : 0)
+          return <path key={`${position}:${id}`} className="buddy-retrieval-replay__hop" aria-hidden="true"
             pathLength="1" data-current-hop={directed && position === active || undefined}
             opacity={position === active ? 1 : 0.28} markerEnd={directed ? `url(#${arrow})` : undefined}
-            x1={from.x + dx * inset} y1={from.y + dy * inset} x2={to.x - dx * inset} y2={to.y - dy * inset} />
+            d={directed
+              ? `M ${startX} ${startY} Q ${controlX} ${controlY} ${endX} ${endY}`
+              : `M ${startX} ${startY} L ${endX} ${endY}`} />
         }))}
       {[...layout.objects.values()].map(({ node, visits, x, y }) => {
         const current = visits.includes(active)
@@ -409,7 +423,7 @@ export function BuddyRetrievalReplay({ steps, trace, active = true }: { steps: r
   const list = useRef<HTMLOListElement>(null)
   const passagesByEvidence = useMemo(() => indexPassages(trace), [trace])
   const writerObservations = useMemo(() => new Set(trace?.writer_evidence_sequences ?? []), [trace?.writer_evidence_sequences])
-  const rows = useMemo(() => layoutTrail(steps, 6), [steps])
+  const rows = useMemo(() => layoutTrail(steps), [steps])
   const nativeBySequence = useMemo(() => new Map(
     trace?.native_assertion_steps?.map(step => [step.sequence, step]),
   ), [trace])

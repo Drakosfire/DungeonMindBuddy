@@ -92,6 +92,7 @@
 .buddy-retrieval-replay__canvas [role="button"] { cursor: pointer; }
 
 .buddy-retrieval-replay__hop {
+  fill: none;
   stroke: var(--crawl-gold);
   stroke-width: 2;
   vector-effect: non-scaling-stroke;

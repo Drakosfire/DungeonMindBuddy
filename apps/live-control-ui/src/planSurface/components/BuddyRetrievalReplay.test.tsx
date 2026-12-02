@@ -246,17 +246,17 @@ it('reveals recorded seeds, draws directed hops in order, and explains object-li
   const position = seed.getAttribute('transform')
   const next = screen.getByRole('button', { name: 'Next step' })
   expect(within(trail).getAllByRole('button')).toHaveLength(1)
-  expect(trail.querySelectorAll('line')).toHaveLength(0)
+  expect(trail.querySelectorAll('.buddy-retrieval-replay__hop')).toHaveLength(0)
   fireEvent.click(next)
   expect(within(trail).getByRole('button', { name: 'Mossglade' })).toBeInTheDocument()
   expect(within(screen.getByRole('list', { name: 'Recorded retrieval steps' }))
     .getByRole('button', { name: 'Caelynn → Mossglade' })).toHaveAttribute('aria-current', 'step')
-  const arrow = trail.querySelector('line')!
+  const arrow = trail.querySelector('.buddy-retrieval-replay__hop')!
   expect(arrow).toHaveAttribute('marker-end')
-  expect(arrow).toHaveAttribute('x1', '57')
+  expect(arrow.getAttribute('d')).toMatch(/^M .+ Q /)
   expect(arrow).toHaveAttribute('data-current-hop', 'true')
   fireEvent.click(next)
-  expect(trail.querySelectorAll('line')).toHaveLength(2)
+  expect(trail.querySelectorAll('.buddy-retrieval-replay__hop')).toHaveLength(2)
   expect(Number(arrow.getAttribute('opacity'))).toBeLessThan(1)
   fireEvent.click(next)
   fireEvent.click(next)
@@ -477,5 +477,20 @@ it('replays issued recap work without naming the search query or drawing graph h
   expect(screen.queryByText(/private search query/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Next step' }))
   expect(screen.getByText('Reading Session 3 recap')).toBeInTheDocument()
-  expect(container.querySelectorAll('line')).toHaveLength(0)
+  expect(container.querySelectorAll('.buddy-retrieval-replay__hop')).toHaveLength(0)
+})
+
+it('keeps native ledger and saved-source observation ordering separate', () => {
+  const trace = {
+    native_assertion_steps: [{ sequence: 100, revision_id: 'revision', subject_ids: [], assertion_ids: [], unavailable_count: 0 }],
+    observations: [
+      { sequence: 8, kind: 'context_decision', action: 'expanded',
+        policy_version: 'native_source_section_read_progress_v2', item_ids: ['second', 'Session 2 recap'] },
+      { sequence: 5, kind: 'context_decision', action: 'expanded',
+        policy_version: 'native_source_search_progress_v1', item_ids: ['search'] },
+    ],
+  } as BuddyTurnContextTrace
+  const steps = replaySteps(trace)
+  expect(steps.map(step => step.sequence)).toEqual([100, 5, 8])
+  expect(steps.slice(1).map(step => step.source?.separatelyOrdered)).toEqual([true, true])
 })

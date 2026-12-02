@@ -22,7 +22,7 @@ export default function BuddyLiveRetrieval({ frames }: { frames: readonly Retrie
         { node_id: frame.to_id, label: frame.to_label ?? '', kind: 'object' },
       ],
     },
-  } : { result: { nodes: [] } }), 6), [frames])
+  } : { result: { nodes: [] } })), [frames])
 
   const frame = frames[index]
   if (!frame) return null
