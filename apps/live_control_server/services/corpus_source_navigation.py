@@ -2,6 +2,7 @@
 from hashlib import sha256
 from contextlib import ExitStack, closing, nullcontext
 from collections import Counter
+from functools import partial
 from types import SimpleNamespace
 from uuid import uuid4
 from application_state.agent_conversation import types as t
@@ -799,16 +800,23 @@ class NativeBodyNavigation:
         unavailable. Prior decisions and merely similar sources cannot satisfy it.
         """
         from application_state.agent_conversation.build_pending_native import read_selection as current_selection
-        from application_state.agent_conversation.native_corpus import selected_batch_covering_reads
+        if not handle.startswith('native-body:'):
+            return False
         owner = self.adapter.fence.renewer
         with owner._lock:
             if owner._session is not None:
                 return owner._session.covers_source_selection(handle, current_selection_only=current_selection_only)
             turn = self.adapter.fence.turn
+        return self._selection_covers_section(turn.graph_context_execution, current_selection(turn), handle,
+            current_selection_only=current_selection_only)
+
+    @staticmethod
+    def _selection_covers_section(execution, selection, handle, *, current_selection_only=False):
+        from application_state.agent_conversation.native_corpus import selected_batch_covering_reads
         from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
-        execution = turn.graph_context_execution
+
         return bool(selected_batch_covering_reads(
-            execution, current_selection(turn), handle,
+            execution, selection, handle,
             require_passage=type(getattr(execution.policy, "action", None)) in (NativePlanActionV2, NativePlanActionV3),
             current_selection_only=current_selection_only,
         ))
@@ -853,7 +861,7 @@ class NativeBodyNavigation:
         from .native_retrieval_activity import observe_native_retrieval, observe_native_retrieval_completions
         completed_handles = set()
         for index, handle in enumerate(handles):
-            if handle in completed_handles or handle not in offered or self._fulfilled_in_current_selection(handle):
+            if handle in completed_handles or handle not in offered:
                 continue  # Its exact text was already read in this selected batch.
             with a.fence.renewer._lock:
                 session = a.fence.renewer._session
@@ -880,16 +888,27 @@ class NativeBodyNavigation:
                     operation = 'source_search'
                     label = user_text  # Exact query used by the native lexical-search owner.
                 else:
+                    from application_state.agent_conversation.build_pending_native import read_selection as current_selection
+
+                    # Plan uses its private session owner. Otherwise resolve the
+                    # selection once from the exact Turn under the claim lock.
+                    # Coverage may change after another group settles.
+                    if turn is None:
+                        covered = self._fulfilled_in_current_selection
+                    else:
+                        selection = current_selection(turn)
+                        covered = partial(self._selection_covers_section, turn.graph_context_execution, selection)
+                    if covered(handle):
+                        continue
                     if handle.startswith("native-full-document:"):
                         catalog_sha, section, kind = handle.removeprefix("native-full-document:"), None, "full_document"
                     else:
                         catalog_sha, section = handle.removeprefix("native-body:").split(":", 1)
                         kind = "section"
-                    from application_state.agent_conversation.build_pending_native import read_selection as current_selection
                     if turn is not None:
                         _, search, _, _ = self._events(turn)
                         search_event_id = search.event_id
-                        selection_handles = tuple(current_selection(turn).selected_handles)
+                        selection_handles = tuple(selection.selected_handles)
                         catalog = next(row for row in search.catalogs if row.catalog_sha256 == catalog_sha)
                     else:
                         search_event_id, selection_handles, catalog = session.source_batch_catalog(catalog_sha)
@@ -901,8 +920,8 @@ class NativeBodyNavigation:
                         for following, selected in zip(handles[index + 1:], following_selections):
                             if following != selected or not following.startswith('native-body:'):
                                 break
-                            if self._fulfilled_in_current_selection(following):
-                                if not self._fulfilled_in_current_selection(following, current_selection_only=True):
+                            if covered(following):
+                                if not covered(following, current_selection_only=True):
                                     break
                                 completed_handles.add(following)
                                 continue

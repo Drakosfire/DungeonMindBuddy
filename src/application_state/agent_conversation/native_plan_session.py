@@ -332,25 +332,26 @@ class NativePlanSession:
 
     def source_batch_catalog(self, catalog_sha256):
         from .native_corpus import NativeBodySearchObservedV1
-        from .plan_jev_decision import current_selection
+        from .native_retrieval import _current_selection_from_execution
 
         with self._lock:
             self._require_live()
-            turn = self._committed
-            search = next(event for event in turn.graph_context_execution.events
+            execution = self._committed.graph_context_execution
+            search = next(event for event in execution.events
                           if isinstance(event, NativeBodySearchObservedV1))
             catalog = next(row for row in search.catalogs if row.catalog_sha256 == catalog_sha256)
-            return search.event_id, tuple(current_selection(turn).selected_handles), deepcopy(catalog)
+            selection = _current_selection_from_execution(execution)
+            return search.event_id, tuple(selection.selected_handles), deepcopy(catalog)
 
     def covers_source_selection(self, handle, *, current_selection_only=False):
         from .native_corpus import selected_batch_covering_reads
-        from .plan_jev_decision import current_selection
+        from .native_retrieval import _current_selection_from_execution
 
         with self._lock:
             self._require_live()
-            turn = self._committed
-            execution = turn.graph_context_execution
-            return bool(selected_batch_covering_reads(execution, current_selection(turn), handle,
+            execution = self._committed.graph_context_execution
+            selection = _current_selection_from_execution(execution)
+            return bool(selected_batch_covering_reads(execution, selection, handle,
                 require_passage=type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3),
                 current_selection_only=current_selection_only))
 
