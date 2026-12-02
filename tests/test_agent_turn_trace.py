@@ -446,6 +446,31 @@ def test_retained_trace_allowlist_size_and_unknown_accounting():
     assert saved['spans'][0]['attributes'] == {'count': 2}
 
 
+def test_retained_jev_transport_bounds_attempt_count_and_keeps_only_host_timings(monkeypatch):
+    from apps.live_control_server.services import agent_turn_trace as module
+
+    logs = []
+    monkeypatch.setattr(module, 'emit_baseline_trace_log',
+        lambda value: logs.append(module.retained_trace_payload(value)))
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id='client',
+        runtime='test', backend='test', mode='graph')
+    limit = module.MAX_JEV_TRANSPORT_ATTEMPTS
+    for index in range(limit + 1):
+        trace.observe_jev_transport(str(index), 'dispatch')
+        trace.observe_jev_transport(str(index), 'response_headers')
+    trace.observe_jev_transport('no-dispatch', 'response_headers')
+    trace._jev_transport['0']['body'] = PRIVACY_SENTINEL
+    public = trace.finalize_and_log(status='ok')
+    assert 'jev_transport' not in public
+    saved, = logs
+    assert saved['retention']['complete'] is False
+    assert saved['retention']['original_jev_transport_attempts'] == limit + 1
+    assert len(saved['jev_transport']) == limit
+    assert [row['provider_attempt_id'] for row in saved['jev_transport']] == list(map(str, range(limit)))
+    assert 'body' not in saved['jev_transport'][0]
+    assert len(('dmb_agent_turn_trace ' + trace_json_bytes(saved)).encode()) <= module.MAX_LOG_BYTES
+
+
 def test_failed_log_attempt_does_not_change_response_or_repeat(monkeypatch):
     import apps.live_control_server.services.agent_turn_trace as module
     calls = []

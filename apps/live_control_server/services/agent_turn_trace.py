@@ -32,6 +32,17 @@ UsageStatus = Literal["reported", "partial", "unavailable"]
 CostStatus = Literal["estimated", "partial", "reported", "no_provider_fee", "unavailable"]
 CallStatus = Literal["ok", "error"]
 SpanStatus = Literal["ok", "error", "unavailable"]
+JevTransportMilestone = Literal[
+    "dispatch", "response_headers", "response_acknowledged", "response_body",
+    "transport_interrupted", "response_body_interrupted",
+]
+MAX_JEV_TRANSPORT_ATTEMPTS = 32
+
+_JEV_TRANSPORT_KEYS = (
+    "provider_attempt_id", "dispatch_offset_ms", "response_headers_offset_ms",
+    "response_acknowledged_offset_ms", "response_body_offset_ms",
+    "transport_interrupted_offset_ms", "response_body_interrupted_offset_ms",
+)
 
 _PRIVACY_KEY_DENY = frozenset(
     {
@@ -579,6 +590,12 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
         out["spans"].append(row)
     out["retention"] = {"scope": "allowlisted_metadata", "complete": True, "original_model_calls": len(calls),
                         "original_spans": len(spans)}
+    if attempts := trace.get("jev_transport_attempt_count", 0):
+        rows = trace.get("jev_transport", ())
+        out["jev_transport"] = [_log_scalars(row, _JEV_TRANSPORT_KEYS) for row in rows]
+        out["retention"]["original_jev_transport_attempts"] = attempts
+        if len(rows) != attempts:
+            out["retention"]["complete"] = False
     # Error fallback's empty call list does not establish absence of dispatch.
     if trace.get("status") != "ok" and not calls:
         out["usage"]["model_call_count"] = None
@@ -590,6 +607,8 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
             out["spans"].pop()
         elif out["model_calls"]:
             out["model_calls"].pop()
+        elif out.get("jev_transport"):
+            out["jev_transport"].pop()
         else:
             # Even unexpected metric growth must not exceed the journal bound.
             for key in ("context_summary", "usage", "cost"):
@@ -640,6 +659,21 @@ class AgentTurnTraceBuilder:
         self._host_work_spans: dict[str, dict[str, Any]] = {}
         self._host_work_lock = Lock()
         self._first_jev_dispatch_recorded = False
+        self._jev_transport: dict[str, dict[str, str | float]] = {}
+        self._jev_transport_attempt_count = 0
+
+    def observe_jev_transport(self, attempt_id: str, milestone: JevTransportMilestone) -> None:
+        """Record in-process offsets from trace start, including unfinished attempts."""
+        offset = round((time.monotonic() - self._started_mono) * 1000, 1)
+        if milestone == "dispatch":
+            self._jev_transport_attempt_count += 1
+            if len(self._jev_transport) < MAX_JEV_TRANSPORT_ATTEMPTS:
+                self._jev_transport[attempt_id] = {
+                    "provider_attempt_id": attempt_id, "dispatch_offset_ms": offset,
+                }
+            self.mark_first_jev_dispatch()
+        elif row := self._jev_transport.get(attempt_id):
+            row.setdefault(f"{milestone}_offset_ms", offset)
 
     def mark_first_jev_dispatch(self) -> None:
         """Record the first outbound transport entry, after dispatch authorization."""
@@ -933,7 +967,9 @@ class AgentTurnTraceBuilder:
                     })
                     for span in trace["spans"]
                 ]
-                emit_baseline_trace_log(dict(trace, spans=logged_spans, correlation=dict(self.correlation)))
+                emit_baseline_trace_log(dict(trace, spans=logged_spans, correlation=dict(self.correlation),
+                    jev_transport=tuple(self._jev_transport.values()),
+                    jev_transport_attempt_count=self._jev_transport_attempt_count))
             except Exception:
                 # Observability must neither change authority nor trigger a provider replay.
                 pass

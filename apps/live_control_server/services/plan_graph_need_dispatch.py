@@ -92,7 +92,7 @@ class PlanGraphNeedDispatch:
     async def run(self, *, transport=None, api_key=None):
         trace = getattr(self.adapter, 'trace', None)
         client = decision_client(authorize=self.authorize, record=self.record, transport=transport, api_key=api_key,
-            on_dispatch=getattr(trace, 'mark_first_jev_dispatch', None))
+            trace=trace)
         started = perf_counter()
         try:
             result = await client.decide(prepare_decision(self.parent))

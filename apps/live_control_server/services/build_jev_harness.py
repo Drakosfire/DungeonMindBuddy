@@ -730,12 +730,10 @@ class BuildJevHarness:
         def dispatch_started():
             nonlocal opening_dispatched
             opening_dispatched = True
-            if trace is not None:
-                trace.mark_first_jev_dispatch()
 
         client = decision_client(
             authorize=authorize, record=record, select_context=select_context,
-            transport=self.decision_transport,
+            transport=self.decision_transport, trace=trace,
             on_dispatch=dispatch_started,
         )
         started = time.perf_counter()
