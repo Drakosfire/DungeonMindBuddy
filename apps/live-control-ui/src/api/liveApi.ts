@@ -161,7 +161,7 @@ import type {
   ThreatQueryHydrationResponseV1,
 } from "./types";
 import { normalizeHermesOutboundConversationHistory } from "../agentInteraction/hermesConversationHistory";
-import type { ObserveHistoryStep } from "../agentInteraction/browserReplyTiming";
+import type { ObserveHistoryStep, ObservePlanRevisionStep } from "../agentInteraction/browserReplyTiming";
 import { WORLD_GRAPH_REVISION_COMMITTED_EVENT } from "../worldGraph/worldGraphRevisionEvents";
 import { shareInFlightRead, startReadWave } from "./inFlightReads";
 
@@ -1862,14 +1862,20 @@ export async function authenticatedApiFetch(path: string, init?: RequestInit, on
 
 export const historyRequestHeader = "x-buddy-history-request";
 
+interface ReadObservation {
+  receiptHeader: string;
+  startRequest: () => ((serverRequestId?: string) => void) | undefined;
+  startJson: () => (() => void) | undefined;
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit, decode?: (response:Response, assertCurrent:()=>void)=>Promise<T>,
-  onDispatch?: () => void, observeHistory?: ObserveHistoryStep): Promise<T> {
-  const finishRequest = observeHistory?.("exact-receipt-request");
+  onDispatch?: () => void, observation?: ReadObservation): Promise<T> {
+  const finishRequest = observation?.startRequest();
   let result: Awaited<ReturnType<typeof authenticatedApiFetch>>;
   try { result = await authenticatedApiFetch(path, init, onDispatch); }
   catch (error) { finishRequest?.(); throw error; }
   const { response, csrf, requestEpoch } = result;
-  if (finishRequest) finishRequest(response.headers.get(historyRequestHeader) ?? undefined);
+  if (observation && finishRequest) finishRequest(response.headers.get(observation.receiptHeader) ?? undefined);
   if (!response.ok) {
     blockStaleNativeGraphSession(response.status, csrf, requestEpoch);
     let detail = response.statusText;
@@ -1936,7 +1942,7 @@ async function apiFetch<T>(path: string, init?: RequestInit, decode?: (response:
         throw new LiveApiError("Local session changed during this reply. Check the saved request.",401,{code:"local_graph_session_changed"});
     });}finally{startReadWave();}
   }
-  const finishJson = observeHistory?.("exact-receipt-json");
+  const finishJson = observation?.startJson();
   if (!finishJson) return parseJsonBody<T>(response);
   try { return await parseJsonBody<T>(response); }
   finally { finishJson(); }
@@ -3013,15 +3019,20 @@ export async function getWorldAgentConversationHistory(
   if (options.beforeSequence !== undefined) query.set("before_sequence", String(options.beforeSequence));
   if (options.includeTurnCorrelation === true) query.set("include_turn_correlation", "true");
   const suffix = query.size ? `?${query.toString()}` : "";
+  const {observe} = options;
   const page = await apiFetch<WorldAgentConversationHistoryResponse>(
     `/api/live/agent/worlds/${encodeURIComponent(worldId)}/conversation${suffix}`,
     options.signal ? { signal: options.signal } : undefined,
-    undefined, undefined, options.observe,
+    undefined, undefined, observe ? {
+      receiptHeader: historyRequestHeader,
+      startRequest: () => observe("exact-receipt-request"),
+      startJson: () => observe("exact-receipt-json"),
+    } : undefined,
   );
   const buildTurns = page.turns.filter(t=>t.provenance.surface_id==='build'&&t.provenance.primary_work.kind==='build');
   if(options.includeTurnCorrelation&&page.conversation_id&&buildTurns.length){
     const {readRetryContext}=await import('./conversationRetryApi');
-    const contexts=await readRetryContext(worldId,page.conversation_id,buildTurns.map(t=>t.turn_id),options.signal,options.observe);
+    const contexts=await readRetryContext(worldId,page.conversation_id,buildTurns.map(t=>t.turn_id),options.signal,observe);
     return {...page,turns:page.turns.map(t=>contexts.has(t.turn_id)?{...t,retry_context:contexts.get(t.turn_id)}:t)} as WorldAgentConversationHistoryResponse;
   }
   return page;
@@ -3956,11 +3967,17 @@ export async function getCommittedWorkspaceRevision(
 export async function getWorldOwnedPlanCommittedRevision(
   documentId: string,
   revisionN?: number,
+  observe?: ObservePlanRevisionStep,
 ): Promise<WorldOwnedCommittedRevisionV2> {
   const encodedId = encodeURIComponent(documentId);
   const suffix = revisionN == null ? "" : `/${encodeURIComponent(String(revisionN))}`;
   return apiFetch<WorldOwnedCommittedRevisionV2>(
     `/api/live/workspace-documents/${encodedId}/committed-revision${suffix}`,
+    undefined, undefined, undefined, observe ? {
+      receiptHeader: "x-buddy-plan-revision-request",
+      startRequest: () => observe("committed-revision-request"),
+      startJson: () => observe("committed-revision-json"),
+    } : undefined,
   );
 }
 

@@ -1457,7 +1457,7 @@ def get_world_conversation_history(
     # Authenticate before managed World lookup and every APP-STATE read.
     from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
 
-    timing = getattr(request.state, "conversation_history_http_timing", None)
+    timing = getattr(request.state, "agent_read_http_timing", None)
     measure = timing.measure_storage if timing is not None else nullcontext
     with measure("route_scope"):
         require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)

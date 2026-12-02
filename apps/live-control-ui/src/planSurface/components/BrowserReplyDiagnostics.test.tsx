@@ -40,6 +40,7 @@ it("reads local marks only for the matching current turn with Diagnostics open",
     const sendWork = screen.getByRole("table", {name:"Browser Send preparation"});
     expect(sendWork).toHaveTextContent("Save recovery request");
     expect(sendWork).not.toHaveTextContent("Unobserved");
+    expect(sendWork).not.toHaveTextContent("Server receipt");
     expect(screen.getByRole("region", {name:"Browser saved reply delivery"})).toHaveTextContent("Active message page from refresh 1");
     const history = screen.getByRole("table", {name:"Browser history refreshes"});
     expect(history).toHaveTextContent("Active messages request");
@@ -58,6 +59,24 @@ it("reads local marks only for the matching current turn with Diagnostics open",
   } finally {
     read.mockRestore();
   }
+});
+
+it("shows the committed Plan receipt on the request row only", () => {
+  const timing = new BrowserReplyTiming("plan", "scope", "client-plan", performance.now());
+  timing.conversationId = "plan-conversation";
+  timing.idempotencyKey = "plan-correlation";
+  const receipt = "b".repeat(32);
+  timing.startSendWork("committed-revision-request")?.(receipt);
+  timing.startSendWork("committed-revision-json")?.("c".repeat(32));
+  timing.startSendWork("committed-revision-verification")?.();
+  timing.mark("saved-reply-render", undefined, "saved-plan");
+  const turn = {turn_id:"saved-plan", idempotency_key:"plan-correlation",
+    provenance:{surface_id:"plan"}} as WorldAgentConversationHistoryTurn;
+  render(<TraceTabContext.Provider value="diagnostics">
+    <BrowserReplyDiagnostics open timing={timing} turn={turn} conversationId="plan-conversation" />
+  </TraceTabContext.Provider>);
+  expect(screen.getByRole("row", {name:/Committed Plan revision request/})).toHaveTextContent(receipt);
+  expect(screen.getByRole("table", {name:"Browser Send preparation"})).not.toHaveTextContent("c".repeat(32));
 });
 
 it("bounds repeated refresh observations and does not complete an aborted read", () => {

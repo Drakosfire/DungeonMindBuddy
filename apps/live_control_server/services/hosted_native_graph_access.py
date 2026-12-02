@@ -8,6 +8,7 @@ promoted by this first hosted capability.
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import nullcontext
 
 from dataclasses import dataclass, field
 import logging
@@ -728,9 +729,12 @@ async def resolve_hosted_play_creation(request: Request) -> str:
 async def resolve_hosted_committed_plan(request: Request) -> str:
     if request.query_params or await request.body():
         raise _denied()
-    world_id = await _owned_build_page(
-        _hosted_subject(request), getattr(request.state, "hosted_route_document_id", None), plan_only=True
-    )
+    timing = getattr(request.state, "agent_read_http_timing", None)
+    measure = timing.measure_storage if timing is not None else nullcontext
+    with measure("plan_revision_world_access"):
+        world_id = await _owned_build_page(
+            _hosted_subject(request), getattr(request.state, "hosted_route_document_id", None), plan_only=True
+        )
     request.state.hosted_plan_context_world = world_id
     return world_id
 

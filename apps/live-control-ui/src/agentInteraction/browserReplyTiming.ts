@@ -3,28 +3,30 @@ import type { WorldAgentConversationHistoryTurn } from "../api/types";
 type Surface = "build" | "plan" | "play";
 export type BrowserReplyPhase = "send" | "request-dispatch" | "context-ready" | "first-reply-render"
   | "terminal-received" | "reply-validated" | "saved-reply-render" | "failure-render";
-export type BrowserSendStep = "working-context" | "conversation-start" | "committed-revision"
-  | "authoring-capture" | "recovery-envelope";
+type PlanRevisionReadStep = "committed-revision-request" | "committed-revision-json";
+export type BrowserSendStep = "working-context" | "conversation-start" | PlanRevisionReadStep
+  | "committed-revision-verification" | "authoring-capture" | "recovery-envelope";
 export type BrowserHistoryStep = "active-message-request" | "active-message-json" | "active-message-validation"
   | "message-projection" | "pending-correlation" | "exact-receipt-read" | "exact-receipt-verification"
   | "exact-receipt-request" | "exact-receipt-json" | "retry-context-request" | "retry-context-json" | "retry-context-validation"
   | "history-verification" | "history-reconciliation";
 export type ObserveHistoryStep = (step: BrowserHistoryStep) => ((serverRequestId?: string) => void) | undefined;
+export type ObservePlanRevisionStep = (step: PlanRevisionReadStep) => ((serverRequestId?: string) => void) | undefined;
 
 type BrowserInterval<Step> = {
   step: Step;
   startMs: number;
   endMs: number | null;
+  serverRequestId?: string;
 };
 
 type HistoryOutcome = "completed" | "failed" | "aborted";
-type HistoryInterval = BrowserInterval<BrowserHistoryStep> & { serverRequestId?: string };
 type HistoryRefresh = {
   number: number;
   startMs: number;
   endMs: number | null;
   outcome: HistoryOutcome | null;
-  work: HistoryInterval[];
+  work: BrowserInterval<BrowserHistoryStep>[];
   omittedSteps: number;
 };
 type SavedReplySource = "active-messages" | "verified-history";
@@ -40,6 +42,10 @@ const retainedHistorySteps = 24;
 const phases: readonly BrowserReplyPhase[] = ["send", "request-dispatch", "context-ready", "first-reply-render",
   "terminal-received", "reply-validated", "saved-reply-render", "failure-render"];
 const current = new Map<Surface, symbol>();
+
+function isReadReceiptId(value: string | undefined): value is string {
+  return value !== undefined && /^[a-f0-9]{32}$/.test(value);
+}
 
 /** One local timing record per surface. Marks contain identity and elapsed time only. */
 export class BrowserReplyTiming {
@@ -65,9 +71,12 @@ export class BrowserReplyTiming {
     if (current.get(this.surface) !== this.owner || this.sendWork.has(step)) return undefined;
     const interval: BrowserInterval<BrowserSendStep> = {step, startMs: performance.now() - this.sendAt, endMs: null};
     this.sendWork.set(step, interval);
-    return () => {
+    return (serverRequestId?: string) => {
       if (current.get(this.surface) === this.owner && interval.endMs === null) {
         interval.endMs = performance.now() - this.sendAt;
+        if (step === "committed-revision-request" && isReadReceiptId(serverRequestId)) {
+          interval.serverRequestId = serverRequestId;
+        }
       }
     };
   }
@@ -89,13 +98,13 @@ export class BrowserReplyTiming {
         refresh.omittedSteps++;
         return undefined;
       }
-      const interval: HistoryInterval = {step, startMs: performance.now() - this.sendAt, endMs: null};
+      const interval: BrowserInterval<BrowserHistoryStep> = {step, startMs: performance.now() - this.sendAt, endMs: null};
       refresh.work.push(interval);
       return serverRequestId => {
         if (refresh.outcome || interval.endMs !== null) return;
         interval.endMs = performance.now() - this.sendAt;
         if ((step === "active-message-request" || step === "exact-receipt-request" || step === "retry-context-request")
-          && serverRequestId && /^[a-f0-9]{32}$/.test(serverRequestId)) {
+          && isReadReceiptId(serverRequestId)) {
           interval.serverRequestId = serverRequestId;
         }
       };

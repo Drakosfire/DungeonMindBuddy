@@ -9,6 +9,7 @@ from uuid import uuid4
 from application_state.storage_observation import observe_storage
 
 HISTORY_REQUEST_HEADER = b"x-buddy-history-request"
+PLAN_REVISION_REQUEST_HEADER = b"x-buddy-plan-revision-request"
 
 
 @dataclass(slots=True)
@@ -35,7 +36,9 @@ class AgentTurnHttpTiming:
 
 
 @dataclass(slots=True)
-class ConversationHistoryHttpTiming(AgentTurnHttpTiming):
+class AgentReadHttpTiming(AgentTurnHttpTiming):
+    receipt_header: bytes = field(kw_only=True)
+    log_key: str = field(kw_only=True)
     trace_id: str = field(default_factory=lambda: uuid4().hex)
     rows: int | None = None
     body_bytes: int = 0

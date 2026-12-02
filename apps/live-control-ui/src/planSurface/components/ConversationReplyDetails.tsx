@@ -27,7 +27,9 @@ const browserPhaseLabels: Record<BrowserReplyPhase, string> = {
 const browserSendLabels: Record<BrowserSendStep, string> = {
   "working-context": "Capture working context",
   "conversation-start": "Start and verify conversation",
-  "committed-revision": "Read and verify committed Plan revision",
+  "committed-revision-request": "Committed Plan revision request",
+  "committed-revision-json": "Committed Plan revision body and JSON decoding",
+  "committed-revision-verification": "Verify committed Plan revision and target",
   "authoring-capture": "Bind Plan authoring context",
   "recovery-envelope": "Save recovery request",
 };
@@ -59,6 +61,7 @@ export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: 
   const elapsed = timing.elapsedFromSend();
   if (!elapsed) return null;
   const sendIntervals = timing.sendIntervals();
+  const hasSendReceipt = sendIntervals.some(interval => interval.serverRequestId !== undefined);
   const delivery = timing.historyDelivery();
   return <section aria-label="Browser reply timing">
     <h4>Browser reply timing</h4>
@@ -68,12 +71,14 @@ export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: 
       <dd>{elapsedMs === null ? 'Unobserved' : `${elapsedMs.toFixed(1)} ms`}</dd>
     </div>)}</dl>
     {sendIntervals.length > 0 && <table aria-label="Browser Send preparation">
-      <thead><tr><th>Work</th><th>Start from Send</th><th>End from Send</th><th>Elapsed</th></tr></thead>
-      <tbody>{sendIntervals.map(({step, startMs, endMs}) => <tr key={step}>
+      <thead><tr><th>Work</th><th>Start from Send</th><th>End from Send</th><th>Elapsed</th>
+        {hasSendReceipt && <th>Server receipt</th>}</tr></thead>
+      <tbody>{sendIntervals.map(({step, startMs, endMs, serverRequestId}) => <tr key={step}>
         <th scope="row">{browserSendLabels[step]}</th>
         <td>{startMs.toFixed(1)} ms</td>
         <td>{endMs === null ? 'Unobserved' : `${endMs.toFixed(1)} ms`}</td>
         <td>{endMs === null ? 'Unobserved' : `${(endMs - startMs).toFixed(1)} ms`}</td>
+        {hasSendReceipt && <td>{serverRequestId}</td>}
       </tr>)}</tbody>
     </table>}
     {delivery && delivery.refreshes.length > 0 && <section aria-label="Browser saved reply delivery">
