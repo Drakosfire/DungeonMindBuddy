@@ -26,6 +26,31 @@ allowance. Define the record and the actual first consumer's identity against
 existing owners before finalizing storage. The first intended producer is the
 Build automatic-grant route; this reader is not a general recovery loop.
 
+Before fixing the schema, the design must address these independently reviewed
+identity and compatibility cases:
+
+- A Build retry root is only a first-consumer correlation input. Any operation
+  discriminator is host-owned and immutable for the original intent, not a
+  strategy name that creates another allowance. Bind the episode to the
+  original submission and effect/target scope; explicitly distinguish equivalent
+  capability recapture from changed question, references or target. New intents
+  need their own owner linkage without erasing unresolved prior effects.
+- Define authorized bootstrap for old roots rather than treating absence as a
+  new full allowance. Account for existing automatic edges, grants (including
+  expired), manual descendants and unknown outcomes, or leave old roots manual
+  only. A reader returns no dispatch authorization.
+- Scope and authorize before exposing existence or accounting. Require one
+  episode and an absolute shared bound across principal changes and strategies;
+  lock reservation and uniquely identify attempts without crash/denial refunds.
+  Conversation and guest erasure must preserve the owning erasure guarantees.
+- Do not delete expired grant identity while a surviving submission might fall
+  through the existing grant lookup as a manual retry. Prove an atomic lineage
+  erasure or a safe tombstone/retention rule before any grant cleanup.
+- Test the old App schema-head behavior even when the new tables are empty;
+  adding a migration can itself fence an older deployment. Unknown versions and
+  rollback must fail closed. Cross-surface adoption requires an owner-issued
+  episode linkage, not an assumed Build root or model-visible metadata.
+
 Exclusive expected write set: this handoff; one additive App migration and its
 scoped reader module; narrowly focused owning tests and, only if necessary,
 the existing App-state authority-domain listing needed for erasure or backup
