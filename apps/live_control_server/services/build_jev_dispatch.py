@@ -84,28 +84,35 @@ def _decode(body: str | bytes) -> dict:
     return value
 
 
-def validate_body(payload: str, expected_state: Mapping[str, Any], *,
-                  accounting: ExperimentalAccounting | None = None, context_mode: str = "default", host_phase=None) -> dict:
-    body = _decode(payload)
+def _validate_state_and_questions(body, expected_state):
     if canonical(body["state"]) != canonical(expected_state):
         raise ValueError("Decision source, question, scope, initial packet or discovery differs")
     for name, question in body["questions"].items():
         if not isinstance(name, str) or not name or not isinstance(question, dict):
             raise ValueError("Invalid decision question")
-        if accounting is not None:
-            continue
+
+
+def _validate_conservative_capacity(body, wire_bytes):
+    for name, question in body["questions"].items():
         # All instructions/options/criteria and JSON structure count toward the
         # conservative per-question projection, not just the state text.
         projection = {"state": body["state"], "model": body["model"], "questions": {name: question}}
         encoded = json.dumps(projection, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode()
         if len(encoded) + 64 * (1 + _json_nodes(projection)) > QUESTION_LIMIT:
             raise ValueError("Decision per-question context exceeds its conservative ceiling")
+    if wire_bytes + 64 * (1 + _json_nodes(body)) > REQUEST_LIMIT:
+        raise ValueError("Decision request context exceeds its conservative ceiling")
+
+
+def validate_body(payload: str, expected_state: Mapping[str, Any], *,
+                  accounting: ExperimentalAccounting | None = None, context_mode: str = "default", host_phase=None) -> dict:
+    body = _decode(payload)
+    _validate_state_and_questions(body, expected_state)
     raw = payload.encode()
     if accounting is not None:
         accounting.validate(body, raw, context_mode=context_mode, host_phase=host_phase)
-        return body
-    if len(raw) + 64 * (1 + _json_nodes(body)) > REQUEST_LIMIT:
-        raise ValueError("Decision request context exceeds its conservative ceiling")
+    else:
+        _validate_conservative_capacity(body, len(raw))
     return body
 
 
@@ -122,19 +129,20 @@ def prepared_view(prepared: Any, expected_state: Mapping[str, Any], *, accountin
     if type(mode) is not DecisionContextMode:
         raise ValueError("Prepared context capability is invalid")
     body = _decode(payload)
-    if accounting is not None:
-        if mode.value != accounting.context_mode(body, host_phase=host_phase):
-            raise ValueError("Prepared context mode differs from exact frozen request")
-    elif mode is not DecisionContextMode.DEFAULT:
+    if accounting is None and mode is not DecisionContextMode.DEFAULT:
         raise ValueError("Long context requires current experimental accounting")
-    validate_body(payload, expected_state, accounting=accounting, context_mode=mode.value, host_phase=host_phase)
+    _validate_state_and_questions(body, expected_state)
     context = {}
     if accounting is not None:
-        from application_state.agent_conversation.build_decision_context import phase, identity
-        context = dict(contextMode=mode.value, contextPhase=phase(body, host_phase=host_phase),
-            maxQuestionInputTokens=accounting.question_estimate(body),
+        from application_state.agent_conversation.build_decision_context import identity
+        context_phase, question_tokens = accounting.validate(body, prepared.body, context_mode=mode.value,
+            host_phase=host_phase, require_selected_mode=True)
+        context = dict(contextMode=mode.value, contextPhase=context_phase,
+            maxQuestionInputTokens=question_tokens,
             dispatchIdentitySha256=identity(envelope_sha256=prepared.body_sha256, provider=PROVIDER,
                 model=MODEL, api_mode=API_MODE, context_mode=mode.value))
+    else:
+        _validate_conservative_capacity(body, prepared.body_size)
     return {**context,"provider": PROVIDER, "model": MODEL, "apiMode": API_MODE,
             "serializerVersion": SERIALIZER, "providerAttemptId": prepared.attempt_id,
             "payloadJson": payload, "payloadSha256": prepared.body_sha256,
