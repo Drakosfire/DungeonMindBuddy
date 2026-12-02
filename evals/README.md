@@ -119,6 +119,21 @@ retrieval latency sample.
 
 ### Latency waterfall
 
+On a signed-in ordinary Build, Plan or Play turn, the browser exposes one
+bounded set of local User Timing marks per surface. Read the current marks
+with `performance.getEntriesByType("mark").filter(mark => mark.name.startsWith("buddy-reply:"))`.
+Each mark carries the client turn ID. Saved reply marks also carry the durable
+turn ID, bound by the existing saved-message correlation.
+
+Send is the submit-handler time. Request dispatch is the first conversation
+`fetch` entry. Terminal receipt records arrival of the correlated response
+payload and saved reply render records the connected reply DOM at an animation
+frame. The first reply render may come from a Build stream preview or the
+saved reply. The frame is a DOM observation before paint. Missing marks remain
+unknown, and an interrupted reply can record a rendered failure instead.
+These marks stay in the browser and add no requests. Use clock alignment
+before joining browser and server intervals.
+
 Retain individual intervals with the opt-in `capture-context --detailed-trace`
 switch. Render an existing capture without an evaluator or provider call.
 

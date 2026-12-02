@@ -1636,7 +1636,7 @@ async function trustedLocalSessionRejection(response: Response): Promise<boolean
 }
 
 /** @internal Shared transport for API wrappers and transport-boundary verification. */
-async function authenticatedApiFetchOnce(path: string, init?: RequestInit): Promise<{
+async function authenticatedApiFetchOnce(path: string, init?: RequestInit, onDispatch?: () => void): Promise<{
   response: Response; csrf: string | null; requestEpoch: number;
 }> {
   const target = apiRequestTarget(path, init);
@@ -1655,7 +1655,7 @@ async function authenticatedApiFetchOnce(path: string, init?: RequestInit): Prom
     const requestEpoch = nativeGraphSessionEpoch;
     const usedBearer = Boolean(nativeGraphAccessToken);
     const guestCsrf = guestEpoch !== null ? guestBuildCsrf(path, method) : null;
-    const response = await fetch(target.url, {
+    const dispatchInit: RequestInit = {
       ...frozenInit,
       ...(target.localGraphRequest || target.hostedGraphRequest
         ? { redirect: "error" as const, credentials: "same-origin" as const } : {}),
@@ -1670,7 +1670,9 @@ async function authenticatedApiFetchOnce(path: string, init?: RequestInit): Prom
         })),
         ...(guestCsrf ? { "X-DMB-Index-Graph-CSRF": guestCsrf } : {}),
       },
-    });
+    };
+    onDispatch?.();
+    const response = await fetch(target.url, dispatchInit);
     if (guestEpoch !== null && !guestBuildEpochCurrent(guestEpoch)) {
       throw new LiveApiError("The guest session changed during this request.", 401, { code: "guest_session_changed" });
     }
@@ -1805,7 +1807,7 @@ function admittedReadResponse(response: Response, assertCurrent: () => void): Re
 }
 
 /** @internal Shared transport with access-scoped pending-read acquisition. */
-export async function authenticatedApiFetch(path: string, init?: RequestInit): Promise<{
+export async function authenticatedApiFetch(path: string, init?: RequestInit, onDispatch?: () => void): Promise<{
   response: Response; csrf: string | null; requestEpoch: number;
 }> {
   // Validate the destination before touching a shared acquisition.
@@ -1819,11 +1821,11 @@ export async function authenticatedApiFetch(path: string, init?: RequestInit): P
     // Inspection uses POST for a scoped read, not a Graph mutation. Do not
     // invalidate the citation owner that initiated the exact-source read.
     if (["GET", "HEAD"].includes(method) || (method === "POST" && path === "/api/live/native-graph-inspection/read")) {
-      return authenticatedApiFetchOnce(path, init);
+      return authenticatedApiFetchOnce(path, init, onDispatch);
     }
     startReadWave();
     try {
-      return await authenticatedApiFetchOnce(path, init);
+      return await authenticatedApiFetchOnce(path, init, onDispatch);
     } finally {
       // Reads begun during a write may observe its predecessor, even when they
       // resolve after it. Post-write refreshes need their own acquisition wave.
@@ -1857,8 +1859,8 @@ export async function authenticatedApiFetch(path: string, init?: RequestInit): P
   return { ...result, response: response.ok ? admittedReadResponse(response, assertCurrent) : response };
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit, decode?: (response:Response, assertCurrent:()=>void)=>Promise<T>): Promise<T> {
-  const { response, csrf, requestEpoch } = await authenticatedApiFetch(path, init);
+async function apiFetch<T>(path: string, init?: RequestInit, decode?: (response:Response, assertCurrent:()=>void)=>Promise<T>, onDispatch?: () => void): Promise<T> {
+  const { response, csrf, requestEpoch } = await authenticatedApiFetch(path, init, onDispatch);
   if (!response.ok) {
     blockStaleNativeGraphSession(response.status, csrf, requestEpoch);
     let detail = response.statusText;
@@ -2847,15 +2849,17 @@ export async function postIndexAgentTurn(
 export function postWorldPlanAgentTurn(
   request: WorldPlanAgentTurnRequestV1,
   onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
+  onDispatch?: () => void,
 ): Promise<WorldPlanAgentTurnResponse> {
-  return postWorldConversationTurn(request, undefined, undefined, onRetrieval);
+  return postWorldConversationTurn(request, undefined, undefined, onRetrieval, onDispatch);
 }
 
 export function postWorldPlayAgentTurn(
   request: WorldPlayAgentTurnRequestV1,
   onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
+  onDispatch?: () => void,
 ): Promise<WorldPlanAgentTurnResponse> {
-  return postWorldConversationTurn(request, undefined, undefined, onRetrieval);
+  return postWorldConversationTurn(request, undefined, undefined, onRetrieval, onDispatch);
 }
 
 export async function postWorldBuildAgentTurn(
@@ -2863,8 +2867,9 @@ export async function postWorldBuildAgentTurn(
   onProgress?: (progress: BuildObjectConstructionProgress) => void,
   onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
   onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
+  onDispatch?: () => void,
 ): Promise<WorldPlanAgentTurnResponse> {
-  return postWorldConversationTurn(request, onProgress, onReply, onRetrieval);
+  return postWorldConversationTurn(request, onProgress, onReply, onRetrieval, onDispatch);
 }
 
 async function postWorldConversationTurn(
@@ -2872,6 +2877,7 @@ async function postWorldConversationTurn(
   onProgress: (progress: BuildObjectConstructionProgress) => void = () => undefined,
   onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
   onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
+  onDispatch?: () => void,
 ): Promise<WorldPlanAgentTurnResponse> {
   if ((!onRetrieval && request.primary_work.kind !== "build")
     || (guestBuildActive() && (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1"
@@ -2879,7 +2885,7 @@ async function postWorldConversationTurn(
       || import.meta.env.VITE_HOSTED_GUEST_PLAY_BUDDY === "1"))) {
     return apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn", {
       method: "POST", body: JSON.stringify(request),
-    });
+    }, undefined, onDispatch);
   }
   try{
     return await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn",
@@ -2887,7 +2893,7 @@ async function postWorldConversationTurn(
         Accept:"text/event-stream", ...(onReply ? {"X-Buddy-Reply-Stream": "1"} : {}),
         ...(onRetrieval ? {"X-Buddy-Retrieval-Stream": "1"} : {}),
       }},
-      (response,assertCurrent)=>readBuildConstructionStream(response,request,onProgress,assertCurrent,onReply,onRetrieval));
+      (response,assertCurrent)=>readBuildConstructionStream(response,request,onProgress,assertCurrent,onReply,onRetrieval), onDispatch);
   }catch(reason){
     if(reason instanceof ConstructionStreamError){
       const detail=reason.detail as {message?:unknown;code?:unknown}|null;
