@@ -1,4 +1,6 @@
 import './BuddyEvidence.css';
+import type { BrowserReplyPhase, BrowserReplyTiming } from '../../agentInteraction/browserReplyTiming';
+import type { WorldAgentConversationHistoryTurn } from '../../api/types';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 export type TraceTab = 'evidence' | 'timeline' | 'prompt' | 'diagnostics';
@@ -10,6 +12,36 @@ export function TraceEvidence({ children }: { children: ReactNode }) {
 export function TraceDiagnostics({ children }: { children: ReactNode }) {
   const tab = useContext(TraceTabContext);
   return <div hidden={tab !== null && tab !== 'diagnostics'}>{children}</div>;
+}
+
+const browserPhaseLabels: Record<BrowserReplyPhase, string> = {
+  send: "Send handler",
+  "request-dispatch": "Request dispatch",
+  "context-ready": "Context ready received",
+  "first-reply-render": "First usable reply rendered",
+  "terminal-received": "Terminal response received",
+  "saved-reply-render": "Saved reply rendered",
+  "failure-render": "Failure rendered",
+};
+
+export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: {
+  open: boolean;
+  timing: BrowserReplyTiming | null;
+  turn: WorldAgentConversationHistoryTurn;
+  conversationId: string | null;
+}) {
+  const tab = useContext(TraceTabContext);
+  if (!open || tab !== 'diagnostics' || !timing?.matchesSaved(turn, conversationId)) return null;
+  const elapsed = timing.elapsedFromSend();
+  if (!elapsed) return null;
+  return <section aria-label="Browser reply timing">
+    <h4>Browser reply timing</h4>
+    <p>Elapsed from the Send handler on this browser. Render marks observe the reply DOM before paint.</p>
+    <dl>{elapsed.map(({phase, elapsedMs}) => <div key={phase}>
+      <dt>{browserPhaseLabels[phase]}</dt>
+      <dd>{elapsedMs === null ? 'Unobserved' : `${elapsedMs.toFixed(1)} ms`}</dd>
+    </div>)}</dl>
+  </section>;
 }
 
 /** Fold the presentation without resetting the trace reader or its contents. */

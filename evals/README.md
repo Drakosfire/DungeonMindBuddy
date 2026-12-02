@@ -119,8 +119,11 @@ retrieval latency sample.
 
 ### Latency waterfall
 
-On a signed-in ordinary Build, Plan or Play turn, the browser exposes one
-bounded set of local User Timing marks per surface. Read the current marks
+On a signed-in ordinary Build, Plan or Play turn, open the saved reply's
+Trace and select Diagnostics to read the local browser milestones. This view
+is available for the latest matching capture on that surface in this page.
+The browser keeps one bounded set of local User Timing marks per surface.
+Read the current marks
 with `performance.getEntriesByType("mark").filter(mark => mark.name.startsWith("buddy-reply:"))`.
 Each mark carries the client turn ID. Saved reply marks also carry the durable
 turn ID, bound by the existing saved-message correlation.

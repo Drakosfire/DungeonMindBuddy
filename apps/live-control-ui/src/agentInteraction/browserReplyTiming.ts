@@ -1,17 +1,17 @@
 import type { WorldAgentConversationHistoryTurn } from "../api/types";
 
 type Surface = "build" | "plan" | "play";
-type Phase = "send" | "request-dispatch" | "context-ready" | "first-reply-render"
+export type BrowserReplyPhase = "send" | "request-dispatch" | "context-ready" | "first-reply-render"
   | "terminal-received" | "saved-reply-render" | "failure-render";
 
-const phases: readonly Phase[] = ["send", "request-dispatch", "context-ready", "first-reply-render",
+const phases: readonly BrowserReplyPhase[] = ["send", "request-dispatch", "context-ready", "first-reply-render",
   "terminal-received", "saved-reply-render", "failure-render"];
 const current = new Map<Surface, symbol>();
 
 /** One local timing record per surface. Marks contain identity and elapsed time only. */
 export class BrowserReplyTiming {
   private readonly owner = Symbol();
-  private readonly recorded = new Set<Phase>();
+  private readonly recorded = new Set<BrowserReplyPhase>();
   conversationId: string | null = null;
   idempotencyKey: string | null = null;
   correlation: Promise<string | null> | null = null;
@@ -23,20 +23,34 @@ export class BrowserReplyTiming {
     this.mark("send", sendAt);
   }
 
-  private name(phase: Phase) {
+  private name(phase: BrowserReplyPhase) {
     return `buddy-reply:${this.surface}:${phase}`;
   }
 
-  needs(phase: Phase) {
+  needs(phase: BrowserReplyPhase) {
     return current.get(this.surface) === this.owner && !this.recorded.has(phase);
   }
 
-  mark(phase: Phase, startTime?: number, savedTurnId?: string) {
+  mark(phase: BrowserReplyPhase, startTime?: number, savedTurnId?: string) {
     if (!this.needs(phase)) return;
     this.recorded.add(phase);
     performance.mark(this.name(phase), {
       startTime,
       detail: { turnId: this.turnId, ...(savedTurnId ? { savedTurnId } : {}) },
+    });
+  }
+
+  elapsedFromSend() {
+    if (current.get(this.surface) !== this.owner) return null;
+    const ownMark = (phase: BrowserReplyPhase) => performance
+      .getEntriesByName(this.name(phase), "mark")
+      .map(entry => entry as PerformanceMark)
+      .find(entry => entry.detail?.turnId === this.turnId);
+    const send = ownMark("send");
+    if (!send) return null;
+    return phases.map(phase => {
+      const mark = phase === "send" ? send : ownMark(phase);
+      return { phase, elapsedMs: mark ? mark.startTime - send.startTime : null };
     });
   }
 

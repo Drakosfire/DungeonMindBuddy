@@ -10,7 +10,7 @@ import { savedStatblockHref } from '../../statblocks/savedStatblockLocation';
 import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {isBuildSourceBasis} from '../../shared/sourcePassageProtocol';
 import { readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
-import { ConversationReplyDetails, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
+import { BrowserReplyDiagnostics, ConversationReplyDetails, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
 import {isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
 import { BuildGraphReferenceReview } from '../../buildSurface/BuildGraphReferenceReview';
 import { BuildGeneratedImageReview } from '../../buildSurface/BuildGeneratedImageReview';
@@ -7078,6 +7078,7 @@ export function WorldPlanAgentConversation({
       {!guestBuildActive() && verifiedWorldId && history?.conversation_id && <BuddyContextTraceLoader enabled={open} replyDetails omitEvidence
         worldId={verifiedWorldId} turnId={turn.turn_id} conversationId={history.conversation_id}/>}
       <TraceDiagnostics>
+        <BrowserReplyDiagnostics open={open} timing={replyTiming.current} turn={turn} conversationId={history?.conversation_id ?? null}/>
         {open && buildCompose.items.find(item => item.originTurnId === turn.turn_id)?.details}
         {content}
         <details>

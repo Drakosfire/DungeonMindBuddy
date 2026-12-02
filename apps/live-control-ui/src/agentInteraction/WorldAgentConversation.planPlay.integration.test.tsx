@@ -2131,6 +2131,16 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(mark("first-reply-render").detail).toEqual({
       turnId: mark("send").detail.turnId, savedTurnId: "44444444-4444-4444-8444-444444444444",
     });
+    const timingRegion = {name:"Browser reply timing"};
+    expect(screen.queryByRole("region", timingRegion)).not.toBeInTheDocument();
+    const article = screen.getByText("Correlated saved timing answer").closest("article")!;
+    fireEvent.click(within(article).getByText("Trace", {selector:"summary"}));
+    fireEvent.click(within(article).getByRole("tab", {name:"Diagnostics"}));
+    const diagnostics = await within(article).findByRole("region", timingRegion);
+    expect(diagnostics).toHaveTextContent("Saved reply rendered");
+    expect(diagnostics).toHaveTextContent(`${(mark("saved-reply-render").startTime - mark("send").startTime).toFixed(1)} ms`);
+    expect(diagnostics).toHaveTextContent("Failure renderedUnobserved");
+
   });
 
   it("shows recovery only after an active Build request becomes uncertain, including after remount", async () => {
