@@ -1,5 +1,5 @@
 import './BuddyEvidence.css';
-import type { BrowserReplyPhase, BrowserReplyTiming, BrowserSendStep } from '../../agentInteraction/browserReplyTiming';
+import type { BrowserHistoryStep, BrowserReplyPhase, BrowserReplyTiming, BrowserSendStep } from '../../agentInteraction/browserReplyTiming';
 import type { WorldAgentConversationHistoryTurn } from '../../api/types';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
@@ -31,6 +31,17 @@ const browserSendLabels: Record<BrowserSendStep, string> = {
   "authoring-capture": "Bind Plan authoring context",
   "recovery-envelope": "Save recovery request",
 };
+const browserHistoryLabels: Record<BrowserHistoryStep, string> = {
+  "active-message-request": "Active messages request",
+  "active-message-json": "Active messages body and JSON decoding",
+  "active-message-validation": "Active messages validation",
+  "message-projection": "Transcript message projection and validation",
+  "pending-correlation": "Correlate pending requests",
+  "exact-receipt-read": "Read exact saved receipt",
+  "exact-receipt-verification": "Verify exact saved receipt",
+  "history-verification": "Verify assembled history",
+  "history-reconciliation": "Reconcile saved recovery state",
+};
 
 export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: {
   open: boolean;
@@ -43,6 +54,7 @@ export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: 
   const elapsed = timing.elapsedFromSend();
   if (!elapsed) return null;
   const sendIntervals = timing.sendIntervals();
+  const delivery = timing.historyDelivery();
   return <section aria-label="Browser reply timing">
     <h4>Browser reply timing</h4>
     <p>Elapsed from the Send handler on this browser. Render marks observe the reply DOM before paint.</p>
@@ -59,7 +71,37 @@ export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: 
         <td>{endMs === null ? 'Unobserved' : `${(endMs - startMs).toFixed(1)} ms`}</td>
       </tr>)}</tbody>
     </table>}
+    {delivery && delivery.refreshes.length > 0 && <section aria-label="Browser saved reply delivery">
+      <h5>Saved reply delivery</h5>
+      {delivery.saved && <p>
+        {delivery.saved.source === 'active-messages' ? 'Active message page' : 'Verified history'} from refresh {delivery.saved.refresh}.
+        Publication queued at {delivery.saved.queuedMs.toFixed(1)} ms and committed to the reply DOM at {delivery.saved.committedMs.toFixed(1)} ms.
+      </p>}
+      <p>{delivery.activeMessageRequests} active message requests observed. {delivery.omittedRefreshes} earlier refreshes omitted.</p>
+      <table aria-label="Browser history refreshes">
+        <thead><tr><th>Refresh</th><th>Work</th><th>Start from Send</th><th>End from Send</th><th>Elapsed</th></tr></thead>
+        <tbody>{delivery.refreshes.map(refresh => <HistoryRefreshRows key={refresh.number} refresh={refresh} />)}</tbody>
+      </table>
+    </section>}
   </section>;
+}
+
+function HistoryRefreshRows({ refresh }: {
+  refresh: NonNullable<ReturnType<BrowserReplyTiming["historyDelivery"]>>["refreshes"][number];
+}) {
+  const end = (value: number | null) => value === null ? 'Unobserved' : `${value.toFixed(1)} ms`;
+  const elapsed = (start: number, finish: number | null) => end(finish === null ? null : finish - start);
+  return <>
+    <tr>
+      <th scope="row">{refresh.number}</th>
+      <td>Refresh {refresh.outcome ?? 'pending'}{refresh.omittedSteps > 0 && `, ${refresh.omittedSteps} steps omitted`}</td>
+      <td>{end(refresh.startMs)}</td><td>{end(refresh.endMs)}</td><td>{elapsed(refresh.startMs, refresh.endMs)}</td>
+    </tr>
+    {refresh.work.map(({step, startMs, endMs}, index) => <tr key={index}>
+      <td>{refresh.number}</td><th scope="row">{browserHistoryLabels[step]}</th>
+      <td>{end(startMs)}</td><td>{end(endMs)}</td><td>{elapsed(startMs, endMs)}</td>
+    </tr>)}
+  </>;
 }
 
 /** Fold the presentation without resetting the trace reader or its contents. */

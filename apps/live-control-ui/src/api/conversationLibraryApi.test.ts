@@ -1,6 +1,7 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 import {readConversationTurns,readExportTurns,resumeConversation,changeConversationLifecycle,readConversationMessages,readActiveConversationMessages} from './conversationLibraryApi';
 import {authenticatedApiFetch} from './liveApi';
+import type {BrowserHistoryStep, ObserveHistoryStep} from '../agentInteraction/browserReplyTiming';
 vi.mock('./liveApi',async original=>({...await original<typeof import('./liveApi')>(),authenticatedApiFetch:vi.fn()}));
 const cid='11111111-1111-4111-8111-111111111111',tid='22222222-2222-4222-8222-222222222222';
 const source={world_id:'world',conversation_id:cid,turn_id:tid,document_id:'page',surface_id:'build'};
@@ -8,6 +9,22 @@ const object={kind:'questions',questions:[{text:'Which shop?'}],source};
 const page=()=>({schema:'dmb_conversation_library_turns_v3',world_id:'world',conversation_id:cid,turns:[{turn_id:tid,sequence:1,status:'completed',user_text:'Ask me',assistant_text:'',retry_context:null,reply_object:object}],next_before_sequence:null});
 function response(body:unknown){vi.mocked(authenticatedApiFetch).mockResolvedValue({response:Response.json(body)} as Awaited<ReturnType<typeof authenticatedApiFetch>>);}
 beforeEach(()=>vi.clearAllMocks());
+it.each([true, false])('joins the active message request, JSON and validation once with valid owner=%s', async valid => {
+ const steps: string[] = [];
+ const observe: ObserveHistoryStep = (name: BrowserHistoryStep) => {
+  steps.push(`start ${name}`);
+  return () => { steps.push(`end ${name}`); };
+ };
+ response({schema:'dmb_active_conversation_messages_v5',world_id:valid?'world':'other',
+  conversation_state:'absent',conversation_id:null,active_conversation_id:null,pointer_revision:0,
+  messages:[],next_before_sequence:null});
+ const read = readActiveConversationMessages('world', undefined, undefined, observe);
+ if (valid) await expect(read).resolves.toMatchObject({conversation_state:'absent'});
+ else await expect(read).rejects.toThrow('different owner');
+ expect(authenticatedApiFetch).toHaveBeenCalledTimes(1);
+ expect(steps).toEqual(['start active-message-request','end active-message-request','start active-message-json',
+  'end active-message-json','start active-message-validation','end active-message-validation']);
+});
 it('admits exact read-only object scope and preserves empty prose',async()=>{response(page());expect((await readConversationTurns('world',cid)).turns[0].assistant_text).toBe('');});
 it.each(['world_id','conversation_id','turn_id','surface_id','document_id'])('refuses a foreign or missing object %s',async field=>{const value=page();value.turns[0].reply_object={...object,source:{...source,[field]:field==='document_id'?'':'foreign'}};response(value);await expect(readConversationTurns('world',cid)).rejects.toThrow();});
 it.each([

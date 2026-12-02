@@ -5,13 +5,36 @@ export type BrowserReplyPhase = "send" | "request-dispatch" | "context-ready" | 
   | "terminal-received" | "reply-validated" | "saved-reply-render" | "failure-render";
 export type BrowserSendStep = "working-context" | "conversation-start" | "committed-revision"
   | "authoring-capture" | "recovery-envelope";
+export type BrowserHistoryStep = "active-message-request" | "active-message-json" | "active-message-validation"
+  | "message-projection" | "pending-correlation" | "exact-receipt-read" | "exact-receipt-verification"
+  | "history-verification" | "history-reconciliation";
+export type ObserveHistoryStep = (step: BrowserHistoryStep) => (() => void) | undefined;
 
-type BrowserSendInterval = {
-  step: BrowserSendStep;
+type BrowserInterval<Step> = {
+  step: Step;
   startMs: number;
   endMs: number | null;
 };
 
+type HistoryOutcome = "completed" | "failed" | "aborted";
+type HistoryRefresh = {
+  number: number;
+  startMs: number;
+  endMs: number | null;
+  outcome: HistoryOutcome | null;
+  work: BrowserInterval<BrowserHistoryStep>[];
+  omittedSteps: number;
+};
+type SavedReplySource = "active-messages" | "verified-history";
+export type HistoryPublicationTiming = {
+  owner: symbol;
+  refresh: number;
+  source: SavedReplySource;
+  queuedMs: number;
+};
+
+const retainedHistoryRefreshes = 8;
+const retainedHistorySteps = 24;
 const phases: readonly BrowserReplyPhase[] = ["send", "request-dispatch", "context-ready", "first-reply-render",
   "terminal-received", "reply-validated", "saved-reply-render", "failure-render"];
 const current = new Map<Surface, symbol>();
@@ -20,7 +43,11 @@ const current = new Map<Surface, symbol>();
 export class BrowserReplyTiming {
   private readonly owner = Symbol();
   private readonly recorded = new Set<BrowserReplyPhase>();
-  private readonly sendWork = new Map<BrowserSendStep, BrowserSendInterval>();
+  private readonly sendWork = new Map<BrowserSendStep, BrowserInterval<BrowserSendStep>>();
+  private readonly historyRefreshes: HistoryRefresh[] = [];
+  private historyRefreshCount = 0;
+  private activeMessageRequests = 0;
+  private savedPublication: (Omit<HistoryPublicationTiming, "owner"> & { committedMs: number }) | null = null;
   conversationId: string | null = null;
   idempotencyKey: string | null = null;
   correlation: Promise<string | null> | null = null;
@@ -34,7 +61,7 @@ export class BrowserReplyTiming {
 
   startSendWork(step: BrowserSendStep) {
     if (current.get(this.surface) !== this.owner || this.sendWork.has(step)) return undefined;
-    const interval: BrowserSendInterval = {step, startMs: performance.now() - this.sendAt, endMs: null};
+    const interval: BrowserInterval<BrowserSendStep> = {step, startMs: performance.now() - this.sendAt, endMs: null};
     this.sendWork.set(step, interval);
     return () => {
       if (current.get(this.surface) === this.owner && interval.endMs === null) {
@@ -45,6 +72,50 @@ export class BrowserReplyTiming {
 
   sendIntervals() {
     return current.get(this.surface) === this.owner ? [...this.sendWork.values()] : [];
+  }
+
+  startHistoryRefresh() {
+    if (!this.needs("saved-reply-render") || !this.needs("failure-render")) return undefined;
+    const refresh: HistoryRefresh = {number: ++this.historyRefreshCount, startMs: performance.now() - this.sendAt,
+      endMs: null, outcome: null, work: [], omittedSteps: 0};
+    if (this.historyRefreshes.length === retainedHistoryRefreshes) this.historyRefreshes.shift();
+    this.historyRefreshes.push(refresh);
+    const start: ObserveHistoryStep = step => {
+      if (refresh.outcome || current.get(this.surface) !== this.owner) return undefined;
+      if (step === "active-message-request") this.activeMessageRequests++;
+      if (refresh.work.length === retainedHistorySteps) {
+        refresh.omittedSteps++;
+        return undefined;
+      }
+      const interval: BrowserInterval<BrowserHistoryStep> = {step, startMs: performance.now() - this.sendAt, endMs: null};
+      refresh.work.push(interval);
+      return () => {
+        if (!refresh.outcome && interval.endMs === null) interval.endMs = performance.now() - this.sendAt;
+      };
+    };
+    return {
+      start,
+      publication: (source: SavedReplySource): HistoryPublicationTiming => ({
+        owner: this.owner, refresh: refresh.number, source, queuedMs: performance.now() - this.sendAt,
+      }),
+      finish: (outcome: HistoryOutcome) => {
+        if (refresh.outcome) return;
+        refresh.endMs = performance.now() - this.sendAt;
+        refresh.outcome = outcome;
+      },
+    };
+  }
+
+  recordSavedPublication(publication: HistoryPublicationTiming | undefined, committedAt: number) {
+    if (!publication || publication.owner !== this.owner || !this.needs("saved-reply-render")) return;
+    this.savedPublication = {refresh: publication.refresh, source: publication.source,
+      queuedMs: publication.queuedMs, committedMs: committedAt - this.sendAt};
+  }
+
+  historyDelivery() {
+    if (current.get(this.surface) !== this.owner) return null;
+    return {refreshes: this.historyRefreshes, omittedRefreshes: this.historyRefreshCount - this.historyRefreshes.length,
+      activeMessageRequests: this.activeMessageRequests, saved: this.savedPublication};
   }
 
   private name(phase: BrowserReplyPhase) {

@@ -11,6 +11,11 @@ it("reads local marks only for the matching current turn with Diagnostics open",
   const finish = timing.startSendWork("recovery-envelope");
   expect(timing.startSendWork("recovery-envelope")).toBeUndefined();
   finish?.();
+  const refresh = timing.startHistoryRefresh()!;
+  refresh.start("active-message-request")?.();
+  const publication = refresh.publication("active-messages");
+  refresh.finish("completed");
+  timing.recordSavedPublication(publication, performance.now());
   timing.mark("saved-reply-render", undefined, "saved");
   const turn = {
     turn_id: "saved", idempotency_key: "correlation",
@@ -32,6 +37,9 @@ it("reads local marks only for the matching current turn with Diagnostics open",
     const sendWork = screen.getByRole("table", {name:"Browser Send preparation"});
     expect(sendWork).toHaveTextContent("Save recovery request");
     expect(sendWork).not.toHaveTextContent("Unobserved");
+    expect(screen.getByRole("region", {name:"Browser saved reply delivery"})).toHaveTextContent("Active message page from refresh 1");
+    expect(screen.getByRole("table", {name:"Browser history refreshes"})).toHaveTextContent("Active messages request");
+    expect(timing.startHistoryRefresh()).toBeUndefined();
     expect(read).toHaveBeenCalled();
 
     new BrowserReplyTiming("build", "scope", "new-client", performance.now());
@@ -43,4 +51,29 @@ it("reads local marks only for the matching current turn with Diagnostics open",
   } finally {
     read.mockRestore();
   }
+});
+
+it("bounds repeated refresh observations and does not complete an aborted read", () => {
+  const timing = new BrowserReplyTiming("plan", "scope", "client", performance.now());
+  for (let i = 0; i < 10; i++) {
+    const refresh = timing.startHistoryRefresh()!;
+    const returned = refresh.start("active-message-request");
+    if (i === 9) {
+      refresh.finish("aborted");
+      returned?.();
+      refresh.finish("completed");
+    } else {
+      returned?.();
+      refresh.finish("completed");
+    }
+  }
+  const delivery = timing.historyDelivery()!;
+  expect(delivery.omittedRefreshes).toBe(2);
+  expect(delivery.refreshes[0].number).toBe(3);
+  expect(delivery.activeMessageRequests).toBe(10);
+  expect(delivery.refreshes.at(-1)).toMatchObject({outcome:"aborted", work:[{endMs:null}]});
+  const next = new BrowserReplyTiming("plan", "scope", "next", performance.now());
+  const old = timing.historyDelivery();
+  expect(old).toBeNull();
+  expect(next.historyDelivery()?.activeMessageRequests).toBe(0);
 });
