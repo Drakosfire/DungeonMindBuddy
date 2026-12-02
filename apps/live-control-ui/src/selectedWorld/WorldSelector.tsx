@@ -200,11 +200,11 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
           {canCreate ? <a href={worldScopedSurfaceHref("/build", selected.kind === "managed" ? selected.worldId : null)}>
             {selected.kind === "managed" ? "Open this World in Build" : "New World in Build"}
           </a> : null}
-          <p className="app-world-selector__hint">
+          {status === "ready" ? <p className="app-world-selector__hint">
             {canCreate
               ? "Creating a World reserves its identity. Native graph initialization is not available in this explorer yet; compatible existing Worlds can be explored here. Open this World in Build to manage its content."
               : "Only existing Worlds already owned by your signed-in account and enabled on this deployment are listed. World creation is not available here."}
-          </p>
+          </p> : null}
           {selected.kind === "error" ? (
             <button type="button" onClick={retrySelection}>Retry selection</button>
           ) : null}

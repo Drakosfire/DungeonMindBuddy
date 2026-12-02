@@ -291,6 +291,8 @@ it("does not steal focus when the World list finishes after the user moves on", 
   const user = userEvent.setup();
   render(<><SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider><button>Another action</button></>);
   await user.click(screen.getByRole("button", { name: "Start creating a World" }));
+  expect(screen.getByText("Loading Worlds…")).toBeInTheDocument();
+  expect(screen.queryByText(/World creation is not available here/i)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Another action" }));
   await act(async () => resolveList({ schema_version: "dmb_world_container_registry_v1", records: [] }));
   expect(screen.getByLabelText("New World name")).toBeInTheDocument();
