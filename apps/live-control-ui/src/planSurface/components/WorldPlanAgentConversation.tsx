@@ -4388,11 +4388,16 @@ export function WorldPlanAgentConversation({
 
     try {
       const guestDiscussion = guestBuildActive() && import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1";
+      const workingContextReady = useWorldGraphForAsk && !guestDiscussion
+        && (editBridge?.freezeComposedAuthoring || editBridge?.sealAuthoring)
+        ? timing?.startSendWork("working-context") : undefined;
       const frozenComposed = useWorldGraphForAsk && !guestDiscussion ? await editBridge?.freezeComposedAuthoring?.() : null;
       const frozenTarget=useWorldGraphForAsk&&!guestDiscussion&&editBridge?.sealAuthoring&&!frozenComposed?await editBridge.capture():null;
+      workingContextReady?.();
       if(!stillPreparing())return;
       if(planOperation==='write_current_page'&&frozenTarget)assertDisplayedPlanTarget(frozenTarget);
       if(useWorldGraphForAsk&&editBridge?.sealAuthoring&&!pointerSnapshot.conversation_id){
+        const conversationReady = timing?.startSendWork("conversation-start");
         if(pendingCommands.some(item=>item.envelope!==null))throw new Error('Resolve the retained New Conversation command before sending this request.');
         const request:WorldAgentNewConversationRequestV1={schema:'dmb_agent_new_conversation_v1',command_id:crypto.randomUUID(),
           expected_pointer_revision:pointerSnapshot.pointer_revision,expected_active_conversation_id:pointerSnapshot.active_conversation_id};
@@ -4413,8 +4418,10 @@ export function WorldPlanAgentConversation({
         if(existing&&existing.conversation_id!==null&&!sameHistoryPointer(existing,fresh))throw new Error('Another conversation became active while preparing this request.');
         pointerSnapshot=fresh;historySnapshotRef.current=fresh;setHistory(fresh);setHistoryLoading(false);
         setSubmittedMessage({id:submittedTurnId,scopeKey,conversationId:fresh.conversation_id,pointerRevision:fresh.pointer_revision,message,kind:'discuss',authoredReferences:planReferenceInput});
+        conversationReady?.();
       }
       if(!stillPreparing())return;
+      const revisionReady = timing?.startSendWork("committed-revision");
       const committedRevision: unknown = await getWorldOwnedPlanCommittedRevision(documentId);
       if (!stillPreparing()) return;
       const contentBasis = readCommittedPlanBasis(committedRevision, worldId, documentId, revision);
@@ -4426,9 +4433,11 @@ export function WorldPlanAgentConversation({
           || contentBasis.content_sha256 !== targetBasisAtSubmit.contentSha256)) {
         throw new Error("The selected card belongs to a different committed Plan revision. Select it again before asking.");
       }
+      revisionReady?.();
       let authoringCapture:import('../../api/planAuthoringReviewApi').PlanOpeningCapture|undefined;
       let placementCatalog:import('../../api/planAuthoringReviewApi').PlanPlacementCatalog|undefined;
       if(frozenComposed || (frozenTarget && editBridge?.sealAuthoring)){
+        const authoringReady = timing?.startSendWork("authoring-capture");
         const key=await worldTurnIdempotencyKey(worldId,submittedTurnId);
         if(!key||!pointerSnapshot.conversation_id)
           throw new Error('This Plan cannot capture a recoverable page target. Open the saved Plan editor before sending.');
@@ -4447,6 +4456,7 @@ export function WorldPlanAgentConversation({
         if(!stillPreparing())return;
         if(authoringCapture?.base_revision!==revision||authoringCapture.base_content_sha256!==contentBasis.content_sha256)
           throw new Error('The captured draft no longer belongs to this committed Plan. Your request was not sent.');
+        authoringReady?.();
       }
       const request: WorldPlanAgentTurnRequestV1 = {
         ...(planOperation?{plan_requested_operation:planOperation}:{}),
@@ -4496,6 +4506,7 @@ export function WorldPlanAgentConversation({
         origin,
         createdAt: new Date().toISOString(),
       };
+      const recoverySaved = timing?.startSendWork("recovery-envelope");
       const storageKey = pendingAskStorageKey(worldId, documentId, origin, request.turn_id);
       const serialized = JSON.stringify(envelope);
       try {
@@ -4506,6 +4517,7 @@ export function WorldPlanAgentConversation({
       } catch (reason) {
         throw new Error(`The Ask was not sent because its recovery envelope could not be saved. ${reason instanceof Error ? reason.message : "Browser storage is unavailable."}`);
       }
+      recoverySaved?.();
       refreshPendingAskList();
       if(planReferenceInput&&planReferenceDraft&&referenceWorld&&referencePage
         &&sessionStorage.getItem(referenceScopeKey!)===planReferenceDraft.serialized){
@@ -5110,6 +5122,7 @@ export function WorldPlanAgentConversation({
         graph_request: useWorldGraphForAsk ? { mode: "world", world_id: source.worldId, campaign_id: null, revision_pin: null,
           focus: { kind: "none", session_id: null, campaign_id: null } } : { mode: "none" }, graph_selection: null, message,
       };
+      const timing = sendStartedAt === undefined ? null : new BrowserReplyTiming("build", scopeKey, request.turn_id, sendStartedAt);
       let buildStorageGuard=()=>latestRef.current.mounted&&surfaceVisibleRef.current
         &&latestRef.current.verifiedWorldId===source.worldId&&latestRef.current.buildDocumentId===source.documentId;
       if (useWorldGraphForAsk && buildMode?.composeBridge) {
@@ -5124,6 +5137,7 @@ export function WorldPlanAgentConversation({
         requestRef.current = { token, scopeKey, fenceKey: fence };
         setSending(true);
         try {
+          const workingContextReady = timing?.startSendWork("working-context");
           const prepared=await buildCompose.prepareHarnessTurn(request.turn_id,!!retryQuestion||guestBuildDiscussion||discussionOnly||explicitRequest?.reviewedKind==='discuss',
             freshBuildRetry?.context.author_interaction==='select_passage',!!freshBuildRetry?.context.reference_image_id,
             freshBuildRetry?.context.reference_image_id, !retryQuestion && !explicitRequest && !freshBuildRetry,
@@ -5144,6 +5158,7 @@ export function WorldPlanAgentConversation({
           if(prepared.imageMoveCapture)request.build_image_move_capture=prepared.imageMoveCapture;
           expectedPlacementFence=JSON.stringify([scopeKey,source,prepared.history.conversation_id,
             prepared.history.active_conversation_id,prepared.history.conversation_state,prepared.history.pointer_revision,useWorldGraphForAsk]);
+          workingContextReady?.();
         } catch (reason) {
           if(latestRef.current.mounted&&latestRef.current.buildPlacementBridge===bridge){
             if(questionOverride!==undefined)throw reason instanceof Error?reason:new Error('The page could not be prepared.');
@@ -5180,10 +5195,10 @@ export function WorldPlanAgentConversation({
       }
       if(explicitRequest&&!ownsSurfaceConversationRequest(explicitRequest))return;
       setBuildPlacementFailure(null);
+      replyTiming.current = timing;
+      const recoverySaved = timing?.startSendWork("recovery-envelope");
       const storageKey = canonicalPendingKey(source.worldId, request.turn_id);
       const serialized = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request });
-      const timing = sendStartedAt === undefined ? null : new BrowserReplyTiming("build", scopeKey, request.turn_id, sendStartedAt);
-      replyTiming.current = timing;
       try {
         await withPendingTurnSlot(source.worldId,()=>{
           if(!buildStorageGuard())throw new Error('The page changed. Nothing was sent.');
@@ -5207,6 +5222,7 @@ export function WorldPlanAgentConversation({
         }
         return;
       }
+      recoverySaved?.();
       if(!buildStorageGuard())return;
 
       if(explicitRequest)acceptSurfaceConversationRequest(explicitRequest.id);
@@ -5260,10 +5276,11 @@ export function WorldPlanAgentConversation({
       message,
     };
     const playRunFence = JSON.stringify(admittedRun);
-    const storageKey = canonicalPendingKey(admittedRun.worldId, request.turn_id);
-    const serialized = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request });
     const timing = sendStartedAt === undefined ? null : new BrowserReplyTiming("play", scopeKey, request.turn_id, sendStartedAt);
     replyTiming.current = timing;
+    const recoverySaved = timing?.startSendWork("recovery-envelope");
+    const storageKey = canonicalPendingKey(admittedRun.worldId, request.turn_id);
+    const serialized = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request });
     try {
       await withPendingTurnSlot(admittedRun.worldId,()=>{
         if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
@@ -5281,6 +5298,7 @@ export function WorldPlanAgentConversation({
       }
       return;
     }
+    recoverySaved?.();
     if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
       ||latestRef.current.verifiedWorldId!==admittedRun.worldId||latestRef.current.playRunFence!==playRunFence)return;
     const stored = { storageKey, serialized, request };

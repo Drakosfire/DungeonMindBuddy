@@ -3,6 +3,14 @@ import type { WorldAgentConversationHistoryTurn } from "../api/types";
 type Surface = "build" | "plan" | "play";
 export type BrowserReplyPhase = "send" | "request-dispatch" | "context-ready" | "first-reply-render"
   | "terminal-received" | "reply-validated" | "saved-reply-render" | "failure-render";
+export type BrowserSendStep = "working-context" | "conversation-start" | "committed-revision"
+  | "authoring-capture" | "recovery-envelope";
+
+type BrowserSendInterval = {
+  step: BrowserSendStep;
+  startMs: number;
+  endMs: number | null;
+};
 
 const phases: readonly BrowserReplyPhase[] = ["send", "request-dispatch", "context-ready", "first-reply-render",
   "terminal-received", "reply-validated", "saved-reply-render", "failure-render"];
@@ -12,15 +20,31 @@ const current = new Map<Surface, symbol>();
 export class BrowserReplyTiming {
   private readonly owner = Symbol();
   private readonly recorded = new Set<BrowserReplyPhase>();
+  private readonly sendWork = new Map<BrowserSendStep, BrowserSendInterval>();
   conversationId: string | null = null;
   idempotencyKey: string | null = null;
   correlation: Promise<string | null> | null = null;
   failure: string | null = null;
 
-  constructor(readonly surface: Surface, readonly scopeKey: string, readonly turnId: string, sendAt: number) {
+  constructor(readonly surface: Surface, readonly scopeKey: string, readonly turnId: string, private readonly sendAt: number) {
     current.set(surface, this.owner);
     for (const phase of phases) performance.clearMarks(this.name(phase));
     this.mark("send", sendAt);
+  }
+
+  startSendWork(step: BrowserSendStep) {
+    if (current.get(this.surface) !== this.owner || this.sendWork.has(step)) return undefined;
+    const interval: BrowserSendInterval = {step, startMs: performance.now() - this.sendAt, endMs: null};
+    this.sendWork.set(step, interval);
+    return () => {
+      if (current.get(this.surface) === this.owner && interval.endMs === null) {
+        interval.endMs = performance.now() - this.sendAt;
+      }
+    };
+  }
+
+  sendIntervals() {
+    return current.get(this.surface) === this.owner ? [...this.sendWork.values()] : [];
   }
 
   private name(phase: BrowserReplyPhase) {
