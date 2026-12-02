@@ -940,13 +940,14 @@ def test_exact_selected_play_source_admits_no_aggregate_token_ceiling(source_cas
     assert updated.graph_context_execution.policy.max_provider_attempts > 0
 
 
-@pytest.mark.parametrize("mode",["work","selected","automatic","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","preparation_failure","forged_work","forged_choice","clarify","handoff","scene_edit"])
+@pytest.mark.parametrize("mode",["work","selected","automatic","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","preparation_failure","receipt_failure","forged_work","forged_choice","clarify","handoff","scene_edit"])
 def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
     application_state_dsn,monkeypatch,tmp_path,source_case,mode,request,
 ):
     from apps.live_control_server.models.agent_turn import AgentTurnRequest
     from apps.live_control_server.routes import agent
-    from apps.live_control_server.services.agent_turn_service import execute_agent_turn
+    from apps.live_control_server.services import agent_turn_trace, plan_source_turn
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError, execute_agent_turn
     from apps.live_control_server.services.play_jev_harness import PlayJevHarness
     from apps.live_control_server.services.hermes_session_store import HermesSessionPointerStore
     from application_state.agent_conversation import AgentConversationService
@@ -1128,11 +1129,32 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             managed_world_id=world,reason='native_graph_head_unavailable')),
         graph_resolver=lambda *_args:pytest.fail('No classic Graph fallback'),
         plan_graph_resolver=lambda *_args:pytest.fail('No legacy Play Graph bootstrap'))
+    logs = []
+    if mode in {'work', 'automatic', 'receipt_failure'}:
+        monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+            lambda payload: logs.append(agent_turn_trace.retained_trace_payload(payload)))
+    if mode == 'receipt_failure':
+        from unittest.mock import Mock
+
+        failure = ValueError('synthetic Play admission receipt failure')
+        freeze_play = Mock(side_effect=failure)
+        monkeypatch.setattr(plan_source_turn, 'freeze_play', freeze_play)
+        with pytest.raises(AgentTurnServiceError) as raised:
+            execute_agent_turn(request, **kwargs)
+        assert raised.value.__cause__ is failure
+        freeze_play.assert_called_once()
+        assert not decisions.calls and not wire.calls
+        logged, = logs
+        admission, = [row for row in logged['retrieval_work']
+                      if row['operation'] == 'turn_admission_receipt_preparation']
+        assert logged['status'] == 'error' and admission['failed']
+        assert 0 <= admission['start_offset_ms'] <= admission['end_offset_ms']
+        assert not logged.get('jev_transport')
+        return
     if mode=='source_failure':
         def missing(*_args):raise ValueError('The exact selected source is unavailable')
         monkeypatch.setattr('apps.live_control_server.services.native_authored_references.read_authored_source',missing)
     if mode=='forged_work':
-        from apps.live_control_server.services import plan_source_turn
         original=plan_source_turn.play_work_proof
         def forged(*args):
             proof=original(*args)
@@ -1154,7 +1176,6 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
 
         monkeypatch.setattr(native_retrieval, "verify_selection", verify_forged_choice)
     if mode in {'unknown','writer_failure','source_failure','preparation_failure','forged_work','forged_choice'}:
-        from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
         with pytest.raises(AgentTurnServiceError):execute_agent_turn(request,**kwargs)
         kept=service.list_turns(world,wire.adapter.fence.turn.conversation_id)[-1]
         assert kept.status in {'interrupted','failed'} and kept.completion is None
@@ -1189,6 +1210,14 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
 
     monkeypatch.setattr(repository, "_append_plan_session_events", record_append)
     response=execute_agent_turn(request,**kwargs)
+    if mode in {'work', 'automatic'}:
+        logged, = logs
+        admission, = [row for row in logged['retrieval_work']
+                      if row['operation'] == 'turn_admission_receipt_preparation']
+        acceptance, = [row for row in logged['app_storage'] if row['operation'] == 'durable_turn_accept']
+        assert not admission['failed']
+        assert 0 <= admission['start_offset_ms'] <= admission['end_offset_ms'] <= acceptance['start_offset_ms']
+        assert acceptance['end_offset_ms'] <= logged['jev_transport'][0]['dispatch_offset_ms']
     assert response.answer.status=='ok'  and response.answer.text.startswith('Saved native note 🦉.')
     delivered=response.rules_context.base_context if mode=='rules' else response.play_context
     assert type(delivered.receipt) is SurfaceNativeContextReceiptV1
