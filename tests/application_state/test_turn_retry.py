@@ -801,21 +801,52 @@ def test_observed_authoring_question_only_retry_is_refused_before_admission(pers
 
 
 def test_observed_authoring_retry_probe_requires_fresh_capture_over_http(
-    persisted_native_failed_proposal, monkeypatch,
+    persisted_native_failed_proposal, monkeypatch, caplog,
 ):
+    import json
+    from unittest.mock import Mock
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+    from apps.live_control_server.main import HostedRequestTiming
     from apps.live_control_server.routes import conversation_library
+    from application_state.agent_conversation import repository as repo
 
     service, parent, _proposal, _submission, _capability = persisted_native_failed_proposal
     app = FastAPI()
     app.include_router(conversation_library.router)
+    observed_app = FastAPI()
+    observed_app.add_middleware(HostedRequestTiming)
+    observed_app.include_router(conversation_library.router)
     # This test exercises the real route and persisted retry owner, not auth.
     monkeypatch.setattr(conversation_library, 'scope', lambda _request, world, _allowed: world)
+    reads = {}
+    for name in ('get_conversation', 'get_world_state', 'get_turn'):
+        reads[name] = Mock(wraps=getattr(repo, name))
+        monkeypatch.setattr(repo, name, reads[name])
     client = TestClient(app)
+    observed_client = TestClient(observed_app)
     prefix = f'/api/live/agent/worlds/{parent.world_id}/conversations/{parent.conversation_id}'
     context = client.get(prefix + '/retry-context', params={'turn_ids': str(parent.turn_id)})
-    assert context.status_code == 200, context.text
+    baseline_reads = {name: mock.call_count for name, mock in reads.items()}
+    for mock in reads.values():
+        mock.reset_mock()
+    with caplog.at_level('INFO', logger='uvicorn.error'):
+        observed = observed_client.get(prefix + '/retry-context', params={'turn_ids': str(parent.turn_id)})
+    assert context.status_code == observed.status_code == 200, observed.text
+    assert observed.content == context.content
+    assert {name: mock.call_count for name, mock in reads.items()} == baseline_reads
+    assert all(baseline_reads.values())
+    [line] = [r.getMessage() for r in caplog.records if 'history_timing=' in r.getMessage()]
+    timing = json.loads(line.split('history_timing=', 1)[1])
+    assert observed.headers['x-buddy-history-request'] == timing['trace_id']
+    assert 'x-buddy-history-request' not in context.headers
+    assert timing['rows'] == 1 and timing['body_bytes'] == len(observed.content)
+    storage = timing['app_storage']['history_retry_context_read']
+    for name in ('history_schema_readiness', 'history_active_conversation', 'history_pointer',
+                 'history_full_turns', 'history_retry_context_projection'):
+        assert storage[name]['count'] == 1 and storage[name]['failures'] == 0
+    assert storage['sql_select']['count'] > 0
+    assert storage.get('sql_mutation', {}).get('count', 0) == 0
     assert context.json()['turns'][0]['context']['eligible'] is True
     response = client.get(prefix + f'/turns/{parent.turn_id}/discussion-retry-input',
                           params={'revision': parent.revision})
