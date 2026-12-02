@@ -1005,6 +1005,16 @@
   margin-block-start: 0.2rem;
 }
 
+.buddy-inline-retrieval {
+  inline-size: 100%;
+  min-inline-size: 0;
+  margin-block: 0.35rem;
+}
+
+.buddy-inline-retrieval > summary {
+  cursor: pointer;
+}
+
 .world-plan-agent-conversation__turn-details[open] {
   inline-size: min(100%, 48rem);
 }

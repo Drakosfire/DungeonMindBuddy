@@ -3071,6 +3071,7 @@ export function WorldPlanAgentConversation({
   const [buildReply, setBuildReply] = useState<{
     scopeKey: string; conversationId: string | null; turnId: string; text: string; sequence: number;
   } | null>(null);
+  const [collapsedRetrievalTurn, setCollapsedRetrievalTurn] = useState<string | null>(null);
   const [pendingRetrieval, setPendingRetrieval] = useState<{
     scopeKey: string; conversationId: string | null; turnId: string; frames: RetrievalFrame[];
     surface: "build" | "plan" | "play";
@@ -7233,6 +7234,45 @@ export function WorldPlanAgentConversation({
     && lastDisplayEvent.turn.provenance.primary_work.object_id === (isBuild ? buildMode?.savedSource?.documentId : isReadOnly ? playMode?.admittedRun?.runId : documentId)
     ? lastDisplayEvent.turn.turn_id : null;
   const activeReviewDocumentId=isBuild?buildMode?.savedSource?.documentId:documentId;
+  const awaitingSavedRetrieval = pendingRetrieval?.interrupted && !authorizationBlocked
+    && (sharedConversation?.pendingTurn?.turnId === pendingRetrieval.turnId
+      || pendingPlayTurn?.request.turn_id === pendingRetrieval.turnId
+      || pendingAsks.some(item => item.envelope?.request.turn_id === pendingRetrieval.turnId))
+    && displayHistory?.turns.some(turn => turn.provenance.surface_id === pendingRetrieval.surface
+      && (turn.turn_id === pendingRetrieval.turnId
+        || (pendingRetrieval.idempotencyKey && "idempotency_key" in turn
+          && turn.idempotency_key === pendingRetrieval.idempotencyKey))
+      && (turn.lifecycle_status === "accepted" || turn.lifecycle_status === "running"));
+  const liveRetrieval = visible && pendingRetrieval
+    && (awaitingSavedRetrieval || (sending && !pendingRetrieval.interrupted))
+    && pendingRetrieval.scopeKey === scopeKey
+    && pendingRetrieval.surface === retrievalSurface
+    && pendingRetrieval.conversationId === (history?.conversation_id ?? null)
+    && pendingRetrieval.frames.some(frame => frame.stage === "native_retrieval" || frame.stage === "source")
+    ? pendingRetrieval : null;
+  const renderLiveRetrieval = () => {
+    if (!liveRetrieval) return null;
+    const open = collapsedRetrievalTurn !== liveRetrieval.turnId;
+    const panelId = `buddy-live-retrieval-${liveRetrieval.turnId}`;
+    return <div className="buddy-inline-retrieval" key={liveRetrieval.turnId}>
+      <button type="button" aria-controls={panelId} aria-expanded={open}
+        onClick={() => setCollapsedRetrievalTurn(open ? liveRetrieval.turnId : null)}>
+        {open ? "Collapse retrieval trail" : "Trace · Retrieval trail"}
+      </button>
+      <div id={panelId} hidden={!open}>
+        {awaitingSavedRetrieval && <p role="status">Connection interrupted. Buddy is checking for the saved reply.</p>}
+        {open && <LiveRetrieval frames={liveRetrieval.frames} />}
+      </div>
+    </div>;
+  };
+  const renderTurnRetrieval = (turn: WorldAgentConversationHistoryTurn) => {
+    if (!liveRetrieval || turn.provenance.surface_id !== liveRetrieval.surface
+      || (turn.lifecycle_status !== "accepted" && turn.lifecycle_status !== "running")) return null;
+    if (turn.turn_id !== liveRetrieval.turnId
+      && !(liveRetrieval.idempotencyKey && "idempotency_key" in turn
+        && turn.idempotency_key === liveRetrieval.idempotencyKey)) return null;
+    return renderLiveRetrieval();
+  };
   const renderReplyDetails = (turn: WorldAgentConversationHistoryTurn, loaded: boolean, content?: React.ReactNode, previewReady = false, savedReview = false) => {
     const key = `${verifiedWorldId}\u001f${turn.turn_id}`;
     const open = Boolean(openedTraceTurns[key]);
@@ -7250,10 +7290,11 @@ export function WorldPlanAgentConversation({
         <p className="world-plan-agent-conversation__context">Turn {turn.sequence} · {turn.lifecycle_status} · {historyTurnProvenanceLabel(turn)}</p>
         {turn.lifecycle_status === 'completed' && renderGraphContextHistory(turn)}
       </details></TraceDiagnostics>
-    </ConversationReplyDetails>
-      {verifiedWorldId && history?.conversation_id && turn.lifecycle_status !== "accepted" && turn.lifecycle_status !== "running" &&
-        <BuddyInlineRetrieval worldId={verifiedWorldId} turnId={turn.turn_id} conversationId={history.conversation_id} />}
-    </>;
+      <TraceEvidence>
+        {open && verifiedWorldId && history?.conversation_id && turn.lifecycle_status !== "accepted" && turn.lifecycle_status !== "running" &&
+          <BuddyInlineRetrieval worldId={verifiedWorldId} turnId={turn.turn_id} conversationId={history.conversation_id} />}
+      </TraceEvidence>
+    </ConversationReplyDetails></>;
   };
   const renderConversationEvent = (event: WorldConversationDisplayEvent,
     previousAttempts: WorldConversationDisplayEvent[] = [], historicalAttempt = false): React.ReactNode => {
@@ -7345,6 +7386,7 @@ export function WorldPlanAgentConversation({
     if (!history?.turns.some(full => sameSavedMessage(full, turn))) return <BuddyTurnInspection key={`world:${turn.turn_id}`} worldId={verifiedWorldId ?? ''} conversationId={history?.conversation_id ?? ''} turnId={turn.turn_id} lifecycle={turn.lifecycle_status}>
       <article className={`world-plan-agent-conversation__turn world-plan-agent-conversation__turn--${turn.assistant_text ? 'complete' : turn.lifecycle_status}`} data-turn-id={turn.turn_id} data-sequence={turn.sequence} tabIndex={-1}>
         <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--user"><span className="world-plan-agent-conversation__speaker">You</span><p>{turn.user_text}</p>{turnReferences&&<SurfaceGraphReferenceInput worldId={verifiedWorldId??''} label="Message references" readOnly value={turnReferences.references} onChange={()=>{}}/>}</div>
+        {renderTurnRetrieval(turn)}
         {hasLightweightReply && <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant">
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
           {reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer answer={turn.assistant_text}/> : selectPassage ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.' : 'This reply did not finish.'}</p>)}
@@ -7435,6 +7477,8 @@ export function WorldPlanAgentConversation({
           <p>{turn.user_text}</p>
           {turnReferences&&<SurfaceGraphReferenceInput worldId={verifiedWorldId??''} label="Message references" readOnly value={turnReferences.references} onChange={()=>{}}/>}
         </div>
+        {pendingRetryTurnId === turn.turn_id && !historicalAttempt && liveRetrieval?.turnId === submittedMessage?.id
+          ? renderLiveRetrieval() : renderTurnRetrieval(turn)}
         {turn.assistant_text || hasObjectOnlyBuildReply(turn) ? (
           <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant">
             <div className="world-plan-agent-conversation__reply-heading">
@@ -8132,15 +8176,6 @@ export function WorldPlanAgentConversation({
     && !displayHistory?.turns.some(turn => turn.assistant_text && turn.user_text === submittedMessage?.message
       && (turn.turn_id === buildReply.turnId || ("idempotency_key" in turn && submittedMessage?.idempotencyKey
         && turn.idempotency_key === submittedMessage.idempotencyKey))) ? buildReply : null;
-  const awaitingSavedRetrieval = pendingRetrieval?.interrupted && !authorizationBlocked
-    && (sharedConversation?.pendingTurn?.turnId === pendingRetrieval.turnId
-      || pendingPlayTurn?.request.turn_id === pendingRetrieval.turnId
-      || pendingAsks.some(item => item.envelope?.request.turn_id === pendingRetrieval.turnId))
-    && displayHistory?.turns.some(turn => turn.provenance.surface_id === pendingRetrieval.surface
-      && (turn.turn_id === pendingRetrieval.turnId
-        || (pendingRetrieval.idempotencyKey && "idempotency_key" in turn
-          && turn.idempotency_key === pendingRetrieval.idempotencyKey))
-      && (turn.lifecycle_status === "accepted" || turn.lifecycle_status === "running"));
   const messages = (
     <div className="world-plan-agent-conversation__body">
       {newConversationError && !hostedNewConversationAuthError ? <p role="alert">{newConversationError}</p> : null}
@@ -8186,6 +8221,7 @@ export function WorldPlanAgentConversation({
         {unmatchedSubmittedMessage && submittedMessage && !pendingRetryTurnId ? (
           <article aria-label="Submitted message">
             <p><strong>You:</strong> {submittedMessage.message}</p>
+            {liveRetrieval?.turnId === submittedMessage.id && renderLiveRetrieval()}
             {submittedMessage.authoredReferences&&<SurfaceGraphReferenceInput worldId={verifiedWorldId??''} label="Message references" readOnly value={submittedMessage.authoredReferences.references} onChange={()=>{}}/>}
             {uncertainPlayNoticeRef.current?.turnId === submittedMessage.id ? <div className="world-plan-agent-conversation__reply-failure" role="alert">
               <p>Buddy couldn’t finish this reply. Your message is saved. Open Conversation options to check its status or retry.</p>
@@ -8203,14 +8239,6 @@ export function WorldPlanAgentConversation({
             ) : null}
           </article>
         ) : null}
-        {visible && pendingRetrieval && (awaitingSavedRetrieval || (sending && !pendingRetrieval.interrupted)) && pendingRetrieval.scopeKey === scopeKey
-          && pendingRetrieval.surface === retrievalSurface
-          && pendingRetrieval.conversationId === (history?.conversation_id ?? null)
-          && pendingRetrieval.frames.some(frame => frame.stage === "native_retrieval" || frame.stage === "source")
-          && <div key={pendingRetrieval.turnId}>
-            {awaitingSavedRetrieval && <p role="status">Connection interrupted. Buddy is checking for the saved reply.</p>}
-            <LiveRetrieval frames={pendingRetrieval.frames} />
-          </div>}
         {visibleBuildReply && (
           <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
             aria-hidden="true" data-build-reply-preview data-build-reply-sequence={visibleBuildReply.sequence}
