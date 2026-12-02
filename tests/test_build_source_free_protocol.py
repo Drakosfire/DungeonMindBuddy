@@ -4616,6 +4616,7 @@ def test_pending_native_retrieval_owner_uses_only_actual_settlement_without_repr
         assert native_retrieval._action(execution)==execution.policy.action
         first=native_retrieval.scope_digest(state.turn)
         assert len(first)==64 and first==native_retrieval.scope_digest(state.turn)
+        assert native_retrieval.retrieval_ballot_scope(state.turn) == (execution, first, pins)
         assert len(state.source_prepares)==len(state.query_searches)==1 and not state.query_reopens
         assert not hasattr(receipt,'source_authority') and not hasattr(receipt,'native_query')
         assert not hasattr(execution.policy,'source_authority_sha256')
@@ -4645,6 +4646,7 @@ def test_pending_native_retrieval_owner_refuses_mutated_or_borrowed_prepared_sco
             turn=turn.model_copy(update={'graph_context_receipt':other})
         else:turn=SimpleNamespace(**turn.__dict__)
         with pytest.raises(ValueError):native_retrieval.owner(turn)
+        with pytest.raises(ValueError):native_retrieval.retrieval_ballot_scope(turn)
         from application_state.agent_conversation import native_reads
         with pytest.raises(ValueError):native_reads._owner(turn, require_source=True)
         if failure in {'changed_receipt', 'changed_query', 'foreign_pair'}:
@@ -4676,7 +4678,9 @@ def test_existing_surface_native_retrieval_owner_and_pin_projection_keep_their_c
     pins=native_retrieval.source_pins(receipt)
     assert pins==native_retrieval.source_pins(receipt,execution)
     assert pins['source_authority_status']==('unavailable' if unavailable else 'available')
-    assert len(native_retrieval.scope_digest(current))==64
+    scope = native_retrieval.scope_digest(current)
+    assert len(scope)==64
+    assert native_retrieval.retrieval_ballot_scope(current) == (execution, scope, pins)
 
 
 @pytest.mark.parametrize('record_kind', ['statement', 'assertion'])
@@ -4806,16 +4810,16 @@ def test_pending_native_dispatch_selection_join_exact_bytes_capture_and_one_shot
     from hashlib import sha256
     from tests.test_surface_native_execution import outcomes, choice
     with pending_native_dispatch_case(monkeypatch) as (state, auth, proof, response, call):
-        from application_state.agent_conversation import native_retrieval
+        from application_state.agent_conversation import build_pending_native
 
         owner_checks = []
-        original_owner = native_retrieval.owner
+        original_owner = build_pending_native.pending_native_owner
 
         def record_owner(turn):
             owner_checks.append(turn.revision)
             return original_owner(turn)
 
-        monkeypatch.setattr(native_retrieval, 'owner', record_owner)
+        monkeypatch.setattr(build_pending_native, 'pending_native_owner', record_owner)
         before = state.persisted
         assert call('authorize_pending_native_retrieval', authorization=auth, prepared_input_proof=proof)[1]
         assert len(owner_checks) == 1
@@ -4837,7 +4841,9 @@ def test_pending_native_dispatch_selection_join_exact_bytes_capture_and_one_shot
         assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
 
 
-@pytest.mark.parametrize('failure', ['wire', 'parent', 'pointer', 'access', 'expired', 'successor', 'cas', 'access_changed'])
+@pytest.mark.parametrize('failure', [
+    'wire', 'parent', 'scope', 'source_pin', 'pointer', 'access', 'expired', 'successor', 'cas', 'access_changed',
+])
 def test_pending_native_authorization_refuses_bad_proof_or_lost_current_fence(monkeypatch, failure):
     from datetime import timedelta
     from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
@@ -4845,6 +4851,15 @@ def test_pending_native_authorization_refuses_bad_proof_or_lost_current_fence(mo
         before = state.persisted
         if failure == 'wire': proof = proof | {'request_json': proof['request_json'] + ' '}
         elif failure == 'parent': proof = proof | {'parent_request_json': proof['parent_request_json'].replace(state.turn.user_text, 'Changed request')}
+        elif failure in {'scope', 'source_pin'}:
+            from application_state.agent_conversation.native_retrieval import parse_native_retrieval_input
+
+            parent = parse_native_retrieval_input(json.loads(proof['parent_request_json']), surface_id='build')
+            update = ({'scope_sha256': '0' * 64} if failure == 'scope'
+                      else {'source_revision': 'foreign-revision'})
+            changed = parent.model_copy(update=update)
+            auth = auth.model_copy(update={'parent_request_sha256': changed.digest})
+            proof = proof | {'parent_request_json': changed.model_dump_json(by_alias=True)}
         elif failure == 'pointer': state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 1})
         elif failure == 'access': state.denied = True
         elif failure == 'expired': state.now += timedelta(hours=1)
