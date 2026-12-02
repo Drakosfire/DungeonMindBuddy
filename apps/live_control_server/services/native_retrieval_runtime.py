@@ -8,12 +8,13 @@ from application_state.agent_conversation.native_batch_completion import selecte
 from application_state.agent_conversation.native_execution import uses_build_source_observation
 
 
+CORPUS_READ_PREFIXES = ('native-direct-source:', 'native-body:', 'native-full-document:', 'native-corpus-search:')
+
+
 def selected_corpus_batches(handles, offered):
     """Keep corpus batches contiguous in the acknowledged selection."""
-    physical = ('native-direct-source:', 'native-body:', 'native-full-document:', 'native-corpus-search:')
-
     def batchable(handle):
-        return handle in offered and handle.startswith(physical)
+        return handle in offered and handle.startswith(CORPUS_READ_PREFIXES)
 
     for contiguous, group in groupby(handles, key=batchable):
         if contiguous:

@@ -526,10 +526,12 @@ def test_discovery_types_reach_next_decision_without_repeating_attempted_nodes(p
     assert driver.offered() == ()
 
 
-def test_mixed_selection_closes_objects_before_passages_native_and_rules(plan_adapter):
+@pytest.mark.parametrize('current_corpus', [False, True])
+def test_mixed_selection_closes_objects_before_passages_native_and_rules(plan_adapter, monkeypatch, current_corpus):
     from types import SimpleNamespace
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
     from application_state.agent_conversation.plan_jev_rules_lookup import rules_candidate
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
     from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
     from contextlib import contextmanager
     a = plan_adapter
@@ -560,8 +562,20 @@ def test_mixed_selection_closes_objects_before_passages_native_and_rules(plan_ad
     before_rules = ('native-body:first:section', 'native-body:second:section')
     after_rules = ('native-body:third:section',)
     native = tuple(RetrievalCandidate(handle=h, label=h, kind='Source') for h in (*before_rules, *after_rules))
-    driver.native_sources = SimpleNamespace(offered=lambda: native,
-        select=lambda handles: outside(tuple(handles)), unavailable=lambda _: pytest.fail('Unexpected unavailable'))
+    def select(handles):
+        outside(tuple(handles))
+
+    def unavailable(_):
+        pytest.fail('Unexpected unavailable')
+
+    if current_corpus:
+        source_reader = NativeBodyNavigation(a)
+        monkeypatch.setattr(source_reader, 'offered', lambda: pytest.fail('Driver rebuilt an admitted source offer'))
+        monkeypatch.setattr(source_reader, 'select', select)
+        monkeypatch.setattr(source_reader, 'unavailable', unavailable)
+        driver.native_sources = source_reader
+    else:
+        driver.native_sources = SimpleNamespace(offered=lambda: native, select=select, unavailable=unavailable)
     driver._read_new_sources=lambda operations:outside('passages')
     offered = (*native[:2], driver.catalog['node:pond'][1], rules_candidate(),
         driver.catalog['node:bridge'][1], native[2])

@@ -3022,6 +3022,21 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
     adapters, physical_reads = [], []
     reader = native_corpus_source.DirectNativeSourceBatch.read
+    offer_checks_before_read = []
+    if interrupt_after is None and finish_after_reads:
+        from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+        offered = NativeBodyNavigation.offered
+
+        def track_selected_offer(navigation):
+            events = navigation.adapter.fence.turn.graph_context_execution.events
+            selection = next((event for event in reversed(events)
+                              if event.kind == "native_retrieval_selected_v2"), None)
+            if selection is not None and selection.operation == "select_candidates" and not physical_reads:
+                offer_checks_before_read.append(selection.event_id)
+            return offered(navigation)
+
+        monkeypatch.setattr(NativeBodyNavigation, "offered", track_selected_offer)
 
     def read_without_app_lock(*args, **kwargs):
         claim = adapters[-1].fence.renewer._claim
@@ -3168,6 +3183,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         conclusion, = conclusions
         assert last_selection.event_id == conclusion.selection_event_id
         assert last_selection.operation == "select_candidates"
+        assert offer_checks_before_read == [last_selection.event_id]
     else:
         assert not conclusions
         assert last_selection.operation == "finish_retrieval"
