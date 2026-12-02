@@ -13,6 +13,50 @@ from application_state.native_graph_explorer import NativeGraphExplorerStore
 from application_state.native_graph_explorer.store import canonical_json
 
 
+def test_runtime_grant_allows_exact_graph_journal_lifecycle_without_delete(application_state_dsn, monkeypatch):
+    from pathlib import Path
+    from urllib.parse import urlsplit, urlunsplit
+
+    grant = (Path(__file__).parents[1] / "deploy/production/grant-native-graph-journal.sql").read_text()
+    grant_sql = "\n".join(line for line in grant.splitlines() if not line.startswith("\\"))
+    with psycopg.connect(application_state_dsn, autocommit=True) as admin:
+        if not admin.execute("SELECT 1 FROM pg_roles WHERE rolname = 'dmb_app_runtime'").fetchone():
+            admin.execute("CREATE ROLE dmb_app_runtime LOGIN")
+        admin.execute("REVOKE ALL ON application_state.native_graph_explorer_operations FROM dmb_app_runtime")
+        admin.execute("REVOKE USAGE ON SCHEMA application_state FROM dmb_app_runtime")
+        with pytest.raises(psycopg.errors.RaiseException, match="schema usage"):
+            admin.execute(grant_sql)
+        admin.execute("ROLLBACK")
+        assert not admin.execute("SELECT has_table_privilege('dmb_app_runtime', 'application_state.native_graph_explorer_operations', 'SELECT')").fetchone()[0]
+        admin.execute("GRANT USAGE ON SCHEMA application_state TO dmb_app_runtime")
+        admin.execute(grant_sql)
+        admin.execute(grant_sql)  # Exact retry is safe.
+    parsed = urlsplit(application_state_dsn)
+    runtime_dsn = urlunsplit((parsed.scheme, f"dmb_app_runtime@{parsed.hostname}:{parsed.port}", parsed.path, parsed.query, ""))
+    monkeypatch.setenv("DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL", runtime_dsn)
+    operation_id = str(uuid4())
+    store = NativeGraphExplorerStore("synthetic-owner", "synthetic-world")
+    try:
+        with store.atomic():
+            _reserve(store, operation_id)
+            store.mark_unknown(operation_id, updated_at=datetime.now(UTC))
+            store.checkpoint()
+            store.mark_prepared(operation_id, source_admission_id="source:exact",
+                source_receipt_json=canonical_json({"source":"exact"}), parent_revision_id="rev:parent",
+                prepared_json=canonical_json({"review":"exact"}), updated_at=datetime.now(UTC))
+            store.mark_committed(operation_id, committed_json=canonical_json({"node":"exact"}),
+                                 updated_at=datetime.now(UTC))
+        with store.atomic():
+            assert store.get_operation(operation_id)["status"] == "committed"
+    finally:
+        store.close()
+    with psycopg.connect(runtime_dsn, autocommit=True) as runtime:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            runtime.execute("DELETE FROM application_state.native_graph_explorer_operations WHERE false")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            runtime.execute("UPDATE application_state.native_graph_explorer_operations SET principal_subject = principal_subject WHERE false")
+
+
 def _reserve(
     store, operation_id: str, *, native_world_id: str = "space:synthetic"
 ) -> None:

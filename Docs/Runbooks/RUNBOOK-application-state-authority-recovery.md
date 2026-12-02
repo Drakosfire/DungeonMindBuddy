@@ -3,6 +3,16 @@
 **Status:** ACTIVE operator procedure (born 2026-09-07, post-tmpfs-loss rebrief)
 **Authority:** `HANDOFF-DOGFOOD-CONTINUITY-application-state-durable-authority-v1.md` (§0A rebrief)
 **Substrate:** `compose.postgres.app-state.yml` — `dungeonbuddy-app-state` on `127.0.0.1:54331`, named volume `dungeonbuddy_app_state_data`
+
+### Native Graph operation journal permissions
+
+After the App schema and `dmb_app_runtime` role are provisioned, apply the
+reviewed [Graph journal grant](../../deploy/production/grant-native-graph-journal.sql)
+as the App table owner against the intended App database. This is idempotent and
+grants only the journal's required read, insert, and specific update columns;
+it does not grant delete or access to other tables. Verify the host, database,
+role and recovery posture before applying it, and test Graph prepare, confirm
+and exact-operation recovery afterward. Do not print connection credentials.
 **Tooling:** `scripts/application_state_authority.py` (`check` / `fingerprint` / `backup` / `restore` / `verify`)
 
 ## Local PostgreSQL topology
