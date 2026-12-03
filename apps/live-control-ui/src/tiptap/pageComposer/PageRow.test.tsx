@@ -6,7 +6,8 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { Editor, type JSONContent } from '@tiptap/core';
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../MarkdownEditorCore';
 import { PAGE_COMPOSER_EXTENSIONS, PageComposerTools, applyAgentImageMove, captureAgentImageMoves, matchAgentImageMove, movePageBlock, previewAgentImageMove, resizePageRow, selectedAgentImageBlock, unwrapPageRow, wrapPageRow, updatePageRowPresentation } from './PageRow';
-import { flattenPresentation } from './presentation';
+import { flattenPresentation, hydratePresentation, projectPresentation, presentationSha256 } from './presentation';
+import { markdownToTiptapDoc } from '../markdown/markdownToTiptap';
 import { requiresManualSave } from '../../workspaceDocument/draftSavePolicy';
 
 const paragraph = (text: string, id = text): JSONContent => ({ type: 'paragraph', attrs: { pageBlockId: id }, content: [{ type: 'text', text }] });
@@ -18,6 +19,38 @@ function create(content: JSONContent[] = [paragraph('First'), paragraph('Second'
 }
 
 describe('Page row editor transactions', () => {
+  it('saves Decision / Consequence inserted into an empty v2 page and reopens it with its block identity', () => {
+    const existing = {
+      schema_version: 'dmb_page_presentation_v2' as const,
+      markdown_sha256: presentationSha256(''),
+      items: [{kind: 'empty_paragraph' as const, id: 'initial-paragraph'}],
+    };
+    const original = hydratePresentation('', existing);
+    create(original.content);
+    const decision = markdownToTiptapDoc([
+      '> [!DECISION-CONSEQUENCE]',
+      '> ### Decision',
+      '> Light the lantern.',
+      '>',
+      '> ### Consequence',
+      '> The trail becomes visible.',
+    ].join('\n')).doc.content![0];
+    expect(editor.commands.setContent({
+      type: 'doc',
+      content: [paragraph('The mill is quiet.', 'first-prose'), decision, {type: 'paragraph'}],
+    }, false)).toBe(true);
+
+    const updated = editor.getJSON();
+    const decisionId = updated.content?.[1].attrs?.pageBlockId;
+    const {markdown, presentation} = projectPresentation(updated, '', original, existing);
+    expect(decisionId).toEqual(expect.any(String));
+    expect(markdown).toContain('> [!DECISION-CONSEQUENCE]');
+    expect(hydratePresentation(markdown, presentation).content?.[1]).toMatchObject({
+      type: 'decisionConsequence',
+      attrs: {pageBlockId: decisionId},
+    });
+  });
+
   it('wraps adjacent blocks in reading order, unwraps, and preserves block identities', () => {
     create();
     expect(wrapPageRow(editor)).toBe(true);
