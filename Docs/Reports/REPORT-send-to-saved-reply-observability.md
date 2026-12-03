@@ -1909,7 +1909,23 @@ The ordinary replies reopened **3 Build, 3 Plan and 4 Play** recap citations. Ev
 
 Build's live grant owner, selection and authority child scopes went from about **784 ms to 0.1 ms** in the respective live samples. The pre-producer execution validation went from **155.9 to 0.03 ms**. These scopes nest under the grant, which went from **1,882.455 to 405.213 ms**. The remaining grant scope includes stored Turn admission, access checks and the durable append. The whole live Build turn reached writer-ready **12.822 s earlier** with different model inputs and upstream intervals. Treat the isolated work removal as the attributable result.
 
-The fixed large writer-off pairs preserved the exact **89,836-byte** packet, five Jev requests, ordered reads, one closure and 69 commit tags. The grant fell from **15.279 to 13.087 ms** and from **16.324 to 11.907 ms**. Smaller and anchored totals varied in both directions. The matched pairs hold SELECT counts, durable writes and the existing renewal fallback fixed. The next historical check is whether ordinary checkpoint appends have reintroduced the redundant locked loads removed by #5285. [Historical work-removal ledger](REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins)
+The fixed large writer-off pairs preserved the exact **89,836-byte** packet, five Jev requests, ordered reads, one closure and 69 commit tags. The grant fell from **15.279 to 13.087 ms** and from **16.324 to 11.907 ms**. Smaller and anchored totals varied in both directions. The matched pairs hold SELECT counts, durable writes and the existing renewal fallback fixed. [Historical work-removal ledger](REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins)
+
+###### After reusing the decoded writer prefix
+
+[#5815](https://github.com/Drakosfire/DungeonMindBuddy/pull/5815) removed the standalone execution JSON round trip before the shared writer verifier's prefix binding. Live Build and Play reached that verifier through pending Build and shared App admission respectively. Plan already skipped the round trip and now consumes the same bound pair. The full prospective authorization binding, producing prefix binding, surface work, exact wire and evidence checks, and App and Rules commit remain. [Independent review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5815#issuecomment-7393719017) · [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47214275794) · [Fixed and live measurements](evidence/live-decoded-writer-prefix-5f1604d0a9a.json)
+
+| Signed-in recap | POST → first Jev / verified writer-ready | Send → first usable / saved DOM | Jev / grant groups / materializations / closes | App SELECT / commit tags | Exact reopens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Build | 1.989 / 36.603 s | 42.097 / 54.030 s | 5 / 2 / 2 / 0 | 909 / 86 | 3/3 |
+| Plan | 2.131 / 23.960 s | 34.734 / 34.734 s | 3 / 4 / 3 / 1 | 372 / 57 | 6/6 |
+| Play | 2.130 / 15.586 s | 24.282 / 24.282 s | 3 / 2 / 2 / 0 | 492 / 56 | 4/4 |
+
+All three live POST-to-ready values increased, by **2.082 s**, **3.719 s** and **1.856 s** respectively. The live requests exercised real Jev and Writer and could select different evidence. Record the change as an observed difference. Packet verification occupied **420.2**, **230.0** and **194.6 ms**, within writer admission envelopes of **1,272.795**, **1,107.140** and **977.827 ms**. Count those nested spans once. Browser dispatch took **17.7**, **225.4** and **2.0 ms** on its separate clock. Live request byte counts were unavailable in these receipts. [Previous live witnesses](evidence/live-direct-source-owner-68ddebf7099.json)
+
+With the writer off and decisions fixed, the large ordinary Build arm removed one **113,531-byte** JSON encode and decode. Both arms kept the exact **89,836-byte** writer and five Jev request payloads, one source closure and 69 commit tags. The writer transaction kept 20 SELECTs, three mutations and one commit. Packet verification took **7.6 → 6.1 ms**, and dispatch to verified writer-ready took **1,037.4 → 825.5 ms**. The local transport guard fired at **1,108.0 → 893.3 ms** with no external writer transport. First Jev was already **43.9 ms** earlier in the candidate. The count is attributable to the deletion and the wider time difference includes unrelated scopes. A matched Stafl replay reopened the same passage and removed one round trip in each of its two writer admissions.
+
+Build's first live Send was refused at the draft capture boundary when the conversation pointer changed. The trace recorded zero model calls and no durable Turn. Sending after the new conversation finished loading reached the writer. Keep that refusal in the receipt. [Draft capture guard](../../apps/live_control_server/services/build_jev_driver.py)
 
 ##### Writer admission timing
 
