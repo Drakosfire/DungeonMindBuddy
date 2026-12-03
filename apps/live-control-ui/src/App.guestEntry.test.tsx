@@ -1108,8 +1108,24 @@ describe("canonical local guest entry", () => {
     expect(fetchMock.mock.calls.some(([path]) => String(path).includes("build-pdf-sources"))).toBe(false);
   });
 
+  it("lets signed-in writers open a fresh Build draft before choosing a World", async () => {
+    vi.stubEnv("PROD", true);
+    window.history.replaceState({}, "", "/build");
+    const fetchMock = managedServerFetch({ authStatus: "authenticated" });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+    expect(await screen.findByTestId("build-starter-editor")).toBeEnabled();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Save page", exact: true }));
+    expect(await screen.findByRole("option", { name: "World A" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "World B" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url, options]) =>
+      String(url).startsWith("/api/live/workspace-documents") && options?.method === "POST"
+    )).toBe(false);
+  });
+
   it.each([
-    ["/build", "Start with a page"], ["/plan", "Prepare an opening scene"], ["/play", "Start at the table"],
+    ["/plan", "Prepare an opening scene"], ["/play", "Start at the table"],
     ["/ingest", "Start with your notes"], ["/combat", "Prepare an encounter"],
     ["/statblock", "Choose a World"], ["/surface", "Choose a World"],
   ])(

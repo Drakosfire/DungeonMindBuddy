@@ -1,3 +1,4 @@
+import { startLocalBuildDraft } from "./buildDocumentNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { BuildPdfPreview } from "./BuildPdfPreview";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
@@ -36,7 +37,6 @@ export type BuildSourceDestinationOption =
     };
 
 export interface BuildDocumentCreateSubmitPayload {
-  starter?: boolean;
   starterDraft?: BuildStarterDraft;
   title: string;
   destination: BuildSourceDestinationIntent;
@@ -130,16 +130,11 @@ export function BuildDocumentCreateControl({
     return () => window.removeEventListener("dmb:build-pdf-drop", openPdf);
   }, [creating, disabled, destinationOptions, suggestedDestinationValue]);
   const [createOpen, setCreateOpen] = useState(false);
-  const [starter, setStarter] = useState(true);
   const [starterDraft, setStarterDraft] = useState<BuildStarterDraft | null>(null);
   useEffect(() => {
     const open = (event: Event) => {
       if (disabled || creating) return;
       const action = (event as CustomEvent<BuildStudioAction>).detail;
-      if (action === "new") {
-        setStarterDraft(null);
-        setCreateOpen(true);
-      }
       if (action === "import") openImport();
       if (typeof action === "object" && action.kind === "save-draft") {
         const { draft, worldId } = action;
@@ -253,12 +248,10 @@ export function BuildDocumentCreateControl({
 
   const handleCreateSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (disabled || creating || !resolvedDestination) return;
+    if (disabled || creating || !resolvedDestination || !starterDraft) return;
     const trimmed = title.trim();
     if (!trimmed) return;
-    onSubmit(starterDraft
-      ? { title: trimmed, destination: resolvedDestination, starterDraft }
-      : { title: trimmed, destination: resolvedDestination, starter });
+    onSubmit({ title: trimmed, destination: resolvedDestination, starterDraft });
   };
 
   const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -324,7 +317,7 @@ export function BuildDocumentCreateControl({
   };
 
   const canCreateSubmit =
-    !disabled && !creating && Boolean(title.trim()) && resolvedDestination != null;
+    !disabled && !creating && Boolean(starterDraft && title.trim()) && resolvedDestination != null;
   const canImportSubmit =
     !disabled &&
     !creating &&
@@ -411,9 +404,8 @@ export function BuildDocumentCreateControl({
           >
             Cancel
           </button>
-          {!starterDraft && <label className="build-starter-choice"><input type="checkbox" checked={starter} onChange={event => setStarter(event.target.checked)} /> Include editable examples</label>}
           <button type="submit" data-testid="build-document-create-submit" disabled={!canCreateSubmit}>
-            {creating ? "Creating…" : starterDraft ? "Save page" : "Create source"}
+            {creating ? "Creating…" : "Save page"}
           </button>
           {activationError && onRetryOpen ? (
             <button
@@ -554,7 +546,7 @@ export function BuildDocumentCreateControl({
       <SurfaceContextPopover
         open={createOpen}
         onOpenChange={setCreateOpen}
-        title="New page"
+        title="Save page to a World"
         align="end"
         placement="below"
         className="surface-context-popover--wide"
@@ -562,8 +554,8 @@ export function BuildDocumentCreateControl({
           <SurfaceNavbarIconButton icon="new" label="New page" showLabel
             data-testid="build-document-create-open"
             onClick={() => {
-              setStarterDraft(null);
-              setCreateOpen(true);
+              setCreateOpen(false);
+              startLocalBuildDraft();
             }}
             disabled={disabled || creating}
           />

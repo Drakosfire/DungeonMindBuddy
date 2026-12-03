@@ -1,4 +1,14 @@
 import { workspaceDocumentSelectionSearch } from "../workspaceDocument/workspaceDocumentNavigation";
+import { navigatePrimaryAppHref } from "../chrome/appNavigation";
+
+export const BUILD_LOCAL_DRAFT_PARAM = "localDraft";
+
+export function startLocalBuildDraft() {
+  const params = new URLSearchParams({ [BUILD_LOCAL_DRAFT_PARAM]: crypto.randomUUID() });
+  const world = new URLSearchParams(window.location.search).get("world");
+  if (world) params.set("world", world);
+  navigatePrimaryAppHref(`/build?${params}`, { allowBuildTargetChange: true });
+}
 
 /**
  * Build document selection URL: exact `documentId` plus canonical `campaign`.
@@ -11,6 +21,7 @@ export function buildDocumentSelectionSearch(
 ): string {
   const base = workspaceDocumentSelectionSearch(currentSearch, documentId);
   const params = new URLSearchParams(base.startsWith("?") ? base.slice(1) : base);
+  params.delete(BUILD_LOCAL_DRAFT_PARAM);
   const trimmedCampaign = campaignId?.trim() ?? "";
   if (trimmedCampaign) {
     params.set("campaign", trimmedCampaign);

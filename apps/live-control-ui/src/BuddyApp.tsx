@@ -209,6 +209,9 @@ export function BuddyApp({ locationSnapshot }: { locationSnapshot: string }) {
   const retrySelectedWorld = useRetrySelectedWorld();
   const admission = useSelectedWorldAdmission();
   const route = appRouteFromLocationSnapshot(locationSnapshot);
+  const routeParams = new URL(locationSnapshot, "http://localhost").searchParams;
+  const buildDraftWithoutWorld = route === "build" && !["documentId", "nativeDocument", "pdf", "pdfReview", "world"]
+    .some(param => routeParams.has(param));
   const guestBuild = auth.status === "signed_out" && import.meta.env.VITE_HOSTED_GUEST_BUILD === "1" &&
     (route === "build" || route === "plan" && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" ||
       route === "play" && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && import.meta.env.VITE_HOSTED_GUEST_PLAY === "1");
@@ -234,7 +237,7 @@ export function BuddyApp({ locationSnapshot }: { locationSnapshot: string }) {
     </main>;
     return error;
   }
-  if (auth.status === "authenticated" && selectedWorld.kind !== "managed") {
+  if (auth.status === "authenticated" && selectedWorld.kind !== "managed" && !buildDraftWithoutWorld) {
     return <IsolatedEntry>
       <AppChrome activeRoute={route} workspaceLayout="bounded">
         {isWorkspaceStartRoute(route) ? <WorkspaceStart route={route}

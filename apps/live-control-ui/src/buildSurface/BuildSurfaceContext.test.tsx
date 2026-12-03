@@ -298,13 +298,14 @@ describe("BuildSurfaceContext", () => {
     expect(within(host).queryByTestId("build-document-rename-open")).not.toBeInTheDocument();
   });
 
-  it("opens the new source popover", async () => {
+  it("navigates straight to a local draft", async () => {
     const user = userEvent.setup();
     renderBuildContext();
 
     const host = screen.getByTestId("surface-context-host");
     await user.click(within(host).getByTestId("build-document-create-open"));
-    expect(screen.getByTestId("build-document-create-form")).toBeInTheDocument();
+    expect(new URL(location.href).searchParams.get("localDraft")).toBeTruthy();
+    expect(screen.queryByTestId("build-document-create-form")).not.toBeInTheDocument();
   });
 
   it("prefers live Canvas title over controller preflight title", () => {

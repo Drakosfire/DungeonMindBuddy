@@ -20,6 +20,7 @@ import { BuildEmptyLanding, BuildSurfaceShell } from "./BuildSurfaceShell";
 import { BuildReferenceCapability } from "./reference/BuildReferenceCapability";
 import { useBuildWorkspaceDocumentController } from "./useBuildWorkspaceDocumentController";
 import { buildDraftScope } from "./buildStudioActions";
+import { BUILD_LOCAL_DRAFT_PARAM } from "./buildDocumentNavigation";
 import "./buildSurface.css";
 
 export function BuildSurfacePage() {
@@ -27,7 +28,6 @@ export function BuildSurfacePage() {
   const hosted = auth.status === "authenticated" || guestBuildActive();
   const selectedWorld = useSelectedWorld();
   const worldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
-  const draftScope = buildDraftScope(auth.status, auth.subject, worldId);
   const [droppedPdf, setDroppedPdf] = useState<{ file: File; worldId: string; version: number }>();
   const [editorTools, setEditorTools] = useState<AppChromeToolsGeneration | null>(null);
   const controller = useBuildWorkspaceDocumentController();
@@ -52,6 +52,10 @@ export function BuildSurfacePage() {
     return () => window.removeEventListener("popstate", syncHistory);
   }, []);
   const params = new URLSearchParams(entrySearch);
+  const localDraftId = params.get(BUILD_LOCAL_DRAFT_PARAM);
+  const draftWorldId = localDraftId && !guestBuildActive() ? null : worldId;
+  const draftScope = buildDraftScope(auth.status, auth.subject, draftWorldId);
+  const draftKey = localDraftId ? JSON.stringify([draftScope, localDraftId]) : draftScope;
   const nativeDocumentId = params.get("world") === worldId ? params.get("nativeDocument") : null;
   const pdfId = params.get("world") === worldId ? params.get("pdf") : null;
   const [authorityPdf, setAuthorityPdf] = useState<{ worldId: string; id: string; entry?: RetainedPdf }>();
@@ -151,7 +155,7 @@ export function BuildSurfacePage() {
       ) : (
         <>
           <BuildSurfaceContext {...controller} />
-          <BuildEmptyLanding key={draftScope} draftScope={draftScope} worldId={worldId}
+          <BuildEmptyLanding key={draftKey} draftScope={draftKey} worldId={draftWorldId} focusTitle={Boolean(localDraftId)}
             loadStatus={controller.loadStatus} saving={controller.creating || controller.switching} />
           <BuildReferenceCapability documentId={null} />
         </>

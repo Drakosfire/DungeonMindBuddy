@@ -7,12 +7,11 @@ export interface BuildStarterDraft {
   content: JSONContent;
   storageKey: string;
 }
-export type BuildStudioAction = "new" | "import" | "open" | "image"
+export type BuildStudioAction = "import" | "open" | "image"
   | { kind: "save-draft"; draft: BuildStarterDraft; worldId: string | null };
 export function requestBuildStudioAction(action: BuildStudioAction) {
   window.dispatchEvent(new CustomEvent(BUILD_STUDIO_ACTION, { detail: action }));
 }
-export const buildStarterKey = (documentId: string) => `dmb.build.starter.${documentId}`;
 export const buildUnsavedStarterPrefix = "dmb.build.unsaved.";
 export const buildDraftScope = (status: string, subject: string | null, worldId: string | null) =>
   JSON.stringify([status, subject, worldId]);
