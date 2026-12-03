@@ -165,14 +165,24 @@ def project(execution, basis=None):
 
 
 def native_work_frame(execution, basis):
-    """Surface work only; the separate shared native frame owns World evidence."""
+    """Validate a standalone execution before projecting its saved work."""
+    from .build_draft_context import native_build_action
+    from .types import BuildSourceContextBasisV1
+
+    if native_build_action(execution) is None or type(basis) is not BuildSourceContextBasisV1:
+        raise ValueError('Native Build work requires its concrete owning execution and basis')
+    validated = type(execution).model_validate_json(execution.model_dump_json(by_alias=True))
+    return _native_work_frame_from_validated_execution(validated, basis)
+
+
+def _native_work_frame_from_validated_execution(execution, basis):
+    """Project surface work from the caller's freshly validated execution."""
     from .build_draft_context import native_build_action, context_record, writer_reference, pack_body_aliases
     from .types import BuildSourceContextBasisV1
-    action=native_build_action(execution)
+
+    action = native_build_action(execution)
     if action is None or type(basis) is not BuildSourceContextBasisV1:
         raise ValueError('Native Build work requires its concrete owning execution and basis')
-    execution=type(execution).model_validate_json(execution.model_dump_json(by_alias=True))
-    action=execution.policy.action
     from .build_world_context import validate_work_intent
     validate_work_intent(basis,action.intent)
     frame={'schema':NATIVE_WORK_SCHEMA,'source_basis':basis.model_dump(mode='json',by_alias=True),

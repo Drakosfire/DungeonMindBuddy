@@ -91,11 +91,11 @@ def execution_rows(execution, basis, attempt_id):
             return [read.model_dump(mode='json') for read in records(execution) if read.sequence<auth.sequence]
         if type(execution.policy.action) is not NativeBuildActionV1 or type(auth) not in NATIVE_WRITER_TYPES:
             raise ValueError('Native connected origin requires its actual Build writer')
-        from .build_primary_context import native_work_frame
+        from .build_primary_context import _native_work_frame_from_validated_execution
         from .build_intentional_response import native_origin_rows
         prefix=SurfaceNativeExecutionV1.model_validate_json(execution.model_copy(
             update={'events':execution.events[:auth.sequence]}).model_dump_json(by_alias=True))
-        frame=native_work_frame(prefix,t.BuildSourceContextBasisV1.model_validate(basis))
+        frame = _native_work_frame_from_validated_execution(prefix, t.BuildSourceContextBasisV1.model_validate(basis))
         return native_origin_rows(frame)
     related = [e for e in execution.events if isinstance(e,RelatedPageInclusion)
         and e.provider_attempt_id == attempt_id and e.envelope_sha256 == auth.envelope_sha256]

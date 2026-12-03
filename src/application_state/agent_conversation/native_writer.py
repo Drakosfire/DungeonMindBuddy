@@ -218,7 +218,7 @@ class NativeWriterEvidence:
 
 def model_work_frame(receipt, execution, **work_identity):
     """Reconstruct real surface work through its owner; no second stored authority."""
-    _validate_writer_binding(receipt, execution)
+    receipt, execution = _validate_writer_binding(receipt, execution)
     return _model_work_frame_from_validated_prefix(receipt, execution, **work_identity)
 
 
@@ -237,7 +237,7 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
     if any(type(event) in NATIVE_WRITER_TYPES for event in execution.events):
         raise ValueError('Native work projection requires the prefix before its writer')
     if isinstance(receipt.work_context,BuildWorkContextV1):
-        from .build_primary_context import native_work_frame
+        from .build_primary_context import _native_work_frame_from_validated_execution
         from .build_draft_context import context_record, validate_native_record
         if not isinstance(work_proof,dict) or work_proof:
             raise ValueError('Native Build work must use its captured records, not supplied bodies')
@@ -249,7 +249,7 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
             raise ValueError('Native Build writer capability belongs to another conversation')
         from .build_intentional_response import validate_turn_arguments
         validate_turn_arguments(execution,user_text=action.intent.message,turn_id=turn_id,attempt=attempt)
-        frame = native_work_frame(execution,receipt.work_context.source_basis)
+        frame = _native_work_frame_from_validated_execution(execution, receipt.work_context.source_basis)
         from .retained_conversation import admission, authored_frame, validate_binding
         retained = admission(execution)
         if retained is not None:
