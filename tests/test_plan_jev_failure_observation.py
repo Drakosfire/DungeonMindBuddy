@@ -1,11 +1,49 @@
-"""Plan's real orchestration retains failures without turning them into answers."""
+"""Native orchestration retains failures without turning them into answers."""
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 
 from apps.live_control_server.services import plan_jev_harness as module
 from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+
+@pytest.mark.parametrize("surface", ["build", "plan", "play"])
+def test_interruption_persistence_failure_is_logged_before_return(monkeypatch, surface):
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services import agent_turn_trace
+    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+
+    harness = BuildJevHarness() if surface == "build" else module.PlanJevHarness()
+    harness.calls = []
+    harness.execute = Mock(side_effect=AgentTurnServiceError(
+        "Delivery failed", code="delivery_failed", status_code=503))
+    turn = SimpleNamespace(world_id="fixture-world", conversation_id=uuid4(), turn_id=uuid4(),
+                           revision=1, status="running", graph_context_execution=None)
+    refused = ApplicationStateConflictError("PRIVATE_SETTLEMENT_FAILURE")
+    service = SimpleNamespace(fail_turn=Mock(side_effect=refused))
+    adapter = SimpleNamespace(turn=turn, fence=SimpleNamespace(turn=turn), service=service,
+        request=SimpleNamespace(surface=SimpleNamespace(surface_id=surface)), context_capture=None)
+    trace = agent_turn_trace.AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+        runtime="jev", backend="application_state", mode=surface)
+    retained = []
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
+        lambda payload: retained.append(agent_turn_trace.retained_trace_payload(payload)))
+
+    with pytest.raises(AgentTurnServiceError) as failed:
+        harness.execute_response(adapter, owner={}, trace=trace)
+
+    assert failed.value.code == "turn_persistence_indeterminate"
+    assert failed.value.__cause__ is refused
+    service.fail_turn.assert_called_once()
+    [logged] = retained
+    [settlement] = logged["app_storage"]
+    assert logged["status"] == "error"
+    assert settlement["operation"] == "interrupt_policy_delivery"
+    assert settlement["failed"]
+    assert "PRIVATE_SETTLEMENT_FAILURE" not in str(logged)
 
 
 @pytest.mark.parametrize('code', ['plan_authoring_destination_unavailable', 'plan_authoring_target_unavailable'])
@@ -22,6 +60,7 @@ def test_refusal_is_observed_before_terminal_settlement(monkeypatch, code):
         assert kwargs['failure_code_override'] == code
     monkeypatch.setattr('apps.live_control_server.services.agent_turn_service._interrupt_policy_delivery', settle)
     trace = Mock()
+    trace.measure_app_storage.return_value = nullcontext()
     with pytest.raises(AgentTurnServiceError) as failed:
         harness.execute_response(adapter, owner=None, trace=trace)
     assert failed.value is error
@@ -40,6 +79,7 @@ def test_unexpected_failure_does_not_export_exception_text_or_disappear(monkeypa
     adapter = SimpleNamespace(context_capture=SimpleNamespace(observe=observe), fence=None,
         request=SimpleNamespace(surface=SimpleNamespace(surface_id='plan')))
     trace = Mock()
+    trace.measure_app_storage.return_value = nullcontext()
     with pytest.raises(AgentTurnServiceError) as failed:
         harness.execute_response(adapter, owner=None, trace=trace)
     assert failed.value.code == 'plan_jev_delivery_failure'
