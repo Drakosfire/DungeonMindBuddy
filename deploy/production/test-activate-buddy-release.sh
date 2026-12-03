@@ -207,9 +207,20 @@ run() {
 }
 
 reset "$rollback_id"
+if FAIL_PUBLIC=1 run; then echo 'Failed release accepted' >&2; exit 1; fi
+[[ ! -e "$scratch/completed/$candidate" ]]
+reset "$rollback_id"
 run
 grep -Fx "BUDDY_LIVE $candidate $candidate_id" "$scratch/stdout"
 [[ $(cat "$scratch/activations") == "$candidate_id" ]]
+grep -Fx "BUDDY_COMPLETED $candidate $candidate_id" "$scratch/completed/$candidate"
+
+# A conflicting completion marker must never be silently replaced.
+printf 'BUDDY_COMPLETED %s %s\n' "$candidate" "$rollback_id" > "$scratch/completed/$candidate"
+reset "$candidate_id"
+if run; then echo 'Conflicting completion marker accepted' >&2; exit 1; fi
+grep -Fx "BUDDY_COMPLETED $candidate $rollback_id" "$scratch/completed/$candidate"
+printf 'BUDDY_COMPLETED %s %s\n' "$candidate" "$candidate_id" > "$scratch/completed/$candidate"
 
 reset "$rollback_id"
 for unsafe in DRAINED_STATUS=running RECOVERY_NAME=/unknown EXTRA_MOUNT=1 EXTRA_FS_DATA=1; do
