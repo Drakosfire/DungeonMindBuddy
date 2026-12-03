@@ -58,9 +58,15 @@ class NativeCorpusContext:
     selective_query: Any = None
 
     @cached_property
+    def admitted_source_metadata(self):
+        """Offer metadata pinned to this context's Graph revision and source epoch."""
+        return list_admitted_native_text_sources(self.access).sources
+
+    @cached_property
     def source_presentation(self):
         from ...services.native_source_display import captured_source_presentation
-        return MappingProxyType(captured_source_presentation(self.access, self.authority.managed_world_id))
+        return MappingProxyType(captured_source_presentation(
+            self.admitted_source_metadata, self.authority.managed_world_id))
 
 
 def _ref(ref, family):
