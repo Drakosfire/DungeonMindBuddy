@@ -708,6 +708,7 @@ class PlanJevDispatch:
     async def run(self, *, transport=None, api_key=None, client=None):
         trace = getattr(self.adapter, "trace", None)
         measure = getattr(trace, "measure_host_work", nullcontext)
+        measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
         with trace.measure_host_work('controller_round') if trace is not None else nullcontext():
             async def authorize(prepared): return self.authorize(prepared)
             async def record(event): return self.record(event)
@@ -768,6 +769,9 @@ class PlanJevDispatch:
                 try:
                     if self.call is not None:
                         self.call.setdefault("duration_ms", (perf_counter() - started) * 1000)
-                        self.adapter.context_capture.provider_usage([self.call])
+                        with measure_interval("controller_usage_capture"):
+                            self.adapter.context_capture.provider_usage([self.call])
                 finally:
-                    if owns_client: await client.aclose()
+                    if owns_client:
+                        with measure_interval("controller_owned_client_close"):
+                            await client.aclose()

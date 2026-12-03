@@ -467,3 +467,65 @@ def test_controller_accounting_preserves_refusal_and_exception_identity(monkeypa
         }
         assert {span['name']: (span['attributes']['count'], span['attributes']['error_count'])
                 for span in trace.spans} == {name: (1, errors) for name, errors in failures.items()}
+
+
+@pytest.mark.parametrize('owns_client,usage_fails', [(True, False), (False, False), (True, True)])
+def test_controller_times_existing_usage_and_only_closes_owned_client(monkeypatch, owns_client, usage_fails):
+    from apps.live_control_server.services import plan_jev_dispatch as module
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+        runtime='probe', backend='probe', mode='probe')
+    calls = []
+    failure = RuntimeError('usage capture failed')
+    dispatch = object.__new__(PlanJevDispatch)
+    dispatch._sdk_preparation = ExitStack()
+    dispatch._pending_prefix = None
+    dispatch.parent = SimpleNamespace()
+    dispatch.prepared = None
+    dispatch.call = None
+    result = SimpleNamespace(observation=SimpleNamespace(input_tokens=1, output_tokens=2, response_model='test'))
+
+    def provider_usage(rows):
+        calls.append('usage')
+        assert rows == [dispatch.call] and rows[0]['usage']['total_tokens'] == 3
+        if usage_fails:
+            raise failure
+
+    def acknowledge(actual):
+        calls.append('acknowledge')
+        assert actual is result
+        return 'selection'
+
+    class Client:
+        async def decide(self, request):
+            calls.append('decide')
+            dispatch.call = {}
+            return result
+
+        async def aclose(self):
+            calls.append('close')
+
+    dispatch.adapter = SimpleNamespace(trace=trace, fence=None,
+        context_capture=SimpleNamespace(provider_usage=provider_usage))
+    dispatch.acknowledge = acknowledge
+    client = Client()
+    monkeypatch.setattr(module, 'prepare_decision', lambda *args, **kwargs: {})
+    monkeypatch.setattr(module, 'decision_client', lambda **kwargs: client)
+    task = dispatch.run(client=None if owns_client else client)
+    if usage_fails:
+        with pytest.raises(RuntimeError) as caught:
+            asyncio.run(task)
+        assert caught.value is failure
+    else:
+        assert asyncio.run(task) == ('selection', result)
+
+    assert calls == ['decide', 'acknowledge', 'usage'] + (['close'] if owns_client else [])
+    [usage] = [row for row in trace._retrieval_work if row['operation'] == 'controller_usage_capture']
+    closes = [row for row in trace._retrieval_work if row['operation'] == 'controller_owned_client_close']
+    assert usage['failed'] is usage_fails
+    assert len(closes) == int(owns_client)
+    if owns_client:
+        [close] = closes
+        assert usage['end_offset_ms'] <= close['start_offset_ms'] <= close['end_offset_ms']
+        assert close['failed'] is False

@@ -1230,6 +1230,16 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             'native_graph_read_grant_binding',
         ]
         assert all(not row['failed'] for row in pre_grant)
+        selection = max((row for row in logged['app_storage']
+                         if row['operation'] == 'record_plan_jev_retrieval_selection'
+                         and row['end_offset_ms'] <= app[0]['start_offset_ms']),
+                        key=lambda row: row['end_offset_ms'])
+        tail = [row for row in logged['retrieval_work']
+                if row['operation'] in {'controller_usage_capture', 'controller_owned_client_close'}
+                and selection['end_offset_ms'] <= row['start_offset_ms']
+                and row['end_offset_ms'] <= app[0]['start_offset_ms']]
+        assert [row['operation'] for row in tail] == ['controller_usage_capture']
+        assert not tail[0]['failed']
     if mode == 'work':
         [logged] = [log for log in logs if log.get('jev_transport')]
         assert not any(row['operation'].startswith('native_graph_read_') for row in logged['retrieval_work'])

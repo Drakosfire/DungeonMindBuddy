@@ -594,29 +594,33 @@ def test_retrieval_work_keeps_occurrence_offsets_and_failure_in_bounded_log_only
 
 
 @pytest.mark.parametrize("budget", ["rows", "bytes"])
-def test_pregrant_intervals_yield_to_existing_stages_near_trace_limits(monkeypatch, budget):
+@pytest.mark.parametrize("retain_pregrant", [False, True])
+def test_supplemental_intervals_yield_to_existing_stages_near_trace_limits(monkeypatch, budget, retain_pregrant):
     from apps.live_control_server.services import agent_turn_trace as module
 
     retained = []
     monkeypatch.setattr(module, "emit_baseline_trace_log", retained.append)
     if budget == "rows":
-        monkeypatch.setattr(module, "MAX_RETRIEVAL_WORK_INTERVALS", 2)
+        monkeypatch.setattr(module, "MAX_RETRIEVAL_WORK_INTERVALS", 3 if retain_pregrant else 2)
     trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="client",
         runtime="test", backend="test", mode="graph")
     with trace.phase("native_selected_graph_materialization"):
         pass
     with trace.measure_host_work("controller_wire_validation"):
         pass
+    with trace.measure_retrieval_interval("controller_usage_capture"):
+        pass
     with trace.measure_retrieval_interval("native_graph_read_state"):
         pass
-    with trace.measure_retrieval_interval("native_graph_read_catalog"):
+    with trace.measure_retrieval_interval("controller_owned_client_close"):
         pass
     with trace.measure_host_work("plan_jev_request_preparation"):
         pass
     trace.finalize_and_log(status="ok")
     [logged] = retained
     prior_rows = [row for row in logged["retrieval_work"]
-                  if not row["operation"].startswith("native_graph_read_")]
+                  if row["operation"] in {"controller_wire_validation", "plan_jev_request_preparation"}
+                  or (retain_pregrant and row["operation"] == "native_graph_read_state")]
     prior = dict(logged, retrieval_work=prior_rows, retrieval_work_interval_count=len(prior_rows))
     prior = module.retained_trace_payload(prior)
     if budget == "bytes":
@@ -626,7 +630,7 @@ def test_pregrant_intervals_yield_to_existing_stages_near_trace_limits(monkeypat
     compact = module.retained_trace_payload(logged)
     assert compact["retrieval_work"] == prior_rows
     assert compact["spans"] == prior["spans"]
-    assert compact["retention"]["original_retrieval_work_intervals"] == 4
+    assert compact["retention"]["original_retrieval_work_intervals"] == 5
     assert compact["retention"]["complete"] is False
 
 

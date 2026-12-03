@@ -83,6 +83,11 @@ _GRAPH_PREGRANT_WORK_OPERATIONS = frozenset({
     "native_graph_read_record_ids",
     "native_graph_read_grant_binding",
 })
+_CONTROLLER_TAIL_WORK_OPERATIONS = frozenset({
+    "controller_usage_capture",
+    "controller_owned_client_close",
+})
+_SUPPLEMENTAL_WORK_TIERS = (_CONTROLLER_TAIL_WORK_OPERATIONS, _GRAPH_PREGRANT_WORK_OPERATIONS)
 _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "turn_admission_receipt_preparation",
     "pending_rules_restore",
@@ -115,7 +120,7 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "build_writer_selection_request_preparation",
     "build_writer_selection_authorization",
     "build_writer_selection_sending_acknowledgement",
-}) | _PRIORITY_WORK_OPERATIONS | _GRAPH_PREGRANT_WORK_OPERATIONS
+}) | _PRIORITY_WORK_OPERATIONS | _GRAPH_PREGRANT_WORK_OPERATIONS | _CONTROLLER_TAIL_WORK_OPERATIONS
 
 _claim_lock_wait_observer = ContextVar("claim_lock_wait_observer", default=None)
 
@@ -676,10 +681,15 @@ def _discard_latest_non_priority_work(rows: list[dict[str, Any]]) -> dict[str, A
     return None
 
 
-def _discard_latest_pregrant_work(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
-    for index in range(len(rows) - 1, -1, -1):
-        if rows[index]["operation"] in _GRAPH_PREGRANT_WORK_OPERATIONS:
-            return rows.pop(index)
+def _discard_latest_supplemental_work(
+    rows: list[dict[str, Any]], *, incoming: str | None = None,
+) -> dict[str, Any] | None:
+    for tier in _SUPPLEMENTAL_WORK_TIERS:
+        if incoming in tier:
+            break
+        for index in range(len(rows) - 1, -1, -1):
+            if rows[index]["operation"] in tier:
+                return rows.pop(index)
     return None
 
 
@@ -763,7 +773,7 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
 
     # Supplemental detail must not displace the established timeline near the log cap.
     work = out.get("retrieval_work", [])
-    while (discarded := _discard_latest_pregrant_work(work)) is not None:
+    while (discarded := _discard_latest_supplemental_work(work)) is not None:
         encoded_bytes -= len(trace_json_bytes(discarded).encode("utf-8")) + (1 if work else 0)
         if encoded_bytes <= MAX_LOG_BYTES:
             return out
@@ -985,8 +995,7 @@ class AgentTurnTraceBuilder:
     def _record_work_interval(self, operation: str, start: float, end: float, *, failed: bool) -> None:
         self._retrieval_work_interval_count += 1
         if (len(self._retrieval_work) < MAX_RETRIEVAL_WORK_INTERVALS
-                or (operation not in _GRAPH_PREGRANT_WORK_OPERATIONS
-                    and _discard_latest_pregrant_work(self._retrieval_work) is not None)
+                or _discard_latest_supplemental_work(self._retrieval_work, incoming=operation) is not None
                 or (operation in _PRIORITY_WORK_OPERATIONS
                     and _discard_latest_non_priority_work(self._retrieval_work) is not None)):
             self._retrieval_work.append({
