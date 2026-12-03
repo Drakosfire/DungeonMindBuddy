@@ -610,7 +610,16 @@ describe("canonical local guest entry", () => {
     vi.stubGlobal("fetch", fetchMock);
     window.history.replaceState({}, "", "/build?documentId=11111111-1111-4111-8111-111111111111");
     render(<App />);
-    expect(await screen.findByRole("link", { name: "Open workspace" })).toHaveAttribute("href", "/build");
+    const start = await screen.findByRole("link", { name: "Open workspace" });
+    expect(start).toHaveAttribute("href", "/build");
+    const observeNavigation = vi.fn((event: MouseEvent) => {
+      const wasIntercepted = event.defaultPrevented;
+      event.preventDefault(); // JSDOM cannot follow a native navigation.
+      return wasIntercepted;
+    });
+    document.addEventListener("click", observeNavigation, { once: true });
+    await userEvent.setup().click(start);
+    expect(observeNavigation).toHaveReturnedWith(false);
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(["/api/auth/session", "/api/live/index-graph/session"]);
   });
 

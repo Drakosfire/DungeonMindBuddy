@@ -13,7 +13,14 @@ export async function openGuestSession(
   const rejection = await session.clone().json().catch(() => null);
   if (rejection?.code !== "session_expired") return session;
 
-  const fresh = await fetcher(`${SESSION_PATH}?restart_expired=1`, init);
-  // Another tab may have renewed the cookie before this request arrived.
-  return fresh.status === 409 ? fetcher(SESSION_PATH, init) : fresh;
+  async function restart(): Promise<Response> {
+    const fresh = await fetcher(`${SESSION_PATH}?restart_expired=1`, init);
+    // A waiting view can now present the cookie another view renewed.
+    return fresh.status === 409 ? fetcher(SESSION_PATH, init) : fresh;
+  }
+
+  // Serialize renewal across views sharing this origin's HttpOnly guest cookie.
+  return typeof navigator !== "undefined" && navigator.locks
+    ? navigator.locks.request("buddy-guest-session-renewal", { signal: init.signal ?? undefined }, restart)
+    : restart();
 }
