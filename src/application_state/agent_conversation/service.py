@@ -4154,7 +4154,7 @@ class AgentConversationService:
             authorization = NativeRetrievalAuthorizedV1.model_validate_json(authorization.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             pages = pending_writer_access_pages(turn)
@@ -4192,7 +4192,7 @@ class AgentConversationService:
             selection = type(selection).model_validate_json(selection.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             pages = pending_writer_access_pages(turn)
