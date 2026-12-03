@@ -313,6 +313,14 @@ The ordinary shared writer computes the Build work digest while composing the pa
 
 With an 89,836-byte fixed Build packet, writer authorization stopped reconstructing the host work frame. Composition and the App verifier still each projected work once. The commitment span went from 4.287 ms to 0.007 ms and work-frame composition went from 4.156 ms to 4.390 ms. The exact writer and Jev bytes, source batch, App work counts, and anchored preparation skip matched. Each arm's work digest was checked against its own locked record because the fixtures generate host-only IDs. The separate Stafl proposal replay kept its exact citation and authoring proof. On deployed #5804 the source commitment scope fell from 580.8 ms to 0.1 ms, and the source turn had longer total foreground wait. [Production receipts and interval partition](../Reports/REPORT-send-to-saved-reply-observability.md#after-carrying-the-composed-writer-work)
 
+### Carry the final writer selection into locked App admission
+
+Pending Build publishes the final writer selection and its acknowledged checkpoint to the existing one-shot slot after the transaction commits. The same slot carries the earlier controller response to retrieval selection. Each consumer requires its own terminal event and the current World, conversation, Turn, revision and attempt. An intervening append or lease renewal discards the retained image and uses the normal durable load. With the same claim, the locked root and exact checkpoint marker must match. A changed root, rewritten marker, or stray suffix fails admission. Failed and uncertain commits publish no reusable image.
+
+App guards the checkpoint before using the typed Turn and hands the guarded image to the existing writer settlement. Only the closed World access adapter can reuse this Turn. App still checks current access and expiry, joins protected capture, reads current Rules independently, and proves the exact packet. The atomic writer and Rules commit still owns the next dispatch and recovery point. Plan's guarded session and Play's ordinary settlement use the same checkpoint repository.
+
+In the fixed 89,836-byte Build pair, writer admission removed one full Turn decode and three SELECT tags, with the same packet, five Jev requests, source batch, mutations and 69 commit tags. SELECT result payload fell from 131,489 to 13,392 bytes, excluding PostgreSQL framing. The guard took 1.069 ms, final selection kept 21 SELECT tags, and the combined selection and admission scopes went from 96.3 to 90.9 ms in that pair. Dispatch to writer-ready went from 870.6 to 877.7 ms. The anchored pair skipped acquisition, the Stafl replay reopened the same citation, and a lease advancement restored the ordinary decode with exact packet parity. Measure the guarded handoff on the serving route.
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.

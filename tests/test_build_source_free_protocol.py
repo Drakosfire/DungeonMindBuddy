@@ -5132,6 +5132,10 @@ def test_native_ballot_handoff_is_consumed_and_discards_changed_claim(monkeypatc
         handoff.committed = prefix
         assert handoff.take(*owner, turn.revision + 1, turn.attempt) is None
         assert handoff.committed is None
+        handoff.committed = prefix
+        assert handoff.take(*owner, turn.revision, turn.attempt,
+            final_event_type=t.BuildWriterEvidenceSelectionV2) is None
+        assert handoff.committed is None
 
 
 @pytest.mark.parametrize('failure', [

@@ -1561,6 +1561,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *, expected_revision: int,
         expected_attempt: int, expected_rules_revision: int, authorization: Any,
         prepared_request_json: str, work_proof: Any, authorize_current_access: Callable[..., bool],
+        ballot_handoff: NativeBallotHandoff | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def record_pending_build_writer_lifecycle(
@@ -1573,6 +1574,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, selection: Any, producer_proof: Any,
         authorize_current_access: Callable[..., bool],
+        ballot_handoff: NativeBallotHandoff | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def admit_pending_build_prior_body_evidence(
@@ -1936,7 +1938,10 @@ class _ClaimFence:
                         return updated, fresh
                 else:
                     if self._ballot_handoff is not None and type(self.service) is AgentConversationService:
-                        if method_name in {"record_pending_app_controller_outcome", "record_pending_native_selection"}:
+                        if method_name in {
+                            "record_pending_app_controller_outcome", "record_pending_native_selection",
+                            "record_pending_build_writer_selection", "authorize_pending_build_writer",
+                        }:
                             fields["ballot_handoff"] = self._ballot_handoff
                         else:
                             self._ballot_handoff.committed = None
