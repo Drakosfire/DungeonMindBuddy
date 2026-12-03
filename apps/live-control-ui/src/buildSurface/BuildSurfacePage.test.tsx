@@ -289,7 +289,7 @@ describe("BuildSurfacePage", () => {
     expect(landing).toHaveTextContent("Bring your lore");
     expect(landing.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(container.querySelector(".plan-conversation-dock")).toBeInTheDocument();
-    expect(screen.queryByText("Source actions")).not.toBeInTheDocument();
+    expect(screen.queryByText("Page details")).not.toBeInTheDocument();
     const toolbar = within(screen.getByTestId("surface-context-host"));
     const navigation = within(screen.getByRole("navigation", { name: "Command board navigation" }));
     expect(toolbar.getByRole("button", { name: "New page" })).toBeInTheDocument();

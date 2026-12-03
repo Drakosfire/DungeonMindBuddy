@@ -201,7 +201,7 @@ describe("BuildSurfaceContext", () => {
     const host = screen.getByTestId("surface-context-host");
     expect(within(host).queryByText("DOCUMENT")).not.toBeInTheDocument();
     expect(within(host).getByTestId("build-navbar-save")).toBeEnabled();
-    expect(within(host).getByText("Source actions")).toBeInTheDocument();
+    expect(within(host).getByText("Page details")).toBeInTheDocument();
     expect(within(host).getByTestId("build-document-select")).toHaveAttribute("aria-haspopup", "dialog");
     expect(within(host).getByText("C1")).toBeInTheDocument();
     expect(within(host).getByText("faction")).toBeInTheDocument();
@@ -212,6 +212,18 @@ describe("BuildSurfaceContext", () => {
     expect(within(host).getByTestId("build-document-create-open")).toHaveAccessibleName("New page");
     expect(within(host).getByTestId("build-document-create-open")).toHaveTextContent("New page");
     expect(within(host).getByTestId("build-navbar-save")).toHaveAccessibleName("Save");
+  });
+
+  it.each([false, true])("shows the selected World name in page details (guest=%s)", (guest) => {
+    const guestState = vi.spyOn(guestSession, "guestBuildActive").mockReturnValue(guest);
+    selectedWorldMock.managed = true;
+    const session = makeSession();
+    sessionMock.current = { ...session, record: { ...session.record!, campaign_id: "elderwyld" } };
+    renderBuildContext();
+    const details = screen.getByText("Page details").closest("details")!;
+    expect(within(details).getByText("Elderwyld")).toBeInTheDocument();
+    expect(within(details).queryByText("elderwyld")).not.toBeInTheDocument();
+    guestState.mockRestore();
   });
 
   it("saves through the existing document command from the navbar", async () => {
@@ -242,7 +254,7 @@ describe("BuildSurfaceContext", () => {
     });
 
     const host = screen.getByTestId("surface-context-host");
-    expect(within(host).queryByText("Source actions")).not.toBeInTheDocument();
+    expect(within(host).queryByText("Page details")).not.toBeInTheDocument();
     expect(within(host).getByRole("button", { name: "Open document" })).toBeInTheDocument();
     expect(within(host).queryByTestId("build-document-rename-open")).not.toBeInTheDocument();
   });
@@ -342,7 +354,7 @@ it("consumes each Restore inventory event once despite a fresh callback and reta
   expect(screen.getByRole("button",{name:"Delete",exact:true})).toBeDisabled();
 });
 
-it("keeps retained backups under Source actions without a permanent recovery control",()=>{
+it("keeps retained backups under Page details without a permanent recovery control",()=>{
   sessionMock.current=makeSession({dirty:false, exportedMarkdownAuthoritative:false, draftRecoveryAvailable:true,
     conflictRecovery:{prepare:vi.fn(),resolve:vi.fn(),protectedCopies:null}});
   renderBuildContext();

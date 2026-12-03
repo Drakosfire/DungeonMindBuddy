@@ -1,0 +1,5 @@
+# ONBOARD: Make Build page details understandable
+
+Status: ACTIVE, serial first slice under the navigation-readiness goal, based on fetched `origin/main` at `7fa04e3b82a` on `codex/onboard-build-page-details`. Open PRs touching navigation and Build were checked; no overlapping toolbar lane was found. No runtime or data is leased. A separate document-picker label slice follows after this one is delivered.
+
+In a relayed uncoached simulation on the live Build toolbar, a creator chose **Source actions** and saw only an opaque World ID and “lore,” with no apparent action. Rename the disclosure **Page details** and show the selected managed World's name when its ID matches the document's campaign ID, in both signed-in and guest contexts. Preserve legacy campaign labels, recovery controls, relationships, admission and data. Own the Build surface context, its focused tests and this handoff. Verify managed and legacy labels and recovery, obtain exact-head review, and smoke the live menu. The simulation received a relayed accessibility tree and did not establish human visual usability.

@@ -138,7 +138,7 @@ export function BuildSurfaceContext({
   const campaignId = liveRecord?.campaign_id ?? activeRecord?.campaign_id ?? null;
   const documentClass = liveRecord?.document_class ?? activeRecord?.document_class ?? null;
   const campaignBadge = campaignId
-    ? guest && selectedWorld.kind === "managed" && campaignId === selectedWorld.worldId
+    ? selectedWorld.kind === "managed" && campaignId === selectedWorld.worldId
       ? selectedWorld.name : formatReviewCampaignLabel(campaignId).replace(/^Longmont /, "")
     : null;
 
@@ -244,7 +244,7 @@ export function BuildSurfaceContext({
             </>
           )}
           {(session || campaignBadge || documentClass) && <details className="build-source-actions">
-            <summary>Source actions</summary>
+            <summary>Page details</summary>
             <div className="build-source-actions__menu">
               <div ref={setRelationshipsHost}/>
               {campaignBadge ? <SurfaceContextBadge>{campaignBadge}</SurfaceContextBadge> : null}
