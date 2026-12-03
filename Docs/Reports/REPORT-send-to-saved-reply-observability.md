@@ -351,6 +351,23 @@ In Build trace `agent-trace-844b1e3994d9`, two `observe_native_direct_sources` c
 
 The shared direct batch grant and observation time event production in App. Owner resolution and the two selection and authority resolutions have nested counters inside that producer. Pending Build also times its two existing access checks outside the producer on the same transaction. Plan and Play use their existing transaction authority and have no pending-access counter. The metrics apply to the batched direct-source entry points. A refused first access check skips the producer. A rejected durable grant can time the failed producer and skip the second access check. Statement, assertion, and other source paths retain their own boundaries. [App source event owner](../../src/application_state/agent_conversation/native_reads.py) · [Pending access owner](../../src/application_state/agent_conversation/service.py)
 
+On deployed `a645275b78f`, the signed-in Build recap reply saved and reopened its Full document citation. Trace `agent-trace-7468e7859d39` joins durable turn `f110bb3a-2fa4-4e88-9e39-efcfd9a04d3f` to its **155.586 s** POST. The **79,826-byte** record retained all **75 App rows**, **82 of 103 spans**, and **93 of 108 work rows**. The named server interval union covers **99.26%** of the POST. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47058326053)
+
+| App operation | Total | Event production | Owner inside event | Selection inside event | Authority inside event | Two access checks outside event |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First direct-source grant | 2,291.5 ms | 702.6 ms | 346.7 ms | 186.8 ms | 162.1 ms | 39.7 ms |
+| First direct-source observation | 3,107.2 ms | 1,330.0 ms | 459.4 ms | 694.7 ms | 170.2 ms | 125.5 ms |
+| Second direct-source grant | 2,465.0 ms | 987.0 ms | 304.5 ms | 224.0 ms | 447.7 ms | 373.4 ms |
+| Second direct-source observation | 3,404.5 ms | 1,677.1 ms | 588.2 ms | 478.2 ms | 588.9 ms | 56.8 ms |
+
+The two observation calls spent **3,007.1 ms** on event production, including **2,979.6 ms** across the three disjoint children. Access checks took **182.3 ms** outside the producer. The other **3,322.3 ms** in the two App operations includes already timed locked load, execution validation, write, and commit work. Those existing counters can nest, so the production sample gives no exclusive split of that remainder. The earlier **9,993.4 ms** lower bound stays with its original capture.
+
+The pending transaction runs `pending_native_owner` before invoking the producer. The producer's owner resolution runs it again, and selection resolution reaches the same check through `native_retrieval.current_selection`. Each call reconstructs the Turn through JSON validation. Authority resolution separately decodes the prepared receipt and execution to rejoin the source settlement. The child timings measure these existing paths. They do not establish the savings from changing them. [Pending Turn owner](../../src/application_state/agent_conversation/build_pending_native.py) · [Selection owner](../../src/application_state/agent_conversation/native_retrieval.py) · [Prepared source authority](../../src/application_state/agent_conversation/build_source_free.py)
+
+On the browser Send clock, dispatch was **6.6 ms**, the browser received the context-ready marker at **117.610 s**, first usable reply rendered at **134.372 s**, the terminal frame arrived at **155.732 s**, and the saved reply rendered at **156.954 s**. Server verified writer-ready was **126.651 s** from ASGI ingress. The browser and server values have different clock origins and the two ready markers describe different boundaries.
+
+In **24 alternating local pairs of 5,000 iterations**, the six empty nested App scope invocations added a median **3.83 μs** per operation, with pair averages from **3.79 to 3.93 μs**. This isolates counter recording from actual settlement and log emission. The retained component sample SHA-256 is `f5e3883f103f247bf56accb0aa69608341523821b6464a7d54d3d9644617f4f3`.
+
 ## Deployed writer-selection timing
 
 The signed-in Build replay at `a7916d0835`, trace `agent-trace-4762af38c58e`, saved its reply in **117.595 s** and reopened both citations. The verified writer packet was ready **85.688 s** from server trace start. The new marks account for **2,869.2 of 2,883.2 ms** between the end of the settled pass and the start of App authorization. This leaves **14.0 ms** in transitions between measured stages. The two live turns used the same question and variable provider output. [Deployment and correlated trace](https://github.com/Drakosfire/DungeonMindBuddy/pull/5526#issuecomment-7347882040)
