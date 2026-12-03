@@ -1,0 +1,461 @@
+{
+  "anchored": {
+    "app_counts": {
+      "commit": 37,
+      "sql_mutation": 40,
+      "sql_select": 387
+    },
+    "ballot_admissions": [],
+    "batch_closures": 0,
+    "browser": {
+      "answer_limit": "Recognized the visible draft heading. Could not confirm the saved page title from admitted evidence.",
+      "same_anchored_request_as_prior_capture": true,
+      "send_time_utc": "2026-12-03T18:34:13.482Z",
+      "since_send_ms": {
+        "context_ready_received": 4218.6,
+        "first_usable_reply": 8076.5,
+        "reply_validated": 9714.5,
+        "request_dispatch": 6.4,
+        "saved_render": 10110.3,
+        "terminal_received": 9713.7
+      }
+    },
+    "conversation_id": "e5a4e650-0dc4-43e5-80e5-fe11e983c515",
+    "cost": {
+      "priced_call_count": 0,
+      "status": "unavailable",
+      "unpriced_call_count": 3,
+      "usd": null
+    },
+    "hashes": {
+      "post": "717bac420b465be5deaa341f6b0e13e3953c47e6fa40ff8c32163b4b03fefaa2",
+      "trace": "3ca1c45135d8fd41b9e539e6c07c4e2bd65085e00b177166059950f5bd3fbba7"
+    },
+    "jev_attempts": 2,
+    "jev_dispatch_to_sdk_result_ms": 1005.4,
+    "post_ms": {
+      "durable_completion": 9565.1,
+      "first_jev": 1686.7,
+      "terminal_delivery": 9612.5,
+      "writer_dispatch": 5107.4,
+      "writer_ready": 4726.3
+    },
+    "provider_usage": [
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 1058,
+          "output_tokens": 149,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 1207
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 612,
+          "output_tokens": 44,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 656
+        }
+      },
+      {
+        "cost": {},
+        "provider": "openai",
+        "requested_model": "gpt-6-luna",
+        "response_model": "gpt-6-luna",
+        "usage": {
+          "cached_input_tokens": 1036,
+          "input_tokens": 1039,
+          "output_tokens": 522,
+          "reasoning_tokens": 430,
+          "status": "reported",
+          "total_tokens": 1561,
+          "uncached_input_tokens": 3
+        }
+      }
+    ],
+    "retained_counts": {
+      "app_storage": 30,
+      "jev_transport": 2,
+      "retrieval_work": 30,
+      "spans": 52
+    },
+    "retention": {
+      "complete": true,
+      "original_app_storage_operations": 30,
+      "original_jev_transport_attempts": 2,
+      "original_model_calls": 3,
+      "original_retrieval_work_intervals": 30,
+      "original_spans": 52,
+      "scope": "allowlisted_metadata"
+    },
+    "source_materializations": 0,
+    "source_preparations": 0,
+    "status": "ok",
+    "trace_id": "agent-trace-f6aae8f3dc81",
+    "turn_id": "57bab00c-af3e-4311-88b9-75f5d57fa00f",
+    "usage": {
+      "available": true,
+      "cache_write_input_tokens": null,
+      "cached_input_tokens": null,
+      "input_tokens": 2709,
+      "model_call_count": 3,
+      "output_tokens": 715,
+      "reasoning_tokens": null,
+      "status": "reported",
+      "total_tokens": 3424,
+      "uncached_input_tokens": null,
+      "usage_reported_call_count": 3
+    }
+  },
+  "deployment_run": 47174523361,
+  "image_publication_run": 47174146750,
+  "limits": [
+    "Source and anchored questions repeat the prior prompts and use live Jev and Writer. Provider choices and exact packets were not fixed in production.",
+    "Initial click while the new conversation was opening left the source text in the composer. Enter after the transcript was ready dispatched the correlated turn.",
+    "Both traces retained every App operation and Jev attempt. The source retained 87 of 99 work intervals and 95 of 108 ordinary spans.",
+    "Browser Send and server POST clocks are independent. Cost was unavailable in the retained traces."
+  ],
+  "predecessor_revision": "eb5a2e996634adc0f225302aa73d4495d1c1ad0f",
+  "registry_digest": "sha256:9a935f40fca03f6f137cd6662e8c061dbe8b615e20dec4d39ee6ae2df3d6319b",
+  "release_image_id": "sha256:2b0d8b6aeb9c302dd974aaf6f72509a9e1bab09531f4bf73a0868ac20a14d474",
+  "reviewed_head": "27923867089cff9f67443f7560120d79485ebd32",
+  "runtime_pr": 5795,
+  "serving_revision": "0fa349969ba28779e5a20737117ea5ce8a5b6c2e",
+  "source": {
+    "app_counts": {
+      "commit": 87,
+      "sql_mutation": 83,
+      "sql_select": 938
+    },
+    "ballot_admissions": [
+      {
+        "from_ms": 9197.6,
+        "operation": "authorize_pending_native_retrieval",
+        "timing": {
+          "commit": [
+            1,
+            1.6
+          ],
+          "connection": [
+            3,
+            35.9
+          ],
+          "execution_validation": [
+            1,
+            48.2
+          ],
+          "locked_load": [
+            3,
+            73.1
+          ],
+          "sql_mutation": [
+            2,
+            1.9
+          ],
+          "sql_select": [
+            22,
+            81.1
+          ],
+          "turn_decode_validation": [
+            1,
+            75.1
+          ],
+          "write_readback": [
+            1,
+            5.5
+          ]
+        },
+        "to_ms": 9463.5
+      },
+      {
+        "from_ms": 10862.9,
+        "operation": "record_pending_native_selection",
+        "timing": {
+          "commit": [
+            1,
+            6.3
+          ],
+          "connection": [
+            3,
+            34.7
+          ],
+          "execution_validation": [
+            1,
+            74.7
+          ],
+          "locked_load": [
+            3,
+            63.7
+          ],
+          "sql_mutation": [
+            2,
+            3.7
+          ],
+          "sql_select": [
+            23,
+            78.1
+          ],
+          "turn_decode_validation": [
+            1,
+            65.6
+          ],
+          "write_readback": [
+            1,
+            14.2
+          ]
+        },
+        "to_ms": 11155.1
+      },
+      {
+        "from_ms": 19639.3,
+        "operation": "authorize_pending_native_retrieval",
+        "timing": {
+          "commit": [
+            1,
+            4.5
+          ],
+          "connection": [
+            3,
+            34.9
+          ],
+          "execution_validation": [
+            1,
+            84.7
+          ],
+          "locked_load": [
+            3,
+            110.7
+          ],
+          "sql_mutation": [
+            2,
+            2.1
+          ],
+          "sql_select": [
+            22,
+            109.6
+          ],
+          "turn_decode_validation": [
+            1,
+            111.7
+          ],
+          "write_readback": [
+            1,
+            7.1
+          ]
+        },
+        "to_ms": 20017.2
+      },
+      {
+        "from_ms": 21700.3,
+        "operation": "record_pending_native_selection",
+        "timing": {
+          "commit": [
+            1,
+            38.2
+          ],
+          "connection": [
+            3,
+            186.1
+          ],
+          "execution_validation": [
+            1,
+            167.6
+          ],
+          "locked_load": [
+            3,
+            210.2
+          ],
+          "sql_mutation": [
+            2,
+            19.8
+          ],
+          "sql_select": [
+            23,
+            374.6
+          ],
+          "turn_decode_validation": [
+            1,
+            135.4
+          ],
+          "write_readback": [
+            1,
+            97.5
+          ]
+        },
+        "to_ms": 22656.7
+      }
+    ],
+    "batch_closures": 1,
+    "browser": {
+      "citation_identity": "Longmont C2 Session 3 recap, Full document",
+      "citations_shown": 4,
+      "original_recap_sections_reopened_after_reload": 4,
+      "same_source_request_as_prior_capture": true,
+      "send_time_utc": "2026-12-03T18:32:17.753Z",
+      "since_send_ms": {
+        "context_ready_received": 34377.4,
+        "first_usable_reply": 41719.7,
+        "reply_validated": 53680.7,
+        "request_dispatch": 7.3,
+        "saved_render": 54305.9,
+        "terminal_received": 53678.6
+      }
+    },
+    "conversation_id": "4b7a55ba-fab5-4126-b718-9e0c0879ffca",
+    "cost": {
+      "priced_call_count": 0,
+      "status": "unavailable",
+      "unpriced_call_count": 6,
+      "usd": null
+    },
+    "hashes": {
+      "post": "5c648f9821fdd12ecde78e4a0ddafb9393f218a94424b96445e1043ea4ffeb8c",
+      "trace": "9fe155b56c0538d640daa5e8e826bd4d791d19e59b300f53951e6795cefa664d"
+    },
+    "jev_attempts": 5,
+    "jev_dispatch_to_sdk_result_ms": 4583.4,
+    "post_ms": {
+      "durable_completion": 52174.9,
+      "first_jev": 1989.5,
+      "terminal_delivery": 53533.7,
+      "writer_dispatch": 38640.7,
+      "writer_ready": 37726.8
+    },
+    "provider_usage": [
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 1056,
+          "output_tokens": 149,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 1205
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 610,
+          "output_tokens": 44,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 654
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 10085,
+          "output_tokens": 2804,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 12889
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 7906,
+          "output_tokens": 2122,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 10028
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 2879,
+          "output_tokens": 55,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 2934
+        }
+      },
+      {
+        "cost": {},
+        "provider": "openai",
+        "requested_model": "gpt-6-luna",
+        "response_model": "gpt-6-luna",
+        "usage": {
+          "cached_input_tokens": 0,
+          "input_tokens": 15484,
+          "output_tokens": 866,
+          "reasoning_tokens": 310,
+          "status": "reported",
+          "total_tokens": 16350,
+          "uncached_input_tokens": 15484
+        }
+      }
+    ],
+    "retained_counts": {
+      "app_storage": 63,
+      "jev_transport": 5,
+      "retrieval_work": 87,
+      "spans": 95
+    },
+    "retention": {
+      "complete": false,
+      "original_app_storage_operations": 63,
+      "original_jev_transport_attempts": 5,
+      "original_model_calls": 6,
+      "original_retrieval_work_intervals": 99,
+      "original_spans": 108,
+      "scope": "allowlisted_metadata"
+    },
+    "source_materializations": 1,
+    "source_preparations": 1,
+    "status": "ok",
+    "trace_id": "agent-trace-33578f26288b",
+    "turn_id": "dcbf30f2-fed3-4cea-a27a-4445d01059ed",
+    "usage": {
+      "available": true,
+      "cache_write_input_tokens": null,
+      "cached_input_tokens": null,
+      "input_tokens": 38020,
+      "model_call_count": 6,
+      "output_tokens": 6040,
+      "reasoning_tokens": null,
+      "status": "reported",
+      "total_tokens": 44060,
+      "uncached_input_tokens": null,
+      "usage_reported_call_count": 6
+    }
+  },
+  "timing_tuple": [
+    "count",
+    "summed_elapsed_ms"
+  ]
+}
