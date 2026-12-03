@@ -509,3 +509,37 @@ it('uses a compact step control and keeps the graph on source beats in Evidence'
   expect(screen.getByText('Reading Session 3 recap')).toBeInTheDocument()
   expect(screen.getByRole('group', {name: 'Recorded graph nodes'})).toBeInTheDocument()
 })
+
+it('fits every revealed endpoint as the trail grows and returns to its root', () => {
+  const root = lookup(1, 'Root').result.nodes[0]
+  const steps = Array.from({length: 16}, (_, index): RetrievalStep => {
+    const step = lookup(index + 1, `Branch ${index + 1}`)
+    const node = step.result.nodes[0]
+    return {
+      ...step, result: {...step.result, nodes: [root, node]},
+      hop: {relationship_id: String(index), from_node_id: index === 15 ? node.node_id : root.node_id,
+        to_node_id: index === 15 ? root.node_id : node.node_id},
+    }
+  })
+  render(<BuddyRetrievalReplay steps={steps} graphFirst />)
+  const graph = screen.getByRole('group', {name: 'Recorded graph nodes'})
+  const startingView = graph.getAttribute('viewBox')
+  const firstRoot = within(graph).getByRole('button', {name: 'Root'}).getAttribute('transform')
+  const slider = screen.getByRole('slider', {name: 'Replay step'})
+  fireEvent.change(slider, {target: {value: '16'}})
+  expect(graph.getAttribute('viewBox')).not.toEqual(startingView)
+  const [, , width, height] = graph.getAttribute('viewBox')!.split(' ').map(Number)
+  const shown = within(graph).getAllByRole('button')
+  expect(shown).toHaveLength(17)
+  for (const node of shown) {
+    const [x, y] = node.getAttribute('transform')!.slice(10, -1).split(' ').map(Number)
+    expect(x).toBeGreaterThan(15)
+    expect(x).toBeLessThan(width - 15)
+    expect(y).toBeGreaterThan(15)
+    expect(y).toBeLessThan(height - 28)
+  }
+  expect(within(graph).getByRole('button', {name: 'Root'})).toHaveAttribute('transform', firstRoot)
+  expect(graph.querySelectorAll('[data-current-hop]')).toHaveLength(1)
+  fireEvent.change(slider, {target: {value: '1'}})
+  expect(graph).toHaveAttribute('viewBox', startingView)
+})
