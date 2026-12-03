@@ -3060,7 +3060,22 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
     phases = ('initialize', 'controller_stage', 'request_preparation', 'authorization', 'sending_acknowledgement')
     rows = trace['retrieval_work']
     assert_controller_sdk_trace(rows)
-    assert_controller_response_trace(trace)
+    shared_ids = {str(event.provider_attempt_id) for event in case.turn.graph_context_execution.events
+                  if event.kind == 'native_retrieval_authorized_v1'}
+    assert_controller_response_trace(trace, attempt_ids=shared_ids)
+    direct = [row for row in trace['jev_transport'] if row['provider_attempt_id'] not in shared_ids]
+    usage = [row for row in trace['app_storage'] if row['operation'] == 'build_controller_usage']
+    encodes = [row for row in rows if row['operation'] == 'build_controller_response_serialization']
+    captures = [row for row in trace['app_storage'] if row['operation'] == 'build_controller_response_capture']
+    assert direct[-1] == attempt
+    for transport, stats, encode, capture in zip(direct, usage, encodes, captures, strict=True):
+        assert not any(row['failed'] for row in (stats, encode, capture))
+        assert stats['metrics']['sql_select']['count'] > 0
+        assert capture['metrics']['sql_select']['count'] > 0
+        assert (transport['response_body_offset_ms'] <= transport['sdk_result_offset_ms']
+                <= stats['start_offset_ms'] <= stats['end_offset_ms']
+                <= encode['start_offset_ms'] <= encode['end_offset_ms']
+                <= capture['start_offset_ms'] <= capture['end_offset_ms'])
     admission, = [row for row in rows if row['operation'] == 'turn_admission_receipt_preparation']
     acceptance, = [row for row in trace['app_storage'] if row['operation'] == 'durable_turn_accept']
     assert admission['end_offset_ms'] <= acceptance['start_offset_ms']
@@ -3072,7 +3087,7 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
         assert previous_end <= interval['start_offset_ms'] <= interval['end_offset_ms'] <= attempt['dispatch_offset_ms']
         previous_end = interval['end_offset_ms']
     response, = [row for row in rows if row['operation'] == 'build_writer_selection_response_settlement']
-    assert attempt['response_body_offset_ms'] <= response['start_offset_ms'] <= response['end_offset_ms']
+    assert captures[-1]['end_offset_ms'] <= response['start_offset_ms'] <= response['end_offset_ms']
     previous_end = response['end_offset_ms']
     for operation in ('writer_packet_composition', 'writer_client_setup', 'writer_sdk_preparation',
                       'writer_wire_validation', 'writer_pre_app_authorization'):
@@ -3098,6 +3113,38 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
     catalogs = [row for row in rows if row['operation'] == 'build_writer_selection_catalog']
     assert len(catalogs) == 4
     assert sum(row['operation'] == 'build_writer_selection_material' for row in rows) == 5
+
+
+def test_pending_build_retains_opening_capture_when_source_scope_transport_times_out(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.services import agent_turn_trace
+
+    logs = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+                        lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
+    entered = []
+
+    def before_provider(_adapter, provider):
+        entered.append(provider)
+        if len(entered) == 2:
+            raise httpx2.ReadTimeout('synthetic source-scope timeout')
+
+    def send(client, world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
+        requested_work='discuss', dispatch=send, capture_pending=True, before_provider=before_provider)
+    assert case.response.status_code >= 400 and case.turn.status == 'interrupted'
+    assert entered == ['typesafe', 'typesafe'] and not case.writer.calls
+    trace, = [row for row in logs if row.get('correlation', {}).get('durable_turn_id') == str(case.turn.turn_id)]
+    accepted, interrupted = trace['jev_transport']
+    assert 'transport_interrupted_offset_ms' in interrupted and 'sdk_result_offset_ms' not in interrupted
+    usage, = [row for row in trace['app_storage'] if row['operation'] == 'build_controller_usage']
+    capture, = [row for row in trace['app_storage'] if row['operation'] == 'build_controller_response_capture']
+    opening, = [row for row in trace['app_storage'] if row['operation'] == 'record_pending_build_opening_intent']
+    assert (accepted['sdk_result_offset_ms'] <= usage['start_offset_ms'] <= usage['end_offset_ms']
+            <= capture['start_offset_ms'] <= capture['end_offset_ms'] <= opening['start_offset_ms']
+            <= opening['end_offset_ms'] <= interrupted['dispatch_offset_ms'])
 
 
 @pytest.mark.parametrize("interrupt_after,finish_after_reads", [

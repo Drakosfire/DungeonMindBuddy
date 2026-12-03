@@ -183,10 +183,11 @@ def assert_controller_sdk_trace(rows):
                 <= sdk["end_offset_ms"] <= authorization["start_offset_ms"])
 
 
-def assert_controller_response_trace(trace):
+def assert_controller_response_trace(trace, *, attempt_ids=None):
     work = trace["retrieval_work"]
     app = trace["app_storage"]
-    attempts = [row for row in trace["jev_transport"] if "sdk_result_offset_ms" in row]
+    attempts = [row for row in trace["jev_transport"] if "sdk_result_offset_ms" in row
+                and (attempt_ids is None or row["provider_attempt_id"] in attempt_ids)]
     serialized = [row for row in work if row["operation"] == "controller_response_serialization"]
     captures = [row for row in app if row["operation"] == "controller_response_capture"]
     prepared = [row for row in work if row["operation"] == "controller_selection_preparation"]
