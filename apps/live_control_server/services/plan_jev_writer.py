@@ -426,7 +426,9 @@ class PlanJevWriter:
         self.projection = None
         self._composed_build_work = None
         if self.shared:
-            from application_state.agent_conversation.native_writer import model_frame, model_work_frame
+            from application_state.agent_conversation.native_writer import (
+                _model_frame_from_validated_prefix, _model_work_frame_from_validated_prefix, _validate_writer_binding,
+            )
             from application_state.agent_conversation.native_evidence_view import semantic_frame,output_frame
             from application_state.agent_conversation.plan_writer_output_schema import (
                 has_native_citable_evidence, native_output_format,
@@ -436,13 +438,13 @@ class PlanJevWriter:
             plan_prose = (type(turn.graph_context_execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)
                           and getattr(rules, 'authoring', None) is None)
             with measure("writer_evidence_frame"):
-                self.frame=model_frame(turn.graph_context_receipt,turn.graph_context_execution,
-                                       passages_only=plan_prose)
+                receipt, execution = _validate_writer_binding(turn.graph_context_receipt, turn.graph_context_execution)
+                self.frame = _model_frame_from_validated_prefix(receipt, execution, passages_only=plan_prose)
             with measure("writer_work_frame"):
-                self.work_frame=model_work_frame(turn.graph_context_receipt,turn.graph_context_execution,
+                self.work_frame = _model_work_frame_from_validated_prefix(receipt, execution,
                     provenance=turn.provenance,idempotency_key=turn.idempotency_key,work_proof=proof,
                     world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,attempt=turn.attempt,
-                    play_context_receipt=turn.play_context_receipt if turn.graph_context_receipt.work_context.surface_id=='play' else None)
+                    play_context_receipt=turn.play_context_receipt if receipt.work_context.surface_id=='play' else None)
                 if type(turn.graph_context_execution.policy.action) is NativeBuildActionV1:
                     self._composed_build_work = _ComposedBuildWork(turn, canonical_sha256(self.work_frame))
             self.provider_frame=semantic_frame(
