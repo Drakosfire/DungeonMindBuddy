@@ -1223,6 +1223,16 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert {row['operation'] for row in app} == graph_operations
         assert all(row['metrics']['native_graph_event']['count'] == 1
                    and 'native_graph_access' not in row['metrics'] for row in app)
+        pre_grant = [row for row in logged['retrieval_work'] if row['operation'].startswith('native_graph_read_')
+                     and row['end_offset_ms'] <= app[0]['start_offset_ms']]
+        assert [row['operation'] for row in pre_grant] == [
+            'native_graph_read_state', 'native_graph_read_catalog', 'native_graph_read_record_ids',
+            'native_graph_read_grant_binding',
+        ]
+        assert all(not row['failed'] for row in pre_grant)
+    if mode == 'work':
+        [logged] = [log for log in logs if log.get('jev_transport')]
+        assert not any(row['operation'].startswith('native_graph_read_') for row in logged['retrieval_work'])
     if mode in {'work', 'automatic', 'rules'}:
         [logged] = [log for log in logs if log.get('jev_transport')]
         [client_setup] = [row['attributes'] for row in logged['spans']

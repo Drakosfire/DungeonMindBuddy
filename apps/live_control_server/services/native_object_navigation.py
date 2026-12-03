@@ -47,16 +47,20 @@ def read_selected_objects(adapter, query, selected_handles, *, catalog=None):
 
     if not isinstance(query, NativeGraphQueryV4):
         return ()
-    state = object_read_state(adapter._broker_execution())
-    if any(grant.event_id not in observed for grants, observed, _, _ in state.values() for grant in grants):
-        raise ValueError('Native Graph read has an unresolved result')
+    measure = getattr(getattr(adapter, "trace", None), "measure_retrieval_interval", nullcontext)
+    with measure("native_graph_read_state"):
+        state = object_read_state(adapter._broker_execution())
+        if any(grant.event_id not in observed for grants, observed, _, _ in state.values() for grant in grants):
+            raise ValueError('Native Graph read has an unresolved result')
     if not any(handle.startswith("native-object:") for handle in selected_handles):
         return ()
     if catalog is None:
-        catalog = object_record_catalog(query)
+        with measure("native_graph_read_catalog"):
+            catalog = object_record_catalog(query)
     results = []
     for family, (_, _, attempted, _) in state.items():
-        ids = catalog.record_ids(selected_handles, assertion=family == 'assertion', attempted=attempted)
+        with measure("native_graph_read_record_ids"):
+            ids = catalog.record_ids(selected_handles, assertion=family == 'assertion', attempted=attempted)
         if ids:
             grant = authorize_graph_read(adapter, family, ids)
             results.append((family, ids, observe_graph_read(adapter, query, family, grant)))
@@ -69,14 +73,18 @@ def authorize_graph_read(adapter, record_kind, identities):
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     from .agent_turn_service import _require_fresh_execution_append
 
-    event_id = uuid4()
-    fields = dict(record_kind=record_kind, record_ids=tuple(identities))
-    if uses_build_source_observation(adapter.fence.turn.graph_context_execution):
+    trace = getattr(adapter, "trace", None)
+    measure = getattr(trace, "measure_retrieval_interval", nullcontext)
+    with measure("native_graph_read_grant_binding"):
+        event_id = uuid4()
+        fields = dict(record_kind=record_kind, record_ids=tuple(identities))
+        pending_build = uses_build_source_observation(adapter.fence.turn.graph_context_execution)
+    if pending_build:
         result = adapter.fence.commit("authorize_pending_native_read",
             event_id=event_id, authorize_current_access=adapter.pending_build_access, **fields)
     else:
         result = adapter.fence.append("authorize_native_read", "event_id", event_id, **fields)
-    phase = getattr(getattr(adapter, "trace", None), "phase", nullcontext)
+    phase = getattr(trace, "phase", nullcontext)
     with phase("native_selected_graph_grant_lookup"):
         adapter.turn = _require_fresh_execution_append(result)
         return next(event for event in adapter.fence.turn.graph_context_execution.events if event.event_id == event_id)

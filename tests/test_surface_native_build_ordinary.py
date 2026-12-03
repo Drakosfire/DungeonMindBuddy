@@ -4938,6 +4938,18 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     authorization = [row for row in app if row["operation"] == "authorize_pending_native_read"]
     observation = [row for row in app if row["operation"] == "observe_pending_native_read"]
     progress = [row for row in app if row["operation"] == "record_native_graph_progress"]
+    first_grant = authorization[0]
+    selected_pass = next(row for row in trace["retrieval_work"]
+        if row["operation"] == "settled_retrieval_pass"
+        and row["start_offset_ms"] <= first_grant["start_offset_ms"] <= row["end_offset_ms"])
+    preparation = [row for row in trace["retrieval_work"] if row["operation"].startswith("native_graph_read_")
+        and row["start_offset_ms"] >= selected_pass["start_offset_ms"]
+        and row["end_offset_ms"] <= first_grant["start_offset_ms"]]
+    assert [row["operation"] for row in preparation].count("native_graph_read_catalog") == 1
+    assert preparation[0]["operation"] == "native_graph_read_catalog"
+    assert preparation[-1]["operation"] == "native_graph_read_grant_binding"
+    assert any(row["operation"] == "native_graph_read_state" for row in preparation)
+    assert all(not row["failed"] for row in preparation)
     for row in authorization + observation:
         assert row["metrics"]["native_graph_event"]["count"] == 1
         assert row["metrics"]["native_graph_access"]["count"] == 2
