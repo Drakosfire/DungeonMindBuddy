@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { HostedAuthGate, useHostedAuthStatus } from "./auth/HostedAuthGate";
 import { appRouteFromLocationSnapshot, getAppLocationSnapshot, subscribeAppLocation } from "./chrome/appNavigation";
-import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, GuestBuildWorldProvider, SelectedWorldProvider } from "./selectedWorld/SelectedWorldContext";
+import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, SelectedWorldProvider } from "./selectedWorld/SelectedWorldContext";
 import { CREATE_WORLD_ANCHOR } from "./selectedWorld/worldSelectionNavigation";
 import { deferredComponent } from "./ui/deferredComponent";
 import { isWorkspaceStartRoute } from "./ui/WorkspaceStart";
@@ -77,10 +77,7 @@ function HomeOrWorld({ locationSnapshot }: { locationSnapshot: string }) {
     && (new URL(locationSnapshot, "http://localhost").pathname === "/build" ||
       import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && new URL(locationSnapshot, "http://localhost").pathname === "/plan" ||
       import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && import.meta.env.VITE_HOSTED_GUEST_PLAY === "1" && new URL(locationSnapshot, "http://localhost").pathname === "/play");
-  if (isGuestBuild) return <GuestBuildWorldProvider locationSnapshot={locationSnapshot}>
-    <SharedBuddyApp locationSnapshot={locationSnapshot} />
-  </GuestBuildWorldProvider>;
-  return <SelectedWorldProvider locationSnapshot={locationSnapshot}>
+  return <SelectedWorldProvider locationSnapshot={locationSnapshot} guestBuild={isGuestBuild}>
     <SharedBuddyApp locationSnapshot={locationSnapshot} />
   </SelectedWorldProvider>;
 }

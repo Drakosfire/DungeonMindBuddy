@@ -300,7 +300,21 @@ code {
   overflow: visible;
 }
 
-.workspace-navigation-fallback:empty { display: none; }
+/* The route owns its content below the persistent navigation and context band. */
+.workspace-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  height: 100%;
+}
+.workspace-frame > .app-shell {
+  flex: 1 0 auto;
+  height: auto;
+  min-height: 0;
+}
+.workspace-frame > .app-shell:has(.app-wrap[data-workspace-layout="bounded"]) {
+  flex: 1 1 0;
+}
 
 .app-site-nav {
   display: flex;

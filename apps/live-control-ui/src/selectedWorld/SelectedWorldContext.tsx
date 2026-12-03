@@ -97,13 +97,7 @@ export function verifyManagedWorldSelection(input: {
   };
 }
 
-export function SelectedWorldProvider({
-  locationSnapshot,
-  children,
-}: {
-  locationSnapshot: string;
-  children: ReactNode;
-}) {
+function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
   const auth = useHostedAuthStatus();
   const hosted = auth.status === "authenticated";
   const selection = requestedWorldSelection(locationSnapshot);
@@ -113,7 +107,7 @@ export function SelectedWorldProvider({
   const hostedPlanDocument = hosted && pathname === "/plan" && selection.documentId !== null;
   const [retryGeneration, setRetryGeneration] = useState(0);
   // Each selector transition owns fresh page admission, including A→B→A.
-  const selectionScope = useMemo(() => ({ key: selectionKey }), [selectionKey, retryGeneration, isHome, hostedPlanDocument]);
+  const selectionScope = useMemo(() => ({ key: selectionKey }), [selectionKey, retryGeneration, isHome, hostedPlanDocument, enabled]);
   const [loaded, setLoaded] = useState<{ scope: typeof selectionScope; value: SelectedWorldState } | null>(null);
   const retry = useCallback(() => {
     setLoaded(null);
@@ -138,20 +132,17 @@ export function SelectedWorldProvider({
     : admission, [admission, loaded, selection.explicit, selection.worldId]);
 
   useLayoutEffect(() => {
+    if (!enabled) { setLoaded(null); return; }
     if (loaded?.value.kind === "managed" && loaded.scope !== selectionScope
       && (!selection.explicit || selection.worldId !== loaded.value.worldId)) {
       // A committed World boundary ends eligibility of the previous receipt.
       // It cannot be reused if navigation returns before the new read settles.
       setLoaded(null);
     }
-  }, [loaded, selectionScope, selection.explicit, selection.worldId]);
-
-  // Retained World identity conveys no admission for incoming document selectors.
-  currentVerifiedManagedWorld = state.kind === "managed" ? state : null;
-
-  useEffect(() => () => { currentVerifiedManagedWorld = null; }, []);
+  }, [enabled, loaded, selectionScope, selection.explicit, selection.worldId]);
 
   useEffect(() => {
+    if (!enabled) return;
     if (continuedWorldOnly && loaded?.value.kind === "managed") {
       if (loaded.scope !== selectionScope || loaded.value.documentId !== null) {
         setLoaded({ scope: selectionScope, value: { ...loaded.value, documentId: null } });
@@ -256,15 +247,9 @@ export function SelectedWorldProvider({
       }
     })();
     return () => { cancelled = true; catalogRequest.abort(); };
-  }, [selectionScope, continuedWorldOnly, hosted, hostedPlanDocument]);
+  }, [selectionScope, continuedWorldOnly, hosted, hostedPlanDocument, enabled]);
 
-  return (
-    <SelectedWorldRetryContext.Provider value={retry}>
-      <SelectedWorldContext.Provider value={state}>
-        <SelectedWorldAdmissionContext.Provider value={admission}>{children}</SelectedWorldAdmissionContext.Provider>
-      </SelectedWorldContext.Provider>
-    </SelectedWorldRetryContext.Provider>
-  );
+  return { state, admission, retry };
 }
 
 export function useSelectedWorld(): SelectedWorldState {
@@ -281,59 +266,83 @@ export function useRetrySelectedWorld(): () => void {
 }
 
 /** Resolve guest Build through the same session that owns the Graph copy. */
-export function GuestBuildWorldProvider({ locationSnapshot, children }: { locationSnapshot: string; children: ReactNode }) {
-  const [state, setState] = useState<SelectedWorldState>({ kind: "loading", requestedWorldId: null });
+function useGuestWorldSelection(locationSnapshot: string, enabled: boolean) {
   const [retryGeneration, setRetryGeneration] = useState(0);
   const guestWorldRef = useRef<string | null>(null);
+  const { explicit, worldId, documentId, runId } = requestedWorldSelection(locationSnapshot);
+  const pathname = normalizeAppPathname(new URL(locationSnapshot, "http://localhost").pathname);
+  // Draft IDs and view options do not change the World or saved-page authority.
+  const scope = useMemo(() => ({ explicit, worldId, documentId, runId, pathname }),
+    [explicit, worldId, documentId, runId, pathname, retryGeneration, enabled]);
+  const [loaded, setLoaded] = useState<{ scope: typeof scope; selection: SelectedWorldState }>();
+  const admission: SelectedWorldState = loaded?.scope === scope
+    ? loaded.selection : { kind: "loading", requestedWorldId: null };
   const retry = useCallback(() => setRetryGeneration(value => value + 1), []);
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
-    setState({ kind: "loading", requestedWorldId: null });
     void (async () => {
       try {
-        const selection = requestedWorldSelection(locationSnapshot);
-        const resumeExactSelection = selection.explicit || Boolean(selection.documentId || selection.runId);
+        const resumeExactSelection = scope.explicit || Boolean(scope.documentId || scope.runId);
         const world = await openGuestBuildWorld(controller.signal, !resumeExactSelection);
+        if (controller.signal.aborted) return;
         guestWorldRef.current = world.worldId;
-        if (selection.explicit && selection.worldId !== world.worldId) throw new Error("This document belongs to another World.");
-        if (selection.documentId) {
-          const document = await getWorkspaceDocumentAny(selection.documentId);
-          const pathname = new URL(locationSnapshot, "http://localhost").pathname;
-          const expectedKind = pathname === "/plan" ? "plan" : "worldbuilding_source";
+        if (scope.explicit && scope.worldId !== world.worldId) throw new Error("This document belongs to another World.");
+        if (scope.documentId) {
+          const document = await getWorkspaceDocumentAny(scope.documentId);
+          const expectedKind = scope.pathname === "/plan" ? "plan" : "worldbuilding_source";
           if (document.kind !== expectedKind || document.world_id !== world.worldId) {
             throw new Error("This document belongs to another World.");
           }
         }
-        if (!controller.signal.aborted) setState({ kind: "managed", worldId: world.worldId,
-          name: world.name, documentId: selection.documentId, graphStatus: "active" });
+        if (!controller.signal.aborted) setLoaded({ scope, selection: { kind: "managed", worldId: world.worldId,
+          name: world.name, documentId: scope.documentId, graphStatus: "active" } });
       } catch (error) {
-        if (!controller.signal.aborted) setState({
+        if (!controller.signal.aborted) setLoaded({ scope, selection: {
           kind: "error",
           message: error instanceof Error ? error.message : "Guest World unavailable.",
-        });
+        } });
       }
     })();
     return () => { controller.abort(); };
-  }, [locationSnapshot, retryGeneration]);
-  useEffect(() => () => {
-    currentVerifiedManagedWorld = null;
-    clearGuestBuildSession();
-    // A sign-in transition can unmount this provider without leaving Build.
-    // Do not carry a guest document selector into the signed-in World picker.
-    const url = new URL(window.location.href);
-    if ((url.pathname === "/build" || url.pathname === "/plan" || url.pathname === "/play") && guestWorldRef.current &&
-        (url.searchParams.get("world") === guestWorldRef.current || url.searchParams.get("campaign") === guestWorldRef.current)) {
-      url.searchParams.delete("world");
-      url.searchParams.delete("campaign");
-      url.searchParams.delete("documentId");
-      window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-      announceSelectedWorldLocationChange();
-    }
-  }, []);
+  }, [scope, enabled]);
+  useEffect(() => {
+    if (!enabled) return;
+    return () => {
+      clearGuestBuildSession();
+      // A sign-in transition can unmount this provider without leaving Build.
+      // Do not carry a guest document selector into the signed-in World picker.
+      const url = new URL(window.location.href);
+      if ((url.pathname === "/build" || url.pathname === "/plan" || url.pathname === "/play") && guestWorldRef.current &&
+          (url.searchParams.get("world") === guestWorldRef.current || url.searchParams.get("campaign") === guestWorldRef.current)) {
+        url.searchParams.delete("world");
+        url.searchParams.delete("campaign");
+        url.searchParams.delete("documentId");
+        window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+        announceSelectedWorldLocationChange();
+      }
+      guestWorldRef.current = null;
+    };
+  }, [enabled]);
+  return { state: admission, admission, retry };
+}
+
+export function SelectedWorldProvider({ locationSnapshot, guestBuild = false, children }: {
+  locationSnapshot: string;
+  guestBuild?: boolean;
+  children: ReactNode;
+}) {
+  const managed = useManagedWorldSelection(locationSnapshot, !guestBuild);
+  const guest = useGuestWorldSelection(locationSnapshot, guestBuild);
+  const { state, admission, retry } = guestBuild ? guest : managed;
+
+  // Retained World identity conveys no admission for incoming page selectors.
   currentVerifiedManagedWorld = state.kind === "managed" ? state : null;
+  useEffect(() => () => { currentVerifiedManagedWorld = null; }, []);
+
   return <SelectedWorldRetryContext.Provider value={retry}>
     <SelectedWorldContext.Provider value={state}>
-      <SelectedWorldAdmissionContext.Provider value={state}>{children}</SelectedWorldAdmissionContext.Provider>
+      <SelectedWorldAdmissionContext.Provider value={admission}>{children}</SelectedWorldAdmissionContext.Provider>
     </SelectedWorldContext.Provider>
   </SelectedWorldRetryContext.Provider>;
 }

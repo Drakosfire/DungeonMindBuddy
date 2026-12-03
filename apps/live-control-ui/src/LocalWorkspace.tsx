@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 import { WarmWorldGraphProvider } from "./appEntryShared";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
-import { WorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
 import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
 import { AgentInteractionProvider } from "./agentInteraction/AgentInteractionProvider";
 import { WorldAgentConversation, WorldAgentConversationProvider } from "./agentInteraction/WorldAgentConversation";
@@ -52,7 +51,7 @@ export function LocalWorkspace({ route, pageAdmitted, children }: {
                 <PeekRegionProvider key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}>
                   <DocumentReferenceSurfaceHost worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null} surface={pageAdmitted ? route : "pending"}>
                   <WarmWorldGraphProvider key={JSON.stringify([graphOwner, worldId])} worldId={graphWorldId}>
-                    <WorkspacePrimaryNavigation route={route}>{children}</WorkspacePrimaryNavigation>
+                    {children}
                   </WarmWorldGraphProvider>
                   {pageAdmitted ? <>
                     <ToolHost />

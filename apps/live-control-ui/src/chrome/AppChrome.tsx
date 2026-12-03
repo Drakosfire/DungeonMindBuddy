@@ -1,4 +1,5 @@
 import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 
 import {
   BLANK_COMMAND_TARGET,
@@ -16,7 +17,7 @@ import {
 import { PeekRegionSlot, usePeekRegionState } from "../surfaceInteraction/peekHost";
 import type { AppRouteKey } from "./appChromeConfig";
 import { CompactAppNavigation } from "./CompactAppNavigation";
-import { useWorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
+import { useChromeOffset, useWorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
 
 const callbackIdentityKeys = new WeakMap<() => void, number>();
 let nextCallbackIdentityKey = 1;
@@ -149,48 +150,13 @@ export function AppChrome({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const contentId = useId();
   const chromeHeaderRef = useRef<HTMLElement | null>(null);
-  const attachWorkspaceNavigation = useWorkspacePrimaryNavigation();
+  const workspaceChrome = useWorkspacePrimaryNavigation();
+  const registerPrimaryActions = workspaceChrome?.registerPrimaryActions;
   useLayoutEffect(() => {
-    const header = chromeHeaderRef.current;
-    if (header && attachWorkspaceNavigation && !localOnlyNavigation) {
-      return attachWorkspaceNavigation(header, primaryActionsRef);
-    }
-  }, [attachWorkspaceNavigation, localOnlyNavigation, primaryActionsRef]);
+    if (primaryActionsRef) return registerPrimaryActions?.(primaryActionsRef);
+  }, [registerPrimaryActions, primaryActionsRef]);
+  useChromeOffset(chromeHeaderRef, !workspaceChrome);
   const savedCenterScrollRef = useRef<{ element: HTMLElement; top: number } | null>(null);
-
-  // Fixed Edit/Tool/inspector hosts share the actual wrapped navigation edge.
-  useLayoutEffect(() => {
-    const header = chromeHeaderRef.current;
-    if (!header) return;
-
-    const rootStyle = document.documentElement.style;
-    const previousTop = rootStyle.getPropertyValue("--app-chrome-top");
-    const previousPriority = rootStyle.getPropertyPriority("--app-chrome-top");
-    const updateChromeOffset = () => {
-      const headerBottom = header.getBoundingClientRect().bottom;
-      if (!Number.isFinite(headerBottom)) return;
-      rootStyle.setProperty("--app-chrome-top", `${Math.max(0, Math.ceil(headerBottom))}px`);
-    };
-
-    updateChromeOffset();
-    const observer = typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(updateChromeOffset);
-    observer?.observe(header);
-    window.addEventListener("resize", updateChromeOffset, { passive: true });
-    window.addEventListener("scroll", updateChromeOffset, { passive: true });
-
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", updateChromeOffset);
-      window.removeEventListener("scroll", updateChromeOffset);
-      if (previousTop) {
-        rootStyle.setProperty("--app-chrome-top", previousTop, previousPriority);
-      } else {
-        rootStyle.removeProperty("--app-chrome-top");
-      }
-    };
-  }, []);
 
   useLayoutEffect(() => {
     const center = centerRef.current;
@@ -380,6 +346,11 @@ export function AppChrome({
     </div>
   );
 
+  const contextualControls = <>
+    <SurfaceContextHost />
+    {contextToolbarRef && <div ref={contextToolbarRef} />}
+  </>;
+
   return (
     <div className={shellClassName}>
       <div className="app-shell-layout">
@@ -391,13 +362,14 @@ export function AppChrome({
           target.focus();
         }}>Skip to content</a>
         {editToolboxLayout === "dock" ? editHost : null}
-        <header ref={chromeHeaderRef} className="app-chrome-header" data-testid="app-chrome-header">
-          {(!attachWorkspaceNavigation || localOnlyNavigation) && (
+        {workspaceChrome ? (
+          workspaceChrome.toolbarHost && createPortal(contextualControls, workspaceChrome.toolbarHost)
+        ) : (
+          <header ref={chromeHeaderRef} className="app-chrome-header" data-testid="app-chrome-header">
             <CompactAppNavigation activeRoute={activeRoute} localOnly={localOnlyNavigation} primaryActionsRef={primaryActionsRef} />
-          )}
-          <SurfaceContextHost />
-          {contextToolbarRef && <div ref={contextToolbarRef} />}
-        </header>
+            {contextualControls}
+          </header>
+        )}
         {mainContent}
       </div>
 

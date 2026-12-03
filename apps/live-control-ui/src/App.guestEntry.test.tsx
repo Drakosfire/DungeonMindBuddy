@@ -890,6 +890,49 @@ describe("canonical local guest entry", () => {
     expect(fetchMock.mock.calls.some(([path]) => String(path).startsWith("/api/live/index-graph/"))).toBe(false);
   });
 
+  it("keeps the shared header through page admission, World checks and route changes", async () => {
+    window.history.replaceState({}, "", "/build?world=world-a");
+    const backend = managedServerFetch({ authStatus: "authenticated" });
+    const documentId = "792026bc-6600-4c2d-ae55-05c045d1502f";
+    let finishPage!: (response: Response) => void;
+    let finishWorld!: (response: Response) => void;
+    const pendingPage = new Promise<Response>(resolve => { finishPage = resolve; });
+    const pendingWorld = new Promise<Response>(resolve => { finishWorld = resolve; });
+    vi.stubGlobal("fetch", (path: RequestInfo | URL, init?: RequestInit) => {
+      if (String(path) === `/api/live/workspace-documents/${documentId}`) return pendingPage;
+      if (String(path) === "/api/live/world-containers/lookup?managed_world_id=world-b") return pendingWorld;
+      return backend(path, init);
+    });
+    const navigate = (path: string) => act(() => {
+      window.history.pushState({}, "", path);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    render(<App />);
+    await screen.findByTestId("build-starter-editor", {}, { timeout: 4000 });
+    const header = screen.getByTestId("app-chrome-header");
+    const homeLink = within(header).getByRole("link", { name: "Home", exact: true });
+    const assertStable = () => {
+      expect(screen.getByTestId("app-chrome-header")).toBe(header);
+      expect(within(header).getByRole("link", { name: "Home", exact: true })).toBe(homeLink);
+    };
+    navigate(`/build?world=world-a&documentId=${documentId}`);
+    expect(await screen.findByText("Verifying page selection…")).toBeInTheDocument();
+    assertStable();
+    expect(screen.queryByTestId("build-starter-editor")).not.toBeInTheDocument();
+    await act(async () => finishPage(Response.json({}, { status: 404 })));
+    expect(await screen.findByRole("heading", { name: "World selection unavailable" })).toBeInTheDocument();
+    assertStable();
+
+    navigate("/graph?world=world-b");
+    expect(await screen.findByText("Verifying World selection…")).toBeInTheDocument();
+    assertStable();
+    await act(async () => finishWorld(Response.json(managedWorldRecord("world-b", "World B"))));
+    expect(await screen.findByText("World · World B", {}, { timeout: 4000 })).toBeInTheDocument();
+    assertStable();
+    expect(within(header).getByRole("link", { name: "Graph" })).toHaveAttribute("aria-current", "page");
+  }, 10000);
+
   it("warms the World graph from Build and reuses it across Graph visits", async () => {
     window.history.replaceState({}, "", "/build?world=world-a");
     const fetchMock = managedServerFetch({
