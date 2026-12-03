@@ -329,6 +329,11 @@ TEST_COMPLETED_RETENTION=1 run
 rm -r "$scratch/app-fence-packets"
 TEST_CONTAINER_IMAGE="$obsolete_id" TEST_COMPLETED_RETENTION=1 run
 [[ -f "$scratch/releases/$obsolete.conf" && ! -e "$scratch/removals" ]]
+# A pending release's rollback pin protects a completed image.
+sed -i "s/$rollback_id/$obsolete_id/" "$scratch/releases/$staged.conf"
+TEST_COMPLETED_RETENTION=1 run
+[[ -f "$scratch/releases/$obsolete.conf" && ! -e "$scratch/removals" ]]
+sed -i "s/$obsolete_id/$rollback_id/" "$scratch/releases/$staged.conf"
 TEST_COMPLETED_RETENTION=1 bash "$scratch/activate" "$candidate" --preview-images > "$scratch/stdout"
 grep -Fx "BUDDY_COMPLETED_ELIGIBLE dungeonmindbuddy:$obsolete $obsolete_id" "$scratch/stdout"
 [[ -f "$scratch/releases/$obsolete.conf" && ! -e "$scratch/removals" ]]
