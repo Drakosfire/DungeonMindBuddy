@@ -245,7 +245,7 @@ def test_serving_parent_requires_ancestor_with_identical_tree(tmp_path):
         os.chdir(original)
 
 
-def test_main_successor_accepts_only_documentation_serving_overlay(tmp_path, monkeypatch):
+def test_main_successor_preserves_serving_overlay_outside_docs(tmp_path, monkeypatch):
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("verify_buddy_main", SCRIPT.parent / "verify_buddy_serving_release.py")
@@ -277,6 +277,10 @@ def test_main_successor_accepts_only_documentation_serving_overlay(tmp_path, mon
     runtime = commit("src/app.py", "serving runtime change\n")
     with pytest.raises(ValueError, match="outside Markdown"):
         module.verify_main(revision=candidate, parent=runtime, branch="")
+    git("checkout", "-q", "--detach", candidate)
+    commit("src/app.py", "serving runtime change\n")
+    carried_forward = commit("src/retrieval.py", "next retrieval change\n")
+    module.verify_main(revision=carried_forward, parent=runtime, branch="")
     git("checkout", "-q", "--detach", base)
     runtime_only = commit("src/app.py", "runtime only\n")
     with pytest.raises(ValueError, match="outside Markdown"):
@@ -285,6 +289,71 @@ def test_main_successor_accepts_only_documentation_serving_overlay(tmp_path, mon
         module.verify_main(revision=base, parent=candidate, branch="")
     with pytest.raises(ValueError, match="exact, distinct"):
         module.verify_main(revision=candidate, parent="main", branch="")
+
+    # A deletion must remain deleted; restoring it loses the serving overlay.
+    git("checkout", "-q", "--detach", base)
+    git("rm", "-q", "src/app.py")
+    git("commit", "-qm", "serving deletion")
+    deleted = git("rev-parse", "HEAD")
+    git("checkout", "-q", "--detach", candidate)
+    git("rm", "-q", "src/app.py")
+    git("commit", "-qm", "retain deletion")
+    deletion_retained = git("rev-parse", "HEAD")
+    module.verify_main(revision=deletion_retained, parent=deleted, branch="")
+    with pytest.raises(ValueError, match="outside Markdown"):
+        module.verify_main(revision=candidate, parent=deleted, branch="")
+
+    # Compare both paths of a rename, including its destination.
+    git("checkout", "-q", "--detach", base)
+    git("mv", "src/app.py", "src/renamed.py")
+    git("commit", "-qm", "serving rename")
+    renamed = git("rev-parse", "HEAD")
+    git("checkout", "-q", "--detach", base)
+    git("mv", "src/app.py", "src/renamed.py")
+    git("commit", "-qm", "retain rename")
+    same_rename = commit("src/next.py", "next\n")
+    module.verify_main(revision=same_rename, parent=renamed, branch="")
+    git("checkout", "-q", "--detach", base)
+    git("mv", "src/app.py", "src/other.py")
+    git("commit", "-qm", "different rename")
+    with pytest.raises(ValueError, match="outside Markdown"):
+        module.verify_main(revision=git("rev-parse", "HEAD"), parent=renamed, branch="")
+
+    # Mode and type changes count even when the path and content are unchanged.
+    git("checkout", "-q", "--detach", base)
+    (tmp_path / "src/app.py").chmod(0o755)
+    git("add", "src/app.py")
+    git("commit", "-qm", "serving executable")
+    executable = git("rev-parse", "HEAD")
+    git("checkout", "-q", "--detach", candidate)
+    commit("src/app.py", "base\n")
+    (tmp_path / "src/app.py").chmod(0o755)
+    git("add", "src/app.py")
+    git("commit", "-qm", "retain executable")
+    module.verify_main(revision=git("rev-parse", "HEAD"), parent=executable, branch="")
+    with pytest.raises(ValueError, match="outside Markdown"):
+        module.verify_main(revision=candidate, parent=executable, branch="")
+    git("checkout", "-q", "--detach", base)
+    (tmp_path / "src/app.py").unlink()
+    (tmp_path / "src/app.py").symlink_to("target")
+    git("add", "src/app.py")
+    git("commit", "-qm", "serving symlink")
+    symlink = git("rev-parse", "HEAD")
+    with pytest.raises(ValueError, match="outside Markdown"):
+        module.verify_main(revision=candidate, parent=symlink, branch="")
+    git("checkout", "-q", "--detach", base)
+    (tmp_path / "src/app.py").unlink()
+    (tmp_path / "src/app.py").symlink_to("target")
+    git("add", "src/app.py")
+    git("commit", "-qm", "retain symlink")
+    symlink_retained = commit("src/next.py", "next\n")
+    module.verify_main(revision=symlink_retained, parent=symlink, branch="")
+
+    # A common ancestor reached only through a merge's second parent is refused.
+    git("checkout", "-q", "--detach", candidate)
+    git("merge", "-q", "--no-ff", "-s", "ours", "-m", "merge side", symlink)
+    with pytest.raises(ValueError, match="first-parent"):
+        module.verify_main(revision=git("rev-parse", "HEAD"), parent=symlink, branch="")
 
 
 def test_guest_build_flag_is_bound_to_image_config(fake_tools):

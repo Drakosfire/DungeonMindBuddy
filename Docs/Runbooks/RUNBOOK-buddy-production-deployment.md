@@ -83,10 +83,11 @@ check the anonymous public manifest and an anonymous private-World denial.
 
 For a reviewed guest-enabled successor on `main`, publish the exact merge
 revision with the live source SHA as `serving_parent` and the current guest
-build flags. The publisher checks first-parent `main` ancestry and permits a
-diverged serving source only when its tree differs from the shared ancestor in
-Markdown under `Docs/`. Stage the immutable candidate with the actual live
-source SHA and image ID, current release mode and approved document digest.
+build flags. The publisher checks first-parent `main` ancestry. When the
+serving source diverged, the candidate must preserve the deployed tree at every
+path changed by that overlay outside Markdown under `Docs/`. Stage the immutable
+candidate with the actual live source SHA and image ID, current release mode
+and approved document digest.
 The staging and activation receipts verify the image identity and guest
 configuration. [Image publication](../../.github/workflows/publish-buddy-image.yml) · [Source verifier](../../scripts/verify_buddy_serving_release.py)
 

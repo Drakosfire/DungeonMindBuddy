@@ -66,7 +66,7 @@ def fetch_serving_ref(branch: str) -> str:
 
 
 def validate_main_successor(*, revision: str, parent: str) -> None:
-    """Admit a main successor when every diverged serving change is a Markdown document."""
+    """Require main to preserve every serving overlay change outside documentation."""
     bases = subprocess.check_output(["git", "merge-base", "--all", parent, revision], text=True).splitlines()
     first_parents = subprocess.check_output(["git", "rev-list", "--first-parent", revision], text=True).splitlines()
     if len(bases) != 1 or bases[0] not in first_parents:
@@ -74,10 +74,18 @@ def validate_main_successor(*, revision: str, parent: str) -> None:
     base = bases[0]
     if base == revision:
         raise ValueError("candidate cannot precede the live serving source")
-    changed = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, parent])
-    if any(not (path.startswith(b"Docs/") and path.endswith(b".md"))
-           for path in changed.split(b"\0") if path):
-        raise ValueError("serving source has changes outside Markdown documentation")
+    if base == parent:
+        return
+    overlay_paths = _changed_paths(base, parent)
+    runtime_paths = {path for path in overlay_paths
+                     if not (path.startswith(b"Docs/") and path.endswith(b".md"))}
+    if runtime_paths and runtime_paths & _changed_paths(parent, revision):
+        raise ValueError("main candidate differs from changes in the serving overlay outside Markdown documentation")
+
+
+def _changed_paths(old: str, new: str) -> set[bytes]:
+    changed = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", old, new])
+    return set(changed.split(b"\0")) - {b""}
 
 
 def verify_main(*, revision: str, parent: str, branch: str) -> None:
