@@ -23,6 +23,8 @@ STORAGE_METRIC_NAMES = frozenset({
     "history_source_names", "history_build_draft_metadata", "history_retry_context_projection",
     "context_trace_schema_readiness", "context_trace_execution_read", "context_trace_attempts_read",
     "context_trace_decode", "context_trace_replay_projection",
+    "context_trace_observation_validation", "context_trace_append_schema_readiness",
+    "context_trace_append_decode", "context_trace_append_validation", "context_trace_payload_projection",
 })
 
 @dataclass

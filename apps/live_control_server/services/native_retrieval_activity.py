@@ -1,6 +1,7 @@
 """Observations of issued native reads; the acquisition owner retains authority."""
 
 from contextlib import nullcontext
+from .agent_turn_trace import observe_claim_lock_waits
 
 _SOURCE_OPERATIONS = {
     'source_search': 'search',
@@ -22,21 +23,24 @@ def observe_native_retrieval(adapter, operation, target, *, completed=False, una
     capture = getattr(adapter, 'context_capture', None)
     if capture is None:
         return
-    measure = getattr(getattr(adapter, 'trace', None), 'measure_app_storage', nullcontext)
+    trace = getattr(adapter, 'trace', None)
+    measure = getattr(trace, 'measure_app_storage', nullcontext)
     storage_operation = None
     if source_action:
         storage_operation = 'record_native_source_progress'
     elif operation in ('assertion_read', 'statement_read'):
         storage_operation = 'record_native_graph_progress'
-    with measure(storage_operation) if storage_operation else nullcontext():
+    wait = observe_claim_lock_waits(trace, 'source_progress_claim_wait') if source_action else nullcontext()
+    with (measure(storage_operation) if storage_operation else nullcontext()), wait:
         capture.observe(_progress(operation, target, label, completed=completed, unavailable=unavailable))
 
 
 def observe_native_retrieval_completions(adapter, operation, completions):
     capture = getattr(adapter, 'context_capture', None)
     if capture is not None:
-        measure = getattr(getattr(adapter, 'trace', None), 'measure_app_storage', nullcontext)
-        with measure('record_native_source_progress'):
+        trace = getattr(adapter, 'trace', None)
+        measure = getattr(trace, 'measure_app_storage', nullcontext)
+        with measure('record_native_source_progress'), observe_claim_lock_waits(trace, 'source_progress_claim_wait'):
             capture.observe_progress(tuple(_progress(operation, handle, label, completed=True,
                 unavailable=unavailable) for handle, label, unavailable in completions))
 

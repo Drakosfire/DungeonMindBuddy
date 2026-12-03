@@ -1415,6 +1415,8 @@ An App envelope can still contain substantial unassigned work. Subtracting the s
 
 These bounds belong inside the named App totals above. The Build row brackets context observation capture for a source operation. The Play row brackets writer admission in the shared App owner. The traces leave internal work unassigned in both. Inside App generally, connection and SQL timings include their driver round trips. Locked load, decode, execution validation, write/readback and commit can nest. The counters alone cannot divide network wait, database execution and host work into disjoint durations. [Source progress owner](../../apps/live_control_server/services/native_retrieval_activity.py) · [Writer admission owner](../../src/application_state/agent_conversation/service.py)
 
+The source-progress boundary now records claim-lock waits of at least **0.1 ms** and exact child intervals for the existing observation validation, schema readiness, stored trace decoding, updated trace validation and payload projection. These can overlap other measurements, including the driver round trip within schema readiness. Join the children by their App row and use their interval union. The same bounded App companion retains source-progress children when the primary record has insufficient space. A missing child or claim-wait mark must be interpreted with its retention and threshold. SQL statements, writes, and the durable capture limit use the same owners. [Collector](../../apps/live_control_server/services/agent_context_trace_collector.py) · [Append owner](../../src/application_state/agent_conversation/context_trace_store.py)
+
 #### Observability gate status
 
 | Requirement | Verified evidence and limits |
