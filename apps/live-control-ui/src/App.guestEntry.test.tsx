@@ -577,6 +577,27 @@ describe("canonical local guest entry", () => {
     expect(screen.getByText("Lina lives near the quay.")).toBeInTheDocument();
   });
 
+  it.each(["/graph", "/build", "/plan", "/play"])("offers an explicit guest restart after expiry on %s", async location => {
+    vi.stubEnv("VITE_HOSTED_GUEST_GRAPH", "1");
+    vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "1");
+    vi.stubEnv("VITE_HOSTED_GUEST_PLAN", "1");
+    vi.stubEnv("VITE_HOSTED_GUEST_PLAY", "1");
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/session") return response(401, { status: "signed_out" });
+      if (path === "/api/live/index-graph/session") return response(401, { code: "session_expired", error: "Your guest session expired." });
+      if (path === "/api/live/index-graph/session?restart_expired=1") return response(409, { code: "session_still_active" });
+      return response(404, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    window.history.replaceState({}, "", location);
+    render(<App />);
+    const restart = await screen.findByRole("button", { name: "Start a fresh guest session" });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("restart_expired"))).toBe(false);
+    await userEvent.setup().click(restart);
+    expect(await screen.findByText("Your guest session is still active. Try opening it again.")).toBeInTheDocument();
+  });
+
   it("offers the Sizzek Graph from Buddy Home when signed out", async () => {
     vi.stubEnv("VITE_HOSTED_GUEST_GRAPH", "1");
     vi.stubGlobal("fetch", nativeIndexFetch(guestGraph, "signed_out"));

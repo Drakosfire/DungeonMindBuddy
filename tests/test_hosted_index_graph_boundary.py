@@ -198,3 +198,57 @@ def test_guest_cookie_recovers_reset_during_older_image_rollback(hosted, monkeyp
     assert any(cookie.startswith(f"{sessions.HOSTED_WORLD_COOKIE}=current-graph;") for cookie in response.headers.getlist("set-cookie"))
     headers = [(b"cookie", f"{HOSTED_COOKIE}=current-graph; {sessions.HOSTED_WORLD_COOKIE}=unknown".encode())]
     assert index_graph._start_or_resume_session(request("POST", headers)).status_code == 401
+
+
+@pytest.mark.parametrize("state,expected", [
+    ("expired", 200), ("active", 409), ("unknown", 401), ("ambiguous", 401),
+])
+def test_explicit_guest_restart_only_replaces_expired_cookie(hosted, monkeypatch, state, expected):
+    from application_state.index_graph import sessions
+    from apps.live_control_server.routes import index_graph
+
+    monkeypatch.setenv("DMB_HOSTED_GUEST_BUILD_ENABLED", "1")
+    expires = datetime.now(UTC) + timedelta(days=30)
+    new = sessions.IndexGraphSession("new-session", "buddy-index-graph:new", expires)
+
+    def lookup(credential):
+        if state == "unknown":
+            raise sessions.IndexGraphSessionError("session_unknown", "Unknown")
+        if state == "expired":
+            raise sessions.IndexGraphSessionError("session_expired", "Expired")
+        return sessions.IndexGraphSession("old-session", "buddy-index-graph:old", expires)
+
+    monkeypatch.setattr(sessions, "lookup_session", lookup)
+    monkeypatch.setattr(index_graph, "lookup_session", lookup)
+    creations = []
+    monkeypatch.setattr(index_graph, "create_session", lambda **kwargs: (
+        creations.append(kwargs) or ("new-credential", new)
+    ))
+    current = sessions.graph_cookie_name()
+    cookies = f"{current}=old-credential"
+    if state == "ambiguous":
+        cookies += f"; {sessions.HOSTED_COOKIE}=other-credential"
+
+    def invoke(query, origin="https://buddy.example"):
+        headers = [(b"cookie", cookies.encode()), (b"origin", origin.encode()), (b"sec-fetch-site", b"same-origin")]
+        scope = {**request("POST", headers).scope, "path": "/api/live/index-graph/session", "query_string": query}
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        return asyncio.run(index_graph.start_or_resume_session(Request(scope, receive=receive)))
+
+    assert invoke(b"restart_expired=1", "https://evil.example").status_code == 403
+    assert not creations
+    if state == "expired":
+        assert invoke(b"").status_code == 401
+        assert not creations
+    response = invoke(b"restart_expired=1")
+    assert response.status_code == expected
+    if state == "expired":
+        assert creations == [{}]
+        cookies = response.headers.getlist("set-cookie")
+        assert len(cookies) == 2 and all("new-credential" in cookie and "HttpOnly" in cookie and "Secure" in cookie for cookie in cookies)
+    else:
+        assert not creations
+        assert not response.headers.getlist("set-cookie")

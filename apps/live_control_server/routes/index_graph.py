@@ -225,7 +225,9 @@ async def _read_json(request: Request) -> dict[str, Any] | JSONResponse:
 async def start_or_resume_session(request: Request) -> Response:
     try:
         require_index_graph_boundary(request, unsafe=True)
-        _require_no_query(request)
+        restart_expired = request.scope.get("query_string") == b"restart_expired=1"
+        if not restart_expired or not hosted_guest_graph_enabled():
+            _require_no_query(request)
         _reject_body_size(request)
         if request.headers.getlist("transfer-encoding"):
             return _error(
@@ -242,12 +244,12 @@ async def start_or_resume_session(request: Request) -> Response:
                     "Session bootstrap does not accept a request body.",
                     400,
                 )
-        return _schedule_guest_conversation_cleanup(await run_in_threadpool(_start_or_resume_session, request))
+        return _schedule_guest_conversation_cleanup(await run_in_threadpool(_start_or_resume_session, request, restart_expired=restart_expired))
     except HTTPException as exc:
         return _http_exception(exc)
 
 
-def _start_or_resume_session(request: Request) -> Response:
+def _start_or_resume_session(request: Request, *, restart_expired: bool = False) -> Response:
     try:
         cookie_name = graph_cookie_name()
         cookies = request.headers.getlist("cookie")
@@ -262,8 +264,17 @@ def _start_or_resume_session(request: Request) -> Response:
             credential, session = create_session()
             created = True
         else:
-            session = lookup_session(credential)
-            created = False
+            try:
+                session = lookup_session(credential)
+            except IndexGraphSessionError as exc:
+                if not restart_expired or exc.code != "session_expired":
+                    raise
+                credential, session = create_session()
+                created = True
+            else:
+                if restart_expired:
+                    return _error("session_still_active", "This guest session is still active. Retry opening it.", 409)
+                created = False
         payload = {
             "csrf_token": csrf_token(credential, session.session_id),
             "notice": SESSION_NOTICE,
