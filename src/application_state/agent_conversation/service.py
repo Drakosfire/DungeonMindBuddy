@@ -3788,27 +3788,20 @@ class AgentConversationService:
 
     def _validate_pending_prompt(self, conn, turn, authorization, prepared_request_json):
         """Join actual request bytes to the existing captured prompt-reference owner."""
-        from .context_trace import TracePromptReference
+        from .context_trace_store import read_unique_prompt_reference
         if not isinstance(prepared_request_json, str):
             raise ApplicationStateValidationError('Pending dispatch requires its actual prepared request')
-        rows = conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s',
-                            (turn.turn_id,)).fetchall()
+        prompt = read_unique_prompt_reference(conn, turn.turn_id, authorization.provider_attempt_id)
         try:
-            prompts = [TracePromptReference.model_validate_json(json.dumps(observation))
-                for row in rows for observation in row[0].get('observations', [])
-                if observation.get('kind') == 'prompt_reference'
-                and observation.get('provider_attempt_id') == str(authorization.provider_attempt_id)]
-            if len(prompts) != 1:
-                raise ValueError('Pending dispatch requires its unique captured prompt')
-            prompt = prompts[0]
-            if (prompt.payload_sha256 != authorization.envelope_sha256
-                    or prompt.payload_sha256 != hashlib.sha256(prepared_request_json.encode()).hexdigest()
-                    or prompt.payload_utf8_bytes != len(prepared_request_json.encode())
-                    or any(getattr(prompt, key) != getattr(authorization, key) for key in (
-                        'provider_attempt_id', 'provider', 'model', 'api_mode', 'serializer_version'))):
-                raise ValueError('Pending dispatch differs from its captured prompt')
-        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            prepared_bytes = prepared_request_json.encode()
+        except UnicodeEncodeError as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+        if (prompt.payload_sha256 != authorization.envelope_sha256
+                or prompt.payload_sha256 != hashlib.sha256(prepared_bytes).hexdigest()
+                or prompt.payload_utf8_bytes != len(prepared_bytes)
+                or any(getattr(prompt, key) != getattr(authorization, key) for key in (
+                    'provider_attempt_id', 'provider', 'model', 'api_mode', 'serializer_version'))):
+            raise ApplicationStateValidationError('Pending dispatch differs from its captured prompt')
 
     def _validate_pending_initial_prompt(self, conn, turn, initial_request_json):
         """Use the exact captured opening, never reconstruct from current history."""

@@ -257,6 +257,56 @@ def test_trace_migration_rejects_missing_identity_fields(application_state_dsn):
                 (Jsonb({"execution_start_sequence": 0, "observations": []}), turn.turn_id))
 
 
+def test_pending_prompt_lookup_projects_one_reference_across_attempts(application_state_dsn):
+    from hashlib import sha256
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation.context_trace import TracePromptReference
+
+    service, turn, _, trace = _setup_turn()
+    wire = '{"input":"An exact prompt 🦉"}'
+    prompt = TracePromptReference(sequence=0, elapsed_ms=0, evidence_id=uuid4(),
+        provider_attempt_id=uuid4(), provider="typesafe", model="controller", api_mode="decision",
+        serializer_version="actual-sdk-v1", payload_sha256=sha256(wire.encode()).hexdigest(),
+        payload_utf8_bytes=len(wire.encode()))
+    authorization = SimpleNamespace(provider_attempt_id=prompt.provider_attempt_id,
+        provider=prompt.provider, model=prompt.model, api_mode=prompt.api_mode,
+        serializer_version=prompt.serializer_version, envelope_sha256=prompt.payload_sha256)
+    prompt_row = prompt.model_dump(mode="json")
+    unrelated = TraceContextSnapshot(sequence=1, elapsed_ms=0, stage="before", materials=[
+        TraceContextMaterial(item_id="unrelated", state="model_context", role="user", text="irrelevant"),
+    ]).model_dump(mode="json")
+    first = {**trace.model_dump(mode="json", by_alias=True), "observations": [prompt_row, unrelated]}
+    second_id = uuid4()
+    other_prompt = {**prompt_row, "provider_attempt_id": str(uuid4())}
+    second = {**first, "trace_id": str(second_id), "attempt": 2, "observations": [other_prompt, unrelated]}
+
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE agent.turn_context_trace SET payload=%s WHERE turn_id=%s AND attempt=1",
+            (Jsonb(first), turn.turn_id))
+        conn.execute(
+            "INSERT INTO agent.turn_context_trace(turn_id,attempt,trace_id,payload) VALUES(%s,2,%s,%s)",
+            (turn.turn_id, second_id, Jsonb(second)),
+        )
+        # The current attempt can still depend on a prompt captured before retry.
+        current = turn.model_copy(update={"attempt": 2})
+        service._validate_pending_prompt(conn, current, authorization, wire)
+        with pytest.raises(ApplicationStateValidationError, match="differs from its captured prompt"):
+            service._validate_pending_prompt(conn, current, authorization, wire + " ")
+
+        duplicate = {**second, "observations": [prompt_row, unrelated]}
+        conn.execute("UPDATE agent.turn_context_trace SET payload=%s WHERE turn_id=%s AND attempt=2",
+            (Jsonb(duplicate), turn.turn_id))
+        with pytest.raises(ApplicationStateValidationError, match="unique captured prompt"):
+            service._validate_pending_prompt(conn, current, authorization, wire)
+
+        malformed = {**second, "observations": [None]}
+        conn.execute("UPDATE agent.turn_context_trace SET payload=%s WHERE turn_id=%s AND attempt=2",
+            (Jsonb(malformed), turn.turn_id))
+        with pytest.raises(ApplicationStateValidationError):
+            service._validate_pending_prompt(conn, current, authorization, wire)
+
+
 def _captured_passage_fixture(dsn):
     from hashlib import sha256
     from application_state.agent_conversation.context_trace import TraceSourcePassage, TraceHistoricalSourceReferenceV1
