@@ -291,6 +291,14 @@ Compare the suffix against the full codec, preserve exact writer requests and ci
 
 #5787 shipped this reuse. The matched source-required pair used two fewer full prospective codecs and SELECTs with an exact writer packet. The backend-equivalent live replay recorded 72.3 ms less prospective validation across the two scopes and took 35.365 s longer to verified writer-ready, with 25.384 s of that difference before selection authorization. [Matched and deployed evidence](../Reports/REPORT-send-to-saved-reply-observability.md#reuse-the-locked-writer-selection-prefix)
 
+### Reuse the writer work projection's prefix proof
+
+App's shared native writer verifier checks the stored authorization against the execution, slices the prefix before that authorization, and validates the receipt and prefix when constructing work. The evidence projection uses that same checked pair. Current Plan prose already does this. Apply the same rule to the other writer carriers. Standalone projection still validates its inputs, because it has no preceding work proof. [Work and evidence verifier](../../src/application_state/agent_conversation/native_writer.py) · [Admission and persistence](../../src/application_state/agent_conversation/rules_authority_store.py)
+
+The retained proof is local to one verification. A changed receipt or prefix requires a new binding check. A changed request, ordered evidence, work frame, or output schema still fails exact packet verification. The authorization and Rules declaration still settle atomically before writer I/O. Recovered and historical attempts enter the verifier with their own records and prove them again.
+
+With fixed Build inputs, the source-required and anchored verifiers each went from three full execution binding passes to two. The Stafl replay went from 15 to 10 across five verifier invocations and reopened the same exact citation. The source arm kept a 6,746-byte packet, five Jev calls, one source batch closure and 68 commit tags. The removed pass was about 1 ms in that source fixture. The single source pair reached verified writer-ready sooner and the single anchored pair took longer. Those differences exceed the measured verification change. Duplicate Rules packet construction and other execution checks remain separate candidates.
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.
