@@ -721,10 +721,12 @@ def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read
         failure_code=None if result is not None else "native_body_unavailable")
 
 
-def observe_direct_sources_locked(turn, *, reads):
+def observe_direct_sources_locked(turn, *, reads, _admitted_pending_owner=None):
     """Settle a committed direct group, or its known prefix after a read error."""
     from .build_pending_native import read_selection, read_source_authority
     from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, native_direct_source_handle
+    from .native_execution import SurfaceNativeExecutionV1, uses_build_source_observation
+    from .native_retrieval import _current_selection_from_execution
 
     fields = {'event_id', 'authorization_event_id', 'result'}
     if type(reads) is not tuple or not reads or any(type(row) is not dict or set(row) != fields for row in reads):
@@ -735,11 +737,20 @@ def observe_direct_sources_locked(turn, *, reads):
             len(set(event_ids)) != len(reads) or len(set(auth_ids)) != len(reads)):
         raise ValueError('Direct source outcomes repeat or change an event identity')
     with storage_phase("native_source_event_owner"):
-        receipt, execution = _owner(turn, require_source=True)
+        if _admitted_pending_owner is None:
+            receipt, execution = _owner(turn, require_source=True)
+        else:
+            receipt, execution, settlement = _admitted_pending_owner
+            if not isinstance(settlement.source_authority, NativeCorpusAuthorityV1):
+                raise ValueError("Native body acquisition requires its available frozen source authority")
     with storage_phase("native_source_event_selection"):
-        selection = read_selection(turn)
+        if type(execution) is SurfaceNativeExecutionV1 or uses_build_source_observation(execution):
+            selection = _current_selection_from_execution(execution)
+        else:
+            selection = read_selection(turn)
     with storage_phase("native_source_event_authority"):
-        authority = read_source_authority(receipt, execution)
+        authority = (read_source_authority(receipt, execution) if _admitted_pending_owner is None
+                     else settlement.source_authority)
     events = {event.event_id: event for event in execution.events}
     grants = tuple(events.get(auth_id) for auth_id in auth_ids)
     if selection.operation != 'select_candidates' or any(

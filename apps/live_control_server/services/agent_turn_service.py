@@ -19,7 +19,7 @@ from typing import Annotated, Any, Callable, Mapping, Protocol
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from application_state.agent_conversation import AgentConversationService
-from application_state.agent_conversation.service import NativeBallotHandoff
+from application_state.agent_conversation.service import NativeCheckpointHandoff
 from application_state.agent_conversation.context_trace import TracePromptReference, TraceProviderCall, TurnContextTraceV1
 from application_state.build_proposal.types import BuildWriteCapability
 from application_state.content.page_presentation import PagePresentation
@@ -1561,7 +1561,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *, expected_revision: int,
         expected_attempt: int, expected_rules_revision: int, authorization: Any,
         prepared_request_json: str, work_proof: Any, authorize_current_access: Callable[..., bool],
-        ballot_handoff: NativeBallotHandoff | None = None,
+        checkpoint_handoff: NativeCheckpointHandoff | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def record_pending_build_writer_lifecycle(
@@ -1574,7 +1574,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, selection: Any, producer_proof: Any,
         authorize_current_access: Callable[..., bool],
-        ballot_handoff: NativeBallotHandoff | None = None,
+        checkpoint_handoff: NativeCheckpointHandoff | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def admit_pending_build_prior_body_evidence(
@@ -1808,7 +1808,7 @@ class _ClaimFence:
         self.service = service
         self.trace = trace
         self.pending_build_access = pending_build_access
-        self._ballot_handoff = NativeBallotHandoff() if pending_build_access is not None else None
+        self._checkpoint_handoff = NativeCheckpointHandoff() if pending_build_access is not None else None
         self.renewer = _TurnClaimRenewer(service, turn, trace=trace)
 
     @property
@@ -1937,14 +1937,15 @@ class _ClaimFence:
                         self.renewer._turn = updated
                         return updated, fresh
                 else:
-                    if self._ballot_handoff is not None and type(self.service) is AgentConversationService:
+                    if self._checkpoint_handoff is not None and type(self.service) is AgentConversationService:
                         if method_name in {
                             "record_pending_app_controller_outcome", "record_pending_native_selection",
                             "record_pending_build_writer_selection", "authorize_pending_build_writer",
+                            "authorize_native_direct_sources", "observe_native_direct_sources",
                         }:
-                            fields["ballot_handoff"] = self._ballot_handoff
+                            fields["checkpoint_handoff"] = self._checkpoint_handoff
                         else:
-                            self._ballot_handoff.committed = None
+                            self._checkpoint_handoff.committed = None
                     with measure("native_writer_authorization_persistence"):
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)

@@ -3162,7 +3162,8 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
 
 @pytest.mark.parametrize("interrupt_after,finish_after_reads", [
     (None, False), (None, True), ("grant", True), ("observation", True), ("ballot_response", True),
-    ("writer_selection", True), ("writer_selection_ack", True),
+    ("writer_selection", True), ("writer_selection_ack", True), ("source_grant_rollback", True),
+    ("source_grant_ack", True),
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
@@ -3178,7 +3179,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     logs = []
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
                         lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
-    locked_ballot_bindings = []
+    locked_ballot_bindings, locked_source_bindings = [], []
     native_owner = build_pending_native.pending_native_owner
 
     def compare_locked_ballot_binding(turn, *, reuse_locked_turn=False):
@@ -3187,7 +3188,10 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
             assert binding[0] is turn.graph_context_receipt
             assert binding[1] is turn.graph_context_execution
             assert binding == native_owner(turn)
-            locked_ballot_bindings.append(turn.revision)
+            if type(turn.graph_context_execution.events[-1]) is t.NativeDirectSourceAuthorizedV1:
+                locked_source_bindings.append(turn.revision)
+            else:
+                locked_ballot_bindings.append(turn.revision)
         return binding
 
     monkeypatch.setattr(build_pending_native, 'pending_native_owner', compare_locked_ballot_binding)
@@ -3247,13 +3251,18 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(native_execution, "_append_owned_pending_read_events", compare_with_original_codec)
 
     appended = []
-    guarded_selections, guarded_writers = [], []
+    guarded_selections, guarded_writers, guarded_sources = [], [], []
     guard_checkpoint = repository.guard_retrieval_checkpoint
 
     def track_guard(conn, turn, checkpoint):
         if turn.provenance.surface_id == "build":
             last = turn.graph_context_execution.events[-1]
-            guarded = guarded_writers if type(last) is t.BuildWriterEvidenceSelectionV2 else guarded_selections
+            if type(last) is t.NativeDirectSourceAuthorizedV1:
+                guarded = guarded_sources
+            elif type(last) is t.BuildWriterEvidenceSelectionV2:
+                guarded = guarded_writers
+            else:
+                guarded = guarded_selections
             if not guarded and interrupt_after is None:
                 with conn.transaction(force_rollback=True):
                     conn.execute("UPDATE agent.turn SET request_fingerprint=repeat('a',64) WHERE turn_id=%s",
@@ -3318,10 +3327,18 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(repository, "_persist_plan_writer_frontier", compare_writer_settlement)
 
     committed, staged_handoffs = [], []
-    if interrupt_after in {"ballot_response", "writer_selection", "writer_selection_ack"}:
+    if interrupt_after in {
+        "ballot_response", "writer_selection", "writer_selection_ack", "source_grant_rollback", "source_grant_ack",
+    }:
         append_suffix = AgentConversationService._append_pending_retrieval_suffix
-        interrupt_type = t.ProviderOutcomeEventV1 if interrupt_after == "ballot_response" else t.BuildWriterEvidenceSelectionV2
-        lose_commit_ack = interrupt_after == "writer_selection_ack"
+        interrupt_type = {
+            "ballot_response": t.ProviderOutcomeEventV1,
+            "writer_selection": t.BuildWriterEvidenceSelectionV2,
+            "writer_selection_ack": t.BuildWriterEvidenceSelectionV2,
+            "source_grant_rollback": t.NativeDirectSourceAuthorizedV1,
+            "source_grant_ack": t.NativeDirectSourceAuthorizedV1,
+        }[interrupt_after]
+        lose_commit_ack = interrupt_after.endswith("_ack")
         acknowledged_connection = None
 
         def interrupt_staging(service, conn, turn, events, **kwargs):
@@ -3349,7 +3366,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 with original_uow(dsn) as conn:
                     yield conn
                 if conn is acknowledged_connection:
-                    raise ApplicationStateConflictError("Injected lost acknowledgement after writer selection commit")
+                    raise ApplicationStateConflictError("Injected lost acknowledgement after checkpoint commit")
 
             monkeypatch.setattr(service_module, "unit_of_work", lose_ack)
     elif interrupt_after is not None:
@@ -3412,17 +3429,20 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads,
         direct_source=True, before_provider=before_provider)
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", reader)
-    if interrupt_after in {"ballot_response", "writer_selection", "writer_selection_ack"}:
+    if interrupt_after in {
+        "ballot_response", "writer_selection", "writer_selection_ack", "source_grant_rollback", "source_grant_ack",
+    }:
         assert case.response.status_code >= 400, case.response.text
         staged, = staged_handoffs
         assert not guarded_writers
         if interrupt_after == "ballot_response":
             assert not guarded_selections and not physical_reads
+        elif interrupt_after.startswith("source_grant_"):
+            assert guarded_selections and not guarded_sources and not physical_reads
         else:
-            assert guarded_selections and physical_reads
-        assert all(adapter.fence._ballot_handoff.committed is None for adapter in adapters)
-        assert any(event.event_id == staged for event in case.turn.graph_context_execution.events) == (
-            interrupt_after == "writer_selection_ack")
+            assert guarded_selections and guarded_sources and physical_reads
+        assert all(adapter.fence._checkpoint_handoff.committed is None for adapter in adapters)
+        assert any(event.event_id == staged for event in case.turn.graph_context_execution.events) == lose_commit_ack
         assert not case.writer.calls
         return
     if interrupt_after is not None:
@@ -3459,6 +3479,9 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert len(guarded_selections) == len(selections)
     assert all(event.outcome == "response_received" for event in guarded_selections)
     assert len(guarded_writers) == 1
+    assert len(guarded_sources) == len(locked_source_bindings) == 1
+    [direct_observation] = [row for row in trace['app_storage'] if row['operation'] == 'observe_native_direct_sources']
+    assert 'turn_decode_validation' not in direct_observation['metrics']
     assert all('turn_decode_validation' not in row['metrics'] for row in selections)
     post_append = [row for row in rows if row['operation'] == 'controller_selection_post_append']
     usage = [row for row in rows if row['operation'] == 'controller_usage_capture']
