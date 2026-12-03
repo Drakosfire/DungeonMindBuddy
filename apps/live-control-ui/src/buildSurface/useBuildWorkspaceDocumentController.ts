@@ -1,6 +1,6 @@
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {useTourNavigationRegistry} from '../guidedTour/Navigation';
-import { buildDraftScope, buildStarterKey, buildStarterTransferKey } from "./buildStudioActions";
+import { buildDraftScope, buildStarterTransferKey } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -33,7 +33,7 @@ import {
   createWorkspaceDocumentCreationController,
   WorkspaceDocumentCreationError,
 } from "../workspaceDocument/workspaceDocumentCreation";
-import { buildDocumentSelectionSearch, readLastBuildArticle, rememberBuildArticle } from "./buildDocumentNavigation";
+import { BUILD_LOCAL_DRAFT_PARAM, buildDocumentSelectionSearch, readLastBuildArticle, rememberBuildArticle } from "./buildDocumentNavigation";
 import {
   readBuildLastCampaignId,
   resolveBareBuildCampaignId,
@@ -367,6 +367,11 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     before?: { updatedAt: string; documentId: string },
   ) => {
     const generation = ++selectorListGenerationRef.current;
+    if (authStatus === "authenticated" && selectedWorldId === null) {
+      setDocuments([]);
+      setListStatus("ready");
+      return;
+    }
     setListStatus("loading");
     try {
       const list = await listWorkspacePageInventory({ worldId: selectedWorldId ?? undefined }, before);
@@ -385,7 +390,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       if (generation !== selectorListGenerationRef.current) return;
       setListStatus("error");
     }
-  }, [selectedWorldId]);
+  }, [authStatus, selectedWorldId]);
 
   const loadBuildDocument = useCallback(
     async (
@@ -532,7 +537,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       const sequence = ++historyOpen;
       const search = window.location.search;
       const params = new URLSearchParams(search);
-      const hasExplicitScope = ["documentId", "campaign", "campaigns"].some(key => params.has(key));
+      const hasExplicitScope = ["documentId", "campaign", "campaigns", BUILD_LOCAL_DRAFT_PARAM].some(key => params.has(key));
       const remembered = resume && !hasExplicitScope && canResume
         && !guestBuildActive() ? readLastBuildArticle(selectedWorldId) : null;
       if (remembered) params.set("documentId", remembered);
@@ -782,7 +787,6 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     async ({
       title,
       destination,
-      starter = false,
       starterDraft,
     }: BuildDocumentCreateSubmitPayload) => {
       setCreating(true);
@@ -818,7 +822,6 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           }
         }
         try {
-          if (starter && !starterDraft) sessionStorage.setItem(buildStarterKey(created.record.document_id), "worldbuilding");
           await activateCreatedRecord(created.record);
         } catch (error) {
           const message =

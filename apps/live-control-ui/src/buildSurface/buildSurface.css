@@ -692,8 +692,6 @@ body:has([data-document-surface="build"])
 .build-studio-start { width: fit-content; padding: .65rem 1rem; border-radius: .4rem; }
 .build-draft-recovery { display: inline-flex; }
 .build-discard-draft { font-size: .8rem; padding: .35rem .55rem; color: #e6bcb1; background: transparent; border: 1px solid #735b57; }
-.build-starter-choice { display: flex; align-items: center; gap: .4rem; }
-.build-document-create--context .build-starter-choice { flex-basis: 100%; }
 @media (max-width: 600px) {
   .build-document-create--context { position: relative; }
   .build-document-create--context .surface-context-popover { position: static; }

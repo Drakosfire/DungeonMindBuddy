@@ -56,8 +56,8 @@ it.each([false, true])("opens the existing Build workspace with expired cookie: 
     await user.click(screen.getByRole("button", { name: "Save page", exact: true }));
   } else {
     await user.click(await screen.findByTestId("build-document-create-open"));
-    await user.type(screen.getByTestId("build-document-create-title"), "Guest note");
-    await user.click(screen.getByTestId("build-document-create-submit"));
+    await user.type(await screen.findByRole("textbox", { name: "Page title" }), "Guest note");
+    await user.click(screen.getByRole("button", { name: "Save page", exact: true }));
   }
   await waitFor(() => expect(fetchMock.mock.calls.some(([path, init]) => String(path) === "/api/live/workspace-documents" && init?.method === "POST")).toBe(true));
   const call = fetchMock.mock.calls.find(([path, init]) => String(path) === "/api/live/workspace-documents" && init?.method === "POST")!;
@@ -85,7 +85,7 @@ it("does not mount a late guest World after sign-in", async () => {
   await waitFor(() => expect(finishWorld).toBeDefined());
   signedIn = true;
   window.dispatchEvent(new Event("focus"));
-  expect(await screen.findByRole("heading", { name: "Start with a page" })).toBeInTheDocument();
+  expect(await screen.findByRole("textbox", { name: "Page title" })).toBeInTheDocument();
   finishWorld(response(200, { world_id: `guest-${"a".repeat(32)}`, name: "Sizzek World" }));
   await waitFor(() => expect(screen.queryByText("Sizzek World")).not.toBeInTheDocument());
 });

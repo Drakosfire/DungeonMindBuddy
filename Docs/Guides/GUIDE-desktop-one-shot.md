@@ -16,15 +16,14 @@ own World.
 
 ## Write an opening scene
 
-1. From Home choose **Sign in to create a World**. Name your World and choose
-   **Create World and open Build**.
-2. In Build, type directly into the untitled page. Give it a title and write
-   a short opening with a clue and a decision the party can make. Choose
-   **Save page** to create it in your World.
+1. Sign in and open **Build**. Choose **New page** to open a fresh draft
+   immediately. You can start writing before choosing a World.
+2. Give the page a title and write an opening with a clue and a decision.
    The page starts with an illustration, a clue table, and five example
    **!Blocks**. Edit or delete them as you write.
-3. Wait for **Saved**, then reopen the page with **Open document**. Check that
-   your clue and decision are there.
+3. Choose **Save page** and select or create the destination World. Wait for
+   **Saved**, then use **Open document** to reopen it. Use **Delete draft**
+   while the page is still a browser draft if you want to start over.
 
 Try this if you want a starting point.
 

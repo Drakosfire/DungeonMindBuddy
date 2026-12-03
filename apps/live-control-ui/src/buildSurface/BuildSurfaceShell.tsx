@@ -5,7 +5,7 @@ import { saveBuildProposal } from './saveBuildProposal';
 import { mediaMarkdown } from "../media/mediaReferences";
 import { DeferredMediaImageWizard } from "../media/DeferredMediaImageWizard";
 import { createBuildComposeBridge, type BuildComposeBridge, type BuildComposeEditorState } from "./buildComposeBridge";
-import { BUILD_STUDIO_ACTION, buildDraftScope, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterKey, buildStarterTransferKey, readStoredBuildStarter, requestBuildStudioAction } from "./buildStudioActions";
+import { BUILD_STUDIO_ACTION, buildDraftScope, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterTransferKey, deleteBuildDraft, isVolatileBuildDraft, readBuildDraft, readStoredBuildStarter, requestBuildStudioAction, retainBuildDraft } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import type { JSONContent } from "@tiptap/core";
 import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
@@ -75,41 +75,33 @@ function BuildPresentableSourceView({
     const record = session.record;
     if (!editor || !record || navigationTarget.status !== "none") return;
     const key = buildStarterTransferKey(record.document_id, buildDraftScope(authStatus, subject, record.world_id ?? null));
-    const templateKey = buildStarterKey(record.document_id);
     let stored: string | null;
-    let template: string | null;
     try {
       stored = sessionStorage.getItem(key);
-      template = sessionStorage.getItem(templateKey);
     } catch { return; }
     const draft = readStoredBuildStarter(stored);
-    if (!draft && template !== "worldbuilding") return;
+    if (!draft) return;
     function clearDraftTransfer(loaded: BuildStarterDraft) {
-      if (sessionStorage.getItem(loaded.storageKey) === stored) sessionStorage.removeItem(loaded.storageKey);
+      if (readBuildDraft(loaded.storageKey) === stored) deleteBuildDraft(loaded.storageKey);
       sessionStorage.removeItem(key);
     }
-    if (draft && buildSaveStateFor(session) === "saved" && (
+    if (buildSaveStateFor(session) === "saved" && (
       appliedStarter.current === key || session.snapshot?.committed_markdown === tiptapJsonToSemanticMarkdown(draft.content)
     )) {
       clearDraftTransfer(draft);
       return;
     }
-    if (draft && appliedStarter.current === key) return;
+    if (appliedStarter.current === key) return;
     // Wait for the editor's document-key hydration to settle before consuming
     // the explicit create intent. It must never target a replaced editor.
     const timer = window.setTimeout(() => {
       if (editor.isDestroyed) return;
       if (editor.isEmpty && !session.snapshot?.markdown.trim() && !session.dirty) {
-        if (draft) {
-          if (!editor.commands.setContent(draft.content, false)) return;
-          appliedStarter.current = key;
-          if (editor.isEmpty) clearDraftTransfer(draft);
-        } else {
-          editor.commands.insertContent(buildStarterContent.content ?? []);
-        }
+        if (!editor.commands.setContent(draft.content, false)) return;
+        appliedStarter.current = key;
+        if (editor.isEmpty) clearDraftTransfer(draft);
         session.handleEditorUpdate(editor.getJSON(), editor, { programmatic: false });
       }
-      if (!draft) sessionStorage.removeItem(templateKey);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [authStatus, subject, session.editor, session.documentKey, session.record, session.snapshot, session.dirty, session.handleEditorUpdate, navigationTarget.status]);
@@ -195,17 +187,18 @@ function BuildConversationBinding({ source, hosts, composeBridge }: { source: Sa
 }
 
 /** An editable local draft until the creator chooses to save it in a World. */
-export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
+export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, focusTitle = false }: {
   loadStatus: "idle" | "loading" | "ready" | "empty" | "error";
   saving: boolean;
   worldId: string | null;
   draftScope: string;
+  focusTitle?: boolean;
 }) {
   const isLoading = loadStatus === "idle" || loadStatus === "loading";
   const storageKey = buildUnsavedStarterPrefix + draftScope;
   const [draft, setDraft] = useState<BuildStarterDraft>(() => {
     try {
-      const recovered = readStoredBuildStarter(sessionStorage.getItem(storageKey));
+      const recovered = readStoredBuildStarter(readBuildDraft(storageKey));
       if (recovered?.storageKey === storageKey) return recovered;
     } catch {
       // Typing remains available if browser storage is restricted.
@@ -213,7 +206,9 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
     return { title: "", content: buildStarterContent, storageKey };
   });
   const draftRef = useRef(draft);
-  const [browserStorageUnavailable, setBrowserStorageUnavailable] = useState(false);
+  const [browserStorageUnavailable, setBrowserStorageUnavailable] = useState(() => isVolatileBuildDraft(storageKey));
+  const [resetGeneration, setResetGeneration] = useState(0);
+  const [discardError, setDiscardError] = useState(false);
   const hasBody = Boolean(draft.content.content?.some(node => node.type !== "paragraph" || node.content?.length));
   const canSave = Boolean(hasBody || draft.title.trim());
   const changed = draft.content !== buildStarterContent || Boolean(draft.title.trim());
@@ -222,12 +217,23 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
     const next = { ...draftRef.current, ...change };
     draftRef.current = next;
     setDraft(next);
+    setBrowserStorageUnavailable(!retainBuildDraft(next));
+  }
+
+  function discardDraft() {
+    if (!window.confirm("Delete this browser draft and start over?")) return;
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify(next));
-      setBrowserStorageUnavailable(false);
+      deleteBuildDraft(storageKey);
     } catch {
-      setBrowserStorageUnavailable(true);
+      setDiscardError(true);
+      return;
     }
+    const fresh = { title: "", content: buildStarterContent, storageKey };
+    draftRef.current = fresh;
+    setDraft(fresh);
+    setDiscardError(false);
+    setBrowserStorageUnavailable(false);
+    setResetGeneration(previous => previous + 1);
   }
 
   const reader = (
@@ -241,7 +247,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
           if (canSave && !isLoading && !saving) requestBuildStudioAction({ kind: "save-draft", draft: draftRef.current, worldId });
         }}>
           <input type="text" aria-label="Page title" className="build-starter-title"
-            placeholder="Give your story a name" value={draft.title} disabled={isLoading || saving}
+            placeholder="Give your story a name" value={draft.title} disabled={isLoading || saving} autoFocus={focusTitle}
             onChange={event => updateDraft({ title: event.target.value })} />
           <footer className="build-starter-actions">
             <button type="submit" className="build-studio-start" disabled={!canSave || isLoading || saving}>
@@ -249,11 +255,13 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
             </button>
             <button type="button" onClick={() => requestBuildStudioAction("open")} disabled={saving}>Open a saved page</button>
             <button type="button" onClick={() => requestBuildStudioAction("import")} disabled={saving}>Bring existing notes</button>
+            {changed && <button type="button" disabled={isLoading || saving} onClick={discardDraft}>Delete draft</button>}
             {changed && <span role="status">{browserStorageUnavailable ? "Unsaved. Browser draft recovery is unavailable." : "Draft on this device"}</span>}
           </footer>
+          {discardError && <p role="alert">The browser couldn’t delete this draft. Your text is still here.</p>}
           <div className="build-starter-body" data-empty={!hasBody}>
             {!hasBody && <span aria-hidden="true">Start with a spark. What does the party notice first?</span>}
-            <MarkdownEditorCore content={draft.content} editable={!isLoading && !saving}
+            <MarkdownEditorCore content={draft.content} documentKey={resetGeneration} editable={!isLoading && !saving}
               className="build-surface-editor tiptap-spike-editor" dataTestId="build-starter-editor"
               ariaLabel="Page text"
               onUpdate={(content: JSONContent, _editor, meta) => {

@@ -1,7 +1,17 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { requestBuildStudioAction, type BuildStarterDraft } from "./buildStudioActions";
 import { BuildDocumentCreateControl } from "./BuildDocumentCreateControl";
+
+const starterDraft: BuildStarterDraft = {
+  title: "Orchard Notes",
+  content: { type: "doc", content: [{ type: "paragraph" }] },
+  storageKey: "dmb.build.unsaved.test",
+};
+function openDraftSave() {
+  act(() => requestBuildStudioAction({ kind: "save-draft", worldId: null, draft: starterDraft }));
+}
 
 describe("BuildDocumentCreateControl", () => {
   const baseProps = {
@@ -192,7 +202,7 @@ describe("BuildDocumentCreateControl", () => {
   it("requires world name before new-world submit is enabled", () => {
     render(<BuildDocumentCreateControl {...baseProps} />);
 
-    fireEvent.click(screen.getByTestId("build-document-create-open"));
+    openDraftSave();
     fireEvent.change(screen.getByTestId("build-document-create-destination"), {
       target: { value: "__new_world__" },
     });
@@ -208,7 +218,7 @@ describe("BuildDocumentCreateControl", () => {
     const onSubmit = vi.fn();
     render(<BuildDocumentCreateControl {...baseProps} onSubmit={onSubmit} />);
 
-    fireEvent.click(screen.getByTestId("build-document-create-open"));
+    openDraftSave();
     fireEvent.change(screen.getByTestId("build-document-create-destination"), {
       target: { value: "__new_world__" },
     });
@@ -221,7 +231,7 @@ describe("BuildDocumentCreateControl", () => {
     fireEvent.click(screen.getByTestId("build-document-create-submit"));
 
     expect(onSubmit).toHaveBeenCalledWith({
-      starter: true,
+      starterDraft,
       title: "Orchard Notes",
       destination: { kind: "new_world", name: "The Glass Orchard" },
     });
@@ -230,7 +240,7 @@ describe("BuildDocumentCreateControl", () => {
   it("disables destination and world name fields while creating", () => {
     const { rerender } = render(<BuildDocumentCreateControl {...baseProps} />);
 
-    fireEvent.click(screen.getByTestId("build-document-create-open"));
+    openDraftSave();
     fireEvent.change(screen.getByTestId("build-document-create-destination"), {
       target: { value: "__new_world__" },
     });
@@ -250,7 +260,7 @@ describe("BuildDocumentCreateControl", () => {
       <BuildDocumentCreateControl {...baseProps} onSubmit={onSubmit} createError={null} />,
     );
 
-    fireEvent.click(screen.getByTestId("build-document-create-open"));
+    openDraftSave();
     fireEvent.change(screen.getByTestId("build-document-create-destination"), {
       target: { value: "__new_world__" },
     });
@@ -286,7 +296,7 @@ describe("BuildDocumentCreateControl", () => {
 
     fireEvent.click(screen.getByTestId("build-document-create-submit"));
     expect(onSubmit).toHaveBeenCalledWith({
-      starter: true,
+      starterDraft,
       title: "Orchard Notes",
       destination: { kind: "new_world", name: "The Glass Orchard" },
     });
@@ -315,7 +325,7 @@ describe("BuildDocumentCreateControl", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("build-document-create-open"));
+    openDraftSave();
     expect(screen.getByTestId("build-document-create-destination")).toHaveValue(
       "campaign:longmont-c1",
     );
@@ -356,7 +366,7 @@ describe("BuildDocumentCreateControl", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("build-document-create-open"));
+    openDraftSave();
     expect(screen.getByTestId("build-document-create-destination")).toHaveValue(
       "campaign:longmont-c2",
     );

@@ -42,7 +42,7 @@ export function LocalWorkspace({ route, pageAdmitted, children }: {
           worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}>
           <WorldGraphLensProvider
             key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}
-            loadFocusOptions={pageAdmitted && route !== "graph" && !guestBuild}
+            loadFocusOptions={pageAdmitted && route !== "graph" && !guestBuild && (auth.status !== "authenticated" || worldId !== null)}
             planCampaignId={WORLD_GRAPH_LENS_DEFAULT_CAMPAIGN_ID}
             managedWorldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
           >

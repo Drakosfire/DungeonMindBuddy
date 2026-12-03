@@ -331,7 +331,7 @@ describe("BuildSurfacePage", () => {
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
   });
 
-  it("E2: create via context performs one POST and opens canvas", async () => {
+  it("E2: New page opens the editor immediately and only Save creates a source", async () => {
     const user = userEvent.setup();
     mockUntitledDraftCreate();
     vi.mocked(liveApi.createWorkspaceDocument).mockResolvedValue({
@@ -339,6 +339,7 @@ describe("BuildSurfacePage", () => {
       document_id: DOC_ID,
       title: "Ironveil Property",
       campaign_id: "longmont-c2",
+      world_id: "eldyrwild",
       target_session: null,
       kind: "worldbuilding_source",
       target_relpath: `out/workspace/worldbuilding/${DOC_ID}.md`,
@@ -353,10 +354,19 @@ describe("BuildSurfacePage", () => {
       visibility_state: "internal",
     });
 
+    const snapshot = await liveApi.getWorkspaceDocumentSnapshot(DOC_ID);
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({
+      ...snapshot, record: { ...snapshot.record, world_id: "eldyrwild", title: "Ironveil Property" },
+    });
+
     renderBuildPage();
     await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+    expect(new URL(location.href).searchParams.get("localDraft")).toBeTruthy();
+    expect(screen.queryByTestId("build-document-create-form")).not.toBeInTheDocument();
+    expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+    await user.type(await screen.findByRole("textbox", { name: "Page title" }), "Ironveil Property");
+    await user.click(screen.getByRole("button", { name: "Save page", exact: true }));
     await user.selectOptions(screen.getByTestId("build-document-create-destination"), "campaign:longmont-c2");
-    await user.type(screen.getByTestId("build-document-create-title"), "Ironveil Property");
     await user.click(screen.getByTestId("build-document-create-submit"));
 
     await waitFor(() => {
@@ -458,6 +468,68 @@ describe("BuildSurfacePage", () => {
     expect(within(recovered).getByRole("table")).toBeInTheDocument();
   });
 
+  it("opens separate local drafts, preserves the prior draft and deletes only the selected draft", async () => {
+    mockUntitledDraftCreate();
+    renderBuildPage();
+    const user = userEvent.setup();
+    const oldTitle = await screen.findByRole("textbox", { name: "Page title" });
+    await user.type(oldTitle, "Earlier draft");
+    const priorUrl = window.location.href;
+
+    await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+    expect(window.location.href).not.toBe(priorUrl);
+    expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "Page title" })).toHaveFocus();
+    await user.type(screen.getByRole("textbox", { name: "Page title" }), "Second draft");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      await user.click(screen.getByRole("button", { name: "Delete draft" }));
+      expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("Second draft");
+      await user.click(screen.getByRole("button", { name: "Delete draft" }));
+      expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("");
+      const nextUrl = window.location.href;
+      act(() => {
+        window.history.replaceState({}, "", priorUrl);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("Earlier draft");
+      act(() => {
+        window.history.replaceState({}, "", nextUrl);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("");
+      expect(screen.getByRole("img", { name: "The old mill at dusk" })).toBeInTheDocument();
+      expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("keeps a draft through New page and Back when browser storage rejects an edit", async () => {
+    mockUntitledDraftCreate();
+    renderBuildPage();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "New page", exact: true }));
+    const draftUrl = window.location.href;
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new Error("Browser storage blocked");
+    });
+    try {
+      fireEvent.change(screen.getByRole("textbox", { name: "Page title" }), { target: { value: "Retain this draft" } });
+      expect(screen.getByText(/Browser draft recovery is unavailable/)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+      expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("");
+      act(() => {
+        window.history.replaceState({}, "", draftUrl);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("Retain this draft");
+      expect(screen.getByText(/Browser draft recovery is unavailable/)).toBeInTheDocument();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it("keeps the starter editable if browser storage blocks creation", async () => {
     const user = userEvent.setup();
     mockUntitledDraftCreate();
@@ -497,6 +569,7 @@ describe("BuildSurfacePage", () => {
       document_id: createdId,
       title: "First notes",
       campaign_id: "longmont-c2",
+      world_id: "eldyrwild",
       target_session: null,
       kind: "worldbuilding_source",
       target_relpath: `out/workspace/worldbuilding/${createdId}.md`,
@@ -513,9 +586,11 @@ describe("BuildSurfacePage", () => {
 
     renderBuildPage();
     await user.click(screen.getByTestId("build-document-create-open"));
+    const blankPage = await screen.findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
+    act(() => { blankPage.editor.commands.clearContent(); });
+    await user.type(screen.getByRole("textbox", { name: "Page title" }), "First notes");
+    await user.click(screen.getByRole("button", { name: "Save page", exact: true }));
     await user.selectOptions(screen.getByTestId("build-document-create-destination"), "campaign:longmont-c2");
-    await user.type(screen.getByTestId("build-document-create-title"), "First notes");
-    await user.click(screen.getByRole("checkbox",{name:"Include editable examples"}));
     await user.click(screen.getByTestId("build-document-create-submit"));
 
     await screen.findByTestId("build-markdown-editor");
