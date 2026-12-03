@@ -42,10 +42,10 @@ The entry should feel inviting through a particular piece of the adventure, usef
 
 ### Signed in: move directly into making
 
-If the user has no selected World, keep **Create your World** prominent and retain a secondary route to the example. Ask only for the World name needed to create it; defer optional choices. On success, open the actual new World and show an immediately usable empty graph with an inviting, actionable prompt:
+If the user has no selected World, keep **Create your World** prominent and retain a secondary route to the example. Ask only for the World name needed to create it; defer optional choices. On success, open Build in the newly named World. Keep New page visible beside the option to bring existing notes. Graph is available from the same World when the author wants to explore people and places. Suggested first-page prompt:
 
 > **Your World starts here.**
-> Add a person, place or idea, or bring in notes you already have.
+> Write the moment the players arrive. What do they notice, and what can they choose?
 
 Offer direct paths to write a first page and bring existing notes into Build, alongside graph creation/editing when those actions are supported. A compact optional “How to begin” reference and matching short video should be reachable here. Do not automatically write example text, create objects, or make a user watch a video. Treat provisioning, failure and retry states honestly, preserving entered work.
 
@@ -63,7 +63,20 @@ Use **demonstrate → guided attempt → independent action** throughout. The fi
 
 ### A worked first visit
 
-The friend opens Buddy and sees **Make your next one-shot**. They explore the Sizzek example and click a character, follow a connection and open its source. They return to Home, choose **Create your World**, sign in if needed and name it. In the new empty World they choose **Write a first page**, enter a premise and save. They ask Buddy to suggest an atmospheric detail, inspect and accept the change, and reopen the page. They extract and review its people and places, reject an incorrect suggestion, and find an accepted connection on the graph. They can now continue independently or open the next written guide or short video for preparing a scene. This is an intended outcome to validate with the real creator, not evidence that the whole flow currently works.
+The friend opens Buddy on desktop while signed out. In *Sizzek’s Apprentice*, they read a passage in Build, follow a sourced connection in Graph and open a prepared scene to see what the GM will have at the table. Create World takes them through sign-in and into Build with their own World name visible.
+
+They write a scene in which a ferryman offers the party a crossing if they return a stolen bell. After saving, they reopen the page and recognize their wording. They can keep writing, explore a connection in Graph, or prepare this passage for play. Graph review and Buddy suggestions are optional here.
+
+### From the writer’s page to the GM’s table
+
+| Moment | What the desktop experience should make clear |
+| --- | --- |
+| Leave Build with a saved page | Identify the page and its World. Give the writer a discoverable next action or nearby guide for preparing this material in Plan. |
+| Choose a Plan | Show how to create or open a Plan in that World and bring the selected passage into it. Explain the actual behavior: if the writer copies text manually, show both endpoints and the steps to return to the source. If a supported action copies or links material, explain what a later source edit will affect. Verify the behavior before naming the control in a tutorial. |
+| Prepare the opening | Keep the ferryman’s offer visible as the author shapes it into an opening scene with a decision. Explain any required structure at the point of preparation. Let the author save, reopen the Plan and check that the Build page still contains their original prose. |
+| Hand the scene to Alan | Use a verified access path with the intended GM permissions. Alan can identify the World and Plan, choose Start Play, find the ferryman’s offer, run the decision and reopen the same session. If the receiving GM cannot open the writer’s Plan, record the failed handoff explicitly. |
+
+The [trial opening scene](../Plans/HANDOFF-ONBOARD-opening-scene.md) demonstrated preparation and session reopen for a document already in Plan. The Build transfer and recipient access above are design requirements to verify. The ferryman example is original teaching material for the writer’s World.
 
 ### Learn from Sizzek, then create something original
 
@@ -71,7 +84,7 @@ The first experience is a real adventure to explore, followed by the creator's o
 
 **Explore an adventure.** On first opening Buddy, the visitor can immediately enter the Sizzek example without signing in. They encounter the one-shot in context: read a real source in Build, open an informative character or place in Graph, follow a named connection and inspect its source, then move to its prepared Plan, a scene in Play and an encounter. Offer a concise invitation to make a choice, explore a connection or ask a question; do not force a sequence or obstruct existing navigation. If an action is a saved answer rather than live Buddy, label it. Show actual available content and real capabilities; do not invent Sizzek facts, artwork, or one-shot mechanics to match a concept image.
 
-**Start a World.** When the visitor is ready, make Create World an obvious next step. Explain the sign-in needed to save their own work, return them to creation, and let them start with an empty but usable graph, a new document, or their own source. The example stays separate and never silently seeds their World. The creator can use a written guide or short captioned video, or begin without either.
+**Start a World.** When the visitor is ready, make Create World an obvious next step. Explain the sign-in needed to save their own work, return them to creation, and open Build with a new-page action and an import option, and keep the empty graph accessible. The example stays separate and never silently seeds their World. The creator can use a written guide or short captioned video, or begin without either.
 
 **Choose how to work.** Make both paths legitimate and easy to mix in the same World. In the hands-on path, the creator writes, imports, reviews extracted material, creates or edits supported graph objects and relationships, and prepares scenes and an encounter themselves. In the Buddy-assisted path, they can request creative suggestions, an edit in the right place, a source-grounded answer spanning multiple facts or documents, and help preparing material for the table. In both paths, the creator can inspect evidence, decide what to keep, correct errors, and save and reopen work. Agent proposals must make their target, effect and review or confirmation state clear; an idea is not established World knowledge merely because Buddy generated it.
 
@@ -96,14 +109,14 @@ The first experience is a real adventure to explore, followed by the creator's o
 | Stage | User intent and expected visible result | First lesson and gradual release |
 | --- | --- | --- |
 | Discover | Understand what Buddy does; explore the existing signed-out Sizzek example in normal surfaces; choose to sign in or continue exploring. | Show a graph connection and source, then invite exploration. Do not present demo edits as the user's own World. |
-| Create a World | Select a clearly labeled Create World action, name it and arrive at an immediately usable empty graph with an obvious first action. | Demonstrate one World, guide creation of the learner's World, then ask what they want to make. |
+| Create a World | Select a clearly labeled Create World action, name it and arrive in Build with New page visible and the empty graph available. | Demonstrate one World, guide creation of the learner's World, then ask what they want to make. |
 | Make a source | Open Build, create or import a document, enter a premise, save and reopen. Explain that saved source text and graph knowledge are related but distinct. | Show one short paragraph, guide creation of a page, then ask the learner to add a detail of their own. |
 | Add to the graph | Start extraction from the source; compare proposed people, places and relationships with their evidence; reject or correct mistakes; confirm; see the accepted graph. | Model accepting one correct suggestion and rejecting a wrong one; guide the learner through their review; ask them to explain one accepted relationship. |
 | Explore and extend | Find an object, read a useful description, follow a relationship and open its source. Add or revise an object and connection using the supported authoring path; reopen and see the result. | Model one connection; have the learner follow another; invite an independent addition. Never fill missing facts with invented summaries. |
 | Work with Buddy | Ask for a small creative addition, review the proposed change, accept or reject it, save and reopen. Ask a question connecting facts from two sources, inspect citations and distinguish inference from fact. | Show the request and decision, support the learner's own edit, then ask them to check a multi-source answer independently. |
 | Prepare and run | Create a Plan with recognizable Beats and Scenes, launch it into Play, prepare and run a Combat encounter, then reopen and continue. | Demonstrate one scene, guide a playable scene and encounter, then let the learner run and revise their own. |
 
-The first teaching release focuses on the first World through graph and Buddy. Plan, Play, Combat and inline media extend the same journey when their particular paths have been verified. Do not teach a workaround as the intended final experience without naming it and its limits.
+Teach the desktop path through a runnable scene first. Lead with a short written reference and captioned video that follow the same original passage from Build through Plan to Play. Expand the library as graph, Buddy, Combat and media workflows are verified. Do not teach a workaround as the intended final experience without naming it and its limits.
 
 ## A consistent example
 
@@ -115,12 +128,12 @@ Create a searchable, persistent Help entry and link the relevant guide from the 
 
 | Guide | Written reference | Video demonstration |
 | --- | --- | --- |
-| Create your first World | Prerequisites, create/name/open steps, what an empty graph means, and recovery for a failed creation. | One successful run from the create action to the empty graph. |
+| Create your first World | Prerequisites, create/name/open steps, what an empty graph means, and recovery for a failed creation. | One successful run from Create World to the first page in Build. |
 | Write and save a source | Create or import, name, write, save and reopen; explain the difference between the page and graph. | Blank page to reopened source. |
 | Turn a source into a graph | Start extraction, inspect source evidence and relationship endpoints, reject/correct errors, confirm and find the results. | Saved page through review and graph; include an incorrect suggestion being rejected. |
 | Explore and grow your graph | Find and open objects, follow links and source evidence, add or revise supported content and reopen it. | Follow a relationship and make a verified change. Record direct editing only after it exists. |
 | Create and ask with Buddy | Example creative prompt, proposal review, save/reopen, multi-source question, citation and uncertainty checks. | Review and save a suggestion; a separate short demonstration shows the cited answer. |
-| Prepare and run a scene | Make playable structure, start Play, prepare an encounter and reopen it. | One scene through a prepared encounter after the flow is verified. |
+| Turn your page into a playable scene (first release) | Reopen the Build page, bring its passage into a Plan, prepare and save the opening, give the GM access, start Play and reopen the session. | Follow the same passage from the writer’s desktop to the GM’s opening decision. Show any manual transfer. |
 
 Every guide states the starting point, numbered actions, expected result and an actionable recovery path. Each video covers one task using the actual shipped interface, has captions and an equivalent written procedure, and shows the beginning and successful end. Keep clips concise; do not promise a fixed duration or record a changing flow as final. Give each guide/video a named owner, a verified product version or date, and a review trigger for changes to controls, behavior or safety boundaries. Never imply that a mock or prepared answer is a live provider result.
 
