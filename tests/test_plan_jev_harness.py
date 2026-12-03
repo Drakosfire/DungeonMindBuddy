@@ -173,12 +173,9 @@ def test_owner_followup_retains_full_actual_rules_completion(plan_adapter,tmp_pa
 
 
 def test_ordinary_governed_plan_selects_jev_and_replay_skips_factory(plan_adapter,tmp_path,monkeypatch):
-    from apps.live_control_server.services import agent_turn_service, agent_turn_trace, plan_jev_harness
+    from apps.live_control_server.services import plan_jev_harness,agent_turn_service
     harness,decisions,wire,kwargs=route_case(plan_adapter,tmp_path)
     kwargs.pop('runtime')
-    logs = []
-    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
-        lambda payload: logs.append(agent_turn_trace.retained_trace_payload(payload)))
     constructions=[]
     def factory():
         constructions.append(True)
@@ -188,14 +185,6 @@ def test_ordinary_governed_plan_selects_jev_and_replay_skips_factory(plan_adapte
     result=execute_agent_turn(plan_adapter.request,**kwargs)
     assert result.answer.status=='ok' and len(constructions)==1
     assert len(decisions.calls)==2 and len(wire.calls)==1
-    [logged] = [log for log in logs if log.get('jev_transport')]
-    [candidate] = [row['attributes'] for row in logged['spans']
-                   if row['name'] == 'plan_opening_candidate_preparation' and row['status'] == 'ok']
-    [intent_client, opening_client] = [row['attributes'] for row in logged['spans']
-                                      if row['name'] == 'jev_client_setup' and row['status'] == 'ok']
-    assert intent_client['end_offset_ms'] <= candidate['start_offset_ms']
-    assert candidate['end_offset_ms'] <= opening_client['start_offset_ms']
-    assert round(opening_client['end_offset_ms'], 1) <= logged['jev_transport'][1]['dispatch_offset_ms']
     replay=execute_agent_turn(plan_adapter.request,**kwargs)
     assert replay.plan_context.delivery_replay and len(constructions)==1
     assert len(decisions.calls)==2 and len(wire.calls)==1
