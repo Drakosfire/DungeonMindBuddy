@@ -12,6 +12,8 @@ STORAGE_METRIC_NAMES = frozenset({
     "commit", "rollback", "transaction_unconfirmed", "locked_load", "turn_decode_validation",
     "execution_validation", "write_readback", "source_materialization",
     "native_graph_event", "native_graph_access",
+    "native_source_event", "native_source_access", "native_source_event_owner",
+    "native_source_event_selection", "native_source_event_authority",
     "native_completion_output_verification", "completion_binding_validation",
     "pending_completion_input_validation", "completion_locked_owner_validation",
     "completion_locked_proof_inputs", "completion_before_turn_write",

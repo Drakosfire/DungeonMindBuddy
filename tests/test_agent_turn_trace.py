@@ -634,6 +634,23 @@ def test_supplemental_intervals_yield_to_existing_stages_near_trace_limits(monke
     assert compact["retention"]["complete"] is False
 
 
+def assert_direct_source_app_timing(trace, *, pending_build):
+    rows = [row for row in trace["app_storage"] if row["operation"] in {
+        "authorize_native_direct_sources", "observe_native_direct_sources"}]
+    assert {row["operation"] for row in rows} == {"authorize_native_direct_sources", "observe_native_direct_sources"}
+    for row in rows:
+        assert not row["failed"]
+        metrics = row["metrics"]
+        expected = {"native_source_event": 1, "native_source_event_owner": 1,
+                    "native_source_event_selection": 1, "native_source_event_authority": 1}
+        if pending_build:
+            expected["native_source_access"] = 2
+        else:
+            assert "native_source_access" not in metrics
+        for name, count in expected.items():
+            assert metrics[name]["count"] == count and metrics[name]["failures"] == 0
+
+
 def assert_app_base_reply_acceptance(trace, *, pending_build=False):
     [completion] = [row for row in trace["app_storage"] if row["operation"] == "writer_completion"]
     assert not completion["failed"]

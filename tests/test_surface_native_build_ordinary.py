@@ -3170,6 +3170,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     from application_state.agent_conversation.native_corpus import acquired_body_reads
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services import agent_turn_trace, plan_source_turn
+    from tests.test_agent_turn_trace import assert_direct_source_app_timing
     from tests.test_plan_jev_dispatch import assert_retrieval_driver_entry_trace
 
     logs = []
@@ -3332,6 +3333,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         return
     assert case.response.status_code == 200, case.response.text
     trace, = [row for row in logs if row.get('jev_transport')]
+    assert_direct_source_app_timing(trace, pending_build=True)
     rows = trace['retrieval_work']
     preflight = assert_retrieval_driver_entry_trace(rows, next_operation='settled_retrieval_pass')
     snapshot, = [row for row in rows if row['operation'] == 'retrieval_pending_owner_snapshot']
