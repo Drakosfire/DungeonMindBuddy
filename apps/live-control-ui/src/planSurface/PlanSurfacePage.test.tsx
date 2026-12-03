@@ -3038,6 +3038,19 @@ it("keeps the checked-in Session 29 linked Plan safely editable after root-quote
   expect(JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null").markdown).toBe(session29Plan);
 });
 
+it("offers an opening Scene for an already prepared single-Beat Plan", async () => {
+  const notes = '<!-- dmb-playable-element:v2 kind=beat id=beat:opening beat_kind=spine -->\n## Opening\n\nA ferryman asks for help.\n';
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, notes);
+  const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
+  render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const add = await screen.findByRole("button", {name:"Add opening Scene"});
+  await waitFor(() => expect(add).toBeEnabled());
+  fireEvent.click(add);
+  expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Opening scene");
+  expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("A ferryman asks for help.");
+  expect(screen.queryByRole("button", {name:"Add opening Scene"})).not.toBeInTheDocument();
+});
+
 it("offers preparation when a marker appears only inside a fenced example", async () => {
   const notes = 'A clue.\n\n```text\ndmb-playable-element: example\n```\n';
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, notes);

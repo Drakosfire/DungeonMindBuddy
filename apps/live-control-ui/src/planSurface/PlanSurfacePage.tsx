@@ -24,7 +24,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { insertPlanStructure, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from "./planPlayableAuthoring";
+import { addOpeningSceneToSingleBeat, insertPlanStructure, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from "./planPlayableAuthoring";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -1972,6 +1972,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const cardProjectionDocument = composing ? flattenPresentation(visualDocument) : visualDocument;
   const playableStructure = indexPlayableStructureV2(cardProjectionDocument);
   const needsPlayPreparation = playableStructure.status === "ready" && playableStructure.index.beats.length === 0;
+  const canAddOpeningScene = playableStructure.status === "ready" && playableStructure.index.beats.length === 1
+    && playableStructure.index.scenes.length === 0 && playableStructure.index.choices.length === 0 && playableStructure.index.options.length === 0;
   const cardProjectionDirty = documentId !== null
     && (markdown !== serverMarkdownRef.current || title !== serverTitleRef.current);
   const savedPlanDirty = Boolean(documentId && (title !== serverTitleRef.current || markdown !== serverMarkdownRef.current
@@ -2485,6 +2487,24 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                   setStartPlayError(cause instanceof Error ? cause.message : "Could not prepare this Plan for Play.");
                 }
               }}>Prepare Plan for Play</button>
+            {(sourceEditing || composing || cardsViewActive) && <p>Open Document view to prepare the whole Plan.</p>}
+          </section>
+        ) : null}
+        {documentId && canAddOpeningScene ? (
+          <section aria-label="Add opening Scene">
+            <p>Add a Scene to use scene notes and other Play tools with these notes.</p>
+            <button type="button" disabled={!editor || sourceEditing || composing || cardsViewActive || structureProtectionRef.current}
+              onClick={() => {
+                const active = editorRef.current;
+                if (!active || !isCurrentEditTarget(true) || structureProtectionRef.current) return;
+                try {
+                  addOpeningSceneToSingleBeat(active, active.state);
+                  setStartPlayError(null);
+                  setMessage("Opening Scene added. When saving finishes, start a new session to use it.");
+                } catch (cause) {
+                  setStartPlayError(cause instanceof Error ? cause.message : "Could not add an opening Scene.");
+                }
+              }}>Add opening Scene</button>
             {(sourceEditing || composing || cardsViewActive) && <p>Open Document view to prepare the whole Plan.</p>}
           </section>
         ) : null}

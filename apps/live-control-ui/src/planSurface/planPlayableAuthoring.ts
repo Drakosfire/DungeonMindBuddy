@@ -161,6 +161,19 @@ export function insertPlanStructure(editor: Editor, kind: Kind, expectedState: E
 }
 
 /** Add playable headings to an ordinary Plan without moving or rewriting its content. */
+function newOpeningScene(editor: Editor, label: string) {
+  return editor.schema.nodes.heading.create({ level:3, playableElementKind:'scene',
+    playableElementId:generatePlayableElementId('scene'), playableElementVersion:'v2' },
+    editor.schema.text(label));
+}
+
+function hasPlayableContent(node: PMNode) {
+  if (node.textContent.trim()) return true;
+  let media = node.type.name === 'mediaImage';
+  node.descendants(child => { if (child.type.name === 'mediaImage') media = true; });
+  return media;
+}
+
 export function prepareUnstructuredPlanForPlay(editor: Editor, expectedState: EditorState) {
   if (editor.isDestroyed || !editor.isEditable) throw new Error('This Plan is not editable.');
   if (!editor.state.doc.eq(expectedState.doc)) throw new Error('The Plan changed. Try preparing it again.');
@@ -170,12 +183,6 @@ export function prepareUnstructuredPlanForPlay(editor: Editor, expectedState: Ed
   const markdown = tiptapJsonToSemanticMarkdown(json);
   if (!markdown.trim()) throw new Error('Add some adventure notes before preparing this Plan.');
   if (markdown.includes('dmb-playable-element:')) throw new Error('This Plan contains playable markers or marker examples. Review those in Document view before preparing it for Play.');
-  const hasPlayableContent = (node: PMNode) => {
-    if (node.textContent.trim()) return true;
-    let media = node.type.name === 'mediaImage';
-    node.descendants(child => { if (child.type.name === 'mediaImage') media = true; });
-    return media;
-  };
   let hasBody = false;
   original.forEach(node => {
     if (node.type.name !== 'heading' && hasPlayableContent(node)) hasBody = true;
@@ -211,15 +218,47 @@ export function prepareUnstructuredPlanForPlay(editor: Editor, expectedState: Ed
     tr = tr.setNodeMarkup(pos, undefined, { ...node.attrs, playableElementKind:'beat',
       playableElementId:generatePlayableElementId('beat'), playableElementVersion:'v2', playableBeatKind:'spine' });
   }
+  for (const pos of [...headings].reverse()) {
+    const heading = original.nodeAt(pos)!;
+    tr = tr.insert(pos + heading.nodeSize, newOpeningScene(editor, `${heading.textContent} scene`));
+  }
   // Text before the first section needs its own Beat. An existing H1 stays a title.
   if (firstBeatPosition === null || firstBeatPosition > titleEnd) {
     const heading = editor.schema.nodes.heading.create({ level:2, playableElementKind:'beat',
       playableElementId:generatePlayableElementId('beat'), playableElementVersion:'v2', playableBeatKind:'spine' },
       editor.schema.text('Opening'));
-    tr = tr.insert(titleEnd, heading);
+    tr = tr.insert(titleEnd, [heading, newOpeningScene(editor, 'Opening scene')]);
   }
   const indexed = indexPlayableStructureV2(tr.doc.toJSON());
-  if (indexed.status !== 'ready' || indexed.index.beats.length === 0) throw new Error('This Plan could not be safely prepared for Play.');
+  if (indexed.status !== 'ready' || indexed.index.beats.length === 0 || indexed.index.scenes.length === 0) throw new Error('This Plan could not be safely prepared for Play.');
+  verifyRoundtrip(editor, tr.doc);
+  editor.view.dispatch(closeHistory(tr));
+  if (!editor.state.doc.eq(tr.doc)) throw new Error('Open Document view to prepare the whole Plan.');
+}
+
+/** Explicitly give an existing single-Beat Plan a Scene without moving its notes. */
+export function addOpeningSceneToSingleBeat(editor: Editor, expectedState: EditorState) {
+  if (editor.isDestroyed || !editor.isEditable) throw new Error('This Plan is not editable.');
+  if (!editor.state.doc.eq(expectedState.doc)) throw new Error('The Plan changed. Try again.');
+  if (planCardScopeKey.getState(editor.state)?.active) throw new Error('Open Document view to prepare the whole Plan.');
+  const original = editor.state.doc;
+  const index = indexPlayableStructureV2(original.toJSON());
+  if (index.status !== 'ready' || index.index.beats.length !== 1 || index.index.scenes.length || index.index.choices.length || index.index.options.length) {
+    throw new Error('Use the playable structure tools to add Scenes to this Plan.');
+  }
+  let insertAt: number | null = null;
+  let body = false;
+  let laterRoot = false;
+  original.forEach((node, pos) => {
+    const identity = validatePlayableHeadingAttrs(node.attrs);
+    if (identity.status === 'canonical' && identity.identity.kind === 'beat') insertAt = pos + node.nodeSize;
+    else if (insertAt !== null && node.type.name === 'heading' && node.attrs.level <= 2) laterRoot = true;
+    else if (insertAt !== null && node.type.name !== 'heading' && hasPlayableContent(node)) body = true;
+  });
+  if (insertAt === null || laterRoot || !body) throw new Error('Add notes beneath the opening Beat, or use the playable structure tools to add a Scene.');
+  const tr = editor.state.tr.insert(insertAt, newOpeningScene(editor, 'Opening scene'));
+  const after = indexPlayableStructureV2(tr.doc.toJSON());
+  if (after.status !== 'ready' || after.index.scenes.length !== 1) throw new Error('This Plan could not be safely prepared for Play.');
   verifyRoundtrip(editor, tr.doc);
   editor.view.dispatch(closeHistory(tr));
   if (!editor.state.doc.eq(tr.doc)) throw new Error('Open Document view to prepare the whole Plan.');

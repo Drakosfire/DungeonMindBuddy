@@ -4,7 +4,7 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { insertPlanStructure, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
+import { addOpeningSceneToSingleBeat, insertPlanStructure, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
@@ -14,10 +14,11 @@ it('prepares plain one-shot notes for Play without losing or moving them',()=>{
  const before=editor.getJSON().content!;
  prepareUnstructuredPlanForPlay(editor,editor.state);
  const after=editor.getJSON().content!;
- expect(after.slice(1)).toEqual(before);
+ expect(after.slice(2)).toEqual(before);
  const source=tiptapJsonToSemanticMarkdown(editor.getJSON());
  expect(source).toContain('kind=beat');expect(source).toContain('The lantern keeps the spirits asleep.');
  expect(indexPlayableStructureV2(editor.getJSON())).toMatchObject({status:'ready',index:{beats:[expect.objectContaining({beatKind:'spine'})]}});
+ expect(indexPlayableStructureV2(editor.getJSON())).toMatchObject({status:'ready',index:{scenes:[expect.anything()]}});
  editor.commands.undo();expect(editor.getJSON().content).toEqual(before);
 });
 it('preserves a title and makes existing section headings playable',()=>{
@@ -26,9 +27,9 @@ it('preserves a title and makes existing section headings playable',()=>{
  prepareUnstructuredPlanForPlay(editor,editor.state);
  const after=editor.getJSON().content!;
  expect(after[0]).toEqual(before[0]);
- expect(after[2]).toEqual(before[1]);
- expect(after[3].content).toEqual(before[2].content);
- expect(after[5].content).toEqual(before[4].content);
+ expect(after[3]).toEqual(before[1]);
+ expect(after[4].content).toEqual(before[2].content);
+ expect(after[7].content).toEqual(before[4].content);
  expect(indexPlayableStructureV2(editor.getJSON())).toMatchObject({status:'ready',index:{beats:[expect.anything(),expect.anything(),expect.anything()]}});
 });
 it('refuses existing playable markers or an unsafe second title without edits',()=>{
@@ -55,8 +56,20 @@ it('keeps an inline map as meaningful content in the first playable section',()=
  mount('## Arrival\n\n![Map](dmb-media:73b40978-e638-4ab3-992d-5dc493e8d229 "dmb-image:v1 width=60 collapsed=true")\n\n## Finale\n\nThe spirits awaken.');
  const before=editor.getJSON().content!;
  prepareUnstructuredPlanForPlay(editor,editor.state);
- expect(editor.getJSON().content![1]).toEqual(before[1]);
+ expect(editor.getJSON().content![2]).toEqual(before[1]);
  expect(tiptapJsonToSemanticMarkdown(editor.getJSON())).toContain('dmb-media:73b40978-e638-4ab3-992d-5dc493e8d229');
+});
+it('adds a Scene to an existing single Beat without moving its original notes',()=>{
+ mount('<!-- dmb-playable-element:v2 kind=beat id=beat:opening beat_kind=spine -->\n## Opening\n\nThe ferryman waits.');
+ const before=editor.getJSON().content!;
+ addOpeningSceneToSingleBeat(editor,editor.state);
+ const after=editor.getJSON().content!;
+ expect(after[0]).toEqual(before[0]);expect(after.slice(2)).toEqual(before.slice(1));
+ expect(indexPlayableStructureV2(editor.getJSON())).toMatchObject({status:'ready',index:{scenes:[expect.objectContaining({beatId:'beat:opening'})]}});
+});
+it('does not reparent an existing Scene or Choice',()=>{
+ mount('<!-- dmb-playable-element:v2 kind=beat id=beat:opening -->\n## Opening\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:existing -->\n### Existing\n\nNotes.');
+ const before=editor.getJSON();expect(()=>addOpeningSceneToSingleBeat(editor,editor.state)).toThrow('playable structure tools');expect(editor.getJSON()).toEqual(before);
 });
 it('explicitly creates a v2 Beat and Scene on a blank Plan, preserving IDs through rename/undo/redo/reload',()=>{
  mount();const beat=insert('beat');expect(beat).toMatch(/^beat:/);
