@@ -1240,6 +1240,14 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                 and row['end_offset_ms'] <= app[0]['start_offset_ms']]
         assert [row['operation'] for row in tail] == ['controller_usage_capture']
         assert not tail[0]['failed']
+        work = logged['retrieval_work']
+        last_application = max(row['end_offset_ms'] for row in work if row['operation'] == 'retrieval_selection_apply')
+        [close] = [row for row in work if row['operation'] == 'retrieval_client_close']
+        [proof] = [row for row in work if row['operation'] == 'retrieval_proof_preparation']
+        [packet] = [row for row in work if row['operation'] == 'writer_packet_composition']
+        assert last_application <= close['start_offset_ms'] <= close['end_offset_ms'] <= proof['start_offset_ms']
+        assert proof['end_offset_ms'] <= packet['start_offset_ms']
+        assert not (close['failed'] or proof['failed'])
     if mode == 'work':
         [logged] = [log for log in logs if log.get('jev_transport')]
         assert not any(row['operation'].startswith('native_graph_read_') for row in logged['retrieval_work'])

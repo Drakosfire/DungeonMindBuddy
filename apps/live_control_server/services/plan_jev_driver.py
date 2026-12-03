@@ -1011,7 +1011,9 @@ class PlanJevDriver:
                     observe_round(current, finished=True)
 
         await run_retrieval_loop(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key)
-        return self.proof()
+        measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
+        with measure_interval("retrieval_proof_preparation"):
+            return self.proof()
 
     def proof(self):
         if not self.finished or self.adapter.failure is not None:

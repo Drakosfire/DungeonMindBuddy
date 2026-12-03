@@ -384,13 +384,18 @@ def test_exact_successful_bootstrap_discovery_is_not_repeated(plan_adapter, matc
         'discover_more' in transport.calls[0]['questions']['operation']['criteria'])
 
 
-@pytest.mark.parametrize("fail", [False, True])
-def test_decision_http_client_is_owned_once_per_turn_and_closes_on_failure(plan_adapter, monkeypatch, fail):
+@pytest.mark.parametrize("failure", [None, 'acquisition', 'close'])
+def test_decision_http_client_is_owned_once_per_turn_and_closes_on_failure(plan_adapter, monkeypatch, failure):
     import apps.live_control_server.services.plan_jev_dispatch as dispatch_module
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+        runtime='probe', backend='probe', mode='probe')
+    plan_adapter.trace = trace
     plan_adapter.bootstrap.retrieval_session.referents = [GraphReferent(id='pond', label='Park pond'),
         GraphReferent(id='bridge', label='Footbridge')]
     fixture_reads(plan_adapter)
-    if fail:
+    if failure == 'acquisition':
         def unavailable(_): raise RuntimeError('synthetic acquisition failure')
         plan_adapter.broker_graph_operation = unavailable
     clients = []
@@ -402,22 +407,33 @@ def test_decision_http_client_is_owned_once_per_turn_and_closes_on_failure(plan_
         async def close():
             entry['closed'] += 1
             await original_close()
+            if failure == 'close':
+                raise RuntimeError('synthetic close failure')
         client.aclose = close
         clients.append(entry)
         return client
     monkeypatch.setattr(dispatch_module, 'decision_client', create)
     transport = Decisions(sequential=True)
     driver = PlanJevDriver(plan_adapter)
-    if fail:
-        with pytest.raises(RuntimeError, match='acquisition failure'):
+    if failure:
+        with pytest.raises(RuntimeError, match=f'{failure} failure'):
             asyncio.run(driver.run(transport=transport, api_key='synthetic-not-secret'))
     else:
         asyncio.run(driver.run(transport=transport, api_key='synthetic-not-secret'))
-    expected = 1 if fail else 3
+    expected = 1 if failure == 'acquisition' else 3
     assert len(transport.calls) == expected and clients == [{'closed': 1}]
     events = plan_adapter._broker_execution().events
     authorizations = [e for e in events if isinstance(e, t.PlanJevProviderAuthorizedV1)]
     assert len({e.provider_attempt_id for e in authorizations}) == expected
+    [close] = [row for row in trace._retrieval_work if row['operation'] == 'retrieval_client_close']
+    proof = [row for row in trace._retrieval_work if row['operation'] == 'retrieval_proof_preparation']
+    assert close['failed'] is (failure == 'close')
+    if failure:
+        assert proof == []
+    else:
+        [prepared] = proof
+        assert close['end_offset_ms'] <= prepared['start_offset_ms'] <= prepared['end_offset_ms']
+        assert not prepared['failed']
 
 
 def test_reused_binding_failure_keeps_broker_interruption_semantics(plan_adapter, monkeypatch):

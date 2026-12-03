@@ -52,6 +52,7 @@ async def run_retrieval_loop(advance, dispatch, *, adapter, transport=None, api_
         return
     trace = getattr(adapter, "trace", None)
     measure = getattr(trace, "phase_before_first_jev", nullcontext)
+    measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
 
     async def authorize(prepared):
         with measure("native_first_jev_authorization"):
@@ -73,4 +74,5 @@ async def run_retrieval_loop(advance, dispatch, *, adapter, transport=None, api_
             previous, current = current, None
             current = advance(previous)
     finally:
-        await client.aclose()
+        with measure_interval("retrieval_client_close"):
+            await client.aclose()
