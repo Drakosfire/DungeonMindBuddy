@@ -1144,15 +1144,21 @@ def test_prepared_graph_authorization_checks_intent_predecessor(monkeypatch, cas
 def test_actual_sdk_callback_persists_graph_need_result(source_adapter, monkeypatch, application_state_dsn):
     import asyncio
     import httpx2
+    from types import SimpleNamespace
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
     from apps.live_control_server.services.plan_graph_need_dispatch import PlanGraphNeedDispatch
     a = source_adapter
     service, created = _admitted_pending_turn(a, monkeypatch)
     turn = service.claim_turn(created.world_id, created.conversation_id, created.turn_id,
         expected_revision=created.revision).turn
     a.turn = turn
-    a.fence = _ClaimFence(service, turn)
-    a.context_capture = None
+    a.trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+                                   runtime='plan-jev', backend='generationengine', mode='graph')
+    a.fence = _ClaimFence(service, turn, trace=a.trace)
+    usage = []
+    a.context_capture = SimpleNamespace(provider_usage=usage.extend,
+        bind_provider_request=lambda *_args: None, observe=lambda _event: None)
     monkeypatch.setattr(a, '_capture_prepared_prompt', lambda *_args, **_kwargs: None)
     dispatch = PlanGraphNeedDispatch(a, dialogue=())
     calls = []
@@ -1169,6 +1175,16 @@ def test_actual_sdk_callback_persists_graph_need_result(source_adapter, monkeypa
     assert 'exclusion_guidance_version' not in calls[0].decode()
     assert 'explicitly excludes searching' in calls[0].decode()
     assert observed.choice == 'no_graph'
+    assert usage == [dispatch.call]
+    [attempt] = a.trace._jev_transport.values()
+    [append] = [row for row in a.trace._app_storage if row['operation'] == '_record_plan_graph_need_result']
+    capture, close = a.trace._retrieval_work[-2:]
+    assert [row['operation'] for row in (capture, close)] == [
+        'plan_graph_need_usage_capture', 'plan_graph_need_client_close']
+    assert not any(row['failed'] for row in (append, capture, close))
+    assert (attempt['response_body_offset_ms'] <= attempt['sdk_result_offset_ms'] <= append['start_offset_ms']
+            <= append['end_offset_ms'] <= capture['start_offset_ms'] <= capture['end_offset_ms']
+            <= close['start_offset_ms'] <= close['end_offset_ms'])
     reopened = service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
     assert reopened.graph_context_execution.events[-1] == observed
     assert [event.outcome for event in reopened.graph_context_execution.events if event.kind == 'provider_outcome'] == [
@@ -1189,6 +1205,8 @@ def test_actual_sdk_callback_persists_graph_need_result(source_adapter, monkeypa
     before = a.fence.turn.revision
     settle_graph_need(a, observed, prepare_graph=lambda: pytest.fail('Closed Graph was reopened'))
     assert a.fence.turn.revision == before and a.native_query is None
+    state = a.trace._retrieval_work[-1]
+    assert state['operation'] == 'plan_graph_need_settlement_state' and not state['failed']
     # Expire this exact fixture turn after stopping its claim worker. Its safe
     # closed prefix may be reclaimed without another SDK or Graph dispatch.
     import psycopg
@@ -1296,13 +1314,16 @@ def test_actual_sdk_failure_never_replays_graph_need(source_adapter, monkeypatch
     import asyncio
     import httpx2
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
     from apps.live_control_server.services.plan_graph_need_dispatch import PlanGraphNeedDispatch
     from application_state.errors import ApplicationStateConflictError
     a = source_adapter
     service, created = _admitted_pending_turn(a, monkeypatch)
     turn = service.claim_turn(created.world_id, created.conversation_id, created.turn_id,
         expected_revision=created.revision).turn
-    a.turn = turn; a.fence = _ClaimFence(service, turn); a.context_capture = None
+    a.trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+                                   runtime='plan-jev', backend='generationengine', mode='graph')
+    a.turn = turn; a.fence = _ClaimFence(service, turn, trace=a.trace); a.context_capture = None
     monkeypatch.setattr(a, '_capture_prepared_prompt', lambda *_args, **_kwargs: None)
     calls = []
     class Wire(httpx2.AsyncBaseTransport):
@@ -1321,6 +1342,9 @@ def test_actual_sdk_failure_never_replays_graph_need(source_adapter, monkeypatch
     with pytest.raises(Exception):
         asyncio.run(dispatch.run(transport=Wire(), api_key='synthetic-not-secret'))
     assert len(calls) == 1
+    [attempt] = a.trace._jev_transport.values()
+    assert ('sdk_result_offset_ms' in attempt) is (failure == 'result_append_failure')
+    assert a.trace._retrieval_work[-1]['operation'] == 'plan_graph_need_client_close'
     reopened = service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
     assert not any(event.kind == 'native_plan_graph_need_observed_v1' for event in reopened.graph_context_execution.events)
     retry = PlanGraphNeedDispatch(a, dialogue=())
