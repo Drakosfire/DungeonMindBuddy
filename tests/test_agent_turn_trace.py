@@ -479,7 +479,10 @@ def test_retained_trace_drops_rows_at_exact_byte_limit_without_reencoding_payloa
     assert whole_payload_encodes == 1
 
 
-@pytest.mark.parametrize(("work_count", "span_count", "app_count"), [(18, 41, 39), (68, 41, 39), (87, 77, 66)])
+@pytest.mark.parametrize(
+    ("work_count", "span_count", "app_count"),
+    [(18, 41, 39), (68, 41, 39), (87, 77, 66), (99, 85, 60)],
+)
 def test_retained_source_turn_keeps_spans_and_app_storage_together(work_count, span_count, app_count):
     from apps.live_control_server.services.agent_turn_trace import MAX_LOG_BYTES, retained_trace_payload
 
@@ -494,7 +497,7 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together(work_count, s
         with builder.measure_host_work(operation):
             pass
     trace = builder.finalize(status="ok")
-    # Include the pressure from the live Build case that lost all 77 spans.
+    # Include both the live 77-span case and the 85-span serving-image fixture.
     trace["spans"] = [
         {
             "span_id": f"span-source-{index:04d}",
@@ -544,7 +547,7 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together(work_count, s
 
     saved = retained_trace_payload(trace)
     size = len(("dmb_agent_turn_trace " + trace_json_bytes(saved)).encode("utf-8"))
-    assert (48_000 if span_count == 77 else 24_000) < size <= MAX_LOG_BYTES
+    assert (48_000 if span_count >= 77 else 24_000) < size <= MAX_LOG_BYTES
     assert saved["retention"]["original_spans"] == len(saved["spans"]) == span_count
     assert saved["retention"]["complete"] is True
     assert len(saved["app_storage"]) == app_count
