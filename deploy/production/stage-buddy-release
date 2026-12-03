@@ -166,13 +166,21 @@ fi
 identity='{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
 [[ "$(docker image inspect --format "$identity" "$rollback_tag")" == "$rollback_id $rollback_revision" ]] ||
   fail "rollback image does not match the approved identity"
-docker_root=$(docker info --format '{{.DockerRootDir}}') || fail "cannot inspect Docker storage root"
-[[ "$docker_root" == /* && -d "$docker_root" ]] || fail "invalid Docker storage root"
-available=$(df --output=avail -B1 -- "$docker_root" | tail -n 1) || fail "cannot inspect Docker storage capacity"
-available=${available//[[:space:]]/}
-[[ "$available" =~ ^[0-9]+$ ]] || fail "invalid Docker storage capacity"
-(( available >= 8 * 1024 * 1024 * 1024 )) || fail "Docker storage has less than 8 GiB free; staging refused before pull"
-docker pull --platform linux/amd64 "$ref"
+installed_id=$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)
+if [[ "$installed_id" != "$candidate_id" ]]; then
+  docker_root=$(docker info --format '{{.DockerRootDir}}') || fail "cannot inspect Docker storage root"
+  [[ "$docker_root" == /* && -d "$docker_root" ]] || fail "invalid Docker storage root"
+  check_capacity() {
+    local available
+    available=$(df --output=avail -B1 -- "$docker_root" | tail -n 1) || fail "cannot inspect Docker storage capacity"
+    available=${available//[[:space:]]/}
+    [[ "$available" =~ ^[0-9]+$ ]] || fail "invalid Docker storage capacity"
+    (( available >= 8 * 1024 * 1024 * 1024 )) || fail "Docker storage has less than 8 GiB free; inspect and reclaim storage before retrying"
+  }
+  check_capacity
+  docker pull --platform linux/amd64 "$ref" || fail "image pull failed; inspect Docker storage and reclaim space before retrying"
+  check_capacity
+fi
 candidate_identity="$identity {{.Os}}/{{.Architecture}} {{index .Config.Labels \"org.dungeonmindbuddy.guest-build\"}}"
 expected_identity="$candidate_id $revision linux/amd64 $guest_config"
 if [[ "$mode" != default ]]; then

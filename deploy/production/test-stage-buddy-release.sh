@@ -24,6 +24,9 @@ set -eu
 printf '%s\n' "$*" >> "$TEST_ROOT/docker"
 case "$*" in
   "info --format {{.DockerRootDir}}") printf '%s\n' "$TEST_ROOT" ;;
+  "image inspect --format {{.Id}} ghcr.io/drakosfire/dungeonmindbuddy@$digest")
+    [[ ${TEST_INSTALLED_CANDIDATE:-0} == 1 ]] || exit 1
+    printf '%s\n' "$candidate_id" ;;
   "image inspect "*":$rollback")
     printf '%s %s\n' "$rollback_id" "$rollback" ;;
   "pull --platform linux/amd64 ghcr.io/drakosfire/dungeonmindbuddy@$digest")
@@ -78,6 +81,10 @@ refuse() {
 TEST_DOCKER_AVAILABLE=8589934591 refuse 'Docker storage has less than 8 GiB free'
 ! grep -q '^pull ' "$scratch/docker"
 [[ ! -e "$record" ]]
+TEST_DOCKER_AVAILABLE=1 TEST_INSTALLED_CANDIDATE=1 run >"$scratch/stdout"
+! grep -q '^pull ' "$scratch/docker"
+rm "$record" "$scratch/tag"
+: > "$scratch/docker"
 TEST_GUEST_BUILD= refuse 'registry image does not match'
 [[ ! -e "$scratch/tag" && ! -e "$record" ]]
 printf '%s\n' "$rollback_id" > "$scratch/tag"

@@ -479,7 +479,7 @@ def test_reusable_backup_is_pulled_only_by_digest_and_joined_to_exact_predecesso
             helper.pull_backup_tool(manifest)
     else:
         helper.pull_backup_tool(manifest)
-    assert len(commands) == 2
+    assert len(commands) == 3
     assert all(command[-1] == "ghcr.io/drakosfire/dungeonmindbuddy@" + REGISTRY for command in commands)
 
 
@@ -499,7 +499,7 @@ def test_low_capacity_refuses_fence_image_pull(helper, packet, monkeypatch, tmp_
     root, directory, manifest, seal = packet
     args = seal()
     if backup:
-        manifest = dict(manifest, schema=helper.REUSABLE_SCHEMA, backup_registry_digest=REGISTRY)
+        manifest = dict(manifest, schema=helper.REUSABLE_SCHEMA, backup_registry_digest=REGISTRY, backup_id=IMAGE)
     monkeypatch.setattr(helper, 'require_lock', lambda: None)
     monkeypatch.setattr(helper, 'identity', lambda: f'{OLD} {OLD_IMAGE} healthy')
     monkeypatch.setattr(helper, 'load_packet', lambda values: (directory, manifest))
@@ -512,6 +512,32 @@ def test_low_capacity_refuses_fence_image_pull(helper, packet, monkeypatch, tmp_
     with pytest.raises(ValueError, match='less than 8 GiB'):
         helper.deploy(args)
     assert commands and all('pull' not in command for command in commands)
+
+
+def test_existing_fence_image_skips_pull_at_low_capacity(helper, monkeypatch):
+    commands = []
+    def run(argv):
+        commands.append(argv)
+        return IMAGE
+    monkeypatch.setattr(helper, 'run', run)
+    monkeypatch.setattr(helper, 'require_pull_capacity', lambda: pytest.fail('capacity checked for already present image'))
+    helper.pull_if_needed('ghcr.io/drakosfire/dungeonmindbuddy@' + REGISTRY, IMAGE)
+    assert len(commands) == 1 and 'inspect' in commands[0]
+
+
+def test_fence_reports_capacity_drop_after_pull(helper, monkeypatch, tmp_path):
+    capacities = iter([8 * 1024 ** 3, 1])
+    monkeypatch.setattr(helper.os, 'statvfs', lambda path: type('Capacity', (), {'f_bavail': next(capacities), 'f_frsize': 1})())
+    commands = []
+    def run(argv):
+        commands.append(argv)
+        if 'info' in argv:
+            return str(tmp_path)
+        return ''
+    monkeypatch.setattr(helper, 'run', run)
+    with pytest.raises(ValueError, match='less than 8 GiB'):
+        helper.pull_if_needed('ghcr.io/drakosfire/dungeonmindbuddy@' + REGISTRY, IMAGE)
+    assert sum('pull' in command for command in commands) == 1
 
 
 @pytest.mark.parametrize("source,target", [
