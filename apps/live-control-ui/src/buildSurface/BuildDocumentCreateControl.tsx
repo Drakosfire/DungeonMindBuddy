@@ -1,7 +1,7 @@
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { BuildPdfPreview } from "./BuildPdfPreview";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { BUILD_STUDIO_ACTION, type BuildStudioAction } from "./buildStudioActions";
 
 import {
@@ -46,6 +46,7 @@ export interface BuildDocumentImportSubmitPayload extends BuildDocumentCreateSub
 }
 
 export interface BuildDocumentCreateControlProps {
+  openDocumentControl?: ReactNode;
   destinationOptions: readonly BuildSourceDestinationOption[];
   suggestedDestinationValue: string | null;
   creating?: boolean;
@@ -101,6 +102,7 @@ function parseExistingDestination(
 }
 
 export function BuildDocumentCreateControl({
+  openDocumentControl,
   destinationOptions,
   suggestedDestinationValue,
   creating = false,
@@ -133,14 +135,30 @@ export function BuildDocumentCreateControl({
       if (disabled || creating) return;
       const action = (event as CustomEvent<BuildStudioAction>).detail;
       if (action === "new") setCreateOpen(true);
-      if (action === "import") setImportOpen(true);
+      if (action === "import") openImport();
     };
     window.addEventListener(BUILD_STUDIO_ACTION, open);
     return () => window.removeEventListener(BUILD_STUDIO_ACTION, open);
   }, [disabled, creating]);
   const [importOpen, setImportOpen] = useState(false);
+  const importDialog = useRef<HTMLDialogElement>(null);
+  const importOpener = useRef<HTMLElement | null>(null);
+  function openImport() {
+    importOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setImportOpen(true);
+  }
+  useLayoutEffect(() => {
+    const dialog = importDialog.current;
+    if (!importOpen || !dialog || dialog.open) return;
+    if (dialog.showModal) dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }, [importOpen]);
   const [openPdfPreviewKey, setOpenPdfPreviewKey] = useState<string>();
   function closeImport() {
+    if (importDialog.current?.open && importDialog.current.close) importDialog.current.close();
+    ++importFileRead.current;
+    setReadingImportFile(false);
+    setImportFileError(null);
     setImportOpen(false);
     setDroppedPdf(undefined);
     setOpenPdfPreviewKey(undefined);
@@ -455,12 +473,7 @@ export function BuildDocumentCreateControl({
           <button
             type="button"
             data-testid="build-document-import-cancel"
-            onClick={() => {
-              ++importFileRead.current;
-              setReadingImportFile(false);
-              setImportFileError(null);
-              closeImport();
-            }}
+            onClick={closeImport}
             disabled={disabled || creating}
           >
             Cancel
@@ -517,6 +530,7 @@ export function BuildDocumentCreateControl({
 
   return (
     <div className="build-document-create build-document-create--context" data-testid="build-document-create">
+      {openDocumentControl}
       <SurfaceContextPopover
         open={createOpen}
         onOpenChange={setCreateOpen}
@@ -534,24 +548,26 @@ export function BuildDocumentCreateControl({
       >
         {createForm}
       </SurfaceContextPopover>
-      <SurfaceContextPopover
-        open={importOpen}
-        onOpenChange={open => {
-          if (open) setImportOpen(true);
-          else if (!pdfWorkspaceOpen) closeImport();
-        }}
-        title="Import source"
-        align="end"
-        placement="below"
-        className="surface-context-popover--wide"
-        trigger={
-          <SurfaceNavbarIconButton icon="import" label="Import source"
-            data-testid="build-document-import-open"
-            onClick={() => setImportOpen(true)}
-            disabled={disabled || creating}
-          />
-        }
-      >
+      <SurfaceNavbarIconButton icon="import" label="Import source" showLabel visibleLabel="Import" aria-haspopup="dialog"
+        data-testid="build-document-import-open" onClick={openImport} disabled={disabled || creating} />
+      {importOpen && <dialog ref={importDialog} className="build-document-picker build-import-dialog"
+        aria-label="Import source" data-native-escape-owner
+        onCancel={event => {
+          if (event.target !== event.currentTarget) return;
+          event.preventDefault();
+          if (!creating && !pdfWorkspaceOpen) {
+            closeImport();
+            importOpener.current?.focus();
+          }
+        }}>
+        <header className="build-document-picker__toolbar">
+          <h2>Import source</h2>
+          <button type="button" aria-label="Close import source" disabled={creating || pdfWorkspaceOpen} onClick={() => {
+            closeImport();
+            importOpener.current?.focus();
+          }}>×</button>
+        </header>
+        <div className="build-import-dialog__body">
         {!pdfWorkspaceOpen && worldFields}
         <BuildPdfPreview
           key={pdfPreviewKey}
@@ -564,7 +580,8 @@ export function BuildDocumentCreateControl({
           </> : undefined}
         />
         {!pdfWorkspaceOpen && importForm}
-      </SurfaceContextPopover>
+        </div>
+      </dialog>}
     </div>
   );
 }

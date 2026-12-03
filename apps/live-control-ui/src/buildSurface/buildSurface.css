@@ -742,7 +742,7 @@ body:has([data-document-surface="build"])
 }
 
 /* Keep actions in the workspace frame; paper is reserved for authored content. */
-.build-document-create--context { margin-left: auto; display: flex; flex-wrap: wrap; gap: .5rem; }
+.build-document-create--context { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .build-document-create--context [data-testid="build-document-create-open"], .build-studio-start {
   background: #d9aa50; color: #292218; border: 1px solid #a47d34; font-weight: 700;
 }
@@ -752,11 +752,7 @@ body:has([data-document-surface="build"])
 .build-draft-recovery { display: inline-flex; }
 .build-discard-draft { font-size: .8rem; padding: .35rem .55rem; color: #e6bcb1; background: transparent; border: 1px solid #735b57; }
 .build-starter-choice { display: flex; align-items: center; gap: .4rem; }
-@media (max-width: 600px) { .build-document-create--context { margin-left: 0; width: 100%; } }
-
 .build-document-create--context .build-starter-choice { flex-basis: 100%; }
-.build-document-create--context .surface-context-popover:first-child { order: 2; }
-.build-document-create--context .surface-context-popover:last-child { order: 1; }
 @media (max-width: 600px) {
   .build-document-create--context { position: relative; }
   .build-document-create--context .surface-context-popover { position: static; }

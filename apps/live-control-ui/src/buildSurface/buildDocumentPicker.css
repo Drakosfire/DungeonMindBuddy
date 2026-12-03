@@ -62,3 +62,13 @@
 
 .build-document-picker__confirmation { padding: 1rem; }
 .build-document-picker__confirmation button { border-color: #51617b; padding: .45rem .7rem; margin-right: .5rem; }
+
+.build-import-dialog {
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+}
+
+.build-import-dialog__body { padding: 1rem; }
+.build-import-dialog .build-document-picker__toolbar { align-items: center; justify-content: space-between; }
+.build-import-dialog .build-document-picker__toolbar h2 { margin: 0; font-size: 1rem; }
+.build-import-dialog .build-document-create__actions { justify-content: flex-end; }

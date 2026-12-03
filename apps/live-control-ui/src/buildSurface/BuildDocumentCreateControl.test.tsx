@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { BuildDocumentCreateControl } from "./BuildDocumentCreateControl";
@@ -18,6 +18,18 @@ describe("BuildDocumentCreateControl", () => {
     onSubmit: vi.fn(),
     onImportSubmit: vi.fn(),
   };
+
+  it("keeps an active PDF import open on Escape until closed explicitly", () => {
+    render(<BuildDocumentCreateControl {...baseProps} />);
+    act(() => window.dispatchEvent(new CustomEvent("dmb:build-pdf-drop", {
+      detail: new File(["%PDF"], "example.pdf", { type: "application/pdf" }),
+    })));
+    const dialog = screen.getByRole("dialog", { name: "Import source" });
+    expect(fireEvent(dialog, new Event("cancel", { cancelable: true }))).toBe(false);
+    expect(dialog).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close PDF import" }));
+    expect(dialog).not.toBeInTheDocument();
+  });
 
   it("rejects a renamed PDF and sends valid file text without rewriting it", async () => {
     const onImportSubmit = vi.fn();
