@@ -53,6 +53,8 @@ The [onboarding design](../Design/DESIGN-first-world-onboarding.md#aspirational-
 
 **Observed:** with the signed-in Sizzek World selected, Combat showed “No encounters yet,” a system selector and a new-encounter field. The Create and Load sample buttons appeared very dark against dark fills; contrast was not instrumentally measured. No Sizzek encounter appeared in the visible selector.
 
+**Later reproduction, 2 December:** On [production revision `1cc1d2b`](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47015426959), open Combat in the signed-in, empty **Uncoached Navigation Trial** World. The enabled Create and Load sample controls use computed text `rgb(48, 35, 22)` on `rgb(35, 43, 60)`, approximately **1.08:1** contrast. Expected: readable action labels with sufficient contrast, while keeping disabled and enabled states distinct. Owning area: Combat empty-state controls and their theme styling. No encounter was created during this check; other themes and states were not measured.
+
 **Meeting:** the workspace contains encounter selection, creation controls and a statblock area. **Falling short:** the mockup's prepared combat, readable participants, active turn and statblock were absent in this observed state; empty-state action contrast is visibly poor. **Direction:** provide and connect a real prepared one-shot encounter in the intended context, verify its stats and persistence, and fix control contrast and visual hierarchy. Do not claim a scene-linked encounter is absent from every store based on this one standalone selector.
 
 ## Recommended order
