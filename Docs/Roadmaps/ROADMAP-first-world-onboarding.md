@@ -2,11 +2,11 @@
 
 **Status:** proposed, 2 December 2026. This is one product-readiness workstream: the user journey, product and UI fixes, written tutorials, short videos, contextual help, and new-user validation belong together. The [companion design](../Design/DESIGN-first-world-onboarding.md) describes the experience and teaching sequence. This roadmap is not an implementation lease, release authorization, or claim that any item has shipped.
 
-The [one-shot creator problem brief](../Design/DESIGN-one-shot-creator-problems.md) grounds this work in the commissioned creator’s needs and proposed handoff.
+The [one-shot creator problem brief](../Design/DESIGN-one-shot-creator-problems.md) grounds this work in the commissioned creator’s needs.
 
 ## Desktop delivery goal
 
-On desktop, the commissioned writer can explore *Sizzek’s Apprentice* while signed out, create a separate World, write and save original material in Build, and use that material in a saved Plan that Alan can open and run in Play. Finish when an ordinary deployed walkthrough connects all four steps, including the GM’s access and a reopened scene containing the writer’s own words.
+On desktop, the commissioned writer can explore *Sizzek’s Apprentice* while signed out, create a separate World, write and save original material in Build, and prepare and run a saved Plan in that World. Finish when an ordinary deployed walkthrough connects all four steps and reopens the scene with the original clue and the recorded decision.
 
 The immediate deliverable is one playable original scene that demonstrates the workflow the writer can repeat across the one-shot. Keep navigation and keyboard access usable throughout. Mobile refinement, additional adventures and the wider capability audit can follow this desktop path.
 
@@ -17,13 +17,13 @@ The immediate deliverable is one playable original scene that demonstrates the w
 | 1. See a finished adventure | Open Buddy signed out and explore Sizzek through the existing surfaces. Use a real passage, a named graph connection and a prepared scene to show how the adventure hangs together. | Record the source and scene reached from Home with no sign-in or private World access. |
 | 2. Start writing | Carry Create World through sign-in. Open the named, empty World in Build. Write a short original passage containing a recognizable clue and a player decision, save it and reopen it. | The writer can identify their World and find the passage after reload. Sizzek remains a separate example. |
 | 3. Turn the passage into a Plan | Follow the supported authoring route with that page still available. Make clear how to create or select the Plan, what material the writer brings across, and how to prepare an opening scene. | Record the actual controls and any manual transfer. Reopen both documents and find the clue and decision in the saved scene and the original passage intact in Build. |
-| 4. Run the writer’s material | Use the agreed, authorized recipient path. As GM, find the saved Plan, start Play, run the opening decision and reopen the session. | Identify the desktop release, World, Plan and scene in the evidence. Show that the recipient can reach the intended material with the expected permissions. Record the recovery step if access or launch fails. |
+| 4. Run the opening | Start the saved Plan in Play in the same World, run the opening decision, record it in Notes and reopen the session. | Identify the desktop release, World, Plan and scene in the evidence. Confirm the session opens with the clue and the saved choice. |
 
-The [desktop one-shot guide](../Guides/GUIDE-desktop-one-shot.md) covers the authoring steps and the proposed recipient walkthrough. Use existing feedback and focused checks on each break. Publish a short written reference and matching captioned video using the verified Build-to-Plan-to-Play steps. Record where the writer needed guidance and which parts of the session survive reopening. Keep the guide available from the point where the writer needs it.
+The [desktop one-shot guide](../Guides/GUIDE-desktop-one-shot.md) records the verified production walkthrough and the steps from Build through Play. Keep the short written reference and matching captioned video available where the writer needs them. Use existing feedback and focused checks on each break.
 
 ## Evidence entering this milestone
 
-The [Sizzek assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) observed a generic signed-out Home and an empty signed-in Sizzek Plan. The [navigation audit](../Reports/REPORT-navigation-readiness-2026-12-02.md) later verified World creation into Build and a persistent new-World graph object. The [opening-scene handoff](../Plans/HANDOFF-ONBOARD-opening-scene.md) records a saved prose Plan starting and reopening in Play. That trial began with material already in Plan. The transfer from a Build page and access as the receiving GM still need evidence. Recheck the guest entry on the serving release first.
+The [Sizzek assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) observed a generic signed-out Home and an empty signed-in Sizzek Plan. The [navigation audit](../Reports/REPORT-navigation-readiness-2026-12-02.md) later verified World creation into Build and a persistent new-World graph object. The [December 3 production walkthrough](../Guides/GUIDE-desktop-one-shot.md#run-the-opening-and-pick-up-where-you-left-off) covered signed-out exploration and followed an original passage through Build, Plan and Play in a separate World.
 
 ## Baseline and evidence
 
@@ -39,6 +39,8 @@ A signed-in production walkthrough on **28 November 2026** used a newly created,
 Fresh-account enrollment, cross-account authorization, comprehensive accessibility and responsive behavior were not established by that audit. Do not describe these checks as passed. See the [source-to-World contract](../Design/DESIGN-source-to-world-authoring-interaction-contract.md) and [interaction language](../Design/ui-language/DESIGN-interaction-layer-language.md) for the owning product boundaries and visual direction.
 
 ## Follow-on work
+
+Prototype one [interactive tutorial with a demo cursor](../Design/DESIGN-first-world-onboarding.md#interactive-tutorial-with-a-demo-cursor) in the signed-out Sizzek Graph. It depends on stable guest Find, selection and relationship navigation. Test whether a first-time visitor can follow a second connection after one demonstration, exit mid-lesson, and complete the same task with the keyboard and reduced motion. Expand to Build, Plan and Play after the first lesson is useful without coaching.
 
 Use the wider stress test below to prioritize extraction accuracy, graph editing, Buddy assistance, inline media, Combat, contextual help and the rest of the learning library. Bring a follow-on item forward when a desktop walkthrough identifies the exact step it prevents.
 
