@@ -178,6 +178,7 @@ def test_deploy_receipts_follow_real_phase_results(helper, packet, monkeypatch, 
     monkeypatch.setattr(helper, 'CONFIG_ROOT', root)
     monkeypatch.setattr(helper, 'load_packet', lambda values: real_load(values, root=root, uid=os.getuid()))
     monkeypatch.setattr(helper, 'require_lock', lambda: None)
+    monkeypatch.setattr(helper, 'require_pull_capacity', lambda: None)
     identities = iter([f'{OLD} {OLD_IMAGE} healthy', f'{OLD} {OLD_IMAGE} healthy',
                        f'{REV} {IMAGE} healthy' if failure != 'wrong_live' else f'{OLD} {OLD_IMAGE} healthy'])
     monkeypatch.setattr(helper, 'identity', lambda: 'stale' if failure == 'stale' else next(identities))
@@ -453,6 +454,7 @@ def test_reusable_staging_binds_release_pins_to_the_fixed_operator(helper, packe
 
 @pytest.mark.parametrize("bad_pin", [None, "id", "purpose", "predecessor"])
 def test_reusable_backup_is_pulled_only_by_digest_and_joined_to_exact_predecessor(helper, monkeypatch, bad_pin):
+    monkeypatch.setattr(helper, 'require_pull_capacity', lambda: None)
     manifest = dict(backup_registry_digest=REGISTRY, backup_id=IMAGE, rollback_revision=OLD, rollback_id=OLD_IMAGE)
     image = {"Id": IMAGE, "Os": "linux", "Architecture": "amd64", "Config": {"Labels": {
         "org.dungeonmindbuddy.image-purpose": "app-fence-backup",
@@ -479,6 +481,37 @@ def test_reusable_backup_is_pulled_only_by_digest_and_joined_to_exact_predecesso
         helper.pull_backup_tool(manifest)
     assert len(commands) == 2
     assert all(command[-1] == "ghcr.io/drakosfire/dungeonmindbuddy@" + REGISTRY for command in commands)
+
+
+@pytest.mark.parametrize('free,allowed', [(8 * 1024 ** 3 - 1, False), (8 * 1024 ** 3, True)])
+def test_pull_capacity_checks_docker_storage_root(helper, monkeypatch, tmp_path, free, allowed):
+    monkeypatch.setattr(helper, 'run', lambda argv: str(tmp_path))
+    monkeypatch.setattr(helper.os, 'statvfs', lambda path: type('Capacity', (), {'f_bavail': free, 'f_frsize': 1})())
+    if allowed:
+        helper.require_pull_capacity()
+    else:
+        with pytest.raises(ValueError, match='less than 8 GiB'):
+            helper.require_pull_capacity()
+
+
+@pytest.mark.parametrize('backup', [False, True])
+def test_low_capacity_refuses_fence_image_pull(helper, packet, monkeypatch, tmp_path, backup):
+    root, directory, manifest, seal = packet
+    args = seal()
+    if backup:
+        manifest = dict(manifest, schema=helper.REUSABLE_SCHEMA, backup_registry_digest=REGISTRY)
+    monkeypatch.setattr(helper, 'require_lock', lambda: None)
+    monkeypatch.setattr(helper, 'identity', lambda: f'{OLD} {OLD_IMAGE} healthy')
+    monkeypatch.setattr(helper, 'load_packet', lambda values: (directory, manifest))
+    monkeypatch.setattr(helper.os, 'statvfs', lambda path: type('Capacity', (), {'f_bavail': 1, 'f_frsize': 1})())
+    commands = []
+    def run(argv):
+        commands.append(argv)
+        return str(tmp_path)
+    monkeypatch.setattr(helper, 'run', run)
+    with pytest.raises(ValueError, match='less than 8 GiB'):
+        helper.deploy(args)
+    assert commands and all('pull' not in command for command in commands)
 
 
 @pytest.mark.parametrize("source,target", [

@@ -252,8 +252,17 @@ def identity():
     return raw
 
 
+def require_pull_capacity():
+    root = run(['/usr/bin/docker', '--context', 'default', 'info', '--format', '{{.DockerRootDir}}'])
+    require(root.startswith('/') and os.path.isdir(root), 'invalid Docker storage root')
+    capacity = os.statvfs(root)
+    require(capacity.f_bavail * capacity.f_frsize >= 8 * 1024 ** 3,
+            'Docker storage has less than 8 GiB free; staging refused before pull')
+
+
 def pull_backup_tool(manifest):
     ref = 'ghcr.io/drakosfire/dungeonmindbuddy@' + manifest['backup_registry_digest']
+    require_pull_capacity()
     run(['/usr/bin/docker', '--context', 'default', 'pull', '--platform', 'linux/amd64', ref])
     image = object_json(run(['/usr/bin/docker', '--context', 'default', 'image', 'inspect',
                              '--format', '{{json .}}', ref]).encode())
@@ -413,6 +422,7 @@ def deploy(args, request=b''):
     if manifest['schema'] == REUSABLE_SCHEMA:
         pull_backup_tool(manifest)
     ref = 'ghcr.io/drakosfire/dungeonmindbuddy@' + manifest['registry_digest']
+    require_pull_capacity()
     run(['/usr/bin/docker', '--context', 'default', 'pull', '--platform', 'linux/amd64', ref])
     image = object_json(run(['/usr/bin/docker', '--context', 'default', 'image', 'inspect',
                              '--format', '{{json .}}', ref]).encode())

@@ -23,6 +23,7 @@ cat > "$scratch/bin/docker" <<'STUB'
 set -eu
 printf '%s\n' "$*" >> "$TEST_ROOT/docker"
 case "$*" in
+  "info --format {{.DockerRootDir}}") printf '%s\n' "$TEST_ROOT" ;;
   "image inspect "*":$rollback")
     printf '%s %s\n' "$rollback_id" "$rollback" ;;
   "pull --platform linux/amd64 ghcr.io/drakosfire/dungeonmindbuddy@$digest")
@@ -56,6 +57,10 @@ case "$*" in
   *) exit 90 ;;
 esac
 STUB
+cat > "$scratch/bin/df" <<'STUB'
+#!/usr/bin/env bash
+printf 'Avail\n%s\n' "${TEST_DOCKER_AVAILABLE:-8589934592}"
+STUB
 chmod +x "$scratch/bin/"*
 export PATH="$scratch/bin:$PATH"
 record="$scratch/releases/$revision.conf"
@@ -70,6 +75,9 @@ refuse() {
   refuse 'another Buddy deploy is active'
   [[ ! -e "$scratch/docker" && ! -e "$record" ]]
 ) 9>"$scratch/lock"
+TEST_DOCKER_AVAILABLE=8589934591 refuse 'Docker storage has less than 8 GiB free'
+! grep -q '^pull ' "$scratch/docker"
+[[ ! -e "$record" ]]
 TEST_GUEST_BUILD= refuse 'registry image does not match'
 [[ ! -e "$scratch/tag" && ! -e "$record" ]]
 printf '%s\n' "$rollback_id" > "$scratch/tag"
