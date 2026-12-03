@@ -74,7 +74,7 @@ it("does not mount a late guest World after sign-in", async () => {
   await waitFor(() => expect(finishWorld).toBeDefined());
   signedIn = true;
   window.dispatchEvent(new Event("focus"));
-  expect(await screen.findByRole("heading", { name: "Choose a World" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Start with a page" })).toBeInTheDocument();
   finishWorld(response(200, { world_id: `guest-${"a".repeat(32)}`, name: "Sizzek World" }));
   await waitFor(() => expect(screen.queryByText("Sizzek World")).not.toBeInTheDocument());
 });

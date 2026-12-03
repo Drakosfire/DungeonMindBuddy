@@ -12,15 +12,20 @@ const starts = {
 
 export type WorkspaceStartRoute = keyof typeof starts;
 
-export function WorkspaceStart({ route, children, status }: {
+export function isWorkspaceStartRoute(route: string): route is WorkspaceStartRoute {
+  return Object.prototype.hasOwnProperty.call(starts, route);
+}
+
+export function WorkspaceStart({ route, children, status, focusTarget }: {
   route: WorkspaceStartRoute;
   children: ReactNode;
   status?: string;
+  focusTarget?: string;
 }) {
   const id = useId();
   const [surface, title, prompt] = starts[route];
   return (
-    <main className="workspace-start" aria-labelledby={id}>
+    <main className="workspace-start" aria-labelledby={id} id={focusTarget} tabIndex={focusTarget ? -1 : undefined}>
       <p className="workspace-start__surface">{surface}</p>
       <h1 id={id}>{title}</h1>
       <p>{prompt}</p>

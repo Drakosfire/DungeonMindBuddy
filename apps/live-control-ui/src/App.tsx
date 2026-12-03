@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { HostedAuthGate, useHostedAuthStatus } from "./auth/HostedAuthGate";
-import { getAppLocationSnapshot, subscribeAppLocation } from "./chrome/appNavigation";
+import { appRouteFromLocationSnapshot, getAppLocationSnapshot, subscribeAppLocation } from "./chrome/appNavigation";
 import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, GuestBuildWorldProvider, SelectedWorldProvider } from "./selectedWorld/SelectedWorldContext";
 import { CREATE_WORLD_ANCHOR } from "./selectedWorld/worldSelectionNavigation";
 import { deferredComponent } from "./ui/deferredComponent";
+import { isWorkspaceStartRoute } from "./ui/WorkspaceStart";
 
 const SharedBuddyApp = deferredComponent(
   () => import("./BuddyApp").then(module => ({ default: module.BuddyApp })),
@@ -92,10 +93,12 @@ export function App() {
   );
   const guestId = guestReleaseId(locationSnapshot);
   if (guestId && import.meta.env.VITE_GUEST_RELEASE_PAGE === "1") return <GuestReleasePage publicId={guestId} />;
+  const route = appRouteFromLocationSnapshot(locationSnapshot);
   return (
     <HostedAuthGate
       enabled={import.meta.env.PROD}
       allowSignedOutChildren={import.meta.env.PROD && isCanonicalLocalGuestEntry(locationSnapshot)}
+      signedOutWorkspace={isWorkspaceStartRoute(route) && locationSnapshot === `/${route}` ? route : undefined}
     >
       <HomeOrWorld locationSnapshot={locationSnapshot} />
     </HostedAuthGate>
