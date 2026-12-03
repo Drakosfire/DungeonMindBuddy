@@ -44,9 +44,9 @@ WriterTimingMilestone = Literal[
 ]
 MAX_JEV_TRANSPORT_ATTEMPTS = 32
 MAX_APP_STORAGE_OPERATIONS = 96
-# A sourced turn with writer preparation and completion can exceed 64 rows.
-# The journal's byte limit still applies to the combined record.
-MAX_RETRIEVAL_WORK_INTERVALS = 96
+# The serving-image source fixture records 99 work intervals with writer delivery.
+# Keep bounded collection headroom while enforcing the combined log byte limit.
+MAX_RETRIEVAL_WORK_INTERVALS = 128
 CLAIM_LOCK_WAIT_RESOLUTION_SECONDS = 0.0001
 
 _WRITER_WORK_OPERATIONS = frozenset({
