@@ -1,0 +1,403 @@
+{
+  "serving_revision": "b5dc7c45ef20851d5e261ed0e0526d28f4e3b39c",
+  "publication_run": 47137291376,
+  "publication_attempt": 2,
+  "deployment_run": 47138241997,
+  "qualification_scope": "Two ordinary signed-in Play turns and reopens. Separate live samples and no independent citation byte digest check.",
+  "cases": {
+    "saved_scene": {
+      "durable_turn_id": "5f1fa25d-ccbd-4890-ba48-ea505685891e",
+      "trace_id": "agent-trace-6c12596a7495",
+      "collector_sha256": "bd1b84062e88f0196fbc74c9f147d6ca4a1cd5350d31839c85c2aaf3b029f57b",
+      "retained_logs_sha256": {
+        "post": "2f4abf1d5f173baebc7e8c5cc1296a0da86107b418f565c4e095e8575b6f0fa5",
+        "primary": "77b851d5604ef542347b461f77604e166cb2b470b114e10901d45602dfd1b101",
+        "app_companion": null
+      },
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 18,
+        "original_jev_transport_attempts": 1,
+        "original_model_calls": 2,
+        "original_retrieval_work_intervals": 38,
+        "original_spans": 59,
+        "scope": "allowlisted_metadata"
+      },
+      "browser_send_ms": {
+        "dispatch": 6.8,
+        "terminal": 10439.0,
+        "validated": 10440.6,
+        "first_usable_dom": 10673.3,
+        "saved_dom": 10673.3
+      },
+      "asgi_ingress_ms": {
+        "final_body": 10343.9,
+        "jev": [
+          {
+            "dispatch_offset_ms": 2717.9,
+            "response_acknowledged_offset_ms": 3703.1,
+            "response_body_offset_ms": 3705.7,
+            "response_headers_offset_ms": 3233.1,
+            "sdk_result_offset_ms": 3707.6
+          }
+        ],
+        "writer": {
+          "completion_offset_ms": 10317.1,
+          "dispatch_offset_ms": 6002.5,
+          "ready_offset_ms": 5518.5,
+          "reply_captured_offset_ms": 9574.9,
+          "response_headers_offset_ms": 8847.3,
+          "sdk_result_offset_ms": 8985.0
+        }
+      },
+      "named_post_coverage": {
+        "cutoff_ms": 10343.9,
+        "covered_ms": 10316.582,
+        "uncovered_ms": 27.318,
+        "covered_percent": 99.7359
+      },
+      "opening": {
+        "durable_turn_id": "5f1fa25d-ccbd-4890-ba48-ea505685891e",
+        "question": "Using only the saved current scene, quote its exact heading and say whether the broken wizard towers have remained sealed. Answer in chat only. Do not search elsewhere, move scenes, or edit anything.",
+        "opening_state_keys": [
+          "surface",
+          "user_utterance"
+        ],
+        "saved_run_revision": "1",
+        "saved_run_digest": "38d919942ff20eeabaa2c01f0b5551a98c3fd498cb50ec11bf34abce43126fe5",
+        "writer_request_utf8_bytes": [
+          9267
+        ],
+        "request_bytes": 1171,
+        "request_sha256": "26770c91e973823b5b213ba53228fffa51dc183b3818e3bf60cf8c22993400ee",
+        "requested_work_criteria": {
+          "discuss": "Answer using the conversation or the already loaded current Play scene without a new source lookup. This includes questions restricted to the saved current scene.",
+          "clarify_request": "Ask what the user wants when the action or referent remains unclear.",
+          "read_source": "Look up a named recap, another saved source, World Graph facts, or Rules. Choose this for a requested source outside the current scene, even if the reply belongs in chat only or the user asks to leave the scene unchanged.",
+          "play_edit": "Prepare a reviewable change to the current session scene.",
+          "different_destination": "The request belongs to another surface or to an explicit operator control."
+        },
+        "exact_response_sha256_verified": false,
+        "response_sha256": "0344e3054d8c68cc65be7e293b1d91b71391ba15ea06e3edaa0b13e529f0280a",
+        "selected_work": "discuss",
+        "operation": "finish_retrieval",
+        "source_preparation_events": []
+      },
+      "source_and_graph_preparation_rows": [],
+      "source_and_graph_preparation_elapsed_ms": 0,
+      "source_work_counts": {
+        "materializations": 0,
+        "direct_grants": 0,
+        "direct_observations": 0,
+        "concl_batches": 0
+      },
+      "foreground_post_driver_counts": {
+        "commit": 28,
+        "connection": 32,
+        "sql_select": 156,
+        "sql_mutation": 22
+      },
+      "provider_accounting": [
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 534,
+            "output_tokens": 60,
+            "total_tokens": 594
+          },
+          "cost": {}
+        },
+        {
+          "provider": "openai",
+          "requested_model": "gpt-6-luna",
+          "response_model": "gpt-6-luna",
+          "usage": {
+            "cached_input_tokens": 0,
+            "input_tokens": 1886,
+            "output_tokens": 159,
+            "reasoning_tokens": 93,
+            "total_tokens": 2045,
+            "uncached_input_tokens": 1886
+          },
+          "cost": {}
+        }
+      ],
+      "same_persisted_reply_reopened": true,
+      "support_reopened": "saved_scene_excerpt_visible"
+    },
+    "external_recap": {
+      "durable_turn_id": "e3cf7f67-7d68-4fc6-a5de-3cc2f55ddf2b",
+      "trace_id": "agent-trace-3961e55c1d9b",
+      "collector_sha256": "433e98781dde6f2ed55cf9f0c53f730309d0bf12ee88b4b08de666d54c949c16",
+      "retained_logs_sha256": {
+        "post": "a87c1e2f50076f49ad4b468f9258e94666f0c6f0482fba1712ddb8b16138aeb8",
+        "primary": "0659f755b68b561fdc16ae9bdf09855b4e6f93fdaea1759bb802f95c709a5a8c",
+        "app_companion": null
+      },
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 45,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 79,
+        "original_spans": 81,
+        "scope": "allowlisted_metadata"
+      },
+      "browser_send_ms": {
+        "dispatch": 1.7,
+        "terminal": 52173.4,
+        "validated": 52175.4,
+        "first_usable_dom": 52111.8,
+        "saved_dom": 52111.8
+      },
+      "asgi_ingress_ms": {
+        "final_body": 52123.3,
+        "jev": [
+          {
+            "dispatch_offset_ms": 5398.3,
+            "response_acknowledged_offset_ms": 6862.5,
+            "response_body_offset_ms": 6868.3,
+            "response_headers_offset_ms": 5820.8,
+            "sdk_result_offset_ms": 6891.1
+          },
+          {
+            "dispatch_offset_ms": 13969.2,
+            "response_acknowledged_offset_ms": 14881.8,
+            "response_body_offset_ms": 14887.5,
+            "response_headers_offset_ms": 14471.4,
+            "sdk_result_offset_ms": 14896.3
+          },
+          {
+            "dispatch_offset_ms": 29558.3,
+            "response_acknowledged_offset_ms": 31261.0,
+            "response_body_offset_ms": 31264.8,
+            "response_headers_offset_ms": 30220.5,
+            "sdk_result_offset_ms": 31274.2
+          }
+        ],
+        "writer": {
+          "completion_offset_ms": 51651.6,
+          "dispatch_offset_ms": 40751.0,
+          "ready_offset_ms": 39210.8,
+          "reply_captured_offset_ms": 45165.3,
+          "response_headers_offset_ms": 42554.1,
+          "sdk_result_offset_ms": 42637.8
+        }
+      },
+      "named_post_coverage": {
+        "cutoff_ms": 52123.3,
+        "covered_ms": 51958.426,
+        "uncovered_ms": 164.874,
+        "covered_percent": 99.6837
+      },
+      "opening": {
+        "durable_turn_id": "e3cf7f67-7d68-4fc6-a5de-3cc2f55ddf2b",
+        "question": "Use the original Longmont C2 Session 3 recap to explain what the mages agreed about the storms. Quote the exact supporting sentence and cite it. Answer in chat only, without changing the scene.",
+        "opening_state_keys": [
+          "surface",
+          "user_utterance"
+        ],
+        "saved_run_revision": "1",
+        "saved_run_digest": "38d919942ff20eeabaa2c01f0b5551a98c3fd498cb50ec11bf34abce43126fe5",
+        "writer_request_utf8_bytes": [
+          161105
+        ],
+        "request_bytes": 1165,
+        "request_sha256": "dfaae286f88acaddf034e73c037cc52653daa253c9fd274384be4606f673bad0",
+        "requested_work_criteria": {
+          "discuss": "Answer using the conversation or the already loaded current Play scene without a new source lookup. This includes questions restricted to the saved current scene.",
+          "clarify_request": "Ask what the user wants when the action or referent remains unclear.",
+          "read_source": "Look up a named recap, another saved source, World Graph facts, or Rules. Choose this for a requested source outside the current scene, even if the reply belongs in chat only or the user asks to leave the scene unchanged.",
+          "play_edit": "Prepare a reviewable change to the current session scene.",
+          "different_destination": "The request belongs to another surface or to an explicit operator control."
+        },
+        "exact_response_sha256_verified": false,
+        "response_sha256": "7af76d9859133d09360531854121ffc978b326a18b1421382a2009c6fc9f72c6",
+        "selected_work": "read_source",
+        "operation": "discover_more",
+        "source_preparation_events": [
+          "native_play_source_started_v1",
+          "native_play_source_settled_v1"
+        ]
+      },
+      "source_and_graph_preparation_rows": [
+        {
+          "group": "app",
+          "name": "record_play_source_preparation",
+          "start_ms": 7788.3,
+          "end_ms": 7845.0,
+          "failed": false,
+          "metrics": {
+            "commit": {
+              "count": 1,
+              "elapsed_ms": 4.3,
+              "failures": 0
+            },
+            "connection": {
+              "count": 1,
+              "elapsed_ms": 16.4,
+              "failures": 0
+            },
+            "execution_validation": {
+              "count": 1,
+              "elapsed_ms": 2.9,
+              "failures": 0
+            },
+            "locked_load": {
+              "count": 3,
+              "elapsed_ms": 11.8,
+              "failures": 0
+            },
+            "sql_mutation": {
+              "count": 3,
+              "elapsed_ms": 3.6,
+              "failures": 0
+            },
+            "sql_select": {
+              "count": 17,
+              "elapsed_ms": 21.7,
+              "failures": 0
+            },
+            "turn_decode_validation": {
+              "count": 1,
+              "elapsed_ms": 3.8,
+              "failures": 0
+            },
+            "write_readback": {
+              "count": 1,
+              "elapsed_ms": 7.8,
+              "failures": 0
+            }
+          }
+        },
+        {
+          "group": "phase",
+          "name": "play_native_source_authority",
+          "start_ms": 7845.3,
+          "end_ms": 8498.5
+        },
+        {
+          "group": "phase",
+          "name": "play_native_statement_query",
+          "start_ms": 8498.6,
+          "end_ms": 11603.8
+        },
+        {
+          "group": "app",
+          "name": "record_play_source_preparation",
+          "start_ms": 11617.1,
+          "end_ms": 11923.0,
+          "failed": false,
+          "metrics": {
+            "commit": {
+              "count": 1,
+              "elapsed_ms": 3.1,
+              "failures": 0
+            },
+            "connection": {
+              "count": 1,
+              "elapsed_ms": 16.5,
+              "failures": 0
+            },
+            "execution_validation": {
+              "count": 1,
+              "elapsed_ms": 38.6,
+              "failures": 0
+            },
+            "locked_load": {
+              "count": 3,
+              "elapsed_ms": 19.3,
+              "failures": 0
+            },
+            "sql_mutation": {
+              "count": 2,
+              "elapsed_ms": 2.9,
+              "failures": 0
+            },
+            "sql_select": {
+              "count": 18,
+              "elapsed_ms": 229.7,
+              "failures": 0
+            },
+            "turn_decode_validation": {
+              "count": 1,
+              "elapsed_ms": 2.5,
+              "failures": 0
+            },
+            "write_readback": {
+              "count": 1,
+              "elapsed_ms": 218.5,
+              "failures": 0
+            }
+          }
+        }
+      ],
+      "source_and_graph_preparation_elapsed_ms": 4121.0,
+      "source_work_counts": {
+        "materializations": 2,
+        "direct_grants": 1,
+        "direct_observations": 1,
+        "concl_batches": 0
+      },
+      "foreground_post_driver_counts": {
+        "commit": 60,
+        "connection": 59,
+        "sql_select": 508,
+        "sql_mutation": 58
+      },
+      "provider_accounting": [
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 536,
+            "output_tokens": 60,
+            "total_tokens": 596
+          },
+          "cost": {}
+        },
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 12842,
+            "output_tokens": 2928,
+            "total_tokens": 15770
+          },
+          "cost": {}
+        },
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 29064,
+            "output_tokens": 6888,
+            "total_tokens": 35952
+          },
+          "cost": {}
+        },
+        {
+          "provider": "openai",
+          "requested_model": "gpt-6-luna",
+          "response_model": "gpt-6-luna",
+          "usage": {
+            "cached_input_tokens": 0,
+            "input_tokens": 33251,
+            "output_tokens": 70,
+            "reasoning_tokens": 0,
+            "total_tokens": 33321,
+            "uncached_input_tokens": 33251
+          },
+          "cost": {}
+        }
+      ],
+      "same_persisted_reply_reopened": true,
+      "support_reopened": "full_recap_with_exact_quoted_sentence"
+    }
+  }
+}
