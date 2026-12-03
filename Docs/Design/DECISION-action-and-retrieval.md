@@ -179,6 +179,18 @@ Verify admitted activity keeps its durable ID with zero automatic full reads for
 
 The deletion shipped in #5770. Three fixed-response Build pairs removed the same two requests in the running phase with exact output parity. The live Build witness kept the same admitted turn through render and reload. The host recorded no full-history or retry-context requests before durable completion. [Matched pairs and live receipt](../Reports/REPORT-send-to-saved-reply-observability.md#after-skipping-full-receipts-for-running-turns)
 
+### App proof of captured dispatch bytes
+
+The latest Build recap recorded five guarded controller SDK entries totaling **2.660 s** inside the foreground App scope. Its writer-selection settlement took **1.641 s**. Both use the captured prompt-reference proof. These totals include lock, commit and append work. They do not isolate the prompt read. [Production trace](../Reports/evidence/live-build-lightweight-delivery-6be1fc0be96.json)
+
+| Step and owner | Decision and reason |
+| --- | --- |
+| Protected prompt-reference lookup by the App trace store | **Project only the matching references in SQL.** The caller consumes one typed reference and fails on a second match. Transferring and decoding complete traces also moved source passages and unrelated model observations. Scan the same Turn's attempts because a new attempt can depend on its original opening reference. Two distinct captures for the same provider attempt make the proof ambiguous. |
+| Locked request-byte proof at pending work and SDK entry | **Retain.** Match UTF-8 size and digest plus the provider attempt, model, API mode and serializer to the recorded authorization. A changed SDK body or missing or conflicting capture must refuse before transport. Keep this lookup inside the caller's claim and authorization transaction. Do not reuse a projected reference across calls. |
+| Capture used to prove selected evidence and the protected controller response | **Retain the separate projection for its consumer.** Writer selection verifies which acquired evidence was offered and the exact response supporting the settled selection. A single prompt reference cannot supply these observations. |
+
+Verify one projection query, a valid reference retained across an attempt change, duplicate and malformed capture refusal, and exact prepared request parity through the writer-off stop. Compare projected payload size and local query time with the old read and preserve the latest signed-in trace.
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.

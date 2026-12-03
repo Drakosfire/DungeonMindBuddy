@@ -17,6 +17,25 @@ from tests.test_surface_native_context import provenance_for
 from tests.test_surface_native_turn_records import retained, stored_row, submission
 
 
+def prompt_reference_rows(sql, args, turn_id, observations):
+    from types import SimpleNamespace
+
+    normalized = ' '.join(sql.split())
+    assert normalized.startswith('SELECT observation FROM agent.turn_context_trace ')
+    assert "jsonb_array_elements(payload->'observations')" in normalized
+    assert 'WHERE turn_id = %s' in normalized
+    assert "jsonb_typeof(observation) <> 'object'" in normalized
+    assert "observation->>'kind' = 'prompt_reference'" in normalized
+    assert "observation->>'provider_attempt_id' = %s" in normalized
+    assert normalized.endswith('LIMIT 2')
+    assert len(args) == 2 and args[0] == turn_id
+    assert isinstance(args[1], str) and str(UUID(args[1])) == args[1]
+    matching = [observation for observation in observations
+        if not isinstance(observation, dict) or (
+            observation.get('kind') == 'prompt_reference'
+            and str(observation.get('provider_attempt_id')) == args[1])]
+    return SimpleNamespace(fetchall=lambda: [(observation,) for observation in matching[:2]])
+
 def pending_submission(*, with_source=False, lore_page=False):
     receipt, policy = pending_execution_pair(with_source=with_source)
     if lore_page:
@@ -1267,9 +1286,8 @@ def pending_page_dispatch_harness(monkeypatch):
     def query(sql, args):
         if sql == 'SELECT 1 FROM agent.turn_retry WHERE predecessor_id=%s':
             return state.leaf_query(sql, args)
-        assert state.depth == 1 and args == (state.turn.turn_id,)
-        assert sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s'
-        return SimpleNamespace(fetchall=lambda: [({'observations': [state.prompt] * state.prompt_count},)])
+        assert state.depth == 1
+        return prompt_reference_rows(sql, args, state.turn.turn_id, [state.prompt] * state.prompt_count)
     state.conn.execute = query
     def run(*, authorization=auth, request=raw, first_request=initial):
         return state.service.authorize_pending_app_page_selection(state.turn.world_id,
@@ -1418,10 +1436,9 @@ def pending_sdk_entry_harness(monkeypatch):
     def query(sql, args):
         if sql == 'SELECT 1 FROM agent.turn_retry WHERE predecessor_id=%s':
             return state.leaf_query(sql, args)
-        assert state.depth == 1 and args == (state.turn.turn_id,)
-        assert sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s'
-        return SimpleNamespace(fetchall=lambda: [({'observations': [state.prompt] +
-            [state.sdk_prompt] * state.sdk_prompt_count},)])
+        assert state.depth == 1
+        return prompt_reference_rows(sql, args, state.turn.turn_id,
+            [state.prompt] + [state.sdk_prompt] * state.sdk_prompt_count)
     state.conn.execute = query
     entry = t.ProviderOutcomeEventV1(kind='provider_outcome', event_id=uuid4(), sequence=6,
         provider_attempt_id=authorization.provider_attempt_id, outcome='sdk_entered')
@@ -1613,9 +1630,8 @@ def pending_selection_service_harness(monkeypatch):
         if sql == 'SELECT 1 FROM agent.turn_retry WHERE predecessor_id=%s':
             return state.leaf_query(sql, args)
         assert state.depth == 1
-        if sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s':
-            assert args == (state.turn.turn_id,)
-            return SimpleNamespace(fetchall=lambda: [(state.stored_trace,)])
+        if 'SELECT observation' in sql:
+            return prompt_reference_rows(sql, args, state.turn.turn_id, state.stored_trace['observations'])
         assert sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s'
         assert args == (state.turn.turn_id, state.turn.attempt)
         return SimpleNamespace(fetchone=lambda: (state.stored_trace,))
@@ -1911,8 +1927,8 @@ def pending_initial_opening_harness(monkeypatch):
     def query(sql, args):
         if sql == 'SELECT 1 FROM agent.turn_retry WHERE predecessor_id=%s':
             return state.leaf_query(sql, args)
-        assert sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s' and args == (state.turn.turn_id,)
-        return SimpleNamespace(fetchall=lambda: [(state.opening_trace.model_dump(mode='json', by_alias=True),)])
+        return prompt_reference_rows(sql, args, state.turn.turn_id,
+            state.opening_trace.model_dump(mode='json', by_alias=True)['observations'])
     state.conn.execute = query
     def open_request(*, event=first, raw=None, prompt_record=prompt):
         return state.service.authorize_pending_build_opening_with_prompt(state.turn.world_id,
@@ -2314,8 +2330,8 @@ def pending_transport_case(monkeypatch):
     def query(sql, args):
         if sql == 'SELECT 1 FROM agent.turn_retry WHERE predecessor_id=%s':
             return state.leaf_query(sql, args)
-        assert sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s' and args == (BUILD_TURN_ID,)
-        return SimpleNamespace(fetchall=lambda: [(state.trace.model_dump(mode='json', by_alias=True),)])
+        return prompt_reference_rows(sql, args, BUILD_TURN_ID,
+            state.trace.model_dump(mode='json', by_alias=True)['observations'])
     state.conn.execute = query
     def prompt_store(payload, *, digest, size):
         assert payload == raw.decode() and digest == sha256(raw).hexdigest() and size == len(raw)
@@ -2631,9 +2647,7 @@ def pending_app_runtime_case(monkeypatch, *, seed=None, initial_request_json=Non
         if sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s':
             assert args == (state.turn.turn_id, state.turn.attempt)
             return SimpleNamespace(fetchone=lambda: (payload,))
-        assert sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s'
-        assert args == (state.turn.turn_id,)
-        return SimpleNamespace(fetchall=lambda: [(payload,)])
+        return prompt_reference_rows(sql, args, state.turn.turn_id, payload['observations'])
     state.conn.execute = query
     def append_observation(*, observation, **binding):
         assert binding['expected_revision'] == state.turn.revision
@@ -4352,9 +4366,9 @@ def pending_app_coverage_service_case(monkeypatch):
     def query(sql,args):
         if sql=='SELECT 1 FROM agent.turn_retry WHERE predecessor_id=%s':return state.leaf_query(sql,args)
         assert state.depth==1
-        if sql=='SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s':
-            assert args==(state.turn.turn_id,)
-            return SimpleNamespace(fetchall=lambda:[({'observations':[state.prompt]+[state.sdk_prompt]*state.sdk_prompt_count},)])
+        if 'SELECT observation' in sql:
+            return prompt_reference_rows(sql, args, state.turn.turn_id,
+                [state.prompt] + [state.sdk_prompt] * state.sdk_prompt_count)
         assert sql=='SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s'
         assert args==(state.turn.turn_id,state.turn.attempt)
         return SimpleNamespace(fetchone=lambda:(state.coverage_trace,))
@@ -4668,8 +4682,8 @@ def configure_pending_rules_storage(state):
             return SimpleNamespace(fetchone=lambda: (state.capture_status,))
         if sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s':
             return SimpleNamespace(fetchone=lambda: (state.writer_trace,))
-        if sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s':
-            return SimpleNamespace(fetchall=lambda: [(state.writer_trace,)])
+        if 'SELECT observation' in sql:
+            return prompt_reference_rows(sql, args, state.turn.turn_id, state.writer_trace['observations'])
         if 'UPDATE agent.turn_rules_execution SET revision=revision+1,payload=%s' in sql:
             if state.rules_cas_failure:
                 return SimpleNamespace(rowcount=0)
@@ -4977,9 +4991,8 @@ def pending_native_dispatch_case(monkeypatch, *, select_rules=False):
         def query(sql, args):
             if sql == 'SELECT 1 FROM agent.turn_retry WHERE predecessor_id=%s': return state.leaf_query(sql, args)
             assert state.depth == 1
-            if sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s':
-                assert args == (state.turn.turn_id,)
-                return SimpleNamespace(fetchall=lambda: [({'observations': [state.native_prompt] * state.prompt_count},)])
+            if 'SELECT observation' in sql:
+                return prompt_reference_rows(sql, args, state.turn.turn_id, [state.native_prompt] * state.prompt_count)
             assert sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s'
             assert args == (state.turn.turn_id, state.turn.attempt)
             return SimpleNamespace(fetchone=lambda: (state.native_trace,))

@@ -52,6 +52,32 @@ def _trace_row(conn, turn_id: UUID, attempt: int):
     ).fetchone()
 
 
+def read_unique_prompt_reference(
+    conn, turn_id: UUID, provider_attempt_id: UUID,
+) -> TracePromptReference:
+    """Prove a unique capture, including an opening retained from another attempt."""
+    # Return structurally invalid items as well so the reference check still fails closed.
+    rows = conn.execute(
+        """
+        SELECT observation
+        FROM agent.turn_context_trace
+        CROSS JOIN LATERAL jsonb_array_elements(payload->'observations') AS item(observation)
+        WHERE turn_id = %s AND (
+            jsonb_typeof(observation) <> 'object'
+            OR (observation->>'kind' = 'prompt_reference' AND observation->>'provider_attempt_id' = %s)
+        )
+        LIMIT 2
+        """,
+        (turn_id, str(provider_attempt_id)),
+    ).fetchall()
+    if len(rows) != 1:
+        raise ApplicationStateValidationError('Pending dispatch requires its unique captured prompt')
+    try:
+        return TracePromptReference.model_validate_json(json.dumps(rows[0][0]))
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise ApplicationStateValidationError(str(exc)) from exc
+
+
 def _save_trace(conn, trace: TurnContextTraceV1) -> None:
     with storage_phase("context_trace_payload_projection"):
         payload = Jsonb(trace.model_dump(mode="json", by_alias=True))
