@@ -1,6 +1,6 @@
 # ONBOARD: grant the Graph journal runtime access
 
-Status: ACTIVE. Alan authorized fixing new-World Graph creation and deployment.
+Status: DELIVERED. Alan authorized fixing new-World Graph creation and deployment.
 Production smoke of merged #5607 found that `dmb_app_runtime` has no privileges
 on `application_state.native_graph_explorer_operations`; prepare and recovery
 therefore return 503. The journal and ownership checks already exist.
@@ -18,3 +18,7 @@ journal's reserve, checkpoint, read, update and denial of deletion. Review the
 exact change independently. For the existing host, verify the target and
 recovery posture before applying the reviewed permission repair; use Actions
 for production image cutovers. Verify the retained live operation afterward.
+
+## Delivery evidence
+
+Merged in [PR #5611](https://github.com/Drakosfire/DungeonMindBuddy/pull/5611). The reviewed grant was applied to production and its allowed and denied privileges verified. The previously pending trial node operation recovered and the created person survived reload.

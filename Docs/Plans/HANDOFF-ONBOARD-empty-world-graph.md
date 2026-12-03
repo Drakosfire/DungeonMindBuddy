@@ -1,6 +1,6 @@
 # ONBOARD: open a new World's Graph
 
-Status: ACTIVE. Alan authorized fixing the new World Graph and Play blockers.
+Status: DELIVERED. Alan authorized fixing the new World Graph and Play blockers.
 Serial slice, based on `origin/main` at `56f2f16763`: initialize the exact
 owner's reserved native Graph on opening Graph, including a safe retry after an
 interrupted initialization. Existing source-only history must be preserved;
@@ -18,3 +18,7 @@ Graph readback using focused isolated tests. Review the cumulative diff and
 obtain independent exact-head review before merging. The production change
 creates durable native state; apply the relevant recovery and compatibility
 checks before deployment.
+
+## Delivery evidence
+
+Merged in [PR #5605](https://github.com/Drakosfire/DungeonMindBuddy/pull/5605) and deployed in [Actions](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46996477049). The trial World opened its Graph; owner and conflict cases were checked at the hosted boundary.
