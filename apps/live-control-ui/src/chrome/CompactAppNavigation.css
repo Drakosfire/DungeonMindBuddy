@@ -33,6 +33,7 @@
 .app-nav-world-context .app-world-selector > button { max-width: min(240px, 100%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .app-nav-world-context .app-world-selector__menu { left: auto; right: 0; max-width: calc(100vw - 32px); min-width: min(14rem, calc(100vw - 32px)); }
 .app-nav-world-context .app-world-graph-status { flex: 0 0 auto; }
+.app-world-graph-status__notice { flex: 1 0 100%; color: var(--ui-text-secondary); font-size: .8rem; line-height: 1.4; }
 @media (max-width: 900px) {
   .app-site-nav.app-site-nav--compact[data-expanded="true"] { flex-wrap: wrap; }
   .app-site-nav--compact[data-expanded="true"] .app-site-nav__routes { flex: 1 0 calc(100% - 44px); flex-wrap: wrap; overflow: visible; }

@@ -56,6 +56,27 @@ it("opens the existing native inspector directly from chrome", async () => {
   expect(postWorldGraphProjection).not.toHaveBeenCalled();
 });
 
+it("explains an unavailable canvas and clears the notice once focus succeeds", () => {
+  const view = render(<><AppChromeWorldGraphStatus activeRoute="graph" /></>);
+  const action = screen.getByRole("button", { name: "Focus graph for Elderwyld" });
+  fireEvent.click(action);
+  expect(screen.getByRole("status")).toHaveTextContent("Couldn’t focus the canvas");
+  view.rerender(<><AppChromeWorldGraphStatus activeRoute="graph" /><main id="loaded-native-graph-canvas" tabIndex={-1}>Loaded graph</main></>);
+  fireEvent.click(screen.getByRole("button", { name: "Focus graph for Elderwyld" }));
+  expect(document.getElementById("loaded-native-graph-canvas")).toHaveFocus();
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+});
+
+it("clears unavailable-canvas feedback when switching Worlds", () => {
+  const view = render(<AppChromeWorldGraphStatus activeRoute="graph" />);
+  fireEvent.click(screen.getByRole("button", { name: "Focus graph for Elderwyld" }));
+  expect(screen.getByRole("status")).toBeInTheDocument();
+  selected.world = { kind: "managed", worldId: "other", name: "Other World", documentId: null };
+  view.rerender(<AppChromeWorldGraphStatus activeRoute="graph" />);
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Focus graph for Other World" })).toBeInTheDocument();
+});
+
 it("targets the canvas on the Graph page without opening a separate graph dialog", () => {
   render(<><AppChromeWorldGraphStatus activeRoute="graph" /><main id="loaded-native-graph-canvas" tabIndex={-1}>Loaded graph</main></>);
   const target = screen.getByRole("button", { name: "Focus graph for Elderwyld" });
