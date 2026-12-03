@@ -3128,7 +3128,7 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == authorization:
                     return turn, False
                 raise ApplicationStateConflictError('Pending writer selection reused a changed authorization')
-            return self._append_pending_checked(conn, turn, authorization, expected_revision,
+            return self._append_pending_writer_selection(conn, turn, authorization, expected_revision,
                 authorize_current_access=authorize_current_access)
 
     def record_pending_build_writer_selection(self, world_id, conversation_id, turn_id, *,
@@ -3163,8 +3163,18 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:
                 raise ApplicationStateConflictError('Current App access changed during retained selection')
-            return self._append_pending_checked(conn, turn, selection, expected_revision,
+            return self._append_pending_writer_selection(conn, turn, selection, expected_revision,
                 authorize_current_access=authorize_current_access)
+
+    def _append_pending_writer_selection(self, conn, turn, event, expected_revision, *,
+                                         authorize_current_access):
+        from .native_execution import SurfaceNativeExecutionV1
+
+        if (type(turn.graph_context_execution) is SurfaceNativeExecutionV1
+                and _locked_pending_append_input(turn, authorize_current_access) is not None):
+            return self._append_pending_retrieval_suffix(conn, turn, (event,))
+        return self._append_pending_checked(conn, turn, event, expected_revision,
+            authorize_current_access=authorize_current_access)
 
     def admit_pending_build_prior_body_evidence(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, authorize_current_access):

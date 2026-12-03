@@ -3393,6 +3393,22 @@ def test_pending_writer_selection_cannot_use_generic_append(monkeypatch):
         assert state.persisted == 2 and state.materialized == 0
 
 
+def test_pending_writer_selection_revalidates_after_open_access_callback(monkeypatch):
+    from application_state.errors import ApplicationStateValidationError
+
+    with pending_writer_runtime_case(monkeypatch, shared=True) as (state, adapter, selector, _):
+        access_calls = []
+        def authorize(conn, turn, pages):
+            access_calls.append(pages)
+            if len(access_calls) == 2:
+                turn.graph_context_execution.events[0].sequence += 1
+            return state.authorize(conn, turn, pages)
+        adapter.pending_build_access = authorize
+        with pytest.raises(ApplicationStateValidationError):
+            selector.settle_empty()
+        assert len(access_calls) == 2 and state.persisted == 1
+
+
 @pytest.mark.parametrize('field,value', [('expected_attempt', True), ('expected_attempt', 0),
     ('expected_attempt', '1'), ('expected_revision', True), ('expected_revision', 0), ('expected_revision', 3.0)])
 def test_pending_writer_selection_requires_strict_positive_claim_integers_before_io(monkeypatch, field, value):
