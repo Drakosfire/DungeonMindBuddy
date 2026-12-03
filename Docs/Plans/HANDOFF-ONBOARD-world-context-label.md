@@ -1,0 +1,5 @@
+# ONBOARD: Name the selected World in navigation
+
+Status: ACTIVE under the navigation-readiness goal. Serial slice based on `origin/main` at `3c4d790fc37` on `codex/onboard-world-context-label`. Open World and navigation PRs were checked for overlap; no production runtime or data is leased.
+
+A fresh simulated creator saw an existing World name but was unsure whether a new page would be mixed into that World. Give the selected World switcher a visible **World:** prefix so the name is identifiable as the active context. Keep the full accessible name, arrow and existing chooser behavior, and do not duplicate the word in Choose World or Opening World states. Own `WorldSelector.tsx`, its focused tests, `CompactAppNavigation.css`, this handoff and the navigation report. Check selected, empty, loading and unavailable states, long names and the arrow at desktop and narrow widths, obtain independent exact-head review, and verify the live header. This clarifies the current context; it does not claim to explain the entire page-to-Plan workflow or World isolation.
