@@ -548,6 +548,37 @@ Source-shaped recording added **5.3–5.9 ms** for host spans, **2.4–2.8 ms** 
 
 A concurrent attempt timed out after **40 s** without a paired report. The Build request dispatched its first Jev before an intervening deployment and had no captured terminal record. A retry of the replay refused the stale image pin. On the successor, **Retry exact saved turn** ended before another Jev dispatch and the UI still showed recovery. Neither completed component replay coincided with a timed live retrieval turn. The timeout cause and production Send-to-render overhead remain open. [Interrupted attempt and hosting receipts](https://github.com/Drakosfire/DungeonMindBuddy/pull/5647#issuecomment-7366791616)
 
+#### Ordinary fixed-response pairs on the serving host
+
+The pilot ran the worker from the immutable Buddy image serving `43472c882d7` and used its compiled UI bundle with the same diagnostic constructor switch in both arms. The browser drove ordinary Build Send over a private loopback tunnel. The isolated worker used local fixture authentication, one disposable PostgreSQL App clone reset between arms, synthetic Core fixtures and fixed Jev and writer responses. The worker used production Docker log rotation. The serving container stayed healthy at the same image before and after the run. Its logs recorded 20 request receipts and zero turn POST receipts during the pilot window. The owned worker, App clone and tunnel were removed. The setup measures the ordinary app path on the serving host under its ambient load. Live authentication, overlapping production turns, production data contention and variable provider timing remain outside the comparison. [Serving deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47037425714)
+
+All four pilot replies saved and reopened with identical product records within each pair. The matched source pair preserved the same reads, writes, provider calls and request counts. Each arm recorded **880 SELECT tags and 105 commits on the POST**, **six fixed Jev calls**, **one fixed writer call**, and the same Core work. Tracing-on retained **85 of 85 spans** in **70,015 bytes**. The anchored pair matched the POST work and saved reply, while the on arm issued more overlapping history and retry reads, accounting for **89 additional SELECT tags and 24 commits** across the full browser window. Its saved-render difference is excluded from the matched comparison.
+
+| Pilot pair | Dispatch | First Jev | Verified writer-ready | First usable | Saved render |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Matched source, on minus off | +0.5 ms | +168.8 ms | +619.0 ms | +830.2 ms | +726.8 ms |
+| Anchored, different browser workload | +271.9 ms | +1,069.6 ms | +4,652.3 ms | +5,437.6 ms | +6,192.4 ms |
+
+The source pair's browser-to-host offset bounds were **44.9–45.7 ms** wide. Its on arm spent **19.9 ms** encoding the primary trace and **0.4 ms** in synchronous emission. Opening the visualizer after saved render exposed the tabs in **1.2 ms** for either arm. The timeline rendered **576.7 ms** after its click with tracing on and **506.6 ms** with tracing off. The pilot has one matched source pair, so sampling variance and the detectable difference remain unestimated.
+
+In the first attempt, a **9 s** browser watchdog expired before saved render on three arms. One anchored off arm saved and reopened. The timeouts and subsequent worker stream failures are preserved outside the qualified sample. The completed pilot used a **40 s** watchdog in both arms. Earlier setup failures involved an occupied loopback port and an omitted pytest isolation plugin.
+
+The four-row pilot sample SHA-256 is `74471b14566dc7e50403978ee6c0d78e03ea7f4d3089a641d7a5b8e19d72d40a`. Its serving-image and cleanup receipt is `a72fe7ebe8eaa974038b64b43478f4dea7f27c943c56ee9b1f5c2f8a410eeffa`.
+
+Three additional alternating pairs per shape completed on the same serving image with the same watchdog. All 12 repeated arms saved and reopened. Together the two completed runs matched all eight POST workloads and their product records. Each anchored POST recorded **307 SELECT tags and 46 commits** with two fixed Jev calls and one fixed writer call. Every source POST retained the pilot's counts. Four pairs differed in full-window reads. The three additional source pairs varied by **−41 to +82 SELECT tags** and **−11 to +22 commits** between on and off. Those differences came from browser GETs. The three repeated anchored pairs matched both POST and whole-window work.
+
+| From browser Send | Three matched anchored pairs, median on minus off | Anchored detectable difference | Matched source pilot |
+| --- | ---: | ---: | ---: |
+| Dispatch | −6.5 ms | 349 ms | +0.5 ms |
+| First Jev | +72.4 ms | 1,919 ms | +168.8 ms |
+| Verified writer-ready | −504.0 ms | 1,276 ms | +619.0 ms |
+| First usable | −217.9 ms | 685 ms | +830.2 ms |
+| Saved render | −139.1 ms | 875 ms | +726.8 ms |
+
+Detectable differences use the paired standard error, the two-sided 95% t critical value, and the normal 80% power term. The anchored saved-render differences ranged from **−541.3 to +32.4 ms** and the paired-mean 95% interval was **−947.5 to +515.5 ms**. The source sample remains one fully matched pair. Browser-to-host offset bounds across all completed arms were **42.9–45.7 ms** wide, separate from sampling variation. Across all eight on arms the recorded medians for encoding and synchronous emission were **9.4 and 0.5 ms** anchored and **17.9 and 0.7 ms** source. Every on arm retained all spans and every off arm suppressed the diagnostic trace. Visualizer tabs opened **1.0–1.2 ms** after disclosure, and the timeline appeared **424.2–585.3 ms** after its click, measured after saved render in both arms.
+
+The serving container stayed healthy at the pinned image during the repeat, with 39 live request receipts and zero live turn POST receipts in that window. Both completed fixture owners verified App clone removal. The repeated sample SHA-256 is `bb27993d5793a0e002a123d5540d1a83bd1b0a4d1d3655f9d70b042786fd1f5d` and its serving-image and cleanup receipt is `5093a0aa21c7e979c95d059b7a6977fa8502e17f22a33e5398eb12282faf83bf`. These samples verify workload parity at the POST boundary and quantify the sensitivity of the anchored end-to-end comparison. Repeated matched source results and the effect of live production contention remain open.
+
 #### Production span retention
 
 The retention change raised the one allowlisted record to **80,000 UTF-8 bytes**. The deployed sink uses `json-file` with three 10 MB files. In 24 local alternating pairs, the anchored event was identical at **28,027 bytes** with both caps. A pressure shape using production App, work and provider rows and comparable spans grew from **47,989 to 71,448 bytes**, retaining all 77 spans. All **48 pressure events** read back exactly through the disposable Docker sink. Median paired synchronous logging return increased **0.0055 ms**, with a range of **−1.4474 to +0.0737 ms**. This measures pre-encoded records on the local sink. [Exact Docker and component evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/5626#issuecomment-7363792338)
