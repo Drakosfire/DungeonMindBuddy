@@ -69,7 +69,6 @@ def test_same_sdk_input_and_output_preserve_actual_work_and_native_authority(sur
     context,record,work=work_case(surface,draft=draft,selected=selected)
     stored,auth,proof,frame=produce(context,record,work)
     bind = native_writer._validate_writer_binding
-    dump = type(stored).model_dump_json
     bindings = 0
 
     def count_binding(receipt, execution):
@@ -77,15 +76,16 @@ def test_same_sdk_input_and_output_preserve_actual_work_and_native_authority(sur
         bindings += 1
         return bind(receipt, execution)
 
-    def dump_after_binding(execution, *args, **kwargs):
-        assert bindings == 2, 'Do not serialize the execution before binding its writer prefix'
-        return dump(execution, *args, **kwargs)
+    def unexpected_execution_json(*args, **kwargs):
+        raise AssertionError('Bound work projection must reuse the decoded writer prefix')
 
     with monkeypatch.context() as check:
         check.setattr(native_writer, '_validate_writer_binding', count_binding)
-        check.setattr(type(stored), 'model_dump_json', dump_after_binding)
+        check.setattr(type(stored), 'model_dump_json', unexpected_execution_json)
+        assert model_work_frame(context, record, **work) == frame
+        assert bindings == 1
         evidence=verify_input_records(context,stored,auth,proof['prepared_request_json'],**work)
-    assert bindings == 2
+    assert bindings == 3
     result=normalize_output(context,stored,auth,**proof)
     assert evidence.work_frame==frame
     assert not evidence.body_excerpts and not evidence.native_assertions and not evidence.native_statements

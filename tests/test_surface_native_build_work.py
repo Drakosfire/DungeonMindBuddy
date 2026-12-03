@@ -189,6 +189,15 @@ def test_actual_work_projection_reuses_body_alias_without_donating_draft_authori
     assert json.dumps(frame,ensure_ascii=False).count('Saved orchid 🌸.')==1
 
 
+def test_standalone_work_projection_refuses_unvalidated_event_sequence():
+    context, root, _, _, _ = case()
+    last = root.events[-1].model_copy(update={'sequence': len(root.events)})
+    forged = root.model_copy(update={'events': [*root.events[:-1], last]})
+
+    with pytest.raises(ValueError, match='sequence'):
+        primary.native_work_frame(forged, context.work_context.source_basis)
+
+
 @pytest.mark.parametrize('mutation',['draft_text','draft_id','saved_text','saved_id','saved_extent','numeric_type',
     'basis','role','extra_lane','model','duplicate_frame','hidden_tool','legacy_input'])
 def test_native_sdk_work_proof_rejects_substituted_frame_or_inclusion(mutation):
