@@ -1278,3 +1278,83 @@ def test_hosted_recap_admission_lock_closes_its_dedicated_connection(monkeypatch
     assert connection.autocommit is True
     assert connection.execute.call_args.args[1] == ("native-recap-admission:test-admission",)
     connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize("case", ["current", "denied", "query", "missing"])
+def test_hosted_context_trace_timing_records_only_the_existing_read(case, monkeypatch, caplog):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    from application_state.errors import ApplicationStateNotFoundError
+    from application_state.storage_observation import storage_phase
+    from fastapi.testclient import TestClient
+    from apps.live_control_server.main import HOSTED_WORLD_SCOPE_RESOLVERS, HostedRequestTiming
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.services import hosted_native_graph_access as access
+
+    principal = DmsPrincipal("synthetic-managed-user")
+    world, turn_id = "world-alpha", uuid4()
+    pattern = "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace"
+
+    def read(**_binding):
+        with storage_phase("sql_select"):
+            if case == "missing":
+                raise ApplicationStateNotFoundError("synthetic private error")
+            return []
+
+    def owned_world(_subject, world_id):
+        with storage_phase("sql_select"):
+            return SimpleNamespace(world_id=world_id)
+
+    def owner(_world):
+        with storage_phase("sql_select"):
+            return principal.subject
+
+    store = Mock(side_effect=read)
+    monkeypatch.setattr(access, "_owned_world", owned_world)
+    monkeypatch.setattr(access.catalog, "get_world_owner", owner)
+    monkeypatch.setattr(agent, "_verified_world_id", lambda value: value)
+    monkeypatch.setattr(agent, "_conversation_service", lambda _request: SimpleNamespace(list_context_trace_attempts=store))
+    app = FastAPI()
+    app.state.dms_principal_resolver = _resolver(None if case == "denied" else principal)
+    app.add_api_route(pattern, agent.get_world_turn_context_trace, methods=["GET"])
+    install_hosted_request_boundary(app, world_scope_resolvers={
+        ("GET", pattern): HOSTED_WORLD_SCOPE_RESOLVERS[("GET", pattern)],
+    })
+    app.add_middleware(HostedRequestTiming)
+
+    path = pattern.format(world_id=world, turn_id=turn_id)
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        response = TestClient(app).get(path + ("?world_id=synthetic-private-selector" if case == "query" else ""))
+    [line] = [r.getMessage() for r in caplog.records if "context_trace_timing=" in r.getMessage()]
+    receipt = json.loads(line.split("context_trace_timing=", 1)[1])
+    assert all(secret not in line for secret in (world, principal.subject, "synthetic private", "synthetic-private-selector"))
+    assert receipt["request_start_monotonic_ms"] > 0
+    assert receipt["body_bytes"] == len(response.content)
+    offsets = receipt["offsets_ms"]
+    assert offsets["response_body_sent"] <= offsets["request_exit"]
+    header = "x-buddy-context-trace-request"
+
+    if case == "current":
+        assert response.status_code == 200 and response.json()["attempts"] == []
+        assert receipt["trace_id"] == response.headers[header]
+        assert receipt["durable_turn_id"] == str(turn_id) and receipt["rows"] == 0
+        assert offsets["hosted_principal_end"] <= offsets["context_trace_world_access_start"]
+        assert offsets["context_trace_world_access_end"] <= offsets["context_trace_route_scope_start"]
+        assert offsets["context_trace_route_scope_end"] <= offsets["context_trace_snapshot_start"]
+        assert offsets["context_trace_snapshot_end"] <= offsets["context_trace_response_start"]
+        assert offsets["context_trace_response_end"] <= offsets["handler_return"] <= offsets["response_start"]
+        for phase in ("context_trace_world_access", "context_trace_route_scope", "context_trace_snapshot"):
+            assert receipt["app_storage"][phase]["sql_select"]["count"] == 1
+        store.assert_called_once_with(world_id=world, turn_id=turn_id)
+    else:
+        assert response.status_code == {"denied": 401, "query": 403, "missing": 404}[case]
+        assert header not in response.headers and "durable_turn_id" not in receipt
+        assert str(turn_id) not in line and "context_trace_response_start" not in offsets
+        if case == "missing":
+            store.assert_called_once_with(world_id=world, turn_id=turn_id)
+            assert receipt["app_storage"]["context_trace_snapshot"]["sql_select"]["failures"] == 1
+        else:
+            store.assert_not_called()
+            assert "context_trace_snapshot_start" not in offsets

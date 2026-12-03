@@ -474,6 +474,13 @@ async def resolve_hosted_conversation_world(request: Request) -> str:
     return world.world_id
 
 
+async def resolve_hosted_context_trace_world(request: Request) -> str:
+    timing = getattr(request.state, "agent_read_http_timing", None)
+    measure = timing.measure_storage if timing is not None else nullcontext
+    with measure("context_trace_world_access"):
+        return await resolve_hosted_conversation_world(request)
+
+
 async def resolve_hosted_chat_turn(request: Request) -> str:
     from apps.live_control_server.models.agent_turn import AgentTurnRequest, AgentTurnWorldOwner
 

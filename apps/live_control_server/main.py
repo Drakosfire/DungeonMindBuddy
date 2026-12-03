@@ -25,6 +25,7 @@ from apps.live_control_server.routes.conversation_library import router as conve
 from apps.live_control_server.routes.conversation_work_plans import router as conversation_work_plans_router
 from apps.live_control_server.routes.rules_lookup import router as rules_lookup_router
 from apps.live_control_server.services.agent_turn_http_timing import (
+    CONTEXT_TRACE_REQUEST_HEADER,
     HISTORY_REQUEST_HEADER,
     PLAN_REVISION_REQUEST_HEADER,
     AgentReadHttpTiming,
@@ -170,6 +171,7 @@ from apps.live_control_server.services.hosted_native_graph_access import (
     resolve_hosted_combat_encounter,
     resolve_hosted_connected_page,
     resolve_hosted_conversation_world,
+    resolve_hosted_context_trace_world,
     resolve_hosted_source_evidence_extension,
     resolve_hosted_native_publication,
     resolve_hosted_source_statement_publication,
@@ -360,7 +362,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/native-source-sections/{citation_index}"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/related-pages/{read_id}"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/saved-sections/{segment_index}/{section_event_id}"): resolve_hosted_conversation_world,
-    ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace"): resolve_hosted_conversation_world,
+    ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace"): resolve_hosted_context_trace_world,
     ("POST", "/api/live/agent/worlds/{world_id}/conversation/lore-pages/review"): resolve_hosted_conversation_world,
     ("POST", "/api/live/agent/worlds/{world_id}/conversation/lore-pages/confirm"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/connected-page-origin"): resolve_hosted_conversation_world,
@@ -574,6 +576,7 @@ _HISTORY_TIMING_PATH = re.compile(
     r"/api/live/agent/worlds/[^/]+/(?:conversation|conversations/(?:active/messages|[^/]+/retry-context))"
 )
 _PLAN_REVISION_TIMING_PATH = re.compile(r"/api/live/workspace-documents/[^/]+/committed-revision")
+_CONTEXT_TRACE_TIMING_PATH = re.compile(r"/api/live/agent/worlds/[^/]+/conversation/turns/[^/]+/context-trace")
 
 
 class HostedRequestTiming:
@@ -602,6 +605,9 @@ class HostedRequestTiming:
             elif _PLAN_REVISION_TIMING_PATH.fullmatch(scope["path"]):
                 read = AgentReadHttpTiming(started, receipt_header=PLAN_REVISION_REQUEST_HEADER,
                                            log_key="plan_revision_timing")
+            elif _CONTEXT_TRACE_TIMING_PATH.fullmatch(scope["path"]):
+                read = AgentReadHttpTiming(started, receipt_header=CONTEXT_TRACE_REQUEST_HEADER,
+                                           log_key="context_trace_timing")
             if read is not None:
                 timing = read
                 scope.setdefault("state", {})["agent_read_http_timing"] = read
