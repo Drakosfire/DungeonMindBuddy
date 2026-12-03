@@ -11,6 +11,7 @@ import { deleteBuildStatblock, listPdfStatblockReviews, listWorldMechanicsAssoci
 import { buildSavedStatblockHref, readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
 import type { WorkspaceDocumentRecord } from "../api/types";
 import { formatReviewCampaignLabel } from "../graphLens/sessionCampaignContext";
+import { BUILD_STUDIO_ACTION, type BuildStudioAction } from "./buildStudioActions";
 import "./buildDocumentPicker.css";
 import {
   BUILD_KNOWN_CAMPAIGN_IDS,
@@ -64,6 +65,14 @@ export function BuildDocumentSelector({
   onSelect,
 }: BuildDocumentSelectorProps) {
   const guest = guestBuildActive();
+  const pickerOpener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const open = (event: Event) => {
+      if ((event as CustomEvent<BuildStudioAction>).detail === "open") trigger.current?.click();
+    };
+    window.addEventListener(BUILD_STUDIO_ACTION, open);
+    return () => window.removeEventListener(BUILD_STUDIO_ACTION, open);
+  }, []);
   const selectedWorld = useSelectedWorld();
   const [query, setQuery] = useState("");
   const [catalogRequestedFor, setCatalogRequestedFor] = useState<string | null>(null);
@@ -311,7 +320,8 @@ export function BuildDocumentSelector({
     setDeleteError("");
     if (dialog.current?.close) dialog.current.close();
     else dialog.current?.removeAttribute("open");
-    (directDeleteId ? directDeleteTrigger : trigger).current?.focus();
+    const returnFocus = pickerOpener.current?.isConnected ? pickerOpener.current : trigger.current;
+    (directDeleteId ? directDeleteTrigger.current : returnFocus)?.focus();
   }
 
   function showDialog() {
@@ -335,6 +345,8 @@ export function BuildDocumentSelector({
   }
 
   function openPicker() {
+    if (dialog.current?.open) return;
+    pickerOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setCatalogRequestedFor(worldId ?? null);
     setCategory("Recent");
     setQuery("");
@@ -382,12 +394,13 @@ export function BuildDocumentSelector({
 
   return (
     <div className="build-document-selector build-document-selector--context" data-testid="build-document-selector">
-      <button ref={trigger} type="button" className="surface-context-action" data-testid="build-document-select"
+      <button ref={trigger} type="button" className="surface-context-action surface-navbar-icon surface-navbar-icon--labeled" data-testid="build-document-select"
         data-guided-control="source" aria-label="Open document" title="Open document" aria-haspopup="dialog" disabled={switching} onClick={openPicker}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M3 18V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2M3 18l2-7h17l-2 7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
         </svg>
+        <span aria-hidden="true">Open</span>
       </button>
       {directStatblockId && <button ref={directDeleteTrigger} type="button" className="surface-context-action" aria-label="Delete statblock"
         disabled={switching} onClick={openDirectDelete}>Delete</button>}

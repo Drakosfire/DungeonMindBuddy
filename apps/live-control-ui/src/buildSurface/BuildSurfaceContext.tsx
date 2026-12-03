@@ -8,7 +8,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { BuildDraftRecovery } from "./buildMarkdownCanvasAdapter";
-import { BUILD_STUDIO_ACTION, requestBuildStudioAction, type BuildStudioAction } from "./buildStudioActions";
+import { requestBuildStudioAction } from "./buildStudioActions";
 import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 
 import { buildBuildSurfaceIdentity } from "../agentInteraction/projectionSurfacePublication";
@@ -112,15 +112,6 @@ export function BuildSurfaceContext({
     consumedTrashInventory.current = {worldId:trashWorldId, version:trashInventoryVersion};
     refreshDocuments();
   }, [trashWorldId, trashInventoryVersion, refreshDocuments]);
-  useEffect(() => {
-    const open = (event: Event) => {
-      if ((event as CustomEvent<BuildStudioAction>).detail === "open") {
-        document.querySelector<HTMLButtonElement>("[data-testid=build-document-select]")?.focus();
-      }
-    };
-    window.addEventListener(BUILD_STUDIO_ACTION, open);
-    return () => window.removeEventListener(BUILD_STUDIO_ACTION, open);
-  }, []);
 
   const surfaceIdentity = useMemo(() => {
     if (activeDocumentId) {
@@ -176,28 +167,42 @@ export function BuildSurfaceContext({
           documentHeaderHost,
         )}
         <div className="build-surface-context__row">
+          <BuildDocumentCreateControl
+            openDocumentControl={<BuildDocumentSelector
+              worldId={documentWorldId}
+              documents={documents}
+              listStatus={listStatus}
+              activeDocumentId={activeDocumentId}
+              activeRecord={liveRecord}
+              preferredCampaignId={campaignId ?? suggestedCreateCampaignId}
+              switching={documentMutationBusy}
+              loadMorePages={hasMoreDocuments ? loadMoreDocuments : undefined}
+              activePageTrashBlocked={!session || session.dirty || buildSaveStateFor(session) !== "saved"}
+              onPageTrashed={id => {
+                if (id === activeDocumentId && documentWorldId) {
+                  window.location.assign(`/build?world=${encodeURIComponent(documentWorldId)}`);
+                } else void refreshDocuments();
+              }}
+              onSelect={selectDocument}
+            />}
+            destinationOptions={destinationOptions}
+            suggestedDestinationValue={suggestedDestinationValue}
+            creating={creating}
+            createError={createError}
+            activationError={activationError}
+            importError={importError}
+            pendingImportDocumentId={pendingImportDocumentId}
+            onSubmit={createDocument}
+            onImportSubmit={importSourceDocument}
+            onRetryOpen={activationError ? retryCreatedDocument : undefined}
+            onRetryImport={importError ? retryImportSource : undefined}
+            disabled={documentMutationBusy}
+          />
           {activeDocumentId && liveRecord ? (
             <>
               <span data-testid="build-canvas-title" hidden>
                 {displayTitle}
               </span>
-              <BuildDocumentSelector
-                worldId={documentWorldId}
-                documents={documents}
-                listStatus={listStatus}
-                activeDocumentId={activeDocumentId}
-                activeRecord={liveRecord}
-                preferredCampaignId={campaignId}
-                switching={documentMutationBusy}
-                loadMorePages={hasMoreDocuments ? loadMoreDocuments : undefined}
-                activePageTrashBlocked={!session || session.dirty || buildSaveStateFor(session) !== "saved"}
-                onPageTrashed={id => {
-                  if (id === activeDocumentId && documentWorldId) {
-                    window.location.assign(`/build?world=${encodeURIComponent(documentWorldId)}`);
-                  } else void refreshDocuments();
-                }}
-                onSelect={selectDocument}
-              />
               {authoringStatusLabel ? (
                 <>
                   <SurfaceContextStatus
@@ -224,27 +229,7 @@ export function BuildSurfaceContext({
                 </div>
               </details> : null}
             </>
-          ) : (
-            <>
-              <BuildDocumentSelector
-                worldId={documentWorldId}
-                documents={documents}
-                listStatus={listStatus}
-                activeDocumentId={null}
-                activeRecord={null}
-                preferredCampaignId={suggestedCreateCampaignId}
-                switching={switching || creating}
-                loadMorePages={hasMoreDocuments ? loadMoreDocuments : undefined}
-                activePageTrashBlocked={!session || session.dirty || buildSaveStateFor(session) !== "saved"}
-                onPageTrashed={id => {
-                  if (id === activeDocumentId && documentWorldId) {
-                    window.location.assign(`/build?world=${encodeURIComponent(documentWorldId)}`);
-                  } else void refreshDocuments();
-                }}
-                onSelect={selectDocument}
-              />
-            </>
-          )}
+          ) : null}
           {(session || campaignBadge || documentClass) && <details className="build-source-actions">
             <summary>Page details</summary>
             <div className="build-source-actions__menu">
@@ -277,20 +262,6 @@ export function BuildSurfaceContext({
           {activeDocumentId && extractionTargetRef ? (
             <div className="build-extraction-slot" ref={extractionTargetRef} data-testid="build-extraction-slot" />
           ) : null}
-          <BuildDocumentCreateControl
-            destinationOptions={destinationOptions}
-            suggestedDestinationValue={suggestedDestinationValue}
-            creating={creating}
-            createError={createError}
-            activationError={activationError}
-            importError={importError}
-            pendingImportDocumentId={pendingImportDocumentId}
-            onSubmit={createDocument}
-            onImportSubmit={importSourceDocument}
-            onRetryOpen={activationError ? retryCreatedDocument : undefined}
-            onRetryImport={importError ? retryImportSource : undefined}
-            disabled={documentMutationBusy}
-          />
         </div>
         {listStatus === "error" ? (
           <SurfaceContextStatus tone="error">

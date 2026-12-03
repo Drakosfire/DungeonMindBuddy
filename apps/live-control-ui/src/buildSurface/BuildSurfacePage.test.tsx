@@ -310,6 +310,23 @@ describe("BuildSurfacePage", () => {
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
   });
 
+  it("opens the centered document and import dialogs from the Build starter", async () => {
+    const user = userEvent.setup();
+    mockUntitledDraftCreate();
+    renderBuildPage();
+    await user.click(await screen.findByRole("button", { name: /Open a page/i }));
+    const picker = await screen.findByRole("dialog", { name: "Open document" });
+    expect(picker).toHaveClass("build-document-picker");
+    await user.click(within(picker).getByRole("button", { name: "Close document picker" }));
+    await user.click(screen.getByRole("button", { name: /Bring your lore/i }));
+    const importer = await screen.findByRole("dialog", { name: "Import source" });
+    expect(importer).toHaveClass("build-document-picker");
+    expect(within(importer).getByRole("textbox", { name: "Markdown" })).toBeInTheDocument();
+    await user.click(within(importer).getByRole("button", { name: "Close import source" }));
+    expect(importer).not.toBeInTheDocument();
+    expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+  });
+
   it("E2: create via context performs one POST and opens canvas", async () => {
     const user = userEvent.setup();
     mockUntitledDraftCreate();
