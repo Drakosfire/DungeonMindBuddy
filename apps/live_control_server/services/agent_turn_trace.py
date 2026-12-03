@@ -596,8 +596,8 @@ def trace_json_bytes(trace: Mapping[str, Any]) -> str:
     return json.dumps(safe, sort_keys=True, default=str, ensure_ascii=False, separators=(",", ":"))
 
 
-# Keep ordinary source spans alongside the foreground App and provider rows.
-MAX_LOG_BYTES = 48_000
+# Keep ordinary spans with App and provider rows in the rotating json-file sink.
+MAX_LOG_BYTES = 80_000
 _LOG_TOKEN = re.compile(r"^[A-Za-z0-9_.:/@+\-]{1,256}$")
 
 
