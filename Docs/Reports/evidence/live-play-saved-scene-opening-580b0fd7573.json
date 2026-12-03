@@ -1,0 +1,25 @@
+{
+  "durable_turn_id": "cb8b9cf3-4f0d-4a25-8d3e-20d9610fc279",
+  "question": "Using only the saved current scene, quote its exact heading and say whether the broken wizard towers have remained sealed. Answer in chat only. Do not search elsewhere, move scenes, or edit anything.",
+  "opening_state_keys": [
+    "surface",
+    "user_utterance"
+  ],
+  "request_bytes": 908,
+  "request_sha256": "f300af577c6efd896511858f5406d849c7077ef2069d8b324d46fa6247542f91",
+  "requested_work_criteria": {
+    "discuss": "Discuss, explain, or brainstorm using the supplied conversation.",
+    "clarify_request": "Ask what the user wants when the action or referent remains unclear.",
+    "read_source": "Consult Rules or saved sources for facts the user needs.",
+    "play_edit": "Prepare a reviewable change to the current session scene.",
+    "different_destination": "The request belongs to another surface or to an explicit operator control."
+  },
+  "exact_response_sha256_verified": false,
+  "response_sha256": "3828ffff7d1403cb10b3848ce071b3f0acd0721e6a3bafc84990a187e1864a7a",
+  "selected_work": "read_source",
+  "operation": "discover_more",
+  "source_preparation_events": [
+    "native_play_source_started_v1",
+    "native_play_source_settled_v1"
+  ]
+}

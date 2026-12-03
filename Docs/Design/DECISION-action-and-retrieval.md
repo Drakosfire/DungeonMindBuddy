@@ -134,6 +134,19 @@ The regression check is one pending owner validation per close with the same ord
 
 The deletion shipped in #5753. A fixed-response writer-off pair produced identical 6,746-byte requests with five Jev calls. The separate Stafl pair reopened identical citation content and excerpt digest. Production recorded one close with zero second owner bindings and the same 24 SELECT tags, two mutation tags and one commit as the earlier live witness. Recovery checks passed after both grant and observation. [Matched and production evidence](../Reports/REPORT-send-to-saved-reply-observability.md#after-removing-the-second-locked-owner-proof)
 
+### Saved-scene Play answers
+
+The retained ordinary Play question asked to use only the saved current scene and excluded outside search. Its exact opening menu described `read_source` as consulting Rules or saved sources. The durable opening chose `read_source` and ran source authority and Graph preparation with the start and settlement appends. These operations spent **1.859 s** before any fresh materialization. That turn performed zero fresh materializations. [Trace and timing](../Reports/REPORT-send-to-saved-reply-observability.md#current-play-anchored-control)
+
+| Step and owner | Decision and reason |
+| --- | --- |
+| Resolve the saved Run context in the Play work owner | **Retain.** The writer needs the text and selectors of the exact current moment and its saved Scene note. A changed Run revision or target invalidates those bytes. The approved frame is the source of evidence and citation identity for this reply. |
+| Opening intent in the shared action catalog and Play controller | **Retain one decision.** The opening sees the user request and dialogue. Its existing `discuss` action covers an answer from the admitted current scene. `read_source` covers permitted lookup beyond that context. An outside Rules or recap question about the current scene can still require acquisition. The controller uses the choice before planning reads. |
+| Fresh source authority, Graph query and preparation appends in the shared driver | **Skip on saved-scene discussion.** The loaded work is sufficient for that scope, so the opening can finish retrieval. Keep preparation for the admitted `read_source` decision. A fresh source lookup requires current authority, and its settlement gives the next ballot and recovery an exact acquisition basis. |
+| Explicit human references and prepared writer packet | **Retain their current owners.** A selected external reference can need its own exact open even when the answer is delivered in chat. The writer still verifies the admitted Run and reopens the same cited scene or selected source after save. |
+
+Qualify the saved-scene request through ordinary Play with zero World preparation, one admitted intent and exact scene reopening. Also qualify a fresh recap lookup and an explicit reference control. [Play menu](../../src/application_state/agent_conversation/surface_action_catalog.py) · [Shared acquisition driver](../../apps/live_control_server/services/plan_jev_driver.py)
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.
