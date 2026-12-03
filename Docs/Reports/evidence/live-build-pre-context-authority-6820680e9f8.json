@@ -1,0 +1,276 @@
+{
+  "serving_revision": "6820680e9f899d67c058129fff53ecae420bc1c2",
+  "durable_turn_id": "f7ead54e-a889-4da5-8ec0-901ffc50c2c9",
+  "trace_id": "agent-trace-82ce060c86b7",
+  "retained_original_sha256": {
+    "post": "344031d04f7754bbd985f05822f2663f79d374135168129c860a8ab356d156b2",
+    "primary": "9fb02eefd496265a7eec6d4e2305bf9e96171e29fb7ebd86b776971bd317cf1d",
+    "app_companion": null
+  },
+  "pre_context_post_bounds_ms": [
+    264.8,
+    432.1
+  ],
+  "pre_context_windows_post_relative_ms": [
+    {
+      "group": "app",
+      "name": "pending_build_startup_world_access",
+      "start_ms": 265.0,
+      "end_ms": 283.1,
+      "failed": false,
+      "metrics": {
+        "connection": {
+          "count": 1,
+          "elapsed_ms": 14.4,
+          "failures": 0
+        },
+        "sql_select": {
+          "count": 1,
+          "elapsed_ms": 3.3,
+          "failures": 0
+        }
+      }
+    },
+    {
+      "group": "app",
+      "name": "pending_build_startup_source_binding",
+      "start_ms": 283.2,
+      "end_ms": 327.7,
+      "failed": false,
+      "metrics": {
+        "commit": {
+          "count": 2,
+          "elapsed_ms": 0.7,
+          "failures": 0
+        },
+        "connection": {
+          "count": 2,
+          "elapsed_ms": 29.9,
+          "failures": 0
+        },
+        "sql_other": {
+          "count": 2,
+          "elapsed_ms": 0.5,
+          "failures": 0
+        },
+        "sql_select": {
+          "count": 8,
+          "elapsed_ms": 9.5,
+          "failures": 0
+        }
+      }
+    },
+    {
+      "group": "app",
+      "name": "pending_build_startup_world_access",
+      "start_ms": 327.8,
+      "end_ms": 351.9,
+      "failed": false,
+      "metrics": {
+        "connection": {
+          "count": 1,
+          "elapsed_ms": 19.8,
+          "failures": 0
+        },
+        "sql_select": {
+          "count": 1,
+          "elapsed_ms": 3.9,
+          "failures": 0
+        }
+      }
+    },
+    {
+      "group": "app",
+      "name": "policy_active_conversation_read",
+      "start_ms": 398.0,
+      "end_ms": 431.6,
+      "failed": false,
+      "metrics": {
+        "commit": {
+          "count": 1,
+          "elapsed_ms": 0.2,
+          "failures": 0
+        },
+        "connection": {
+          "count": 2,
+          "elapsed_ms": 26.6,
+          "failures": 0
+        },
+        "sql_select": {
+          "count": 2,
+          "elapsed_ms": 4.9,
+          "failures": 0
+        }
+      }
+    },
+    {
+      "group": "phase",
+      "name": "policy_continuity_binding",
+      "start_ms": 431.7,
+      "end_ms": 432.0
+    }
+  ],
+  "pre_context_partition_local_ms": {
+    "cutoff_ms": 167.3,
+    "covered_ms": 120.6,
+    "uncovered_ms": 46.7,
+    "covered_percent": 72.0861,
+    "overlap_ms": {
+      "app": 120.3,
+      "phase": 0.3
+    },
+    "gaps": [
+      {
+        "start_ms": 87.1,
+        "end_ms": 133.2,
+        "duration_ms": 46.1,
+        "after": [
+          "pending_build_startup_world_access"
+        ],
+        "before": [
+          "policy_active_conversation_read"
+        ]
+      },
+      {
+        "start_ms": 0.0,
+        "end_ms": 0.2,
+        "duration_ms": 0.2,
+        "after": [],
+        "before": [
+          "pending_build_startup_world_access"
+        ]
+      },
+      {
+        "start_ms": 18.3,
+        "end_ms": 18.4,
+        "duration_ms": 0.1,
+        "after": [
+          "pending_build_startup_world_access"
+        ],
+        "before": [
+          "pending_build_startup_source_binding"
+        ]
+      },
+      {
+        "start_ms": 62.9,
+        "end_ms": 63.0,
+        "duration_ms": 0.1,
+        "after": [
+          "pending_build_startup_source_binding"
+        ],
+        "before": [
+          "pending_build_startup_world_access"
+        ]
+      },
+      {
+        "start_ms": 166.8,
+        "end_ms": 166.9,
+        "duration_ms": 0.1,
+        "after": [
+          "policy_active_conversation_read"
+        ],
+        "before": [
+          "policy_continuity_binding"
+        ]
+      },
+      {
+        "start_ms": 167.2,
+        "end_ms": 167.3,
+        "duration_ms": 0.1,
+        "after": [
+          "policy_continuity_binding"
+        ],
+        "before": []
+      }
+    ]
+  },
+  "full_post_coverage": {
+    "cutoff_ms": 44222.3,
+    "covered_ms": 43870.86,
+    "uncovered_ms": 351.44,
+    "covered_percent": 99.2053,
+    "overlap_ms": {
+      "app": 11939.76,
+      "app + host": 13297.391,
+      "app + jev": 1289.3,
+      "app + phase": 1302.2,
+      "asgi": 935.1,
+      "host": 6323.109,
+      "host + phase": 222.8,
+      "jev": 1809.8,
+      "phase": 596.4,
+      "writer": 6155.0
+    },
+    "largest_gaps": [
+      {
+        "start_ms": 9330.3,
+        "end_ms": 9459.3,
+        "duration_ms": 129.0,
+        "after": [
+          "settle_pending_build_source"
+        ],
+        "before": [
+          "pending_rules_restore"
+        ]
+      },
+      {
+        "start_ms": 351.9,
+        "end_ms": 398.0,
+        "duration_ms": 46.1,
+        "after": [
+          "pending_build_startup_world_access"
+        ],
+        "before": [
+          "policy_active_conversation_read"
+        ]
+      },
+      {
+        "start_ms": 6107.0,
+        "end_ms": 6125.4,
+        "duration_ms": 18.4,
+        "after": [
+          "observe_pending_build_app_catalog"
+        ],
+        "before": [
+          "settle_pending_build_source"
+        ]
+      }
+    ]
+  },
+  "original_retention": {
+    "complete": true,
+    "original_app_storage_operations": 53,
+    "original_jev_transport_attempts": 4,
+    "original_model_calls": 5,
+    "original_retrieval_work_intervals": 73,
+    "original_spans": 98,
+    "scope": "allowlisted_metadata"
+  },
+  "retained_counts": {
+    "spans": 98,
+    "retrieval_work": 73,
+    "app_storage": 53,
+    "jev_transport": 4,
+    "model_calls": 5
+  },
+  "first_jev_post_ms": 2194.0,
+  "verification": {
+    "publication_run": 47106786432,
+    "deployment_run": 47107140981,
+    "registry_digest": "sha256:681218a3899df07ff79e75e5238b86e67bf62a3823a87414b18fd116ac0f0768",
+    "image_config_digest": "sha256:d00c540d8027d6eb62f25851b7cbedb03eb47a561d081f3d8aa2e123a97205a9",
+    "surface": "build",
+    "mode": "signed-in ordinary source-required Ask",
+    "same_turn_reopened_after_reload": true,
+    "first_full_document_citation_reopened_with_support_before_and_after_reload": true
+  },
+  "writer_ready_post_ms": 30756.5,
+  "browser_send_relative_ms": {
+    "dispatch": 6.5,
+    "context_ready": 28160.7,
+    "first_usable_reply": 34919.3,
+    "terminal": 44364.4,
+    "validated": 44366.2,
+    "saved_dom": 45218.5
+  }
+}
