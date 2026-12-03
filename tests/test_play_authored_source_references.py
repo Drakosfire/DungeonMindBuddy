@@ -1132,7 +1132,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         graph_resolver=lambda *_args:pytest.fail('No classic Graph fallback'),
         plan_graph_resolver=lambda *_args:pytest.fail('No legacy Play Graph bootstrap'))
     logs = []
-    if mode in {'work', 'automatic', 'rules', 'receipt_failure'}:
+    if mode in {'work', 'automatic', 'rules', 'graph', 'receipt_failure'}:
         monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
             lambda payload: logs.append(agent_turn_trace.retained_trace_payload(payload)))
     if mode == 'receipt_failure':
@@ -1212,6 +1212,12 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
 
     monkeypatch.setattr(repository, "_append_plan_session_events", record_append)
     response=execute_agent_turn(request,**kwargs)
+    if mode == 'graph':
+        [logged] = [log for log in logs if log.get('jev_transport')]
+        scopes = [s for s in logged['spans'] if s['name'] == 'native_selected_graph_materialization']
+        assert any(s['attributes']['selected_graph_record_family'] == 'assertion' for s in scopes)
+        assert any(s['name'] == 'native_graph_assertion_lookup' and s['attributes']['count'] == 1
+                   for s in logged['spans'])
     if mode in {'work', 'automatic', 'rules'}:
         [logged] = [log for log in logs if log.get('jev_transport')]
         [client_setup] = [row['attributes'] for row in logged['spans']

@@ -1519,12 +1519,16 @@ def test_core_source_integrity_failure_remains_fail_closed(lane, monkeypatch):
         return replace(stored, body_bytes=b"tampered")
     monkeypatch.setattr(view_type, "get_native_text_source", damaged_body)
     with pytest.raises(NativeTextSourceAccessIntegrityError) as failure:
-        read_selected(context, grant(context), GM, measure_work=trace.phase)
+        read_selected(context, grant(context), GM, measure_work=trace.phase,
+                      measure_detail=trace.measure_host_work)
     assert failure.value.reason == "body digest mismatch"
-    assert [(span["name"], span["status"]) for span in trace.spans] == [
+    assert [(span["name"], span["status"]) for span in trace.spans if span["kind"] == "phase"] == [
         ("native_selected_graph_authority_check", "ok"),
         ("native_selected_graph_materialization", "error"),
     ]
+    [attempt] = [s for s in trace.spans if s["name"] == "native_graph_source_open"]
+    assert attempt["status"] == "error" and attempt["attributes"]["error_count"] == 1
+    assert not any(s["name"] == "native_graph_read_validation" for s in trace.spans)
 
 
 def test_fresh_plan_cannot_dispatch_the_retired_optional_graph_contract(lane,tmp_path,monkeypatch,native_read_admission_probes):

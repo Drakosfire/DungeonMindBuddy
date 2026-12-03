@@ -652,7 +652,7 @@ _CONTEXT_KEYS = (
 )
 _SPAN_ATTRIBUTE_KEYS = (*_CONTEXT_KEYS, "count", "reason", "is_error", "outcome",
                         "retrieval_schema", "result_count", "source_count", "error_count", "max_duration_ms",
-                        "start_offset_ms", "end_offset_ms")
+                        "start_offset_ms", "end_offset_ms", "selected_graph_record_family")
 
 
 def _log_metrics(value: Any, keys: Iterable[str]) -> dict[str, Any]:

@@ -624,7 +624,7 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     return QueryContext(query, bound, pinned, repo, principal, resolve), query
 
 
-def read_selected(context, authorization, principal, *, measure_work=None):
+def read_selected(context, authorization, principal, *, measure_work=None, measure_detail=nullcontext):
     """Open support only for records in an exact APP-authorized query selection."""
     measure = measure_work or nullcontext
     with measure("native_selected_graph_authority_check"):
@@ -643,17 +643,21 @@ def read_selected(context, authorization, principal, *, measure_work=None):
             identities = authorization.assertion_ids
             discovered = {m.assertion_id for m in query.assertion_matches}
             reader = _read_assertions
+            family = "assertion"
         else:
             identities = authorization.statement_ids
             discovered = {m.statement_id for m in query.matches}
             reader = _read_statements
+            family = "statement"
         if len(identities) != len(set(identities)) or not set(identities) <= discovered:
             raise ValueError('Selected record was not discovered by this query')
         authority = query.authority
         if context.resolve_binding(authority.managed_world_id) != context.binding:
             raise ValueError('Native query binding changed before selected read')
-    with measure("native_selected_graph_materialization"):
-        result = reader(context, identities)
+    with (measure_work("native_selected_graph_materialization",
+                       attributes={"selected_graph_record_family": family, "count": len(identities)})
+          if measure_work is not None else nullcontext()):
+        result = reader(context, identities, measure_detail=measure_detail)
     with measure("native_selected_graph_authority_recheck"):
         if context.resolve_binding(authority.managed_world_id) != context.binding:
             raise ValueError('Native query binding changed during selected read')
@@ -705,7 +709,7 @@ def read_authored_reference(context, authorization, principal):
         status='partial' if target.status != 'complete' or unavailable_statements or unavailable_assertions else 'complete')
 
 
-def _read_statements(context, identities, *, matches=None):
+def _read_statements(context, identities, *, matches=None, measure_detail=nullcontext):
     query, repo = context.query, context.repository
     authority = query.authority
     matches = {m.statement_id: m for m in (query.matches if matches is None else matches)}
@@ -713,21 +717,23 @@ def _read_statements(context, identities, *, matches=None):
     for identity in identities:
         match = matches[identity]
         try:
-            bundle = statements._bundle(repo, authority.native_world_id, authority.revision_id,
-                match.campaign_id, identity, 'gm', pinned=context.pinned)
-            if not set(match.discovery_assertion_ids) <= set(bundle['assertion_ids']):
-                raise ValueError('Selected bundle differs from discovery witness')
+            with measure_detail("native_graph_statement_bundle"):
+                bundle = statements._bundle(repo, authority.native_world_id, authority.revision_id,
+                    match.campaign_id, identity, 'gm', pinned=context.pinned)
+                if not set(match.discovery_assertion_ids) <= set(bundle['assertion_ids']):
+                    raise ValueError('Selected bundle differs from discovery witness')
             support, body_size = build_support(repo, authority.native_world_id,
-                authority.revision_id, bundle, context.pinned, with_body_size=True)
-            read = NativePlanStatementReadV1(support=support, source_body_bytes=body_size)
-            validate_support_authority(authority, read)
+                authority.revision_id, bundle, context.pinned, with_body_size=True, measure_detail=measure_detail)
+            with measure_detail("native_graph_read_validation"):
+                read = NativePlanStatementReadV1(support=support, source_body_bytes=body_size)
+                validate_support_authority(authority, read)
             reads.append(read)
         except statements.StatementUnavailableError:
             unavailable.append(identity)
     return tuple(reads), tuple(unavailable)
 
 
-def _read_assertions(context, identities, *, matches=None):
+def _read_assertions(context, identities, *, matches=None, measure_detail=nullcontext):
     query = context.query
     authority = query.authority
     inventory = {m.assertion_id: m for m in (query.assertion_matches if matches is None else matches)}
@@ -738,17 +744,18 @@ def _read_assertions(context, identities, *, matches=None):
     # Nothing survives this selected batch; unavailable reads/errors are not
     # cached. Every assertion still passes its own Core and closure checks.
     verified_spans = {}
-    if isinstance(read_context, RetainedSelectiveQuery):
-        evidence_results = read_context.get_assertions_evidence(identities)
-    else:
-        evidence_results = EvidenceReadService().get_assertions_evidence(read_context, identities)
-    def admitted_supports():
-        for identity, result in zip(identities, evidence_results, strict=True):
+    with measure_detail("native_graph_assertion_lookup"):
+        if isinstance(read_context, RetainedSelectiveQuery):
+            evidence_results = read_context.get_assertions_evidence(identities)
+        else:
+            evidence_results = EvidenceReadService().get_assertions_evidence(read_context, identities)
+
+    def admitted_supports(identity, result):
+        with measure_detail("native_graph_assertion_verification"):
             if (result.identity.space_id, result.identity.revision_id) != (authority.native_world_id, authority.revision_id):
                 raise ValueError('Core assertion read changed pinned authority')
             if not result.available or result.completeness.status != 'complete' or result.assertion is None:
-                yield identity, None, (), ()
-                continue
+                return identity, None, (), ()
             assertion = assertion_contract(result.assertion)
             match = inventory[identity]
             if digest(assertion) != match.assertion_sha256 or assertion.subject_entity_id != match.subject_entity_id:
@@ -756,11 +763,10 @@ def _read_assertions(context, identities, *, matches=None):
             refs = tuple(EvidenceRefV3.model_validate(e, from_attributes=True) for e in result.evidence)
             supports = [e for e in refs if e.evidence_role == 'support']
             if not supports:
-                yield identity, None, (), ()
-                continue
-            yield identity, assertion, refs, supports
+                return identity, None, (), ()
+            return identity, assertion, refs, supports
 
-    selected = admitted_supports()
+    selected = (admitted_supports(identity, result) for identity, result in zip(identities, evidence_results, strict=True))
     opened_in_batch = {}
     if callable(getattr(access.source_view, 'get_native_text_sources', None)):
         selected = tuple(selected)
@@ -770,7 +776,8 @@ def _read_assertions(context, identities, *, matches=None):
         # Mixed PDF/text grants retain their ordered source-specific open path.
         if support_ids and all(not identity.startswith('pdf-region:') for identity in support_ids):
             try:
-                batch = open_admitted_native_text_batch(access, support_ids)
+                with measure_detail("native_graph_source_batch"):
+                    batch = open_admitted_native_text_batch(access, support_ids)
             except (NativeTextSourceAccessIntegrityError, PersistenceUnavailableError):
                 # Replay the exact order so a failure that earlier unavailable
                 # support would have skipped cannot change the grant's outcome.
@@ -791,38 +798,43 @@ def _read_assertions(context, identities, *, matches=None):
             span = verified_spans.get(ref.evidence_ref_id)
             if span is None and ref.evidence_ref_id.startswith('pdf-region:'):
                 try:
-                    region, _ = open_admitted_pdf_evidence(
-                        ref, space_id=authority.native_world_id,
-                        load=context.repository.get_native_pdf_source,
-                    )
+                    with measure_detail("native_graph_source_open"):
+                        region, _ = open_admitted_pdf_evidence(
+                            ref, space_id=authority.native_world_id,
+                            load=context.repository.get_native_pdf_source,
+                        )
                 except ValueError:
                     break
-                span = NativeAssertionPdfRegionV1(
-                    evidence_ref_id=ref.evidence_ref_id,
-                    source_artifact_id=ref.source_artifact_id,
-                    source_revision_id=region.source_revision_id,
-                    region=region,
-                )
+                with measure_detail("native_graph_span_projection"):
+                    span = NativeAssertionPdfRegionV1(
+                        evidence_ref_id=ref.evidence_ref_id,
+                        source_artifact_id=ref.source_artifact_id,
+                        source_revision_id=region.source_revision_id,
+                        region=region,
+                    )
                 verified_spans[ref.evidence_ref_id] = span
             if span is None:
                 opened = opened_in_batch.get(ref.evidence_ref_id)
                 if opened is None:
-                    opened = open_admitted_native_text(access, ref.evidence_ref_id)
+                    with measure_detail("native_graph_source_open"):
+                        opened = open_admitted_native_text(access, ref.evidence_ref_id)
                 if opened.status != 'available':
                     break
                 # Core owns membership, visibility, identity, digests and UTF8
                 # admission. Proof age is not current query authority.
-                text = opened.body_text.encode()[opened.span_start_byte:opened.span_end_byte].decode()
-                span = NativeAssertionSpanV1(evidence_ref_id=ref.evidence_ref_id,
-                    source_artifact_id=opened.source_artifact_id, source_revision_id=opened.source_revision_id,
-                    body_sha256=opened.body_sha256, start_byte=opened.span_start_byte, end_byte=opened.span_end_byte,
-                    span_sha256=opened.span_sha256, text=text)
+                with measure_detail("native_graph_span_projection"):
+                    text = opened.body_text.encode()[opened.span_start_byte:opened.span_end_byte].decode()
+                    span = NativeAssertionSpanV1(evidence_ref_id=ref.evidence_ref_id,
+                        source_artifact_id=opened.source_artifact_id, source_revision_id=opened.source_revision_id,
+                        body_sha256=opened.body_sha256, start_byte=opened.span_start_byte, end_byte=opened.span_end_byte,
+                        span_sha256=opened.span_sha256, text=text)
                 verified_spans[ref.evidence_ref_id] = span
             spans.append(span)
         if len(spans) != len(supports):
             unavailable.append(identity)
             continue
-        reads.append(NativePlanAssertionReadV1(assertion=assertion, evidence=refs, spans=tuple(spans)))
+        with measure_detail("native_graph_read_validation"):
+            reads.append(NativePlanAssertionReadV1(assertion=assertion, evidence=refs, spans=tuple(spans)))
     return tuple(reads), tuple(unavailable)
 
 

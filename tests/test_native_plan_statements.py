@@ -20,21 +20,26 @@ def query(lane, text='What did B do?', **kwargs):
         resolve_binding=lambda _: bound(lane), **kwargs)
 
 
-def selected(lane, ctx, statement_ids=None):
+def selected(lane, ctx, statement_ids=None, **timing):
     grant = NativePlanStatementReadAuthorizedV1(event_id=uuid4(), sequence=0,
         provider_attempt_id=uuid4(), query_sha256=ctx.query.sha256,
         statement_ids=statement_ids or tuple(m.statement_id for m in ctx.query.matches))
-    return read_selected(ctx, grant, GM)
+    return read_selected(ctx, grant, GM, **timing)
 
 
 def test_natural_query_discovers_qualified_statement_without_subject_id(lane):
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+
     prepared, _ = commit(lane)
     ctx, result = query(lane)
     assert result.status == 'complete' and len(result.matches) == 1
     assert result.question == 'What did B do?'
     assert result.matches[0].statement_id != lane.ids['B']
     assert 'quote' not in result.model_dump_json() and 'B fled' not in result.model_dump_json()
-    (read,), unavailable = selected(lane, ctx)
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+                                  runtime="test", backend="test", mode="graph")
+    (read,), unavailable = selected(lane, ctx, measure_work=trace.phase,
+                                    measure_detail=trace.measure_host_work)
     assert not unavailable
     assert read.support.payload == prepared.envelope['payload']
     assert read.support.clause_text == BODY.splitlines(keepends=True)[0]
@@ -42,6 +47,14 @@ def test_natural_query_discovers_qualified_statement_without_subject_id(lane):
     assert read.support.payload['embedded_content_factive'] is False
     assert read.support.payload['episode'] == 'episode-1'
     assert read.support.payload['reporter'] == lane.ids['A']
+    phases = {span["name"]: span for span in trace.spans}
+    assert phases["native_selected_graph_materialization"]["attributes"] == {
+        "selected_graph_record_family": "statement", "count": 1,
+    }
+    for name in ("native_graph_statement_bundle", "native_graph_statement_lineage",
+                 "native_graph_source_open", "native_graph_read_validation"):
+        assert phases[name]["attributes"]["count"] == 1
+        assert phases[name]["status"] == "ok"
 
 
 

@@ -4861,7 +4861,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
 
     monkeypatch.setattr(native_object_navigation, "read_selected_objects", read_with_pass_projection)
 
-    def read_without_app_lock(context, grant, principal, *, measure_work=None):
+    def read_without_app_lock(context, grant, principal, **timing):
         claim = adapters[-1].fence.renewer._claim
         with psycopg.connect(application_state_dsn) as conn:
             assert conn.execute(
@@ -4876,7 +4876,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
             with pytest.raises(ValueError, match="Graph read has an unresolved result"):
                 read_selected_objects(adapters[-1], context.query, current_selection(stored).selected_handles)
         opened_grants.append(grant.event_id)
-        return read_selected(context, grant, principal, measure_work=measure_work)
+        return read_selected(context, grant, principal, **timing)
 
     monkeypatch.setattr(native_graph_reads, "read_selected", read_without_app_lock)
 
@@ -4916,6 +4916,13 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     )
     assert [s["name"] for s in phases] == list(names) * len(opened_grants)
     assert all(s["status"] == "ok" for s in phases)
+    materialized = [s["attributes"] for s in phases if s["name"] == "native_selected_graph_materialization"]
+    assertion_grants = [row for row in materialized if row["selected_graph_record_family"] == "assertion"]
+    assert assertion_grants
+    scopes = {s["name"]: s for s in trace["spans"] if s["kind"] == "cumulative"}
+    assert scopes["native_graph_assertion_lookup"]["attributes"]["count"] == len(assertion_grants)
+    assert scopes["native_graph_assertion_verification"]["attributes"]["count"] == sum(row["count"] for row in assertion_grants)
+    assert scopes["native_graph_read_validation"]["status"] == "ok"
     app = trace["app_storage"]
     authorization = [row for row in app if row["operation"] == "authorize_pending_native_read"]
     observation = [row for row in app if row["operation"] == "observe_pending_native_read"]
