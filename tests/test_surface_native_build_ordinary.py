@@ -4860,6 +4860,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     from application_state.agent_conversation.native_retrieval import current_selection
     from apps.live_control_server.services import agent_turn_trace, native_graph_reads, native_object_navigation, plan_source_turn
     from apps.live_control_server.services.native_object_navigation import read_selected_objects
+    from tests.test_agent_turn_trace import assert_app_base_reply_acceptance
 
     adapters, opened_grants = [], []
     projected_queries = []
@@ -4913,6 +4914,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     assert set(opened_grants) == set(observed_grants)
     [trace] = [row for row in traced if row.get("writer_timing")
                and row["correlation"]["durable_turn_id"] == str(case.turn.turn_id)]
+    assert_app_base_reply_acceptance(trace, pending_build=True)
     candidate = next(row for row in trace["retrieval_work"] if row["operation"] == "retrieval_candidate_preparation")
     request = next(row for row in trace["retrieval_work"] if row["operation"] == "plan_jev_request_preparation")
     [setup] = [span for span in trace["spans"] if span["name"] == "jev_client_setup"

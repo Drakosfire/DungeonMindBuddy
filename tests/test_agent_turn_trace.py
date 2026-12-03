@@ -634,12 +634,20 @@ def test_supplemental_intervals_yield_to_existing_stages_near_trace_limits(monke
     assert compact["retention"]["complete"] is False
 
 
-def assert_app_base_reply_acceptance(trace):
+def assert_app_base_reply_acceptance(trace, *, pending_build=False):
     [completion] = [row for row in trace["app_storage"] if row["operation"] == "writer_completion"]
     assert not completion["failed"]
-    for name in ("native_completion_output_verification", "completion_binding_validation", "write_readback"):
-        metric = completion["metrics"][name]
-        assert metric["count"] == 1 and metric["failures"] == 0
+    metrics = completion["metrics"]
+    for name in ("native_completion_output_verification", "completion_binding_validation", "write_readback",
+                 "completion_locked_owner_validation", "completion_before_turn_write"):
+        assert metrics[name]["count"] == 1 and metrics[name]["failures"] == 0
+    assert metrics["completion_locked_proof_inputs"]["count"] == 2
+    assert metrics["completion_locked_proof_inputs"]["failures"] == 0
+    if pending_build:
+        assert metrics["pending_completion_input_validation"]["count"] == 1
+        assert metrics["pending_completion_input_validation"]["failures"] == 0
+    else:
+        assert "pending_completion_input_validation" not in metrics
 
 
 def assert_writer_completion_trace(trace):

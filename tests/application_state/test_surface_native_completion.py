@@ -185,6 +185,8 @@ def finish(case, *, work_proof=None):
 def test_actual_native_sdk_output_is_accepted_reloaded_and_replayed(
     application_state_dsn, used, base
 ):
+    from application_state.storage_observation import observe_storage
+
     case = completed_input(application_state_dsn, used=used, base=base)
     completed = finish(case)
     assert completed.assistant_text == case.normalized.assistant_text
@@ -194,7 +196,12 @@ def test_actual_native_sdk_output_is_accepted_reloaded_and_replayed(
         assert (projected.base_context is not None) == base
         assert (projected.unclaimed_context is not None) != base
         projected.validate_answer(completed.assistant_text)
-    assert finish(case) == completed and len(case.writer_calls) == 1
+    with observe_storage() as replay_metrics:
+        assert finish(case) == completed and len(case.writer_calls) == 1
+    if not used:
+        owner = replay_metrics["completion_locked_owner_validation"]
+        assert owner.count == 1 and owner.failures == 0
+        assert not {"completion_locked_proof_inputs", "completion_before_turn_write", "write_readback"} & replay_metrics.keys()
     assert (
         AgentConversationService().inspect_turn(
             world_id=case.turn.world_id, turn_id=case.turn.turn_id
@@ -295,6 +302,12 @@ def test_failed_native_acceptance_cannot_change_either_ledger(
         verification = metrics["native_completion_output_verification"]
         assert verification.count == verification.failures == 1
         assert "completion_binding_validation" not in metrics and "write_readback" not in metrics
+        assert "completion_before_turn_write" not in metrics
+    if mutation == "rules_revision":
+        proof_inputs = metrics["completion_locked_proof_inputs"]
+        assert proof_inputs.count == proof_inputs.failures == 1
+        assert "native_completion_output_verification" not in metrics
+        assert "completion_before_turn_write" not in metrics
 
 
 def test_retained_native_authored_owner_cannot_be_rebound(application_state_dsn):

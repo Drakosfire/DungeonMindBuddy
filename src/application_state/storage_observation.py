@@ -13,6 +13,8 @@ STORAGE_METRIC_NAMES = frozenset({
     "execution_validation", "write_readback", "source_materialization",
     "native_graph_event", "native_graph_access",
     "native_completion_output_verification", "completion_binding_validation",
+    "pending_completion_input_validation", "completion_locked_owner_validation",
+    "completion_locked_proof_inputs", "completion_before_turn_write",
     "history_schema_readiness", "history_active_pointer", "history_message_fetch", "history_message_references",
     "history_retry_lineage", "history_message_projection",
     "history_pointer", "history_active_conversation", "history_full_turns",
