@@ -83,11 +83,13 @@ _GRAPH_PREGRANT_WORK_OPERATIONS = frozenset({
     "native_graph_read_record_ids",
     "native_graph_read_grant_binding",
 })
-_CONTROLLER_TAIL_WORK_OPERATIONS = frozenset({
+_RETRIEVAL_HANDOFF_WORK_OPERATIONS = frozenset({
     "controller_usage_capture",
     "controller_owned_client_close",
+    "retrieval_client_close",
+    "retrieval_proof_preparation",
 })
-_SUPPLEMENTAL_WORK_TIERS = (_CONTROLLER_TAIL_WORK_OPERATIONS, _GRAPH_PREGRANT_WORK_OPERATIONS)
+_SUPPLEMENTAL_WORK_TIERS = (_RETRIEVAL_HANDOFF_WORK_OPERATIONS, _GRAPH_PREGRANT_WORK_OPERATIONS)
 _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "turn_admission_receipt_preparation",
     "pending_rules_restore",
@@ -120,7 +122,7 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "build_writer_selection_request_preparation",
     "build_writer_selection_authorization",
     "build_writer_selection_sending_acknowledgement",
-}) | _PRIORITY_WORK_OPERATIONS | _GRAPH_PREGRANT_WORK_OPERATIONS | _CONTROLLER_TAIL_WORK_OPERATIONS
+}) | _PRIORITY_WORK_OPERATIONS | _GRAPH_PREGRANT_WORK_OPERATIONS | _RETRIEVAL_HANDOFF_WORK_OPERATIONS
 
 _claim_lock_wait_observer = ContextVar("claim_lock_wait_observer", default=None)
 

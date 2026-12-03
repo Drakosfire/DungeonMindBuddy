@@ -612,7 +612,7 @@ def test_supplemental_intervals_yield_to_existing_stages_near_trace_limits(monke
         pass
     with trace.measure_retrieval_interval("native_graph_read_state"):
         pass
-    with trace.measure_retrieval_interval("controller_owned_client_close"):
+    with trace.measure_retrieval_interval("retrieval_proof_preparation"):
         pass
     with trace.measure_host_work("plan_jev_request_preparation"):
         pass
