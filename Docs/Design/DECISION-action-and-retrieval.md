@@ -230,6 +230,8 @@ Verify ordinary source and anchored turns with fixed provider responses, exact r
 
 On the matched local source-required replay, verified writer-ready was **1.860 / 0.843 s** with five identical Jev requests and an identical 6,746-byte writer packet. The anchored pair was **0.713 / 0.391 s** with one Jev request and zero source preparation in both arms. The source replay recorded **604 / 732 SELECT tags**, **56 / 70 mutation tags**, and **68 commits** per arm. The shared append adds marker and storage-image checks while reducing whole-execution writes. Earlier activation still reconstructs the prefix on later admissions. These local times compare one pair per path.
 
+The deployed source-required Build turn recorded the two early outcome mutations at **12.4 ms combined**, versus **495.5 ms** in the earlier same-question trace. The signed-in anchored control saved with zero fresh preparation. [Production and matched comparisons](../Reports/REPORT-send-to-saved-reply-observability.md#start-the-shared-checkpoint-at-build-opening)
+
 - **Delete redundant history work.** Reuse the validated prefix while its
   transaction or guarded session proves current storage equality. Decode and
   validate the new suffix strictly. Run checks that depend on history against
