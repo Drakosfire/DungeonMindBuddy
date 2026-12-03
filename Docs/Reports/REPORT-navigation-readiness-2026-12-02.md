@@ -48,6 +48,8 @@ These checks do not establish an end-to-end human usability or screen-reader stu
 
 - A later signed-in Sizzek check at 390 × 844 showed all seven World-scoped destination links; Build opened *Sizzek’s Apprentice*, while Plan showed a new empty draft and Play reported no saved sessions. The latter are Sizzek content-readiness gaps, not proof of missing navigation. The Graph launcher had announced “Sizzek World World graph”; [#5629](https://github.com/Drakosfire/DungeonMindBuddy/pull/5629) corrected its accessible name. The [deployed check](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47010071588) confirmed the launcher and dialog names and Escape focus return.
 
+- A later signed-in Build check showed two controls labeled “Graph”: the destination tab and an atlas button with different behavior. [The Graph action handoff](../Plans/HANDOFF-ONBOARD-graph-action-clarity.md) tracks distinguishing their visible labels; deployed verification is pending.
+
 ## First-use navigation exercise
 
 Ask the intended creator to think aloud, without naming the controls or explaining the tab order. Observe where they hesitate and what they expect each destination to contain.
