@@ -1,11 +1,6 @@
 .signed-out-nav { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: 6px 20px; padding: 6px 10px; border: 1px solid var(--ui-border-subtle); border-radius: 10px; background: var(--ui-background-app); box-shadow: 0 12px 30px rgba(0, 0, 0, .22); }
 .signed-out-nav a:focus-visible { outline: 2px solid var(--ui-accent-action); outline-offset: 2px; }
-.signed-out-nav__brand { color: var(--ui-accent-action); font: 1rem Georgia, serif; text-decoration: none; padding: .4rem; }
-.signed-out-nav__routes { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.signed-out-nav__routes a { box-sizing: border-box; display: inline-flex; align-items: center; min-height: 32px; padding: .35rem .55rem; border: 1px solid var(--ui-border-subtle); border-radius: 6px; color: var(--ui-text-secondary); background: var(--ui-background-chrome); font: .8rem var(--ui-font-body); text-decoration: none; }
-.signed-out-nav__routes a.signed-out-nav__primary { color: var(--ui-text-primary); font-weight: 600; }
-.signed-out-nav__routes a[aria-current="page"] { color: var(--ui-text-primary); border-color: var(--ui-accent-action); background: color-mix(in srgb, var(--ui-accent-action) 12%, var(--ui-background-chrome)); }
-.signed-out-nav__routes a:hover { color: var(--ui-text-primary); border-color: var(--ui-border-strong); }
+.signed-out-nav__brand { color: var(--ui-accent-action); font: 600 .8rem var(--ui-font-body, system-ui, sans-serif); text-decoration: none; padding: .4rem; }
 .signed-out-nav__routes a.signed-out-nav__external { margin-left: auto; }
 @media (max-width: 480px) { .signed-out-nav { gap: 6px; padding: 6px; } .signed-out-nav__routes a.signed-out-nav__external { margin-left: 0; } }
 .signed-out-nav + .hosted-auth-state { box-sizing: border-box; max-width: 42rem; margin: clamp(2rem, 8vw, 6rem) auto; padding: clamp(1.5rem, 5vw, 3rem); border: 1px solid #b9965755; border-radius: .5rem; background: #252721; color: #f4ead7; font-family: var(--ui-font-body, sans-serif); }

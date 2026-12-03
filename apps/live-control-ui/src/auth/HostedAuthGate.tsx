@@ -1,5 +1,6 @@
 import { invalidateHostedGraphAccess } from "../api/liveApi";
-import { APP_NAV_ITEMS } from "../chrome/appChromeConfig";
+import { AppNavigationLinks } from "../chrome/AppNavigationLinks";
+import "../chrome/CompactAppNavigation.css";
 import "./signedOutNavigation.css";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -11,12 +12,10 @@ function SignedOutNavigation() {
     if (!content) return;
     event.preventDefault();
     content.focus();
-  }}>Skip to content</a><nav className="signed-out-nav" aria-label="Buddy navigation">
+  }}>Skip to content</a><nav className="signed-out-nav app-site-nav app-site-nav--compact" data-expanded="true" aria-label="Buddy navigation">
     <a className="signed-out-nav__brand" href="/">DungeonMind · Buddy</a>
-    <div className="signed-out-nav__routes">
-      {APP_NAV_ITEMS.map(item => <a key={item.href} href={item.href}
-        className={item.route === "build" || item.route === "plan" || item.route === "play" ? "signed-out-nav__primary" : undefined}
-        aria-current={item.href === pathname ? "page" : undefined}>{item.label}</a>)}
+    <div className="signed-out-nav__routes app-site-nav__routes">
+      <AppNavigationLinks current={item => item.href === pathname} />
       <a className="signed-out-nav__external" href="https://www.dungeonmind.net/">DungeonMind.net ↗</a>
     </div>
   </nav></>;

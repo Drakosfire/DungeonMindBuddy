@@ -4,6 +4,7 @@ import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGat
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { APP_NAV_ITEMS, type AppRouteKey } from "./appChromeConfig";
+import { AppNavigationLinks } from "./AppNavigationLinks";
 import { interceptPrimaryNavigationClick, primaryAppNavigationTarget, shouldInterceptPrimaryNavigationClick } from "./appNavigation";
 import { AppChromeWorldGraphStatus } from "./AppChromeWorldGraphStatus";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
@@ -110,12 +111,9 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
     </button>
     {!expanded ? <span className="app-nav-current">{current}</span> : null}
     <div id={routesId} ref={routes} className="app-site-nav__routes" hidden={!expanded} onKeyDown={dismiss}>
-      {APP_NAV_ITEMS.map((item) => <a key={item.href}
-        href={item.route && !localOnly && world.kind === "managed" ? worldScopedSurfaceHref(item.href, world.worldId) : item.href}
-        className={[item.route === activeRoute && "active", (item.route === "build" || item.route === "plan" || item.route === "play") && "app-site-nav__primary"].filter(Boolean).join(" ") || undefined} aria-current={item.route === activeRoute ? "page" : undefined}
-        onClick={navigate}>
-        {item.label}
-      </a>)}
+      <AppNavigationLinks current={item => item.route === activeRoute}
+        hrefFor={item => item.route && !localOnly && world.kind === "managed" ? worldScopedSurfaceHref(item.href, world.worldId) : item.href}
+        onNavigate={navigate} />
     </div>
     {primaryActionsRef && <div className="app-nav-primary-actions" ref={primaryActionsRef} />}
     {!localOnly ? <div className="app-nav-world-context">{campaignTrash ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} /> : world.kind === "managed" ? <WorkspaceTrashControl worldId={world.worldId} current={null} onTrashed={() => undefined} /> : null}<WorldSelector compact creationPath={auth.status === "authenticated" && world.kind === "legacy" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/plan"} /><AppChromeWorldGraphStatus activeRoute={activeRoute} /></div> : null}

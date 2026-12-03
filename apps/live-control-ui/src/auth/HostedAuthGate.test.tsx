@@ -66,7 +66,7 @@ describe("HostedAuthGate", () => {
     render(<HostedAuthGate enabled><div>Protected</div></HostedAuthGate>);
     const navigation = await screen.findByRole("navigation", { name: "Buddy navigation" });
     expect(within(navigation).getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
-    for (const name of ["Build", "Plan", "Play"]) expect(within(navigation).getByRole("link", { name })).toHaveClass("signed-out-nav__primary");
+    for (const name of ["Build", "Plan", "Play"]) expect(within(navigation).getByRole("link", { name })).toHaveClass("app-site-nav__primary");
     expect(within(navigation).getByRole("link", { name: "Graph" })).not.toHaveAttribute("aria-current");
     expect(within(navigation).getByRole("link", { name: /DungeonMind.net/ })).toHaveAttribute("href", "https://www.dungeonmind.net/");
   });
