@@ -1025,6 +1025,11 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             'Using only the saved current scene, quote its exact heading and say whether the broken wizard '
             'towers have remained sealed. Answer in chat only. Do not search elsewhere, move scenes, or edit anything.'
         )})
+    if mode == 'automatic':
+        intent = intent.model_copy(update={'message': (
+            'Use the original Longmont C2 Session 3 recap to explain what the mages agreed about the storms. '
+            'Quote the exact supporting sentence and cite it. Answer in chat only, without changing the scene.'
+        )})
     if mode=='memory':
         from application_state.play.session_review import commit_review,ReviewCommand
         basis=sub.play_context_receipt
@@ -1307,11 +1312,12 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert openings[0]["state"]["surface"] == "play"
         assert openings[0]["questions"]["requested_work"]["criteria"] == opening_action_menu("play")
         assert 'candidates' not in openings[0]['state']
-        if mode == 'work':
+        if mode in {'work', 'automatic'}:
             assert openings[0]['state']['user_utterance'] == request.message
             criteria = openings[0]['questions']['requested_work']['criteria']
-            assert 'only the saved current scene' in criteria['discuss']
-            assert 'when the request needs and permits that lookup' in criteria['read_source']
+            assert 'restricted to the saved current scene' in criteria['discuss']
+            assert 'named recap' in criteria['read_source']
+            assert 'even if the reply belongs in chat only' in criteria['read_source']
     for call in [*decisions.calls,*wire.calls]:
         assert 'max_output_tokens' not in json.loads(call.content)
         raw=call.content.decode()
