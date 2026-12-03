@@ -46,6 +46,7 @@ describe("World selector", () => {
     render(<SelectedWorldProvider locationSnapshot="/plan"><WorldSelector compact /></SelectedWorldProvider>);
     const trigger = screen.getByRole("button", { name: "Choose World" });
     expect(trigger).toHaveTextContent("Choose World");
+    expect(trigger).not.toHaveTextContent("World: Choose World");
     expect(listWorldContainers).not.toHaveBeenCalled();
     await user.click(trigger);
     expect(await screen.findByText("No managed Worlds yet.")).toBeInTheDocument();
@@ -61,7 +62,7 @@ describe("World selector", () => {
       schema_version: "dmb_world_container_record_v1", world_id: "world-b", name: "World B",
       source_root_relpath: "corpus/world-b", created_at: "2026-01-01T00:00:00Z",
     }] }));
-    expect(await screen.findByRole("button", { name: "Switch World: World B" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Switch World: World B" })).toHaveTextContent(/World:\s*World B/);
   });
 
   it("retains the unavailable state and retry option when selection fails", async () => {
@@ -69,6 +70,7 @@ describe("World selector", () => {
     const user = userEvent.setup();
     render(<SelectedWorldProvider locationSnapshot="/plan?world=missing"><WorldSelector compact /></SelectedWorldProvider>);
     const trigger = await screen.findByRole("button", { name: "Switch World: Unavailable" });
+    expect(trigger).toHaveTextContent(/World:\s*Unavailable/);
     await user.click(trigger);
     expect(await screen.findByRole("button", { name: "Retry selection" })).toBeInTheDocument();
   });
