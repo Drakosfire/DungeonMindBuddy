@@ -151,6 +151,18 @@ Treat evidence scope and reply destination as independent. An explicit request t
 
 On deployed #5764, the same saved-scene question selected discussion, skipped both preparation owners and reopened the saved excerpt. The named recap question selected source lookup, performed two materializations and reopened the quoted sentence from the full recap after reload. These two live controls qualify the route and preserve the broader writer-off cohort gate. [Live acceptance](../Reports/REPORT-send-to-saved-reply-observability.md#corrected-play-intent-live-acceptance)
 
+### Lease renewal during a live turn
+
+The shared claim renewer held the foreground lock for **1,016.6 ms** while a source-required Build turn waited to capture its writer request. The hold included two full Turn decode and validation scopes totaling **554.2 ms**. These component times are inside the measured wait. Short turns that finish before the renewal tick incur no renewal read. [Joined Build hold and wait](../Reports/evidence/live-build-prompt-capture-renewal-0e273269450.json)
+
+| Step and owner | Decision and reason |
+| --- | --- |
+| Pre-update App load in the shared claim service | **Delete the first full Turn reconstruction on success.** Lock the exact World, conversation and turn and decode only the existing timestamps the update replaces. The root lock must precede the expiry check. A row lock held by another worker can outlast a live lease without changing the row. The Turn's evidence, provenance and Rules state are validated on readback inside the transaction. Use the full classifier only after a refused update on the owned root. |
+| App claim update and commit | **Retain one fenced update and readback.** Status, revision and database-clock expiry decide whether this worker can extend the lease. A stale or expired worker cannot renew. The commit moves the live fence and any checkpoint to the same revision, so a foreground append or later recovery has one current owner. Invalid readback rolls both writes back. |
+| Active Plan checkpoint session | **Retain its locked image check.** The session holds an admitted execution prefix and requires proof that renewal did not change that image. An unexpected mutation seals the session. The ordinary claim service's readback has no admitted prefix to preserve. |
+
+Verify one full Turn readback on successful ordinary renewal, exact checkpoint suffix preservation and expiry after a lock wait. Keep the lease duration and tick schedule fixed in timing comparisons. Compare foreground overlap separately from the renewal hold.
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.

@@ -1851,6 +1851,23 @@ def claim_turn(
     return None if row is None else _turn_from_row(conn, row)
 
 
+@storage_phase("locked_load")
+def lock_turn_claim_owner(
+    conn: psycopg.Connection, world_id: str, conversation_id: UUID, turn_id: UUID,
+) -> bool:
+    # Acquire the root before testing expiry. A lock-only holder can outlast
+    # the lease without changing the tuple and forcing a predicate recheck.
+    # Decode the timestamps renewal replaces. The unchanged Turn and its
+    # checkpoint are decoded from the UPDATE readback before commit.
+    return conn.execute(
+        """
+        SELECT updated_at, claim_expires_at FROM agent.turn
+        WHERE world_id = %s AND conversation_id = %s AND turn_id = %s FOR UPDATE
+        """,
+        (world_id, conversation_id, turn_id),
+    ).fetchone() is not None
+
+
 def renew_turn_claim(
     conn: psycopg.Connection,
     *,

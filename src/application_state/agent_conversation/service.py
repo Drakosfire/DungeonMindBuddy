@@ -4868,9 +4868,7 @@ class AgentConversationService:
         _validate_turn_claim_lease(lease_seconds)
         dsn = _ready_dsn()
         with self._transaction(dsn) as conn:
-            turn = repo.lock_turn(conn, world_id, turn_id)
-            turn = _ordinary_mutation_turn(turn, conversation_id)
-            if turn is None or turn.conversation_id != conversation_id:
+            if not repo.lock_turn_claim_owner(conn, world_id, conversation_id, turn_id):
                 raise ApplicationStateNotFoundError(
                     "turn not found in verified World conversation"
                 )
@@ -4881,10 +4879,11 @@ class AgentConversationService:
                 expected_revision=expected_revision,
                 lease_seconds=lease_seconds,
             )
-        if renewed is None:
-            raise ApplicationStateConflictError(
-                "turn claim is expired or fenced by a newer attempt"
-            )
+            if renewed is None:
+                _ordinary_mutation_turn(repo.lock_turn(conn, world_id, turn_id), conversation_id)
+                raise ApplicationStateConflictError(
+                    "turn claim is expired or fenced by a newer attempt"
+                )
         return renewed
 
     def reserve_plan_authoring_action(self, *, capture, turn_id: UUID, expected_revision: int):
