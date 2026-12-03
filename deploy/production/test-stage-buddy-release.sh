@@ -30,7 +30,7 @@ case "$*" in
   "image inspect "*":$rollback")
     printf '%s %s\n' "$rollback_id" "$rollback" ;;
   "pull --platform linux/amd64 ghcr.io/drakosfire/dungeonmindbuddy@$digest")
-    ;;
+    touch "$TEST_ROOT/pulled" ;;
   "run --rm --name buddy-doc-seed-probe-"*)
     [[ "$*" == *'--network=none --read-only --memory=256m --cpus=1 --pids-limit=64 --cap-drop=ALL --security-opt=no-new-privileges'* ]] || exit 89
     if [[ ${TEST_PROBE_STUCK:-0} == 1 ]]; then printf '%s' "$4" > "$TEST_ROOT/probe-owner"; exit 1; fi
@@ -62,7 +62,11 @@ esac
 STUB
 cat > "$scratch/bin/df" <<'STUB'
 #!/usr/bin/env bash
-printf 'Avail\n%s\n' "${TEST_DOCKER_AVAILABLE:-8589934592}"
+if [[ ${TEST_AFTER_PULL_LOW:-0} == 1 && -e "$TEST_ROOT/pulled" ]]; then
+  printf 'Avail\n1\n'
+else
+  printf 'Avail\n%s\n' "${TEST_DOCKER_AVAILABLE:-8589934592}"
+fi
 STUB
 chmod +x "$scratch/bin/"*
 export PATH="$scratch/bin:$PATH"
@@ -84,6 +88,10 @@ TEST_DOCKER_AVAILABLE=8589934591 refuse 'Docker storage has less than 8 GiB free
 TEST_DOCKER_AVAILABLE=1 TEST_INSTALLED_CANDIDATE=1 run >"$scratch/stdout"
 ! grep -q '^pull ' "$scratch/docker"
 rm "$record" "$scratch/tag"
+: > "$scratch/docker"
+TEST_AFTER_PULL_LOW=1 refuse 'Docker storage has less than 8 GiB free'
+[[ -e "$scratch/pulled" && ! -e "$record" && ! -e "$scratch/tag" ]]
+rm "$scratch/pulled"
 : > "$scratch/docker"
 TEST_GUEST_BUILD= refuse 'registry image does not match'
 [[ ! -e "$scratch/tag" && ! -e "$record" ]]
