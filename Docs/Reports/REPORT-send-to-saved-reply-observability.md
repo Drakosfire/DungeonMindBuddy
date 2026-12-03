@@ -1432,6 +1432,23 @@ Both appends retained all **11 child intervals** in the primary record. Each rec
 
 Writer admission now retains exact App child intervals for native execution binding, Rules ledger load and preparation, Play owner verification, packet proof verification, Rules persistence, and Turn persistence. The shared and pending Build App operation rows use the existing bounded interval export. Plan's session calls the shared admission owner. A rejected packet retains the failed verification phase and skips both persistence phases. SELECTs and mutations can nest within the owner intervals, and the commit remains its own scope. Use the interval union for coverage and keep unassigned time explicit. [App admission owner](../../src/application_state/agent_conversation/service.py) · [Rules proof owner](../../src/application_state/agent_conversation/rules_authority_store.py)
 
+In a signed-in Play source turn on `a3190e11b7d`, the reply rendered and saved at **41.648 s** from browser Send. Dispatch took **4.8 ms** and the terminal frame arrived at **41.393 s**. The same durable reply reopened after reload, and the first Full document citation showed the quoted support in the recap. On the POST clock, verified writer-ready was **26.763 s** and the final body handoff was **41.299 s**. The trace retained all **86 spans, 86 work intervals, 49 App rows, and three Jev attempts**. [Production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47093390825) · [Joined Play writer-admission evidence](evidence/live-play-writer-admission-a3190e11b7d.json)
+
+The `authorize_native_writer` row ran from **23,747.436 to 26,152.114 ms** on the POST clock and retained all **39** child intervals in the primary record. The table credits nested SELECT, mutation, locking and readback intervals to their owning phase once. In particular, **709.232 ms** of write and readback timing was entirely within Turn persistence. The row recorded **one connection, 21 SELECTs, three mutations and one commit**. Packet verification had no nested driver interval and includes the current Rules and native input proof and the output-format comparison. Its internal cost split remains unmeasured. [Exact interval partitions and counts](evidence/live-play-writer-admission-a3190e11b7d.json) · [Packet verifier](../../src/application_state/agent_conversation/rules_authority_plan_packet.py)
+
+| Part of writer admission | Time |
+| --- | ---: |
+| Packet verification | 1,085.233 ms |
+| Turn persistence | 727.701 ms |
+| Native execution binding | 179.236 ms |
+| Turn decode and validation | 141.876 ms |
+| Commit | 110.755 ms |
+| Other named work outside those phases | 143.049 ms |
+| Unassigned | 16.828 ms |
+| Total | 2,404.678 ms |
+
+The **978.6 ms** lower bound in the coverage index belongs to an older Play turn without these phases. This capture locates the cost on the deployed path, with no controlled estimate of a latency change across revisions. [Earlier source turns](#current-play-source-turns)
+
 #### Observability gate status
 
 | Requirement | Verified evidence and limits |
