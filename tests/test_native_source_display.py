@@ -40,7 +40,7 @@ def test_old_page_label_stays_qualified_and_missing_names_stay_explicit():
 def test_captured_session_requires_exact_registered_recap(monkeypatch, change):
     from application_state.source import service as sources
 
-    prepared, _, item = objects()
+    _, _, item = objects()
     item.origin = N(namespace='dungeonbuddy.app-recap-source.v1',
                     object_id='app-artifact', revision_id='app-revision')
     item.source_artifact.source_classification = (
@@ -62,9 +62,7 @@ def test_captured_session_requires_exact_registered_recap(monkeypatch, change):
         return [N(**metadata, model_dump=lambda **_: metadata)]
 
     monkeypatch.setattr(sources, 'get_source_revision_metadata', registered)
-    monkeypatch.setattr('dungeonmind.application.vnext.list_admitted_native_text_sources',
-                        lambda _: N(sources=[item]))
     name = 'Source name unavailable' if change in {'world', 'revision', 'hash'} else 'Named recap'
-    assert display.captured_source_presentation(prepared.access, 'world') == {
+    assert display.captured_source_presentation([item], 'world') == {
         ('source', 'revision', 'hash'): (name, 9 if change == 'exact' else 'unestablished',
                                          metadata['campaign_id'] if change in {'exact', 'opaque'} else None)}

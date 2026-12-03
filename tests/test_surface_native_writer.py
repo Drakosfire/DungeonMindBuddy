@@ -88,11 +88,10 @@ def body_case(surface, lane, *, failed=False, full=False, all_sections=False, bo
 @pytest.mark.parametrize('historical', [False, True])
 def test_captured_source_name_reaches_actual_sdk_and_same_source_citation(lane, monkeypatch, surface, historical):
     from apps.live_control_server.services import native_source_display
-    from dungeonmind.application.vnext import list_admitted_native_text_sources
-    def names(access, _world):
+    def names(items, _world):
         return {(row.source_artifact.source_artifact_id, row.source_revision.source_revision_id,
                  row.source_revision.content_sha256): ('Session 9 recap', 9, 'longmont-c1')
-                for row in list_admitted_native_text_sources(access).sources}
+                for row in items}
     monkeypatch.setattr(native_source_display, 'captured_source_presentation', names)
     if historical:
         monkeypatch.setattr(corpus, "_recap_planning_ranges", lambda *_: None)

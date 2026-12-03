@@ -319,18 +319,18 @@ class NativeBodyNavigation:
                 or not _navigation_source_context_matches(turn, context, authority)):
             raise ValueError("Native navigation requires its original trusted source context")
         self.adapter = adapter
+        self._source_choice_context = None
         self._source_display = None
         self._direct_sources = None
 
     def _source_choices(self):
         # Existing Core catalogue is metadata only. Source bodies require the
         # later explicit, durable controller selection and refreshed Core read.
-        if self._source_display is None:
-            from dungeonmind.application.vnext import list_admitted_native_text_sources
+        context = self.adapter.native_corpus_context
+        if self._source_choice_context is not context:
             from application_state.agent_conversation.native_corpus import native_direct_source_handle
             from .native_source_display import source_display_metadata
-            context = self.adapter.native_corpus_context
-            items = list_admitted_native_text_sources(context.access).sources
+            items = context.admitted_source_metadata
             labels = source_display_metadata(items, context.authority.managed_world_id)
             self._source_display, self._direct_sources = {}, {}
             for item, label in zip(items, labels):
@@ -338,6 +338,7 @@ class NativeBodyNavigation:
                 self._source_display[pair] = label
                 handle = native_direct_source_handle(context.authority, *pair, item.source_revision.content_sha256)
                 self._direct_sources[handle] = (pair, item.source_revision.content_sha256, label)
+            self._source_choice_context = context
         return self._direct_sources
 
     def _source_name(self, catalog):

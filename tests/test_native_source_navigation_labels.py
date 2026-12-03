@@ -29,9 +29,19 @@ def navigation(case):
     return NativeBodyNavigation(adapter), catalog
 
 
-def test_exact_recap_display_join_is_shared_and_cached_only_within_navigation(inspection, monkeypatch):
+def test_capture_and_navigation_share_only_pinned_core_metadata(inspection, monkeypatch):
     registered(inspection)
+    view = inspection.lane.repo.open_native_source_view('world:test')
+    load = type(view).get_native_metadata_snapshot
+    catalog_reads = []
+
+    def count_catalog_read(view, **pins):
+        catalog_reads.append(pins)
+        return load(view, **pins)
+
+    monkeypatch.setattr(type(view), 'get_native_metadata_snapshot', count_catalog_read)
     nav, catalog = navigation(inspection)
+    reads_after_capture = len(catalog_reads)
     calls = []
     def metadata(**kwargs):
         calls.append(kwargs)
@@ -42,12 +52,25 @@ def test_exact_recap_display_join_is_shared_and_cached_only_within_navigation(in
     label = nav._source_name(catalog)
     assert label == 'Session 8 recap · campaign: c1 · session: session-8'
     assert nav._source_name(catalog) == label and len(calls) == 1
+    assert len(catalog_reads) == reads_after_capture
     assert catalog.model_dump_json() == before
     assert catalog.source.campaign_scope == catalog.source.session_scope == 'unestablished'
     # A label cache cannot relabel a different source revision.
     changed = catalog.model_copy(update={'source':catalog.source.model_copy(update={
         'revision_json': catalog.source.revision_json.replace(catalog.source.revision.source_revision_id, 'other')})})
     assert nav._source_name(changed).endswith('(source name unavailable)')
+
+    fresh, _ = inspector._pinned(InspectionScope(**SCOPE), GM)
+    assert fresh is not nav.adapter.native_corpus_context
+    assert fresh.source_presentation[
+        (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id,
+         catalog.source.revision.content_sha256)
+    ] == ('Session 8 recap', 8, 'c1')
+    assert len(catalog_reads) == reads_after_capture + 1
+    nav.adapter.native_corpus_context = fresh
+    nav._source_name(catalog)
+    assert len(calls) == 3
+    assert len(catalog_reads) == reads_after_capture + 1
 
 
 @pytest.mark.parametrize('changes', [

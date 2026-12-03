@@ -76,11 +76,9 @@ def source_display_name(display, fallback):
     return ' · '.join(parts)
 
 
-def captured_source_presentation(access, world_id):
+def captured_source_presentation(items, world_id):
     """Freeze readable names and exact revision-bound recap placement."""
     import re
-    from dungeonmind.application.vnext import list_admitted_native_text_sources
-    items = list_admitted_native_text_sources(access).sources
     displays = source_display_metadata(items, world_id)
     presentation = {}
     for item, display in zip(items, displays, strict=True):
