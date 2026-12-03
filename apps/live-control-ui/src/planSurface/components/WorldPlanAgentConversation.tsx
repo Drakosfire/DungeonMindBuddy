@@ -3045,6 +3045,11 @@ export function WorldPlanAgentConversation({
   } | null>(null);
   const buildReplyObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null} | null>(null);
   const replyTiming = useRef<BrowserReplyTiming | null>(null);
+  useEffect(() => {
+    const retainTiming = () => replyTiming.current?.retainBeforePageHide();
+    window.addEventListener("pagehide", retainTiming);
+    return () => window.removeEventListener("pagehide", retainTiming);
+  }, []);
   const historyPublications = useRef<WeakMap<object, HistoryPublicationTiming> | null>(null);
   const observedBuildConversationId = history?.conversation_id;
   useLayoutEffect(() => {
