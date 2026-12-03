@@ -63,10 +63,15 @@ def produce(context,record,work,*,mutate=None,candidate=None):
 
 @pytest.mark.parametrize('surface',['build','plan'])
 @pytest.mark.parametrize('draft,selected',[(False,False),(True,False),(True,True)])
-def test_same_sdk_input_and_output_preserve_actual_work_and_native_authority(surface,draft,selected):
+def test_same_sdk_input_and_output_preserve_actual_work_and_native_authority(surface,draft,selected,monkeypatch):
     context,record,work=work_case(surface,draft=draft,selected=selected)
     stored,auth,proof,frame=produce(context,record,work)
-    evidence=verify_input_records(context,stored,auth,proof['prepared_request_json'],**work)
+    def unexpected_execution_json(*args, **kwargs):
+        raise AssertionError('Writer input verification must reuse the bound prefix without an execution JSON round trip')
+
+    with monkeypatch.context() as check:
+        check.setattr(type(stored), 'model_dump_json', unexpected_execution_json)
+        evidence=verify_input_records(context,stored,auth,proof['prepared_request_json'],**work)
     result=normalize_output(context,stored,auth,**proof)
     assert evidence.work_frame==frame
     assert not evidence.body_excerpts and not evidence.native_assertions and not evidence.native_statements
