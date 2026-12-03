@@ -1,6 +1,6 @@
 # ONBOARD: prepare a prose Plan for Play
 
-Status: ACTIVE. Alan authorized fixing the Play blocker seen when a new user
+Status: DELIVERED. Alan authorized fixing the Play blocker seen when a new user
 saved an ordinary one-shot Plan and tried to start it. Serial successor to
 merged Graph #5605 and #5607; branch `codex/prepare-prose-plan-for-play`, based
 on `origin/main` at `5df2b743c9`.
@@ -20,3 +20,7 @@ headings, unsafe/mixed structure, dirty or changed World/document, existing
 autosave/recovery, and starting from the saved revision at the owning boundary.
 No shared runtime or database is leased. Independently review exact head; merge
 and deploy after the required checks, then smoke the actual trial journey.
+
+## Delivery evidence
+
+Merged in [PR #5609](https://github.com/Drakosfire/DungeonMindBuddy/pull/5609). The trial prose was prepared and saved in production. The subsequent opening-Scene slice enabled the trial Plan to start and reopen as a Scene-based session.
