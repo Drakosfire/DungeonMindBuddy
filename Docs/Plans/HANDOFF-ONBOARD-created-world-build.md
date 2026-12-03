@@ -1,0 +1,5 @@
+# ONBOARD: Start a new World in Build
+
+Status: ACTIVE under the navigation-readiness goal. Serial slice based on fetched `origin/main` at `2fd1c2cbc0c` on `codex/onboard-world-creation-build`. No overlapping open navigation PR or runtime lease was found. The earlier [first-World slice](HANDOFF-ONBOARD-world-creation-destination.md) intentionally kept selected-World destinations; this slice supersedes that choice for signed-in creation.
+
+On deployed Play with Sizzek selected, Create World says it opens Plan while the chooser instructs the creator to add content in Build. For signed-in creation from the shared header, route the newly created World to Build from every surface. Preserve switching existing Worlds, the local-operator destinations, World creation APIs, guards and race behavior. Own only the compact navigation, focused mounted-app tests, this handoff and navigation audit. Verify selected and no-World creation, local-operator fallback, existing World-switch and draft guards, obtain exact-head review and smoke the deployed creation destination without creating production data unless needed.
