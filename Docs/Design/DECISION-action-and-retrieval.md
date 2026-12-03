@@ -216,6 +216,20 @@ it does not take that fallback.
 
 Carry the validated live retrieval state through Jev decisions, source reads and writer preparation while the active owner can prove that state is current. Persist the events that establish recovery and the final result. At each handoff that reloads or materializes accumulated state, name the guarantee requiring it and measure the load, decode, validation, write and commit separately. The original Plan session reused admitted state and its durable checkpoints stored the suffix. Build later detached before writer preparation, reconstructed the frontier and transferred a median 1.53 MB outbound. The Plan checkpoint change was 109 ms slower at the paired median, so each surface needs ordinary-route latency and recovery evidence. [Original session and checkpoint qualification](../Reports/REPORT-retrieval-rebuilds.md#reconstruction) · [Build transfer and paired measurements](../Reports/REPORT-retrieval-rebuilds.md#measurements-and-evidence-inventory)
 
+### Use the shared checkpoint from ordinary Build's opening authorization
+
+In the deployed Build recap turn, the first two controller outcome mutations rewrote the inline execution in **215.1 and 280.4 ms**. Later checkpoint outcome mutations each took **4.9–5.2 ms**. The later calls ran at different phases with different prefixes. Compare the same request, packet and source reads across the change before attributing elapsed savings. [Production trace](../Reports/evidence/live-shared-prompt-activity-75b9c5fae52.json)
+
+| Step and owner | Decision and reason |
+| --- | --- |
+| Opening authorization and exact prompt capture | **Retain one atomic commit.** A crash before it must leave neither a grant nor a trace witness. A crash after it must leave both, bound to the same attempt. Start the shared suffix checkpoint in this transaction for the ordinary Build owner that keeps its locked Turn private. An older receipt or an open callback lacks that reuse proof and follows its existing admission path. |
+| SDK entry and observed response | **Store the suffix.** The entry consumes the one-shot grant and the later outcome records whether the request returned or became uncertain. Recovery can distinguish them without rewriting the prior events. Keep separate commits around actual transport. Preserve exact prepared bytes, access, claim expiry and sequence checks. |
+| Checkpoint read and terminal materialization | **Retain at the owning boundary.** The current admission still requires a reconstructed, validated prefix under its lock. Lease renewal advances the marker revision. The writer frontier, failure or reclaim settles the prefix before the marker is retired, so saved and recovered readers see the same events. An anchored turn may use this storage path with zero fresh source preparation. |
+
+Verify ordinary source and anchored turns with fixed provider responses, exact request and writer packet parity and citation reopening. Test a failure between writing the authorization and saving its prompt, plus interruption after provider entry. Count inline versus suffix mutations, reads and total waits through writer-ready to detect a cost shifted into checkpoint checks or settlement.
+
+On the matched local source-required replay, verified writer-ready was **1.860 / 0.843 s** with five identical Jev requests and an identical 6,746-byte writer packet. The anchored pair was **0.713 / 0.391 s** with one Jev request and zero source preparation in both arms. The source replay recorded **604 / 732 SELECT tags**, **56 / 70 mutation tags**, and **68 commits** per arm. The shared append adds marker and storage-image checks while reducing whole-execution writes. Earlier activation still reconstructs the prefix on later admissions. These local times compare one pair per path.
+
 - **Delete redundant history work.** Reuse the validated prefix while its
   transaction or guarded session proves current storage equality. Decode and
   validate the new suffix strictly. Run checks that depend on history against

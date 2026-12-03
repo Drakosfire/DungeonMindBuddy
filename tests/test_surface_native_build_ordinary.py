@@ -3303,10 +3303,27 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         body["build_authored_references"] = None
         return client.post("/api/live/agent/turn", json=body)
 
+    def before_provider(adapter, provider):
+        if not adapters:
+            assert provider == "typesafe"
+            turn = adapter.fence.turn
+            with psycopg.connect(application_state_dsn) as conn:
+                marker = conn.execute(
+                    "SELECT base_count, event_count FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+                    (turn.turn_id,),
+                ).fetchone()
+                assert marker is not None
+                base_count, event_count = marker
+                assert event_count == len(turn.graph_context_execution.events)
+                opening, entered = turn.graph_context_execution.events[base_count:]
+                assert opening.context_phase == "select" and entered.outcome == "sdk_entered"
+                assert opening.provider_attempt_id == entered.provider_attempt_id
+                assert repository.get_turn(conn, turn.world_id, turn.turn_id) == turn
+        adapters.append(adapter)
+
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
         native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads,
-        direct_source=True,
-        before_provider=lambda adapter, _: adapters.append(adapter))
+        direct_source=True, before_provider=before_provider)
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", reader)
     if interrupt_after is not None:
         assert bool(physical_reads) == (interrupt_after == "observation")
@@ -4795,7 +4812,9 @@ def test_deferred_build_recovers_same_id_after_accept_before_claim(lane, tmp_pat
                and event.context_phase == "select" for event in events) == 1
 
 
-def test_deferred_build_opening_prompt_failure_rolls_back_authorization(lane, tmp_path, monkeypatch):
+def test_deferred_build_opening_prompt_failure_rolls_back_authorization(
+        lane, tmp_path, monkeypatch, application_state_dsn):
+    import psycopg
     from application_state.agent_conversation import context_trace_store
     from application_state.agent_conversation.context_trace import TracePromptReference
 
@@ -4805,12 +4824,22 @@ def test_deferred_build_opening_prompt_failure_rolls_back_authorization(lane, tm
     def fail_after_save(conn, trace):
         save_trace(conn, trace)
         if not attempted and any(isinstance(item, TracePromptReference) for item in trace.observations):
+            assert conn.execute(
+                "SELECT event_count-base_count FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+                (trace.turn_id,),
+            ).fetchone() == (1,)
             attempted.append(trace)
             raise RuntimeError("interrupted after writing the opening prompt trace")
 
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
     monkeypatch.setattr(context_trace_store, "_save_trace", fail_after_save)
-    _fresh_case(lane, tmp_path, monkeypatch, "initial_context",
-                False, False, False, saved_statblock="by-name")
+    case = _fresh_case(lane, tmp_path, monkeypatch, "initial_context", False, False, False,
+        requested_work="discuss", dispatch=send, capture_pending=True)
+    assert case.response.status_code in {502, 503}
+    assert not case.decisions.calls and not case.writer.calls
     (failed_trace,) = attempted
     app = AgentConversationService()
     turn = app.inspect_turn(world_id=failed_trace.world_id, turn_id=failed_trace.turn_id)
@@ -4820,6 +4849,13 @@ def test_deferred_build_opening_prompt_failure_rolls_back_authorization(lane, tm
     assert traces
     assert not any(isinstance(item, TracePromptReference)
                    for trace in traces for item in trace.observations)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn.turn_id,),
+        ).fetchone() == (0,)
+        assert conn.execute(
+            "SELECT count(*) FROM agent.plan_execution_event WHERE turn_id=%s", (turn.turn_id,),
+        ).fetchone() == (0,)
 
 
 def test_deferred_build_provider_failure_never_reads_graph(lane, tmp_path, monkeypatch, committed_build_startup):
