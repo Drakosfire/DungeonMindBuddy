@@ -411,6 +411,15 @@ describe("BuildSurfacePage", () => {
     expect(within(editable).getByRole("table")).toBeInTheDocument();
     expect(editable.querySelectorAll("details[data-md-callout][open]")).toHaveLength(4);
     expect(editable.querySelectorAll("aside[data-md-decision-consequence] .md-dc-pane")).toHaveLength(2);
+    const gmNote = editable.querySelector('[data-md-callout="gm-note"]');
+    expect(gmNote).toHaveTextContent("How to write a Rules block");
+    const example = gmNote?.querySelector("code + br + code")?.parentElement;
+    const shownMarkdown = Array.from(example?.querySelectorAll("code") ?? []).map(node => node.textContent).join("\n");
+    expect(shownMarkdown).toBe("> [!RULES]\n> Crossing the slick beam requires a balance check.");
+    expect(markdownToTiptapDoc(shownMarkdown).doc.content?.[0]).toMatchObject({
+      type: "callout", attrs: { kind: "rules" },
+    });
+    expect(gmNote?.nextElementSibling).toHaveAttribute("data-md-callout", "rules");
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
 
     const markdown = tiptapJsonToSemanticMarkdown(editable.editor.getJSON());
