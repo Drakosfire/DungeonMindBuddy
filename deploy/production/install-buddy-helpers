@@ -14,7 +14,7 @@ names=(buddy-image-retention stage-buddy-release deploy-buddy-app-fence activate
 for hash in "${new[@]}"; do [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || fail 'invalid new hash'; done
 for hash in "${old[@]}"; do [[ "$hash" == missing || "$hash" =~ ^[0-9a-f]{64}$ ]] || fail 'invalid current hash'; done
 if [[ ${BUDDY_INSTALL_LOCKED:-0} != 1 ]]; then
-  exec /usr/bin/python3 - "$0" "${original[@]}" <<'PY'
+  exec /usr/bin/python3 -I - "$0" "${original[@]}" <<'PY'
 import fcntl, os, stat, sys
 path = '/run/lock/buddy-production-deploy.lock'
 fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)

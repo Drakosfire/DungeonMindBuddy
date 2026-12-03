@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -I
 """Actions transport for one reviewed App-fence release using installed recovery code."""
 import fcntl
 import hashlib

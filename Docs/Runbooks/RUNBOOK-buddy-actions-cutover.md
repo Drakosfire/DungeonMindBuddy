@@ -52,7 +52,7 @@ candidate image ID, prior revision, prior image ID, packet digest.
 ```bash
 read -r -a fence_pins -p 'Six original App-fence pins: '
 [[ ${#fence_pins[@]} == 6 ]]
-sudo python3 - "${fence_pins[@]}" <<'EOF'
+sudo /usr/bin/python3 -I - "${fence_pins[@]}" <<'EOF'
 import fcntl, os, stat, sys
 path = '/run/lock/buddy-production-deploy.lock'
 fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
