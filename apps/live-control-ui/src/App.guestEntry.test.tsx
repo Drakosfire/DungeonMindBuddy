@@ -611,6 +611,7 @@ describe("canonical local guest entry", () => {
     expect(await screen.findByRole("heading", { name: "Your world, ready for the table." })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign in with DungeonMind" })).toHaveAttribute("href", `/api/auth/login?return_to=${encodeURIComponent(location)}`);
     expect(screen.getByRole("link", { name: "What is Buddy?" })).toHaveAttribute("href", "#buddy-about");
+    expect(screen.getByRole("link", { name: "Sign in to create a World" })).toHaveAttribute("href", "/api/auth/login?return_to=%2F%23create-world");
     fireEvent.click(screen.getByRole("button", { name: "Mara Venn" }));
     expect(screen.getByRole("heading", { name: "Mara Venn" })).toBeInTheDocument();
     expect(screen.getByText(/miller's apprentice/)).toBeInTheDocument();
@@ -768,6 +769,33 @@ describe("canonical local guest entry", () => {
     await user.type(await screen.findByLabelText("New World name"), "World A");
     await user.click(screen.getByRole("button", { name: "Create World and open Build" }));
     await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/build?world=world-a"));
+  });
+
+  it.each([true, false])("restores World creation after sign-in (creation available: %s)", async allowed => {
+    window.history.replaceState({}, "", "/#create-world");
+    const fallback = managedServerFetch({ authStatus: "authenticated" });
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== "/api/live/world-containers") return fallback(input, init);
+      return Promise.resolve(init?.method === "POST"
+        ? Response.json(managedWorldRecord("world-a", "World A"))
+        : Response.json({ schema_version: "dmb_world_container_registry_v1", records: [], creation_available: allowed }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Create a World" })).toBeInTheDocument();
+    if (!allowed) {
+      expect(await screen.findByText("World creation is not available for this account on this deployment.")).toBeInTheDocument();
+      expect(screen.queryByLabelText("New World name")).not.toBeInTheDocument();
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+      return;
+    }
+    const name = await screen.findByLabelText("New World name");
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    await user.type(name, "World A");
+    await user.click(screen.getByRole("button", { name: "Create World and open Build" }));
+    await waitFor(() => expect(window.location.pathname + window.location.search + window.location.hash).toBe("/build?world=world-a"));
   });
 
   it("preserves the local-operator Graph creation destination", async () => {
