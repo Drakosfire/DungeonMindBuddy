@@ -34,7 +34,7 @@ export live_container drained_container recovery_container oneoff_container
 export buddy_cache=kawf9lmjnqr7xnpceypatjkyx
 mkdir -p "$scratch/releases" "$scratch/bin"
 sed -e "s|/etc/buddy-deploy|$scratch|" \
-    -e "s|/run/lock/buddy-production-deploy.lock|$scratch/lock|" \
+    -e "s|/run/lock/buddy-production-deploy.lock|$scratch/lock|g" \
     -e "s|/usr/local/sbin/buddy-image-retention|$scratch/retention|" \
     -e 's|\$config_dir/serving"|$config_dir/receipt"|' \
     "$source_dir/activate-buddy-release" > "$scratch/activate"
@@ -256,6 +256,8 @@ printf 'do not truncate\n' > "$scratch/protected"
 ln -s "$scratch/protected" "$scratch/lock"
 if run; then exit 1; fi
 [[ $(cat "$scratch/protected") == 'do not truncate' && ! -s "$scratch/activations" ]]
+if BUDDY_DEPLOY_LOCK_HELD=1 run 9<>"$scratch/protected"; then exit 1; fi
+grep -F 'missing inherited Buddy deployment lock' "$scratch/stderr"
 rm "$scratch/lock"
 reset "$rollback_id"
 if FAIL_PUBLIC=1 run; then echo 'Failed release accepted' >&2; exit 1; fi

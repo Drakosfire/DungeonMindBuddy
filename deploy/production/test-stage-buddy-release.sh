@@ -13,7 +13,7 @@ printf -v rollback_id 'sha256:%064d' 5
 export revision rollback digest candidate_id rollback_id
 mkdir "$scratch/releases" "$scratch/bin"
 sed -e "s|/etc/buddy-deploy|$scratch|" \
-    -e "s|/run/lock/buddy-production-deploy.lock|$scratch/lock|" \
+    -e "s|/run/lock/buddy-production-deploy.lock|$scratch/lock|g" \
     "$src/stage-buddy-release" > "$scratch/stage"
 cat > "$scratch/bin/stat" <<'STUB'
 #!/usr/bin/env bash
@@ -83,6 +83,8 @@ printf 'do not truncate\n' > "$scratch/protected"
 ln -s "$scratch/protected" "$scratch/lock"
 if run >"$scratch/stdout" 2>"$scratch/stderr"; then exit 1; fi
 [[ $(cat "$scratch/protected") == 'do not truncate' && ! -e "$record" ]]
+if BUDDY_DEPLOY_LOCK_HELD=1 run 9<>"$scratch/protected" >"$scratch/stdout" 2>"$scratch/stderr"; then exit 1; fi
+grep -F 'missing inherited Buddy deployment lock' "$scratch/stderr"
 rm "$scratch/lock"
 (
   flock -n 9

@@ -46,6 +46,13 @@ printf 'do not truncate\n' > "$scratch/protected"
 ln -s "$scratch/protected" "$scratch/lock"
 if bash "$scratch/deploy" "$request" >"$scratch/stdout" 2>"$scratch/stderr"; then exit 1; fi
 [[ $(cat "$scratch/protected") == 'do not truncate' && ! -e "$scratch/calls" ]]
+if BUDDY_DEPLOY_LOCK_HELD=1 bash "$scratch/deploy" "$request" 9<>"$scratch/protected" >"$scratch/stdout" 2>"$scratch/stderr"; then exit 1; fi
+grep -F 'missing inherited Buddy deployment lock' "$scratch/stderr"
+[[ $(cat "$scratch/protected") == 'do not truncate' ]]
+rm "$scratch/lock"
+mkfifo "$scratch/lock"
+if BUDDY_DEPLOY_LOCK_HELD=1 bash "$scratch/deploy" "$request" 9<>"$scratch/lock" >"$scratch/stdout" 2>"$scratch/stderr"; then exit 1; fi
+grep -F 'missing inherited Buddy deployment lock' "$scratch/stderr"
 rm "$scratch/lock"
 sed 's/opened.st_uid != os.geteuid()/opened.st_uid != os.geteuid() + 1/' "$scratch/deploy" > "$scratch/foreign-deploy"
 if bash "$scratch/foreign-deploy" "$request" >"$scratch/stdout" 2>"$scratch/stderr"; then exit 1; fi
@@ -54,6 +61,10 @@ grep -F 'untrusted deployment lock' "$scratch/stderr"
 fence_request="app-fence $candidate $candidate_id $candidate_id $rollback $rollback_id ${candidate_id#sha256:}"
 printf 'sealed packet input' | bash "$scratch/deploy" "$fence_request"
 [[ $(cat "$scratch/fence-input") == 'sealed packet input' ]]
+printf 'from pathlib import Path\nimport os\nPath(os.environ["TEST_ROOT"], "injected").touch()\n' > "$scratch/sitecustomize.py"
+printf 'from pathlib import Path\nimport os\nPath(os.environ["TEST_ROOT"], "injected").touch()\n' > "$scratch/fcntl.py"
+(cd "$scratch" && printf 'sealed packet input' | PYTHONPATH="$scratch" bash "$scratch/deploy" "$fence_request")
+[[ ! -e "$scratch/injected" && $(cat "$scratch/fence-input") == 'sealed packet input' ]]
 if bash "$scratch/deploy" "$request extra"; then exit 1; fi
 if bash "$scratch/deploy" "$request"$'\nextra'; then exit 1; fi
 if TEST_HEALTH=unhealthy bash "$scratch/deploy" "$request"; then exit 1; fi

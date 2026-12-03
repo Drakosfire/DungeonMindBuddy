@@ -51,7 +51,7 @@ ref="ghcr.io/drakosfire/dungeonmindbuddy@$digest"
 record="$config_dir/releases/$revision.conf"
 
 if [[ ${BUDDY_DEPLOY_LOCK_HELD:-0} != 1 ]]; then
-  exec /usr/bin/python3 -c '
+  exec /usr/bin/python3 -I -c '
 import fcntl, os, stat, sys
 path = "/run/lock/buddy-production-deploy.lock"
 fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
@@ -70,7 +70,7 @@ env = dict(os.environ, BUDDY_DEPLOY_LOCK_HELD="1")
 os.execve("/bin/bash", ["/bin/bash", sys.argv[1], *sys.argv[2:]], env)
 ' "$0" "$@"
 fi
-[[ /proc/self/fd/9 -ef /run/lock/buddy-production-deploy.lock ]] || fail "missing inherited Buddy deployment lock"
+[[ ! -L /run/lock/buddy-production-deploy.lock && -f /run/lock/buddy-production-deploy.lock && -f /proc/self/fd/9 && /proc/self/fd/9 -ef /run/lock/buddy-production-deploy.lock ]] || fail "missing inherited Buddy deployment lock"
 read -r lock_owner lock_mode < <(stat -Lc '%u %a' /proc/self/fd/9)
 [[ "$lock_owner" == "$EUID" ]] && (( (8#$lock_mode & 8#022) == 0 )) || fail "untrusted Buddy deployment lock"
 flock -n 9 || fail "another Buddy deploy is active"
