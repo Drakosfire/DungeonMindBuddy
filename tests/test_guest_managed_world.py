@@ -107,7 +107,7 @@ def test_released_pages_are_seeded_once_per_guest_and_reset(
     import json
     import hashlib
     from concurrent.futures import ThreadPoolExecutor
-    from application_state.content import pages
+    from application_state.content import pages, service as content
     from apps.live_control_server.native_graph_demo import NativeGraphDemoService
 
     source_service = NativeGraphDemoService(guest_repository, tmp_path / 'source', storage_label='memory')
@@ -123,6 +123,7 @@ def test_released_pages_are_seeded_once_per_guest_and_reset(
     monkeypatch.setenv('DMB_DEPLOYMENT_ENVIRONMENT', 'production')
     monkeypatch.setenv('DMB_AUTH_MODE', 'hosted_dms')
     monkeypatch.setenv('DMB_HOSTED_GUEST_GRAPH_ENABLED', '1')
+    monkeypatch.setenv('DMB_HOSTED_GUEST_PLAN_ENABLED', '1')
     monkeypatch.setenv('DMB_GUEST_GRAPH_SOURCE_SPACE', source['world_id'])
     monkeypatch.setenv('DMB_GUEST_GRAPH_SOURCE_REVISION', source['revision_id'])
     monkeypatch.setenv('DMB_GUEST_DOCUMENT_BUNDLE', str(bundle))
@@ -132,10 +133,13 @@ def test_released_pages_are_seeded_once_per_guest_and_reset(
     with index_graph.open_index_graph_service(first) as graph:
         graph.graph()
     from application_state.index_graph import guest_documents
+    monkeypatch.setattr(guest_documents, 'SIZZEK_SOURCE_TITLE', 'Apprentice')
+    monkeypatch.setattr(guest_documents, 'SIZZEK_SOURCE_SHA256', hashlib.sha256(b'A source.').hexdigest())
     original_commit = guest_documents.content._commit_in_connection
     def fail_after_write(*args, **kwargs):
         original_commit(*args, **kwargs)
-        raise RuntimeError('injected seed failure')
+        if kwargs['kind'] == 'plan':
+            raise RuntimeError('injected seed failure')
     with monkeypatch.context() as injected:
         injected.setattr(guest_documents.content, '_commit_in_connection', fail_after_write)
         with pytest.raises(RuntimeError, match='injected seed failure'):
@@ -150,6 +154,12 @@ def test_released_pages_are_seeded_once_per_guest_and_reset(
     page1, = pages.list_pages(world_id=world1)
     page2, = pages.list_pages(world_id=world2)
     assert page1.page.work_object_id != page2.page.work_object_id
+    plan1, = content.list_plans(world_id=world1)
+    plan2, = content.list_plans(world_id=world2)
+    assert plan1.work_object_id != plan2.work_object_id
+    assert content.current_committed_revision(
+        str(plan1.work_object_id), kind='plan',
+    ).work_revision.markdown == guest_documents.SIZZEK_PLAN_MARKDOWN
     original = pages.snapshot_page(str(page1.page.work_object_id), world_id=world1)
     assert original.markdown == 'A source.'
     pages.save_draft(str(page1.page.work_object_id), 'Guest edit.', world_id=world1,
@@ -157,6 +167,7 @@ def test_released_pages_are_seeded_once_per_guest_and_reset(
                      expected_working_copy_revision=original.working_copy_revision)
     assert index_graph.ensure_guest_managed_world(first).record.world_id == world1
     assert len(pages.list_pages(world_id=world1)) == 1
+    assert [plan.work_object_id for plan in content.list_plans(world_id=world1)] == [plan1.work_object_id]
     assert pages.snapshot_page(str(page1.page.work_object_id), world_id=world1).markdown == 'Guest edit.'
     assert pages.snapshot_page(str(page2.page.work_object_id), world_id=world2).markdown == 'A source.'
     _, reset = create_session(replace_credential=credential)
