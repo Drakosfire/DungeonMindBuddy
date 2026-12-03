@@ -163,6 +163,21 @@ if [[ -e "$record" || -L "$record" ]]; then
   cmp -s "$tmp" "$record" || fail "existing release policy differs from the requested approval"
 fi
 
+# Restaging starts a new pending attempt. Revoke completion evidence before
+# any pull or tag operation, so interruption leaves the release protected.
+completed="$config_dir/completed"
+if [[ -e "$completed" || -L "$completed" ]]; then
+  [[ -d "$completed" ]] || fail "completion policy is not a directory"
+  trusted "$completed"
+  marker="$completed/$revision"
+  if [[ -e "$marker" || -L "$marker" ]]; then
+    [[ -f "$marker" ]] || fail "completion marker is not a regular file"
+    trusted "$marker"
+    rm -f -- "$marker"
+    sync -f -- "$completed" || fail "could not persist completion marker removal"
+  fi
+fi
+
 identity='{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
 [[ "$(docker image inspect --format "$identity" "$rollback_tag")" == "$rollback_id $rollback_revision" ]] ||
   fail "rollback image does not match the approved identity"

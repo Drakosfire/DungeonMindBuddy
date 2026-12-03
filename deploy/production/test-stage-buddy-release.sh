@@ -109,8 +109,15 @@ grep -Fx "candidate_id=$candidate_id" "$record"
 grep -Fx "rollback_id=$rollback_id" "$record"
 grep -Fx "registry_digest=$digest" "$record"
 [[ $(grep -c '^image tag ' "$scratch/docker") == 1 ]]
+mkdir "$scratch/completed"
+printf 'BUDDY_COMPLETED %s %s\n' "$revision" "$candidate_id" > "$scratch/completed/$revision"
 printf '# different approval\n' >> "$record"
 refuse 'existing release policy differs'
+[[ -f "$scratch/completed/$revision" ]]
+sed -i '$d' "$record"
+# An interrupted or failed restage invalidates the prior completion marker.
+TEST_DOCKER_AVAILABLE=1 refuse 'Docker storage has less than 8 GiB free'
+[[ ! -e "$scratch/completed/$revision" && -f "$record" ]]
 rm "$record" "$scratch/tag"
 if TEST_GUEST_BUILD='review=0;page=0;home=;graph=1' run >"$scratch/stdout" 2>"$scratch/stderr"; then echo 'Guest image accepted as default' >&2; exit 1; fi
 grep -F 'registry image does not match' "$scratch/stderr"
