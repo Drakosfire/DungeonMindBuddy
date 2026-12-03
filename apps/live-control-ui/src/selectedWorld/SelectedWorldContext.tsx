@@ -1,4 +1,4 @@
-import { clearGuestBuildSession, openGuestBuildWorld } from "../guestWorld/guestBuildSession";
+import { clearGuestBuildSession, GuestSessionExpiredError, openGuestBuildWorld } from "../guestWorld/guestBuildSession";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { getExtractionRun, getHostedWorldContainer, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocumentAny, listWorldContainers } from "../api/liveApi";
@@ -19,7 +19,7 @@ export interface VerifiedManagedWorld {
 export type SelectedWorldState =
   | { kind: "legacy" }
   | { kind: "loading"; requestedWorldId: string | null }
-  | { kind: "error"; message: string }
+  | { kind: "error"; message: string; guestSessionExpired?: boolean }
   | VerifiedManagedWorld;
 
 const SelectedWorldContext = createContext<SelectedWorldState>({ kind: "legacy" });
@@ -306,7 +306,11 @@ export function GuestBuildWorldProvider({ locationSnapshot, children }: { locati
         if (!controller.signal.aborted) setState({ kind: "managed", worldId: world.worldId,
           name: world.name, documentId: selection.documentId, graphStatus: "active" });
       } catch (error) {
-        if (!controller.signal.aborted) setState({ kind: "error", message: error instanceof Error ? error.message : "Guest World unavailable." });
+        if (!controller.signal.aborted) setState({
+          kind: "error",
+          message: error instanceof Error ? error.message : "Guest World unavailable.",
+          guestSessionExpired: error instanceof GuestSessionExpiredError,
+        });
       }
     })();
     return () => { controller.abort(); };

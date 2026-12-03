@@ -1,4 +1,5 @@
 import "./statblocks/render/statblockCampaignTheme.css";
+import { GuestSessionRecovery } from "./guestWorld/GuestSessionRecovery";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { createBuddyIndexGraphApi, type GuestSource } from "./nativeGraphDemo/buddyIndexGraphApi";
@@ -155,7 +156,7 @@ function BuddyGraphPage({
           .finally(() => setResetting(false));
       }}>Reset guest World</button>{resetError && <span role="alert">{resetError}</span>}</div>
       {resetting ? <p role="status">Resetting your World…</p> :
-        <NativeGraphDemo key={guestGeneration} api={playgroundApi} embedded mode="playground" worldTitle="Sizzek World" renderGuestNodeDetails={id => <GuestNodeSources key={id} nodeId={id} read={playgroundApi.readSources} />} />}
+        <NativeGraphDemo key={guestGeneration} api={playgroundApi} embedded mode="playground" worldTitle="Sizzek World" guestSessionRecovery={<GuestSessionRecovery />} renderGuestNodeDetails={id => <GuestNodeSources key={id} nodeId={id} read={playgroundApi.readSources} />} />}
     </>;
   } else if (auth.status === "signed_out") {
     explorer = <main className="app-status" aria-labelledby="buddy-playground-title">
@@ -207,7 +208,8 @@ export function BuddyApp({ locationSnapshot }: { locationSnapshot: string }) {
     const error = <main className="app-status app-error" role="alert">
       <h1>World selection unavailable</h1>
       <p>{selectedWorld.message}</p>
-      <button type="button" onClick={retrySelectedWorld}>Retry selection</button>
+      {guestBuild && selectedWorld.guestSessionExpired ? <GuestSessionRecovery /> :
+        <button type="button" onClick={retrySelectedWorld}>Retry selection</button>}
       {!guestBuild && <WorldSelector />}
     </main>;
     return guestBuild ? <IsolatedEntry><AppChrome activeRoute={route} localOnlyNavigation>{error}</AppChrome></IsolatedEntry> : error;
