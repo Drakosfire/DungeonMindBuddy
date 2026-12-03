@@ -204,6 +204,8 @@ The shared native dispatch adapter records a required exact prompt reference and
 
 Verify ordered observations before transport, one append and schema check per usual pair, exact replay and changed-pair refusal, and the prompt-only capacity case. Keep the paired writer-ready packet and citation reopening exact. Callers with a separate activity publisher continue to record their own event.
 
+#5780 shipped this batch. The matched writer-off Build pair removed five trace appends, five commits and 20 SELECT tags with all Jev requests and the writer packet exact. All 13 retained prompt captures across deployed Build, Plan and Play used one trace schema check. The live Build saved reply took 64.040 s versus 55.722 s in the earlier independent run. Capture elapsed was about 1.325 s in both. [Matched pairs and shipped evidence](../Reports/REPORT-send-to-saved-reply-observability.md#batched-prompt-reference-and-authorization-activity)
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.
