@@ -1457,6 +1457,7 @@ def test_recorded_name_ambiguity_reaches_actual_ordinary_controller_and_keeps_ci
     preparation = [row for row in logged['retrieval_work']
         if opening['end_offset_ms'] <= row['start_offset_ms'] and row['end_offset_ms'] <= app[0]['start_offset_ms']]
     assert [row['operation'] for row in preparation] == [
+        'controller_usage_capture', 'controller_owned_client_close',
         'plan_opening_selection_check', 'plan_opening_related_catalog', 'plan_admitted_selection_check',
         'native_graph_read_state', 'native_graph_read_catalog', 'native_graph_read_record_ids',
         'native_graph_read_record_ids', 'native_graph_read_grant_binding',
