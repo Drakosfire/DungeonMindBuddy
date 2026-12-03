@@ -40,9 +40,11 @@ Fresh-account enrollment, cross-account authorization, comprehensive accessibili
 
 ## Follow-on work
 
-Prototype one [interactive tutorial with a demo cursor](../Design/DESIGN-first-world-onboarding.md#interactive-tutorial-with-a-demo-cursor) in the signed-out Sizzek Graph. It depends on stable guest Find, selection and relationship navigation. Test whether a first-time visitor can follow a second connection after one demonstration, exit mid-lesson, and complete the same task with the keyboard and reduced motion. Expand to Build, Plan and Play after the first lesson is useful without coaching.
-
 Use the wider stress test below to prioritize extraction accuracy, graph editing, Buddy assistance, inline media, Combat, contextual help and the rest of the learning library. Bring a follow-on item forward when a desktop walkthrough identifies the exact step it prevents.
+
+Finish core desktop polish and onboarding first. A new creator should be able to find the next action on the ordinary surfaces, complete the Build → Plan → Play journey, and use the written guide or short captioned video when they need help.
+
+After that, revisit the [interactive tutorial with a demo cursor](../Design/DESIGN-first-world-onboarding.md#interactive-tutorial-with-a-demo-cursor). The signed-out Sizzek Graph is a candidate for the first lesson once Find, selection and relationship navigation are polished. Test whether a first-time visitor can follow a second connection after one demonstration, exit mid-lesson, and complete the same task with the keyboard and reduced motion.
 
 ## Stress-test with several one-shots
 
