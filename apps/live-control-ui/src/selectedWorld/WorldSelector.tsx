@@ -149,7 +149,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
         setOpen((current) => !current);
         if (!open) void refresh();
       }}>
-        {compact ? <><span className="app-world-selector__name">{compactLabel}</span><span aria-hidden="true">▾</span></> : `World: ${worldLabel}`}
+        {compact ? <>{selected.kind === "managed" || selected.kind === "error" ? <span className="app-world-selector__prefix" aria-hidden="true">World:</span> : null}<span className="app-world-selector__name">{compactLabel}</span><span aria-hidden="true">▾</span></> : `World: ${worldLabel}`}
       </button>
       {open ? (
         <div id={menuId} className="app-world-selector__menu" aria-label="Select World" data-create-intent={createIntent}>
