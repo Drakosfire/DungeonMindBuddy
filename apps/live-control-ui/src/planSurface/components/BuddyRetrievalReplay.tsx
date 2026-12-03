@@ -267,7 +267,7 @@ export function layoutTrail(steps: readonly {
     object.x = x
     object.y = y + Math.floor(offset / slots.length) * rowHeight
   }
-  return { objects, edgesByStep, width: 528, height: Math.max(1, Math.ceil(objects.size / slots.length)) * rowHeight }
+  return { objects, edgesByStep, width: 528 }
 }
 
 function keepStepVisible(pane: HTMLElement | null) {
@@ -293,21 +293,11 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
   inspectedId: string | null
 }) {
   const arrow = useId()
-  const viewport = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const pane = viewport.current
-    if (!pane || !pane.clientWidth) return
-    const endpoint = layout.edgesByStep[active]?.find(edge => edge.directed)?.to
-    const current = endpoint ?? [...layout.objects.values()].find(entry => entry.visits.includes(active))
-    if (!current) return
-    const y = current.y * pane.clientWidth / layout.width
-    const padding = 42
-    if (y < pane.scrollTop + padding || y > pane.scrollTop + pane.clientHeight - padding) {
-      pane.scrollTop = Math.max(0, y - pane.clientHeight / 2)
-    }
-  }, [active, layout, wide])
-  return <div ref={viewport} className="buddy-retrieval-replay__canvas">
-    <svg width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`} role="group" aria-label="Recorded graph nodes">
+  const visibleNodes = [...layout.objects.values()].filter(item => !reveal || item.visits[0] <= active)
+  const padding = 44
+  const bottom = visibleNodes.reduce((bound, item) => Math.max(bound, item.y + padding), 215)
+  return <div className="buddy-retrieval-replay__canvas">
+    <svg viewBox={`0 0 ${layout.width} ${bottom}`} role="group" aria-label="Recorded graph nodes">
       <defs><marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
         <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--crawl-gold)" />
       </marker></defs>
@@ -331,12 +321,11 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
               ? `M ${startX} ${startY} Q ${controlX} ${controlY} ${endX} ${endY}`
               : `M ${startX} ${startY} L ${endX} ${endY}`} />
         }))}
-      {[...layout.objects.values()].map(({ node, visits, x, y }) => {
+      {visibleNodes.map(({ node, visits, x, y }) => {
         const current = visits.includes(active)
         const position = visits[0]
         const presentation = resolve(node, current ? active : position)
         const name = displayNodeName(presentation)
-        if (reveal && position > active) return null
         const state = pruned.has(node.node_id) ? 'pruned' : current ? 'current' : position < active ? 'visited' : 'upcoming'
         const canInspect = Boolean(inspect) && position <= active
         return <g key={node.node_id} transform={`translate(${x} ${y})`}

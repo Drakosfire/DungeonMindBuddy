@@ -62,11 +62,10 @@
   border-radius: 12px;
   width: 100%;
   height: 215px;
-  overflow: auto;
-  scrollbar-gutter: stable;
+  overflow: hidden;
 }
 
-.buddy-retrieval-replay__canvas svg { display: block; width: 100%; height: auto; }
+.buddy-retrieval-replay__canvas svg { display: block; width: 100%; height: 100%; }
 .buddy-retrieval-replay [data-wide="true"] .buddy-retrieval-replay__canvas { height: 24rem; }
 .buddy-crawl__node { fill: var(--crawl-panel); stroke: var(--crawl-blue); stroke-width: 2; }
 .buddy-crawl__node[data-kind="event"] { stroke: var(--crawl-gold); }
