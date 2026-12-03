@@ -1,3 +1,4 @@
+import { DownloadSavedPlan } from "./components/DownloadSavedPlan";
 import { RecapGraphModule } from "./graphPreview/RecapGraphModule";
 import {ConnectedPageReviewControl} from '../shared/ConnectedPageReviewControl';
 import {useStatblockWorkbenchProjection,STATBLOCK_WORKBENCH_TOOL,STATBLOCK_WORKBENCH_PROJECTION} from '../statblocks/statblockWorkbenchProjection';
@@ -2436,6 +2437,12 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               window.location.assign(`/plan?world=${encodeURIComponent(worldId)}`);
             }}
             />
+          {documentId ? <DownloadSavedPlan
+            key={`${worldId}:${documentId}:${savedBasis.status === "verified" ? savedBasis.revision : "unverified"}`}
+            title={serverTitleRef.current}
+            markdown={serverMarkdownRef.current}
+            disabled={!canStartPlayFromSavedPlan || durableSaveState !== "saved"}
+          /> : null}
           <span className="world-plan-context-toolbar__save">
             <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} />
           </span>
