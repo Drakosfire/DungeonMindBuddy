@@ -4161,7 +4161,8 @@ class AgentConversationService:
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize native retrieval')
             try:
-                verify_input(turn, authorization, prepared_input_proof)
+                verify_input(turn, authorization, prepared_input_proof,
+                    reuse_locked_pending_turn=_locked_pending_append_input(turn, authorize_current_access) is not None)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, pages) is not True:
@@ -4200,7 +4201,8 @@ class AgentConversationService:
             try:
                 row = conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',
                     (turn.turn_id, turn.attempt)).fetchone()
-                verify_selection(turn, selection, producer_proof, row[0] if row else None)
+                verify_selection(turn, selection, producer_proof, row[0] if row else None,
+                    reuse_locked_pending_turn=_locked_pending_append_input(turn, authorize_current_access) is not None)
                 if selection.operation == 'finish_retrieval':
                     self._require_pending_native_rules_closed(conn, turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:

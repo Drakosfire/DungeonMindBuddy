@@ -209,13 +209,15 @@ def source_expansion_selected(turn):
         for event in turn.graph_context_execution.events)
 
 
-def _ballot_binding(turn):
+def _ballot_binding(turn, *, reuse_locked_pending_turn=False):
     from .native_execution import uses_build_source_observation
 
     if uses_build_source_observation(getattr(turn, "graph_context_execution", None)):
         from .build_pending_native import pending_native_owner
 
-        receipt, execution, settlement = pending_native_owner(turn)
+        receipt, execution, settlement = pending_native_owner(
+            turn, reuse_locked_turn=reuse_locked_pending_turn,
+        )
         return receipt, execution, _source_pins(settlement.source_authority, settlement.native_query)
     receipt, execution = owner(turn)
     return receipt, execution, source_pins(receipt, execution)
@@ -258,8 +260,8 @@ def controller_accounting(execution):
     return None
 
 
-def verify_input(turn, auth, proof):
-    receipt, execution, pins = _ballot_binding(turn)
+def verify_input(turn, auth, proof, *, reuse_locked_pending_turn=False):
+    receipt, execution, pins = _ballot_binding(turn, reuse_locked_pending_turn=reuse_locked_pending_turn)
     return _verify_input(turn, receipt, execution, auth, proof, pins)
 
 
@@ -374,12 +376,12 @@ def exhausts_continuation_offer(parent, selected):
     return None
 
 
-def verify_selection(turn, event, proof, trace):
+def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=False):
     from .source_writer_output import strict_json
     from .jev_retrieval_contract import decode_selection, validate_source_selection
     from generationengine.types import DecisionResult
 
-    receipt, execution, pins = _ballot_binding(turn)
+    receipt, execution, pins = _ballot_binding(turn, reuse_locked_pending_turn=reuse_locked_pending_turn)
     if (
         type(event) not in NATIVE_RETRIEVAL_SELECTION_TYPES
         or not isinstance(proof, dict)
