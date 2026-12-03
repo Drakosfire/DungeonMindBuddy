@@ -1088,7 +1088,7 @@ describe("canonical local guest entry", () => {
     vi.stubGlobal("fetch", managedServerFetch({ authStatus: "authenticated" }));
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: /Start with a spark/i })).toBeInTheDocument();
+    expect(await screen.findByRole("main", { name: "New Build page" }, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Open document/i })).toBeInTheDocument();
   });
 

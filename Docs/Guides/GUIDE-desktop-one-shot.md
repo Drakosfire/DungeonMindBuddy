@@ -18,8 +18,9 @@ own World.
 
 1. From Home choose **Sign in to create a World**. Name your World and choose
    **Create World and open Build**.
-2. In Build choose **New page**, give it a title, and choose **Create source**.
-   Write a short opening with a clue and a decision the party can make.
+2. In Build, type directly into the untitled page. Give it a title and write
+   a short opening with a clue and a decision the party can make. Choose
+   **Save page** to create it in your World.
 3. Wait for **Saved**, then reopen the page with **Open document**. Check that
    your clue and decision are there.
 

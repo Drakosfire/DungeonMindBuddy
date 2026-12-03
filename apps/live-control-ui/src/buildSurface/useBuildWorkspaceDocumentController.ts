@@ -1,6 +1,7 @@
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {useTourNavigationRegistry} from '../guidedTour/Navigation';
-import { buildStarterKey } from "./buildStudioActions";
+import { buildDraftScope, buildStarterKey, buildStarterTransferKey } from "./buildStudioActions";
+import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -41,6 +42,7 @@ import {
   writeBuildLastCampaignId,
 } from "./buildBareEntryCampaign";
 import type {
+  BuildDocumentCreateSubmitPayload,
   BuildSourceDestinationIntent,
   BuildSourceDestinationOption,
 } from "./BuildDocumentCreateControl";
@@ -280,11 +282,7 @@ export interface BuildWorkspaceDocumentController {
   activationError: string | null;
   importError: string | null;
   selectDocument: (documentId: string, isCurrent?:()=>boolean, expected?:{worldId:string;revision:number;digest:string}) => Promise<boolean>;
-  createDocument: (payload: {
-    starter?: boolean;
-    title: string;
-    destination: BuildSourceDestinationIntent;
-  }) => void;
+  createDocument: (payload: BuildDocumentCreateSubmitPayload) => void;
   importSourceDocument: (payload: {
     title: string;
     destination: BuildSourceDestinationIntent;
@@ -305,6 +303,7 @@ export interface BuildWorkspaceDocumentController {
 
 export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentController {
   const tourNavigation=useTourNavigationRegistry();
+  const { status: authStatus, subject } = useHostedAuthStatus();
   const selectedWorld = useSelectedWorld();
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const canResume = selectedWorld.kind === "managed" || selectedWorld.kind === "legacy";
@@ -784,19 +783,17 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       title,
       destination,
       starter = false,
-    }: {
-      starter?: boolean;
-      title: string;
-      destination: BuildSourceDestinationIntent;
-    }) => {
+      starterDraft,
+    }: BuildDocumentCreateSubmitPayload) => {
       setCreating(true);
       setCreateError(null);
       setActivationError(null);
       setImportError(null);
       importCommittedRef.current = false;
-      persistPendingImportDocumentId(null);
       let worldCreated = false;
       try {
+        if (starterDraft && pendingImportDocumentIdRef.current) createControllerRef.current.supersedePendingCreateIntent();
+        persistPendingImportDocumentId(null);
         const scope = await resolveBuildDestinationScope(destination);
         worldCreated = scope.createdNewWorld;
         void refreshManagedWorlds();
@@ -807,8 +804,21 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         if (!created.intentCurrent) {
           return;
         }
+        if (starterDraft) {
+          if (!isPendingImportableDraft(created.record, scope.campaignId, scope.worldId) || created.record.title !== title) {
+            setCreateError("The created page could not be verified. Your starter draft is still on this device.");
+            return;
+          }
+          try {
+            const scopeKey = buildDraftScope(authStatus, subject, scope.worldId);
+            sessionStorage.setItem(buildStarterTransferKey(created.record.document_id, scopeKey), JSON.stringify(starterDraft));
+          } catch {
+            setCreateError("The browser couldn’t transfer your draft. Your text is still on the starting page.");
+            return;
+          }
+        }
         try {
-          if (starter) sessionStorage.setItem(buildStarterKey(created.record.document_id), "worldbuilding");
+          if (starter && !starterDraft) sessionStorage.setItem(buildStarterKey(created.record.document_id), "worldbuilding");
           await activateCreatedRecord(created.record);
         } catch (error) {
           const message =
@@ -841,7 +851,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         setCreating(false);
       }
     },
-    [activateCreatedRecord, persistPendingImportDocumentId, refreshDocuments, refreshManagedWorlds],
+    [activateCreatedRecord, authStatus, persistPendingImportDocumentId, refreshDocuments, refreshManagedWorlds, subject],
   );
 
   const importSourceDocument = useCallback(

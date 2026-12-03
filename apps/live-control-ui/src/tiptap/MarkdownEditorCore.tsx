@@ -60,6 +60,7 @@ export type MarkdownEditorCoreProps = {
   onEditorChange?: (editor: Editor | null) => void;
   className?: string;
   dataTestId?: string;
+  ariaLabel?: string;
   children?: (editor: Editor) => ReactNode;
 };
 
@@ -73,6 +74,7 @@ export function MarkdownEditorCore({
   onEditorChange,
   className,
   dataTestId,
+  ariaLabel,
   children,
 }: MarkdownEditorCoreProps) {
   const resolvedExtensions = useMemo(
@@ -94,6 +96,7 @@ export function MarkdownEditorCore({
       extensions: resolvedExtensions,
       content,
       editable,
+      editorProps: ariaLabel ? { attributes: { role: "textbox", "aria-label": ariaLabel, "aria-multiline": "true" } } : undefined,
       onUpdate: ({ editor: nextEditor }) => {
         const programmatic = hydrationPendingRef.current;
         if (hydrationPendingRef.current) {
