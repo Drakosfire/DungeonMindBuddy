@@ -36,7 +36,7 @@ CallStatus = Literal["ok", "error"]
 SpanStatus = Literal["ok", "error", "unavailable"]
 JevTransportMilestone = Literal[
     "dispatch", "response_headers", "response_acknowledged", "response_body",
-    "transport_interrupted", "response_body_interrupted",
+    "sdk_result", "transport_interrupted", "response_body_interrupted",
 ]
 WriterTimingMilestone = Literal[
     "ready", "dispatch", "response_headers", "first_preview", "sdk_result",
@@ -91,6 +91,8 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "controller_wire_validation",
     "controller_envelope_accounting",
     "controller_input_size_estimate",
+    "controller_response_serialization",
+    "controller_selection_preparation",
     "build_writer_selection_initialize",
     "build_writer_selection_material",
     "build_writer_selection_catalog",
@@ -134,7 +136,7 @@ _WORK_INTERVAL_KEYS = ("operation", "start_offset_ms", "end_offset_ms", "failed"
 
 _JEV_TRANSPORT_KEYS = (
     "provider_attempt_id", "dispatch_offset_ms", "response_headers_offset_ms",
-    "response_acknowledged_offset_ms", "response_body_offset_ms",
+    "response_acknowledged_offset_ms", "response_body_offset_ms", "sdk_result_offset_ms",
     "transport_interrupted_offset_ms", "response_body_interrupted_offset_ms",
 )
 _WRITER_TIMING_KEYS = (

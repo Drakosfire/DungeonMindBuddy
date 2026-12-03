@@ -3042,7 +3042,7 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
 
 def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt(lane, tmp_path, monkeypatch):
     from tests.test_agent_turn_trace import assert_writer_completion_trace, assert_writer_post_app_authorization_trace
-    from tests.test_plan_jev_dispatch import assert_controller_sdk_trace
+    from tests.test_plan_jev_dispatch import assert_controller_response_trace, assert_controller_sdk_trace
     from apps.live_control_server.services import agent_turn_trace
 
     logs = []
@@ -3060,6 +3060,7 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
     phases = ('initialize', 'controller_stage', 'request_preparation', 'authorization', 'sending_acknowledgement')
     rows = trace['retrieval_work']
     assert_controller_sdk_trace(rows)
+    assert_controller_response_trace(trace)
     admission, = [row for row in rows if row['operation'] == 'turn_admission_receipt_preparation']
     acceptance, = [row for row in trace['app_storage'] if row['operation'] == 'durable_turn_accept']
     assert admission['end_offset_ms'] <= acceptance['start_offset_ms']

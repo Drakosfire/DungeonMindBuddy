@@ -183,6 +183,33 @@ def assert_controller_sdk_trace(rows):
                 <= sdk["end_offset_ms"] <= authorization["start_offset_ms"])
 
 
+def assert_controller_response_trace(trace):
+    work = trace["retrieval_work"]
+    app = trace["app_storage"]
+    attempts = [row for row in trace["jev_transport"] if "sdk_result_offset_ms" in row]
+    serialized = [row for row in work if row["operation"] == "controller_response_serialization"]
+    captures = [row for row in app if row["operation"] == "controller_response_capture"]
+    prepared = [row for row in work if row["operation"] == "controller_selection_preparation"]
+    selected = [row for row in app if row["operation"] in {
+        "record_pending_native_selection", "record_plan_requested_work_selection",
+        "record_plan_jev_retrieval_selection", "record_plan_author_scope_observation",
+    }]
+    assert len(attempts) == sum(row["operation"] == "controller_sdk_preparation" for row in work)
+    assert attempts
+    previous_end = 0
+    for attempt, encode, capture, prepare, selection in zip(
+            attempts, serialized, captures, prepared, selected, strict=True):
+        assert not any(row["failed"] for row in (encode, capture, prepare, selection))
+        assert capture["metrics"]["sql_select"]["count"] > 0
+        assert (previous_end <= attempt["dispatch_offset_ms"]
+                <= attempt["response_body_offset_ms"] <= attempt["sdk_result_offset_ms"]
+                <= encode["start_offset_ms"] <= encode["end_offset_ms"]
+                <= capture["start_offset_ms"] <= capture["end_offset_ms"]
+                <= prepare["start_offset_ms"] <= prepare["end_offset_ms"]
+                <= selection["start_offset_ms"] <= selection["end_offset_ms"])
+        previous_end = selection["end_offset_ms"]
+
+
 @pytest.mark.parametrize('traced', [False, True])
 def test_actual_first_plan_decision_freezes_wire_claim_and_selection(plan_adapter, traced):
     if traced:
@@ -242,12 +269,20 @@ def test_controller_sdk_failure_before_authorization_retains_failed_interval(mon
 
 
 def test_actual_unknown_plan_dispatch_does_not_retry_or_admit_selection(plan_adapter):
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+        runtime='plan-jev', backend='generationengine', mode='graph')
+    plan_adapter.trace = trace
     dispatch = controller(plan_adapter); wire = Wire(plan_adapter, timeout=True)
     with pytest.raises(GenerationEngineError):
         asyncio.run(dispatch.run(transport=wire, api_key='synthetic-not-secret'))
     execution = plan_adapter.fence.turn.graph_context_execution
     assert len(wire.calls) == 1 and execution.events[-1].outcome == 'outcome_unknown'
     assert not any(isinstance(e, t.PlanJevRetrievalSelectionV1) for e in execution.events)
+    [attempt] = trace._jev_transport.values()
+    assert 'transport_interrupted_offset_ms' in attempt and 'sdk_result_offset_ms' not in attempt
+    assert not any(row['operation'] == 'controller_response_serialization' for row in trace._retrieval_work)
 
 
 def test_plan_continuation_keeps_receipt_and_actual_call_accounting(plan_adapter):

@@ -105,7 +105,7 @@ def test_ordinary_plan_finds_different_saved_source_after_discussion(
     from apps.live_control_server.services import agent_turn_trace
     from apps.live_control_server.services.agent_turn_http_timing import AgentTurnHttpTiming, active_turn_http_timing
     from tests.test_agent_turn_trace import assert_writer_completion_trace, assert_writer_post_app_authorization_trace
-    from tests.test_plan_jev_dispatch import assert_controller_sdk_trace
+    from tests.test_plan_jev_dispatch import assert_controller_response_trace, assert_controller_sdk_trace
 
     fixture_path = Path(__file__).parents[1] / 'evals/negative_retrieval/fixtures/development.json'
     fixture = next(row for row in json.loads(fixture_path.read_text())['cases']
@@ -150,6 +150,7 @@ def test_ordinary_plan_finds_different_saved_source_after_discussion(
     assert history["end_offset_ms"] <= admission["start_offset_ms"]
     for trace in (first, continued):
         assert_controller_sdk_trace(trace["retrieval_work"])
+        assert_controller_response_trace(trace)
         work = {row["operation"]: row for row in trace["retrieval_work"]}
         [writer_app] = [row for row in trace["app_storage"] if row["operation"] == "authorize_native_writer"]
         assert work["writer_packet_composition"]["end_offset_ms"] <= work["writer_sdk_preparation"]["start_offset_ms"]
