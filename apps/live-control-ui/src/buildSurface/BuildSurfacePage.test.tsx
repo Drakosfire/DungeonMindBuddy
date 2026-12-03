@@ -251,7 +251,7 @@ describe("BuildSurfacePage", () => {
       renderBuildPage({ managedWorld: true });
       expect(await screen.findByRole("region", { name: "PDF workspace" }))
         .toHaveTextContent("MeatMindNode.pdf");
-      expect(within(screen.getByRole("navigation", { name: "Command board navigation" }))
+      expect(within(screen.getByTestId("surface-context-host"))
         .getByRole("button", { name: "Open document" })).toBeInTheDocument();
     } finally {
       localStorage.removeItem(key);
@@ -290,7 +290,13 @@ describe("BuildSurfacePage", () => {
     expect(landing.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(container.querySelector(".plan-conversation-dock")).toBeInTheDocument();
     expect(screen.queryByText("Source actions")).not.toBeInTheDocument();
-    expect(screen.getByTestId("build-document-create-open")).toBeInTheDocument();
+    const toolbar = within(screen.getByTestId("surface-context-host"));
+    const navigation = within(screen.getByRole("navigation", { name: "Command board navigation" }));
+    expect(toolbar.getByRole("button", { name: "New page" })).toBeInTheDocument();
+    expect(toolbar.getByRole("button", { name: "Import source" })).toBeInTheDocument();
+    expect(toolbar.getByRole("button", { name: "Open document" })).toBeInTheDocument();
+    expect(navigation.queryByRole("button", { name: "New page" })).not.toBeInTheDocument();
+    expect(navigation.queryByRole("button", { name: "Open document" })).not.toBeInTheDocument();
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
     expect(screen.queryByTestId("build-markdown-editor")).not.toBeInTheDocument();
   });
