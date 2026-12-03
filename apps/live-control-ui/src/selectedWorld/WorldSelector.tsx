@@ -138,7 +138,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
         setOpen(true);
         if (!open) void refresh();
       }}>Create World</button> : null}
-      <button ref={selectTrigger} type="button" aria-controls={menuId} aria-expanded={open} aria-label={compact ? compactAction : undefined} title={compact ? compactAction : undefined} onClick={() => {
+      <button ref={selectTrigger} className={compact ? "app-world-selector__switch" : undefined} type="button" aria-controls={menuId} aria-expanded={open} aria-label={compact ? compactAction : undefined} title={compact ? compactAction : undefined} onClick={() => {
         setWorldChangeError(null);
         opener.current = "select";
         if (open && createIntent) {
@@ -149,7 +149,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
         setOpen((current) => !current);
         if (!open) void refresh();
       }}>
-        {compact ? <>{compactLabel} <span aria-hidden="true">▾</span></> : `World: ${worldLabel}`}
+        {compact ? <><span className="app-world-selector__name">{compactLabel}</span><span aria-hidden="true">▾</span></> : `World: ${worldLabel}`}
       </button>
       {open ? (
         <div id={menuId} className="app-world-selector__menu" aria-label="Select World" data-create-intent={createIntent}>
