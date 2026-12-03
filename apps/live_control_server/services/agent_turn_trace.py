@@ -89,7 +89,6 @@ _GRAPH_PREGRANT_WORK_OPERATIONS = frozenset({
     "native_graph_read_grant_binding",
 })
 _RETRIEVAL_HANDOFF_WORK_OPERATIONS = frozenset({
-    "controller_usage_capture",
     "controller_owned_client_close",
     "retrieval_client_close",
     "retrieval_proof_preparation",
@@ -119,6 +118,9 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "controller_input_size_estimate",
     "controller_response_serialization",
     "controller_selection_preparation",
+    "controller_selection_post_append",
+    "controller_usage_capture",
+    "retrieval_round_completion",
     "build_controller_response_serialization",
     "build_writer_selection_initialize",
     "build_writer_selection_material",

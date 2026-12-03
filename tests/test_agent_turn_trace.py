@@ -603,15 +603,17 @@ def test_supplemental_intervals_yield_to_existing_stages_near_trace_limits(monke
 
     retained = []
     monkeypatch.setattr(module, "emit_baseline_trace_log", retained.append)
+    established = {"controller_wire_validation", "plan_jev_request_preparation",
+                   "controller_selection_post_append", "controller_usage_capture", "retrieval_round_completion"}
     if budget == "rows":
-        monkeypatch.setattr(module, "MAX_RETRIEVAL_WORK_INTERVALS", 3 if retain_pregrant else 2)
+        monkeypatch.setattr(module, "MAX_RETRIEVAL_WORK_INTERVALS", len(established) + int(retain_pregrant))
     trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="client",
         runtime="test", backend="test", mode="graph")
     with trace.phase("native_selected_graph_materialization"):
         pass
     with trace.measure_host_work("controller_wire_validation"):
         pass
-    with trace.measure_retrieval_interval("controller_usage_capture"):
+    with trace.measure_retrieval_interval("controller_owned_client_close"):
         pass
     with trace.measure_retrieval_interval("native_graph_read_state"):
         pass
@@ -619,10 +621,13 @@ def test_supplemental_intervals_yield_to_existing_stages_near_trace_limits(monke
         pass
     with trace.measure_host_work("plan_jev_request_preparation"):
         pass
+    for name in ("controller_selection_post_append", "controller_usage_capture", "retrieval_round_completion"):
+        with trace.measure_retrieval_interval(name):
+            pass
     trace.finalize_and_log(status="ok")
     [logged] = retained
     prior_rows = [row for row in logged["retrieval_work"]
-                  if row["operation"] in {"controller_wire_validation", "plan_jev_request_preparation"}
+                  if row["operation"] in established
                   or (retain_pregrant and row["operation"] == "native_graph_read_state")]
     prior = dict(logged, retrieval_work=prior_rows, retrieval_work_interval_count=len(prior_rows))
     prior = module.retained_trace_payload(prior)
@@ -633,7 +638,7 @@ def test_supplemental_intervals_yield_to_existing_stages_near_trace_limits(monke
     compact = module.retained_trace_payload(logged)
     assert compact["retrieval_work"] == prior_rows
     assert compact["spans"] == prior["spans"]
-    assert compact["retention"]["original_retrieval_work_intervals"] == 5
+    assert compact["retention"]["original_retrieval_work_intervals"] == 8
     assert compact["retention"]["complete"] is False
 
 

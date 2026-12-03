@@ -998,6 +998,8 @@ class PlanJevDriver:
                     self.current = PlanJevDispatch(self.adapter, **arguments)
             return self.current
 
+        measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
+
         async def dispatch(current, client):
             if observe_round is not None:
                 observe_round(current, finished=False)
@@ -1005,13 +1007,13 @@ class PlanJevDriver:
                 with trace.measure_host_work("retrieval_decision") if trace is not None else nullcontext():
                     await current.run(client=client)
             finally:
-                if current.call is not None:
-                    self.calls.append(current.call)
-                if observe_round is not None:
-                    observe_round(current, finished=True)
+                with measure_interval("retrieval_round_completion"):
+                    if current.call is not None:
+                        self.calls.append(current.call)
+                    if observe_round is not None:
+                        observe_round(current, finished=True)
 
         await run_retrieval_loop(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key)
-        measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
         with measure_interval("retrieval_proof_preparation"):
             return self.proof()
 

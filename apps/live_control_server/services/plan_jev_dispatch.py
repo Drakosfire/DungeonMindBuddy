@@ -531,6 +531,7 @@ class PlanJevDispatch:
     def acknowledge(self, result):
         trace = getattr(self.adapter, "trace", None)
         measure = getattr(trace, "measure_host_work", nullcontext)
+        measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
         measure_storage = getattr(trace, "measure_app_storage", nullcontext)
         with measure("controller_selection_acknowledgement"), ExitStack() as preparation:
             from .agent_turn_service import _require_fresh_execution_append
@@ -653,18 +654,19 @@ class PlanJevDispatch:
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     'record_plan_requested_work_selection' if semantic else 'record_plan_jev_retrieval_selection',
                     'selection', event, producer_proof=self.proof))
-            if not semantic and getattr(event, "exclusion_replay", None) is not None:
-                from .build_construction_stream import observe_retrieval_exclusions
+            with measure_interval("controller_selection_post_append"):
+                if not semantic and getattr(event, "exclusion_replay", None) is not None:
+                    from .build_construction_stream import observe_retrieval_exclusions
 
-                observe_retrieval_exclusions(event.exclusion_replay)
-            fallback = result.answers.get("operation")
-            if (not semantic and selected.operation == "finish_retrieval"
-                    and fallback is not None and fallback.selected == "finish_with_gaps"):
-                a.context_capture.observe({"kind": "failure", "phase": "graph_retrieval",
-                                           "code": "controller_finished_with_gaps"})
-            self.selection_event = event
-            self.selection = selected_fields["requested_work"] if placement else selected
-            return self.selection
+                    observe_retrieval_exclusions(event.exclusion_replay)
+                fallback = result.answers.get("operation")
+                if (not semantic and selected.operation == "finish_retrieval"
+                        and fallback is not None and fallback.selected == "finish_with_gaps"):
+                    a.context_capture.observe({"kind": "failure", "phase": "graph_retrieval",
+                                               "code": "controller_finished_with_gaps"})
+                self.selection_event = event
+                self.selection = selected_fields["requested_work"] if placement else selected
+                return self.selection
 
     def _acknowledge_author_scope(self, result, raw):
         from .agent_turn_service import _require_fresh_execution_append
