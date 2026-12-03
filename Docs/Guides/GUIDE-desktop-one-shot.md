@@ -8,7 +8,7 @@ own World.
 
 1. Choose **Explore Sizzek’s Apprentice**. In Graph, use **Find** to look for
    Sizzek. Follow the relationship to Sizzek’s Carnival.
-2. Open **Build → Open document → Sizzek’s Apprentice** to read the source.
+2. Open **Build → Open document → All documents → Sizzek’s Apprentice** to read the source.
 3. Open **Play**. Choose **Start session from Plan** and begin at **The contract**.
    If you’ve already started the example, use **Resume session**. If Buddy
    reports an expired guest session, choose **Start a fresh guest session**.
@@ -54,11 +54,14 @@ and pastes the file contents into **Markdown**. After it saves, they choose
 session from Play. Check media and links pointing into the writer’s World
 before relying on them at the table.
 
-The signed-in creation, Build-to-Plan copy, saved scene reopening and writer
-download were exercised on production. A fresh anonymous production session
-also opened the released source and ran **The contract** through the API.
-The continuous signed-out browser walkthrough and the recipient’s paste and
-reopen from a separate GM account remain to be verified.
+On December 3, 2026, the signed-out desktop walkthrough recovered an
+expired guest session, followed **Sizzek owns Sizzek’s Carnival** in Graph,
+opened the Apprentice source in Build, and started and reopened **The
+contract** from Play. After signing back in, the original Build passage
+and the same clue and decision in the authored session were still visible.
+[Desktop walkthrough release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47138241997)
+
+Earlier checks exercised signed-in World creation, Build-to-Plan copy, and
+the writer’s **Download Plan** action. The recipient’s paste, launch, and
+reopen from a separate GM account still need verification.
 [Authoring release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47126734257)
-· [Prepared scene release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47129923881)
-· [Guest recovery release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47134300067)
