@@ -14,12 +14,14 @@ export candidate rollback candidate_id rollback_id
 printf -v obsolete '%040d' 3
 printf -v obsolete_id 'sha256:%064d' 3
 printf -v obsolete_digest 'sha256:%064d' 33
+printf -v extra_tag '%040d' 7
+printf -v extra_digest 'sha256:%064d' 34
 printf -v referenced '%040d' 4
 printf -v referenced_id 'sha256:%064d' 4
 printf -v staged '%040d' 5
 printf -v staged_id 'sha256:%064d' 5
 printf -v staged_alias '%040d' 6
-export obsolete obsolete_id obsolete_digest referenced referenced_id staged_alias staged_id
+export obsolete obsolete_id obsolete_digest extra_tag extra_digest referenced referenced_id staged_alias staged_id
 printf -v live_container '%064x' 16
 printf -v drained_container '%064x' 17
 printf -v recovery_container '%064x' 18
@@ -100,12 +102,22 @@ case "$1 $2" in
       "ghcr.io/drakosfire/dungeonmindbuddy@$obsolete_digest")
         [[ ! -e "$TEST_ROOT/digest-deleted" ]] || exit 1
         printf '%s\n' "$obsolete_id" ;;
+      "dungeonmindbuddy:$extra_tag")
+        [[ ! -e "$TEST_ROOT/extra-tag-deleted" ]] || exit 1
+        printf '%s\n' "$obsolete_id" ;;
+      "ghcr.io/drakosfire/dungeonmindbuddy@$extra_digest")
+        [[ ! -e "$TEST_ROOT/extra-digest-deleted" ]] || exit 1
+        printf '%s\n' "$obsolete_id" ;;
       *) exit 92 ;;
     esac ;;
   'image ls')
     if [[ "$3" == --digests ]]; then
       [[ -e "$TEST_ROOT/tag-deleted" ]] || printf 'dungeonmindbuddy %s <none> %s\n' "$obsolete" "$obsolete_id"
       [[ -e "$TEST_ROOT/digest-deleted" ]] || printf 'ghcr.io/drakosfire/dungeonmindbuddy <none> %s %s\n' "$obsolete_digest" "$obsolete_id"
+      if [[ ${TEST_EXTRA_ALIASES:-0} == 1 ]]; then
+        [[ -e "$TEST_ROOT/extra-tag-deleted" ]] || printf 'dungeonmindbuddy %s <none> %s\n' "$extra_tag" "$obsolete_id"
+        [[ -e "$TEST_ROOT/extra-digest-deleted" ]] || printf 'ghcr.io/drakosfire/dungeonmindbuddy <none> %s %s\n' "$extra_digest" "$obsolete_id"
+      fi
     elif [[ "$3" == --no-trunc ]]; then
       if [[ ${TEST_AUTO_RETENTION:-0} == 1 ]]; then
         printf 'dungeonmindbuddy:%s %s\n' "$obsolete" "$obsolete_id" \
@@ -115,14 +127,19 @@ case "$1 $2" in
       printf 'dungeonmindbuddy:%s\n' "$obsolete"
     fi ;;
   'image rm')
-    [[ "$*" == "image rm --no-prune dungeonmindbuddy:$obsolete" || "$*" == "image rm --no-prune ghcr.io/drakosfire/dungeonmindbuddy@$obsolete_digest" ]] || exit 96
+    [[ "$*" == "image rm --no-prune dungeonmindbuddy:$obsolete" || "$*" == "image rm --no-prune ghcr.io/drakosfire/dungeonmindbuddy@$obsolete_digest" || "$*" == "image rm --no-prune dungeonmindbuddy:$extra_tag" || "$*" == "image rm --no-prune ghcr.io/drakosfire/dungeonmindbuddy@$extra_digest" ]] || exit 96
     [[ $(cat "$TEST_ROOT/serving" ) == "$candidate_id" ]] || exit 97
     [[ $(cat "$TEST_ROOT/receipt") == "BUDDY_LIVE $candidate $candidate_id" ]] || exit 98
     if flock -n "$TEST_ROOT/lock" true; then exit 99; fi
     [[ ${FAIL_RETENTION:-0} != 1 ]] || exit 100
     if [[ ${FAIL_DIGEST:-0} == 1 && "${*: -1}" == "ghcr.io/drakosfire/dungeonmindbuddy@$obsolete_digest" ]]; then exit 111; fi
     if [[ ${TEST_COMPLETED_RETENTION:-0} == 1 ]]; then
-      if [[ "${*: -1}" == "dungeonmindbuddy:$obsolete" ]]; then touch "$TEST_ROOT/tag-deleted"; else touch "$TEST_ROOT/digest-deleted"; fi
+      case "${*: -1}" in
+        "dungeonmindbuddy:$obsolete") touch "$TEST_ROOT/tag-deleted" ;;
+        "ghcr.io/drakosfire/dungeonmindbuddy@$obsolete_digest") touch "$TEST_ROOT/digest-deleted" ;;
+        "dungeonmindbuddy:$extra_tag") touch "$TEST_ROOT/extra-tag-deleted" ;;
+        *) touch "$TEST_ROOT/extra-digest-deleted" ;;
+      esac
     fi
     printf '%s\n' "${*: -1}" >> "$TEST_ROOT/removals" ;;
   'ps -aq') printf 'stopped-container\n' ;;
@@ -322,7 +339,11 @@ printf 'candidate_tag=dungeonmindbuddy:%s\ncandidate_id=%s\nrollback_tag=dungeon
   "$obsolete" "$obsolete_id" "$rollback" "$rollback_id" "$rollback" "$obsolete_digest" > "$scratch/releases/$obsolete.conf"
 printf 'BUDDY_COMPLETED %s %s\n' "$obsolete" "$obsolete_id" > "$scratch/completed/$obsolete"
 mkdir -p "$scratch/app-fence-packets/packet"
-printf '{"candidate_id":"%s","rollback_id":"%s","recovery_id":"%s"}\n' \
+printf '{"schema":"buddy_app_fence_packet_v2","candidate_id":"%s","rollback_id":"%s","recovery_id":"%s"}\n' \
+  "$obsolete_id" "$rollback_id" "$staged_id" > "$scratch/app-fence-packets/packet/manifest.json"
+if TEST_COMPLETED_RETENTION=1 run; then echo 'Malformed v2 packet accepted' >&2; exit 1; fi
+[[ -f "$scratch/releases/$obsolete.conf" && ! -e "$scratch/removals" ]]
+printf '{"schema":"buddy_app_fence_packet_v1","candidate_id":"%s","rollback_id":"%s","recovery_id":"%s"}\n' \
   "$obsolete_id" "$rollback_id" "$staged_id" > "$scratch/app-fence-packets/packet/manifest.json"
 TEST_COMPLETED_RETENTION=1 run
 [[ -f "$scratch/releases/$obsolete.conf" && ! -e "$scratch/removals" ]]
@@ -337,14 +358,16 @@ sed -i "s/$obsolete_id/$rollback_id/" "$scratch/releases/$staged.conf"
 TEST_COMPLETED_RETENTION=1 bash "$scratch/activate" "$candidate" --preview-images > "$scratch/stdout"
 grep -Fx "BUDDY_COMPLETED_ELIGIBLE dungeonmindbuddy:$obsolete $obsolete_id" "$scratch/stdout"
 [[ -f "$scratch/releases/$obsolete.conf" && ! -e "$scratch/removals" ]]
-if FAIL_DIGEST=1 TEST_COMPLETED_RETENTION=1 run; then echo 'Interrupted cleanup accepted' >&2; exit 1; fi
+if FAIL_DIGEST=1 TEST_EXTRA_ALIASES=1 TEST_COMPLETED_RETENTION=1 run; then echo 'Interrupted cleanup accepted' >&2; exit 1; fi
 [[ -e "$scratch/tag-deleted" && ! -e "$scratch/digest-deleted" && -f "$scratch/releases/$obsolete.conf" && -f "$scratch/completed/$obsolete" ]]
-TEST_COMPLETED_RETENTION=1 bash "$scratch/activate" "$candidate" --prune-images > "$scratch/stdout"
+TEST_EXTRA_ALIASES=1 TEST_COMPLETED_RETENTION=1 bash "$scratch/activate" "$candidate" --prune-images > "$scratch/stdout"
 grep -Fx "BUDDY_APPROVAL_RETIRED dungeonmindbuddy:$obsolete $obsolete_id" "$scratch/stdout"
 [[ ! -e "$scratch/releases/$obsolete.conf" && ! -e "$scratch/completed/$obsolete" ]]
 grep -Fx "dungeonmindbuddy:$obsolete" "$scratch/removals"
 grep -Fx "ghcr.io/drakosfire/dungeonmindbuddy@$obsolete_digest" "$scratch/removals"
-rm "$scratch/removals" "$scratch/tag-deleted" "$scratch/digest-deleted"
+grep -Fx "dungeonmindbuddy:$extra_tag" "$scratch/removals"
+grep -Fx "ghcr.io/drakosfire/dungeonmindbuddy@$extra_digest" "$scratch/removals"
+rm "$scratch/removals" "$scratch/tag-deleted" "$scratch/digest-deleted" "$scratch/extra-tag-deleted" "$scratch/extra-digest-deleted"
 
 printf '%s\n' "$buddy_cache" > "$scratch/retire-cache"
 reset "$rollback_id"

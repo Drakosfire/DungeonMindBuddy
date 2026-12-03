@@ -300,9 +300,9 @@ record_serving() {
 }
 
 retain_images() {
-  local approvals="$config_dir/retire-images" file line key value tag id identity containers references reference i inventory marker rev packet packet_pins
-  local -a tags=() ids=() container_ids=() completed_records=() completed_tags=() completed_ids=() completed_digests=() completed_markers=()
-  local -A protected=(["$candidate_id"]=1 ["$rollback_id"]=1)
+  local approvals="$config_dir/retire-images" file line key value tag id identity containers references reference i inventory marker rev packet packet_pins repo row_tag row_digest row_id
+  local -a tags=() ids=() container_ids=() completed_records=() completed_tags=() completed_ids=() completed_digests=() completed_markers=() image_refs=()
+  local -A protected=(["$candidate_id"]=1 ["$rollback_id"]=1) seen_ref=()
   local -A protected_tags=() pins=() selected=()
 
   for file in "$config_dir"/releases/*.conf; do
@@ -379,9 +379,11 @@ with open(sys.argv[1], encoding='utf-8') as stream:
     obj = json.load(stream, object_pairs_hook=unique)
 if not isinstance(obj, dict):
     raise SystemExit('invalid App-fence manifest')
+if obj.get('schema') not in ('buddy_app_fence_packet_v1', 'buddy_app_fence_packet_v2'):
+    raise SystemExit('unknown App-fence schema')
 for key in ('candidate_id', 'rollback_id', 'recovery_id', 'backup_id'):
     value = obj.get(key)
-    if value is None and key == 'backup_id':
+    if value is None and key == 'backup_id' and obj['schema'] == 'buddy_app_fence_packet_v1':
         continue
     if not isinstance(value, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', value):
         raise SystemExit('invalid App-fence image pin')
@@ -411,7 +413,28 @@ PY
       printf 'BUDDY_COMPLETED_ELIGIBLE %s %s\n' "$tag" "$id"
       continue
     fi
-    for reference in "$tag" "ghcr.io/drakosfire/dungeonmindbuddy@${completed_digests[i]}"; do
+    inventory=$(docker image ls --digests --no-trunc --format '{{.Repository}} {{.Tag}} {{.Digest}} {{.ID}}') || return 1
+    image_refs=("$tag" "ghcr.io/drakosfire/dungeonmindbuddy@${completed_digests[i]}")
+    seen_ref=()
+    # Docker may associate several source tags or registry digests with one ID.
+    while read -r repo row_tag row_digest row_id; do
+      [[ "$row_id" == "$id" ]] || continue
+      if [[ "$repo" == dungeonmindbuddy && "$row_tag" =~ ^[0-9a-f]{40}(-guest-[a-z0-9-]+)?$ ]]; then
+        image_refs+=("$repo:$row_tag")
+      elif [[ "$repo" == ghcr.io/drakosfire/dungeonmindbuddy && "$row_tag" == '<none>' && "$row_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        image_refs+=("$repo@$row_digest")
+      elif [[ "$repo" != '<none>' || "$row_tag" != '<none>' || "$row_digest" != '<none>' ]]; then
+        # Unknown aliases may be owned by other workflows; keep the record.
+        protected["$id"]=1
+      fi
+    done <<< "$inventory"
+    for reference in "${image_refs[@]}"; do
+      if [[ "${protected_tags[$reference]+yes}" ]]; then protected["$id"]=1; fi
+    done
+    [[ ! "${protected[$id]+yes}" ]] || continue
+    for reference in "${image_refs[@]}"; do
+      [[ ! "${seen_ref[$reference]+yes}" ]] || continue
+      seen_ref["$reference"]=1
       # Re-inventory containers before every mutation, never force removal.
       containers=$(docker ps -aq) || return 1
       if [[ -n "$containers" ]]; then
@@ -434,6 +457,13 @@ PY
       docker image rm --no-prune "$reference" || return 1
       printf 'BUDDY_IMAGE_RETIRED %s %s\n' "$reference" "$id"
     done
+    [[ ! "${protected[$id]+yes}" ]] || continue
+    # Do not discard the durable receipt while any alias (or dangling image)
+    # still resolves to this ID, including aliases created outside the lock.
+    inventory=$(docker image ls --digests --no-trunc --format '{{.Repository}} {{.Tag}} {{.Digest}} {{.ID}}') || return 1
+    while read -r repo row_tag row_digest row_id; do
+      if [[ "$row_id" == "$id" ]]; then protected["$id"]=1; fi
+    done <<< "$inventory"
     [[ ! "${protected[$id]+yes}" ]] || continue
     rm -- "$file" || return 1
     sync -f -- "$config_dir/releases" || return 1
