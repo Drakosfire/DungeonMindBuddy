@@ -9,6 +9,8 @@ assessment local.
 
 The [action and retrieval decision](../Docs/Design/DECISION-action-and-retrieval.md) governs acquisition and the direct paths to these actions.
 
+The [locked batch-closure check](../Docs/Design/DECISION-action-and-retrieval.md#locked-selected-source-batch-closure) verifies that Build can close an already observed source batch with one pending owner validation, then replay the same closure without another append. The action and citation expectations still apply to the resulting packet.
+
 The [anchored current-page edit control](right-action-decision-benchmarks.md#3-anchored-evidence-enforcement) separates optional page opens from catalog and Graph discovery. A resolved anchored edit skips optional saved-page opens. The complete zero-read workflow still needs evidence.
 
 This is Buddy’s canonical action inventory. Follow the
