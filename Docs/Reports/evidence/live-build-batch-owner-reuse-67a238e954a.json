@@ -1,0 +1,739 @@
+{
+  "before_serving_revision": "0e2732694503f3586b16cee3c1ed0901869259dd",
+  "parent_test_service_revision": "fad911656f348810130e9b558223dac93b687afd",
+  "reviewed_candidate_head": "618fcff3a0ff151d678625d3cdddb8a95c96183f",
+  "merged_change_revision": "8cf0a144e4abbe55a2e53789c438082a5e07db7e",
+  "retained_trace": {
+    "trace_id": "agent-trace-980ab44e4f22",
+    "serving_revision": "67a238e954a70a7b89b8eda4fba2065030910455",
+    "durable_turn_id": "8fbe4494-5df0-4278-9b49-f5c969145504",
+    "retention": {
+      "complete": false,
+      "original_app_storage_operations": 53,
+      "original_jev_transport_attempts": 4,
+      "original_model_calls": 5,
+      "original_retrieval_work_intervals": 78,
+      "original_spans": 102,
+      "scope": "allowlisted_metadata"
+    },
+    "retained_counts": {
+      "spans": 102,
+      "retrieval_work": 78,
+      "app_storage": 53,
+      "jev_transport": 4,
+      "model_calls": 5
+    },
+    "retained_logs_sha256": {
+      "post": "57049fecfc265c5ab1ebea57b6be567e4233813be9aa05f8be289170a4b250c5",
+      "primary": "0e8c2232ca4d61c0279aa1ad6b24aa5aedc152634e6ac02210a679659e1a1307",
+      "app_companion": "5ebf1a6b0a3aa566673f3d144e2d4c462502502506f2bec3122b17628147bc04"
+    },
+    "allowlisted_input_sha256": "5b84326796733dd6f7b71c133b8569d7364d21d2365ed6b14ec967c67768fc43",
+    "closure": [
+      {
+        "app_index": 36,
+        "operation": "conclude_native_read_batch",
+        "failed": false,
+        "start_ms": 21179.559,
+        "end_ms": 22147.897,
+        "elapsed_ms": 968.338,
+        "child_detail_missing": false,
+        "expected_app_children": 43,
+        "detail_declared_count": 43,
+        "retained_app_children": 43,
+        "intersecting_app_children": 43,
+        "retained_metrics": {
+          "commit": {
+            "count": 1,
+            "elapsed_ms": 6.8,
+            "failures": 0
+          },
+          "connection": {
+            "count": 4,
+            "elapsed_ms": 347.8,
+            "failures": 0
+          },
+          "execution_validation": {
+            "count": 2,
+            "elapsed_ms": 290.9,
+            "failures": 0
+          },
+          "locked_load": {
+            "count": 3,
+            "elapsed_ms": 105.3,
+            "failures": 0
+          },
+          "native_batch_access": {
+            "count": 2,
+            "elapsed_ms": 45.7,
+            "failures": 0
+          },
+          "native_batch_access_scope": {
+            "count": 1,
+            "elapsed_ms": 0.0,
+            "failures": 0
+          },
+          "native_batch_read_proof": {
+            "count": 1,
+            "elapsed_ms": 28.1,
+            "failures": 0
+          },
+          "native_batch_rules_gate": {
+            "count": 1,
+            "elapsed_ms": 1.1,
+            "failures": 0
+          },
+          "sql_mutation": {
+            "count": 2,
+            "elapsed_ms": 8.0,
+            "failures": 0
+          },
+          "sql_select": {
+            "count": 24,
+            "elapsed_ms": 126.0,
+            "failures": 0
+          },
+          "turn_decode_validation": {
+            "count": 1,
+            "elapsed_ms": 119.6,
+            "failures": 0
+          },
+          "write_readback": {
+            "count": 1,
+            "elapsed_ms": 23.7,
+            "failures": 0
+          }
+        },
+        "partition_ms": {
+          "unassigned": 20.484,
+          "connection": 308.659,
+          "sql_select": 28.736,
+          "locked_load": 18.039,
+          "locked_load + sql_select": 76.364,
+          "turn_decode_validation": 119.62,
+          "execution_validation": 290.86,
+          "native_batch_access_scope": 0.015,
+          "native_batch_access": 0.798,
+          "connection + native_batch_access": 39.139,
+          "native_batch_access + sql_select": 5.799,
+          "native_batch_rules_gate": 0.555,
+          "native_batch_rules_gate + sql_select": 0.574,
+          "native_batch_read_proof": 28.117,
+          "write_readback": 0.421,
+          "sql_select + write_readback": 4.338,
+          "sql_mutation + write_readback": 8.046,
+          "locked_load + write_readback": 0.781,
+          "locked_load + sql_select + write_readback": 10.158,
+          "commit": 6.835
+        },
+        "covered_union_ms": 947.854,
+        "unassigned_ms": 20.484,
+        "label_union_ms": {
+          "connection": 347.798,
+          "sql_select": 125.969,
+          "locked_load": 105.342,
+          "turn_decode_validation": 119.62,
+          "execution_validation": 290.86,
+          "native_batch_access_scope": 0.015,
+          "native_batch_access": 45.736,
+          "native_batch_rules_gate": 1.129,
+          "native_batch_read_proof": 28.117,
+          "write_readback": 23.744,
+          "sql_mutation": 8.046,
+          "commit": 6.835
+        },
+        "label_exclusive_ms": {
+          "connection": 308.659,
+          "sql_select": 28.736,
+          "locked_load": 18.039,
+          "turn_decode_validation": 119.62,
+          "execution_validation": 290.86,
+          "native_batch_access_scope": 0.015,
+          "native_batch_access": 0.798,
+          "native_batch_rules_gate": 0.555,
+          "native_batch_read_proof": 28.117,
+          "write_readback": 0.421,
+          "commit": 6.835
+        },
+        "label_overlap_ms": {
+          "locked_load": 87.303,
+          "sql_select": 97.233,
+          "connection": 39.139,
+          "native_batch_access": 44.938,
+          "native_batch_rules_gate": 0.574,
+          "write_readback": 23.323,
+          "sql_mutation": 8.046
+        },
+        "child_intervals": [
+          {
+            "operation": "commit",
+            "start_ms": 22137.831,
+            "end_ms": 22144.666,
+            "failed": false
+          },
+          {
+            "operation": "connection",
+            "start_ms": 21179.742,
+            "end_ms": 21414.814,
+            "failed": false
+          },
+          {
+            "operation": "connection",
+            "start_ms": 21425.811,
+            "end_ms": 21499.398,
+            "failed": false
+          },
+          {
+            "operation": "connection",
+            "start_ms": 21895.837,
+            "end_ms": 21917.561,
+            "failed": false
+          },
+          {
+            "operation": "connection",
+            "start_ms": 21952.464,
+            "end_ms": 21969.879,
+            "failed": false
+          },
+          {
+            "operation": "execution_validation",
+            "start_ms": 21719.617,
+            "end_ms": 21895.567,
+            "failed": false
+          },
+          {
+            "operation": "execution_validation",
+            "start_ms": 21986.762,
+            "end_ms": 22101.672,
+            "failed": false
+          },
+          {
+            "operation": "locked_load",
+            "start_ms": 21508.27,
+            "end_ms": 21591.2,
+            "failed": false
+          },
+          {
+            "operation": "locked_load",
+            "start_ms": 22102.455,
+            "end_ms": 22113.928,
+            "failed": false
+          },
+          {
+            "operation": "locked_load",
+            "start_ms": 22125.213,
+            "end_ms": 22136.152,
+            "failed": false
+          },
+          {
+            "operation": "native_batch_access",
+            "start_ms": 21895.611,
+            "end_ms": 21920.686,
+            "failed": false
+          },
+          {
+            "operation": "native_batch_access",
+            "start_ms": 21952.258,
+            "end_ms": 21972.919,
+            "failed": false
+          },
+          {
+            "operation": "native_batch_access_scope",
+            "start_ms": 21895.591,
+            "end_ms": 21895.606,
+            "failed": false
+          },
+          {
+            "operation": "native_batch_read_proof",
+            "start_ms": 21924.119,
+            "end_ms": 21952.236,
+            "failed": false
+          },
+          {
+            "operation": "native_batch_rules_gate",
+            "start_ms": 21922.91,
+            "end_ms": 21924.039,
+            "failed": false
+          },
+          {
+            "operation": "sql_mutation",
+            "start_ms": 22115.268,
+            "end_ms": 22122.765,
+            "failed": false
+          },
+          {
+            "operation": "sql_mutation",
+            "start_ms": 22124.627,
+            "end_ms": 22125.176,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21414.883,
+            "end_ms": 21425.605,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21500.506,
+            "end_ms": 21505.196,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21505.321,
+            "end_ms": 21508.124,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21508.315,
+            "end_ms": 21515.116,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21515.258,
+            "end_ms": 21573.669,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21591.244,
+            "end_ms": 21594.922,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21717.386,
+            "end_ms": 21718.02,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21718.118,
+            "end_ms": 21719.584,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21917.619,
+            "end_ms": 21920.549,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21920.719,
+            "end_ms": 21922.85,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21922.961,
+            "end_ms": 21923.535,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21969.917,
+            "end_ms": 21972.786,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 21972.953,
+            "end_ms": 21974.975,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 22101.727,
+            "end_ms": 22102.317,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 22102.499,
+            "end_ms": 22112.186,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 22112.261,
+            "end_ms": 22113.122,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 22113.23,
+            "end_ms": 22113.834,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 22113.981,
+            "end_ms": 22114.941,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 22114.97,
+            "end_ms": 22115.224,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 22122.895,
+            "end_ms": 22124.585,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 22125.263,
+            "end_ms": 22133.638,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 22133.716,
+            "end_ms": 22134.968,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 22135.289,
+            "end_ms": 22135.82,
+            "failed": false
+          },
+          {
+            "operation": "sql_select",
+            "start_ms": 22136.186,
+            "end_ms": 22137.62,
+            "failed": false
+          },
+          {
+            "operation": "turn_decode_validation",
+            "start_ms": 21595.265,
+            "end_ms": 21714.885,
+            "failed": false
+          },
+          {
+            "operation": "write_readback",
+            "start_ms": 22113.954,
+            "end_ms": 22137.698,
+            "failed": false
+          }
+        ]
+      }
+    ]
+  },
+  "publication_run": 47131120753,
+  "deploy_run": 47131516885,
+  "image_config": "sha256:8938b69b2774c172d3dcd66fc97ca175c7e674d32f17b3f1719e05fc50f69be8",
+  "host_trace_clock_bridge_ms": 107.6,
+  "host_trace_relative_jev_ms": [
+    {
+      "dispatch_offset_ms": 2094.2,
+      "response_acknowledged_offset_ms": 3007.1,
+      "response_body_offset_ms": 3008.4,
+      "response_headers_offset_ms": 2637.9,
+      "sdk_result_offset_ms": 3009.8
+    },
+    {
+      "dispatch_offset_ms": 4382.9,
+      "response_acknowledged_offset_ms": 5202.6,
+      "response_body_offset_ms": 5203.8,
+      "response_headers_offset_ms": 4783.7,
+      "sdk_result_offset_ms": 5204.9
+    },
+    {
+      "dispatch_offset_ms": 12976.7,
+      "response_acknowledged_offset_ms": 14136.7,
+      "response_body_offset_ms": 14138.2,
+      "response_headers_offset_ms": 13514.4,
+      "sdk_result_offset_ms": 14143.1
+    },
+    {
+      "dispatch_offset_ms": 25203.7,
+      "response_acknowledged_offset_ms": 26400.4,
+      "response_body_offset_ms": 26401.7,
+      "response_headers_offset_ms": 25562.8,
+      "sdk_result_offset_ms": 26403.4
+    }
+  ],
+  "host_trace_relative_writer_ms": {
+    "completion_offset_ms": 48760.7,
+    "dispatch_offset_ms": 35029.7,
+    "first_preview_offset_ms": 39398.4,
+    "ready_offset_ms": 33064.2,
+    "reply_captured_offset_ms": 44002.9,
+    "response_headers_offset_ms": 36130.3,
+    "sdk_result_offset_ms": 42301.0
+  },
+  "post_final_body_ms": 50276.0,
+  "browser_from_send_ms": {
+    "dispatch": 6.6,
+    "context_ready_received": 30501.9,
+    "first_usable_reply_rendered": 39599.8,
+    "terminal_received": 50425.8,
+    "reply_validated": 50427.3,
+    "saved_reply_rendered": 51201.3
+  },
+  "browser_verification": {
+    "full_document_reference_count": 6,
+    "same_durable_reply_reopened": true,
+    "first_recap_reference_and_supporting_line_match": true
+  },
+  "writer_off_pair": {
+    "exact_requests_equal": true,
+    "arms": {
+      "parent": {
+        "request_to_ready_ms": 1707.9869,
+        "request_to_transport_ms": 1774.863556,
+        "packet_bytes": 6746,
+        "closure_ms": 15.076000000000022,
+        "closure_metrics": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 5.2
+          },
+          "sql_select": {
+            "count": 22,
+            "failures": 0,
+            "elapsed_ms": 4.3
+          },
+          "locked_load": {
+            "count": 3,
+            "failures": 0,
+            "elapsed_ms": 2.6
+          },
+          "turn_decode_validation": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 1.4
+          },
+          "execution_validation": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 1.6
+          },
+          "native_batch_access_scope": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.0
+          },
+          "native_batch_access": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          },
+          "native_batch_rules_gate": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "native_batch_owner_binding": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 1.0
+          },
+          "native_batch_read_proof": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          },
+          "sql_mutation": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 0.4
+          },
+          "write_readback": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 1.3
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.0
+          }
+        },
+        "jev_calls": 5,
+        "request_to_first_jev_transport_entry_ms": 318.949249
+      },
+      "candidate": {
+        "request_to_ready_ms": 1575.876393,
+        "request_to_transport_ms": 1640.955131,
+        "packet_bytes": 6746,
+        "closure_ms": 13.660000000000082,
+        "closure_metrics": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 5.1
+          },
+          "sql_select": {
+            "count": 22,
+            "failures": 0,
+            "elapsed_ms": 4.1
+          },
+          "locked_load": {
+            "count": 3,
+            "failures": 0,
+            "elapsed_ms": 2.5
+          },
+          "turn_decode_validation": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 1.4
+          },
+          "execution_validation": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 1.6
+          },
+          "native_batch_access_scope": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.0
+          },
+          "native_batch_access": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          },
+          "native_batch_rules_gate": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "native_batch_read_proof": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          },
+          "sql_mutation": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 0.4
+          },
+          "write_readback": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 1.2
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.0
+          }
+        },
+        "jev_calls": 5,
+        "request_to_first_jev_transport_entry_ms": 305.70486
+      }
+    }
+  },
+  "exact_citation_local_pair": {
+    "arms": {
+      "candidate": {
+        "closure_metrics": {
+          "commit": {
+            "count": 1,
+            "elapsed_ms": 0.1,
+            "failures": 0
+          },
+          "execution_validation": {
+            "count": 2,
+            "elapsed_ms": 4.4,
+            "failures": 0
+          },
+          "locked_load": {
+            "count": 3,
+            "elapsed_ms": 3.2,
+            "failures": 0
+          },
+          "native_batch_read_proof": {
+            "count": 1,
+            "elapsed_ms": 0.0,
+            "failures": 0
+          },
+          "sql_mutation": {
+            "count": 2,
+            "elapsed_ms": 0.6,
+            "failures": 0
+          },
+          "sql_select": {
+            "count": 22,
+            "elapsed_ms": 5.1,
+            "failures": 0
+          },
+          "turn_decode_validation": {
+            "count": 1,
+            "elapsed_ms": 3.4,
+            "failures": 0
+          }
+        },
+        "closure_ms": 20.564,
+        "continuation_decisions": 6,
+        "continuation_entry_to_synthetic_writer_transport_ms": 2163.894,
+        "opening_decisions": 2,
+        "server_trace_start_to_verified_writer_ready_ms": null
+      },
+      "parent": {
+        "closure_metrics": {
+          "commit": {
+            "count": 1,
+            "elapsed_ms": 0.0,
+            "failures": 0
+          },
+          "execution_validation": {
+            "count": 2,
+            "elapsed_ms": 3.9,
+            "failures": 0
+          },
+          "locked_load": {
+            "count": 3,
+            "elapsed_ms": 2.7,
+            "failures": 0
+          },
+          "native_batch_owner_binding": {
+            "count": 1,
+            "elapsed_ms": 2.5,
+            "failures": 0
+          },
+          "native_batch_read_proof": {
+            "count": 1,
+            "elapsed_ms": 0.0,
+            "failures": 0
+          },
+          "sql_mutation": {
+            "count": 2,
+            "elapsed_ms": 0.4,
+            "failures": 0
+          },
+          "sql_select": {
+            "count": 22,
+            "elapsed_ms": 4.4,
+            "failures": 0
+          },
+          "turn_decode_validation": {
+            "count": 1,
+            "elapsed_ms": 2.7,
+            "failures": 0
+          }
+        },
+        "closure_ms": 20.032,
+        "continuation_decisions": 6,
+        "continuation_entry_to_synthetic_writer_transport_ms": 2293.388,
+        "opening_decisions": 2,
+        "server_trace_start_to_verified_writer_ready_ms": null
+      }
+    },
+    "decision_counts_equal": true,
+    "reopened_content_equal": true,
+    "reopened_excerpt_digest_equal": true,
+    "source_ballots_equal": true,
+    "writer_requests_equal": true
+  }
+}
