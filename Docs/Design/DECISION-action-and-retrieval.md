@@ -165,6 +165,18 @@ Verify one full Turn readback on successful ordinary renewal, exact checkpoint s
 
 The deletion shipped in #5767. The fixed-response pair kept the exact writer packet and citation reopen and removed one Turn decode and two SELECT tags per renewal. Both live Build renewals kept one decode and one commit. The live turn took longer overall with different Jev decisions and acquisition. [Matched and live results](../Reports/REPORT-send-to-saved-reply-observability.md#after-deleting-the-extra-renewal-turn-reconstruction)
 
+### Reply delivery and recovery reads
+
+The signed-in Build recap turn observed **19** active-message requests. The retained history included repeated exact receipt reads during the POST, with one taking **4.08 s** including its dependent work. These reads overlap the turn. Their summed durations do not measure foreground contention. [Production delivery evidence](../Reports/REPORT-send-to-saved-reply-observability.md#after-deleting-the-extra-renewal-turn-reconstruction)
+
+| Step and owner | Decision and reason |
+| --- | --- |
+| Active-message refresh in the shared Build, Plan and Play conversation | **Retain the lightweight read.** Before the first admitted row, the client request UUID cannot identify a saved turn. The active page joins World, conversation, request correlation, user text, surface and work target to a unique durable ID for activity. It also publishes saved replies when the stream terminates or disconnects. Changed conversation pointer or row revision invalidates the previous projection. |
+| Full exact receipt and Build retry-context reads on pending refresh | **Skip for accepted and running rows, including after disconnect.** The lightweight row supplies current activity identity and a running status cannot settle recovery. Before this change Build and Play hydrated a full receipt and Build also loaded retry context for matching running rows. Plan skipped the full read only while the local request owned dispatch. |
+| Exact terminal reconciliation and explicit details or retry | **Retain on demand.** A lightweight terminal row can render a reply. Releasing an unresolved request needs the correlated full receipt and original work basis. A wrong revision, source or conversation must keep the request unresolved. Opening details or retry needs the specific saved receipt. Refresh never resends a request. |
+
+Verify admitted activity keeps its durable ID with zero automatic full reads for accepted or running rows. Exercise a lost stream followed by its exact terminal result, preserve same-text and foreign-source refusals, and reopen the saved reply and citations. Compare first usable and saved render with identical provider responses and report concurrent read counts separately.
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.

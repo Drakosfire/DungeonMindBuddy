@@ -3711,9 +3711,8 @@ export function WorldPlanAgentConversation({
         }
         finishCorrelation?.();
         for (const row of metadata.turns) {
-          // Keep full receipt recovery available once the local Send loses its response.
-          if (requestRef.current && sharedConversation?.pendingTurn?.surface === "plan"
-            && (row.lifecycle_status === "accepted" || row.lifecycle_status === "running")) continue;
+          // The light row owns live activity. Only terminal receipts can settle recovery.
+          if (row.lifecycle_status === "accepted" || row.lifecycle_status === "running") continue;
           const exactPendingTurn = row.turn_id === pendingPlayTurn?.request.turn_id;
           if ((!exactPendingTurn && !keys.has(row.idempotency_key))
             || page.turns.some(turn => sameSavedMessage(turn, row))) continue;
