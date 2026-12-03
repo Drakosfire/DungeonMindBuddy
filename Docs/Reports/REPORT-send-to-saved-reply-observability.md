@@ -14,7 +14,7 @@
 
 **Play saved delivery.** The current saved-scene and source-required turns rendered at **19.304 s** and **51.218 s**. Both published the active-message response before the final full-history GET finished. The source turn's eight joined full-history reads recorded **80 App connections, 120 SELECT tags, and 40 commits**. The saved-scene turn still ran a **1.677 s** Graph statement query. [Production Play saved delivery](#production-play-saved-delivery)
 
-**Current tracing cost.** Twelve matched pairs on the serving image and production Docker log configuration found median diagnostics-on saved-render changes of **+1.3 ms anchored** and **+0.6 ms source-required**. The estimated detectable differences were **353 ms** and **90 ms**, respectively. The source fixture spent **3.42 ms** encoding the trace and **0.11 ms** in the synchronous logger at the median. Hosted production load remains a separate measurement. [Serving-image paired check](#serving-image-paired-check)
+**Current tracing cost.** On the production host, fixed trace-component replays measured **9.8–10.9 ms anchored** and **21.0–22.0 ms source-shaped** in median paired overhead. Earlier full-turn pairs on the serving image in isolation found median diagnostics-on saved-render changes of **+1.3 ms anchored** and **+0.6 ms source-required**, with estimated detectable differences of **353 ms** and **90 ms**. Hosted Send-to-render overhead under live retrieval load remains open. [Production host components](#paired-components-on-the-production-host) · [Full-turn paired check](#serving-image-paired-check)
 
 **Hosted history reads.** In a signed-in Plan turn, the slowest active-message poll took **1.918 s** in the browser and **1.846 s** from server ingress to response headers. The page projection took **0.2 ms**. The successful reply's final history GET used four measured App connections and ten SELECTs across handler scope and the page read. [Hosted active-message receipt](#hosted-active-message-receipt)
 
@@ -505,6 +505,21 @@ All five 95% paired-mean intervals include zero. For saved render, the intervals
 All **12 primary enabled traces** read back from Docker with complete retention. Anchored traces measured **32,672–32,698 bytes**, with median encode **1.736 ms** and median synchronous logger return **0.066 ms**. Source traces measured **68,606–68,639 bytes** and retained **81 spans, 60 App rows and 90 work intervals**, with median encode **3.419 ms** and logger return **0.113 ms**. Opening the Trace tabs took **1.2 ms** at the median in both cases. Selecting the execution timeline took a median **315.75 ms** anchored and **316.30 ms** source after the saved-render endpoint. [Retention, components and visualizer](https://github.com/Drakosfire/DungeonMindBuddy/pull/5640#issuecomment-7365294626)
 
 The live source-required Build trace on `1cc1d2b30b` spent **36.0 ms** encoding its primary record and **0.4 ms** inside the synchronous logger. The live Play control spent **10.1 ms** and **0.2 ms** in those scopes. These are actual production component measurements. The paired Send-to-render result applies to the isolated worker with local auth and fixed providers. Exclusive browser and pre-emission observer cost, hosted transport and production contention remain unresolved. [Live timings and paired limits](https://github.com/Drakosfire/DungeonMindBuddy/pull/5640#issuecomment-7365294626)
+
+#### Paired components on the production host
+
+Two separate, network-free workers used the exact images serving Buddy at the start of their runs, `c1e866d71cd` and `ba9745e7fe8`, with the same Docker logging configuration. Each ran 24 alternating pairs per trace shape. Both arms replayed the same synthetic phase and counter schedule. The enabled arm recorded it and ran the shipped emitter against a fixed allowlisted trace. Docker read back 24 exact anchored lines at **32,672 bytes** and 24 exact source lines at **68,606 bytes** per run, with complete retention. The scopes exercised the recorder without issuing App or Core work or a provider request. [Exact revisions, method and individual pairs](https://github.com/Drakosfire/DungeonMindBuddy/pull/5647#issuecomment-7366791616)
+
+| Serving-host sample | Trace shape | Median paired component sum | 95% paired-mean interval | Approximate detectable difference |
+| --- | --- | ---: | ---: | ---: |
+| Initial | Anchored | 9.8 ms | 9.3–11.0 ms | 1.2 ms |
+| Initial | Source-shaped | 21.0 ms | 18.8–27.3 ms | 6.0 ms |
+| Successor | Anchored | 10.9 ms | 9.8–16.9 ms | 5.0 ms |
+| Successor | Source-shaped | 22.0 ms | 20.5–25.9 ms | 3.8 ms |
+
+Source-shaped recording added **5.3–5.9 ms** for host spans, **2.4–2.8 ms** for synthetic App counters, and about **0.05 ms** for Jev and writer marks at the median. Enabled encoding took **11.8–12.3 ms** and synchronous logger return took **0.5–0.8 ms**. The largest source-shaped component sum was **66.7 ms**. The sum combines disjoint replay measurements. Browser work, actual cursor and SQL overhead, trace snapshot construction, and the effect on the live request critical path remain outside this measurement. [Component deltas and sample ranges](https://github.com/Drakosfire/DungeonMindBuddy/pull/5647#issuecomment-7366791616)
+
+A concurrent attempt timed out after **40 s** without a paired report. The Build request dispatched its first Jev before an intervening deployment and had no captured terminal record. A retry of the replay refused the stale image pin. On the successor, **Retry exact saved turn** ended before another Jev dispatch and the UI still showed recovery. Neither completed component replay coincided with a timed live retrieval turn. The timeout cause and production Send-to-render overhead remain open. [Interrupted attempt and hosting receipts](https://github.com/Drakosfire/DungeonMindBuddy/pull/5647#issuecomment-7366791616)
 
 #### Production span retention
 
