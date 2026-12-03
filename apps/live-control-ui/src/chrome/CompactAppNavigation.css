@@ -1,9 +1,9 @@
-.app-site-nav.app-site-nav--compact { font-family: var(--ui-font-body, system-ui, sans-serif); flex-wrap: nowrap; justify-content: flex-start; gap: 8px; padding: 6px 10px; }
+.app-site-nav.app-site-nav--compact { font-family: var(--ui-font-body, system-ui, sans-serif); flex-wrap: wrap; justify-content: flex-start; gap: 8px; padding: 6px 10px; }
 .app-site-nav--compact .app-nav-compass { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex: 0 0 36px; padding: 4px; color: #d9a840; background: transparent; border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
 .app-site-nav--compact .app-nav-compass:hover, .app-site-nav--compact .app-nav-compass[aria-expanded="true"] { background: #252b32; border-color: #53636e; }
 .app-site-nav--compact .app-nav-compass:focus-visible { outline: 2px solid #d9a840; outline-offset: 2px; }
 .app-nav-current { flex: 0 0 auto; font-size: .85rem; color: #cbd3dc; white-space: nowrap; }
-.app-site-nav--compact .app-site-nav__routes { flex: 1 1 auto; flex-wrap: nowrap; overflow-x: auto; gap: 6px; }
+.app-site-nav--compact .app-site-nav__routes { flex: 1 1 32rem; min-width: min(32rem, calc(100% - 44px)); flex-wrap: wrap; overflow: visible; gap: 6px; }
 .app-site-nav--compact .app-site-nav__routes[hidden] { display: none; }
 .app-site-nav--compact .app-site-nav__routes a { flex: 0 0 auto; white-space: nowrap; }
 .app-site-nav--compact .app-site-nav__routes a {
