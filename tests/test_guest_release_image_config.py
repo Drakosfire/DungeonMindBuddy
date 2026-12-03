@@ -245,6 +245,48 @@ def test_serving_parent_requires_ancestor_with_identical_tree(tmp_path):
         os.chdir(original)
 
 
+def test_main_successor_accepts_only_documentation_serving_overlay(tmp_path, monkeypatch):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("verify_buddy_main", SCRIPT.parent / "verify_buddy_serving_release.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", *args],
+            cwd=tmp_path, text=True, stderr=subprocess.PIPE,
+        ).strip()
+
+    def commit(path, content):
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content)
+        git("add", path)
+        git("commit", "-qm", path)
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q")
+    base = commit("src/app.py", "base\n")
+    candidate = commit("src/app.py", "main successor\n")
+    git("checkout", "-q", "--detach", base)
+    overlay = commit("Docs/Runbooks/RUNBOOK-buddy-production-deployment.md", "serving note\n")
+    monkeypatch.chdir(tmp_path)
+    module.verify_main(revision=candidate, parent=base, branch="")
+    module.verify_main(revision=candidate, parent=overlay, branch="")
+    runtime = commit("src/app.py", "serving runtime change\n")
+    with pytest.raises(ValueError, match="outside Markdown"):
+        module.verify_main(revision=candidate, parent=runtime, branch="")
+    git("checkout", "-q", "--detach", base)
+    runtime_only = commit("src/app.py", "runtime only\n")
+    with pytest.raises(ValueError, match="outside Markdown"):
+        module.verify_main(revision=candidate, parent=runtime_only, branch="")
+    with pytest.raises(ValueError, match="cannot precede"):
+        module.verify_main(revision=base, parent=candidate, branch="")
+    with pytest.raises(ValueError, match="exact, distinct"):
+        module.verify_main(revision=candidate, parent="main", branch="")
+
+
 def test_guest_build_flag_is_bound_to_image_config(fake_tools):
     config = "review=0;page=0;home=;graph=1;build=1"
     result, calls = run_helper(fake_tools, VITE_HOSTED_GUEST_GRAPH="1", VITE_HOSTED_GUEST_BUILD="1", FAKE_CONFIG=config)
@@ -274,7 +316,11 @@ def test_publisher_guest_plan_requires_build_and_serving_parent():
     workflow = (SCRIPT.parents[1] / ".github/workflows/publish-buddy-image.yml").read_text()
     assert "hosted_guest_plan:" in workflow
     assert '[[ "$GUEST_PLAN" == 0 || "$GUEST_BUILD" == 1 ]]' in workflow
-    assert '[[ "$GUEST_PLAN" == 0 || ( -n "$SERVING_PR" && -n "$SERVING_PARENT" ) ]]' in workflow
+    assert '[[ "$GUEST_PLAN" == 0 || -n "$SERVING_PARENT" ]]' in workflow
+    assert '[[ "$SERVING_PARENT" =~ ^[0-9a-f]{40}$ && "$SERVING_PARENT" != "$REVISION" ]]' in workflow
+    assert 'git rev-list --first-parent HEAD | grep -Fx "$REVISION"' in workflow
+    assert 'python3 scripts/verify_buddy_serving_release.py --revision "$REVISION" --parent "$SERVING_PARENT" --main' in workflow
+    assert 'python3 scripts/verify_buddy_serving_release.py --revision "$REVISION" --parent "$SERVING_PARENT" --pr "$SERVING_PR"' in workflow
     assert 'VITE_HOSTED_GUEST_PLAN="$GUEST_PLAN"' in workflow
     assert 'guest_config="$guest_config;plan=1"' in workflow
 

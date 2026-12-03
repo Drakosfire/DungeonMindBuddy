@@ -12,7 +12,7 @@ on:
         required: false
         type: string
       serving_parent:
-        description: Exact currently serving source SHA for an overlay or App reader fence
+        description: Exact currently serving source SHA for a guest release or App reader fence
         required: false
         type: string
       hosted_guest_graph:
@@ -113,7 +113,7 @@ jobs:
           [[ "$GUEST_BUILD" == 0 || "$GUEST_GRAPH" == 1 ]]
           [[ "$GUEST_PLAN" == 0 || "$GUEST_PLAN" == 1 ]]
           [[ "$GUEST_PLAN" == 0 || "$GUEST_BUILD" == 1 ]]
-          [[ "$GUEST_PLAN" == 0 || ( -n "$SERVING_PR" && -n "$SERVING_PARENT" ) ]]
+          [[ "$GUEST_PLAN" == 0 || -n "$SERVING_PARENT" ]]
           [[ "$GUEST_PLAY" == 0 || "$GUEST_PLAY" == 1 ]]
           [[ "$GUEST_PLAY" == 0 || "$GUEST_PLAN" == 1 ]]
           [[ "$GUEST_MEDIA" == 0 || "$GUEST_MEDIA" == 1 ]]
@@ -125,13 +125,16 @@ jobs:
           [[ "$GUEST_PLAY_BUDDY" == 0 || "$GUEST_BUDDY" == 1 ]]
           [[ "$GUEST_BUILD_PROPOSALS" == 0 || "$GUEST_BUILD_PROPOSALS" == 1 ]]
           [[ "$GUEST_BUILD_PROPOSALS" == 0 || "$GUEST_PLAY_BUDDY" == 1 ]]
-          [[ "$GUEST_MEDIA" == 0 || ( -n "$SERVING_PR" && -n "$SERVING_PARENT" ) ]]
           if [[ -n "$SERVING_PARENT" ]]; then
             [[ "$SERVING_PARENT" =~ ^[0-9a-f]{40}$ && "$SERVING_PARENT" != "$REVISION" ]]
-            git cat-file -e "$SERVING_PARENT^{commit}"
           fi
           if [[ -z "$SERVING_PR" ]]; then
             git rev-list --first-parent HEAD | grep -Fx "$REVISION" >/dev/null
+            if [[ "$GUEST_PLAN" == 1 ]]; then
+              python3 scripts/verify_buddy_serving_release.py --revision "$REVISION" --parent "$SERVING_PARENT" --main
+            elif [[ -n "$SERVING_PARENT" ]]; then
+              git cat-file -e "$SERVING_PARENT^{commit}"
+            fi
           else
             [[ "$GUEST_GRAPH" == 1 && -n "$SERVING_PARENT" ]]
             python3 scripts/verify_buddy_serving_release.py --revision "$REVISION" --parent "$SERVING_PARENT" --pr "$SERVING_PR"
