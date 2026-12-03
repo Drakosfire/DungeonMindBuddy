@@ -505,6 +505,31 @@ describe("BuildSurfacePage", () => {
     }
   });
 
+  it("keeps a draft through New page and Back when browser storage rejects an edit", async () => {
+    mockUntitledDraftCreate();
+    renderBuildPage();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "New page", exact: true }));
+    const draftUrl = window.location.href;
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new Error("Browser storage blocked");
+    });
+    try {
+      fireEvent.change(screen.getByRole("textbox", { name: "Page title" }), { target: { value: "Retain this draft" } });
+      expect(screen.getByText(/Browser draft recovery is unavailable/)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+      expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("");
+      act(() => {
+        window.history.replaceState({}, "", draftUrl);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("Retain this draft");
+      expect(screen.getByText(/Browser draft recovery is unavailable/)).toBeInTheDocument();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it("keeps the starter editable if browser storage blocks creation", async () => {
     const user = userEvent.setup();
     mockUntitledDraftCreate();

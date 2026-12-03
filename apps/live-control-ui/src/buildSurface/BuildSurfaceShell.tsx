@@ -5,7 +5,7 @@ import { saveBuildProposal } from './saveBuildProposal';
 import { mediaMarkdown } from "../media/mediaReferences";
 import { DeferredMediaImageWizard } from "../media/DeferredMediaImageWizard";
 import { createBuildComposeBridge, type BuildComposeBridge, type BuildComposeEditorState } from "./buildComposeBridge";
-import { BUILD_STUDIO_ACTION, buildDraftScope, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterTransferKey, readStoredBuildStarter, requestBuildStudioAction } from "./buildStudioActions";
+import { BUILD_STUDIO_ACTION, buildDraftScope, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterTransferKey, deleteBuildDraft, isVolatileBuildDraft, readBuildDraft, readStoredBuildStarter, requestBuildStudioAction, retainBuildDraft } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import type { JSONContent } from "@tiptap/core";
 import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
@@ -82,7 +82,7 @@ function BuildPresentableSourceView({
     const draft = readStoredBuildStarter(stored);
     if (!draft) return;
     function clearDraftTransfer(loaded: BuildStarterDraft) {
-      if (sessionStorage.getItem(loaded.storageKey) === stored) sessionStorage.removeItem(loaded.storageKey);
+      if (readBuildDraft(loaded.storageKey) === stored) deleteBuildDraft(loaded.storageKey);
       sessionStorage.removeItem(key);
     }
     if (buildSaveStateFor(session) === "saved" && (
@@ -198,7 +198,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
   const storageKey = buildUnsavedStarterPrefix + draftScope;
   const [draft, setDraft] = useState<BuildStarterDraft>(() => {
     try {
-      const recovered = readStoredBuildStarter(sessionStorage.getItem(storageKey));
+      const recovered = readStoredBuildStarter(readBuildDraft(storageKey));
       if (recovered?.storageKey === storageKey) return recovered;
     } catch {
       // Typing remains available if browser storage is restricted.
@@ -206,7 +206,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
     return { title: "", content: buildStarterContent, storageKey };
   });
   const draftRef = useRef(draft);
-  const [browserStorageUnavailable, setBrowserStorageUnavailable] = useState(false);
+  const [browserStorageUnavailable, setBrowserStorageUnavailable] = useState(() => isVolatileBuildDraft(storageKey));
   const [resetGeneration, setResetGeneration] = useState(0);
   const [discardError, setDiscardError] = useState(false);
   const hasBody = Boolean(draft.content.content?.some(node => node.type !== "paragraph" || node.content?.length));
@@ -217,18 +217,13 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
     const next = { ...draftRef.current, ...change };
     draftRef.current = next;
     setDraft(next);
-    try {
-      sessionStorage.setItem(storageKey, JSON.stringify(next));
-      setBrowserStorageUnavailable(false);
-    } catch {
-      setBrowserStorageUnavailable(true);
-    }
+    setBrowserStorageUnavailable(!retainBuildDraft(next));
   }
 
   function discardDraft() {
     if (!window.confirm("Delete this browser draft and start over?")) return;
     try {
-      sessionStorage.removeItem(storageKey);
+      deleteBuildDraft(storageKey);
     } catch {
       setDiscardError(true);
       return;
