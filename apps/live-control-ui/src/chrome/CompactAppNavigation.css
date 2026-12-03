@@ -44,7 +44,7 @@
 @media (max-width: 480px) {
   .app-site-nav.app-site-nav--compact { gap: 6px; padding: 6px; }
   .app-nav-world-context { gap: 5px; }
-  .app-nav-world-context .app-world-selector { flex: 1 1 10rem; }
+  .app-nav-world-context .app-world-selector { flex: 1 0 min(13rem, 100%); }
   .app-nav-world-context .app-world-selector > button { max-width: min(150px, 100%); }
   .app-nav-world-context .app-world-graph-status__prefix { display: none; }
 }
