@@ -63,10 +63,29 @@ def produce(context,record,work,*,mutate=None,candidate=None):
 
 @pytest.mark.parametrize('surface',['build','plan'])
 @pytest.mark.parametrize('draft,selected',[(False,False),(True,False),(True,True)])
-def test_same_sdk_input_and_output_preserve_actual_work_and_native_authority(surface,draft,selected):
+def test_same_sdk_input_and_output_preserve_actual_work_and_native_authority(surface,draft,selected,monkeypatch):
+    from application_state.agent_conversation import native_writer
+
     context,record,work=work_case(surface,draft=draft,selected=selected)
     stored,auth,proof,frame=produce(context,record,work)
-    evidence=verify_input_records(context,stored,auth,proof['prepared_request_json'],**work)
+    bind = native_writer._validate_writer_binding
+    dump = type(stored).model_dump_json
+    bindings = 0
+
+    def count_binding(receipt, execution):
+        nonlocal bindings
+        bindings += 1
+        return bind(receipt, execution)
+
+    def dump_after_binding(execution, *args, **kwargs):
+        assert bindings == 2, 'Do not serialize the execution before binding its writer prefix'
+        return dump(execution, *args, **kwargs)
+
+    with monkeypatch.context() as check:
+        check.setattr(native_writer, '_validate_writer_binding', count_binding)
+        check.setattr(type(stored), 'model_dump_json', dump_after_binding)
+        evidence=verify_input_records(context,stored,auth,proof['prepared_request_json'],**work)
+    assert bindings == 2
     result=normalize_output(context,stored,auth,**proof)
     assert evidence.work_frame==frame
     assert not evidence.body_excerpts and not evidence.native_assertions and not evidence.native_statements

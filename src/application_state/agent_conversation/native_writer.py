@@ -12,7 +12,7 @@ from uuid import UUID
 
 from . import types as t
 from .native_context import SurfaceNativeContextReceiptV1
-from .native_execution import NativeWriterAuthorizedV1, SurfaceNativeExecutionV1, NATIVE_WRITER_TYPES
+from .native_execution import SurfaceNativeExecutionV1, NATIVE_WRITER_TYPES
 from . import native_corpus as bodies
 from . import native_plan_statements as statements
 from . import native_plan_assertions as assertions
@@ -216,11 +216,15 @@ class NativeWriterEvidence:
     variant_passage_witnesses: bool = False
 
 
-def model_work_frame(receipt, execution, *, provenance, idempotency_key, work_proof,
-                     world_id, conversation_id, turn_id, attempt, play_context_receipt=None):
+def model_work_frame(receipt, execution, **work_identity):
     """Reconstruct real surface work through its owner; no second stored authority."""
+    _validate_writer_binding(receipt, execution)
+    return _model_work_frame_from_validated_prefix(receipt, execution, **work_identity)
+
+
+def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, idempotency_key, work_proof,
+                                            world_id, conversation_id, turn_id, attempt, play_context_receipt=None):
     from .native_context import validate_work_context, BuildWorkContextV1, PlanWorkContextV1
-    _validate_writer_binding(receipt,execution)
     validate_work_context(receipt,provenance,play_context_receipt=play_context_receipt)
     action=execution.policy.action
     from .authored_graph_references import validate_native_capture_identity
@@ -413,19 +417,14 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     """Verify the packet using the same pair checked at the execution boundary."""
     from .native_execution import NativePlanActionV2, NativePlanActionV3
 
-    current_plan = (type(execution) is SurfaceNativeExecutionV1
-                    and type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3))
     writers = [event for event in execution.events if type(event) in NATIVE_WRITER_TYPES]
     if (type(authorization) not in NATIVE_WRITER_TYPES
             or writers != [authorization] or execution.events[authorization.sequence] != authorization):
         raise ValueError("Native writer proof differs from its unique stored authorization")
     prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
-    # Current Plan slices the exact decoded writer execution. Work projection
-    # still validates the prefix before using it. Historical callers keep
-    # their existing JSON normalization.
-    if not current_plan:
-        prefix = type(execution).model_validate_json(prefix.model_dump_json(by_alias=True))
-    expected_work = model_work_frame(receipt,prefix,provenance=provenance,idempotency_key=idempotency_key,
+    receipt, prefix = _validate_writer_binding(receipt, prefix)
+    expected_work = _model_work_frame_from_validated_prefix(
+        receipt,prefix,provenance=provenance,idempotency_key=idempotency_key,
         work_proof=work_proof,world_id=world_id,conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
         play_context_receipt=play_context_receipt)
     from .build_proposal_input import proposal_packet_text
@@ -440,7 +439,6 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
                  if isinstance(message, dict) and isinstance(message.get('content'), str)
                  and message['content'].startswith(PLAN_EVIDENCE_HEADING)]
         if prose:
-            # model_work_frame above checked this exact receipt and prefix.
             prose_host = _model_frame_from_validated_prefix(receipt, prefix, passages_only=True)
             prose_frame = semantic_frame(prose_host)
             from .native_plan_work_view import compact_editor_prose, semantic_frame as plan_work_view
@@ -486,7 +484,6 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     from .native_evidence_view import is_semantic_frame,expected_semantic_frame,output_frame
     host = prose_host
     if host is None:
-        # The work projection checked this exact receipt and prefix above.
         schema = SCHEMA if is_semantic_frame(frame) else frame.get('schema')
         host = _model_frame_from_validated_prefix(receipt, prefix, schema=schema)
     expected = host
