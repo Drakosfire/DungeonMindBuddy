@@ -22,6 +22,14 @@ describe("compact command-board navigation", () => {
     view.rerender(<CompactAppNavigation activeRoute="build" />);
     expect(screen.getByRole("button", { name: "Switch World: Elderwyld" })).toHaveAttribute("data-creation-path", "/plan");
   });
+  it("places World selection before secondary World actions in keyboard order", () => {
+    render(<CompactAppNavigation activeRoute="plan" />);
+    const selector = screen.getByRole("button", { name: "Switch World: Elderwyld" });
+    const trash = screen.getByRole("button", { name: "Trash", exact: true });
+    const graph = screen.getByRole("button", { name: "World graph: Elderwyld · Ready" });
+    expect(selector.compareDocumentPosition(trash) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(trash.compareDocumentPosition(graph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
   it("prioritizes the creation workflow and does not expose the unfinished tour", () => {
     render(<GuidedTourProvider worldId="elderwyld"><CompactAppNavigation activeRoute="plan" /></GuidedTourProvider>);
     const nav = screen.getByRole("navigation", {name: "Command board navigation"});
