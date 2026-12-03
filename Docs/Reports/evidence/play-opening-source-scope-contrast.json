@@ -1,0 +1,143 @@
+{
+  "kind": "isolated_opening_only",
+  "regressed_serving_revision": "08ff9afd7c4e94f86fbb856f00e56d78637acb70",
+  "inputs": {
+    "saved_scene": "live-play-saved-scene-opening-580b0fd7573.json",
+    "external_recap": "Use the original Longmont C2 Session 3 recap to explain what the mages agreed about the storms. Quote the exact supporting sentence and cite it. Answer in chat only, without changing the scene.",
+    "saved_scene_quote": "Read the saved current scene note only. Quote its first sentence in chat and keep the scene unchanged.",
+    "rules_in_chat": "Consult the Rules to explain what happens when I release a grapple. Answer in chat without changing this scene."
+  },
+  "no_writer_calls": true,
+  "app_state_writes": 0,
+  "usd_available": false,
+  "calls": [
+    {
+      "case": "saved_scene",
+      "arm": "previous",
+      "request_sha256": "f300af577c6efd896511858f5406d849c7077ef2069d8b324d46fa6247542f91",
+      "request_utf8_bytes": 908,
+      "transport_outcomes": [
+        "sending",
+        "response_received"
+      ],
+      "requested_model": "jev-1.14.0",
+      "response_model": "jev-1.14.0",
+      "choice": "read_source",
+      "input_tokens": 483,
+      "output_tokens": 60,
+      "elapsed_ms": 636.067
+    },
+    {
+      "case": "saved_scene",
+      "arm": "deployed",
+      "request_sha256": "c00e655bbd65ce4c88542d3475859cea1df0627b18e976f1d5705ac94cd823dd",
+      "request_utf8_bytes": 1143,
+      "transport_outcomes": [
+        "sending",
+        "response_received"
+      ],
+      "requested_model": "jev-1.14.0",
+      "response_model": "jev-1.14.0",
+      "choice": "discuss",
+      "input_tokens": 529,
+      "output_tokens": 60,
+      "elapsed_ms": 299.666
+    },
+    {
+      "case": "external_recap",
+      "arm": "deployed",
+      "request_sha256": "00bf9324ee29407ae9519cb8dedb9440b8c57048c525bfd4cc5888d3a29379a7",
+      "request_utf8_bytes": 1137,
+      "transport_outcomes": [
+        "sending",
+        "response_received"
+      ],
+      "requested_model": "jev-1.14.0",
+      "response_model": "jev-1.14.0",
+      "choice": "discuss",
+      "input_tokens": 531,
+      "output_tokens": 60,
+      "elapsed_ms": 297.64
+    },
+    {
+      "case": "external_recap",
+      "arm": "previous",
+      "request_sha256": "123966ee7300241a48435d04c4f0c9418e0c65bcd503f88683c2cbcbf116ac4a",
+      "request_utf8_bytes": 902,
+      "transport_outcomes": [
+        "sending",
+        "response_received"
+      ],
+      "requested_model": "jev-1.14.0",
+      "response_model": "jev-1.14.0",
+      "choice": "read_source",
+      "input_tokens": 485,
+      "output_tokens": 60,
+      "elapsed_ms": 253.713
+    },
+    {
+      "case": "saved_scene",
+      "arm": "proposed",
+      "request_sha256": "26770c91e973823b5b213ba53228fffa51dc183b3818e3bf60cf8c22993400ee",
+      "request_utf8_bytes": 1171,
+      "transport_outcomes": [
+        "sending",
+        "response_received"
+      ],
+      "requested_model": "jev-1.14.0",
+      "response_model": "jev-1.14.0",
+      "choice": "discuss",
+      "input_tokens": 534,
+      "output_tokens": 60,
+      "elapsed_ms": 370.085
+    },
+    {
+      "case": "external_recap",
+      "arm": "proposed",
+      "request_sha256": "dfaae286f88acaddf034e73c037cc52653daa253c9fd274384be4606f673bad0",
+      "request_utf8_bytes": 1165,
+      "transport_outcomes": [
+        "sending",
+        "response_received"
+      ],
+      "requested_model": "jev-1.14.0",
+      "response_model": "jev-1.14.0",
+      "choice": "read_source",
+      "input_tokens": 536,
+      "output_tokens": 60,
+      "elapsed_ms": 253.24
+    },
+    {
+      "case": "saved_scene_quote",
+      "arm": "proposed",
+      "request_sha256": "b3028e0be6e831c3d9e3cda04533f37a985a49d009354a4eb66cf3f16b3dc4ae",
+      "request_utf8_bytes": 1074,
+      "transport_outcomes": [
+        "sending",
+        "response_received"
+      ],
+      "requested_model": "jev-1.14.0",
+      "response_model": "jev-1.14.0",
+      "choice": "discuss",
+      "input_tokens": 515,
+      "output_tokens": 60,
+      "elapsed_ms": 287.728
+    },
+    {
+      "case": "rules_in_chat",
+      "arm": "proposed",
+      "request_sha256": "847aeb1ead088db3e1b5abe5cc782810f19bd3c83bd03f4a84abc4c500de9a3e",
+      "request_utf8_bytes": 1083,
+      "transport_outcomes": [
+        "sending",
+        "response_received"
+      ],
+      "requested_model": "jev-1.14.0",
+      "response_model": "jev-1.14.0",
+      "choice": "read_source",
+      "input_tokens": 517,
+      "output_tokens": 60,
+      "elapsed_ms": 350.061
+    }
+  ]
+}
