@@ -14,7 +14,12 @@ import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigatio
 import { AppearanceControl } from "../ui/AppearanceControl";
 import "./CompactAppNavigation.css";
 
-export function CompactAppNavigation({ activeRoute, localOnly = false, primaryActionsRef }: { activeRoute: AppRouteKey; localOnly?: boolean; primaryActionsRef?: (element: HTMLDivElement | null) => void }) {
+export function CompactAppNavigation({ activeRoute, localOnly = false, primaryActionsRef, signInReturnTo = "/" }: {
+  activeRoute: AppRouteKey;
+  localOnly?: boolean;
+  primaryActionsRef?: (element: HTMLDivElement | null) => void;
+  signInReturnTo?: string;
+}) {
   const world = useSelectedWorld();
   const auth = useHostedAuthStatus();
   const [signingOut, setSigningOut] = useState(false);
@@ -133,8 +138,8 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
     {primaryActionsRef && <div className="app-nav-primary-actions" ref={primaryActionsRef} />}
     {!localOnly ? <div className="app-nav-world-context"><WorldSelector compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/plan"} />{campaignTrash ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} /> : world.kind === "managed" ? <WorkspaceTrashControl worldId={world.worldId} current={null} onTrashed={() => undefined} /> : null}<AppChromeWorldGraphStatus activeRoute={activeRoute} /></div> : null}
     {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
-    <AppearanceControl key={activeRoute} />
-    {auth.status === "signed_out" && <a className="app-nav-sign-in" href={dungeonMindLoginHref("/")} onClick={(event) => {
+    <AppearanceControl route={activeRoute} />
+    {auth.status === "signed_out" && <a className="app-nav-sign-in" href={dungeonMindLoginHref(signInReturnTo)} onClick={(event) => {
       if ((guestBuildActive() || activeRoute === "graph" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") && !window.confirm("Your guest work won't be moved to your account. Copy anything you want to keep before signing in. Continue?")) event.preventDefault();
     }}>Sign in</a>}
     {auth.status === "authenticated" && <details ref={accountMenu} className="app-nav-account" onBlur={(event) => {

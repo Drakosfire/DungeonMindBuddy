@@ -10,9 +10,10 @@ const PRESETS = [
   { id: "wayfinder", label: "Wayfinder" },
 ] as const;
 
-export function AppearanceControl({ proposedAccent, onApplied }: {
+export function AppearanceControl({ proposedAccent, onApplied, route }: {
   proposedAccent?: AppearanceAccent;
   onApplied?: () => void;
+  route?: string;
 } = {}) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -25,6 +26,10 @@ export function AppearanceControl({ proposedAccent, onApplied }: {
       if (panel?.open) displayAppearance(saved.current);
     };
   }, []);
+
+  useLayoutEffect(() => {
+    if (dialog.current?.open) dialog.current.close();
+  }, [route]);
 
   function open() {
     saved.current = readDisplayedAppearance();

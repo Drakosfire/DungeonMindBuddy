@@ -99,7 +99,7 @@ describe("compact command-board navigation", () => {
     expect(screen.getByRole("button", { name: "Close navigation" })).toHaveAttribute("aria-expanded", "true");
     history.mockRestore();
   });
-  it("retains the primary nav and shared control order when the surface shell is replaced", () => {
+  it("keeps the header and primary navigation in place while swapping the routed surface", async () => {
     const view = render(
       <AgentInteractionProvider><PeekRegionProvider>
         <WorkspacePrimaryNavigation route="build">
@@ -111,6 +111,8 @@ describe("compact command-board navigation", () => {
     const header = screen.getByTestId("app-chrome-header");
     expect(header).toContainElement(nav);
     const controls = within(nav).getAllByRole("button");
+    await userEvent.setup().tab();
+    expect(screen.getByRole("link", { name: "Skip to content" })).toHaveFocus();
     view.rerender(
       <AgentInteractionProvider><PeekRegionProvider>
         <WorkspacePrimaryNavigation route="plan">
@@ -118,7 +120,7 @@ describe("compact command-board navigation", () => {
         </WorkspacePrimaryNavigation>
       </PeekRegionProvider></AgentInteractionProvider>,
     );
-    expect(screen.getByTestId("app-chrome-header")).not.toBe(header);
+    expect(screen.getByTestId("app-chrome-header")).toBe(header);
     expect(screen.getByTestId("app-chrome-header")).toContainElement(nav);
     expect(within(nav).getAllByRole("button")).toEqual(controls);
     expect(nav).toHaveTextContent("Plan");

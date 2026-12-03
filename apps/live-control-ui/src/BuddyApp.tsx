@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { createBuddyIndexGraphApi, type GuestSource } from "./nativeGraphDemo/buddyIndexGraphApi";
 import { AppChrome } from "./chrome/AppChrome";
+import { WorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
+import type { AppRouteKey } from "./chrome/appChromeConfig";
 import {
   appRouteFromLocationSnapshot, interceptPrimaryNavigationClick,
 } from "./chrome/appNavigation";
@@ -203,26 +205,45 @@ function BuddyGraphPage({
   );
 }
 
-export function BuddyApp({ locationSnapshot }: { locationSnapshot: string }) {
+export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart }: {
+  locationSnapshot: string;
+  guestBuild?: boolean;
+  signedOutStart?: WorkspaceStartRoute;
+}) {
+  const auth = useHostedAuthStatus();
+  const route = appRouteFromLocationSnapshot(locationSnapshot);
+  return (
+    <WorkspacePrimaryNavigation route={route} localOnly={guestBuild || !!signedOutStart || (route === "index" && auth.status === "signed_out")}
+      signInReturnTo={signedOutStart ? locationSnapshot : undefined}>
+      {signedOutStart ? (
+        <WorkspaceStart route={signedOutStart} status="Sign in to work in your own World.">
+          <a href={dungeonMindLoginHref(locationSnapshot)}>Sign in with DungeonMind</a>
+        </WorkspaceStart>
+      ) : <BuddySurface route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />}
+    </WorkspacePrimaryNavigation>
+  );
+}
+
+function BuddySurface({ locationSnapshot, route, guestBuild }: {
+  locationSnapshot: string;
+  route: AppRouteKey;
+  guestBuild: boolean;
+}) {
   const auth = useHostedAuthStatus();
   const selectedWorld = useSelectedWorld();
   const retrySelectedWorld = useRetrySelectedWorld();
   const admission = useSelectedWorldAdmission();
-  const route = appRouteFromLocationSnapshot(locationSnapshot);
   const routeParams = new URL(locationSnapshot, "http://localhost").searchParams;
   const buildDraftWithoutWorld = route === "build" && !["documentId", "nativeDocument", "pdf", "pdfReview", "world"]
     .some(param => routeParams.has(param));
-  const guestBuild = auth.status === "signed_out" && import.meta.env.VITE_HOSTED_GUEST_BUILD === "1" &&
-    (route === "build" || route === "plan" && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" ||
-      route === "play" && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && import.meta.env.VITE_HOSTED_GUEST_PLAY === "1");
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
     ? <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} /> : <BuddyLandingPage />}</IsolatedEntry>;
   if (selectedWorld.kind === "loading") {
     const loading = <main className="app-status" role="status">Verifying World selection…</main>;
-    return guestBuild ? <IsolatedEntry><AppChrome activeRoute={route} localOnlyNavigation>{loading}</AppChrome></IsolatedEntry> : loading;
+    return loading;
   }
   if (selectedWorld.kind === "error") {
-    if (guestBuild) {
+    if (guestBuild && (route === "build" || route === "plan" || route === "play")) {
       const params = new URL(locationSnapshot, "http://localhost").searchParams;
       return <IsolatedEntry><AppChrome activeRoute={route} localOnlyNavigation>
         <GuestWorkspaceStart route={route} retry={retrySelectedWorld}

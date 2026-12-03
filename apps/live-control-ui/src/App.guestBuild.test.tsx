@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
@@ -101,4 +101,58 @@ it("keeps a Build starting place and navigation visible during a guest outage", 
   expect(await screen.findByRole("heading", { name: "Start with a page" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Graph" })).toHaveAttribute("href", "/graph");
   expect(screen.getByRole("button", { name: "Open the example" })).toBeInTheDocument();
+});
+
+
+it("keeps the header while a signed-out visitor enters and leaves the guest workspace", async () => {
+  vi.stubEnv("PROD", true);
+  vi.stubEnv("VITE_HOSTED_GUEST_GRAPH", "1");
+  vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "1");
+  let finishWorld!: (response: Response) => void;
+  const pendingWorld = new Promise<Response>(resolve => { finishWorld = resolve; });
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path === "/api/auth/session") return response(401, { status: "signed_out" });
+    if (path === "/api/live/index-graph/session") return response(200, { csrf_token: "guest-csrf" });
+    if (path === "/api/live/index-graph/world") return pendingWorld;
+    if (path.startsWith("/api/live/workspace-documents/pages/inventory")) return response(200, { records: [], campaign_tags: [] });
+    return response(404, {});
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  window.history.replaceState({}, "", "/");
+  render(<App />);
+  const header = await screen.findByTestId("app-chrome-header");
+  const buildLink = within(header).getByRole("link", { name: "Build", exact: true });
+  const user = userEvent.setup();
+  await user.click(buildLink);
+  expect(await screen.findByText("Verifying World selection…")).toBeInTheDocument();
+  expect(screen.getByTestId("app-chrome-header")).toBe(header);
+  expect(screen.queryByRole("textbox", { name: "Page title" })).not.toBeInTheDocument();
+
+  await act(async () => finishWorld(response(200, { world_id: `guest-${"c".repeat(32)}`, name: "Sizzek World" })));
+  expect(await screen.findByRole("textbox", { name: "Page title" })).toBeInTheDocument();
+  expect(screen.getByTestId("app-chrome-header")).toBe(header);
+  await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+  expect(new URL(window.location.href).searchParams.has("localDraft")).toBe(true);
+  expect(screen.getByRole("textbox", { name: "Page title" })).toBeEnabled();
+  expect(fetchMock.mock.calls.filter(([path]) => String(path) === "/api/live/index-graph/world")).toHaveLength(1);
+  await user.click(within(header).getByRole("link", { name: "Home", exact: true }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Page title" })).not.toBeInTheDocument());
+  expect(screen.getByTestId("app-chrome-header")).toBe(header);
+  expect(within(header).getByRole("link", { name: "Build", exact: true })).toBe(buildLink);
+  for (const [link, heading] of [
+    ["Ingest", "Start with your notes"],
+    ["Combat Tracker", "Prepare an encounter"],
+  ]) {
+    await user.click(within(header).getByRole("link", { name: link, exact: true }));
+    expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
+    expect(screen.getByTestId("app-chrome-header")).toBe(header);
+    expect(within(header).getByRole("link", { name: "Build", exact: true })).toBe(buildLink);
+    expect(within(header).getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute(
+      "href", screen.getByRole("link", { name: "Sign in with DungeonMind" }).getAttribute("href"),
+    );
+  }
+  expect(fetchMock.mock.calls.every(([path]) => String(path) === "/api/auth/session"
+    || String(path).startsWith("/api/live/index-graph/")
+    || String(path).startsWith("/api/live/workspace-documents/pages/inventory"))).toBe(true);
 });

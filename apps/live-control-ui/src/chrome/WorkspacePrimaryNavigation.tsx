@@ -1,45 +1,87 @@
-import { guestBuildActive } from "../guestWorld/guestBuildSession";
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { CompactAppNavigation } from "./CompactAppNavigation";
 import type { AppRouteKey } from "./appChromeConfig";
 
 type PrimaryActionsRef = (element: HTMLDivElement | null) => void;
-type Attach = (header: HTMLElement, primaryActionsRef?: PrimaryActionsRef) => () => void;
+type WorkspaceChrome = {
+  registerPrimaryActions: (actionsRef: PrimaryActionsRef) => () => void;
+  toolbarHost: HTMLDivElement | null;
+};
 
-const WorkspaceNavigationContext = createContext<Attach | null>(null);
+const WorkspaceNavigationContext = createContext<WorkspaceChrome | null>(null);
 
 export function useWorkspacePrimaryNavigation() {
   return useContext(WorkspaceNavigationContext);
 }
 
-export function WorkspacePrimaryNavigation({ route, children }: { route: AppRouteKey; children: ReactNode }) {
-  const [portalHost] = useState(() => {
-    const element = document.createElement("div");
-    element.style.display = "contents";
-    return element;
-  });
-  const fallbackHeader = useRef<HTMLElement | null>(null);
-  const [primaryActionsRef, setPrimaryActionsRef] = useState<PrimaryActionsRef | undefined>();
-  const attach = useCallback<Attach>((header, actionsRef) => {
-    header.prepend(portalHost);
-    setPrimaryActionsRef(() => actionsRef);
-    return () => {
-      if (portalHost.parentNode !== header) return;
-      fallbackHeader.current?.append(portalHost);
-      setPrimaryActionsRef(undefined);
+export function ChromeSkipLink({ contentId, contentRef }: {
+  contentId: string;
+  contentRef: RefObject<HTMLElement | null>;
+}) {
+  return <a className="app-skip-link" href={`#${contentId}`} onClick={event => {
+    const content = contentRef.current;
+    if (!content) return;
+    const target = content.querySelector<HTMLElement>("main, [role='main']") ?? content;
+    event.preventDefault();
+    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+    target.focus();
+  }}>Skip to content</a>;
+}
+
+/** Align fixed drawers with the owner of the visible header. */
+export function useChromeOffset(headerRef: RefObject<HTMLElement | null>, enabled = true) {
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!enabled || !header) return;
+    const rootStyle = document.documentElement.style;
+    const previousTop = rootStyle.getPropertyValue("--app-chrome-top");
+    const previousPriority = rootStyle.getPropertyPriority("--app-chrome-top");
+    const update = () => {
+      const bottom = header.getBoundingClientRect().bottom;
+      if (Number.isFinite(bottom)) rootStyle.setProperty("--app-chrome-top", `${Math.max(0, Math.ceil(bottom))}px`);
     };
-  }, [portalHost]);
-  const setFallbackHeader = useCallback((header: HTMLElement | null) => {
-    fallbackHeader.current = header;
-    if (header && !portalHost.parentNode) header.append(portalHost);
-  }, [portalHost]);
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(header);
+    window.addEventListener("resize", update, { passive: true });
+    window.addEventListener("scroll", update, { passive: true });
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update);
+      if (previousTop) rootStyle.setProperty("--app-chrome-top", previousTop, previousPriority);
+      else rootStyle.removeProperty("--app-chrome-top");
+    };
+  }, [enabled, headerRef]);
+}
+
+export function WorkspacePrimaryNavigation({ route, localOnly = false, signInReturnTo, children }: {
+  route: AppRouteKey;
+  localOnly?: boolean;
+  signInReturnTo?: string;
+  children: ReactNode;
+}) {
+  const header = useRef<HTMLElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const contentId = useId();
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
+  const [primaryActionsRef, setPrimaryActionsRef] = useState<PrimaryActionsRef | undefined>();
+  const registerPrimaryActions = useCallback((actionsRef: PrimaryActionsRef) => {
+    setPrimaryActionsRef(() => actionsRef);
+    return () => setPrimaryActionsRef((current: PrimaryActionsRef | undefined) => current === actionsRef ? undefined : current);
+  }, []);
+  useChromeOffset(header);
 
   return (
-    <WorkspaceNavigationContext.Provider value={attach}>
-      <header ref={setFallbackHeader} className="app-chrome-header workspace-navigation-fallback" />
-      {createPortal(<CompactAppNavigation activeRoute={route} localOnly={guestBuildActive()} primaryActionsRef={primaryActionsRef} />, portalHost)}
-      {children}
+    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost }}>
+      <div className="workspace-frame">
+        <ChromeSkipLink contentId={contentId} contentRef={content} />
+        <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
+          <CompactAppNavigation activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef} signInReturnTo={signInReturnTo} />
+          <div ref={setToolbarHost} style={{ display: "contents" }} />
+        </header>
+        <div id={contentId} ref={content} className="workspace-frame__content">{children}</div>
+      </div>
     </WorkspaceNavigationContext.Provider>
   );
 }
