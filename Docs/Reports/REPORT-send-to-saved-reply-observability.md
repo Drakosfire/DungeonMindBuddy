@@ -272,6 +272,23 @@ In a retained signed-in Build source turn on `74592964f94`, App's `conclude_nati
 
 The locked closure path now records the existing producer's Turn owner binding and proof of successful selected reads. Pending Build also records its access-scope construction, both current-access callbacks and the Rules closure gate. A replayed closure still verifies its identity and returns before repeating the selected-read proof. Failures end their own intervals at the existing refusal boundary. App child intervals use the existing bounded primary and companion records, separately from the host-side snapshot and closure proof above. Nested driver and validation measures need an interval union. [Closure producer](../../src/application_state/agent_conversation/native_batch_completion.py) · [Locked App owner](../../src/application_state/agent_conversation/service.py)
 
+On `0e273269450`, ordinary signed-in Build answered from the Longmont C2 Session 3 recap. The locked App close ran from **22,077.3 to 23,486.4 ms** on the POST clock. All **44 child intervals** joined across the primary and companion receipts. Their union covers **1,372.0 of 1,409.1 ms (97.37%)**, with **37.1 ms** unassigned. The App row counted four connections, 24 SELECT tags, two mutation tags and one explicit commit. The earlier host closure proof took **151.3 ms** in a separate interval. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47123726562) · [Joined evidence and interval partition](evidence/live-build-locked-batch-closure-0e273269450.json)
+
+| Locked App work | Time | Recorded overlap |
+| --- | ---: | --- |
+| Turn decoding and validation | 242.5 ms | None |
+| Execution validation, two calls | 385.2 ms | None |
+| Producer Turn owner binding | 243.6 ms | None |
+| App selected-read proof | 28.1 ms | None |
+| Current-access checks, two calls | 97.6 ms | 96.7 ms of connection or SELECT time |
+| Rules closure gate | 33.9 ms | 32.8 ms of SELECT time |
+| Write and readback | 129.1 ms | 127.5 ms of locked load, SQL, or both |
+| Commit | 19.2 ms | None |
+
+The three Turn and execution checks accounted for **871.3 ms** of disjoint time, or **61.8%** of the close. Check locked revision, authority and Rules identity before reusing any of that work. The earlier **249.6 ms** lower bound still belongs to its own trace. This capture identifies the largest measured costs in the new turn and cannot establish a timing improvement. [Retained baseline](evidence/live-build-locked-batch-baseline-74592964f94.json)
+
+The browser recorded **6.2 ms** to dispatch, **39.357 s** to first usable render, and **48.374 s** to saved render. On the separate server clock, the first of four Jev attempts started at **2.260 s**, with verified writer-ready at **34.485 s** and local writer dispatch at **35.459 s**. After reload the same durable reply and first full-document citation reopened, and the quoted sentence was visible. The browser check verified the source and displayed text. An independent byte and digest comparison remains unavailable for this witness. [Browser and host marks](evidence/live-build-locked-batch-closure-0e273269450.json)
+
 ## Production matrix after shared source instrumentation
 
 In the historical Build source capture on this release, Jev dispatch-to-headers covered **2.541 s** of the **75.795 s** before writer-ready. Named App intervals covered **47.846 s**, and **10.829 s** of the pre-writer window fell outside the retained timed intervals. The cap omitted 17 ordinary spans. Treat this as coverage evidence for that revision. [Instrumentation and deployment](https://github.com/Drakosfire/DungeonMindBuddy/pull/5528)
