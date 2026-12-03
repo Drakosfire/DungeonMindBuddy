@@ -241,7 +241,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
           if (canSave && !isLoading && !saving) requestBuildStudioAction({ kind: "save-draft", draft: draftRef.current, worldId });
         }}>
           <input type="text" aria-label="Page title" className="build-starter-title"
-            placeholder="Untitled page" value={draft.title} disabled={isLoading || saving}
+            placeholder="Give your story a name" value={draft.title} disabled={isLoading || saving}
             onChange={event => updateDraft({ title: event.target.value })} />
           <footer className="build-starter-actions">
             <button type="submit" className="build-studio-start" disabled={!canSave || isLoading || saving}>
