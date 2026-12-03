@@ -1,0 +1,1100 @@
+{
+  "trace_id": "agent-trace-8677ce777990",
+  "turn": "25d1f150-6101-46bf-8db6-3e2bcc68ea06",
+  "status": "ok",
+  "log_bytes": 79977,
+  "retention": {
+    "complete": false,
+    "original_app_storage_operations": 70,
+    "original_jev_transport_attempts": 6,
+    "original_model_calls": 7,
+    "original_retrieval_work_intervals": 104,
+    "original_spans": 97,
+    "scope": "allowlisted_metadata"
+  },
+  "overflow": {
+    "complete": true,
+    "original_app_storage_operations": 4,
+    "original_storage_intervals": 172,
+    "bytes": 7023
+  },
+  "direct_source_app_operations": [
+    {
+      "operation": "authorize_native_direct_sources",
+      "children_by_metric": {
+        "commit": [
+          [
+            31020.966,
+            31101.653,
+            false
+          ]
+        ],
+        "connection": [
+          [
+            27766.068,
+            27785.12,
+            false
+          ],
+          [
+            27790.982,
+            27821.926,
+            false
+          ],
+          [
+            28937.567,
+            28986.304,
+            false
+          ],
+          [
+            30285.965,
+            30376.912,
+            false
+          ]
+        ],
+        "execution_validation": [
+          [
+            28498.836,
+            28937.297,
+            false
+          ],
+          [
+            30445.496,
+            30722.962,
+            false
+          ]
+        ],
+        "locked_load": [
+          [
+            27828.21,
+            27982.6,
+            false
+          ],
+          [
+            30746.277,
+            30868.079,
+            false
+          ],
+          [
+            30926.658,
+            30973.806,
+            false
+          ]
+        ],
+        "native_source_access": [
+          [
+            28937.336,
+            28993.02,
+            false
+          ],
+          [
+            30285.526,
+            30393.057,
+            false
+          ]
+        ],
+        "native_source_event": [
+          [
+            28993.569,
+            30285.491,
+            false
+          ]
+        ],
+        "native_source_event_authority": [
+          [
+            29307.776,
+            29750.68,
+            false
+          ]
+        ],
+        "native_source_event_owner": [
+          [
+            28993.604,
+            29307.745,
+            false
+          ]
+        ],
+        "native_source_event_selection": [
+          [
+            29750.812,
+            30280.225,
+            false
+          ]
+        ],
+        "sql_mutation": [
+          [
+            30901.54,
+            30914.127,
+            false
+          ],
+          [
+            30925.265,
+            30926.584,
+            false
+          ]
+        ],
+        "sql_select": [
+          [
+            27785.174,
+            27790.819,
+            false
+          ],
+          [
+            27823.794,
+            27825.447,
+            false
+          ],
+          [
+            27825.539,
+            27828.117,
+            false
+          ],
+          [
+            27828.224,
+            27831.093,
+            false
+          ],
+          [
+            27831.207,
+            27955.655,
+            false
+          ],
+          [
+            27982.709,
+            27995.144,
+            false
+          ],
+          [
+            28486.939,
+            28493.923,
+            false
+          ],
+          [
+            28494.021,
+            28498.787,
+            false
+          ],
+          [
+            28986.345,
+            28991.901,
+            false
+          ],
+          [
+            28993.069,
+            28993.486,
+            false
+          ],
+          [
+            30376.971,
+            30392.87,
+            false
+          ],
+          [
+            30393.113,
+            30398.695,
+            false
+          ],
+          [
+            30723.009,
+            30746.139,
+            false
+          ],
+          [
+            30746.338,
+            30802.944,
+            false
+          ],
+          [
+            30803.045,
+            30841.873,
+            false
+          ],
+          [
+            30842.012,
+            30867.958,
+            false
+          ],
+          [
+            30868.196,
+            30877.787,
+            false
+          ],
+          [
+            30877.847,
+            30901.454,
+            false
+          ],
+          [
+            30914.283,
+            30925.195,
+            false
+          ],
+          [
+            30926.725,
+            30956.031,
+            false
+          ],
+          [
+            30956.168,
+            30971.136,
+            false
+          ],
+          [
+            30971.301,
+            30973.68,
+            false
+          ],
+          [
+            30973.846,
+            31020.737,
+            false
+          ]
+        ],
+        "turn_decode_validation": [
+          [
+            27995.44,
+            28470.539,
+            false
+          ]
+        ],
+        "write_readback": [
+          [
+            30868.136,
+            31020.832,
+            false
+          ]
+        ]
+      },
+      "parent_offsets_ms": [
+        27765.872,
+        31127.74
+      ],
+      "retained": 43,
+      "observed": 43,
+      "exclusive_metric_ms": {
+        "connection": 49.996,
+        "sql_select": 63.19,
+        "locked_load": 27.495,
+        "turn_decode_validation": 475.099,
+        "execution_validation": 715.927,
+        "native_source_access": 2.076,
+        "native_source_event": 5.464,
+        "write_readback": 0.641,
+        "commit": 80.687
+      },
+      "overlap_ms": 1848.349,
+      "outside_retained_children_ms": 92.944,
+      "failed": false,
+      "app_storage_index": 28,
+      "overflow": true
+    },
+    {
+      "operation": "observe_native_direct_sources",
+      "children_by_metric": {
+        "commit": [
+          [
+            35580.911,
+            35594.406,
+            false
+          ]
+        ],
+        "connection": [
+          [
+            33349.011,
+            33361.29,
+            false
+          ],
+          [
+            33363.095,
+            33378.469,
+            false
+          ],
+          [
+            34092.41,
+            34109.909,
+            false
+          ],
+          [
+            34955.659,
+            35005.082,
+            false
+          ]
+        ],
+        "execution_validation": [
+          [
+            33891.219,
+            34092.084,
+            false
+          ],
+          [
+            35060.705,
+            35256.817,
+            false
+          ]
+        ],
+        "locked_load": [
+          [
+            33384.349,
+            33514.906,
+            false
+          ],
+          [
+            35287.048,
+            35347.415,
+            false
+          ],
+          [
+            35431.693,
+            35540.507,
+            false
+          ]
+        ],
+        "native_source_access": [
+          [
+            34092.155,
+            34113.452,
+            false
+          ],
+          [
+            34955.467,
+            35017.196,
+            false
+          ]
+        ],
+        "native_source_event": [
+          [
+            34114.05,
+            34955.438,
+            false
+          ]
+        ],
+        "native_source_event_authority": [
+          [
+            34578.095,
+            34942.977,
+            false
+          ]
+        ],
+        "native_source_event_owner": [
+          [
+            34114.1,
+            34317.717,
+            false
+          ]
+        ],
+        "native_source_event_selection": [
+          [
+            34317.743,
+            34578.058,
+            false
+          ]
+        ],
+        "sql_mutation": [
+          [
+            35368.884,
+            35391.731,
+            false
+          ],
+          [
+            35409.017,
+            35431.64,
+            false
+          ]
+        ],
+        "sql_select": [
+          [
+            33361.359,
+            33362.791,
+            false
+          ],
+          [
+            33379.228,
+            33382.291,
+            false
+          ],
+          [
+            33382.404,
+            33384.194,
+            false
+          ],
+          [
+            33384.39,
+            33389.193,
+            false
+          ],
+          [
+            33389.332,
+            33484.182,
+            false
+          ],
+          [
+            33514.993,
+            33517.398,
+            false
+          ],
+          [
+            33888.322,
+            33889.389,
+            false
+          ],
+          [
+            33889.502,
+            33891.187,
+            false
+          ],
+          [
+            34109.945,
+            34113.319,
+            false
+          ],
+          [
+            34113.492,
+            34113.969,
+            false
+          ],
+          [
+            35005.157,
+            35013.918,
+            false
+          ],
+          [
+            35017.261,
+            35019.333,
+            false
+          ],
+          [
+            35256.89,
+            35286.916,
+            false
+          ],
+          [
+            35287.121,
+            35312.532,
+            false
+          ],
+          [
+            35312.642,
+            35330.325,
+            false
+          ],
+          [
+            35330.463,
+            35347.263,
+            false
+          ],
+          [
+            35347.518,
+            35353.441,
+            false
+          ],
+          [
+            35353.507,
+            35368.782,
+            false
+          ],
+          [
+            35392.12,
+            35408.949,
+            false
+          ],
+          [
+            35431.758,
+            35495.846,
+            false
+          ],
+          [
+            35495.95,
+            35513.281,
+            false
+          ],
+          [
+            35513.579,
+            35540.37,
+            false
+          ],
+          [
+            35540.555,
+            35580.577,
+            false
+          ]
+        ],
+        "turn_decode_validation": [
+          [
+            33517.761,
+            33884.365,
+            false
+          ]
+        ],
+        "write_readback": [
+          [
+            35347.454,
+            35580.74,
+            false
+          ]
+        ]
+      },
+      "parent_offsets_ms": [
+        33348.814,
+        35601.648
+      ],
+      "retained": 43,
+      "observed": 43,
+      "exclusive_metric_ms": {
+        "connection": 27.653,
+        "sql_select": 44.017,
+        "locked_load": 31.377,
+        "turn_decode_validation": 366.604,
+        "execution_validation": 396.977,
+        "native_source_access": 3.969,
+        "native_source_event": 12.574,
+        "write_readback": 0.953,
+        "commit": 13.495
+      },
+      "overlap_ms": 1299.751,
+      "outside_retained_children_ms": 55.464,
+      "failed": false,
+      "app_storage_index": 31,
+      "overflow": true
+    },
+    {
+      "operation": "authorize_native_direct_sources",
+      "children_by_metric": {
+        "commit": [
+          [
+            61229.559,
+            61285.276,
+            false
+          ]
+        ],
+        "connection": [
+          [
+            57829.332,
+            57931.155,
+            false
+          ],
+          [
+            57980.105,
+            58047.998,
+            false
+          ],
+          [
+            60319.696,
+            60369.825,
+            false
+          ],
+          [
+            61067.667,
+            61081.034,
+            false
+          ]
+        ],
+        "execution_validation": [
+          [
+            59638.112,
+            60319.328,
+            false
+          ],
+          [
+            61104.786,
+            61196.048,
+            false
+          ]
+        ],
+        "locked_load": [
+          [
+            58110.261,
+            58360.563,
+            false
+          ],
+          [
+            61197.077,
+            61211.328,
+            false
+          ],
+          [
+            61218.266,
+            61228.684,
+            false
+          ]
+        ],
+        "native_source_access": [
+          [
+            60319.378,
+            60372.921,
+            false
+          ],
+          [
+            61067.294,
+            61083.593,
+            false
+          ]
+        ],
+        "native_source_event": [
+          [
+            60373.466,
+            61067.262,
+            false
+          ]
+        ],
+        "native_source_event_authority": [
+          [
+            60599.92,
+            60808.136,
+            false
+          ]
+        ],
+        "native_source_event_owner": [
+          [
+            60373.507,
+            60599.891,
+            false
+          ]
+        ],
+        "native_source_event_selection": [
+          [
+            60808.393,
+            61060.367,
+            false
+          ]
+        ],
+        "sql_mutation": [
+          [
+            61212.021,
+            61215.884,
+            false
+          ],
+          [
+            61217.498,
+            61218.196,
+            false
+          ]
+        ],
+        "sql_select": [
+          [
+            57931.236,
+            57979.921,
+            false
+          ],
+          [
+            58059.801,
+            58089.417,
+            false
+          ],
+          [
+            58089.547,
+            58110.018,
+            false
+          ],
+          [
+            58110.299,
+            58123.548,
+            false
+          ],
+          [
+            58123.674,
+            58323.713,
+            false
+          ],
+          [
+            58360.659,
+            58376.336,
+            false
+          ],
+          [
+            59577.428,
+            59600.019,
+            false
+          ],
+          [
+            59600.109,
+            59638.065,
+            false
+          ],
+          [
+            60369.898,
+            60372.726,
+            false
+          ],
+          [
+            60372.972,
+            60373.378,
+            false
+          ],
+          [
+            61081.092,
+            61083.455,
+            false
+          ],
+          [
+            61083.644,
+            61084.912,
+            false
+          ],
+          [
+            61196.114,
+            61196.959,
+            false
+          ],
+          [
+            61197.134,
+            61209.505,
+            false
+          ],
+          [
+            61209.602,
+            61210.474,
+            false
+          ],
+          [
+            61210.587,
+            61211.215,
+            false
+          ],
+          [
+            61211.406,
+            61211.753,
+            false
+          ],
+          [
+            61211.784,
+            61211.985,
+            false
+          ],
+          [
+            61216.039,
+            61217.449,
+            false
+          ],
+          [
+            61218.338,
+            61226.58,
+            false
+          ],
+          [
+            61226.69,
+            61227.425,
+            false
+          ],
+          [
+            61227.876,
+            61228.511,
+            false
+          ],
+          [
+            61228.713,
+            61229.334,
+            false
+          ]
+        ],
+        "turn_decode_validation": [
+          [
+            58376.579,
+            59567.104,
+            false
+          ]
+        ],
+        "write_readback": [
+          [
+            61211.364,
+            61229.42,
+            false
+          ]
+        ]
+      },
+      "parent_offsets_ms": [
+        57829.143,
+        61292.39
+      ],
+      "retained": 43,
+      "observed": 43,
+      "exclusive_metric_ms": {
+        "connection": 169.716,
+        "sql_select": 177.515,
+        "locked_load": 37.394,
+        "turn_decode_validation": 1190.525,
+        "execution_validation": 772.478,
+        "native_source_access": 1.155,
+        "native_source_event": 7.222,
+        "write_readback": 0.498,
+        "commit": 55.717
+      },
+      "overlap_ms": 999.978,
+      "outside_retained_children_ms": 51.049,
+      "failed": false,
+      "app_storage_index": 43,
+      "overflow": true
+    },
+    {
+      "operation": "observe_native_direct_sources",
+      "children_by_metric": {
+        "commit": [
+          [
+            65537.321,
+            65621.923,
+            false
+          ]
+        ],
+        "connection": [
+          [
+            61750.746,
+            61764.029,
+            false
+          ],
+          [
+            61765.864,
+            61780.44,
+            false
+          ],
+          [
+            62686.438,
+            62703.601,
+            false
+          ],
+          [
+            64480.263,
+            64514.907,
+            false
+          ]
+        ],
+        "execution_validation": [
+          [
+            62115.929,
+            62686.195,
+            false
+          ],
+          [
+            64590.42,
+            64930.697,
+            false
+          ]
+        ],
+        "locked_load": [
+          [
+            61784.086,
+            61909.589,
+            false
+          ],
+          [
+            64970.769,
+            65141.996,
+            false
+          ],
+          [
+            65371.559,
+            65429.921,
+            false
+          ]
+        ],
+        "native_source_access": [
+          [
+            62686.233,
+            62708.927,
+            false
+          ],
+          [
+            64479.898,
+            64519.898,
+            false
+          ]
+        ],
+        "native_source_event": [
+          [
+            62710.019,
+            64479.87,
+            false
+          ]
+        ],
+        "native_source_event_authority": [
+          [
+            63616.147,
+            64467.335,
+            false
+          ]
+        ],
+        "native_source_event_owner": [
+          [
+            62710.061,
+            63090.213,
+            false
+          ]
+        ],
+        "native_source_event_selection": [
+          [
+            63090.232,
+            63616.102,
+            false
+          ]
+        ],
+        "sql_mutation": [
+          [
+            65278.486,
+            65296.958,
+            false
+          ],
+          [
+            65352.925,
+            65371.474,
+            false
+          ]
+        ],
+        "sql_select": [
+          [
+            61764.094,
+            61765.676,
+            false
+          ],
+          [
+            61780.834,
+            61782.558,
+            false
+          ],
+          [
+            61782.682,
+            61784.014,
+            false
+          ],
+          [
+            61784.101,
+            61787.125,
+            false
+          ],
+          [
+            61787.245,
+            61881.765,
+            false
+          ],
+          [
+            61909.669,
+            61912.345,
+            false
+          ],
+          [
+            62114.082,
+            62114.772,
+            false
+          ],
+          [
+            62114.85,
+            62115.9,
+            false
+          ],
+          [
+            62703.645,
+            62708.834,
+            false
+          ],
+          [
+            62708.951,
+            62709.957,
+            false
+          ],
+          [
+            64514.957,
+            64519.781,
+            false
+          ],
+          [
+            64519.943,
+            64526.425,
+            false
+          ],
+          [
+            64930.773,
+            64970.606,
+            false
+          ],
+          [
+            64970.838,
+            65093.452,
+            false
+          ],
+          [
+            65093.673,
+            65116.262,
+            false
+          ],
+          [
+            65116.396,
+            65141.832,
+            false
+          ],
+          [
+            65142.285,
+            65253.459,
+            false
+          ],
+          [
+            65253.558,
+            65278.395,
+            false
+          ],
+          [
+            65297.182,
+            65352.854,
+            false
+          ],
+          [
+            65371.672,
+            65411.34,
+            false
+          ],
+          [
+            65411.478,
+            65418.653,
+            false
+          ],
+          [
+            65418.794,
+            65429.789,
+            false
+          ],
+          [
+            65429.965,
+            65537.073,
+            false
+          ]
+        ],
+        "turn_decode_validation": [
+          [
+            61912.577,
+            62108.789,
+            false
+          ]
+        ],
+        "write_readback": [
+          [
+            65142.209,
+            65537.197,
+            false
+          ]
+        ]
+      },
+      "parent_offsets_ms": [
+        61750.542,
+        65641.721
+      ],
+      "retained": 43,
+      "observed": 43,
+      "exclusive_metric_ms": {
+        "connection": 27.859,
+        "sql_select": 56.375,
+        "locked_load": 28.547,
+        "turn_decode_validation": 196.212,
+        "execution_validation": 910.543,
+        "native_source_access": 0.874,
+        "native_source_event": 12.641,
+        "write_readback": 0.814,
+        "commit": 84.602
+      },
+      "overlap_ms": 2481.387,
+      "outside_retained_children_ms": 91.325,
+      "failed": false,
+      "app_storage_index": 45,
+      "overflow": true
+    }
+  ],
+  "serving_revision": "51751128dbe794a1c1b558469bbbd16e0d1e1c25",
+  "deployment_run": 47068079203,
+  "live_receipt": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5708#issuecomment-7372629744",
+  "retained_numeric_input_sha256": "12eb81e3965f1f864e65f67783b0a7b6f063626f63f1ef47b316a274ec266df9",
+  "clock": "turn_monotonic_ms"
+}

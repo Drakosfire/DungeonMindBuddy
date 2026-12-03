@@ -371,6 +371,19 @@ The first live Build qualification counted **172 child intervals** in four direc
 
 A local component replay used retained source telemetry with a synthetic 172-child pressure shape. In **48 alternating pairs**, the primary log stayed byte-identical at **79,812 bytes** and the companion retained all 172 timestamps in **7,012 bytes**. Projecting and encoding the output through an in-memory logger increased median time by **0.320 ms**, with paired deltas from **+0.023 to +65.534 ms**. The full range includes the outlier. This comparison excludes disk and production contention. Sample SHA-256 `b566250f4d3a93841ca1368c91282feef18ca7c38ca5f1090dfda4a4ac231374`.
 
+
+On deployed `51751128dbe`, a fresh signed-in Build turn saved and the same card reopened its supporting passage after reload. The **79,977-byte** primary record and **7,023-byte** companion matched by trace, durable turn, App index, operation and parent endpoints. The companion preserved all **172 child intervals**. The primary still reported incomplete retention for its own record. [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47068079203) · [Live receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5708#issuecomment-7372629744) · [Exact App intervals](evidence/direct-source-app-intervals-51751128dbe.json)
+
+| Direct-source operation | Turn-clock interval, ms | One measured child, ms | Overlapping children, ms | Outside child coverage, ms |
+| --- | --- | ---: | ---: | ---: |
+| First grant | 27,765.872–31,127.740 | 1,420.575 | 1,848.349 | 92.944 |
+| First observation | 33,348.814–35,601.648 | 897.619 | 1,299.751 | 55.464 |
+| Second grant | 57,829.143–61,292.390 | 2,412.220 | 999.978 | 51.049 |
+| Second observation | 61,750.542–65,641.721 | 1,318.467 | 2,481.387 | 91.325 |
+| **Total** | **12,969.128 ms** | **6,048.881** | **6,629.465** | **290.782** |
+
+The child union covers **97.76%** of these four App calls. Where only one measured child was active, execution validation accounted for **2,795.925 ms**, Turn decoding and validation for **2,228.440 ms**, SELECTs for **341.097 ms**, connection for **275.224 ms**, and commit acknowledgement for **234.501 ms**. The **6,629.465 ms** of overlap includes nested work and must be counted once. The interval export preserves every offset and outcome flag so an engineer can inspect which measurements overlap. The two live samples establish retention and location of work. They leave the effect of tracing under matched end-to-end conditions open.
+
 The direct-source grant and observation now retain individual App timing intervals where one of the existing metrics runs. Each `storage_intervals` entry groups `[start_offset_ms, end_offset_ms, failed]` by the existing metric name, on the same monotonic turn clock as its parent. These child offsets resolve to **0.001 ms**. `storage_interval_count` records how many were observed, including any above the **192 per operation** collection bound or removed by the log byte ceiling. Aggregate counts remain when detail is trimmed. The shared Build, Plan and Play source path uses the same owner. Existing SQL, lock/load, decode, validation, write/readback, producer, and transaction measurements supply the timestamps. A commit interval includes the driver's database acknowledgement. The separate application acknowledgement operations still have their own outer timing.
 
 Clip child intervals to the App operation, then use their union to calculate coverage and their intersections to calculate overlap. Report the uncovered interval separately. A storage interval can contain SQL and validation, so its full duration cannot be added to its children. The observer captures timing and fixed metric names only, with no additional reads, writes, or provider calls. [Storage observer](../../src/application_state/storage_observation.py) · [Trace projection](../../apps/live_control_server/services/agent_turn_trace.py)
