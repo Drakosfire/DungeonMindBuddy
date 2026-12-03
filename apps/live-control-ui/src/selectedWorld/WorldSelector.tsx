@@ -231,7 +231,7 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
           </a> : null}
           {status === "ready" ? <p className="app-world-selector__hint">
             {canCreate
-              ? "A new World starts empty. Add content in Build. The Graph explorer can open compatible existing Worlds, but cannot set up a new World yet."
+              ? "A new World starts empty. Add content in Build, then explore its Graph."
               : "Your available Worlds are listed here. Creating a World is not available for this account."}
           </p> : null}
           {selected.kind === "error" ? (
