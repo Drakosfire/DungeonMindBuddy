@@ -164,6 +164,45 @@ describe("BuildSurfaceContext", () => {
     sessionMock.current = makeSession();
   });
 
+  it.each(["copied", "error", "dirty", "foreign"] as const)("handles saved page transfer to Plan: %s", async scenario => {
+    const user = userEvent.setup();
+    const clipboard = vi.spyOn(navigator.clipboard, "writeText");
+    try {
+      if (scenario === "error") clipboard.mockRejectedValueOnce(new Error("Clipboard denied"));
+      selectedWorldMock.managed = true;
+      const session = makeSession();
+      const record = { ...session.snapshot!.record, world_id: scenario === "foreign" ? "another-world" : "elderwyld" };
+      sessionMock.current = {
+        ...session,
+        record,
+        dirty: scenario === "dirty",
+        snapshot: { ...session.snapshot!, record, committed_markdown: "The ferryman wants his bell back." },
+      };
+      renderBuildContext();
+      if (scenario === "foreign") {
+        expect(screen.queryByRole("button", { name: "Copy for Plan" })).not.toBeInTheDocument();
+        return;
+      }
+      const button = screen.getByRole("button", { name: "Copy for Plan" });
+      if (scenario === "dirty") {
+        expect(button).toBeDisabled();
+        expect(clipboard).not.toHaveBeenCalled();
+        return;
+      }
+      await user.click(button);
+      expect(clipboard).toHaveBeenCalledWith("The ferryman wants his bell back.");
+      expect(session.saveMarkdown).not.toHaveBeenCalled();
+      if (scenario === "copied") {
+        expect(await screen.findByRole("link", { name: "Open Plan" })).toHaveAttribute("href", "/plan?world=elderwyld");
+      } else {
+        expect(await screen.findByText(/Could not copy the page/)).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Open Plan" })).not.toBeInTheDocument();
+      }
+    } finally {
+      clipboard.mockRestore();
+    }
+  });
+
   it.each([true, false])("uses the document picker for recaps (loaded=%s)", loaded => {
     selectedWorldMock.managed = true;
     renderBuildContext(loaded ? {} : {activeDocumentId:null,activeRecord:null});
