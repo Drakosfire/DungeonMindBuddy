@@ -148,6 +148,9 @@ it("keeps the header while a signed-out visitor enters and leaves the guest work
     expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
     expect(screen.getByTestId("app-chrome-header")).toBe(header);
     expect(within(header).getByRole("link", { name: "Build", exact: true })).toBe(buildLink);
+    expect(within(header).getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute(
+      "href", screen.getByRole("link", { name: "Sign in with DungeonMind" }).getAttribute("href"),
+    );
   }
   expect(fetchMock.mock.calls.every(([path]) => String(path) === "/api/auth/session"
     || String(path).startsWith("/api/live/index-graph/")

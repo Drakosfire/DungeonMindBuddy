@@ -213,7 +213,8 @@ export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart 
   const auth = useHostedAuthStatus();
   const route = appRouteFromLocationSnapshot(locationSnapshot);
   return (
-    <WorkspacePrimaryNavigation route={route} localOnly={guestBuild || !!signedOutStart || (route === "index" && auth.status === "signed_out")}>
+    <WorkspacePrimaryNavigation route={route} localOnly={guestBuild || !!signedOutStart || (route === "index" && auth.status === "signed_out")}
+      signInReturnTo={signedOutStart ? locationSnapshot : undefined}>
       {signedOutStart ? (
         <WorkspaceStart route={signedOutStart} status="Sign in to work in your own World.">
           <a href={dungeonMindLoginHref(locationSnapshot)}>Sign in with DungeonMind</a>

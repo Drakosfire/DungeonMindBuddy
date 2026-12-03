@@ -55,9 +55,10 @@ export function useChromeOffset(headerRef: RefObject<HTMLElement | null>, enable
   }, [enabled, headerRef]);
 }
 
-export function WorkspacePrimaryNavigation({ route, localOnly = false, children }: {
+export function WorkspacePrimaryNavigation({ route, localOnly = false, signInReturnTo, children }: {
   route: AppRouteKey;
   localOnly?: boolean;
+  signInReturnTo?: string;
   children: ReactNode;
 }) {
   const header = useRef<HTMLElement>(null);
@@ -76,7 +77,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, children 
       <div className="workspace-frame">
         <ChromeSkipLink contentId={contentId} contentRef={content} />
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
-          <CompactAppNavigation activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef} />
+          <CompactAppNavigation activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef} signInReturnTo={signInReturnTo} />
           <div ref={setToolbarHost} style={{ display: "contents" }} />
         </header>
         <div id={contentId} ref={content} className="workspace-frame__content">{children}</div>
