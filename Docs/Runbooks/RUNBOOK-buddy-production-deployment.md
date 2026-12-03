@@ -659,34 +659,24 @@ release evidence.
 
 ### Retire superseded release images
 
-After the rollback window closes, the release operator inventories Buddy tags
-and records Docker disk use before and after removing any approved retired tag.
-Docker reports shared layers separately, so use the observed change in disk use
-when recording recovered space.
+The production activator retires completed routine release approvals and their
+Buddy tag and GHCR digest references under the deployment lock. It preserves
+the live image, rollback, pending or unknown approvals, App-fence packet pins,
+and every image referenced by a container. It does not remove volumes or
+containers. Only records with matching durable completion receipts are eligible;
+legacy records without receipts require explicit reconciliation. Record actual
+filesystem space before and after cleanup because Docker layers can be shared.
 
 ```bash
 docker image ls dungeonmindbuddy --no-trunc
 docker system df -v
 ```
 
-Compare the inventory with the serving and rollback image IDs in the release
-records. Retain both images and their release-scoped configuration. For each
-approved retired tag, run the retirement command in the deployment Docker
-context with no concurrent release changes. Use the verified image IDs and run
-it first without `--apply` to see the candidate and its stopped containers.
-
-```bash
-read -r -p 'Retired Buddy image tag: ' retired_tag
-read -r -p 'Serving image ID: ' serving_id
-read -r -p 'Rollback image ID: ' rollback_id
-python3 scripts/retire_buddy_release.py --project "$buddy_project" \
-  --retired-tag "$retired_tag" --serving-image "$serving_id" \
-  --rollback-image "$rollback_id"
-```
-
-After verifying the candidate, repeat with `--apply`. The command removes only
-the named release tag and stopped containers from the matching Buddy service.
-Repeat it to verify that the retired tag is gone. Record the before and after
-Docker disk use and available RAM. Shared image layers may remain in use.
+For manual review, use the installed activator's `--preview-images` mode with
+the exact serving revision, then `--prune-images` if appropriate. Both acquire
+the deployment lock and require a healthy serving release. Investigate any
+incomplete cleanup and retry; do not use the older retirement helper, which can
+remove stopped containers. The lock serializes Buddy deployment helpers, not
+arbitrary external Docker operations.
 Build cache retention belongs to the operator of the builder. Use a dedicated
 Buddy builder or coordinate retention with the owners of a shared builder.
