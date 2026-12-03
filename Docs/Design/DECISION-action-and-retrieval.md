@@ -299,6 +299,14 @@ The retained proof is local to one verification. A changed receipt or prefix req
 
 With fixed Build inputs, the source-required and anchored verifiers each went from three full execution binding passes to two. The Stafl replay went from 15 to 10 across five verifier invocations and reopened the same exact citation. The source arm kept a 6,746-byte packet, five Jev calls, one source batch closure and 68 commit tags. The removed pass was about 1 ms in that source fixture. The single source pair reached verified writer-ready sooner and the single anchored pair took longer. Those differences exceed the measured verification change. #5800 is live, with Build and Play source reopens and Build and Plan anchored controls. Duplicate Rules packet construction and other execution checks remain separate candidates. [Production verification and limits](../Reports/REPORT-send-to-saved-reply-observability.md#after-reusing-the-writer-work-proof)
 
+### Bind the complete writer execution once at locked admission
+
+The shared App writer admission for Build, Plan, and Play validates the prospective receipt and execution together, including the appended authorization. It hands the same detached pair to the Rules and native packet verifier and persists the execution after verification. The full binding proves the new event's writer role and exact settled read inventory. The sliced pre-writer prefix still establishes work and evidence at its own boundary. A different receipt, suffix, or committed attempt requires a fresh full binding. Standalone packet and completion readers establish that binding from their own records.
+
+The transaction still checks the active capture and claim, current surface access, exact packet bytes, and the Rules ledger. Pending Build rechecks access and expiry before persistence. Play resolves its actual Run owner. A commit establishes the one-shot authorization and its Rules inclusion together. Replay checks the stored authorization without granting another send.
+
+The larger fixed ordinary Build source fixture kept an 89,836-byte packet, five Jev requests, one source batch, and 69 commit tags. Complete authorized execution bindings went from two to one, with the prefix binding retained. The short source and anchored controls had the same reduction and exact packet parity. The Stafl replay reopened the same citation and kept 111 commit tags across its calls. The single larger foreground pair spent 840.6 and 846.8 ms dispatch to verified writer-ready, including 202.7 and 208.1 ms before first Jev. Treat the work counts as the demonstrated win and remeasure foreground wait on the serving route.
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.

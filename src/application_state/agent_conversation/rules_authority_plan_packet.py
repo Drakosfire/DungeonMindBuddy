@@ -286,10 +286,19 @@ def verify_plan_rules_packet_input(execution: RulesExecutionV1, turn, prepared_r
     )
 
 
-def verify_native_rules_packet_input(execution, receipt, graph_execution, prepared_request_json, *,
-                                     provider_attempt_id, expected_envelope_sha256, idempotency_key,
-                                     submitted_intent_fingerprint, world_id, conversation_id, turn_id, attempt,
-                                     provenance, work_proof, play_context_receipt=None, allow_retained_format=False):
+def verify_native_rules_packet_input(execution, receipt, graph_execution, prepared_request_json, **identity):
+    """Independently bind the stored execution when accepting an existing packet."""
+    from .native_writer import _validate_writer_binding
+
+    receipt, graph_execution = _validate_writer_binding(receipt, graph_execution)
+    return _verify_bound_native_rules_packet_input(
+        execution, receipt, graph_execution, prepared_request_json, **identity)
+
+
+def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution, prepared_request_json, *,
+                                            provider_attempt_id, expected_envelope_sha256, idempotency_key,
+                                            submitted_intent_fingerprint, world_id, conversation_id, turn_id, attempt,
+                                            provenance, work_proof, play_context_receipt=None, allow_retained_format=False):
     """Shared record proof; actual locked consumer identity remains mandatory.
 
     No synthetic Turn and no new Rules event family. The generic Rules ledger
@@ -297,7 +306,7 @@ def verify_native_rules_packet_input(execution, receipt, graph_execution, prepar
     """
     from . import types as t
     from .native_execution import NativeWriterAuthorizedV1, NativeBuildActionV1, NATIVE_WRITER_TYPES
-    from .native_writer import verify_input_records
+    from .native_writer import _verify_bound_input_records
     from .rules_authority_events import validate_native_packet_writer
     from .rules_authority_policy import rules_capability, rules_submission_authorization_id
     from .rules_authority_events import ref_map
@@ -308,7 +317,7 @@ def verify_native_rules_packet_input(execution, receipt, graph_execution, prepar
     if len(writers) != 1:
         raise ValueError('Shared Rules input requires its exact native writer')
     writer = writers[0]
-    evidence = verify_input_records(receipt,graph_execution,writer,prepared_request_json,
+    evidence = _verify_bound_input_records(receipt,graph_execution,writer,prepared_request_json,
         provenance=provenance,idempotency_key=idempotency_key,work_proof=work_proof,
         world_id=world_id,conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
         play_context_receipt=play_context_receipt, retained_build_proof=allow_retained_format)
