@@ -130,25 +130,18 @@ def _build_request_model_frame(execution, *, schema, passages_only):
 
 def model_frame(receipt, execution, *, schema=SCHEMA, passages_only=False):
     """Current semantic projection; V1 remains an exact historical input codec."""
-    from .native_context import BuildPendingContextReceiptV1
-    from .native_execution import BuildPendingExecutionV1
-    if (type(receipt), type(execution)) == (BuildPendingContextReceiptV1, BuildPendingExecutionV1):
-        _validate_writer_binding(receipt, execution)
-        return _build_request_model_frame(execution, schema=schema, passages_only=passages_only)
-    if schema not in {LEGACY_SCHEMA, SCHEMA}:
-        raise ValueError('Unknown native writer evidence presentation')
-    if (type(receipt), type(execution)) != (SurfaceNativeContextReceiptV1, SurfaceNativeExecutionV1):
-        raise ValueError("Native writer requires its exact shared receipt and execution")
-    validate_execution_binding(receipt, execution)
+    _validate_writer_binding(receipt, execution)
     return _model_frame_from_validated_prefix(receipt, execution, schema=schema, passages_only=passages_only)
 
 
 def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, passages_only=False):
-    if any(type(event) in NATIVE_WRITER_TYPES for event in execution.events):
-        raise ValueError("Native evidence projection requires the prefix before its writer")
     from .native_execution import effective_native_query, uses_build_source_observation
     if uses_build_source_observation(execution):
         return _build_request_model_frame(execution, schema=schema, passages_only=passages_only)
+    if schema not in {LEGACY_SCHEMA, SCHEMA}:
+        raise ValueError('Unknown native writer evidence presentation')
+    if any(type(event) in NATIVE_WRITER_TYPES for event in execution.events):
+        raise ValueError("Native evidence projection requires the prefix before its writer")
     query = effective_native_query(receipt, execution)
     from .native_context import NativeBuildQueryPendingV1, NativePlanGraphQueryPendingV1
     if isinstance(query, NativePlanGraphQueryPendingV1):
@@ -494,12 +487,11 @@ def verify_input_records(receipt, execution, authorization, raw, *, provenance, 
     if not isinstance(frame,dict):
         raise ValueError('Native writer requires its exact evidence presentation')
     from .native_evidence_view import is_semantic_frame,expected_semantic_frame,output_frame
-    if prose_host is not None:
-        host = prose_host
-    elif is_semantic_frame(frame):
-        host = model_frame(receipt, prefix)
-    else:
-        host = model_frame(receipt, prefix, schema=frame.get('schema'))
+    host = prose_host
+    if host is None:
+        # The work projection checked this exact receipt and prefix above.
+        schema = SCHEMA if is_semantic_frame(frame) else frame.get('schema')
+        host = _model_frame_from_validated_prefix(receipt, prefix, schema=schema)
     expected = host
     if is_semantic_frame(frame):
         project_build_images = isinstance(prefix.policy.action, NativeBuildActionV1)
