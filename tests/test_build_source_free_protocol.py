@@ -2844,10 +2844,17 @@ def test_pending_harness_execute_routes_to_pending_completion_before_legacy_acqu
 @_pending_test_contextmanager
 def pending_source_runtime_case(monkeypatch, *, with_source=True, local_auth=None):
     from types import SimpleNamespace
+    from application_state.agent_conversation import service as service_module
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
     from apps.live_control_server.services.build_pending_source import PendingBuildSourcePreparation
     from tests.test_build_source_free_routing import settled_source, prepared_query
     state, _ = settlement_harness(monkeypatch, with_source=with_source)
+    monkeypatch.setattr(service_module, 'load_runtime_dsn', lambda: 'synthetic-no-database')
+
+    def check_schema(conn):
+        assert conn is state.conn and state.depth == 1
+
+    monkeypatch.setattr(service_module, 'assert_connection_at_head', check_schema)
     state.source_prepares, state.query_searches, state.query_reopens = [], [], []
     state.acquisition_epoch = 1
     state.source_change = state.query_change = False
@@ -5054,6 +5061,37 @@ def test_pending_native_dispatch_selection_join_exact_bytes_capture_and_one_shot
         assert call('record_pending_native_selection', selection=selected, producer_proof=evidence)[1] is False
         assert state.persisted == before + 4
         assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
+
+
+def test_pending_native_ballot_refuses_schema_mismatch_before_lock(monkeypatch, application_state_dsn):
+    from application_state import cli
+    from application_state.agent_conversation import service as service_module
+    from application_state.errors import ApplicationStateMigrationError
+    from application_state.storage_observation import observe_storage
+    from tests.test_surface_native_execution import choice
+
+    real_unit_of_work = service_module.unit_of_work
+    real_schema_check = service_module.assert_connection_at_head
+    with pending_native_dispatch_case(monkeypatch) as (state, auth, proof, response, call):
+        selection = choice(state.turn.graph_context_receipt, state.turn.graph_context_execution, auth,
+            len(state.turn.graph_context_execution.events), 'finish_retrieval')
+        monkeypatch.setattr(service_module, 'unit_of_work', real_unit_of_work)
+        monkeypatch.setattr(service_module, 'assert_connection_at_head', real_schema_check)
+        monkeypatch.setattr(service_module, 'load_runtime_dsn', lambda: application_state_dsn)
+        monkeypatch.setattr(cli, '_alembic_head', lambda: 'unexpected-head')
+        state.locks.clear()
+        persisted = state.persisted
+        for method, arguments in (
+            ('authorize_pending_native_retrieval', {'authorization': auth, 'prepared_input_proof': proof}),
+            ('record_pending_native_selection', {'selection': selection, 'producer_proof': proof | {'response_json': response}}),
+        ):
+            with observe_storage() as metrics, pytest.raises(ApplicationStateMigrationError, match="schema is behind"):
+                call(method, **arguments)
+            assert metrics["connection"].count == 1
+            assert metrics["sql_select"].count == 1
+            assert "sql_mutation" not in metrics
+            assert "commit" not in metrics
+        assert state.locks == [] and state.persisted == persisted
 
 
 @pytest.mark.parametrize('failure', [
