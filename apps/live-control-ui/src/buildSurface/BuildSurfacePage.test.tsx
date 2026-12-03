@@ -284,7 +284,7 @@ describe("BuildSurfacePage", () => {
     const landing = await screen.findByTestId("build-surface-empty");
     expect(landing).toHaveClass("build-empty-landing");
     const title = within(landing).getByRole("textbox", { name: "Page title" });
-    expect(title).toHaveAttribute("placeholder", "Give your story a name");
+    expect(title).toHaveAttribute("placeholder", "Give this page a title");
     expect(title).toHaveValue("");
     expect(landing.closest(".build-surface-shell")).toBe(landing);
     expect(landing.closest('[data-document-surface="build"]')).not.toBeNull();
