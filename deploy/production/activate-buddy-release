@@ -300,8 +300,8 @@ record_serving() {
 }
 
 retain_images() {
-  local approvals="$config_dir/retire-images" file line key value tag id identity containers references i inventory row created source cutoff
-  local -a tags=() ids=() container_ids=()
+  local approvals="$config_dir/retire-images" file line key value tag id identity containers references reference i inventory marker rev packet packet_pins
+  local -a tags=() ids=() container_ids=() completed_records=() completed_tags=() completed_ids=() completed_digests=() completed_markers=()
   local -A protected=(["$candidate_id"]=1 ["$rollback_id"]=1)
   local -A protected_tags=() pins=() selected=()
 
@@ -336,11 +336,61 @@ retain_images() {
     done < "$file" || return 1
     [[ "${pins[candidate_id]:-}" && "${pins[rollback_id]:-}" &&
       "${pins[candidate_tag]:-}" && "${pins[rollback_tag]:-}" && "${pins[rollback_revision]:-}" ]] || return 1
+    rev=${file##*/}; rev=${rev%.conf}
+    [[ "$rev" =~ ^[0-9a-f]{40}$ && "${pins[candidate_tag]}" == "dungeonmindbuddy:$rev" ]] || return 1
+    marker="$config_dir/completed/$rev"
+    if [[ -e "$marker" || -L "$marker" ]]; then
+      [[ -d "$config_dir/completed" && -f "$marker" ]] || return 1
+      trusted "$config_dir/completed"
+      trusted "$marker"
+      [[ "$(cat -- "$marker")" == "BUDDY_COMPLETED $rev ${pins[candidate_id]}" ]] || return 1
+      # Old records without a registry pin are preserved, not guessed.
+      if [[ -n "${pins[registry_digest]:-}" ]]; then
+        completed_records+=("$file"); completed_tags+=("${pins[candidate_tag]}")
+        completed_ids+=("${pins[candidate_id]}"); completed_digests+=("${pins[registry_digest]}")
+        completed_markers+=("$marker")
+        continue
+      fi
+    fi
     protected["${pins[candidate_id]}"]=1
     protected["${pins[rollback_id]}"]=1
     protected_tags["${pins[candidate_tag]}"]=1
     protected_tags["${pins[rollback_tag]}"]=1
   done
+  # Every sealed App-fence packet may carry live, rollback or recovery pins.
+  if [[ -e "$config_dir/app-fence-packets" || -L "$config_dir/app-fence-packets" ]]; then
+    [[ -d "$config_dir/app-fence-packets" ]] || return 1
+    trusted "$config_dir/app-fence-packets"
+    for packet in "$config_dir"/app-fence-packets/*; do
+      [[ -e "$packet" || -L "$packet" ]] || continue
+      [[ -d "$packet" && -f "$packet/manifest.json" ]] || return 1
+      trusted "$packet"
+      trusted "$packet/manifest.json"
+      packet_pins=$(python3 - "$packet/manifest.json" <<'PY'
+import json, re, sys
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate App-fence manifest key')
+        result[key] = value
+    return result
+with open(sys.argv[1], encoding='utf-8') as stream:
+    obj = json.load(stream, object_pairs_hook=unique)
+if not isinstance(obj, dict):
+    raise SystemExit('invalid App-fence manifest')
+for key in ('candidate_id', 'rollback_id', 'recovery_id', 'backup_id'):
+    value = obj.get(key)
+    if value is None and key == 'backup_id':
+        continue
+    if not isinstance(value, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', value):
+        raise SystemExit('invalid App-fence image pin')
+    print(value)
+PY
+      ) || return 1
+      while IFS= read -r id; do [[ "$id" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1; protected["$id"]=1; done <<< "$packet_pins"
+    done
+  fi
   containers=$(docker ps -aq) || return 1
   if [[ -n "$containers" ]]; then
     mapfile -t container_ids <<< "$containers"
@@ -350,6 +400,47 @@ retain_images() {
       protected["$id"]=1
     done <<< "$references"
   fi
+  # Retire only identity-bound completed records. Keep unknown records and any
+  # image still pinned by a pending release, packet, or container. Retrying
+  # after interruption is safe: missing references are already retired.
+  for i in "${!completed_records[@]}"; do
+    file=${completed_records[i]}; marker=${completed_markers[i]}
+    tag=${completed_tags[i]}; id=${completed_ids[i]}
+    [[ ! "${protected[$id]+yes}${protected_tags[$tag]+yes}" ]] || continue
+    if [[ "$maintenance" == --preview-images ]]; then
+      printf 'BUDDY_COMPLETED_ELIGIBLE %s %s\n' "$tag" "$id"
+      continue
+    fi
+    for reference in "$tag" "ghcr.io/drakosfire/dungeonmindbuddy@${completed_digests[i]}"; do
+      # Re-inventory containers before every mutation, never force removal.
+      containers=$(docker ps -aq) || return 1
+      if [[ -n "$containers" ]]; then
+        mapfile -t container_ids <<< "$containers"
+        references=$(docker inspect --format '{{.Image}}' "${container_ids[@]}") || return 1
+        if grep -Fxq -- "$id" <<< "$references"; then protected["$id"]=1; break; fi
+      fi
+      # A missing reference is acceptable only when Docker's inventory itself
+      # succeeds. Docker may remove a digest when its last tag is removed.
+      inventory=$(docker image ls --digests --no-trunc --format '{{.Repository}} {{.Tag}} {{.Digest}} {{.ID}}') || return 1
+      identity=$(docker image inspect --format '{{.Id}}' "$reference" 2>/dev/null) || {
+        if [[ "$reference" == "$tag" ]]; then
+          [[ "$inventory" != *"${tag/:/ } "* ]] || return 1
+        else
+          [[ "$inventory" != *"${reference#*@}"* ]] || return 1
+        fi
+        continue
+      }
+      [[ "$identity" == "$id" ]] || return 1
+      docker image rm --no-prune "$reference" || return 1
+      printf 'BUDDY_IMAGE_RETIRED %s %s\n' "$reference" "$id"
+    done
+    [[ ! "${protected[$id]+yes}" ]] || continue
+    rm -- "$file" || return 1
+    sync -f -- "$config_dir/releases" || return 1
+    rm -- "$marker" || return 1
+    sync -f -- "$config_dir/completed" || return 1
+    printf 'BUDDY_APPROVAL_RETIRED %s %s\n' "$tag" "$id"
+  done
   if [[ -e "$approvals" || -L "$approvals" ]]; then
     [[ -f "$approvals" ]] || return 1
     trusted "$approvals"
@@ -369,21 +460,6 @@ retain_images() {
       ids+=("$id")
     done < "$approvals" || return 1
   fi
-  cutoff=$(date -u -d '24 hours ago' +%s) || return 1
-  inventory=$(docker image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' dungeonmindbuddy) || return 1
-  while IFS= read -r row; do
-    [[ "$row" =~ ^(dungeonmindbuddy:([0-9a-f]{40})(-guest-[a-z0-9-]+)?)[[:blank:]](sha256:[0-9a-f]{64})$ ]] || continue
-    tag=${BASH_REMATCH[1]}
-    source=${BASH_REMATCH[2]}
-    id=${BASH_REMATCH[4]}
-    [[ ! "${selected[$tag]+yes}${protected[$id]+yes}${protected_tags[$tag]+yes}" ]] || continue
-    identity=$(docker image inspect --format '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{.Created}}' "$tag") || return 1
-    [[ "$identity" == "$id $source "* ]] || continue
-    created=$(date -u -d "${identity#"$id $source "}" +%s) || return 1
-    (( created < cutoff )) || continue
-    tags+=("$tag")
-    ids+=("$id")
-  done <<< "$inventory"
   for i in "${!tags[@]}"; do
     [[ "$(docker image inspect --format '{{.Id}}' "${tags[i]}")" == "${ids[i]}" ]] || return 1
     if [[ "$maintenance" == --preview-images ]]; then
