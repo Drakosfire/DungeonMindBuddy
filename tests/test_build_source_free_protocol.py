@@ -2880,6 +2880,30 @@ def test_pending_source_runtime_settles_original_revision_then_reopens_without_a
         assert state.persisted == 1 and state.access_calls == 4 and state.depth == 0
 
 
+def test_pending_retrieval_trace_retains_query_rejection_before_candidate_preparation(monkeypatch):
+    import asyncio
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+    from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
+    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+
+    with pending_source_runtime_case(monkeypatch) as (state, adapter, _):
+        assert prepare_pending_native_source(adapter)
+        adapter.native_query = adapter.native_query.model_copy(update={'question': 'Substituted question'})
+        trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+            runtime='build-jev', backend='generationengine', mode='graph')
+        adapter.trace = trace
+        driver = PlanJevDriver(adapter, settled_build=True)
+        with pytest.raises(ValueError, match='cannot substitute its prepared query'):
+            asyncio.run(driver.run())
+        work = {row['operation']: row for row in trace._retrieval_work}
+        assert work['retrieval_driver_initialization']['failed'] is False
+        assert work['retrieval_pending_owner_validation']['failed'] is False
+        assert work['retrieval_run_preflight']['failed'] is True
+        assert 'settled_retrieval_pass' not in work
+        assert not driver.calls and not trace._jev_transport and not trace._app_storage
+        assert state.persisted == 1
+
+
 @pytest.mark.parametrize('failure', ['binding', 'revision', 'access', 'access_after_prepare', 'pointer', 'expiry', 'cas'])
 def test_pending_source_runtime_refuses_changed_scope_or_claim_before_publishing_context(monkeypatch, failure):
     from datetime import timedelta

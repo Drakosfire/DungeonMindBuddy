@@ -183,6 +183,16 @@ def assert_controller_sdk_trace(rows):
                 <= sdk["end_offset_ms"] <= authorization["start_offset_ms"])
 
 
+def assert_retrieval_driver_entry_trace(rows, *, next_operation):
+    initializations = [row for row in rows if row["operation"] == "retrieval_driver_initialization"]
+    preflight, = [row for row in rows if row["operation"] == "retrieval_run_preflight"]
+    following = next(row for row in rows if row["operation"] == next_operation)
+    assert initializations and not any(row["failed"] for row in (*initializations, preflight))
+    assert (initializations[-1]["end_offset_ms"] <= preflight["start_offset_ms"]
+            <= preflight["end_offset_ms"] <= following["start_offset_ms"])
+    return preflight
+
+
 def assert_controller_response_trace(trace, *, attempt_ids=None):
     work = trace["retrieval_work"]
     app = trace["app_storage"]

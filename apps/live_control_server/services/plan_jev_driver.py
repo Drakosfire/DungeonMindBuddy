@@ -14,74 +14,77 @@ _RUNTIME_GRAPH_FIELDS = {"retrievalSessionId", "addedClaimIds", "claimLedger"}
 
 class PlanJevDriver:
     def __init__(self, adapter, *, dialogue=(), rules=None, retained_navigation=(), settled_build=False):
-        self.adapter, self.rules = adapter, rules
-        self.dialogue = [{"role": item["role"], "content": item["content"]} for item in dialogue]
-        self.finished = False
-        self.calls = []
-        self.current = None
-        self.settled_build = settled_build
-        if settled_build:
-            # Recovery must be able to close an observed batch before opening a
-            # navigator or reoffering anything to the controller.
-            self.native_sources = None
-            return
-        from .native_source_navigation import navigator
-        self.native_sources = navigator(adapter)
-        self.catalog = {}
-        self.native_statement_attempts = set()
-        self.native_assertion_attempts = set()
-        self.node_kinds = {}
-        self.graph_available = adapter.bootstrap is not None
-        if self.graph_available:
-            self._remember_node_kinds(adapter.bootstrap.graph_envelope.get("nodes", []), "node_id")
-        self.attempted_nodes, self.attempted_anchors = set(), set()
-        self.discovered = not self.graph_available or adapter.bootstrap.completed_discovery_query == adapter.request.message
-        from .plan_jev_acquisition import query_identity
-        self.attempted_queries = ({query_identity(adapter.bootstrap.completed_discovery_query)}
-            if self.graph_available and adapter.bootstrap.completed_discovery_query else set())
-        self.saved_page_catalog={}
-        self.attempted_saved_pages=set()
-        if adapter.fence is not None and type(adapter.fence.turn.graph_context_receipt) is t.SurfaceNativeContextReceiptV1:
-            receipt=adapter.fence.turn.graph_context_receipt
-            if receipt.work_context.surface_id=='build':
-                from application_state.agent_conversation.build_section import saved_section_catalog
-                self.saved_page_catalog=saved_section_catalog(adapter.work.build_source.markdown,receipt.work_context.source_basis)
-        self._refresh_related_catalog()
-        self.attempted_related_pages = set()
-        self.saved_statblocks = {}
-        self.prior_statblock_read = None
-        self.attempted_statblocks = set()
-        if (adapter.request.surface.surface_id == "build"
-                and adapter.fence is not None
-                and isinstance(adapter.fence.turn.graph_context_receipt, t.SurfaceNativeContextReceiptV1)
-                and getattr(getattr(adapter, "native_principal", None), "role", None) == "gm"):
-            from apps.live_control_server.routes.statblock_storage import statblock_data_root
-            from .statblock_saved_revision import iter_saved_mechanics
-            self.statblock_root = statblock_data_root(adapter.root)
-            self.statblock_world = adapter.fence.turn.world_id
-            from application_state.agent_conversation.authored_graph_references import object_selections
-            references = object_selections(adapter.request.build_authored_references)
-            entries = self._referenced_statblocks(references) if references else None
-            if adapter.request.build_authored_references is None:
-                entries = self._prior_bound_statblock() or entries
-            if entries is None:
-                entries = (iter_saved_mechanics(self.statblock_root, world_id=self.statblock_world)
-                           if re.search(r"\b(?:stat[ -]?blocks?|saved mechanics)\b", adapter.request.message, re.IGNORECASE)
-                           else ())
-            self.saved_statblocks = {
-                f"saved-statblock:{index}": entry for index, entry in enumerate(entries)
-            }
-        self.gaps = []
-        if self.graph_available:
-            self._collect_candidates(adapter.bootstrap.retrieval_session.project_for_hermes())
-            self._collect_candidates({"candidates": [{"kind": "node", "id": node, "label": label}
-                for node, label in adapter.bootstrap.navigation_candidates]})
-        elif retained_navigation:
-            raise ValueError("Prior Graph labels cannot grant an absent current Graph capability")
-        for subject in retained_navigation:
-            self.catalog.setdefault(f"node:{subject.node_id}", (subject.node_id, RetrievalCandidate(
-                handle=f"node:{subject.node_id}", label=subject.label,
-                kind=f"Previously explored {subject.kind}; navigation only, not current evidence")))
+        trace = getattr(adapter, "trace", None)
+        measure = getattr(trace, "measure_host_work", nullcontext)
+        with measure("retrieval_driver_initialization"):
+            self.adapter, self.rules = adapter, rules
+            self.dialogue = [{"role": item["role"], "content": item["content"]} for item in dialogue]
+            self.finished = False
+            self.calls = []
+            self.current = None
+            self.settled_build = settled_build
+            if settled_build:
+                # Recovery must be able to close an observed batch before opening a
+                # navigator or reoffering anything to the controller.
+                self.native_sources = None
+                return
+            from .native_source_navigation import navigator
+            self.native_sources = navigator(adapter)
+            self.catalog = {}
+            self.native_statement_attempts = set()
+            self.native_assertion_attempts = set()
+            self.node_kinds = {}
+            self.graph_available = adapter.bootstrap is not None
+            if self.graph_available:
+                self._remember_node_kinds(adapter.bootstrap.graph_envelope.get("nodes", []), "node_id")
+            self.attempted_nodes, self.attempted_anchors = set(), set()
+            self.discovered = not self.graph_available or adapter.bootstrap.completed_discovery_query == adapter.request.message
+            from .plan_jev_acquisition import query_identity
+            self.attempted_queries = ({query_identity(adapter.bootstrap.completed_discovery_query)}
+                if self.graph_available and adapter.bootstrap.completed_discovery_query else set())
+            self.saved_page_catalog={}
+            self.attempted_saved_pages=set()
+            if adapter.fence is not None and type(adapter.fence.turn.graph_context_receipt) is t.SurfaceNativeContextReceiptV1:
+                receipt=adapter.fence.turn.graph_context_receipt
+                if receipt.work_context.surface_id=='build':
+                    from application_state.agent_conversation.build_section import saved_section_catalog
+                    self.saved_page_catalog=saved_section_catalog(adapter.work.build_source.markdown,receipt.work_context.source_basis)
+            self._refresh_related_catalog()
+            self.attempted_related_pages = set()
+            self.saved_statblocks = {}
+            self.prior_statblock_read = None
+            self.attempted_statblocks = set()
+            if (adapter.request.surface.surface_id == "build"
+                    and adapter.fence is not None
+                    and isinstance(adapter.fence.turn.graph_context_receipt, t.SurfaceNativeContextReceiptV1)
+                    and getattr(getattr(adapter, "native_principal", None), "role", None) == "gm"):
+                from apps.live_control_server.routes.statblock_storage import statblock_data_root
+                from .statblock_saved_revision import iter_saved_mechanics
+                self.statblock_root = statblock_data_root(adapter.root)
+                self.statblock_world = adapter.fence.turn.world_id
+                from application_state.agent_conversation.authored_graph_references import object_selections
+                references = object_selections(adapter.request.build_authored_references)
+                entries = self._referenced_statblocks(references) if references else None
+                if adapter.request.build_authored_references is None:
+                    entries = self._prior_bound_statblock() or entries
+                if entries is None:
+                    entries = (iter_saved_mechanics(self.statblock_root, world_id=self.statblock_world)
+                               if re.search(r"\b(?:stat[ -]?blocks?|saved mechanics)\b", adapter.request.message, re.IGNORECASE)
+                               else ())
+                self.saved_statblocks = {
+                    f"saved-statblock:{index}": entry for index, entry in enumerate(entries)
+                }
+            self.gaps = []
+            if self.graph_available:
+                self._collect_candidates(adapter.bootstrap.retrieval_session.project_for_hermes())
+                self._collect_candidates({"candidates": [{"kind": "node", "id": node, "label": label}
+                    for node, label in adapter.bootstrap.navigation_candidates]})
+            elif retained_navigation:
+                raise ValueError("Prior Graph labels cannot grant an absent current Graph capability")
+            for subject in retained_navigation:
+                self.catalog.setdefault(f"node:{subject.node_id}", (subject.node_id, RetrievalCandidate(
+                    handle=f"node:{subject.node_id}", label=subject.label,
+                    kind=f"Previously explored {subject.kind}; navigation only, not current evidence")))
 
     def _remember_node_kinds(self, nodes, id_key):
         """Navigation metadata only; kinds never supply claims or read authority."""
@@ -940,25 +943,31 @@ class PlanJevDriver:
                 examined_candidates=reviewed, allowed_operations=('select_candidates', 'finish_retrieval'))
 
     async def run(self, *, transport=None, api_key=None, observe_round=None):
-        from application_state.agent_conversation.plan_contextual_targets import is_question
-        fence = getattr(self.adapter, 'fence', None)
-        if self.settled_build:
-            from application_state.agent_conversation.build_pending_native import pending_native_owner
-
-            _, _, settlement = pending_native_owner(fence.turn)
-            if self.adapter.native_query != settlement.native_query:
-                raise ValueError("Pending retrieval cannot substitute its prepared query")
-        elif fence is not None and is_question(fence.turn.graph_context_execution):
-            if self.current is not None:
-                raise ValueError('Question-only work cannot carry an active retrieval dispatch')
-            self.finished = True
-            return self.proof()
-        if self.finished:
-            return self.proof()
         trace = getattr(self.adapter, "trace", None)
-        measure = getattr(trace, "phase_before_first_jev", nullcontext)
+        measure_host = getattr(trace, "measure_host_work", nullcontext)
+        with measure_host("retrieval_run_preflight"):
+            from application_state.agent_conversation.plan_contextual_targets import is_question
+            fence = getattr(self.adapter, 'fence', None)
+            if self.settled_build:
+                from application_state.agent_conversation.build_pending_native import pending_native_owner
 
-        from .native_retrieval_runtime import run_retrieval_loop
+                with measure_host("retrieval_pending_owner_snapshot"):
+                    turn = fence.turn
+                with measure_host("retrieval_pending_owner_validation"):
+                    _, _, settlement = pending_native_owner(turn)
+                del turn  # Release the snapshot before advancing the claim.
+                if self.adapter.native_query != settlement.native_query:
+                    raise ValueError("Pending retrieval cannot substitute its prepared query")
+            elif fence is not None and is_question(fence.turn.graph_context_execution):
+                if self.current is not None:
+                    raise ValueError('Question-only work cannot carry an active retrieval dispatch')
+                self.finished = True
+                return self.proof()
+            if self.finished:
+                return self.proof()
+            from .native_retrieval_runtime import run_retrieval_loop
+
+        measure = getattr(trace, "phase_before_first_jev", nullcontext)
 
         def advance(previous):
             if self.settled_build:

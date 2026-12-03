@@ -281,8 +281,12 @@ def test_contextual_build_reopens_deferred_page_citation(lane, tmp_path, monkeyp
 @pytest.mark.parametrize("work", ["write_current_page", "clarify_request"])
 def test_pending_build_resolves_paragraph_after_intent(lane, tmp_path, monkeypatch, work):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services import agent_turn_trace
     from application_state.build_proposal.service import BuildProposalService
 
+    logs = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+                        lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
 
     def send(client, world, body, _decisions):
@@ -302,6 +306,9 @@ def test_pending_build_resolves_paragraph_after_intent(lane, tmp_path, monkeypat
         assert opening["state"]["interaction"]["page_target"] == {"kind": "contextual_paragraph"}
         assert "paragraph_placement" not in opening["state"]["interaction"]
         assert case.turn.completion.collaboration.kind == "questions"
+        trace, = [row for row in logs if row.get('jev_transport')]
+        assert {'retrieval_driver_initialization', 'retrieval_run_preflight'}.isdisjoint(
+            row['operation'] for row in trace.get('retrieval_work', ()))
         assert not BuildProposalService().list(case.world, case.turn.conversation_id)
         return
     opening, followup = [json.loads(call.content) for call in case.decisions.calls[:2]]
@@ -3042,7 +3049,9 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
 
 def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt(lane, tmp_path, monkeypatch):
     from tests.test_agent_turn_trace import assert_writer_completion_trace, assert_writer_post_app_authorization_trace
-    from tests.test_plan_jev_dispatch import assert_controller_response_trace, assert_controller_sdk_trace
+    from tests.test_plan_jev_dispatch import (
+        assert_controller_response_trace, assert_controller_sdk_trace, assert_retrieval_driver_entry_trace,
+    )
     from apps.live_control_server.services import agent_turn_trace
 
     logs = []
@@ -3060,6 +3069,7 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
     phases = ('initialize', 'controller_stage', 'request_preparation', 'authorization', 'sending_acknowledgement')
     rows = trace['retrieval_work']
     assert_controller_sdk_trace(rows)
+    assert_retrieval_driver_entry_trace(rows, next_operation='writer_packet_composition')
     shared_ids = {str(event.provider_attempt_id) for event in case.turn.graph_context_execution.events
                   if event.kind == 'native_retrieval_authorized_v1'}
     assert_controller_response_trace(trace, attempt_ids=shared_ids)
@@ -3156,8 +3166,12 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_corpus import acquired_body_reads
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
-    from apps.live_control_server.services import plan_source_turn
+    from apps.live_control_server.services import agent_turn_trace, plan_source_turn
+    from tests.test_plan_jev_dispatch import assert_retrieval_driver_entry_trace
 
+    logs = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+                        lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
     adapters, physical_reads = [], []
@@ -3314,6 +3328,14 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
             ).fetchone() == (0,)
         return
     assert case.response.status_code == 200, case.response.text
+    trace, = [row for row in logs if row.get('jev_transport')]
+    rows = trace['retrieval_work']
+    preflight = assert_retrieval_driver_entry_trace(rows, next_operation='settled_retrieval_pass')
+    snapshot, = [row for row in rows if row['operation'] == 'retrieval_pending_owner_snapshot']
+    validated, = [row for row in rows if row['operation'] == 'retrieval_pending_owner_validation']
+    assert not snapshot['failed'] and not validated['failed']
+    assert (preflight['start_offset_ms'] <= snapshot['start_offset_ms'] <= snapshot['end_offset_ms']
+            <= validated['start_offset_ms'] <= validated['end_offset_ms'] <= preflight['end_offset_ms'])
     assert acquired_body_reads(case.turn.graph_context_execution)
     assert physical_reads and set(physical_reads) == {case.turn.turn_id}
     events = case.turn.graph_context_execution.events
