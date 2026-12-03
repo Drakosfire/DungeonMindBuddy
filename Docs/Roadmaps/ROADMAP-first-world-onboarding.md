@@ -19,7 +19,7 @@ The immediate deliverable is one playable original scene that demonstrates the w
 | 3. Turn the passage into a Plan | Follow the supported authoring route with that page still available. Make clear how to create or select the Plan, what material the writer brings across, and how to prepare an opening scene. | Record the actual controls and any manual transfer. Reopen both documents and find the clue and decision in the saved scene and the original passage intact in Build. |
 | 4. Run the writer’s material | Use the agreed, authorized recipient path. As GM, find the saved Plan, start Play, run the opening decision and reopen the session. | Identify the desktop release, World, Plan and scene in the evidence. Show that the recipient can reach the intended material with the expected permissions. Record the recovery step if access or launch fails. |
 
-Use existing feedback and focused checks on each break. Publish a short written reference and matching captioned video using the verified Build-to-Plan-to-Play steps. Record where the writer needed guidance and which parts of the session survive reopening. Keep the guide available from the point where the writer needs it.
+The [desktop one-shot guide](../Guides/GUIDE-desktop-one-shot.md) covers the authoring steps and the proposed recipient walkthrough. Use existing feedback and focused checks on each break. Publish a short written reference and matching captioned video using the verified Build-to-Plan-to-Play steps. Record where the writer needed guidance and which parts of the session survive reopening. Keep the guide available from the point where the writer needs it.
 
 ## Evidence entering this milestone
 
