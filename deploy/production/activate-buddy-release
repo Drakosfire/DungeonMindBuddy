@@ -266,13 +266,37 @@ retire_fence_containers() {
 }
 
 record_serving() {
-  local receipt
+  local receipt completed marker
   receipt=$(mktemp "$config_dir/.serving.XXXXXX") || return 1
   if ! printf 'BUDDY_LIVE %s %s\n' "$revision" "$candidate_id" > "$receipt" ||
-    ! mv -fT -- "$receipt" "$config_dir/serving"; then
+    ! sync -f -- "$receipt" ||
+    ! mv -fT -- "$receipt" "$config_dir/serving" ||
+    ! sync -f -- "$config_dir"; then
     rm -f -- "$receipt"
     return 1
   fi
+  completed="$config_dir/completed"
+  if [[ ! -e "$completed" && ! -L "$completed" ]]; then
+    mkdir -m 0700 -- "$completed" || return 1
+    sync -f -- "$config_dir" || return 1
+  fi
+  [[ -d "$completed" ]] || return 1
+  trusted "$completed"
+  marker=$(mktemp "$completed/.completed.XXXXXX") || return 1
+  if ! printf 'BUDDY_COMPLETED %s %s\n' "$revision" "$candidate_id" > "$marker" ||
+    ! sync -f -- "$marker"; then
+    rm -f -- "$marker"
+    return 1
+  fi
+  if [[ -e "$completed/$revision" || -L "$completed/$revision" ]]; then
+    [[ -f "$completed/$revision" ]] || { rm -f -- "$marker"; return 1; }
+    trusted "$completed/$revision"
+    cmp -s -- "$marker" "$completed/$revision" || { rm -f -- "$marker"; return 1; }
+  else
+    ln -T -- "$marker" "$completed/$revision" || { rm -f -- "$marker"; return 1; }
+    sync -f -- "$completed" || { rm -f -- "$marker"; return 1; }
+  fi
+  rm -f -- "$marker"
 }
 
 retain_images() {
