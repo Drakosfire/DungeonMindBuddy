@@ -3162,6 +3162,7 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
 
 @pytest.mark.parametrize("interrupt_after,finish_after_reads", [
     (None, False), (None, True), ("grant", True), ("observation", True), ("ballot_response", True),
+    ("writer_selection", True), ("writer_selection_ack", True),
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
@@ -3246,12 +3247,14 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(native_execution, "_append_owned_pending_read_events", compare_with_original_codec)
 
     appended = []
-    guarded_selections = []
+    guarded_selections, guarded_writers = [], []
     guard_checkpoint = repository.guard_retrieval_checkpoint
 
     def track_guard(conn, turn, checkpoint):
         if turn.provenance.surface_id == "build":
-            if not guarded_selections and interrupt_after is None:
+            last = turn.graph_context_execution.events[-1]
+            guarded = guarded_writers if type(last) is t.BuildWriterEvidenceSelectionV2 else guarded_selections
+            if not guarded and interrupt_after is None:
                 with conn.transaction(force_rollback=True):
                     conn.execute("UPDATE agent.turn SET request_fingerprint=repeat('a',64) WHERE turn_id=%s",
                                  (turn.turn_id,))
@@ -3276,7 +3279,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                     )
                     with pytest.raises(ApplicationStateIntegrityError, match="current event checkpoint"):
                         guard_checkpoint(conn, turn, checkpoint)
-            guarded_selections.append(turn.graph_context_execution.events[-1])
+            guarded.append(last)
         return guard_checkpoint(conn, turn, checkpoint)
 
     monkeypatch.setattr(repository, "guard_retrieval_checkpoint", track_guard)
@@ -3314,20 +3317,41 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     monkeypatch.setattr(repository, "_persist_plan_writer_frontier", compare_writer_settlement)
 
-    committed, rolled_back_responses = [], []
-    if interrupt_after == "ballot_response":
+    committed, staged_handoffs = [], []
+    if interrupt_after in {"ballot_response", "writer_selection", "writer_selection_ack"}:
         append_suffix = AgentConversationService._append_pending_retrieval_suffix
+        interrupt_type = t.ProviderOutcomeEventV1 if interrupt_after == "ballot_response" else t.BuildWriterEvidenceSelectionV2
+        lose_commit_ack = interrupt_after == "writer_selection_ack"
+        acknowledged_connection = None
 
-        def interrupt_response(service, conn, turn, events, **kwargs):
+        def interrupt_staging(service, conn, turn, events, **kwargs):
+            nonlocal acknowledged_connection
             result = append_suffix(service, conn, turn, events, **kwargs)
-            if kwargs.get("retain_checkpoint"):
+            if kwargs.get("retain_checkpoint") and type(events[0]) is interrupt_type:
                 saved, _, (owned, _) = result
                 assert owned == saved and owned.graph_context_execution is not saved.graph_context_execution
-                rolled_back_responses.append(events[0].event_id)
-                raise ApplicationStateConflictError("Injected rollback after staging response prefix")
+                staged_handoffs.append(events[0].event_id)
+                if lose_commit_ack:
+                    acknowledged_connection = conn
+                else:
+                    raise ApplicationStateConflictError("Injected rollback after staging a checkpoint handoff")
             return result
 
-        monkeypatch.setattr(AgentConversationService, "_append_pending_retrieval_suffix", interrupt_response)
+        monkeypatch.setattr(AgentConversationService, "_append_pending_retrieval_suffix", interrupt_staging)
+        if lose_commit_ack:
+            from contextlib import contextmanager
+            from application_state.agent_conversation import service as service_module
+
+            original_uow = service_module.unit_of_work
+
+            @contextmanager
+            def lose_ack(dsn):
+                with original_uow(dsn) as conn:
+                    yield conn
+                if conn is acknowledged_connection:
+                    raise ApplicationStateConflictError("Injected lost acknowledgement after writer selection commit")
+
+            monkeypatch.setattr(service_module, "unit_of_work", lose_ack)
     elif interrupt_after is not None:
         original = AgentConversationService._pending_native_read_operation
         producers = {
@@ -3388,12 +3412,18 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads,
         direct_source=True, before_provider=before_provider)
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", reader)
-    if interrupt_after == "ballot_response":
+    if interrupt_after in {"ballot_response", "writer_selection", "writer_selection_ack"}:
         assert case.response.status_code >= 400, case.response.text
-        assert rolled_back_responses and not guarded_selections
+        staged, = staged_handoffs
+        assert not guarded_writers
+        if interrupt_after == "ballot_response":
+            assert not guarded_selections and not physical_reads
+        else:
+            assert guarded_selections and physical_reads
         assert all(adapter.fence._ballot_handoff.committed is None for adapter in adapters)
-        assert all(event.event_id not in rolled_back_responses for event in case.turn.graph_context_execution.events)
-        assert not physical_reads and not case.writer.calls
+        assert any(event.event_id == staged for event in case.turn.graph_context_execution.events) == (
+            interrupt_after == "writer_selection_ack")
+        assert not case.writer.calls
         return
     if interrupt_after is not None:
         assert bool(physical_reads) == (interrupt_after == "observation")
@@ -3428,6 +3458,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     selections = [row for row in trace['app_storage'] if row['operation'] == 'record_pending_native_selection']
     assert len(guarded_selections) == len(selections)
     assert all(event.outcome == "response_received" for event in guarded_selections)
+    assert len(guarded_writers) == 1
     assert all('turn_decode_validation' not in row['metrics'] for row in selections)
     post_append = [row for row in rows if row['operation'] == 'controller_selection_post_append']
     usage = [row for row in rows if row['operation'] == 'controller_usage_capture']

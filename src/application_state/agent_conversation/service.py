@@ -339,11 +339,11 @@ def _locked_pending_append_input(turn, authorize_current_access):
 
 @dataclass
 class NativeBallotHandoff:
-    """Private to one moving claim. Publish only after the response commits."""
+    """One committed retrieval checkpoint private to the moving claim."""
 
     committed: tuple[Turn, repo.RetrievalCheckpointImage] | None = None
 
-    def take(self, world_id, conversation_id, turn_id, revision, attempt):
+    def take(self, world_id, conversation_id, turn_id, revision, attempt, *, final_event_type=None):
         owned, self.committed = self.committed, None
         if owned is None:
             return None
@@ -352,6 +352,10 @@ class NativeBallotHandoff:
             world_id, conversation_id, turn_id, revision, attempt,
         ):
             return None
+        if final_event_type is not None:
+            events = turn.graph_context_execution.events
+            if not events or type(events[-1]) is not final_event_type:
+                return None
         return owned
 
 
@@ -3015,7 +3019,7 @@ class AgentConversationService:
 
     def authorize_pending_build_writer(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, expected_rules_revision, authorization,
-            prepared_request_json, work_proof, authorize_current_access):
+            prepared_request_json, work_proof, authorize_current_access, ballot_handoff=None):
         """Atomically admit pending writer input and its existing Rules proof."""
         from .native_execution import NativeBuildWriterAuthorizedV2
         from .rules_authority_store import admit_native_writer_input_locked
@@ -3031,9 +3035,17 @@ class AgentConversationService:
             authorization = NativeBuildWriterAuthorizedV2.model_validate_json(authorization.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+        guarded_prefix = None
+        if type(ballot_handoff) is NativeBallotHandoff:
+            from .types import BuildWriterEvidenceSelectionV2
+
+            owned = ballot_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt,
+                final_event_type=BuildWriterEvidenceSelectionV2)
+            if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
+                guarded_prefix = owned
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             if authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize pending writing')
             captured = conn.execute("SELECT payload->>'capture_status' FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s",
@@ -3057,9 +3069,13 @@ class AgentConversationService:
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending writer claim expired during input verification')
             with storage_phase("native_writer_turn_persist"):
-                updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                    expected_revision=expected_revision, execution=prospective,
-                    locked_turn=_locked_pending_append_input(turn, authorize_current_access))
+                if guarded_prefix is not None:
+                    updated, _ = repo.append_retrieval_checkpoint_with_image(
+                        conn, turn, prospective, guarded_image=guarded_prefix[1])
+                else:
+                    updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                        expected_revision=expected_revision, execution=prospective,
+                        locked_turn=_locked_pending_append_input(turn, authorize_current_access))
             if updated is None:
                 raise ApplicationStateConflictError('Pending writer lost its claim before atomic admission')
             return updated, True
@@ -3146,7 +3162,8 @@ class AgentConversationService:
                 authorize_current_access=authorize_current_access)
 
     def record_pending_build_writer_selection(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, selection, producer_proof, authorize_current_access):
+            expected_revision, expected_attempt, selection, producer_proof, authorize_current_access,
+            ballot_handoff=None):
         """Close actual pending evidence against its prepared producer and trace."""
         from . import types as t
         from .writer_evidence_selection import validate_selection_proof, native_work_terminal
@@ -3158,6 +3175,11 @@ class AgentConversationService:
                 or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending selection requires its exact prepared-input owner')
         from .build_pending_app_coverage import pending_writer_access_pages
+        from .native_execution import SurfaceNativeExecutionV1
+
+        owns_handoff = type(ballot_handoff) is NativeBallotHandoff
+        if owns_handoff:
+            ballot_handoff.committed = None
         world_id = _world_id(world_id)
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
@@ -3177,8 +3199,15 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:
                 raise ApplicationStateConflictError('Current App access changed during retained selection')
-            return self._append_pending_writer_selection(conn, turn, selection, expected_revision,
-                authorize_current_access=authorize_current_access)
+            if (not owns_handoff or type(turn.graph_context_execution) is not SurfaceNativeExecutionV1
+                    or _locked_pending_append_input(turn, authorize_current_access) is None):
+                return self._append_pending_writer_selection(conn, turn, selection, expected_revision,
+                    authorize_current_access=authorize_current_access)
+            updated, fresh, committed = self._append_pending_retrieval_suffix(
+                conn, turn, (selection,), retain_checkpoint=True,
+            )
+        ballot_handoff.committed = committed
+        return updated, fresh
 
     def _append_pending_writer_selection(self, conn, turn, event, expected_revision, *,
                                          authorize_current_access):
@@ -4140,7 +4169,7 @@ class AgentConversationService:
             raise ApplicationStateConflictError('Pending retrieval lost its claim fence')
         if retain_checkpoint:
             if checkpoint is None:
-                raise ApplicationStateIntegrityError('Pending response has no committed checkpoint image')
+                raise ApplicationStateIntegrityError('Pending append has no committed checkpoint image')
             return updated, True, (updated.model_copy(deep=True), checkpoint)
         return updated, True
 
@@ -4223,7 +4252,8 @@ class AgentConversationService:
             raise ApplicationStateValidationError(str(exc)) from exc
         guarded_prefix = None
         if type(ballot_handoff) is NativeBallotHandoff:
-            owned = ballot_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt)
+            owned = ballot_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt,
+                final_event_type=ProviderOutcomeEventV1)
             if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
                 guarded_prefix = owned
         with _execution_append_transaction(lambda _name: nullcontext()) as conn:
