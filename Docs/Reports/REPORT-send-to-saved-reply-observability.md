@@ -606,6 +606,17 @@ Detectable differences use the paired standard error, the two-sided 95% t critic
 
 The serving container stayed healthy at the pinned image during the repeat, with 39 live request receipts and zero live turn POST receipts in that window. Both completed fixture owners verified App clone removal. The repeated sample SHA-256 is `bb27993d5793a0e002a123d5540d1a83bd1b0a4d1d3655f9d70b042786fd1f5d` and its serving-image and cleanup receipt is `5093a0aa21c7e979c95d059b7a6977fa8502e17f22a33e5398eb12282faf83bf`. These samples verify workload parity at the POST boundary and quantify the sensitivity of the anchored end-to-end comparison. Repeated matched source results and the effect of live production contention remain open.
 
+The retained rows also show how the unmatched browser workload moved with source latency. The times below are on minus off from the server POST ingress clock. GET counts are totals across the captured browser window. All four pairs had equal POST work and matching product records. [Retained sample and hosting evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/5680)
+
+| Source pair | GET SELECT tags | GET commits | First Jev | Verified writer-ready | Final HTTP body |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pilot | 0 | 0 | +167.3 ms | +617.4 ms | +757.9 ms |
+| Repeat 1 | +57 | +15 | −12.3 ms | +3,478.4 ms | +3,534.9 ms |
+| Repeat 2 | −41 | −11 | +191.4 ms | −3,343.1 ms | −3,291.2 ms |
+| Repeat 3 | +82 | +22 | +79.8 ms | +4,548.2 ms | +5,056.6 ms |
+
+Full conversation, active messages, context trace, and retry-context GETs account for all counted differences. In each unmatched pair, the arm with more GET work also reached writer-ready later. The aggregate records lack per-request start and end times. A longer turn can trigger more polls, and concurrent polls can compete with turn processing. The sign agreement establishes neither direction of causation nor the cost of tracing. For the next source comparison, match the background GET schedule across arms or record each GET relative to POST ingress and preserve separately the pairs with equal request work through saved render. The combined 16-row input used for this breakdown has SHA-256 `97aaf93516f67259323c244d3b289898675f510d022c7e3be6cd681f4c47664f`.
+
 #### Production span retention
 
 The retention change raised the one allowlisted record to **80,000 UTF-8 bytes**. The deployed sink uses `json-file` with three 10 MB files. In 24 local alternating pairs, the anchored event was identical at **28,027 bytes** with both caps. A pressure shape using production App, work and provider rows and comparable spans grew from **47,989 to 71,448 bytes**, retaining all 77 spans. All **48 pressure events** read back exactly through the disposable Docker sink. Median paired synchronous logging return increased **0.0055 ms**, with a range of **−1.4474 to +0.0737 ms**. This measures pre-encoded records on the local sink. [Exact Docker and component evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/5626#issuecomment-7363792338)
