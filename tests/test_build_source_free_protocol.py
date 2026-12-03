@@ -5514,6 +5514,10 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
             execution = state.turn.graph_context_execution
             auth = controller('build', execution.policy, sequence=len(execution.events), semantic=False)
             selected = choice(receipt, execution, auth, auth.sequence + 3, 'select_candidates', (handle,))
+            if mode == 'complete':
+                from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV2
+                selected = NativeRetrievalSelectedV2.model_validate(selected.model_dump() | {
+                    'kind': 'native_retrieval_selected_v2', 'post_read_plan': 'finish_if_selected_reads_succeed'})
             state.turn = t.Turn.model_validate_json(state.turn.model_copy(update={'graph_context_execution':
                 execution.model_copy(update={'events': [*execution.events, auth, *outcomes(auth, auth.sequence + 1), selected]})
             }).model_dump_json(by_alias=True))
@@ -5931,6 +5935,36 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                 assert result_catalog.authority.revision_id == observation.observed_head_revision_id
                 assert result_catalog.authority.acquisition_epoch >= authority.acquisition_epoch
                 assert observe(material)[1] is False
+                if mode == 'complete':
+                    from application_state.agent_conversation import build_pending_native, native_retrieval
+                    from application_state.storage_observation import observe_storage, StorageIntervals
+
+                    selection = native_retrieval.current_selection(state.turn)
+                    owner_checks = []
+                    original_owner = build_pending_native.pending_native_owner
+
+                    def record_owner(turn):
+                        owner_checks.append(turn.revision)
+                        return original_owner(turn)
+
+                    monkeypatch.setattr(build_pending_native, 'pending_native_owner', record_owner)
+                    closure_id = uuid4()
+                    before_close = state.persisted
+                    intervals = StorageIntervals()
+                    with observe_storage(intervals=intervals):
+                        closed, fresh = call('conclude_native_read_batch', event_id=closure_id,
+                            selection_event_id=selection.event_id)
+                    assert fresh and state.persisted == before_close + 1
+                    assert len(owner_checks) == 1
+                    assert closed.graph_context_execution.events[-1].event_id == closure_id
+                    assert 'native_batch_owner_binding' not in [name for name, *_ in intervals.rows]
+                    owner_checks.clear()
+                    replay, fresh = call('conclude_native_read_batch', event_id=closure_id,
+                        selection_event_id=selection.event_id)
+                    assert not fresh and replay == closed and len(owner_checks) == 1
+                    with pytest.raises(ApplicationStateError, match='changed identity'):
+                        call('conclude_native_read_batch', event_id=closure_id, selection_event_id=uuid4())
+                    assert state.persisted == before_close + 1
             assert len(opens) == 1
         assert prepares == [observation.observed_head_revision_id] and len(searches) == 1
     finally:
@@ -6016,7 +6050,7 @@ def test_pending_native_finish_requires_real_owned_rules_ledger_closure(monkeypa
                   if name.startswith('native_batch_')}
         names = ['native_batch_access_scope', 'native_batch_access', 'native_batch_rules_gate']
         if settled:
-            names += ['native_batch_owner_binding', 'native_batch_read_proof']
+            names += ['native_batch_read_proof']
         assert set(phases) == set(names)
         assert all(phases[a][1] <= phases[b][0] for a, b in zip(names, names[1:]))
         assert [name for name in names if phases[name][2]] == [names[-1]]
