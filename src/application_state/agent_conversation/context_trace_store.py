@@ -53,7 +53,8 @@ def _trace_row(conn, turn_id: UUID, attempt: int):
 
 
 def _save_trace(conn, trace: TurnContextTraceV1) -> None:
-    payload = Jsonb(trace.model_dump(mode="json", by_alias=True))
+    with storage_phase("context_trace_payload_projection"):
+        payload = Jsonb(trace.model_dump(mode="json", by_alias=True))
     reserve = 0 if trace.closed_at is not None else (
         CONTEXT_TRACE_TERMINAL_RESERVE_BYTES if trace.capture_status == "recording"
         else CONTEXT_TRACE_TERMINAL_RESERVE_BYTES // 2
@@ -333,7 +334,8 @@ class TurnContextTraceStore:
         prompt_attempt = (str(observation.provider_attempt_id)
                           if type(observation) is TracePromptReference else None)
         with self._unit_of_work(load_runtime_dsn()) as conn:
-            assert_connection_at_head(conn)
+            with storage_phase("context_trace_append_schema_readiness"):
+                assert_connection_at_head(conn)
             turn = conn.execute(
                 "SELECT conversation_id, status, revision, attempt, claim_expires_at, "
                 "clock_timestamp() AS now, sequence FROM agent.turn "
@@ -364,7 +366,8 @@ class TurnContextTraceStore:
             row = _trace_row(conn, turn_id, attempt)
             if row is None:
                 raise ApplicationStateNotFoundError("context trace was not started")
-            trace = _load_trace(row[1])
+            with storage_phase("context_trace_append_decode"):
+                trace = _load_trace(row[1])
             if trace.trace_id != trace_id or trace.world_id != world_id or trace.conversation_id != conversation_id or trace.turn_id != turn_id or trace.attempt != attempt:
                 raise ApplicationStateConflictError("context trace identity changed")
             if trace.closed_at is not None:
@@ -399,10 +402,11 @@ class TurnContextTraceStore:
                     _save_trace(conn, incomplete)
                     return incomplete
             try:
-                updated = TurnContextTraceV1.model_validate({
-                    **trace.model_dump(mode="python"),
-                    "observations": [*trace.observations, *additions],
-                })
+                with storage_phase("context_trace_append_validation"):
+                    updated = TurnContextTraceV1.model_validate({
+                        **trace.model_dump(mode="python"),
+                        "observations": [*trace.observations, *additions],
+                    })
                 _save_trace(conn, updated)
             except (ValueError, ApplicationStateValidationError) as exc:
                 if following_decisions:

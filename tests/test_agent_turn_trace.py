@@ -764,7 +764,9 @@ def test_writer_work_survives_retrieval_work_count_and_byte_limits(monkeypatch):
     assert len((module.LOG_EVENT + " " + trace_json_bytes(trimmed)).encode()) <= byte_budget
 
 
-@pytest.mark.parametrize("operation", ["sdk_entry_claim_lock_wait", "native_batch_closure_claim_wait"])
+@pytest.mark.parametrize("operation", [
+    "sdk_entry_claim_lock_wait", "native_batch_closure_claim_wait", "source_progress_claim_wait",
+])
 def test_claim_wait_retains_only_measurable_acquisitions_and_resets_on_failure(monkeypatch, operation):
     from threading import Lock
     from types import SimpleNamespace
@@ -934,10 +936,12 @@ def test_app_interval_overflow_keeps_the_primary_trace_and_reported_joins(monkey
     from apps.live_control_server.services import agent_turn_trace as module
 
     rows = [{"operation": "writer_reply_capture", "metrics": {}}]
-    for index in range(4):
+    operations = ("authorize_native_direct_sources", "observe_native_direct_sources",
+                  "authorize_native_direct_sources", "record_native_source_progress")
+    for index, operation in enumerate(operations):
         start = 30_000 + 4500 * index
         rows.append({
-            "operation": "observe_native_direct_sources" if index % 2 else "authorize_native_direct_sources",
+            "operation": operation,
             "start_offset_ms": start,
             "end_offset_ms": start + 4000,
             "failed": False,

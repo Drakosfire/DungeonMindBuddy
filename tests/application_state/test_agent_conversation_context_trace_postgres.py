@@ -124,6 +124,9 @@ def test_settled_progress_appends_in_order_with_one_trace_write(application_stat
     with observe_storage() as storage:
         trace = service.append_context_trace(**identity, observation=first, following_decisions=(second,))
     assert storage["connection"].count == storage["commit"].count == 1
+    for name in ("context_trace_append_schema_readiness", "context_trace_append_decode",
+                 "context_trace_append_validation", "context_trace_payload_projection"):
+        assert storage[name].count == 1 and storage[name].failures == 0
     assert trace.observations == [first, second]
     assert service.append_context_trace(**identity, observation=first, following_decisions=(second,)) == trace
     with pytest.raises(ApplicationStateConflictError, match="differs from the recorded"):

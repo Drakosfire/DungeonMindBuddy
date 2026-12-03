@@ -17,6 +17,7 @@ from application_state.agent_conversation.context_trace import (
 )
 from application_state.agent_conversation.types import ProviderAttemptAuthorizedEventV1
 from application_state.errors import ApplicationStateValidationError
+from application_state.storage_observation import storage_phase
 from apps.live_control_server.services.agent_context_compaction_report import ContextCompactionReport
 from apps.live_control_server.services.agent_conversation_context import ROUTE_MARKER
 from apps.live_control_server.services.agent_turn_trace import observed_claim_lock
@@ -125,10 +126,11 @@ class ContextTraceCollector:
             else:
                 self._mark_incomplete_locked("trace_event_limit")
             return
-        observation = _OBSERVATION.validate_python({
-            **fields, "sequence": len(self.trace.observations),
-            "elapsed_ms": self.elapsed_ms,
-        })
+        with storage_phase("context_trace_observation_validation"):
+            observation = _OBSERVATION.validate_python({
+                **fields, "sequence": len(self.trace.observations),
+                "elapsed_ms": self.elapsed_ms,
+            })
         try:
             self.trace = self._append_observation_locked(observation)
         except ApplicationStateValidationError:
@@ -136,15 +138,16 @@ class ContextTraceCollector:
 
     def observe_progress(self, fields):
         """Append the informational outcomes of one settled source group."""
-        with self.fence.renewer._lock:
+        with observed_claim_lock(self.fence.renewer._lock):
             if not fields or self._capture_exhausted():
                 return
             start = len(self.trace.observations)
             if 1 < len(fields) <= MAX_CONTEXT_TRACE_OBSERVATIONS - start:
                 elapsed = self.elapsed_ms
-                observations = tuple(_OBSERVATION.validate_python({
-                    **row, "sequence": start + index, "elapsed_ms": elapsed,
-                }) for index, row in enumerate(fields))
+                with storage_phase("context_trace_observation_validation"):
+                    observations = tuple(_OBSERVATION.validate_python({
+                        **row, "sequence": start + index, "elapsed_ms": elapsed,
+                    }) for index, row in enumerate(fields))
                 try:
                     self.trace = self._append_observation_locked(
                         observations[0], following_decisions=observations[1:])
