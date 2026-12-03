@@ -1,0 +1,4056 @@
+{
+  "retained_input_sha256": "898e307246c14786d30190df7a41d8a186dc2c0b26f0c1cfe2eb4c49f7412223",
+  "host_receipt_sha256": "2744307f05f7ed3576c3e4edcf8dcd05b61d00ba456b7d61fff28d83160fd458",
+  "bundle_receipt_sha256": "6157c7ce8ac06413a64a36d1bd354393147c27cba1a4354f59a403c210a71f7b",
+  "serving_commit": "51751128dbe794a1c1b558469bbbd16e0d1e1c25",
+  "serving_image": "sha256:d655c3d6f9fb491084ee4ceedbc380b883762d612fa282ca00232281ac4a5827",
+  "fixture_max_periodic_history_refreshes": 1,
+  "cases": [
+    {
+      "case": "source",
+      "pair": 0,
+      "diagnostics": true,
+      "from_send_ms": {
+        "dispatch": 367.6,
+        "first_jev": 2403.089,
+        "writer_ready": 11695.719,
+        "first_usable": 12567.8,
+        "saved": 14060.2
+      },
+      "clock_bridge_width_ms": 44.689,
+      "post_asgi_marks_ms": {
+        "http_body_ready": 1.067122,
+        "http_headers": 52.511077,
+        "http_response_end": 13304.426647,
+        "first_jev": 2009.993129,
+        "writer_ready": 11302.623768,
+        "writer_dispatch": 11630.484038,
+        "writer_sdk_result": 12242.512813,
+        "writer_reply_captured": 12678.362532,
+        "writer_completion": 13222.798088,
+        "terminal": 13305.555986
+      },
+      "requests": [
+        {
+          "route": "POST /api/live/agent/worlds/<world>/conversation/new",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 8,
+            "app_tx:COMMIT": 2,
+            "app_driver:INSERT": 3,
+            "app_driver:UPDATE": 1
+          },
+          "offsets_ms": {
+            "start": -366.712945,
+            "headers": -291.903057,
+            "final_body": -291.555035,
+            "end": -291.1368
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 13,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": -244.619307,
+            "headers": -52.971771,
+            "final_body": -52.746158,
+            "end": -52.37417
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": -3.899285,
+            "headers": 95.60129,
+            "final_body": 95.917593,
+            "end": 96.262
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": -1.82296,
+            "headers": 127.668486,
+            "final_body": 128.015598,
+            "end": 129.592336
+          }
+        },
+        {
+          "route": "POST /api/live/agent/turn",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 3,
+            "app_driver:SELECT": 880,
+            "app_tx:COMMIT": 105,
+            "app_driver:INSERT": 15,
+            "app_driver:UPDATE": 60,
+            "fixture_provider:typesafe": 6,
+            "core_adapter:open_admitted_native_text_batch": 1,
+            "core_adapter:refresh_native_text_source_access_scope": 2,
+            "core_adapter:list_admitted_native_text_sources": 2,
+            "core_adapter:open_admitted_native_text": 2,
+            "app_driver:DELETE": 1,
+            "fixture_provider:openai": 1
+          },
+          "offsets_ms": {
+            "start": -0.015239,
+            "headers": 52.525003,
+            "final_body": 13304.42821,
+            "end": 13305.559903
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 0.205465,
+            "headers": 179.099656,
+            "final_body": 179.620013,
+            "end": 181.033996
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 9,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 2999.704129,
+            "headers": 3113.738147,
+            "final_body": 3113.927552,
+            "end": 3115.45074
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 14,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": 3161.082982,
+            "headers": 3455.847427,
+            "final_body": 3456.220708,
+            "end": 3456.61653
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3164.294888,
+            "headers": 3314.832104,
+            "final_body": 3315.196217,
+            "end": 3315.662481
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/<id>/retry-context",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 11,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3503.010942,
+            "headers": 3586.236587,
+            "final_body": 3586.440098,
+            "end": 3586.806816
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 5361.968608,
+            "headers": 5516.035225,
+            "final_body": 5516.26203,
+            "end": 5516.67226
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 7563.346938,
+            "headers": 7747.329945,
+            "final_body": 7747.576949,
+            "end": 7747.971248
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 9837.289711,
+            "headers": 9978.748055,
+            "final_body": 9978.993565,
+            "end": 9979.278951
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 12080.151167,
+            "headers": 12335.474892,
+            "final_body": 12335.694295,
+            "end": 12336.076692
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 13397.341056,
+            "headers": 13604.139003,
+            "final_body": 13604.529666,
+            "end": 13605.852036
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": 13400.896175,
+            "headers": 13501.507785,
+            "final_body": 13502.442419,
+            "end": 13504.675377
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 13444.573371,
+            "headers": 13630.611402,
+            "final_body": 13630.869627,
+            "end": 13631.280388
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 15,
+            "app_tx:COMMIT": 4
+          },
+          "offsets_ms": {
+            "start": 13444.983029,
+            "headers": 13641.345879,
+            "final_body": 13641.523432,
+            "end": 13801.094375
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 18,
+            "app_tx:COMMIT": 7
+          },
+          "offsets_ms": {
+            "start": 13687.995842,
+            "headers": 14275.827976,
+            "final_body": 14276.10226,
+            "end": 14277.768486
+          }
+        }
+      ],
+      "counted_work": {
+        "app_driver:SET": 23,
+        "app_driver:SELECT": 1035,
+        "app_tx:COMMIT": 152,
+        "app_driver:INSERT": 18,
+        "app_driver:UPDATE": 61,
+        "fixture_provider:typesafe": 6,
+        "core_adapter:open_admitted_native_text_batch": 1,
+        "core_adapter:refresh_native_text_source_access_scope": 2,
+        "core_adapter:list_admitted_native_text_sources": 2,
+        "core_adapter:open_admitted_native_text": 2,
+        "app_driver:DELETE": 1,
+        "fixture_provider:openai": 1
+      },
+      "diagnostic_receipt_counts": {
+        "turn": 1,
+        "history": 10,
+        "committed_revision": 0
+      },
+      "retention": [
+        {
+          "complete": true,
+          "encoded_bytes": 74877,
+          "original_spans": 85,
+          "retained_spans": 85,
+          "app_rows": 60,
+          "work_rows": 99
+        },
+        {
+          "complete": true,
+          "encoded_bytes": 1028,
+          "original_spans": 0,
+          "retained_spans": 0,
+          "app_rows": 0,
+          "work_rows": 0
+        }
+      ],
+      "product_digest": "e4c55a4d2a2fa369e4a59e80402c9b480bb9fca4e6f4c0b4499839f4f4a9ac1e",
+      "browser_reopened": true,
+      "periodic_history_refresh_triggered": true,
+      "encode_ms": [
+        14.723109,
+        0.155201
+      ],
+      "synchronous_log_ms": [
+        1.431155,
+        0.345829
+      ],
+      "visualizer_open_to_tabs_ms": 1.1,
+      "visualizer_timeline_click_to_visible_ms": 489.3
+    },
+    {
+      "case": "source",
+      "pair": 0,
+      "diagnostics": false,
+      "from_send_ms": {
+        "dispatch": 357.3,
+        "first_jev": 1972.137,
+        "writer_ready": 10980.137,
+        "first_usable": 11341.1,
+        "saved": 12721.9
+      },
+      "clock_bridge_width_ms": 44.889,
+      "post_asgi_marks_ms": {
+        "http_body_ready": 0.532489,
+        "http_headers": 7.255731,
+        "http_response_end": 12029.99441,
+        "first_jev": 1590.502937,
+        "writer_ready": 10598.502919,
+        "writer_dispatch": 10910.323587,
+        "writer_sdk_result": 10934.984409,
+        "writer_reply_captured": 11424.388378,
+        "writer_completion": 11970.260295,
+        "terminal": 12030.737535
+      },
+      "requests": [
+        {
+          "route": "POST /api/live/agent/worlds/<world>/conversation/new",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 8,
+            "app_tx:COMMIT": 2,
+            "app_driver:INSERT": 3,
+            "app_driver:UPDATE": 1
+          },
+          "offsets_ms": {
+            "start": -354.275891,
+            "headers": -282.735748,
+            "final_body": -282.488082,
+            "end": -282.170246
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 13,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": -236.58833,
+            "headers": -51.336722,
+            "final_body": -51.158688,
+            "end": -49.512781
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": -4.15274,
+            "headers": 179.145552,
+            "final_body": 180.376892,
+            "end": 182.335516
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": -3.646019,
+            "headers": 77.649535,
+            "final_body": 77.819143,
+            "end": 80.618444
+          }
+        },
+        {
+          "route": "POST /api/live/agent/turn",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 3,
+            "app_driver:SELECT": 880,
+            "app_tx:COMMIT": 105,
+            "app_driver:INSERT": 15,
+            "app_driver:UPDATE": 60,
+            "fixture_provider:typesafe": 6,
+            "core_adapter:open_admitted_native_text_batch": 1,
+            "core_adapter:refresh_native_text_source_access_scope": 2,
+            "core_adapter:list_admitted_native_text_sources": 2,
+            "core_adapter:open_admitted_native_text": 2,
+            "app_driver:DELETE": 1,
+            "fixture_provider:openai": 1
+          },
+          "offsets_ms": {
+            "start": -0.018845,
+            "headers": 7.262254,
+            "final_body": 12029.996965,
+            "end": 12030.7404
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 0.73522,
+            "headers": 163.666926,
+            "final_body": 163.877391,
+            "end": 164.597692
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 9,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3000.784795,
+            "headers": 3130.503686,
+            "final_body": 3131.226763,
+            "end": 3131.84927
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 14,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": 3179.588556,
+            "headers": 3762.836358,
+            "final_body": 3763.194149,
+            "end": 3764.955122
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3182.132858,
+            "headers": 3402.814888,
+            "final_body": 3403.024972,
+            "end": 3403.357125
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/<id>/retry-context",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 11,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3812.538405,
+            "headers": 3973.228075,
+            "final_body": 3975.681888,
+            "end": 3976.158782
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 5457.273464,
+            "headers": 5658.579988,
+            "final_body": 5659.022138,
+            "end": 5668.425407
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 7706.745278,
+            "headers": 8056.364141,
+            "final_body": 8059.765793,
+            "end": 8061.040635
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10159.637627,
+            "headers": 10337.726927,
+            "final_body": 10337.957188,
+            "end": 10338.428393
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 12121.201597,
+            "headers": 12269.94704,
+            "final_body": 12270.387217,
+            "end": 12270.697318
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": 12122.379998,
+            "headers": 12162.829367,
+            "final_body": 12163.164656,
+            "end": 12163.601936
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 12166.633874,
+            "headers": 12311.792279,
+            "final_body": 12312.067194,
+            "end": 12313.346114
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 15,
+            "app_tx:COMMIT": 4
+          },
+          "offsets_ms": {
+            "start": 12166.945729,
+            "headers": 12304.102863,
+            "final_body": 12304.309642,
+            "end": 12412.788619
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 18,
+            "app_tx:COMMIT": 7
+          },
+          "offsets_ms": {
+            "start": 12361.428521,
+            "headers": 12647.918071,
+            "final_body": 12648.21096,
+            "end": 12648.548073
+          }
+        }
+      ],
+      "counted_work": {
+        "app_driver:SET": 22,
+        "app_driver:SELECT": 1028,
+        "app_tx:COMMIT": 150,
+        "app_driver:INSERT": 18,
+        "app_driver:UPDATE": 61,
+        "fixture_provider:typesafe": 6,
+        "core_adapter:open_admitted_native_text_batch": 1,
+        "core_adapter:refresh_native_text_source_access_scope": 2,
+        "core_adapter:list_admitted_native_text_sources": 2,
+        "core_adapter:open_admitted_native_text": 2,
+        "app_driver:DELETE": 1,
+        "fixture_provider:openai": 1
+      },
+      "diagnostic_receipt_counts": {
+        "turn": 0,
+        "history": 0,
+        "committed_revision": 0
+      },
+      "retention": [],
+      "product_digest": "e4c55a4d2a2fa369e4a59e80402c9b480bb9fca4e6f4c0b4499839f4f4a9ac1e",
+      "browser_reopened": true,
+      "periodic_history_refresh_triggered": true,
+      "encode_ms": [],
+      "synchronous_log_ms": [],
+      "visualizer_open_to_tabs_ms": 1.1,
+      "visualizer_timeline_click_to_visible_ms": 468.4
+    },
+    {
+      "case": "source",
+      "pair": 1,
+      "diagnostics": false,
+      "from_send_ms": {
+        "dispatch": 343.1,
+        "first_jev": 1797.848,
+        "writer_ready": 9583.995,
+        "first_usable": 9934.8,
+        "saved": 11406.3
+      },
+      "clock_bridge_width_ms": 44.727,
+      "post_asgi_marks_ms": {
+        "http_body_ready": 0.835157,
+        "http_headers": 17.038663,
+        "http_response_end": 10678.57708,
+        "first_jev": 1428.741718,
+        "writer_ready": 9214.888619,
+        "writer_dispatch": 9519.245664,
+        "writer_sdk_result": 9538.969945,
+        "writer_reply_captured": 10013.352562,
+        "writer_completion": 10618.851781,
+        "terminal": 10679.801276
+      },
+      "requests": [
+        {
+          "route": "POST /api/live/agent/worlds/<world>/conversation/new",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 8,
+            "app_tx:COMMIT": 2,
+            "app_driver:INSERT": 3,
+            "app_driver:UPDATE": 1
+          },
+          "offsets_ms": {
+            "start": -341.070076,
+            "headers": -266.22301,
+            "final_body": -265.954958,
+            "end": -265.566829
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 13,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": -218.623748,
+            "headers": -54.451637,
+            "final_body": -54.213069,
+            "end": -53.867049
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": -6.618906,
+            "headers": 90.730181,
+            "final_body": 91.482142,
+            "end": 94.282234
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": -4.962729,
+            "headers": 131.998366,
+            "final_body": 133.495726,
+            "end": 133.991044
+          }
+        },
+        {
+          "route": "POST /api/live/agent/turn",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 3,
+            "app_driver:SELECT": 880,
+            "app_tx:COMMIT": 105,
+            "app_driver:INSERT": 15,
+            "app_driver:UPDATE": 60,
+            "fixture_provider:typesafe": 6,
+            "core_adapter:open_admitted_native_text_batch": 1,
+            "core_adapter:refresh_native_text_source_access_scope": 2,
+            "core_adapter:list_admitted_native_text_sources": 2,
+            "core_adapter:open_admitted_native_text": 2,
+            "app_driver:DELETE": 1,
+            "fixture_provider:openai": 1
+          },
+          "offsets_ms": {
+            "start": -0.029205,
+            "headers": 17.048191,
+            "final_body": 10678.579074,
+            "end": 10679.804723
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 1.192407,
+            "headers": 136.346283,
+            "final_body": 137.643406,
+            "end": 138.007709
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 9,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 2999.003122,
+            "headers": 3071.130416,
+            "final_body": 3071.322617,
+            "end": 3071.691148
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 14,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": 3118.318757,
+            "headers": 3482.907241,
+            "final_body": 3483.120932,
+            "end": 3483.40247
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3121.495517,
+            "headers": 3329.913058,
+            "final_body": 3330.136538,
+            "end": 3330.474912
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/<id>/retry-context",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 11,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3530.788993,
+            "headers": 3604.705844,
+            "final_body": 3604.863009,
+            "end": 3605.120391
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 5376.287936,
+            "headers": 5542.192317,
+            "final_body": 5542.542915,
+            "end": 5543.009801
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 7590.287591,
+            "headers": 7730.815558,
+            "final_body": 7731.047864,
+            "end": 7731.889303
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 9824.814432,
+            "headers": 10005.548783,
+            "final_body": 10005.88343,
+            "end": 10006.521077
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10771.270523,
+            "headers": 10939.939811,
+            "final_body": 10940.179711,
+            "end": 10941.475873
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": 10772.943732,
+            "headers": 10836.869211,
+            "final_body": 10837.260495,
+            "end": 10837.850802
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10820.795649,
+            "headers": 10980.130676,
+            "final_body": 10981.218707,
+            "end": 10981.661828
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 15,
+            "app_tx:COMMIT": 4
+          },
+          "offsets_ms": {
+            "start": 10821.277322,
+            "headers": 11010.352109,
+            "final_body": 11011.987977,
+            "end": 11136.792859
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 18,
+            "app_tx:COMMIT": 7
+          },
+          "offsets_ms": {
+            "start": 11057.14594,
+            "headers": 11410.91663,
+            "final_body": 11411.161048,
+            "end": 11411.602897
+          }
+        }
+      ],
+      "counted_work": {
+        "app_driver:SET": 22,
+        "app_driver:SELECT": 1028,
+        "app_tx:COMMIT": 150,
+        "app_driver:INSERT": 18,
+        "app_driver:UPDATE": 61,
+        "fixture_provider:typesafe": 6,
+        "core_adapter:open_admitted_native_text_batch": 1,
+        "core_adapter:refresh_native_text_source_access_scope": 2,
+        "core_adapter:list_admitted_native_text_sources": 2,
+        "core_adapter:open_admitted_native_text": 2,
+        "app_driver:DELETE": 1,
+        "fixture_provider:openai": 1
+      },
+      "diagnostic_receipt_counts": {
+        "turn": 0,
+        "history": 0,
+        "committed_revision": 0
+      },
+      "retention": [],
+      "product_digest": "e4c55a4d2a2fa369e4a59e80402c9b480bb9fca4e6f4c0b4499839f4f4a9ac1e",
+      "browser_reopened": true,
+      "periodic_history_refresh_triggered": true,
+      "encode_ms": [],
+      "synchronous_log_ms": [],
+      "visualizer_open_to_tabs_ms": 1.1,
+      "visualizer_timeline_click_to_visible_ms": 478.4
+    },
+    {
+      "case": "source",
+      "pair": 1,
+      "diagnostics": true,
+      "from_send_ms": {
+        "dispatch": 325.2,
+        "first_jev": 1873.486,
+        "writer_ready": 8855.006,
+        "first_usable": 9200.1,
+        "saved": 10623.6
+      },
+      "clock_bridge_width_ms": 44.886,
+      "post_asgi_marks_ms": {
+        "http_body_ready": 0.566953,
+        "http_headers": 6.642431,
+        "http_response_end": 9871.63201,
+        "first_jev": 1523.593532,
+        "writer_ready": 8505.113117,
+        "writer_dispatch": 8808.821204,
+        "writer_sdk_result": 8826.920425,
+        "writer_reply_captured": 9205.99371,
+        "writer_completion": 9782.083807,
+        "terminal": 9872.993684
+      },
+      "requests": [
+        {
+          "route": "POST /api/live/agent/worlds/<world>/conversation/new",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 8,
+            "app_tx:COMMIT": 2,
+            "app_driver:INSERT": 3,
+            "app_driver:UPDATE": 1
+          },
+          "offsets_ms": {
+            "start": -323.345104,
+            "headers": -259.180778,
+            "final_body": -259.013203,
+            "end": -258.732527
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 13,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": -212.274547,
+            "headers": -52.743332,
+            "final_body": -52.445894,
+            "end": -51.990108
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": -5.262753,
+            "headers": 71.713717,
+            "final_body": 71.894326,
+            "end": 72.176495
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": -4.000404,
+            "headers": 109.113335,
+            "final_body": 109.481236,
+            "end": 110.095268
+          }
+        },
+        {
+          "route": "POST /api/live/agent/turn",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 3,
+            "app_driver:SELECT": 880,
+            "app_tx:COMMIT": 105,
+            "app_driver:INSERT": 15,
+            "app_driver:UPDATE": 60,
+            "fixture_provider:typesafe": 6,
+            "core_adapter:open_admitted_native_text_batch": 1,
+            "core_adapter:refresh_native_text_source_access_scope": 2,
+            "core_adapter:list_admitted_native_text_sources": 2,
+            "core_adapter:open_admitted_native_text": 2,
+            "app_driver:DELETE": 1,
+            "fixture_provider:openai": 1
+          },
+          "offsets_ms": {
+            "start": -0.017864,
+            "headers": 6.650756,
+            "final_body": 9871.634194,
+            "end": 9872.997251
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 1.893241,
+            "headers": 128.619357,
+            "final_body": 129.443624,
+            "end": 129.943812
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 9,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 2999.887564,
+            "headers": 3100.474744,
+            "final_body": 3100.64228,
+            "end": 3101.081994
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 14,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": 3149.132442,
+            "headers": 3389.6666,
+            "final_body": 3389.903805,
+            "end": 3390.218245
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3150.407955,
+            "headers": 3280.426367,
+            "final_body": 3280.630099,
+            "end": 3280.972872
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/<id>/retry-context",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 11,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3437.726586,
+            "headers": 3540.273203,
+            "final_body": 3540.597852,
+            "end": 3541.284289
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 5326.790802,
+            "headers": 5456.475257,
+            "final_body": 5456.99904,
+            "end": 5457.587564
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 7547.622521,
+            "headers": 7817.29545,
+            "final_body": 7817.580885,
+            "end": 7820.337106
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 9911.533321,
+            "headers": 10073.493271,
+            "final_body": 10073.587408,
+            "end": 10073.842256
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10013.123675,
+            "headers": 10229.486429,
+            "final_body": 10229.830664,
+            "end": 10231.144008
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": 10061.799946,
+            "headers": 10159.089692,
+            "final_body": 10159.291921,
+            "end": 10159.7925
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10063.83305,
+            "headers": 10214.680294,
+            "final_body": 10215.004462,
+            "end": 10215.562689
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 15,
+            "app_tx:COMMIT": 4
+          },
+          "offsets_ms": {
+            "start": 10065.214281,
+            "headers": 10248.020156,
+            "final_body": 10248.206656,
+            "end": 10415.805995
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 18,
+            "app_tx:COMMIT": 7
+          },
+          "offsets_ms": {
+            "start": 10297.004966,
+            "headers": 10761.022837,
+            "final_body": 10761.620639,
+            "end": 10762.063229
+          }
+        }
+      ],
+      "counted_work": {
+        "app_driver:SET": 22,
+        "app_driver:SELECT": 1028,
+        "app_tx:COMMIT": 150,
+        "app_driver:INSERT": 18,
+        "app_driver:UPDATE": 61,
+        "fixture_provider:typesafe": 6,
+        "core_adapter:open_admitted_native_text_batch": 1,
+        "core_adapter:refresh_native_text_source_access_scope": 2,
+        "core_adapter:list_admitted_native_text_sources": 2,
+        "core_adapter:open_admitted_native_text": 2,
+        "app_driver:DELETE": 1,
+        "fixture_provider:openai": 1
+      },
+      "diagnostic_receipt_counts": {
+        "turn": 1,
+        "history": 10,
+        "committed_revision": 0
+      },
+      "retention": [
+        {
+          "complete": true,
+          "encoded_bytes": 74849,
+          "original_spans": 85,
+          "retained_spans": 85,
+          "app_rows": 60,
+          "work_rows": 99
+        },
+        {
+          "complete": true,
+          "encoded_bytes": 1028,
+          "original_spans": 0,
+          "retained_spans": 0,
+          "app_rows": 0,
+          "work_rows": 0
+        }
+      ],
+      "product_digest": "e4c55a4d2a2fa369e4a59e80402c9b480bb9fca4e6f4c0b4499839f4f4a9ac1e",
+      "browser_reopened": true,
+      "periodic_history_refresh_triggered": true,
+      "encode_ms": [
+        13.437497,
+        0.246783
+      ],
+      "synchronous_log_ms": [
+        1.405537,
+        0.147667
+      ],
+      "visualizer_open_to_tabs_ms": 1.1,
+      "visualizer_timeline_click_to_visible_ms": 514.7
+    },
+    {
+      "case": "source",
+      "pair": 2,
+      "diagnostics": true,
+      "from_send_ms": {
+        "dispatch": 356.6,
+        "first_jev": 2086.911,
+        "writer_ready": 8988.185,
+        "first_usable": 9368.5,
+        "saved": 10779.2
+      },
+      "clock_bridge_width_ms": 44.804,
+      "post_asgi_marks_ms": {
+        "http_body_ready": 0.509696,
+        "http_headers": 10.955251,
+        "http_response_end": 10029.987293,
+        "first_jev": 1703.588074,
+        "writer_ready": 8604.86242,
+        "writer_dispatch": 8935.670631,
+        "writer_sdk_result": 8959.556599,
+        "writer_reply_captured": 9373.033788,
+        "writer_completion": 9956.324449,
+        "terminal": 10030.722262
+      },
+      "requests": [
+        {
+          "route": "POST /api/live/agent/worlds/<world>/conversation/new",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 8,
+            "app_tx:COMMIT": 2,
+            "app_driver:INSERT": 3,
+            "app_driver:UPDATE": 1
+          },
+          "offsets_ms": {
+            "start": -355.548021,
+            "headers": -279.265503,
+            "final_body": -278.880421,
+            "end": -278.447989
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 13,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": -231.431411,
+            "headers": -54.81153,
+            "final_body": -54.260697,
+            "end": -53.01441
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": -5.359304,
+            "headers": 83.84799,
+            "final_body": 84.014933,
+            "end": 84.360141
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": -3.83297,
+            "headers": 107.651202,
+            "final_body": 108.016438,
+            "end": 108.759412
+          }
+        },
+        {
+          "route": "POST /api/live/agent/turn",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 3,
+            "app_driver:SELECT": 880,
+            "app_tx:COMMIT": 105,
+            "app_driver:INSERT": 15,
+            "app_driver:UPDATE": 60,
+            "fixture_provider:typesafe": 6,
+            "core_adapter:open_admitted_native_text_batch": 1,
+            "core_adapter:refresh_native_text_source_access_scope": 2,
+            "core_adapter:list_admitted_native_text_sources": 2,
+            "core_adapter:open_admitted_native_text": 2,
+            "app_driver:DELETE": 1,
+            "fixture_provider:openai": 1
+          },
+          "offsets_ms": {
+            "start": -0.013355,
+            "headers": 10.963226,
+            "final_body": 10029.988946,
+            "end": 10030.725628
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 0.212448,
+            "headers": 129.340359,
+            "final_body": 129.765887,
+            "end": 130.590745
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 9,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 2998.175144,
+            "headers": 3079.070004,
+            "final_body": 3079.414772,
+            "end": 3079.817607
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 14,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": 3130.953412,
+            "headers": 3390.992298,
+            "final_body": 3391.23864,
+            "end": 3391.640153
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3132.598157,
+            "headers": 3273.80146,
+            "final_body": 3274.041932,
+            "end": 3276.939677
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/<id>/retry-context",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 11,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3437.877921,
+            "headers": 3557.701928,
+            "final_body": 3557.924345,
+            "end": 3558.279882
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 5329.432369,
+            "headers": 5463.170718,
+            "final_body": 5463.391311,
+            "end": 5463.89687
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 7554.42972,
+            "headers": 7823.2668,
+            "final_body": 7825.107292,
+            "end": 7826.697015
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 9915.767518,
+            "headers": 10122.242333,
+            "final_body": 10122.43233,
+            "end": 10122.745266
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10164.583582,
+            "headers": 10332.248683,
+            "final_body": 10332.417409,
+            "end": 10332.669773
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": 10209.32992,
+            "headers": 10314.141857,
+            "final_body": 10314.295736,
+            "end": 10314.574989
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10210.764241,
+            "headers": 10363.636734,
+            "final_body": 10363.773029,
+            "end": 10364.063795
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 15,
+            "app_tx:COMMIT": 4
+          },
+          "offsets_ms": {
+            "start": 10211.498468,
+            "headers": 10370.829577,
+            "final_body": 10371.328122,
+            "end": 10476.310408
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 18,
+            "app_tx:COMMIT": 7
+          },
+          "offsets_ms": {
+            "start": 10416.967527,
+            "headers": 10709.074228,
+            "final_body": 10709.348462,
+            "end": 10709.749164
+          }
+        }
+      ],
+      "counted_work": {
+        "app_driver:SET": 22,
+        "app_driver:SELECT": 1028,
+        "app_tx:COMMIT": 150,
+        "app_driver:INSERT": 18,
+        "app_driver:UPDATE": 61,
+        "fixture_provider:typesafe": 6,
+        "core_adapter:open_admitted_native_text_batch": 1,
+        "core_adapter:refresh_native_text_source_access_scope": 2,
+        "core_adapter:list_admitted_native_text_sources": 2,
+        "core_adapter:open_admitted_native_text": 2,
+        "app_driver:DELETE": 1,
+        "fixture_provider:openai": 1
+      },
+      "diagnostic_receipt_counts": {
+        "turn": 1,
+        "history": 10,
+        "committed_revision": 0
+      },
+      "retention": [
+        {
+          "complete": true,
+          "encoded_bytes": 74850,
+          "original_spans": 85,
+          "retained_spans": 85,
+          "app_rows": 60,
+          "work_rows": 99
+        },
+        {
+          "complete": true,
+          "encoded_bytes": 1028,
+          "original_spans": 0,
+          "retained_spans": 0,
+          "app_rows": 0,
+          "work_rows": 0
+        }
+      ],
+      "product_digest": "e4c55a4d2a2fa369e4a59e80402c9b480bb9fca4e6f4c0b4499839f4f4a9ac1e",
+      "browser_reopened": true,
+      "periodic_history_refresh_triggered": true,
+      "encode_ms": [
+        13.981789,
+        0.148258
+      ],
+      "synchronous_log_ms": [
+        0.981842,
+        0.150824
+      ],
+      "visualizer_open_to_tabs_ms": 1.0,
+      "visualizer_timeline_click_to_visible_ms": 473.0
+    },
+    {
+      "case": "source",
+      "pair": 2,
+      "diagnostics": false,
+      "from_send_ms": {
+        "dispatch": 367.5,
+        "first_jev": 1957.45,
+        "writer_ready": 8880.268,
+        "first_usable": 9260.2,
+        "saved": 10840.7
+      },
+      "clock_bridge_width_ms": 44.6,
+      "post_asgi_marks_ms": {
+        "http_body_ready": 2.273495,
+        "http_headers": 9.857471,
+        "http_response_end": 10117.755434,
+        "first_jev": 1565.536576,
+        "writer_ready": 8488.354369,
+        "writer_dispatch": 8819.84049,
+        "writer_sdk_result": 8845.018491,
+        "writer_reply_captured": 9317.842176,
+        "writer_completion": 10050.016994,
+        "terminal": 10118.421173
+      },
+      "requests": [
+        {
+          "route": "POST /api/live/agent/worlds/<world>/conversation/new",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 8,
+            "app_tx:COMMIT": 2,
+            "app_driver:INSERT": 3,
+            "app_driver:UPDATE": 1
+          },
+          "offsets_ms": {
+            "start": -364.650033,
+            "headers": -285.153868,
+            "final_body": -284.955876,
+            "end": -284.635545
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 13,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": -237.408091,
+            "headers": -51.939723,
+            "final_body": -51.766218,
+            "end": -51.43152
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": -3.451996,
+            "headers": 79.75944,
+            "final_body": 80.067818,
+            "end": 82.423117
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": -1.956891,
+            "headers": 157.64786,
+            "final_body": 159.640458,
+            "end": 163.177593
+          }
+        },
+        {
+          "route": "POST /api/live/agent/turn",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 3,
+            "app_driver:SELECT": 880,
+            "app_tx:COMMIT": 105,
+            "app_driver:INSERT": 15,
+            "app_driver:UPDATE": 60,
+            "fixture_provider:typesafe": 6,
+            "core_adapter:open_admitted_native_text_batch": 1,
+            "core_adapter:refresh_native_text_source_access_scope": 2,
+            "core_adapter:list_admitted_native_text_sources": 2,
+            "core_adapter:open_admitted_native_text": 2,
+            "app_driver:DELETE": 1,
+            "fixture_provider:openai": 1
+          },
+          "offsets_ms": {
+            "start": -0.017864,
+            "headers": 9.86745,
+            "final_body": 10117.756626,
+            "end": 10118.424709
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 2.028375,
+            "headers": 183.123489,
+            "final_body": 183.899515,
+            "end": 184.978389
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 9,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3003.184956,
+            "headers": 3074.401741,
+            "final_body": 3075.677695,
+            "end": 3076.041617
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 14,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": 3122.289974,
+            "headers": 3354.756305,
+            "final_body": 3354.950369,
+            "end": 3355.553881
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3124.749668,
+            "headers": 3245.842846,
+            "final_body": 3246.208922,
+            "end": 3246.789311
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/<id>/retry-context",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 11,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3402.276798,
+            "headers": 3510.804334,
+            "final_body": 3511.008046,
+            "end": 3511.363724
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 5297.43664,
+            "headers": 5472.458933,
+            "final_body": 5472.663546,
+            "end": 5472.959592
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 7563.106006,
+            "headers": 7788.332145,
+            "final_body": 7788.561515,
+            "end": 7798.336813
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 9885.866977,
+            "headers": 10048.27711,
+            "final_body": 10048.54892,
+            "end": 10100.607336
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10184.750409,
+            "headers": 10376.41973,
+            "final_body": 10378.545357,
+            "end": 10379.105528
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": 10186.358977,
+            "headers": 10263.314857,
+            "final_body": 10263.526014,
+            "end": 10266.27479
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10230.354868,
+            "headers": 10399.88112,
+            "final_body": 10400.223674,
+            "end": 10400.621119
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 15,
+            "app_tx:COMMIT": 4
+          },
+          "offsets_ms": {
+            "start": 10235.012916,
+            "headers": 10422.799042,
+            "final_body": 10423.137387,
+            "end": 10569.844283
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 18,
+            "app_tx:COMMIT": 7
+          },
+          "offsets_ms": {
+            "start": 10470.702353,
+            "headers": 10863.046397,
+            "final_body": 10863.282029,
+            "end": 10863.604023
+          }
+        }
+      ],
+      "counted_work": {
+        "app_driver:SET": 22,
+        "app_driver:SELECT": 1028,
+        "app_tx:COMMIT": 150,
+        "app_driver:INSERT": 18,
+        "app_driver:UPDATE": 61,
+        "fixture_provider:typesafe": 6,
+        "core_adapter:open_admitted_native_text_batch": 1,
+        "core_adapter:refresh_native_text_source_access_scope": 2,
+        "core_adapter:list_admitted_native_text_sources": 2,
+        "core_adapter:open_admitted_native_text": 2,
+        "app_driver:DELETE": 1,
+        "fixture_provider:openai": 1
+      },
+      "diagnostic_receipt_counts": {
+        "turn": 0,
+        "history": 0,
+        "committed_revision": 0
+      },
+      "retention": [],
+      "product_digest": "e4c55a4d2a2fa369e4a59e80402c9b480bb9fca4e6f4c0b4499839f4f4a9ac1e",
+      "browser_reopened": true,
+      "periodic_history_refresh_triggered": true,
+      "encode_ms": [],
+      "synchronous_log_ms": [],
+      "visualizer_open_to_tabs_ms": 1.1,
+      "visualizer_timeline_click_to_visible_ms": 457.1
+    },
+    {
+      "case": "source",
+      "pair": 3,
+      "diagnostics": false,
+      "from_send_ms": {
+        "dispatch": 375.6,
+        "first_jev": 2038.161,
+        "writer_ready": 8891.371,
+        "first_usable": 9285.9,
+        "saved": 10683.6
+      },
+      "clock_bridge_width_ms": 44.653,
+      "post_asgi_marks_ms": {
+        "http_body_ready": 1.001458,
+        "http_headers": 9.737917,
+        "http_response_end": 9940.490372,
+        "first_jev": 1632.563602,
+        "writer_ready": 8485.774113,
+        "writer_dispatch": 8838.699129,
+        "writer_sdk_result": 8854.938401,
+        "writer_reply_captured": 9257.239803,
+        "writer_completion": 9881.127614,
+        "terminal": 9941.015026
+      },
+      "requests": [
+        {
+          "route": "POST /api/live/agent/worlds/<world>/conversation/new",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 8,
+            "app_tx:COMMIT": 2,
+            "app_driver:INSERT": 3,
+            "app_driver:UPDATE": 1
+          },
+          "offsets_ms": {
+            "start": -378.422367,
+            "headers": -299.457008,
+            "final_body": -299.10121,
+            "end": -298.751403
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 13,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": -251.316482,
+            "headers": -58.605888,
+            "final_body": -58.377219,
+            "end": -58.076866
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": -9.671032,
+            "headers": 106.117614,
+            "final_body": 107.52803,
+            "end": 107.86393
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": -1.518609,
+            "headers": 132.974064,
+            "final_body": 133.365399,
+            "end": 134.954378
+          }
+        },
+        {
+          "route": "POST /api/live/agent/turn",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 3,
+            "app_driver:SELECT": 880,
+            "app_tx:COMMIT": 105,
+            "app_driver:INSERT": 15,
+            "app_driver:UPDATE": 60,
+            "fixture_provider:typesafe": 6,
+            "core_adapter:open_admitted_native_text_batch": 1,
+            "core_adapter:refresh_native_text_source_access_scope": 2,
+            "core_adapter:list_admitted_native_text_sources": 2,
+            "core_adapter:open_admitted_native_text": 2,
+            "app_driver:DELETE": 1,
+            "fixture_provider:openai": 1
+          },
+          "offsets_ms": {
+            "start": -0.019086,
+            "headers": 9.748377,
+            "final_body": 9940.492115,
+            "end": 9941.018562
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 0.292939,
+            "headers": 220.09908,
+            "final_body": 220.304365,
+            "end": 221.732374
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 9,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 2995.643282,
+            "headers": 3076.036952,
+            "final_body": 3076.238771,
+            "end": 3076.755921
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 14,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": 3123.465453,
+            "headers": 3404.150715,
+            "final_body": 3404.349829,
+            "end": 3404.871036
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3125.779674,
+            "headers": 3259.545122,
+            "final_body": 3261.15936,
+            "end": 3261.688793
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/<id>/retry-context",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 11,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3451.603621,
+            "headers": 3531.508403,
+            "final_body": 3531.718278,
+            "end": 3532.75908
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 5307.417284,
+            "headers": 5429.228698,
+            "final_body": 5429.446186,
+            "end": 5430.213225
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 7521.107731,
+            "headers": 7737.25062,
+            "final_body": 7738.521394,
+            "end": 7739.071626
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 9830.06723,
+            "headers": 10018.562035,
+            "final_body": 10018.767851,
+            "end": 10019.114772
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10031.521816,
+            "headers": 10154.284745,
+            "final_body": 10155.137785,
+            "end": 10155.915544
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": 10120.15954,
+            "headers": 10217.749467,
+            "final_body": 10218.117067,
+            "end": 10218.559777
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10144.507123,
+            "headers": 10244.737664,
+            "final_body": 10244.92753,
+            "end": 10245.256337
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 15,
+            "app_tx:COMMIT": 4
+          },
+          "offsets_ms": {
+            "start": 10144.80883,
+            "headers": 10252.814585,
+            "final_body": 10253.000144,
+            "end": 10362.883471
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 18,
+            "app_tx:COMMIT": 7
+          },
+          "offsets_ms": {
+            "start": 10299.3445,
+            "headers": 10612.420714,
+            "final_body": 10612.692254,
+            "end": 10613.04216
+          }
+        }
+      ],
+      "counted_work": {
+        "app_driver:SET": 22,
+        "app_driver:SELECT": 1028,
+        "app_tx:COMMIT": 150,
+        "app_driver:INSERT": 18,
+        "app_driver:UPDATE": 61,
+        "fixture_provider:typesafe": 6,
+        "core_adapter:open_admitted_native_text_batch": 1,
+        "core_adapter:refresh_native_text_source_access_scope": 2,
+        "core_adapter:list_admitted_native_text_sources": 2,
+        "core_adapter:open_admitted_native_text": 2,
+        "app_driver:DELETE": 1,
+        "fixture_provider:openai": 1
+      },
+      "diagnostic_receipt_counts": {
+        "turn": 0,
+        "history": 0,
+        "committed_revision": 0
+      },
+      "retention": [],
+      "product_digest": "e4c55a4d2a2fa369e4a59e80402c9b480bb9fca4e6f4c0b4499839f4f4a9ac1e",
+      "browser_reopened": true,
+      "periodic_history_refresh_triggered": true,
+      "encode_ms": [],
+      "synchronous_log_ms": [],
+      "visualizer_open_to_tabs_ms": 1.2,
+      "visualizer_timeline_click_to_visible_ms": 494.3
+    },
+    {
+      "case": "source",
+      "pair": 3,
+      "diagnostics": true,
+      "from_send_ms": {
+        "dispatch": 304.8,
+        "first_jev": 1914.636,
+        "writer_ready": 9092.977,
+        "first_usable": 9450.3,
+        "saved": 10856.0
+      },
+      "clock_bridge_width_ms": 44.769,
+      "post_asgi_marks_ms": {
+        "http_body_ready": 1.018912,
+        "http_headers": 9.261704,
+        "http_response_end": 10207.073092,
+        "first_jev": 1584.854188,
+        "writer_ready": 8763.195031,
+        "writer_dispatch": 9075.640932,
+        "writer_sdk_result": 9094.364335,
+        "writer_reply_captured": 9483.731752,
+        "writer_completion": 10116.529593,
+        "terminal": 10208.600397
+      },
+      "requests": [
+        {
+          "route": "POST /api/live/agent/worlds/<world>/conversation/new",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 8,
+            "app_tx:COMMIT": 2,
+            "app_driver:INSERT": 3,
+            "app_driver:UPDATE": 1
+          },
+          "offsets_ms": {
+            "start": -302.477282,
+            "headers": -240.883087,
+            "final_body": -240.595839,
+            "end": -240.133402
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 13,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": -193.380588,
+            "headers": -52.560256,
+            "final_body": -52.332068,
+            "end": -51.915637
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": -3.101868,
+            "headers": 83.281857,
+            "final_body": 85.599965,
+            "end": 86.129208
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": -2.608673,
+            "headers": 112.010108,
+            "final_body": 112.307646,
+            "end": 113.026714
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": -0.251101,
+            "headers": 122.033811,
+            "final_body": 122.410217,
+            "end": 123.136951
+          }
+        },
+        {
+          "route": "POST /api/live/agent/turn",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 3,
+            "app_driver:SELECT": 880,
+            "app_tx:COMMIT": 105,
+            "app_driver:INSERT": 15,
+            "app_driver:UPDATE": 60,
+            "fixture_provider:typesafe": 6,
+            "core_adapter:open_admitted_native_text_batch": 1,
+            "core_adapter:refresh_native_text_source_access_scope": 2,
+            "core_adapter:list_admitted_native_text_sources": 2,
+            "core_adapter:open_admitted_native_text": 2,
+            "app_driver:DELETE": 1,
+            "fixture_provider:openai": 1
+          },
+          "offsets_ms": {
+            "start": -0.008776,
+            "headers": 9.269939,
+            "final_body": 10207.074665,
+            "end": 10208.603703
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 9,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3000.065264,
+            "headers": 3075.619394,
+            "final_body": 3076.032629,
+            "end": 3078.608782
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 14,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": 3122.339236,
+            "headers": 3354.654241,
+            "final_body": 3355.694281,
+            "end": 3356.495886
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3124.652475,
+            "headers": 3252.162118,
+            "final_body": 3252.53129,
+            "end": 3253.279213
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/<id>/retry-context",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 11,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3401.318888,
+            "headers": 3492.016154,
+            "final_body": 3492.197556,
+            "end": 3492.603507
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 5303.416365,
+            "headers": 5423.0539,
+            "final_body": 5423.31525,
+            "end": 5424.175634
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 7479.979324,
+            "headers": 7657.485965,
+            "final_body": 7657.720906,
+            "end": 7659.465258
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 9798.13281,
+            "headers": 9963.693302,
+            "final_body": 9964.115453,
+            "end": 9964.730096
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10254.789723,
+            "headers": 10501.932673,
+            "final_body": 10504.394701,
+            "end": 10504.922652
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": 10259.839074,
+            "headers": 10358.794102,
+            "final_body": 10359.121486,
+            "end": 10361.083958
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10302.25344,
+            "headers": 10523.91048,
+            "final_body": 10525.908609,
+            "end": 10526.678433
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 15,
+            "app_tx:COMMIT": 4
+          },
+          "offsets_ms": {
+            "start": 10302.68025,
+            "headers": 10500.485498,
+            "final_body": 10500.936875,
+            "end": 10689.597269
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 18,
+            "app_tx:COMMIT": 7
+          },
+          "offsets_ms": {
+            "start": 10546.42215,
+            "headers": 10943.800413,
+            "final_body": 10944.18274,
+            "end": 10945.539406
+          }
+        }
+      ],
+      "counted_work": {
+        "app_driver:SET": 22,
+        "app_driver:SELECT": 1028,
+        "app_tx:COMMIT": 150,
+        "app_driver:INSERT": 18,
+        "app_driver:UPDATE": 61,
+        "fixture_provider:typesafe": 6,
+        "core_adapter:open_admitted_native_text_batch": 1,
+        "core_adapter:refresh_native_text_source_access_scope": 2,
+        "core_adapter:list_admitted_native_text_sources": 2,
+        "core_adapter:open_admitted_native_text": 2,
+        "app_driver:DELETE": 1,
+        "fixture_provider:openai": 1
+      },
+      "diagnostic_receipt_counts": {
+        "turn": 1,
+        "history": 10,
+        "committed_revision": 0
+      },
+      "retention": [
+        {
+          "complete": true,
+          "encoded_bytes": 74846,
+          "original_spans": 85,
+          "retained_spans": 85,
+          "app_rows": 60,
+          "work_rows": 99
+        },
+        {
+          "complete": true,
+          "encoded_bytes": 1028,
+          "original_spans": 0,
+          "retained_spans": 0,
+          "app_rows": 0,
+          "work_rows": 0
+        }
+      ],
+      "product_digest": "e4c55a4d2a2fa369e4a59e80402c9b480bb9fca4e6f4c0b4499839f4f4a9ac1e",
+      "browser_reopened": true,
+      "periodic_history_refresh_triggered": true,
+      "encode_ms": [
+        18.043527,
+        0.216166
+      ],
+      "synchronous_log_ms": [
+        0.493687,
+        0.453492
+      ],
+      "visualizer_open_to_tabs_ms": 1.2,
+      "visualizer_timeline_click_to_visible_ms": 465.0
+    },
+    {
+      "case": "source",
+      "pair": 4,
+      "diagnostics": true,
+      "from_send_ms": {
+        "dispatch": 360.6,
+        "first_jev": 3592.68,
+        "writer_ready": 12894.841,
+        "first_usable": 13328.2,
+        "saved": 14739.7
+      },
+      "clock_bridge_width_ms": 45.081,
+      "post_asgi_marks_ms": {
+        "http_body_ready": 0.397776,
+        "http_headers": 10.260758,
+        "http_response_end": 13981.908406,
+        "first_jev": 3206.951029,
+        "writer_ready": 12509.112387,
+        "writer_dispatch": 12889.545612,
+        "writer_sdk_result": 12908.762901,
+        "writer_reply_captured": 13260.302445,
+        "writer_completion": 13883.703507,
+        "terminal": 13982.629128
+      },
+      "requests": [
+        {
+          "route": "POST /api/live/agent/worlds/<world>/conversation/new",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 8,
+            "app_tx:COMMIT": 2,
+            "app_driver:INSERT": 3,
+            "app_driver:UPDATE": 1
+          },
+          "offsets_ms": {
+            "start": -357.995375,
+            "headers": -285.020433,
+            "final_body": -284.821339,
+            "end": -284.46468
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 13,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": -237.609897,
+            "headers": -53.150213,
+            "final_body": -52.116584,
+            "end": -51.682119
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": -4.061128,
+            "headers": 104.79923,
+            "final_body": 105.00198,
+            "end": 105.371514
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": -3.600534,
+            "headers": 183.939658,
+            "final_body": 184.171974,
+            "end": 196.536298
+          }
+        },
+        {
+          "route": "POST /api/live/agent/turn",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 3,
+            "app_driver:SELECT": 880,
+            "app_tx:COMMIT": 105,
+            "app_driver:INSERT": 15,
+            "app_driver:UPDATE": 60,
+            "fixture_provider:typesafe": 6,
+            "core_adapter:open_admitted_native_text_batch": 1,
+            "core_adapter:refresh_native_text_source_access_scope": 2,
+            "core_adapter:list_admitted_native_text_sources": 2,
+            "core_adapter:open_admitted_native_text": 2,
+            "app_driver:DELETE": 1,
+            "fixture_provider:openai": 1
+          },
+          "offsets_ms": {
+            "start": -0.011642,
+            "headers": 10.26705,
+            "final_body": 13981.910269,
+            "end": 13982.632435
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 6.420274,
+            "headers": 148.792496,
+            "final_body": 149.020143,
+            "end": 149.675122
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 9,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3000.814944,
+            "headers": 3209.204026,
+            "final_body": 3243.331404,
+            "end": 3256.1869
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 14,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": 3293.212124,
+            "headers": 3888.865676,
+            "final_body": 3889.037909,
+            "end": 3889.640489
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3295.384009,
+            "headers": 3623.213886,
+            "final_body": 3623.713654,
+            "end": 3624.073269
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/<id>/retry-context",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 11,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3959.499677,
+            "headers": 4279.335739,
+            "final_body": 4279.933841,
+            "end": 4280.429921
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 5679.71234,
+            "headers": 5980.701919,
+            "final_body": 5980.938213,
+            "end": 5981.310401
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 8052.556487,
+            "headers": 8345.521934,
+            "final_body": 8347.525734,
+            "end": 8348.017175
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 10401.506674,
+            "headers": 10552.622889,
+            "final_body": 10552.934433,
+            "end": 10553.265384
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 12644.599453,
+            "headers": 12874.74645,
+            "final_body": 12874.91116,
+            "end": 12886.503616
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 14119.66976,
+            "headers": 14287.306985,
+            "final_body": 14288.881849,
+            "end": 14289.698421
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": 14123.060731,
+            "headers": 14174.87687,
+            "final_body": 14175.153649,
+            "end": 14176.874518
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 14166.712125,
+            "headers": 14309.822181,
+            "final_body": 14310.023508,
+            "end": 14310.368716
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 15,
+            "app_tx:COMMIT": 4
+          },
+          "offsets_ms": {
+            "start": 14167.873533,
+            "headers": 14326.547024,
+            "final_body": 14326.73151,
+            "end": 14442.335919
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 18,
+            "app_tx:COMMIT": 7
+          },
+          "offsets_ms": {
+            "start": 14375.766795,
+            "headers": 14714.007481,
+            "final_body": 14714.51344,
+            "end": 14714.968414
+          }
+        }
+      ],
+      "counted_work": {
+        "app_driver:SET": 23,
+        "app_driver:SELECT": 1035,
+        "app_tx:COMMIT": 152,
+        "app_driver:INSERT": 18,
+        "app_driver:UPDATE": 61,
+        "fixture_provider:typesafe": 6,
+        "core_adapter:open_admitted_native_text_batch": 1,
+        "core_adapter:refresh_native_text_source_access_scope": 2,
+        "core_adapter:list_admitted_native_text_sources": 2,
+        "core_adapter:open_admitted_native_text": 2,
+        "app_driver:DELETE": 1,
+        "fixture_provider:openai": 1
+      },
+      "diagnostic_receipt_counts": {
+        "turn": 1,
+        "history": 10,
+        "committed_revision": 0
+      },
+      "retention": [
+        {
+          "complete": true,
+          "encoded_bytes": 75163,
+          "original_spans": 85,
+          "retained_spans": 85,
+          "app_rows": 60,
+          "work_rows": 99
+        },
+        {
+          "complete": true,
+          "encoded_bytes": 1028,
+          "original_spans": 0,
+          "retained_spans": 0,
+          "app_rows": 0,
+          "work_rows": 0
+        }
+      ],
+      "product_digest": "e4c55a4d2a2fa369e4a59e80402c9b480bb9fca4e6f4c0b4499839f4f4a9ac1e",
+      "browser_reopened": true,
+      "periodic_history_refresh_triggered": true,
+      "encode_ms": [
+        16.839479,
+        0.191299
+      ],
+      "synchronous_log_ms": [
+        0.77867,
+        0.313578
+      ],
+      "visualizer_open_to_tabs_ms": 1.1,
+      "visualizer_timeline_click_to_visible_ms": 450.3
+    },
+    {
+      "case": "source",
+      "pair": 4,
+      "diagnostics": false,
+      "from_send_ms": {
+        "dispatch": 367.4,
+        "first_jev": 2035.515,
+        "writer_ready": 8442.499,
+        "first_usable": 8794.2,
+        "saved": 10085.0
+      },
+      "clock_bridge_width_ms": 44.634,
+      "post_asgi_marks_ms": {
+        "http_body_ready": 1.368717,
+        "http_headers": 14.115569,
+        "http_response_end": 9382.832708,
+        "first_jev": 1640.546112,
+        "writer_ready": 8047.529885,
+        "writer_dispatch": 8353.004285,
+        "writer_sdk_result": 8376.524165,
+        "writer_reply_captured": 8751.378602,
+        "writer_completion": 9323.316093,
+        "terminal": 9383.41986
+      },
+      "requests": [
+        {
+          "route": "POST /api/live/agent/worlds/<world>/conversation/new",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 8,
+            "app_tx:COMMIT": 2,
+            "app_driver:INSERT": 3,
+            "app_driver:UPDATE": 1
+          },
+          "offsets_ms": {
+            "start": -366.955131,
+            "headers": -287.26895,
+            "final_body": -287.094072,
+            "end": -286.598973
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 13,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": -239.569271,
+            "headers": -57.344511,
+            "final_body": -55.320094,
+            "end": -53.645302
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": -7.21815,
+            "headers": 99.817304,
+            "final_body": 100.040593,
+            "end": 103.053084
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": -4.84006,
+            "headers": 124.83783,
+            "final_body": 125.014541,
+            "end": 127.473674
+          }
+        },
+        {
+          "route": "POST /api/live/agent/turn",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 3,
+            "app_driver:SELECT": 880,
+            "app_tx:COMMIT": 105,
+            "app_driver:INSERT": 15,
+            "app_driver:UPDATE": 60,
+            "fixture_provider:typesafe": 6,
+            "core_adapter:open_admitted_native_text_batch": 1,
+            "core_adapter:refresh_native_text_source_access_scope": 2,
+            "core_adapter:list_admitted_native_text_sources": 2,
+            "core_adapter:open_admitted_native_text": 2,
+            "app_driver:DELETE": 1,
+            "fixture_provider:openai": 1
+          },
+          "offsets_ms": {
+            "start": -0.021731,
+            "headers": 14.130697,
+            "final_body": 9382.83411,
+            "end": 9383.423647
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 0.323487,
+            "headers": 130.340572,
+            "final_body": 130.571996,
+            "end": 131.229459
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 9,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 2996.527669,
+            "headers": 3065.878291,
+            "final_body": 3066.035857,
+            "end": 3066.339247
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 14,
+            "app_tx:COMMIT": 5
+          },
+          "offsets_ms": {
+            "start": 3112.264025,
+            "headers": 3395.341893,
+            "final_body": 3395.637137,
+            "end": 3396.005127
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3115.647222,
+            "headers": 3236.928079,
+            "final_body": 3237.125649,
+            "end": 3237.501745
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/<id>/retry-context",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 11,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 3442.917518,
+            "headers": 3518.010092,
+            "final_body": 3518.358586,
+            "end": 3518.824951
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 5306.205305,
+            "headers": 5523.071378,
+            "final_body": 5523.275741,
+            "end": 5523.599749
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 7631.57634,
+            "headers": 7787.165745,
+            "final_body": 7787.373204,
+            "end": 7788.188583
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 9475.112142,
+            "headers": 9621.224781,
+            "final_body": 9621.381434,
+            "end": 9621.663073
+          }
+        },
+        {
+          "route": "GET /api/live/media/images/preparations/list",
+          "status": 200,
+          "counts": {
+            "app_driver:SELECT": 2,
+            "app_tx:COMMIT": 1
+          },
+          "offsets_ms": {
+            "start": 9477.037985,
+            "headers": 9527.665115,
+            "final_body": 9527.835084,
+            "end": 9528.159091
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/build-proposals",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 7,
+            "app_tx:COMMIT": 2
+          },
+          "offsets_ms": {
+            "start": 9519.541847,
+            "headers": 9640.880282,
+            "final_body": 9641.121384,
+            "end": 9642.599437
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversations/active/messages",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 2,
+            "app_driver:SELECT": 15,
+            "app_tx:COMMIT": 4
+          },
+          "offsets_ms": {
+            "start": 9520.381912,
+            "headers": 9653.715579,
+            "final_body": 9654.059374,
+            "end": 9751.736804
+          }
+        },
+        {
+          "route": "GET /api/live/agent/worlds/<world>/conversation",
+          "status": 200,
+          "counts": {
+            "app_driver:SET": 1,
+            "app_driver:SELECT": 18,
+            "app_tx:COMMIT": 7
+          },
+          "offsets_ms": {
+            "start": 9711.184203,
+            "headers": 9982.160639,
+            "final_body": 9982.397674,
+            "end": 9982.828472
+          }
+        }
+      ],
+      "counted_work": {
+        "app_driver:SET": 21,
+        "app_driver:SELECT": 1021,
+        "app_tx:COMMIT": 148,
+        "app_driver:INSERT": 18,
+        "app_driver:UPDATE": 61,
+        "fixture_provider:typesafe": 6,
+        "core_adapter:open_admitted_native_text_batch": 1,
+        "core_adapter:refresh_native_text_source_access_scope": 2,
+        "core_adapter:list_admitted_native_text_sources": 2,
+        "core_adapter:open_admitted_native_text": 2,
+        "app_driver:DELETE": 1,
+        "fixture_provider:openai": 1
+      },
+      "diagnostic_receipt_counts": {
+        "turn": 0,
+        "history": 0,
+        "committed_revision": 0
+      },
+      "retention": [],
+      "product_digest": "e4c55a4d2a2fa369e4a59e80402c9b480bb9fca4e6f4c0b4499839f4f4a9ac1e",
+      "browser_reopened": true,
+      "periodic_history_refresh_triggered": true,
+      "encode_ms": [],
+      "synchronous_log_ms": [],
+      "visualizer_open_to_tabs_ms": 1.0,
+      "visualizer_timeline_click_to_visible_ms": 482.6
+    }
+  ],
+  "pairs": [
+    {
+      "case": "source",
+      "pair": 0,
+      "matched": false,
+      "method": "matched requests by route, status and counted work",
+      "same_get_counts_by_checkpoint": {
+        "first_jev": true,
+        "writer_ready": true,
+        "whole": false
+      },
+      "extra_gets_by_checkpoint": {
+        "first_jev": {},
+        "writer_ready": {},
+        "whole": {
+          "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace": 1
+        }
+      },
+      "delta_ms": {
+        "dispatch": 10.3,
+        "first_jev": 430.952,
+        "writer_ready": 715.582,
+        "first_usable": 1226.7,
+        "saved": 1338.3
+      },
+      "encode_ms": [
+        14.723109,
+        0.155201
+      ],
+      "synchronous_sink_ms": [
+        1.431155,
+        0.345829
+      ],
+      "clock_bridge_width_ms": [
+        44.689,
+        44.889
+      ],
+      "both_triggered_poll": true,
+      "same_get_work_by_checkpoint": {
+        "first_jev": true,
+        "writer_ready": true
+      }
+    },
+    {
+      "case": "source",
+      "pair": 1,
+      "matched": true,
+      "method": "matched requests by route, status and counted work",
+      "same_get_counts_by_checkpoint": {
+        "first_jev": true,
+        "writer_ready": true,
+        "whole": true
+      },
+      "extra_gets_by_checkpoint": {
+        "first_jev": {},
+        "writer_ready": {},
+        "whole": {}
+      },
+      "delta_ms": {
+        "dispatch": -17.9,
+        "first_jev": 75.638,
+        "writer_ready": -728.989,
+        "first_usable": -734.7,
+        "saved": -782.7
+      },
+      "encode_ms": [
+        13.437497,
+        0.246783
+      ],
+      "synchronous_sink_ms": [
+        1.405537,
+        0.147667
+      ],
+      "clock_bridge_width_ms": [
+        44.886,
+        44.727
+      ],
+      "both_triggered_poll": true,
+      "same_get_work_by_checkpoint": {
+        "first_jev": true,
+        "writer_ready": true
+      }
+    },
+    {
+      "case": "source",
+      "pair": 2,
+      "matched": true,
+      "method": "matched requests by route, status and counted work",
+      "same_get_counts_by_checkpoint": {
+        "first_jev": true,
+        "writer_ready": true,
+        "whole": true
+      },
+      "extra_gets_by_checkpoint": {
+        "first_jev": {},
+        "writer_ready": {},
+        "whole": {}
+      },
+      "delta_ms": {
+        "dispatch": -10.9,
+        "first_jev": 129.461,
+        "writer_ready": 107.917,
+        "first_usable": 108.3,
+        "saved": -61.5
+      },
+      "encode_ms": [
+        13.981789,
+        0.148258
+      ],
+      "synchronous_sink_ms": [
+        0.981842,
+        0.150824
+      ],
+      "clock_bridge_width_ms": [
+        44.804,
+        44.6
+      ],
+      "both_triggered_poll": true,
+      "same_get_work_by_checkpoint": {
+        "first_jev": true,
+        "writer_ready": true
+      }
+    },
+    {
+      "case": "source",
+      "pair": 3,
+      "matched": true,
+      "method": "matched requests by route, status and counted work",
+      "same_get_counts_by_checkpoint": {
+        "first_jev": true,
+        "writer_ready": true,
+        "whole": true
+      },
+      "extra_gets_by_checkpoint": {
+        "first_jev": {},
+        "writer_ready": {},
+        "whole": {}
+      },
+      "delta_ms": {
+        "dispatch": -70.8,
+        "first_jev": -123.524,
+        "writer_ready": 201.606,
+        "first_usable": 164.4,
+        "saved": 172.4
+      },
+      "encode_ms": [
+        18.043527,
+        0.216166
+      ],
+      "synchronous_sink_ms": [
+        0.493687,
+        0.453492
+      ],
+      "clock_bridge_width_ms": [
+        44.769,
+        44.653
+      ],
+      "both_triggered_poll": true,
+      "same_get_work_by_checkpoint": {
+        "first_jev": true,
+        "writer_ready": true
+      }
+    },
+    {
+      "case": "source",
+      "pair": 4,
+      "matched": false,
+      "method": "matched requests by route, status and counted work",
+      "same_get_counts_by_checkpoint": {
+        "first_jev": false,
+        "writer_ready": false,
+        "whole": false
+      },
+      "extra_gets_by_checkpoint": {
+        "first_jev": {
+          "GET /api/live/agent/worlds/<world>/conversations/active/messages": 1
+        },
+        "writer_ready": {
+          "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace": 1
+        },
+        "whole": {
+          "GET /api/live/agent/worlds/<world>/conversation/turns/<id>/context-trace": 2
+        }
+      },
+      "delta_ms": {
+        "dispatch": -6.8,
+        "first_jev": 1557.164,
+        "writer_ready": 4452.342,
+        "first_usable": 4534.0,
+        "saved": 4654.7
+      },
+      "encode_ms": [
+        16.839479,
+        0.191299
+      ],
+      "synchronous_sink_ms": [
+        0.77867,
+        0.313578
+      ],
+      "clock_bridge_width_ms": [
+        45.081,
+        44.634
+      ],
+      "both_triggered_poll": true,
+      "same_get_work_by_checkpoint": {
+        "first_jev": false,
+        "writer_ready": false
+      }
+    }
+  ],
+  "statistics": {
+    "source": {
+      "all_completed_pairs": {
+        "pair_indices": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "endpoints": {
+          "dispatch": {
+            "n": 5,
+            "median_ms": -10.9,
+            "range_ms": [
+              -70.8,
+              10.3
+            ],
+            "mean_ms": -19.22,
+            "paired_standard_error_ms": 13.706,
+            "mean_ci95_ms": [
+              -57.268,
+              18.828
+            ],
+            "detectable_at_80pct_power_ms": 49.589
+          },
+          "first_jev": {
+            "n": 5,
+            "median_ms": 129.461,
+            "range_ms": [
+              -123.524,
+              1557.164
+            ],
+            "mean_ms": 413.938,
+            "paired_standard_error_ms": 299.29,
+            "mean_ci95_ms": [
+              -416.892,
+              1244.768
+            ],
+            "detectable_at_80pct_power_ms": 1082.833
+          },
+          "writer_ready": {
+            "n": 5,
+            "median_ms": 201.606,
+            "range_ms": [
+              -728.989,
+              4452.342
+            ],
+            "mean_ms": 949.692,
+            "paired_standard_error_ms": 905.802,
+            "mean_ci95_ms": [
+              -1564.815,
+              3464.198
+            ],
+            "detectable_at_80pct_power_ms": 3277.192
+          },
+          "first_usable": {
+            "n": 5,
+            "median_ms": 164.4,
+            "range_ms": [
+              -734.7,
+              4534.0
+            ],
+            "mean_ms": 1059.74,
+            "paired_standard_error_ms": 922.639,
+            "mean_ci95_ms": [
+              -1501.505,
+              3620.985
+            ],
+            "detectable_at_80pct_power_ms": 3338.107
+          },
+          "saved": {
+            "n": 5,
+            "median_ms": 172.4,
+            "range_ms": [
+              -782.7,
+              4654.7
+            ],
+            "mean_ms": 1064.24,
+            "paired_standard_error_ms": 960.218,
+            "mean_ci95_ms": [
+              -1601.325,
+              3729.805
+            ],
+            "detectable_at_80pct_power_ms": 3474.068
+          }
+        }
+      },
+      "matched_whole_request_work": {
+        "pair_indices": [
+          1,
+          2,
+          3
+        ],
+        "endpoints": {
+          "dispatch": {
+            "n": 3,
+            "median_ms": -17.9,
+            "range_ms": [
+              -70.8,
+              -10.9
+            ],
+            "mean_ms": -33.2,
+            "paired_standard_error_ms": 18.908,
+            "mean_ci95_ms": [
+              -114.562,
+              48.162
+            ],
+            "detectable_at_80pct_power_ms": 97.283
+          },
+          "first_jev": {
+            "n": 3,
+            "median_ms": 75.638,
+            "range_ms": [
+              -123.524,
+              129.461
+            ],
+            "mean_ms": 27.192,
+            "paired_standard_error_ms": 76.943,
+            "mean_ci95_ms": [
+              -303.894,
+              358.277
+            ],
+            "detectable_at_80pct_power_ms": 395.871
+          },
+          "writer_ready": {
+            "n": 3,
+            "median_ms": 107.917,
+            "range_ms": [
+              -728.989,
+              201.606
+            ],
+            "mean_ms": -139.822,
+            "paired_standard_error_ms": 295.822,
+            "mean_ci95_ms": [
+              -1412.746,
+              1133.102
+            ],
+            "detectable_at_80pct_power_ms": 1522.006
+          },
+          "first_usable": {
+            "n": 3,
+            "median_ms": 108.3,
+            "range_ms": [
+              -734.7,
+              164.4
+            ],
+            "mean_ms": -154.0,
+            "paired_standard_error_ms": 290.801,
+            "mean_ci95_ms": [
+              -1405.318,
+              1097.318
+            ],
+            "detectable_at_80pct_power_ms": 1496.173
+          },
+          "saved": {
+            "n": 3,
+            "median_ms": -61.5,
+            "range_ms": [
+              -782.7,
+              172.4
+            ],
+            "mean_ms": -223.933,
+            "paired_standard_error_ms": 287.427,
+            "mean_ci95_ms": [
+              -1460.731,
+              1012.864
+            ],
+            "detectable_at_80pct_power_ms": 1478.811
+          }
+        }
+      },
+      "matched_whole_request_work_and_checkpoints": {
+        "pair_indices": [
+          1,
+          2,
+          3
+        ],
+        "endpoints": {
+          "dispatch": {
+            "n": 3,
+            "median_ms": -17.9,
+            "range_ms": [
+              -70.8,
+              -10.9
+            ],
+            "mean_ms": -33.2,
+            "paired_standard_error_ms": 18.908,
+            "mean_ci95_ms": [
+              -114.562,
+              48.162
+            ],
+            "detectable_at_80pct_power_ms": 97.283
+          },
+          "first_jev": {
+            "n": 3,
+            "median_ms": 75.638,
+            "range_ms": [
+              -123.524,
+              129.461
+            ],
+            "mean_ms": 27.192,
+            "paired_standard_error_ms": 76.943,
+            "mean_ci95_ms": [
+              -303.894,
+              358.277
+            ],
+            "detectable_at_80pct_power_ms": 395.871
+          },
+          "writer_ready": {
+            "n": 3,
+            "median_ms": 107.917,
+            "range_ms": [
+              -728.989,
+              201.606
+            ],
+            "mean_ms": -139.822,
+            "paired_standard_error_ms": 295.822,
+            "mean_ci95_ms": [
+              -1412.746,
+              1133.102
+            ],
+            "detectable_at_80pct_power_ms": 1522.006
+          },
+          "first_usable": {
+            "n": 3,
+            "median_ms": 108.3,
+            "range_ms": [
+              -734.7,
+              164.4
+            ],
+            "mean_ms": -154.0,
+            "paired_standard_error_ms": 290.801,
+            "mean_ci95_ms": [
+              -1405.318,
+              1097.318
+            ],
+            "detectable_at_80pct_power_ms": 1496.173
+          },
+          "saved": {
+            "n": 3,
+            "median_ms": -61.5,
+            "range_ms": [
+              -782.7,
+              172.4
+            ],
+            "mean_ms": -223.933,
+            "paired_standard_error_ms": 287.427,
+            "mean_ci95_ms": [
+              -1460.731,
+              1012.864
+            ],
+            "detectable_at_80pct_power_ms": 1478.811
+          }
+        }
+      }
+    }
+  },
+  "browser_component": {
+    "source_bundle_sha256": "facd20da99b58599fac39184bac310cf45a9fb5947f7e16e584628f156d85502",
+    "sample_sha256": "8dd6cfa91c6b1e6581f001bace2b9747a4d0045d15c39d496f704754a9334b45",
+    "batch_iterations": 500,
+    "mark_counts": {
+      "on": 7,
+      "off": 0
+    },
+    "batches_us_per_iteration": [
+      {
+        "on": 22.200000047683716,
+        "off": 0.39999985694885254
+      },
+      {
+        "off": 0.6000001430511475,
+        "on": 22.199999809265137
+      },
+      {
+        "on": 22.40000009536743,
+        "off": 0.40000009536743164
+      },
+      {
+        "off": 0.19999980926513672,
+        "on": 21.200000047683716
+      },
+      {
+        "on": 21.799999952316284,
+        "off": 0.20000004768371582
+      },
+      {
+        "off": 0.20000004768371582,
+        "on": 21.799999952316284
+      },
+      {
+        "on": 21.200000047683716,
+        "off": 0.20000004768371582
+      },
+      {
+        "off": 0.39999985694885254,
+        "on": 21.800000190734863
+      },
+      {
+        "on": 21.199999809265137,
+        "off": 0.20000004768371582
+      },
+      {
+        "off": 0.7999999523162842,
+        "on": 21.200000047683716
+      },
+      {
+        "on": 21.600000143051147,
+        "off": 0.39999985694885254
+      },
+      {
+        "off": 0.20000004768371582,
+        "on": 21.200000047683716
+      },
+      {
+        "on": 21.59999990463257,
+        "off": 0.20000004768371582
+      },
+      {
+        "off": 0.40000009536743164,
+        "on": 21
+      },
+      {
+        "on": 21.799999952316284,
+        "off": 0.20000004768371582
+      },
+      {
+        "off": 0.19999980926513672,
+        "on": 21.40000009536743
+      },
+      {
+        "on": 21.59999990463257,
+        "off": 0.40000009536743164
+      },
+      {
+        "off": 0.20000004768371582,
+        "on": 21.59999990463257
+      },
+      {
+        "on": 21.600000143051147,
+        "off": 0.19999980926513672
+      },
+      {
+        "off": 0.8000001907348633,
+        "on": 21.59999990463257
+      },
+      {
+        "on": 21.40000009536743,
+        "off": 0.39999985694885254
+      },
+      {
+        "off": 0.20000004768371582,
+        "on": 21.200000047683716
+      },
+      {
+        "on": 21.200000047683716,
+        "off": 0.39999985694885254
+      },
+      {
+        "off": 0.20000004768371582,
+        "on": 21.59999990463257
+      }
+    ],
+    "on_minus_off_median_us": 21.2,
+    "on_minus_off_range_us": [
+      20.4,
+      22.0
+    ]
+  },
+  "host_qualification": {
+    "same_healthy_image": true,
+    "isolated_worker_and_owned_app_removed": true,
+    "live_request_log_lines_during_sample": 127,
+    "live_turn_timing_log_lines_during_sample": 0
+  }
+}
