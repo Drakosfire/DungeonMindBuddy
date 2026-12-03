@@ -33,7 +33,7 @@ RECOVERY_KEYWORD_GUIDANCE = (
 )
 
 
-def acknowledged_keyword_catalog(turn):
+def acknowledged_keyword_catalog(turn, *, scope_sha256=None):
     """Reuse admitted choices; do not require execution ownership for plain listings."""
     from .native_retrieval import native_selection_types, scope_digest
     handles = {handle for event in turn.graph_context_execution.events
@@ -41,11 +41,11 @@ def acknowledged_keyword_catalog(turn):
         for handle in event.selected_handles if handle.startswith(KEYWORD_PREFIX)}
     if not handles:
         return {}
-    catalog = keyword_catalog(turn.user_text, scope_digest(turn))
+    catalog = keyword_catalog(turn.user_text, scope_sha256 if scope_sha256 is not None else scope_digest(turn))
     return {handle: word for handle, word in catalog.items() if handle in handles}
 
 
-def retained_keyword_candidates(turn):
+def retained_keyword_candidates(turn, *, scope_sha256=None):
     from .jev_retrieval_contract import RetrievalCandidate
     return tuple(RetrievalCandidate(handle=handle, label=word, kind=RETAINED_KEYWORD_KIND)
-        for handle, word in acknowledged_keyword_catalog(turn).items())
+        for handle, word in acknowledged_keyword_catalog(turn, scope_sha256=scope_sha256).items())

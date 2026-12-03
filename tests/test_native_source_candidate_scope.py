@@ -214,7 +214,7 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch):
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
     from application_state.agent_conversation.native_plan_assertions import NativeEpisodeCampaignFocusV1
-    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation, _NativeSourceView
 
     anchor = ("artifact-a", "revision-a")
     other = ("artifact-b", "revision-b")
@@ -229,9 +229,9 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch):
     nav._source_display = {anchor: display("first", "session-2"), other: display("second", "session-3")}
     nav._direct_sources = {}
     nav._source_choices = lambda: {}
-    nav.expansion_handle = lambda: "expand"
-    nav._expanded = lambda: False
-    nav._selected_keywords = lambda: set()
+    nav.expansion_handle = lambda _view: "expand"
+    nav._expanded = lambda _view: False
+    nav._selected_keywords = lambda _view: set()
     monkeypatch.setattr(native_corpus, "request_source_discovery_enabled", lambda *_: True)
 
     catalogs, matches, candidates = [], [], []
@@ -244,13 +244,41 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch):
             label=pair[0], kind="Exact source section"))
     search = Row(catalogs=catalogs, matches=matches)
     expected = {candidates[0].handle, "expand"}
-    assert {row.handle for row in nav._scoped_offers(candidates, search)} == expected
+    assert {row.handle for row in nav._scoped_offers(candidates, search, view=_NativeSourceView(turn, None))} == expected
     monkeypatch.setattr(native_corpus, "request_source_discovery_enabled", lambda *_: False)
-    assert {row.handle for row in nav._scoped_offers(candidates, search)} == expected
-    nav._selected_keywords = lambda: {"unmatched"}
-    assert {row.handle for row in nav._scoped_offers(candidates, search)} == expected
-    nav._expanded = lambda: True
-    assert nav._scoped_offers(candidates, search) == tuple(candidates)
+    assert {row.handle for row in nav._scoped_offers(candidates, search, view=_NativeSourceView(turn, None))} == expected
+    nav._selected_keywords = lambda _view: {"unmatched"}
+    assert {row.handle for row in nav._scoped_offers(candidates, search, view=_NativeSourceView(turn, None))} == expected
+    nav._expanded = lambda _view: True
+    assert nav._scoped_offers(candidates, search, view=_NativeSourceView(turn, None)) == tuple(candidates)
+
+
+def test_source_ballot_keeps_one_turn_and_refreshes_on_next_call(monkeypatch):
+    from types import SimpleNamespace as Row
+    from apps.live_control_server.services import corpus_source_navigation as source
+
+    first = Row(revision=1)
+    next_turn = Row(revision=2)
+    fence = Row(turn=first)
+    nav = source.NativeBodyNavigation.__new__(source.NativeBodyNavigation)
+    nav.adapter = Row(fence=fence)
+    bindings = []
+
+    def bind(turn):
+        bindings.append(turn)
+        return source._NativeSourceView(turn, None)
+
+    def offered(*, view):
+        fence.turn = next_turn
+        return (view.turn.revision,)
+
+    monkeypatch.setattr(source, '_navigation_view', bind)
+    monkeypatch.setattr(nav, 'offered', offered)
+    monkeypatch.setattr(nav, 'examined', lambda *, view: (view.turn.revision,))
+
+    assert nav.ballot_rows() == ((1,), (1,))
+    assert nav.ballot_rows() == ((2,), (2,))
+    assert bindings == [first, next_turn]
 
 
 @pytest.mark.parametrize("question,preferred", [
@@ -284,7 +312,7 @@ def test_opening_session_navigation_offers_early_recaps_and_expands_to_later(mon
     from application_state.agent_conversation import native_corpus
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
-    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation, _NativeSourceView
 
     pairs = [(f'artifact-{number}',f'revision-{number}') for number in (1,3,5,12,29)]
     receipt = SurfaceNativeContextReceiptV1.model_construct(native_query=Row(episode_campaign_focus=None,named_recap_bound=None))
@@ -300,8 +328,8 @@ def test_opening_session_navigation_offers_early_recaps_and_expands_to_later(mon
     if mode=='opened':
         source=Row(artifact=Row(source_artifact_id=pairs[3][0]),revision=Row(source_revision_id=pairs[3][1]))
         turn.graph_context_execution.events=(native_corpus.NativeAuthoredSourceReadV1.model_construct(catalog=Row(source=source)),)
-    nav._direct_sources = {}; nav._source_choices = lambda: {}; nav.expansion_handle = lambda:'expand'
-    nav._expanded = lambda:False; nav._selected_keywords = lambda:{'player'} if selected_keyword else set()
+    nav._direct_sources = {}; nav._source_choices = lambda: {}; nav.expansion_handle = lambda _view:'expand'
+    nav._expanded = lambda _view:False; nav._selected_keywords = lambda _view:{'player'} if selected_keyword else set()
     monkeypatch.setattr(native_corpus,'request_source_discovery_enabled',lambda *_:True)
     catalogs,matches,candidates=[],[],[]
     for index,pair in enumerate(pairs):
@@ -314,9 +342,9 @@ def test_opening_session_navigation_offers_early_recaps_and_expands_to_later(mon
     expected={row.handle for row in candidates[:3]}
     if mode!='cutoff':expected.add('expand')
     if mode in {'named','opened'}:expected.add(candidates[3].handle)
-    assert {row.handle for row in nav._scoped_offers(candidates,search)}==expected
-    nav._expanded=lambda:True
-    assert nav._scoped_offers(candidates,search)==tuple(candidates[:3] if mode=='cutoff' else candidates)
+    assert {row.handle for row in nav._scoped_offers(candidates, search, view=_NativeSourceView(turn, None))}==expected
+    nav._expanded=lambda _view:True
+    assert nav._scoped_offers(candidates, search, view=_NativeSourceView(turn, None))==tuple(candidates[:3] if mode=='cutoff' else candidates)
 
 
 @pytest.mark.parametrize('question,opened,expected', [
@@ -337,7 +365,7 @@ def test_opening_navigation_keeps_explicit_source_through_all_heuristic_narrowin
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
     from application_state.agent_conversation.native_plan_assertions import NativeEpisodeCampaignFocusV1
-    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation, _NativeSourceView
 
     early=('early','rev-early'); later=('later','rev-later'); other=('other','rev-other')
     focus=(NativeEpisodeCampaignFocusV1(predecessor_id='before',successor_id='after',relationship_id='edge',
@@ -355,8 +383,8 @@ def test_opening_navigation_keeps_explicit_source_through_all_heuristic_narrowin
     if mode=='no-early-named':early_display['status']='unavailable'
     later_display=display('campaign-c2','session-12');later_display['label']='The Siege of Amber'
     nav._source_display={early:early_display,later:later_display,other:display('campaign-c1','session-20')}
-    nav._direct_sources={};nav._source_choices=lambda:{};nav.expansion_handle=lambda:'expand'
-    nav._expanded=lambda:False;nav._selected_keywords=lambda:set()
+    nav._direct_sources={};nav._source_choices=lambda:{};nav.expansion_handle=lambda _view:'expand'
+    nav._expanded=lambda _view:False;nav._selected_keywords=lambda _view:set()
     monkeypatch.setattr(native_corpus,'request_source_discovery_enabled',lambda *_:True)
     catalogs=[];matches=[];candidates=[]
     for index,pair in enumerate((early,later,other)):
@@ -365,5 +393,5 @@ def test_opening_navigation_keeps_explicit_source_through_all_heuristic_narrowin
             source=Row(artifact=Row(source_artifact_id=pair[0]),revision=Row(source_revision_id=pair[1]))))
         matches.append(Row(catalog_sha256=digest,section_id=section,matched_terms=('unrelated',) if pair==later else ('first','three','sessions'),distinctiveness_rank=3))
         candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest,section),label=pair[0],kind='Exact source section'))
-    offers=nav._scoped_offers(candidates,Row(catalogs=catalogs,matches=matches))
+    offers=nav._scoped_offers(candidates, Row(catalogs=catalogs,matches=matches), view=_NativeSourceView(turn, None))
     assert candidates[1].handle in {row.handle for row in offers}

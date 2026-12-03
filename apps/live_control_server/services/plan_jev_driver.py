@@ -169,7 +169,7 @@ class PlanJevDriver:
             kind="Saved authored Worldbuilding page; read its exact current saved text, not played truth. New connected-page review needs a relevant saved page origin.")
             for handle, page in self.related_saved_pages.items() if handle not in self.attempted_related_pages)
 
-    def offered(self, *, object_catalog=None):
+    def offered(self, *, object_catalog=None, source_view=None):
         if self.finished or self._variant_approval() or self._plan_conversation_only():
             return ()
         if self._plan_saved_page_only():
@@ -207,7 +207,8 @@ class PlanJevDriver:
         result.extend(self._saved_build_sections())
         result.extend(self._related_saved_page_candidates())
         result.extend(self._saved_statblock_candidates())
-        result.extend(self.native_sources.offered())
+        result.extend(self.native_sources.offered(view=source_view) if source_view is not None
+                      else self.native_sources.offered())
         return tuple(result)
 
     def _saved_build_sections(self):
@@ -829,7 +830,11 @@ class PlanJevDriver:
                 for event in self.adapter._broker_execution().events
                 if isinstance(event, BuildSavedStatblockReadV1) and event.handle in self.saved_statblocks
             )
-        examined.extend(self.native_sources.examined())
+        from .corpus_source_navigation import NativeBodyNavigation
+
+        source_view = self.native_sources.projection_view() if isinstance(self.native_sources, NativeBodyNavigation) else None
+        examined.extend(self.native_sources.examined(view=source_view) if source_view is not None
+                        else self.native_sources.examined())
         from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
         query = getattr(self.adapter, 'native_query', None)
         object_catalog = None
@@ -840,7 +845,7 @@ class PlanJevDriver:
         else:
             examined.extend(self._native_statement_examined())
             examined.extend(self._native_assertion_examined())
-        candidates = self.offered() if object_catalog is None else self.offered(object_catalog=object_catalog)
+        candidates = self.offered(object_catalog=object_catalog, source_view=source_view)
         return dict(candidates=candidates, dialogue=self.dialogue,
             examined_candidates=examined, allowed_operations=operations)
 
@@ -941,8 +946,9 @@ class PlanJevDriver:
                           for identity in records}
                 offers = object_candidates(object_catalog, **attempts)
                 examined = object_candidates(object_catalog, examined=True, opened=opened, **attempts)
-            candidates = [*offers, *sources.offered()]
-            reviewed = [*examined, *sources.examined()]
+            source_offers, source_examined = sources.ballot_rows()
+            candidates = [*offers, *source_offers]
+            reviewed = [*examined, *source_examined]
             for handle, page in pages.items():
                 (reviewed if handle in read_pages else candidates).append(RetrievalCandidate(
                     handle=handle, label=page.title, kind='Saved authored Worldbuilding page'))

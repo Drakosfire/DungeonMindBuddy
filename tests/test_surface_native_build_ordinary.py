@@ -3205,13 +3205,13 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
         offered = NativeBodyNavigation.offered
 
-        def track_selected_offer(navigation):
+        def track_selected_offer(navigation, **kwargs):
             events = navigation.adapter.fence.turn.graph_context_execution.events
             selection = next((event for event in reversed(events)
                               if event.kind == "native_retrieval_selected_v2"), None)
             if selection is not None and selection.operation == "select_candidates" and not physical_reads:
                 offer_checks_before_read.append(selection.event_id)
-            return offered(navigation)
+            return offered(navigation, **kwargs)
 
         monkeypatch.setattr(NativeBodyNavigation, "offered", track_selected_offer)
 
