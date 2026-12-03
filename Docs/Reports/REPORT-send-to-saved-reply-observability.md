@@ -266,6 +266,12 @@ On `6b03ecc1821`, a signed-in Plan source turn took **89.2 ms** from the end of 
 
 The verified writer packet was ready **27.920 s** after server ingress. The browser recorded dispatch at **221.9 ms**, terminal receipt at **42.463 s**, and saved render at **42.829 s** from Send. The answer reported partial retrieval. The same durable reply and cited passage reopened after reload, and the quoted sentence was visible in the source reader.
 
+#### Locked App batch closure
+
+In a retained signed-in Build source turn on `74592964f94`, App's `conclude_native_read_batch` took **1,058.3 ms**. The existing counter durations summed to **808.7 ms** and can overlap. Their sum leaves at least **249.6 ms** outside the counted work at the recorder's displayed precision. The operation recorded four connections, 24 SELECT tags, two mutation tags and one explicit commit. [Baseline operation and receipt hashes](evidence/live-build-locked-batch-baseline-74592964f94.json)
+
+The locked closure path now records the existing producer's Turn owner binding and proof of successful selected reads. Pending Build also records its access-scope construction, both current-access callbacks and the Rules closure gate. A replayed closure still verifies its identity and returns before repeating the selected-read proof. Failures end their own intervals at the existing refusal boundary. App child intervals use the existing bounded primary and companion records, separately from the host-side snapshot and closure proof above. Nested driver and validation measures need an interval union. [Closure producer](../../src/application_state/agent_conversation/native_batch_completion.py) · [Locked App owner](../../src/application_state/agent_conversation/service.py)
+
 ## Production matrix after shared source instrumentation
 
 In the historical Build source capture on this release, Jev dispatch-to-headers covered **2.541 s** of the **75.795 s** before writer-ready. Named App intervals covered **47.846 s**, and **10.829 s** of the pre-writer window fell outside the retained timed intervals. The cap omitted 17 ordinary spans. Treat this as coverage evidence for that revision. [Instrumentation and deployment](https://github.com/Drakosfire/DungeonMindBuddy/pull/5528)

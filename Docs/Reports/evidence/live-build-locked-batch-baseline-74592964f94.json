@@ -1,0 +1,61 @@
+{
+  "serving_revision": "74592964f94f8b34983f778868aa4b3f0c01ed7c",
+  "durable_turn_id": "1429e99e-bcee-400a-b266-ae572f9bf406",
+  "trace_id": "agent-trace-1f1766cd466d",
+  "retained_original_sha256": {
+    "post": "91ac84dd9b937f987b04eb963fb228653ed2d69622764ab558516d7d24f860fd",
+    "primary": "0bd5603d50d7ce4a78e7a2ab2a4c109ded0a719421a20c8bc398e4e22b0c45fd",
+    "app_companion": null
+  },
+  "post_relative_window_ms": [
+    19401.2,
+    20459.5
+  ],
+  "measured_wall_ms": 1058.3,
+  "operation": "conclude_native_read_batch",
+  "metric_totals": {
+    "commit": {
+      "count": 1,
+      "elapsed_ms": 1.8,
+      "failures": 0
+    },
+    "connection": {
+      "count": 4,
+      "elapsed_ms": 110.1,
+      "failures": 0
+    },
+    "execution_validation": {
+      "count": 2,
+      "elapsed_ms": 316.7,
+      "failures": 0
+    },
+    "locked_load": {
+      "count": 3,
+      "elapsed_ms": 69.2,
+      "failures": 0
+    },
+    "sql_mutation": {
+      "count": 2,
+      "elapsed_ms": 3.7,
+      "failures": 0
+    },
+    "sql_select": {
+      "count": 24,
+      "elapsed_ms": 166.2,
+      "failures": 0
+    },
+    "turn_decode_validation": {
+      "count": 1,
+      "elapsed_ms": 126.6,
+      "failures": 0
+    },
+    "write_readback": {
+      "count": 1,
+      "elapsed_ms": 14.4,
+      "failures": 0
+    }
+  },
+  "metric_sum_ms": 808.7,
+  "elapsed_outside_recorded_metrics_at_least_ms": 249.6,
+  "note": "Child metrics can overlap. The wall minus their sum is a lower bound at the recorder's displayed precision."
+}

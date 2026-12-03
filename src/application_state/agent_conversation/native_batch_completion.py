@@ -5,6 +5,7 @@ or completeness of unselected World knowledge. It performs no IO or model call.
 """
 from . import types as t
 from .native_retrieval import NativeReadBatchConcludedV1
+from ..storage_observation import storage_phase
 
 
 def selected_read_closure(receipt, execution, selection_event_id, *, before_sequence=None,
@@ -174,7 +175,8 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
 
 def conclude_selected_batch(turn, *, event_id, selection_event_id, exhausted_continuation=None):
     from .native_retrieval import owner
-    receipt, execution = owner(turn)
+    with storage_phase("native_batch_owner_binding"):
+        receipt, execution = owner(turn)
     prior = next((e for e in execution.events if e.event_id == event_id), None)
     if prior is not None:
         if (type(prior) is not NativeReadBatchConcludedV1
@@ -182,10 +184,11 @@ def conclude_selected_batch(turn, *, event_id, selection_event_id, exhausted_con
                 or prior.exhausted_continuation != exhausted_continuation):
             raise ValueError('Read-batch conclusion replay changed identity')
         return prior
-    reads = selected_read_closure(receipt, execution, selection_event_id,
-        exhausted_continuation=exhausted_continuation)
-    if reads is None:
-        raise ValueError('Selected read batch has no proven prospective completion')
-    return NativeReadBatchConcludedV1(event_id=event_id, sequence=len(execution.events),
-        selection_event_id=selection_event_id, read_event_ids=reads,
-        exhausted_continuation=exhausted_continuation)
+    with storage_phase("native_batch_read_proof"):
+        reads = selected_read_closure(receipt, execution, selection_event_id,
+            exhausted_continuation=exhausted_continuation)
+        if reads is None:
+            raise ValueError('Selected read batch has no proven prospective completion')
+        return NativeReadBatchConcludedV1(event_id=event_id, sequence=len(execution.events),
+            selection_event_id=selection_event_id, read_event_ids=reads,
+            exhausted_continuation=exhausted_continuation)
