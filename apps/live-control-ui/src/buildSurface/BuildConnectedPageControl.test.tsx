@@ -164,7 +164,7 @@ it('distinguishes same-name canonical people before review',async()=>{
  expect(screen.getByRole('option',{name:'Existing: Brin (ent:other-brin)'})).toBeInTheDocument();
 });
 
-it('hosts relationships and origin only in Source actions, without a generation action',async()=>{
+it('hosts relationships and origin only in Page details, without a generation action',async()=>{
  const request={operation_id:'33333333-3333-4333-8333-333333333333',world_id:'elderwyld',title:'Brin’s Blacksmithy',origin:{document_id:source,revision:31,content_sha256:'a'.repeat(64)},place:{node_id:null,label:'Brin’s Blacksmithy',kind:'location'},person:{node_id:'ent:brin',label:'Brin',kind:'npc'},relationships:['owns','operates'],mode:'scaffold',instructions:''} as ConnectedPageIntent;
  state.session.record={...state.session.record,document_id:page,connected_page_operation_id:request.operation_id};
  vi.mocked(api.readConnectedPageForPage).mockResolvedValue(operation(request,'complete'));
