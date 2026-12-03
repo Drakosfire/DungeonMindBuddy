@@ -8,7 +8,7 @@
 
 **The original 15.497 s was a residual outside named App rows.** In the original Build trace, **32.404 s** elapsed between the selected-source response body and final evidence-selection dispatch. **16.907 s** lay inside named App intervals. Later traces measured source reads, offer construction, settlement and writer preparation on comparable call paths. On one later Build turn, four direct-source grant and observation calls occupied **12.969 s**. Execution validation and Turn decoding and validation alone accounted for **5.024 s of disjoint child time**. The original trace lacks the child timestamps needed to assign that historical residual precisely. [Original interval ledger](#exact-ledger-between-jev-attempts-4-and-5) · [App batch decomposition](#direct-source-batch-settlement)
 
-**A saved-only request can still pay for fresh preparation.** The signed-in Play control asked for a fact from the saved scene and excluded outside search. After intent, it still spent **1.859 s** in preparation start and settlement, source authority and the Graph query, with zero fresh materializations. Saved Plan controls skipped fresh source and Graph preparation. The ordinary Build control retained its source-scope and prior-body checks and recorded no fresh materialization. The traces establish the paths those requests took. They leave the exact Play intent label, and the end-to-end saving from a skip, unmeasured. [Saved-context controls](#saved-context-controls-across-surfaces) · [Play preparation and guard](#current-play-anchored-control)
+**Saved-scene Play now skips fresh preparation.** On the corrected release, the signed-in Play control accepted `discuss`, used one Jev call and skipped source and Graph preparation. The earlier sample used two calls and spent **1.859 s** in preparation. The external recap control accepted `read_source`, used three calls and reopened the source after reload. Its writer-ready time increased from **29.307 s** to **39.211 s** across the two live samples. [Saved-context controls](#saved-context-controls-across-surfaces) · [Corrected Play intent live acceptance](#corrected-play-intent-live-acceptance)
 
 **Writer-ready, provider delivery, and saved render are separate boundaries.** A Build base-reply acceptance took **10.294 s**, including **6.20 s** in locked output proof and binding validation after **3.978 s** of earlier host normalization. In a different Build turn, seven full-history and seven retry-context GETs accounted for **35.309 s** of aggregate browser request time and counted **98 App connections, 189 SELECT tags, and 49 commits** while the turn was running. That was overlapping work. The active-message response supplied the saved frame while a full-history read was still outstanding. These observations identify expensive delivery work and its owners. They leave the impact of overlapping reads on the POST unresolved. [Locked completion](#locked-base-reply-acceptance-in-production) · [Full-history and retry receipts](#full-history-and-build-retry-context-receipts)
 
@@ -1548,6 +1548,24 @@ The exact opening request and durable choice establish that Jev selected `read_s
 All **11** captured browser history request IDs matched server receipts. The six active-message reads recorded **24 connections, 58 SELECT tags, and 12 commits** across their timed App scopes. The five full-history reads recorded **50 connections, 75 SELECT tags, and 25 commits**. Refresh six returned the active-message page used for the saved DOM. Both of its GETs began after the POST body was sent on the host clock. The first nine GETs overlapped the POST and are accounted for separately from foreground POST coverage.
 
 The first saved-scene menu revision in #5762 changed the saved-only choice to `discuss` in an isolated Jev contrast. It also changed the explicit recap request to `discuss`, which would skip the external lookup in Buddy. The previous menu selected `read_source` for both. With the revised distinction between evidence scope and reply destination, Jev selected `discuss` for the two saved-scene checks and `read_source` for the named recap and Rules checks. These were eight single opening calls on Jev 1.14.0, with 4,130 reported input and 480 output tokens. The receipt contains no reported dollar cost. The contrast isolates the decision and leaves live retrieval, exact citation reopen and end-to-end timing to ordinary signed-in acceptance. [Exact opening-only contrast](evidence/play-opening-source-scope-contrast.json)
+
+#### Corrected Play intent live acceptance
+
+Two ordinary signed-in Play turns on `b5dc7c45ef2` used the retained questions and the same admitted Run revision and digest. The saved-scene question selected `discuss` and opened no fresh sources. The recap question selected `read_source` and performed two materializations. The browser reopened both saved replies under their original durable turn IDs. The recap citation opened the original full document and displayed the exact quoted sentence after reload. The opening requests matched the corrected isolated comparison by SHA-256. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47138241997) · [Live receipts and provider usage](evidence/live-play-source-scope-b5dc7c45ef2.json)
+
+| Boundary or count | Saved-scene request | External recap request |
+| --- | ---: | ---: |
+| Browser Send to dispatch | 6.8 ms | 1.7 ms |
+| POST ingress to first Jev | 2.718 s | 5.398 s |
+| POST ingress to verified writer-ready | 5.519 s | 39.211 s |
+| Browser Send to saved render | 10.673 s | 52.112 s |
+| Jev calls | 1 | 3 |
+| Source and Graph preparation | 0 ms | 4,121.0 ms |
+| Source materializations | 0 | 2 |
+| Foreground App SELECT tags / commits | 156 / 28 | 508 / 60 |
+| Writer request UTF-8 bytes | 9,267 | 161,105 |
+
+The earlier saved-scene turn used two Jev calls, spent **1.859 s** in fresh preparation and reached verified writer-ready in **8.436 s**. The earlier recap repeat used three Jev calls and two materializations and reached writer-ready in **29.307 s**, faster than this live recap sample. First Jev alone started **3.037 s** later in the new recap sample. Preserve these as observed differences across serving revisions and independent model decisions. They demonstrate the preparation skip and retained external acquisition on the corrected routes. A production speed estimate and independent citation byte parity require matched evidence beyond these two browser reopens. [Earlier saved-scene turn](evidence/live-play-anchored-580b0fd7573.json) · [Earlier recap repeat](evidence/live-play-source-ba360d4f6ac.json)
 
 #### Current Play source turns
 

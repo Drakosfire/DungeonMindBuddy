@@ -149,6 +149,8 @@ Qualify the saved-scene request through ordinary Play with zero World preparatio
 
 Treat evidence scope and reply destination as independent. An explicit request to consult a named recap or Rules still requires source acquisition when the user asks for the reply in chat and leaves the scene unchanged. The first menu revision handled the saved-scene control but misclassified the recap in the isolated provider check. Keep both sides of the contrast in route and live qualification. [Exact opening-only contrast](../Reports/evidence/play-opening-source-scope-contrast.json)
 
+On deployed #5764, the same saved-scene question selected discussion, skipped both preparation owners and reopened the saved excerpt. The named recap question selected source lookup, performed two materializations and reopened the quoted sentence from the full recap after reload. These two live controls qualify the route and preserve the broader writer-off cohort gate. [Live acceptance](../Reports/REPORT-send-to-saved-reply-observability.md#corrected-play-intent-live-acceptance)
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.
