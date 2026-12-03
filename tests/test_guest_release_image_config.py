@@ -245,7 +245,7 @@ def test_serving_parent_requires_ancestor_with_identical_tree(tmp_path):
         os.chdir(original)
 
 
-def test_main_successor_accepts_only_documentation_serving_overlay(tmp_path, monkeypatch):
+def test_main_successor_preserves_serving_overlay_outside_docs(tmp_path, monkeypatch):
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("verify_buddy_main", SCRIPT.parent / "verify_buddy_serving_release.py")
@@ -277,6 +277,10 @@ def test_main_successor_accepts_only_documentation_serving_overlay(tmp_path, mon
     runtime = commit("src/app.py", "serving runtime change\n")
     with pytest.raises(ValueError, match="outside Markdown"):
         module.verify_main(revision=candidate, parent=runtime, branch="")
+    git("checkout", "-q", "--detach", candidate)
+    commit("src/app.py", "serving runtime change\n")
+    carried_forward = commit("src/retrieval.py", "next retrieval change\n")
+    module.verify_main(revision=carried_forward, parent=runtime, branch="")
     git("checkout", "-q", "--detach", base)
     runtime_only = commit("src/app.py", "runtime only\n")
     with pytest.raises(ValueError, match="outside Markdown"):
