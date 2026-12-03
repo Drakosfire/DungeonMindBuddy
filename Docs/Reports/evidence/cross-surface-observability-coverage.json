@@ -1,0 +1,785 @@
+{
+  "clock": "host monotonic offsets from POST ingress; browser marks reported separately where present",
+  "partition_arithmetic_step_ms": 0.001,
+  "source_boundary_precision": "The arithmetic step does not improve the precision of source measurements. Retained App and provider offsets often resolve to 0.1 ms.",
+  "bounds": "App residuals are per operation. Summing potentially overlapping metrics gives an upper bound on covered time, and therefore a lower bound on uncovered time.",
+  "cases": [
+    {
+      "case": "Build anchored",
+      "ledger": "live-build-anchored-6b03ecc1821.json",
+      "selector": null,
+      "ledger_sha256": "dd2189b63946e33b3f9e7d14f8c418320b6529a01d5a62e4ed67f5029b271551",
+      "revision": "6b03ecc182174ca5906695a9d0a2d6b2e877dc6d",
+      "trace_id": "agent-trace-ab26663f948c",
+      "clock": {
+        "browser_dispatch_from_send_ms": 6.0,
+        "browser_saved_from_send_ms": 11427.1,
+        "host_first_jev_from_ingress_ms": 1780.3,
+        "host_writer_ready_from_ingress_ms": 7570.9,
+        "host_durable_from_ingress_ms": 10947.3,
+        "host_post_body_from_ingress_ms": 10981.2
+      },
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 26,
+        "original_jev_transport_attempts": 2,
+        "original_model_calls": 3,
+        "original_retrieval_work_intervals": 28,
+        "original_spans": 49,
+        "scope": "allowlisted_metadata"
+      },
+      "aggregate_window": "post_to_final_body",
+      "aggregate": {
+        "start_ms": 0.0,
+        "end_ms": 10981.2,
+        "elapsed_ms": 10981.2,
+        "partition_ms": {
+          "app_only": 4390.6,
+          "app_and_other": 2271.5,
+          "other_only": 4084.603,
+          "unassigned": 234.497
+        }
+      },
+      "windows": {
+        "ingress_to_first_jev": {
+          "start_ms": 0.0,
+          "end_ms": 1780.3,
+          "elapsed_ms": 1780.3,
+          "partition_ms": {
+            "app_only": 0.0,
+            "app_and_other": 1171.0,
+            "other_only": 501.764,
+            "unassigned": 107.536
+          }
+        },
+        "first_jev_to_writer_ready": {
+          "start_ms": 1780.3,
+          "end_ms": 7570.9,
+          "elapsed_ms": 5790.6,
+          "partition_ms": {
+            "app_only": 3518.7,
+            "app_and_other": 618.5,
+            "other_only": 1534.139,
+            "unassigned": 119.261
+          }
+        },
+        "writer_ready_to_durable": {
+          "start_ms": 7570.9,
+          "end_ms": 10947.3,
+          "elapsed_ms": 3376.4,
+          "partition_ms": {
+            "app_only": 871.9,
+            "app_and_other": 482.0,
+            "other_only": 2020.0,
+            "unassigned": 2.5
+          }
+        },
+        "durable_to_final_body": {
+          "start_ms": 10947.3,
+          "end_ms": 10981.2,
+          "elapsed_ms": 33.9,
+          "partition_ms": {
+            "app_only": 0.0,
+            "app_and_other": 0.0,
+            "other_only": 28.7,
+            "unassigned": 5.2
+          }
+        }
+      },
+      "jev_attempts": 2,
+      "summed_jev_dispatch_to_body_ms": 1413.2,
+      "largest_single_app_residual_lower_bounds": [
+        {
+          "operation": "capture_prepared_prompt",
+          "start_ms": 7422.6,
+          "end_ms": 7570.8,
+          "operation_elapsed_ms": 148.2,
+          "reported_metric_sum_ms": 135.3,
+          "minimum_ms_outside_reported_metrics": 12.9
+        },
+        {
+          "operation": "durable_turn_accept",
+          "start_ms": 609.8,
+          "end_ms": 882.7,
+          "operation_elapsed_ms": 272.9,
+          "reported_metric_sum_ms": 261.5,
+          "minimum_ms_outside_reported_metrics": 11.4
+        },
+        {
+          "operation": "capture_prepared_prompt",
+          "start_ms": 3838.6,
+          "end_ms": 3997.2,
+          "operation_elapsed_ms": 158.6,
+          "reported_metric_sum_ms": 148.7,
+          "minimum_ms_outside_reported_metrics": 9.9
+        }
+      ]
+    },
+    {
+      "case": "Build source required",
+      "ledger": "live-build-source-turn-51d76c0e846.json",
+      "selector": null,
+      "ledger_sha256": "b9ed294f028f4a6be6e1f574e2c7f90f74987332c803d9fa70cd3879b082272f",
+      "revision": "51d76c0e8462a52429d42c340222bdda0e0c57c8",
+      "trace_id": "agent-trace-a93276d70304",
+      "clock": {
+        "browser_dispatch_from_send_ms": null,
+        "browser_saved_from_send_ms": null,
+        "host_first_jev_from_ingress_ms": 1962.2,
+        "host_writer_ready_from_ingress_ms": 81617.4,
+        "host_durable_from_ingress_ms": 98747.8,
+        "host_post_body_from_ingress_ms": 99851.8
+      },
+      "retention": {
+        "complete": false,
+        "original_app_storage_operations": 69,
+        "original_jev_transport_attempts": 6,
+        "original_model_calls": 7,
+        "original_retrieval_work_intervals": 104,
+        "original_spans": 97,
+        "scope": "allowlisted_metadata"
+      },
+      "aggregate_window": "post_to_final_body",
+      "aggregate": {
+        "start_ms": 0.0,
+        "end_ms": 99851.8,
+        "elapsed_ms": 99851.8,
+        "partition_ms": {
+          "app_only": 27501.9,
+          "app_and_other": 36797.135,
+          "other_only": 33660.385,
+          "unassigned": 1892.38
+        }
+      },
+      "windows": {
+        "ingress_to_first_jev": {
+          "start_ms": 0.0,
+          "end_ms": 1962.2,
+          "elapsed_ms": 1962.2,
+          "partition_ms": {
+            "app_only": 0.0,
+            "app_and_other": 1208.0,
+            "other_only": 609.863,
+            "unassigned": 144.337
+          }
+        },
+        "first_jev_to_writer_ready": {
+          "start_ms": 1962.2,
+          "end_ms": 81617.4,
+          "elapsed_ms": 79655.2,
+          "partition_ms": {
+            "app_only": 23078.8,
+            "app_and_other": 28436.235,
+            "other_only": 26428.122,
+            "unassigned": 1712.043
+          }
+        },
+        "writer_ready_to_durable": {
+          "start_ms": 81617.4,
+          "end_ms": 98747.8,
+          "elapsed_ms": 17130.4,
+          "partition_ms": {
+            "app_only": 4423.1,
+            "app_and_other": 7152.9,
+            "other_only": 5533.3,
+            "unassigned": 21.1
+          }
+        },
+        "durable_to_final_body": {
+          "start_ms": 98747.8,
+          "end_ms": 99851.8,
+          "elapsed_ms": 1104.0,
+          "partition_ms": {
+            "app_only": 0.0,
+            "app_and_other": 0.0,
+            "other_only": 1089.1,
+            "unassigned": 14.9
+          }
+        }
+      },
+      "jev_attempts": 6,
+      "summed_jev_dispatch_to_body_ms": 6506.9,
+      "largest_single_app_residual_lower_bounds": [
+        {
+          "operation": "record_native_source_progress",
+          "start_ms": 31332.5,
+          "end_ms": 32605.3,
+          "operation_elapsed_ms": 1272.8,
+          "reported_metric_sum_ms": 34.4,
+          "minimum_ms_outside_reported_metrics": 1238.4
+        },
+        {
+          "operation": "observe_native_body_search",
+          "start_ms": 28834.5,
+          "end_ms": 31326.5,
+          "operation_elapsed_ms": 2492.0,
+          "reported_metric_sum_ms": 1408.9,
+          "minimum_ms_outside_reported_metrics": 1083.1
+        },
+        {
+          "operation": "authorize_native_body_search",
+          "start_ms": 23917.9,
+          "end_ms": 28059.8,
+          "operation_elapsed_ms": 4141.9,
+          "reported_metric_sum_ms": 3138.2,
+          "minimum_ms_outside_reported_metrics": 1003.7
+        }
+      ]
+    },
+    {
+      "case": "Plan anchored",
+      "ledger": "send-to-saved-reply-ledger-v1.json",
+      "selector": "plan-anchor",
+      "ledger_sha256": "4cb842ce0818d31f1e0e3fd8a354ddc3536b11041c650bfd4a3c4775d31a7f62",
+      "revision": "74b14d64bfd20364d755b4ed0c6931324efdb3e4",
+      "trace_id": "agent-trace-056a07bb4afe",
+      "clock": {
+        "browser_dispatch_from_send_ms": 477.7,
+        "browser_saved_from_send_ms": 24747.2,
+        "host_first_jev_from_ingress_ms": 3348.3,
+        "host_writer_ready_from_ingress_ms": 17299.4,
+        "host_durable_from_ingress_ms": 23271.2,
+        "host_post_body_from_ingress_ms": 23436.7
+      },
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 24,
+        "original_jev_transport_attempts": 2,
+        "original_model_calls": 3,
+        "original_retrieval_work_intervals": 38,
+        "original_spans": 52,
+        "scope": "allowlisted_metadata"
+      },
+      "aggregate_window": "post_to_final_body",
+      "aggregate": {
+        "start_ms": 0.0,
+        "end_ms": 23436.7,
+        "elapsed_ms": 23436.7,
+        "partition_ms": {
+          "app_only": 11928.764,
+          "app_and_other": 4766.036,
+          "other_only": 6058.116,
+          "unassigned": 683.784
+        }
+      },
+      "windows": {
+        "ingress_to_first_jev": {
+          "start_ms": 0.0,
+          "end_ms": 3348.3,
+          "elapsed_ms": 3348.3,
+          "partition_ms": {
+            "app_only": 507.464,
+            "app_and_other": 1724.136,
+            "other_only": 874.216,
+            "unassigned": 242.484
+          }
+        },
+        "first_jev_to_writer_ready": {
+          "start_ms": 3348.3,
+          "end_ms": 17299.4,
+          "elapsed_ms": 13951.1,
+          "partition_ms": {
+            "app_only": 8540.0,
+            "app_and_other": 1784.3,
+            "other_only": 3198.3,
+            "unassigned": 428.5
+          }
+        },
+        "writer_ready_to_durable": {
+          "start_ms": 17299.4,
+          "end_ms": 23271.2,
+          "elapsed_ms": 5971.8,
+          "partition_ms": {
+            "app_only": 2881.3,
+            "app_and_other": 1257.6,
+            "other_only": 1829.1,
+            "unassigned": 3.8
+          }
+        },
+        "durable_to_final_body": {
+          "start_ms": 23271.2,
+          "end_ms": 23436.7,
+          "elapsed_ms": 165.5,
+          "partition_ms": {
+            "app_only": 0.0,
+            "app_and_other": 0.0,
+            "other_only": 156.5,
+            "unassigned": 9.0
+          }
+        }
+      },
+      "jev_attempts": 2,
+      "summed_jev_dispatch_to_body_ms": 2959.7,
+      "largest_single_app_residual_lower_bounds": [
+        {
+          "operation": "writer_completion",
+          "start_ms": 22013.2,
+          "end_ms": 23271.1,
+          "operation_elapsed_ms": 1257.9,
+          "reported_metric_sum_ms": 671.2,
+          "minimum_ms_outside_reported_metrics": 586.7
+        },
+        {
+          "operation": "record_plan_requested_work_selection",
+          "start_ms": 11817.1,
+          "end_ms": 14027.2,
+          "operation_elapsed_ms": 2210.1,
+          "reported_metric_sum_ms": 1847.7,
+          "minimum_ms_outside_reported_metrics": 362.4
+        },
+        {
+          "operation": "authorize_native_writer",
+          "start_ms": 15463.5,
+          "end_ms": 16594.2,
+          "operation_elapsed_ms": 1130.7,
+          "reported_metric_sum_ms": 903.4,
+          "minimum_ms_outside_reported_metrics": 227.3
+        }
+      ]
+    },
+    {
+      "case": "Plan source required",
+      "ledger": "live-plan-source-580b0fd7573.json",
+      "selector": null,
+      "ledger_sha256": "600f38d0e81655568cf7c1e850ef2d0f923e48fdf246322abc397a04a8091098",
+      "revision": "580b0fd7573630bf1f3c936e48c4a9c1b256c3fb",
+      "trace_id": "agent-trace-79aebbca7388",
+      "clock": {
+        "browser_dispatch_from_send_ms": 249.8,
+        "browser_saved_from_send_ms": 33149.6,
+        "host_first_jev_from_ingress_ms": 2050.6,
+        "host_writer_ready_from_ingress_ms": 23853.6,
+        "host_durable_from_ingress_ms": 31566.1,
+        "host_post_body_from_ingress_ms": 31904.2
+      },
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 43,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 56,
+        "original_spans": 80,
+        "scope": "allowlisted_metadata"
+      },
+      "aggregate_window": "post_to_final_body",
+      "aggregate": {
+        "start_ms": 0.0,
+        "end_ms": 31904.2,
+        "elapsed_ms": 31904.2,
+        "partition_ms": {
+          "app_only": 16177.486,
+          "app_and_other": 6280.614,
+          "other_only": 8974.274,
+          "unassigned": 471.826
+        }
+      },
+      "windows": {
+        "ingress_to_first_jev": {
+          "start_ms": 0.0,
+          "end_ms": 2050.6,
+          "elapsed_ms": 2050.6,
+          "partition_ms": {
+            "app_only": 448.786,
+            "app_and_other": 1113.714,
+            "other_only": 405.228,
+            "unassigned": 82.872
+          }
+        },
+        "first_jev_to_writer_ready": {
+          "start_ms": 2050.6,
+          "end_ms": 23853.6,
+          "elapsed_ms": 21803.0,
+          "partition_ms": {
+            "app_only": 13303.6,
+            "app_and_other": 1945.5,
+            "other_only": 6180.546,
+            "unassigned": 373.354
+          }
+        },
+        "writer_ready_to_durable": {
+          "start_ms": 23853.6,
+          "end_ms": 31566.1,
+          "elapsed_ms": 7712.5,
+          "partition_ms": {
+            "app_only": 2425.1,
+            "app_and_other": 3221.4,
+            "other_only": 2060.2,
+            "unassigned": 5.8
+          }
+        },
+        "durable_to_final_body": {
+          "start_ms": 31566.1,
+          "end_ms": 31904.2,
+          "elapsed_ms": 338.1,
+          "partition_ms": {
+            "app_only": 0.0,
+            "app_and_other": 0.0,
+            "other_only": 328.3,
+            "unassigned": 9.8
+          }
+        }
+      },
+      "jev_attempts": 3,
+      "summed_jev_dispatch_to_body_ms": 2951.3,
+      "largest_single_app_residual_lower_bounds": [
+        {
+          "operation": "durable_turn_accept",
+          "start_ms": 474.3,
+          "end_ms": 890.4,
+          "operation_elapsed_ms": 416.1,
+          "reported_metric_sum_ms": 326.1,
+          "minimum_ms_outside_reported_metrics": 90.0
+        },
+        {
+          "operation": "capture_prepared_prompt",
+          "start_ms": 3865.3,
+          "end_ms": 4112.2,
+          "operation_elapsed_ms": 246.9,
+          "reported_metric_sum_ms": 191.3,
+          "minimum_ms_outside_reported_metrics": 55.6
+        },
+        {
+          "operation": "authorize_plan_jev_provider",
+          "start_ms": 13392.6,
+          "end_ms": 14876.4,
+          "operation_elapsed_ms": 1483.8,
+          "reported_metric_sum_ms": 1431.2,
+          "minimum_ms_outside_reported_metrics": 52.6
+        }
+      ]
+    },
+    {
+      "case": "Play anchored",
+      "ledger": "live-play-anchored-580b0fd7573.json",
+      "selector": null,
+      "ledger_sha256": "88381ec8ab87de2fee41349e0e7c15132fc892686d18c80daa037fbf062f2fcf",
+      "revision": "580b0fd7573630bf1f3c936e48c4a9c1b256c3fb",
+      "trace_id": "agent-trace-aa53f91c5915",
+      "clock": {
+        "browser_dispatch_from_send_ms": 3.9,
+        "browser_saved_from_send_ms": 14076.3,
+        "host_first_jev_from_ingress_ms": 2040.1,
+        "host_writer_ready_from_ingress_ms": 8436.4,
+        "host_durable_from_ingress_ms": 13620.6,
+        "host_post_body_from_ingress_ms": 13696.7
+      },
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 25,
+        "original_jev_transport_attempts": 2,
+        "original_model_calls": 3,
+        "original_retrieval_work_intervals": 52,
+        "original_spans": 64,
+        "scope": "allowlisted_metadata"
+      },
+      "aggregate_window": "post_to_final_body",
+      "aggregate": {
+        "start_ms": 0.0,
+        "end_ms": 13696.7,
+        "elapsed_ms": 13696.7,
+        "partition_ms": {
+          "app_only": 3851.8,
+          "app_and_other": 3497.0,
+          "other_only": 6276.789,
+          "unassigned": 71.111
+        }
+      },
+      "windows": {
+        "ingress_to_first_jev": {
+          "start_ms": 0.0,
+          "end_ms": 2040.1,
+          "elapsed_ms": 2040.1,
+          "partition_ms": {
+            "app_only": 30.5,
+            "app_and_other": 1316.8,
+            "other_only": 649.489,
+            "unassigned": 43.311
+          }
+        },
+        "first_jev_to_writer_ready": {
+          "start_ms": 2040.1,
+          "end_ms": 8436.4,
+          "elapsed_ms": 6396.3,
+          "partition_ms": {
+            "app_only": 2508.4,
+            "app_and_other": 788.4,
+            "other_only": 3078.5,
+            "unassigned": 21.0
+          }
+        },
+        "writer_ready_to_durable": {
+          "start_ms": 8436.4,
+          "end_ms": 13620.6,
+          "elapsed_ms": 5184.2,
+          "partition_ms": {
+            "app_only": 1312.9,
+            "app_and_other": 1391.8,
+            "other_only": 2475.9,
+            "unassigned": 3.6
+          }
+        },
+        "durable_to_final_body": {
+          "start_ms": 13620.6,
+          "end_ms": 13696.7,
+          "elapsed_ms": 76.1,
+          "partition_ms": {
+            "app_only": 0.0,
+            "app_and_other": 0.0,
+            "other_only": 72.9,
+            "unassigned": 3.2
+          }
+        }
+      },
+      "jev_attempts": 2,
+      "summed_jev_dispatch_to_body_ms": 1213.6,
+      "largest_single_app_residual_lower_bounds": [
+        {
+          "operation": "capture_prepared_prompt",
+          "start_ms": 8264.9,
+          "end_ms": 8436.3,
+          "operation_elapsed_ms": 171.4,
+          "reported_metric_sum_ms": 77.5,
+          "minimum_ms_outside_reported_metrics": 93.9
+        },
+        {
+          "operation": "capture_prepared_prompt",
+          "start_ms": 1531.1,
+          "end_ms": 1696.6,
+          "operation_elapsed_ms": 165.5,
+          "reported_metric_sum_ms": 112.7,
+          "minimum_ms_outside_reported_metrics": 52.8
+        },
+        {
+          "operation": "writer_draft_capture",
+          "start_ms": 12102.6,
+          "end_ms": 12196.9,
+          "operation_elapsed_ms": 94.3,
+          "reported_metric_sum_ms": 74.5,
+          "minimum_ms_outside_reported_metrics": 19.8
+        }
+      ]
+    },
+    {
+      "case": "Play source required",
+      "ledger": "live-play-source-ba360d4f6ac.json",
+      "selector": "repeat_after_conversation_switch",
+      "ledger_sha256": "cae116311e68c9230e0c8eb5b4c834fbc2582b3fbc7e7ede80c8692c88b1a969",
+      "revision": "ba360d4f6ace421a21e41ae05796ee8d9b390390",
+      "trace_id": "agent-trace-8838b79dffd4",
+      "clock": {
+        "browser_dispatch_from_send_ms": 3.7,
+        "browser_saved_from_send_ms": 41753.1,
+        "host_first_jev_from_ingress_ms": 2361.4,
+        "host_writer_ready_from_ingress_ms": 29307.0,
+        "host_durable_from_ingress_ms": 41047.4,
+        "host_post_body_from_ingress_ms": 41325.2
+      },
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 44,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 77,
+        "original_spans": 80,
+        "scope": "allowlisted_metadata"
+      },
+      "aggregate_window": "post_to_final_body",
+      "aggregate": {
+        "start_ms": 0.0,
+        "end_ms": 41325.2,
+        "elapsed_ms": 41325.2,
+        "partition_ms": {
+          "app_only": 15937.1,
+          "app_and_other": 13462.925,
+          "other_only": 11683.959,
+          "unassigned": 241.216
+        }
+      },
+      "windows": {
+        "ingress_to_first_jev": {
+          "start_ms": 0.0,
+          "end_ms": 2361.4,
+          "elapsed_ms": 2361.4,
+          "partition_ms": {
+            "app_only": 30.2,
+            "app_and_other": 1468.3,
+            "other_only": 823.684,
+            "unassigned": 39.216
+          }
+        },
+        "first_jev_to_writer_ready": {
+          "start_ms": 2361.4,
+          "end_ms": 29307.0,
+          "elapsed_ms": 26945.6,
+          "partition_ms": {
+            "app_only": 10699.2,
+            "app_and_other": 6987.925,
+            "other_only": 9068.975,
+            "unassigned": 189.5
+          }
+        },
+        "writer_ready_to_durable": {
+          "start_ms": 29307.0,
+          "end_ms": 41047.4,
+          "elapsed_ms": 11740.4,
+          "partition_ms": {
+            "app_only": 5207.7,
+            "app_and_other": 5006.7,
+            "other_only": 1517.3,
+            "unassigned": 8.7
+          }
+        },
+        "durable_to_final_body": {
+          "start_ms": 41047.4,
+          "end_ms": 41325.2,
+          "elapsed_ms": 277.8,
+          "partition_ms": {
+            "app_only": 0.0,
+            "app_and_other": 0.0,
+            "other_only": 274.0,
+            "unassigned": 3.8
+          }
+        }
+      },
+      "jev_attempts": 3,
+      "summed_jev_dispatch_to_body_ms": 3211.9,
+      "largest_single_app_residual_lower_bounds": [
+        {
+          "operation": "authorize_native_writer",
+          "start_ms": 25013.7,
+          "end_ms": 28988.4,
+          "operation_elapsed_ms": 3974.7,
+          "reported_metric_sum_ms": 2996.1,
+          "minimum_ms_outside_reported_metrics": 978.6
+        },
+        {
+          "operation": "writer_completion",
+          "start_ms": 36040.4,
+          "end_ms": 41047.4,
+          "operation_elapsed_ms": 5007.0,
+          "reported_metric_sum_ms": 4863.8,
+          "minimum_ms_outside_reported_metrics": 143.2
+        },
+        {
+          "operation": "writer_draft_capture",
+          "start_ms": 35567.6,
+          "end_ms": 35798.2,
+          "operation_elapsed_ms": 230.6,
+          "reported_metric_sum_ms": 164.0,
+          "minimum_ms_outside_reported_metrics": 66.6
+        }
+      ]
+    },
+    {
+      "case": "Plan interrupted",
+      "ledger": "live-plan-interruption-ba360d4f6ac.json",
+      "selector": null,
+      "ledger_sha256": "cd9a72513983c81eed78b212b8e3eae95ed307cf5d0757fd26728d6ceb346d1a",
+      "revision": "ba360d4f6ace421a21e41ae05796ee8d9b390390",
+      "trace_id": "agent-trace-9aae7e41d2c4",
+      "clock": {
+        "browser_dispatch_from_send_ms": null,
+        "browser_saved_from_send_ms": null,
+        "host_first_jev_from_ingress_ms": 2593.8,
+        "host_writer_ready_from_ingress_ms": 31003.4,
+        "host_durable_from_ingress_ms": 42325.5,
+        "host_post_body_from_ingress_ms": 8708.6
+      },
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 44,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 59,
+        "original_spans": 80,
+        "scope": "allowlisted_metadata"
+      },
+      "aggregate_window": "worker_to_durable",
+      "aggregate": {
+        "start_ms": 0.0,
+        "end_ms": 42325.5,
+        "elapsed_ms": 42325.5,
+        "partition_ms": {
+          "app_only": 19403.787,
+          "app_and_other": 7655.413,
+          "other_only": 14322.918,
+          "unassigned": 943.382
+        }
+      },
+      "windows": {
+        "ingress_to_first_jev": {
+          "start_ms": 0.0,
+          "end_ms": 2593.8,
+          "elapsed_ms": 2593.8,
+          "partition_ms": {
+            "app_only": 400.487,
+            "app_and_other": 1412.313,
+            "other_only": 719.727,
+            "unassigned": 61.273
+          }
+        },
+        "first_jev_to_disconnect": {
+          "start_ms": 2593.8,
+          "end_ms": 8704.5,
+          "elapsed_ms": 6110.7,
+          "partition_ms": {
+            "app_only": 3120.6,
+            "app_and_other": 699.9,
+            "other_only": 2276.446,
+            "unassigned": 13.754
+          }
+        },
+        "disconnect_to_writer_ready": {
+          "start_ms": 8704.5,
+          "end_ms": 31003.4,
+          "elapsed_ms": 22298.9,
+          "partition_ms": {
+            "app_only": 11411.1,
+            "app_and_other": 1370.8,
+            "other_only": 8654.145,
+            "unassigned": 862.855
+          }
+        },
+        "writer_ready_to_durable": {
+          "start_ms": 31003.4,
+          "end_ms": 42325.5,
+          "elapsed_ms": 11322.1,
+          "partition_ms": {
+            "app_only": 4471.6,
+            "app_and_other": 4172.4,
+            "other_only": 2672.6,
+            "unassigned": 5.5
+          }
+        }
+      },
+      "jev_attempts": 3,
+      "summed_jev_dispatch_to_body_ms": 2991.1,
+      "largest_single_app_residual_lower_bounds": [
+        {
+          "operation": "authorize_native_writer",
+          "start_ms": 29349.1,
+          "end_ms": 30728.5,
+          "operation_elapsed_ms": 1379.4,
+          "reported_metric_sum_ms": 913.7,
+          "minimum_ms_outside_reported_metrics": 465.7
+        },
+        {
+          "operation": "writer_completion",
+          "start_ms": 38152.7,
+          "end_ms": 42325.4,
+          "operation_elapsed_ms": 4172.7,
+          "reported_metric_sum_ms": 3915.3,
+          "minimum_ms_outside_reported_metrics": 257.4
+        },
+        {
+          "operation": "capture_prepared_prompt",
+          "start_ms": 4421.4,
+          "end_ms": 4833.2,
+          "operation_elapsed_ms": 411.8,
+          "reported_metric_sum_ms": 222.9,
+          "minimum_ms_outside_reported_metrics": 188.9
+        }
+      ]
+    }
+  ]
+}
