@@ -147,6 +147,8 @@ The retained ordinary Play question asked to use only the saved current scene an
 
 Qualify the saved-scene request through ordinary Play with zero World preparation, one admitted intent and exact scene reopening. Also qualify a fresh recap lookup and an explicit reference control. [Play menu](../../src/application_state/agent_conversation/surface_action_catalog.py) · [Shared acquisition driver](../../apps/live_control_server/services/plan_jev_driver.py)
 
+Treat evidence scope and reply destination as independent. An explicit request to consult a named recap or Rules still requires source acquisition when the user asks for the reply in chat and leaves the scene unchanged. The first menu revision handled the saved-scene control but misclassified the recap in the isolated provider check. Keep both sides of the contrast in route and live qualification. [Exact opening-only contrast](../Reports/evidence/play-opening-source-scope-contrast.json)
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.
