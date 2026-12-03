@@ -77,7 +77,9 @@ _WRITER_WORK_OPERATIONS = frozenset({
     "writer_answer_context",
     "writer_result_acceptance",
 })
-_CLAIM_LOCK_WAIT_OPERATIONS = frozenset({"sdk_entry_claim_lock_wait", "prompt_capture_claim_lock_wait"})
+_CLAIM_LOCK_WAIT_OPERATIONS = frozenset({
+    "sdk_entry_claim_lock_wait", "prompt_capture_claim_lock_wait", "native_batch_closure_claim_wait",
+})
 _PRIORITY_WORK_OPERATIONS = _WRITER_WORK_OPERATIONS | _CLAIM_LOCK_WAIT_OPERATIONS
 _GRAPH_PREGRANT_WORK_OPERATIONS = frozenset({
     "plan_opening_selection_check",
@@ -104,6 +106,8 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "native_source_selection_validation",
     "native_source_grant_group",
     "native_source_materialization",
+    "native_batch_closure_snapshot",
+    "native_batch_closure_proof",
     "retrieval_driver_initialization",
     "retrieval_run_preflight",
     "retrieval_pending_owner_snapshot",

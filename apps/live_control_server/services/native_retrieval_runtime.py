@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from application_state.agent_conversation.native_batch_completion import selected_read_closure
 from application_state.agent_conversation.native_execution import uses_build_source_observation
+from .agent_turn_trace import observe_claim_lock_waits
 
 
 CORPUS_READ_PREFIXES = ('native-direct-source:', 'native-body:', 'native-full-document:', 'native-corpus-search:')
@@ -27,17 +28,22 @@ def selected_corpus_batches(handles, offered):
 
 def conclude_final_batch(adapter, selection_event_id):
     """Commit the shared closure proof using the surface's existing claim owner."""
-    turn = adapter.fence.turn
-    execution, receipt = turn.graph_context_execution, turn.graph_context_receipt
+    trace = getattr(adapter, "trace", None)
+    measure = getattr(trace, "measure_retrieval_interval", nullcontext)
+    with measure("native_batch_closure_snapshot"), observe_claim_lock_waits(trace, "native_batch_closure_claim_wait"):
+        turn = adapter.fence.turn
+        execution, receipt = turn.graph_context_execution, turn.graph_context_receipt
     # App proves closure again against its locked owner before committing.
-    pending_build = uses_build_source_observation(execution)
-    if selected_read_closure(receipt, execution, selection_event_id) is None:
-        return False
+    with measure("native_batch_closure_proof"):
+        pending_build = uses_build_source_observation(execution)
+        if selected_read_closure(receipt, execution, selection_event_id) is None:
+            return False
 
     fields = dict(event_id=uuid4(), selection_event_id=selection_event_id)
     if pending_build:
         fields['authorize_current_access'] = adapter.pending_build_access
-    result = adapter.fence.commit("conclude_native_read_batch", **fields)
+    with observe_claim_lock_waits(trace, "native_batch_closure_claim_wait"):
+        result = adapter.fence.commit("conclude_native_read_batch", **fields)
     from .agent_turn_service import _require_fresh_execution_append
 
     adapter.turn = _require_fresh_execution_append(result)

@@ -3357,14 +3357,23 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert physical_reads and set(physical_reads) == {case.turn.turn_id}
     events = case.turn.graph_context_execution.events
     conclusions = [event for event in events if event.kind == "native_read_batch_concluded_v1"]
+    settlements = [row for row in trace['app_storage'] if row['operation'] == 'conclude_native_read_batch']
+    snapshots = [row for row in rows if row['operation'] == 'native_batch_closure_snapshot']
+    proofs = [row for row in rows if row['operation'] == 'native_batch_closure_proof']
+    assert proofs
+    for snapshot, proof in zip(snapshots, proofs, strict=True):
+        assert not snapshot['failed'] and not proof['failed']
+        assert snapshot['end_offset_ms'] <= proof['start_offset_ms'] <= proof['end_offset_ms']
     last_selection = next(event for event in reversed(events) if event.kind == "native_retrieval_selected_v2")
     if finish_after_reads:
+        settlement, = settlements
+        assert proofs[-1]['end_offset_ms'] <= settlement['start_offset_ms']
         conclusion, = conclusions
         assert last_selection.event_id == conclusion.selection_event_id
         assert last_selection.operation == "select_candidates"
         assert offer_checks_before_read == [last_selection.event_id]
     else:
-        assert not conclusions
+        assert not conclusions and not settlements
         assert last_selection.operation == "finish_retrieval"
     writer_event, = inline_writer_events
     sent, = case.writer.calls

@@ -764,7 +764,8 @@ def test_writer_work_survives_retrieval_work_count_and_byte_limits(monkeypatch):
     assert len((module.LOG_EVENT + " " + trace_json_bytes(trimmed)).encode()) <= byte_budget
 
 
-def test_claim_wait_retains_only_measurable_acquisitions_and_resets_on_failure(monkeypatch):
+@pytest.mark.parametrize("operation", ["sdk_entry_claim_lock_wait", "native_batch_closure_claim_wait"])
+def test_claim_wait_retains_only_measurable_acquisitions_and_resets_on_failure(monkeypatch, operation):
     from threading import Lock
     from types import SimpleNamespace
     from apps.live_control_server.services import agent_turn_trace as module
@@ -779,7 +780,7 @@ def test_claim_wait_retains_only_measurable_acquisitions_and_resets_on_failure(m
     with monkeypatch.context() as clock:
         clock.setattr(module, "time", SimpleNamespace(monotonic=lambda: next(samples)))
         with pytest.raises(ValueError, match="application rejection"):
-            with module.observe_claim_lock_waits(trace, "sdk_entry_claim_lock_wait"):
+            with module.observe_claim_lock_waits(trace, operation):
                 with module.observed_claim_lock(lock):
                     pass
                 with module.observed_claim_lock(lock):
@@ -789,7 +790,7 @@ def test_claim_wait_retains_only_measurable_acquisitions_and_resets_on_failure(m
     trace.finalize_and_log(status="error")
     [raw] = logs
     assert module.retained_trace_payload(raw)["retrieval_work"] == [{
-        "operation": "sdk_entry_claim_lock_wait", "start_offset_ms": 2.0,
+        "operation": operation, "start_offset_ms": 2.0,
         "end_offset_ms": 4.0, "failed": False,
     }]
 
