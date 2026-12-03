@@ -100,19 +100,19 @@ export function BuildSurfacePage() {
         <BuildPdfStatblockReview key={`${reviewWorldId}:${pdfReviewId}`} worldId={reviewWorldId} reviewId={pdfReviewId} toolbarHost={reviewToolbar} />
       ) : statblock && statblock.worldId === worldId ? (
         <>
-          <BuildSurfaceContext {...controller} primaryActionsHost={primaryActions} />
+          <BuildSurfaceContext {...controller} />
           <SavedStatblockFullView target={statblock} toolbarHost={hosted ? null : primaryActions} />
         </>
       ) : graphPointer && nativeObject && nativeObject.managed_world_id === worldId ? (
         <BuildGraphObjectContext key={entrySearch} pointer={graphPointer} />
       ) : nativeDocumentId && worldId ? (
         <>
-          <BuildSurfaceContext {...controller} primaryActionsHost={primaryActions} />
+          <BuildSurfaceContext {...controller} />
           <BuildNativeDocument key={`${worldId}:${nativeDocumentId}`} worldId={worldId} revisionId={nativeDocumentId} />
         </>
       ) : params.has("pdf") && worldId ? (
         <>
-          <BuildSurfaceContext {...controller} primaryActionsHost={primaryActions} />
+          <BuildSurfaceContext {...controller} />
           <section className="build-pdf-workspace" aria-label="PDF workspace">
             {retainedPdf ? <BuildPdfPreview key={entrySearch} worldId={worldId} initialRetained={retainedPdf} persistShortcuts={!hosted} />
               : <p role="status">{(!pdfId || resolvedPdf) ? "This retained PDF could not be found." : "Opening PDF…"}</p>}
@@ -132,7 +132,7 @@ export function BuildSurfacePage() {
           kind={BUILD_MARKDOWN_CANVAS.kind}
           saveConflictsWith={BUILD_SAVE_CONFLICTS_WITH}
         >
-          <BuildSurfaceContext {...controller} primaryActionsHost={primaryActions} extractionTargetRef={setExtractionTarget} documentHeaderHost={documentHeader} />
+          <BuildSurfaceContext {...controller} extractionTargetRef={setExtractionTarget} documentHeaderHost={documentHeader} />
           <BuildReferenceCapability documentId={controller.activeDocumentId}>
             {!guestBuildActive() && <BuildIngestToolbar documentId={controller.activeDocumentId} target={extractionTarget} reviewTarget={reviewTarget} />}
             <BuildSurfaceShell onEditorTools={setEditorTools} onReviewTarget={setReviewTarget} onDocumentHeader={setDocumentHeader} />
@@ -140,7 +140,7 @@ export function BuildSurfacePage() {
         </MarkdownCanvasSessionProvider>
       ) : (
         <>
-          <BuildSurfaceContext {...controller} primaryActionsHost={primaryActions} />
+          <BuildSurfaceContext {...controller} />
           <BuildEmptyLanding loadStatus={controller.loadStatus} />
           <BuildReferenceCapability documentId={null} />
         </>

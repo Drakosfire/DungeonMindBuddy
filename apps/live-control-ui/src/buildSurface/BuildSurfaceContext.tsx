@@ -58,7 +58,7 @@ export type BuildSurfaceContextProps = Pick<
   | "destinationOptions"
   | "suggestedDestinationValue"
   | "suggestedCreateCampaignId"
-> & { primaryActionsHost?: HTMLDivElement | null; extractionTargetRef?: Ref<HTMLDivElement>; documentHeaderHost?: HTMLDivElement | null };
+> & { extractionTargetRef?: Ref<HTMLDivElement>; documentHeaderHost?: HTMLDivElement | null };
 
 export function BuildSurfaceContext({
   activeRecord,
@@ -83,7 +83,6 @@ export function BuildSurfaceContext({
   destinationOptions,
   suggestedDestinationValue,
   suggestedCreateCampaignId,
-  primaryActionsHost,
   extractionTargetRef,
   documentHeaderHost,
 }: BuildSurfaceContextProps) {
@@ -180,7 +179,7 @@ export function BuildSurfaceContext({
               <span data-testid="build-canvas-title" hidden>
                 {displayTitle}
               </span>
-              {placePrimaryAction(<BuildDocumentSelector
+              <BuildDocumentSelector
                 worldId={documentWorldId}
                 documents={documents}
                 listStatus={listStatus}
@@ -196,7 +195,7 @@ export function BuildSurfaceContext({
                   } else void refreshDocuments();
                 }}
                 onSelect={selectDocument}
-              />, primaryActionsHost)}
+              />
               {authoringStatusLabel ? (
                 <>
                   <SurfaceContextStatus
@@ -225,7 +224,7 @@ export function BuildSurfaceContext({
             </>
           ) : (
             <>
-              {placePrimaryAction(<BuildDocumentSelector
+              <BuildDocumentSelector
                 worldId={documentWorldId}
                 documents={documents}
                 listStatus={listStatus}
@@ -241,7 +240,7 @@ export function BuildSurfaceContext({
                   } else void refreshDocuments();
                 }}
                 onSelect={selectDocument}
-              />, primaryActionsHost)}
+              />
             </>
           )}
           {(session || campaignBadge || documentClass) && <details className="build-source-actions">
@@ -268,7 +267,7 @@ export function BuildSurfaceContext({
           {activeDocumentId && extractionTargetRef ? (
             <div className="build-extraction-slot" ref={extractionTargetRef} data-testid="build-extraction-slot" />
           ) : null}
-          {placePrimaryAction(<BuildDocumentCreateControl
+          <BuildDocumentCreateControl
             destinationOptions={destinationOptions}
             suggestedDestinationValue={suggestedDestinationValue}
             creating={creating}
@@ -281,7 +280,7 @@ export function BuildSurfaceContext({
             onRetryOpen={activationError ? retryCreatedDocument : undefined}
             onRetryImport={importError ? retryImportSource : undefined}
             disabled={documentMutationBusy}
-          />, primaryActionsHost)}
+          />
         </div>
         {listStatus === "error" ? (
           <SurfaceContextStatus tone="error">
@@ -314,7 +313,6 @@ export function BuildSurfaceContext({
       destinationOptions,
       displayTitle,
       documentHeaderHost,
-      primaryActionsHost,
       extractionTargetRef,
       documentClass,
       documentMutationBusy,
@@ -351,9 +349,4 @@ export function BuildSurfaceContext({
   });
 
   return guest ? null : <BuildConnectedPageControl selectDocument={selectDocument} refreshDocuments={refreshDocuments} relationshipsHost={relationshipsHost}/>;
-}
-
-
-function placePrimaryAction(picker: React.ReactElement, host: HTMLDivElement | null | undefined) {
-  return host === undefined ? picker : host ? createPortal(picker, host) : null;
 }
