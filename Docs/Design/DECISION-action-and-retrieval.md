@@ -177,6 +177,8 @@ The signed-in Build recap turn observed **19** active-message requests. The reta
 
 Verify admitted activity keeps its durable ID with zero automatic full reads for accepted or running rows. Exercise a lost stream followed by its exact terminal result, preserve same-text and foreign-source refusals, and reopen the saved reply and citations. Compare first usable and saved render with identical provider responses and report concurrent read counts separately.
 
+The deletion shipped in #5770. Three fixed-response Build pairs removed the same two requests in the running phase with exact output parity. The live Build witness kept the same admitted turn through render and reload. The host recorded no full-history or retry-context requests before durable completion. [Matched pairs and live receipt](../Reports/REPORT-send-to-saved-reply-observability.md#after-skipping-full-receipts-for-running-turns)
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.
