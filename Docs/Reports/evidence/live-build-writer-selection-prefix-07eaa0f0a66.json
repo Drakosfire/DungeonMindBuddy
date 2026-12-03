@@ -771,6 +771,93 @@
       ]
     }
   },
+  "production_pre_writer_native_admission": {
+    "boundary": "Before authorize_pending_writer_selection. Offsets are on the retained turn trace clock.",
+    "interval_tuple": [
+      "start_offset_ms",
+      "end_offset_ms",
+      "turn_decode_validation_count",
+      "commit_count"
+    ],
+    "earlier_build": {
+      "serving_revision": "40a1ce269078d53ae623c33de8986501121d3e4f",
+      "retained_app_companion_sha256": "5e8ce0f41fdb823d66a9b2a5772d1eea8d82d1754c4ce19691e7c6781568f76d",
+      "authorize_pending_native_retrieval": {
+        "intervals": [
+          [
+            15035.8,
+            15611.7,
+            1,
+            1
+          ],
+          [
+            30645.0,
+            31208.5,
+            1,
+            1
+          ]
+        ],
+        "total_ms": 1139.4
+      },
+      "record_pending_native_selection": {
+        "intervals": [
+          [
+            17624.8,
+            18396.4,
+            1,
+            1
+          ],
+          [
+            33953.5,
+            34511.2,
+            1,
+            1
+          ]
+        ],
+        "total_ms": 1329.3
+      },
+      "total_ms": 2468.7
+    },
+    "current_build": {
+      "serving_revision": "07eaa0f0a667fe1ce7cdc2be9a0b6c34ff16ea11",
+      "retained_app_companion_sha256": "2e4a8e7dca37ce50f6e26f5dde65594cce04a095d96fd26d57c1c7349e372998",
+      "authorize_pending_native_retrieval": {
+        "intervals": [
+          [
+            14692.4,
+            18020.9,
+            1,
+            1
+          ],
+          [
+            51711.8,
+            53142.9,
+            1,
+            1
+          ]
+        ],
+        "total_ms": 4759.6
+      },
+      "record_pending_native_selection": {
+        "intervals": [
+          [
+            24290.3,
+            26333.7,
+            1,
+            1
+          ],
+          [
+            57556.6,
+            59499.1,
+            1,
+            1
+          ]
+        ],
+        "total_ms": 3985.9
+      },
+      "total_ms": 8745.5
+    }
+  },
   "production_source_partition_ms": {
     "current_build": {
       "after_recording_to_verified_writer_ready": 8993.0,
