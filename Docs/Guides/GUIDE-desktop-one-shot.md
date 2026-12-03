@@ -55,13 +55,12 @@ same session in Play to pick up with the clue and the saved decision.
 The desktop onboarding acceptance path stays in this World from Build through
 Play. Export, import, and cross-account handoff are outside its scope.
 
-On December 3, 2026, the signed-out desktop walkthrough recovered an
-expired guest session, followed **Sizzek owns Sizzek’s Carnival** in Graph,
-opened the Apprentice source in Build, and started and reopened **The
-contract** from Play. After signing back in, the original Build passage
-and the same clue and decision in the authored session were still visible.
+On December 3, 2026, one desktop walkthrough followed **Sizzek owns
+Sizzek’s Carnival** in Graph, opened the Apprentice source in Build, and
+opened **The contract** in guest Play. **Sign in to create a World** then
+opened the form for **The Lantern Below**, a separate test World. The
+original Build page saved and reopened. Its blue-salt clue and player
+choice carried into the saved opening scene in Plan and Play. After
+recording the choice to open the north sluice, the Build page was still
+intact and the reopened Play session retained the scene note.
 [Desktop walkthrough release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47138241997)
-
-Earlier checks exercised signed-in World creation, Build-to-Plan copy, and
-reopening the authored Play session.
-[Authoring release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47126734257)
