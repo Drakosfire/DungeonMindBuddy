@@ -80,6 +80,13 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "settled_retrieval_pass",
     "settled_retrieval_offer_projection",
     "retrieval_selection_apply",
+    "plan_opening_selection_check",
+    "plan_opening_related_catalog",
+    "plan_admitted_selection_check",
+    "native_graph_read_state",
+    "native_graph_read_catalog",
+    "native_graph_read_record_ids",
+    "native_graph_read_grant_binding",
     "native_source_selection",
     "native_source_selection_validation",
     "native_source_grant_group",
@@ -943,6 +950,21 @@ class AgentTurnTraceBuilder:
                 span["attributes"]["max_duration_ms"] = max(span["attributes"]["max_duration_ms"], duration)
                 if failed:
                     span["status"] = "error"
+
+    @contextmanager
+    def measure_retrieval_interval(self, operation: str) -> Iterator[None]:
+        """Keep an exact log interval without a duplicate cumulative span."""
+        started = time.monotonic()
+        failed = False
+        try:
+            yield
+        except BaseException:
+            failed = True
+            raise
+        finally:
+            ended = time.monotonic()
+            with self._host_work_lock:
+                self._record_work_interval(operation, started, ended, failed=failed)
 
     def _record_work_interval(self, operation: str, start: float, end: float, *, failed: bool) -> None:
         self._retrieval_work_interval_count += 1

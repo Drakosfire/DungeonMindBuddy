@@ -571,7 +571,7 @@ def test_retrieval_work_keeps_occurrence_offsets_and_failure_in_bounded_log_only
     for fail in (False, True, False):
         if fail:
             with pytest.raises(ValueError, match=PRIVACY_SENTINEL):
-                with trace.measure_host_work("plan_jev_request_preparation"):
+                with trace.measure_retrieval_interval("native_graph_read_state"):
                     raise ValueError(PRIVACY_SENTINEL)
         else:
             with trace.measure_host_work("plan_jev_request_preparation"):
@@ -579,14 +579,16 @@ def test_retrieval_work_keeps_occurrence_offsets_and_failure_in_bounded_log_only
     with trace.measure_host_work("unrelated_host_work"):
         pass
     trace._retrieval_work[0]["request"] = PRIVACY_SENTINEL
-    assert "retrieval_work" not in trace.finalize_and_log(status="error")
+    response = trace.finalize_and_log(status="error")
+    assert "retrieval_work" not in response
+    assert not any(span["name"] == "native_graph_read_state" for span in response["spans"])
     saved, = logs
     assert saved["retention"]["complete"] is False
     assert saved["retention"]["original_retrieval_work_intervals"] == 3
     assert saved["retrieval_work"] == [
         {"operation": "plan_jev_request_preparation", "start_offset_ms": 1000.0,
          "end_offset_ms": 1250.0, "failed": False},
-        {"operation": "plan_jev_request_preparation", "start_offset_ms": 2000.0,
+        {"operation": "native_graph_read_state", "start_offset_ms": 2000.0,
          "end_offset_ms": 3000.0, "failed": True},
     ]
     assert PRIVACY_SENTINEL not in json.dumps(saved)

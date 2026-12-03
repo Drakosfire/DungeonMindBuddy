@@ -254,12 +254,15 @@ class PlanJevDriver:
     def apply_opening(self, dispatch):
         from application_state.agent_conversation.native_plan_opening import NATIVE_PLAN_OPENING_INPUT_TYPES
         from application_state.agent_conversation.native_execution import NATIVE_PLAN_OPENING_SELECTION_TYPES
-        event = dispatch.selection_event
-        if (self.finished or self.current is not None or type(dispatch.parent) not in NATIVE_PLAN_OPENING_INPUT_TYPES
-                or type(event) not in NATIVE_PLAN_OPENING_SELECTION_TYPES or event.operation is None
-                or current_selection(self.adapter.fence.turn).event_id != event.event_id):
-            raise ValueError('Opening acquisition requires its actual active atomic selection')
-        self._refresh_related_catalog()  # Actual work now narrows conditional metadata.
+        measure = getattr(getattr(self.adapter, "trace", None), "measure_retrieval_interval", nullcontext)
+        with measure("plan_opening_selection_check"):
+            event = dispatch.selection_event
+            if (self.finished or self.current is not None or type(dispatch.parent) not in NATIVE_PLAN_OPENING_INPUT_TYPES
+                    or type(event) not in NATIVE_PLAN_OPENING_SELECTION_TYPES or event.operation is None
+                    or current_selection(self.adapter.fence.turn).event_id != event.event_id):
+                raise ValueError('Opening acquisition requires its actual active atomic selection')
+        with measure("plan_opening_related_catalog"):
+            self._refresh_related_catalog()  # Actual work now narrows conditional metadata.
         return self._apply_admitted(dispatch, event)
 
     def _prepare_play_source(self, intent):
@@ -303,19 +306,21 @@ class PlanJevDriver:
         adapter.native_corpus_context, adapter.native_source_authority = source, authority
 
     def _apply_admitted(self, dispatch, selected):
-        admitted = current_selection(self.adapter.fence.turn)
-        if (admitted.controller_attempt_id != dispatch.authorization.provider_attempt_id
-                or admitted.decision_request_id != dispatch.parent.request_id
-                or admitted.parent_request_sha256 != dispatch.parent.digest
-                or admitted.controller_envelope_sha256 != dispatch.authorization.envelope_sha256
-                or admitted.operation != selected.operation
-                or tuple(admitted.selected_handles) != tuple(selected.selected_handles)):
-            raise ValueError("Plan acquisition decision is no longer current")
-        if selected.operation != "finish_retrieval" and self._plan_conversation_only():
-            raise ValueError("Conversation-only Plan intent cannot acquire sources")
-        if self._plan_saved_page_only() and (selected.operation == "discover_more"
-                or any(handle not in self.related_saved_pages for handle in selected.selected_handles)):
-            raise ValueError("Saved-page-only Plan intent cannot acquire other sources")
+        measure = getattr(getattr(self.adapter, "trace", None), "measure_retrieval_interval", nullcontext)
+        with measure("plan_admitted_selection_check"):
+            admitted = current_selection(self.adapter.fence.turn)
+            if (admitted.controller_attempt_id != dispatch.authorization.provider_attempt_id
+                    or admitted.decision_request_id != dispatch.parent.request_id
+                    or admitted.parent_request_sha256 != dispatch.parent.digest
+                    or admitted.controller_envelope_sha256 != dispatch.authorization.envelope_sha256
+                    or admitted.operation != selected.operation
+                    or tuple(admitted.selected_handles) != tuple(selected.selected_handles)):
+                raise ValueError("Plan acquisition decision is no longer current")
+            if selected.operation != "finish_retrieval" and self._plan_conversation_only():
+                raise ValueError("Conversation-only Plan intent cannot acquire sources")
+            if self._plan_saved_page_only() and (selected.operation == "discover_more"
+                    or any(handle not in self.related_saved_pages for handle in selected.selected_handles)):
+                raise ValueError("Saved-page-only Plan intent cannot acquire other sources")
         self.current = None
         from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
 
@@ -880,7 +885,11 @@ class PlanJevDriver:
         sources = self.native_sources
         pages = {plan_handle(page): page for page in shared_build_page_catalog(execution.events) or ()}
         read_pages = {plan_handle(read.page) for read in execution.events if type(read) is RelatedPageRead}
-        object_catalog = object_record_catalog(query) if type(query) is NativeGraphQueryV4 else None
+        object_catalog = None
+        if type(query) is NativeGraphQueryV4:
+            measure = getattr(getattr(adapter, "trace", None), "measure_retrieval_interval", nullcontext)
+            with measure("native_graph_read_catalog") if selected is not None else nullcontext():
+                object_catalog = object_record_catalog(query)
         if selected is not None:
             object_handles = {unit.handle for unit in object_catalog.units} if object_catalog is not None else set()
             grant, search, auths_read, reads = sources._events()

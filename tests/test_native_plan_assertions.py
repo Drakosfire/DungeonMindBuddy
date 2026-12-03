@@ -1453,6 +1453,15 @@ def test_recorded_name_ambiguity_reaches_actual_ordinary_controller_and_keeps_ci
     producer_counts = [(row['operation'], row['metrics']['native_graph_event']['count']) for row in app]
     assert producer_counts == [('authorize_native_read', 5), ('observe_native_read', 8)]
     assert all('native_graph_access' not in row['metrics'] for row in app)
+    [opening] = [row for row in logged['app_storage'] if row['operation'] == 'record_plan_requested_work_selection']
+    preparation = [row for row in logged['retrieval_work']
+        if opening['end_offset_ms'] <= row['start_offset_ms'] and row['end_offset_ms'] <= app[0]['start_offset_ms']]
+    assert [row['operation'] for row in preparation] == [
+        'plan_opening_selection_check', 'plan_opening_related_catalog', 'plan_admitted_selection_check',
+        'native_graph_read_state', 'native_graph_read_catalog', 'native_graph_read_record_ids',
+        'native_graph_read_record_ids', 'native_graph_read_grant_binding',
+    ]
+    assert all(not row['failed'] for row in preparation)
 
 
 @pytest.mark.parametrize('shape',['relationship','other-schema-json'])
