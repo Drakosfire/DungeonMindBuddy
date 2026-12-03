@@ -160,9 +160,13 @@ def effective_pending_source(receipt, execution):
 
 def validate_pending_execution_binding(receipt, execution):
     """Return the freshly decoded execution after joining its actual receipt."""
+    return _revalidate_pending_execution_binding(receipt, execution)[1]
+
+
+def _revalidate_pending_execution_binding(receipt, execution):
     receipt, execution = _pending_components(receipt, execution)
     _join_pending_source(receipt, execution)
-    return execution
+    return receipt, execution
 
 
 def _pending_components(receipt, execution):

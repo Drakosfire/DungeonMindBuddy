@@ -431,8 +431,11 @@ def admit_native_writer_input_locked(conn, turn, graph_execution, authorization,
     This grants no independent SDK dispatch. The service commits the shared
     provider event in the same transaction; only that fresh commit grants a send.
     """
-    from .native_execution import NativeWriterAuthorizedV1, NativeBuildActionV1, NATIVE_WRITER_TYPES
-    from .rules_authority_plan_packet import packet_input_records, verify_native_rules_packet_input
+    from .native_execution import NativeBuildActionV1, NATIVE_WRITER_TYPES
+    from .native_writer import _validate_writer_binding
+    from .rules_authority_plan_packet import packet_input_records, _verify_bound_native_rules_packet_input
+    with storage_phase("native_writer_execution_binding"):
+        receipt, graph_execution = _validate_writer_binding(turn.graph_context_receipt, graph_execution)
     with storage_phase("native_writer_rules_load"):
         current = load_turn_rules_locked(conn, turn)
     if current is None or current.revision != expected_revision:
@@ -467,21 +470,22 @@ def admit_native_writer_input_locked(conn, turn, graph_execution, authorization,
             data['budget_use']['provider_requests'] += 1
             updated = RulesExecutionV1.model_validate_json(json.dumps(data,ensure_ascii=False))
     from .native_context import PlayWorkContextV1
-    if isinstance(turn.graph_context_receipt.work_context,PlayWorkContextV1):
+    if isinstance(receipt.work_context,PlayWorkContextV1):
         from .native_play_work import validate_owner_locked
         with storage_phase("native_writer_play_owner"):
-            validate_owner_locked(conn,turn.graph_context_receipt.work_context,turn.provenance,work_proof)
+            validate_owner_locked(conn,receipt.work_context,turn.provenance,work_proof)
     with storage_phase("native_writer_packet_verification"):
-        verify_native_rules_packet_input(updated,turn.graph_context_receipt,graph_execution,prepared_request_json,
+        _verify_bound_native_rules_packet_input(updated,receipt,graph_execution,prepared_request_json,
             provider_attempt_id=authorization.provider_attempt_id,expected_envelope_sha256=authorization.envelope_sha256,
             idempotency_key=turn.idempotency_key,submitted_intent_fingerprint=turn.submitted_intent_fingerprint_v2,
             world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,attempt=turn.attempt,
             provenance=turn.provenance,work_proof=work_proof,play_context_receipt=turn.play_context_receipt,
             allow_retained_format=replay)
     if replay:
-        return current, False
+        return graph_execution, False
     with storage_phase("native_writer_rules_persist"):
-        return _persist_provider_execution_locked(conn, current, updated), True
+        _persist_provider_execution_locked(conn, current, updated)
+    return graph_execution, True
 
 
 def persist_accepted_locked(

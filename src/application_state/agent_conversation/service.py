@@ -2264,13 +2264,10 @@ class AgentConversationService:
                 if not prior and event.sequence != len(execution.events):
                     raise ApplicationStateConflictError("Native writer execution sequence is stale")
                 try:
-                    with storage_phase("native_writer_execution_binding"):
-                        prospective = execution if prior else execution.model_copy(
-                            update={'events': [*execution.events, event]})
-                        from .native_execution import validate_context_binding
-                        prospective = validate_context_binding(turn.graph_context_receipt, prospective)
+                    prospective = execution if prior else execution.model_copy(
+                        update={'events': [*execution.events, event]})
                     from .rules_authority_store import admit_native_writer_input_locked
-                    _rules,fresh = admit_native_writer_input_locked(conn,turn,prospective,event,
+                    prospective,fresh = admit_native_writer_input_locked(conn,turn,prospective,event,
                         expected_revision=native_writer_proof["expected_rules_revision"],
                         prepared_request_json=native_writer_proof["prepared_request_json"],
                         work_proof=native_writer_proof["work_proof"])
@@ -3047,10 +3044,8 @@ class AgentConversationService:
             if authorization.sequence != len(execution.events):
                 raise ApplicationStateConflictError('Pending writer authorization has a stale sequence')
             try:
-                with storage_phase("native_writer_execution_binding"):
-                    prospective = self._bind_execution_append(turn.graph_context_receipt,
-                        execution.model_copy(update={'events': [*execution.events, authorization]}))
-                _rules, fresh = admit_native_writer_input_locked(conn, turn, prospective, authorization,
+                prospective = execution.model_copy(update={'events': [*execution.events, authorization]})
+                prospective, fresh = admit_native_writer_input_locked(conn, turn, prospective, authorization,
                     expected_revision=expected_rules_revision, prepared_request_json=prepared_request_json,
                     work_proof=work_proof)
             except (ValueError, KeyError, TypeError, AttributeError) as exc:

@@ -13,7 +13,6 @@ from uuid import UUID
 from . import types as t
 from .native_context import SurfaceNativeContextReceiptV1
 from .native_execution import NativeWriterAuthorizedV1, SurfaceNativeExecutionV1, NATIVE_WRITER_TYPES
-from .native_reads import validate_execution_binding
 from . import native_corpus as bodies
 from . import native_plan_statements as statements
 from . import native_plan_assertions as assertions
@@ -88,13 +87,14 @@ def _writer_assertion_reads(execution, *, passages_only):
 
 
 def _validate_writer_binding(receipt, execution):
+    """Return the detached receipt and execution checked by their full codec."""
     from .native_context import BuildPendingContextReceiptV1
-    from .native_execution import BuildPendingExecutionV1
+    from .native_execution import BuildPendingExecutionV1, _revalidate_context_binding
+
     if (type(receipt), type(execution)) == (BuildPendingContextReceiptV1, BuildPendingExecutionV1):
-        from .build_source_free import validate_pending_execution_binding
-        validate_pending_execution_binding(receipt, execution)
-    else:
-        validate_execution_binding(receipt, execution)
+        from .build_source_free import _revalidate_pending_execution_binding
+        return _revalidate_pending_execution_binding(receipt, execution)
+    return _revalidate_context_binding(receipt, execution)
 
 
 def _build_request_model_frame(execution, *, schema, passages_only):
@@ -401,26 +401,23 @@ def _input_frames(raw,execution,work_schema, *, prose_frame=None, prose_work=Non
     return packet.get('native_evidence'),packet.get('surface_work')
 
 
-def verify_input_records(receipt, execution, authorization, raw, *, provenance, idempotency_key,
-                         work_proof, world_id, conversation_id, turn_id, attempt, play_context_receipt=None,
-                         retained_build_proof=False):
+def verify_input_records(receipt, execution, authorization, raw, **identity):
     """Bind one shared native frame to the exact stored producing SDK request."""
-    from .native_context import BuildPendingContextReceiptV1
-    from .native_execution import BuildPendingExecutionV1
-    if ((type(receipt), type(execution)) not in {
-            (SurfaceNativeContextReceiptV1, SurfaceNativeExecutionV1),
-            (BuildPendingContextReceiptV1, BuildPendingExecutionV1)}
-            or type(authorization) not in NATIVE_WRITER_TYPES):
-        raise ValueError("Native writer proof requires its concrete shared owner records")
-    from .native_execution import NativePlanActionV2, NativePlanActionV3, _revalidate_context_binding
+    receipt, execution = _validate_writer_binding(receipt, execution)
+    return _verify_bound_input_records(receipt, execution, authorization, raw, **identity)
+
+
+def _verify_bound_input_records(receipt, execution, authorization, raw, *, provenance, idempotency_key,
+                                work_proof, world_id, conversation_id, turn_id, attempt, play_context_receipt=None,
+                                retained_build_proof=False):
+    """Verify the packet using the same pair checked at the execution boundary."""
+    from .native_execution import NativePlanActionV2, NativePlanActionV3
+
     current_plan = (type(execution) is SurfaceNativeExecutionV1
                     and type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3))
-    if current_plan:
-        receipt, execution = _revalidate_context_binding(receipt, execution)
-    else:
-        _validate_writer_binding(receipt, execution)
     writers = [event for event in execution.events if type(event) in NATIVE_WRITER_TYPES]
-    if writers != [authorization] or execution.events[authorization.sequence] != authorization:
+    if (type(authorization) not in NATIVE_WRITER_TYPES
+            or writers != [authorization] or execution.events[authorization.sequence] != authorization):
         raise ValueError("Native writer proof differs from its unique stored authorization")
     prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
     # Current Plan slices the exact decoded writer execution. Work projection
