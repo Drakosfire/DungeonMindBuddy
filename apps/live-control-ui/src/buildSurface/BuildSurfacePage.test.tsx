@@ -2,6 +2,8 @@ import { SelectedWorldProvider } from "../selectedWorld/SelectedWorldContext";
 import { pdfRegionKey, retainedPdfKey, type RetainedPdf } from "../api/retainedPdfRegions";
 import type { ReactNode } from "react";
 import type { Editor } from "@tiptap/core";
+import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
+import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
 vi.mock("./BuildPdfPreview", () => ({
   BuildPdfPreview: ({ initialFile, initialRetained, toolbarControls }: {
     initialFile?: File; initialRetained?: RetainedPdf; toolbarControls?: ReactNode;
@@ -398,6 +400,33 @@ describe("BuildSurfacePage", () => {
     await user.click(within(form).getByRole("button", { name: "Save page", exact: true }));
     await waitFor(() => expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("A blue flame burns below the pier."));
     expect(liveApi.createWorkspaceDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("inserts editable table and !Block examples without replacing starter prose", async () => {
+    const user = userEvent.setup();
+    mockUntitledDraftCreate();
+    renderBuildPage();
+    const editable = await screen.findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
+    const examples = screen.getByRole("region", { name: "Add to your page" });
+    expect(within(examples).getByRole("img", { name: /mill at dusk/ })).toBeInTheDocument();
+    expect(within(examples).getByRole("button", { name: "Add image" })).toBeDisabled();
+    expect(editable.editor.isEmpty).toBe(true);
+
+    act(() => { editable.editor.commands.insertContent("My opening clue.", { updateSelection: false }); });
+    for (const name of ["Insert table", "Read aloud", "GM note", "Rules", "Warning", "Decision / Consequence"]) {
+      await user.click(within(examples).getByRole("button", { name, exact: true }));
+    }
+    expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+    const markdown = tiptapJsonToSemanticMarkdown(editable.editor.getJSON());
+    expect(markdown).toContain("My opening clue.");
+    expect(markdown).toContain("| Clue | Where to find it |");
+    for (const marker of ["READ-ALOUD", "GM-NOTE", "RULES", "WARNING", "DECISION-CONSEQUENCE"]) {
+      expect(markdown).toContain(`> [!${marker}]`);
+    }
+    const reopened = markdownToTiptapDoc(markdown);
+    expect(reopened.diagnostics).toEqual([]);
+    expect(reopened.doc.content?.filter(node => node.type !== "paragraph").map(node => node.type))
+      .toEqual(["table", "callout", "callout", "callout", "callout", "decisionConsequence"]);
   });
 
   it("keeps the starter editable if browser storage blocks creation", async () => {
