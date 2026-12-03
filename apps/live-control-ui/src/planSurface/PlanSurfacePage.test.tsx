@@ -12,6 +12,7 @@ vi.mock("../api/buildDocumentProposalApi", async original => ({
 }));
 
 import * as liveApi from "../api/liveApi";
+import * as planDownload from "../shared/downloadBlob";
 import { BrowserReplyTiming } from "../agentInteraction/browserReplyTiming";
 import * as conversationLibraryApi from "../api/conversationLibraryApi";
 import * as markdownImporter from "../tiptap/markdown/markdownToTiptap";
@@ -3104,6 +3105,31 @@ it("prepares saved one-shot notes for Play, saves them, and opens the saved Plan
   await screen.findByRole("heading", {name:"Play this Plan"});
 });
 
+it("downloads the exact saved Plan Markdown for a separate GM account", async () => {
+  const markdown = currentTwoScenePlanMarkdown;
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, markdown);
+  const getCommitted = vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision);
+  getCommitted.mockResolvedValue({ ...await getCommitted(record.document_id), has_divergent_working_copy: false });
+  const download = vi.spyOn(planDownload, "downloadBlob").mockImplementation(() => {});
+  const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
+  render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
+
+  const downloadButton = () => screen.getByRole("button", { name: "Download Plan" });
+  await waitFor(() => expect(downloadButton()).toBeEnabled());
+  fireEvent.click(downloadButton());
+  expect(download).toHaveBeenCalledOnce();
+  const [blob, filename] = download.mock.calls[0];
+  expect(filename).toBe("Of Conks Session Plan.md");
+  const text = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+  expect(text).toBe(markdown);
+  expect(screen.getByText(/paste its text into a new Plan/)).toBeInTheDocument();
+});
+
 it("opens shared session preparation from the exact saved Plan without unmounting its scene", async () => {
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   const committed = {
@@ -3277,6 +3303,7 @@ it("keeps Start Play disabled while the selected World Plan has unsaved edits", 
   expect(start).toBeDisabled();
   expect(start).toHaveTextContent("Start Play");
   expect(screen.getByTestId("world-plan-start-play-disabled")).toHaveTextContent(/clean, committed Plan/i);
+  expect(screen.getByRole("button", { name: "Download Plan" })).toBeDisabled();
 });
 
 it("preserves unsupported source and recovery bytes and refuses Save before prepare or commit", async () => {
