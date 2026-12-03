@@ -582,7 +582,25 @@ describe("canonical local guest entry", () => {
     vi.stubGlobal("fetch", nativeIndexFetch(guestGraph, "signed_out"));
     window.history.replaceState({}, "", "/");
     render(<App />);
-    expect(await screen.findByRole("link", { name: /explore sizzek world/i })).toHaveAttribute("href", "/graph");
+    expect(await screen.findByRole("link", { name: /explore sizzek’s apprentice/i })).toHaveAttribute("href", "/graph");
+    expect(screen.getByRole("heading", { name: "Sizzek’s Apprentice" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "The mill at dusk" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Read the sources" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open in Play" })).not.toBeInTheDocument();
+  });
+
+  it("links to the ordinary guest workspaces from the Sizzek example", async () => {
+    vi.stubEnv("VITE_HOSTED_GUEST_GRAPH", "1");
+    vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "1");
+    vi.stubEnv("VITE_HOSTED_GUEST_PLAN", "1");
+    vi.stubEnv("VITE_HOSTED_GUEST_PLAY", "1");
+    vi.stubGlobal("fetch", nativeIndexFetch(guestGraph, "signed_out"));
+    window.history.replaceState({}, "", "/");
+    render(<App />);
+    expect(await screen.findByRole("link", { name: "Explore the graph" })).toHaveAttribute("href", "/graph");
+    expect(screen.getByRole("link", { name: "Read the sources" })).toHaveAttribute("href", "/build");
+    expect(screen.getByRole("link", { name: "View the Plan" })).toHaveAttribute("href", "/plan");
+    expect(screen.getByRole("link", { name: "Open in Play" })).toHaveAttribute("href", "/play");
   });
 
   it.each(["/", "/#buddy-about", "/#buddy-home-main"])("keeps Home and its introductory anchors public at %s", async location => {
