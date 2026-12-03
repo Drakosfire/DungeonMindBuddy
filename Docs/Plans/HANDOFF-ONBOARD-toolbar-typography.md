@@ -9,3 +9,5 @@ A local Chromium fixture loading the changed styles showed Find, Fit graph, and 
 ## Delivery evidence
 
 Merged in [#5618](https://github.com/Drakosfire/DungeonMindBuddy/pull/5618) and deployed in [Actions](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47004094867). The live Graph controls Find, Fit graph and Graph each computed to 12.48px after reloading, and each fit within the 390px viewport.
+
+A later local Wayfinder fixture loaded the bundled IBM Plex Sans font and rendered the shared navigation and context action with that font. All seven links fit within a 320px viewport; Tab after Combat Tracker reached Trash with a visible outline. This static fixture did not exercise the deployed app or assistive technology.
