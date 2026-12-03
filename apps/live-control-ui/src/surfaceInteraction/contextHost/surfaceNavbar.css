@@ -6,6 +6,7 @@
 .app-chrome-header .surface-context-host :where(button, summary, select) { font-size:.78rem; }
 .app-chrome-header .surface-context-host :where(.surface-context-action, .world-plan-context-toolbar > button, .build-source-actions > summary, .surface-navbar-recovery > summary) { min-height:2rem; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; padding:.3rem .45rem; border-radius:6px; white-space:nowrap; }
 .app-chrome-header .surface-context-host button.surface-navbar-icon { display:inline-flex; flex:0 0 2rem; align-items:center; justify-content:center; width:2rem; min-width:2rem; height:2rem; padding:0; border:1px solid transparent; border-radius:6px; background:transparent; cursor:pointer; }
+.app-chrome-header .surface-context-host button.surface-navbar-icon--labeled { flex:0 0 auto; width:auto; gap:.25rem; padding:0 .5rem; font-family:inherit; }
 .app-chrome-header .surface-context-host button.surface-navbar-icon--save { color:#86d7a3; border-color:#86d7a333; background:#86d7a30a; }
 .app-chrome-header .surface-context-host button.surface-navbar-icon--new { color:#ebc473; border-color:#ebc47333; background:#ebc4730a; }
 .app-chrome-header .surface-context-host button.surface-navbar-icon:hover:not(:disabled) { border-color:currentColor; background:#ffffff0d; }

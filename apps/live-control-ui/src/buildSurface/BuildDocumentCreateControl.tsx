@@ -525,7 +525,7 @@ export function BuildDocumentCreateControl({
         placement="below"
         className="surface-context-popover--wide"
         trigger={
-          <SurfaceNavbarIconButton icon="new" label="New page"
+          <SurfaceNavbarIconButton icon="new" label="New page" showLabel
             data-testid="build-document-create-open"
             onClick={() => setCreateOpen(true)}
             disabled={disabled || creating}
