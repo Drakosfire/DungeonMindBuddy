@@ -44,6 +44,8 @@ These checks do not prove that a new user can navigate without explanation, that
 
 These checks do not establish an end-to-end human usability or screen-reader study. The uncoached subagent found the routes to create a World, author, plan and play, but it was already signed in and is not a substitute for observing the intended creator. A repeat after these releases could not be performed: the subagent's browser session was unavailable. The primary agent verified the chooser directly.
 
+- [#5627](https://github.com/Drakosfire/DungeonMindBuddy/pull/5627) addressed a medium-width header where Combat Tracker was hidden behind horizontal scrolling. After [deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47008282264), all seven signed-in destinations fit at 1036px; at 320px they and Create World remained visible, and Tab after Combat Tracker reached Trash. Signed-out Home at 1036px and protected Plan at 320px also showed their links. Sign-in required a second attempt during that check.
+
 ## First-use navigation exercise
 
 Ask the intended creator to think aloud, without naming the controls or explaining the tab order. Observe where they hesitate and what they expect each destination to contain.
