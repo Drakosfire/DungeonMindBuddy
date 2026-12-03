@@ -35,3 +35,7 @@
 .workspace-start__actions > a {
   color: var(--ui-accent-action, #c5a363);
 }
+
+.signed-out-nav + .workspace-start {
+  width: min(43rem, calc(100% - 2rem));
+}

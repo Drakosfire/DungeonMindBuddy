@@ -7,7 +7,7 @@ import {
   appRouteFromLocationSnapshot, interceptPrimaryNavigationClick,
 } from "./chrome/appNavigation";
 import { deferredComponent } from "./ui/deferredComponent";
-import { WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
+import { isWorkspaceStartRoute, WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "./auth/HostedAuthGate";
 
 import {
@@ -136,10 +136,8 @@ export function OpeningManagedWorldGraph({ worldId, worldTitle, stateScopeId, ne
 
 function BuddyGraphPage({
   localOnlyNavigation = false,
-  locationSnapshot,
 }: {
   readonly localOnlyNavigation?: boolean;
-  readonly locationSnapshot: string;
 }) {
   const auth = useHostedAuthStatus();
   const selectedWorld = useSelectedWorld();
@@ -178,12 +176,9 @@ function BuddyGraphPage({
           renderGuestNodeDetails={id => <GuestNodeSources key={id} nodeId={id} read={playgroundApi.readSources} />} />}
     </>;
   } else if (auth.status === "signed_out") {
-    explorer = <main className="app-status" aria-labelledby="buddy-playground-title">
-      <p className="module-muted">BUDDY · PLAYGROUND</p>
-      <h1 id="buddy-playground-title">Buddy graph playground</h1>
-      <p>The hosted service does not expose the local-only playground graph. Sign in to load a managed World’s native graph.</p>
-      <a href={dungeonMindLoginHref(locationSnapshot)}>Sign in with DungeonMind</a>
-    </main>;
+    explorer = <WorkspaceStart route="graph" status="Sign in to work in your own World.">
+      <a href={dungeonMindLoginHref("/graph")}>Sign in with DungeonMind</a>
+    </WorkspaceStart>;
   } else {
     explorer = <main className="app-status" aria-labelledby="buddy-playground-title">
       <p className="module-muted">BUDDY · PLAYGROUND</p>
@@ -242,16 +237,19 @@ export function BuddyApp({ locationSnapshot }: { locationSnapshot: string }) {
   if (auth.status === "authenticated" && selectedWorld.kind !== "managed") {
     return <IsolatedEntry>
       <AppChrome activeRoute={route} workspaceLayout="bounded">
-        <main className="app-status">
+        {isWorkspaceStartRoute(route) ? <WorkspaceStart route={route}
+          status="Choose or create a World to get started.">
+          <WorldSelector creationPath="/build" />
+        </WorkspaceStart> : <main className="app-status">
           <h1>Choose a World</h1>
           <p>Select a World to open this workspace.</p>
-        </main>
+        </main>}
       </AppChrome>
     </IsolatedEntry>;
   }
   if (route === "graph" && selectedWorld.kind === "legacy") {
     return <IsolatedEntry>
-      <BuddyGraphPage locationSnapshot={locationSnapshot} />
+      <BuddyGraphPage />
     </IsolatedEntry>;
   }
   const pageAdmitted = admission.kind !== "loading";
@@ -259,7 +257,7 @@ export function BuddyApp({ locationSnapshot }: { locationSnapshot: string }) {
   if (!pageAdmitted) {
     content = <main className="app-status" role="status">Verifying page selection…</main>;
   } else if (route === "graph") {
-    content = <BuddyGraphPage locationSnapshot={locationSnapshot} />;
+    content = <BuddyGraphPage />;
   } else if (route === "plan") {
     content = <PlanSurfacePage />;
   } else if (route === "play") {

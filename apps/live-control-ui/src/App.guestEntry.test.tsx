@@ -554,7 +554,7 @@ describe("canonical local guest entry", () => {
 
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "Buddy graph playground" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Start with a connection" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Plan" })).toHaveAttribute("href", "/plan");
     expect(screen.getByRole("link", { name: "Sign in with DungeonMind" })).toHaveAttribute(
       "href", "/api/auth/login?return_to=%2Fgraph",
@@ -782,7 +782,7 @@ describe("canonical local guest entry", () => {
     expect(screen.queryByRole("link", { name: "Open your World" })).not.toBeInTheDocument();
   });
 
-  it("keeps an empty authenticated selection in an explicit playground with a World chooser", async () => {
+  it("gives an empty authenticated Graph a starting place and World chooser", async () => {
     vi.stubEnv("PROD", true);
     window.history.replaceState({}, "", "/graph");
     const fetchMock = managedServerFetch({ authStatus: "authenticated" });
@@ -790,9 +790,9 @@ describe("canonical local guest entry", () => {
 
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "Choose a World" })).toBeInTheDocument();
-    expect(screen.getByText(/Select a World to open this workspace/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Start with a connection" })).toBeInTheDocument();
+    expect(screen.getByText("Choose or create a World to get started.")).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getByRole("button", { name: "World: Choose" })).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([path]) => String(path) === "/api/live/native-graph-explorer/graph"
       || String(path).startsWith("/api/live/index-graph/"))).toBe(false);
   });
@@ -1108,19 +1108,41 @@ describe("canonical local guest entry", () => {
     expect(fetchMock.mock.calls.some(([path]) => String(path).includes("build-pdf-sources"))).toBe(false);
   });
 
-  it.each(["/plan", "/play", "/ingest", "/combat", "/statblock", "/surface"])(
+  it.each([
+    ["/build", "Start with a page"], ["/plan", "Prepare an opening scene"], ["/play", "Start at the table"],
+    ["/ingest", "Start with your notes"], ["/combat", "Prepare an encounter"],
+    ["/statblock", "Choose a World"], ["/surface", "Choose a World"],
+  ])(
     "requires an admitted World before mounting %s",
-    async (path) => {
+    async (path, heading) => {
       window.history.replaceState({}, "", path);
       const fetchMock = managedServerFetch({ authStatus: "authenticated" });
       vi.stubGlobal("fetch", fetchMock);
       render(<App />);
 
-      expect(await screen.findByRole("heading", { name: "Choose a World" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
       expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(["/api/auth/session"]);
     },
   );
+
+  it.each([
+    ["/build", "Start with a page"], ["/plan", "Prepare an opening scene"], ["/play", "Start at the table"],
+    ["/graph", "Start with a connection"], ["/ingest", "Start with your notes"], ["/combat", "Prepare an encounter"],
+  ])("shows an intentional signed-out start on %s without loading private data", async (path, heading) => {
+    vi.stubEnv("PROD", true);
+    vi.stubEnv("VITE_HOSTED_GUEST_GRAPH", "0");
+    vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "0");
+    const fetchMock = vi.fn(async () => response(401, { status: "signed_out" }));
+    vi.stubGlobal("fetch", fetchMock);
+    window.history.replaceState({}, "", path);
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("link", { name: "Skip to content" }));
+    expect(screen.getByRole("main")).toHaveFocus();
+    expect(fetchMock.mock.calls).toEqual([["/api/auth/session", expect.any(Object)]]);
+  });
 
   it("inspects a hosted canvas point at the exact loaded pin and opens exact evidence on demand", async () => {
     const dom = (globalThis as unknown as { jsdom: { reconfigure: (options: { url: string }) => void } }).jsdom;
