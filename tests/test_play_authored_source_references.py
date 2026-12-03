@@ -1020,6 +1020,11 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         query_context,query_result=query(graph_lane,scope_mode='world',source_context=core,
             authored_references=t.AuthoredReferencesV2(references=references))
     intent=sub.submitted_intent_v2
+    if mode == 'work':
+        intent = intent.model_copy(update={'message': (
+            'Using only the saved current scene, quote its exact heading and say whether the broken wizard '
+            'towers have remained sealed. Answer in chat only. Do not search elsewhere, move scenes, or edit anything.'
+        )})
     if mode=='memory':
         from application_state.play.session_review import commit_review,ReviewCommand
         basis=sub.play_context_receipt
@@ -1126,11 +1131,17 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     harness=Harness(decision_transport=decisions,writer_transport=wire,
         decision_api_key='synthetic-not-secret',writer_api_key='synthetic-not-secret')
     monkeypatch.setattr('apps.live_control_server.services.play_jev_harness.default_play_jev_runtime',lambda:harness)
+    graph_queries = []
+
+    def resolve_graph_query(request, *_args):
+        graph_queries.append(request)
+        return (query_context,query_result) if graph_lane is not None else (None,t.NativePlanQueryUnavailableV1(
+            managed_world_id=world,reason='native_graph_head_unavailable'))
+
     kwargs=dict(root=tmp_path,pointer_store=HermesSessionPointerStore(tmp_path/'pointers'),
         owner_resolver=lambda _:{'kind':'world','id':world,'name':'Synthetic Play World'},
         work_resolver=agent._work_resolver,conversation_service=service,native_principal=SimpleNamespace(role='gm'),
-        native_graph_query_resolver=lambda request,*_args:(query_context,query_result) if graph_lane is not None else (None,t.NativePlanQueryUnavailableV1(
-            managed_world_id=world,reason='native_graph_head_unavailable')),
+        native_graph_query_resolver=resolve_graph_query,
         graph_resolver=lambda *_args:pytest.fail('No classic Graph fallback'),
         plan_graph_resolver=lambda *_args:pytest.fail('No legacy Play Graph bootstrap'))
     logs = []
@@ -1276,8 +1287,9 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         writer_app, = [row for row in logged['app_storage'] if row['operation'] == 'authorize_native_writer']
         assert not any(row['failed'] for row in (packet, sdk, pre_app, writer_app))
         assert packet['end_offset_ms'] <= sdk['start_offset_ms'] <= sdk['end_offset_ms'] <= pre_app['start_offset_ms']
-        assert pre_app['end_offset_ms'] <= writer_app['start_offset_ms']
-        assert writer_app['end_offset_ms'] <= logged['writer_timing']['ready_offset_ms']
+        # Host work and writer marks retain tenths of a millisecond.
+        assert pre_app['end_offset_ms'] <= round(writer_app['start_offset_ms'], 1)
+        assert round(writer_app['end_offset_ms'], 1) <= logged['writer_timing']['ready_offset_ms']
         assert_writer_post_app_authorization_trace(logged)
     assert response.answer.status=='ok'  and response.answer.text.startswith('Saved native note 🦉.')
     delivered=response.rules_context.base_context if mode=='rules' else response.play_context
@@ -1295,6 +1307,11 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert openings[0]["state"]["surface"] == "play"
         assert openings[0]["questions"]["requested_work"]["criteria"] == opening_action_menu("play")
         assert 'candidates' not in openings[0]['state']
+        if mode == 'work':
+            assert openings[0]['state']['user_utterance'] == request.message
+            criteria = openings[0]['questions']['requested_work']['criteria']
+            assert 'only the saved current scene' in criteria['discuss']
+            assert 'when the request needs and permits that lookup' in criteria['read_source']
     for call in [*decisions.calls,*wire.calls]:
         assert 'max_output_tokens' not in json.loads(call.content)
         raw=call.content.decode()
@@ -1304,6 +1321,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     replay=execute_agent_turn(request,**kwargs)
     assert (replay.rules_context.base_context if mode=='rules' else replay.play_context).delivery_replay is True
     assert replay.answer.text==response.answer.text
+    if mode == 'work':
+        assert replay.play_context.receipt == response.play_context.receipt
     assert len(decisions.calls) == expected_decisions and len(wire.calls) == 1
     stored=AgentConversationService().list_turns(world,wire.adapter.turn.conversation_id)[-1]
     if mode=='rules':stored=stored.base_projection.turn
@@ -1315,9 +1334,11 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                          if type(event) in (NativePlaySourceStartedV1, NativePlaySourceSettledV1)]
         if mode == 'work':
             assert source_preparations == []
+            assert graph_queries == []
             assert source_events == []
         else:
             assert source_preparations == [1]
+            assert len(graph_queries) == 1
             started, settled = source_events
             assert settled.started_event_id == started.event_id
             assert started.kind in appended and settled.kind in appended
