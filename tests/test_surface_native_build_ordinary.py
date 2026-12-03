@@ -3335,6 +3335,18 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     trace, = [row for row in logs if row.get('jev_transport')]
     assert_direct_source_app_timing(trace, pending_build=True)
     rows = trace['retrieval_work']
+    selections = [row for row in trace['app_storage'] if row['operation'] == 'record_pending_native_selection']
+    post_append = [row for row in rows if row['operation'] == 'controller_selection_post_append']
+    usage = [row for row in rows if row['operation'] == 'controller_usage_capture']
+    completions = [row for row in rows if row['operation'] == 'retrieval_round_completion']
+    next_passes = [row for row in rows if row['operation'] == 'settled_retrieval_pass'][1:]
+    assert selections
+    for selection, post, capture, completion, next_pass in zip(
+            selections, post_append, usage, completions, next_passes, strict=True):
+        assert not any(row['failed'] for row in (post, capture, completion))
+        assert (selection['end_offset_ms'] <= post['start_offset_ms'] <= post['end_offset_ms']
+                <= capture['start_offset_ms'] <= capture['end_offset_ms']
+                <= completion['start_offset_ms'] <= completion['end_offset_ms'] <= next_pass['start_offset_ms'])
     preflight = assert_retrieval_driver_entry_trace(rows, next_operation='settled_retrieval_pass')
     snapshot, = [row for row in rows if row['operation'] == 'retrieval_pending_owner_snapshot']
     validated, = [row for row in rows if row['operation'] == 'retrieval_pending_owner_validation']
