@@ -1,3 +1,5 @@
+import { openGuestSession } from "./openGuestSession";
+
 /** In-memory guest session for the existing Build API, never a World authority. */
 let active: { csrf: string; worldId: string; name: string } | null = null;
 let epoch = 0;
@@ -66,31 +68,11 @@ export function guestBuildCsrf(path: string, method: string): string | null {
   return null;
 }
 
-export class GuestSessionExpiredError extends Error {}
-
-export async function restartExpiredGuestSession(): Promise<void> {
-  const response = await fetch("/api/live/index-graph/session?restart_expired=1", {
-    method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store",
-  });
-  if (!response.ok) {
-    throw new Error(response.status === 409
-      ? "Your guest session is still active. Try opening it again."
-      : "Could not start a fresh guest session. Try again.");
-  }
-  clearGuestBuildSession();
-}
-
-export async function openGuestBuildWorld(signal: AbortSignal): Promise<{ worldId: string; name: string }> {
+export async function openGuestBuildWorld(signal: AbortSignal, recoverExpired = false): Promise<{ worldId: string; name: string }> {
   const started = epoch;
   const init: RequestInit = { method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store", signal };
-  const session = await fetch("/api/live/index-graph/session", init);
-  if (!session.ok) {
-    const rejection: unknown = await session.json().catch(() => null);
-    if (session.status === 401 && record(rejection) && rejection.code === "session_expired") {
-      throw new GuestSessionExpiredError("Your guest session expired. You can start a fresh copy of the example.");
-    }
-    throw new Error("Could not open your guest session.");
-  }
+  const session = await openGuestSession(fetch, init, recoverExpired);
+  if (!session.ok) throw new Error("Could not open your guest session.");
   const credentials: unknown = await session.json();
   if (!record(credentials) || typeof credentials.csrf_token !== "string" || !credentials.csrf_token) {
     throw new Error("Could not verify your guest session.");

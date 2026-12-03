@@ -1,0 +1,31 @@
+import { useId, type ReactNode } from "react";
+import "./WorkspaceStart.css";
+
+const starts = {
+  build: ["Build", "Start with a page", "Write the moment the party arrives. What do they notice, and what can they do?"],
+  plan: ["Plan", "Prepare an opening scene", "Decide where the adventure begins and give the party a choice to make."],
+  play: ["Play", "Start at the table", "Open a prepared Plan when you’re ready to run its first scene."],
+  graph: ["Graph", "Start with a connection", "Think of a person and a place they care about. Connect them as your World takes shape."],
+  ingest: ["Ingest", "Start with your notes", "Bring in a page of adventure notes to review the people, places and connections it describes."],
+  combat: ["Combat Tracker", "Prepare an encounter", "Start with the characters and creatures that will take part in the encounter."],
+} as const;
+
+export type WorkspaceStartRoute = keyof typeof starts;
+
+export function WorkspaceStart({ route, children, status }: {
+  route: WorkspaceStartRoute;
+  children: ReactNode;
+  status?: string;
+}) {
+  const id = useId();
+  const [surface, title, prompt] = starts[route];
+  return (
+    <main className="workspace-start" aria-labelledby={id}>
+      <p className="workspace-start__surface">{surface}</p>
+      <h1 id={id}>{title}</h1>
+      <p>{prompt}</p>
+      {status && <p className="workspace-start__status" role="status">{status}</p>}
+      <div className="workspace-start__actions">{children}</div>
+    </main>
+  );
+}

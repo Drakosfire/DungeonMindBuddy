@@ -1,5 +1,4 @@
 import "./statblocks/render/statblockCampaignTheme.css";
-import { GuestSessionRecovery } from "./guestWorld/GuestSessionRecovery";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { createBuddyIndexGraphApi, type GuestSource } from "./nativeGraphDemo/buddyIndexGraphApi";
@@ -8,6 +7,7 @@ import {
   appRouteFromLocationSnapshot, interceptPrimaryNavigationClick,
 } from "./chrome/appNavigation";
 import { deferredComponent } from "./ui/deferredComponent";
+import { WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "./auth/HostedAuthGate";
 
 import {
@@ -78,6 +78,22 @@ function BuddyLandingPage() {
   );
 }
 
+function GuestWorkspaceStart({ route, retry, pending = false, exactEntry = false }: {
+  route: WorkspaceStartRoute;
+  retry: () => void;
+  pending?: boolean;
+  exactEntry?: boolean;
+}) {
+  return <WorkspaceStart route={route} status={exactEntry
+    ? "This guest item couldn’t open. You can open the workspace from the beginning."
+    : "The example couldn’t open right now."}>
+    {exactEntry
+      ? <a href={`/${route}`} onClick={interceptPrimaryNavigationClick}>Open workspace</a>
+      : <button type="button" disabled={pending} onClick={retry}>{pending ? "Opening example…" : "Open the example"}</button>}
+    <a href={dungeonMindLoginHref(CREATE_WORLD_HOME)}>Sign in to create a World</a>
+  </WorkspaceStart>;
+}
+
 function GuestNodeSources({ nodeId, read }: { readonly nodeId: string; readonly read: (id: string) => Promise<readonly GuestSource[]> }) {
   const [sources, setSources] = useState<readonly GuestSource[] | null>(null);
   const [error, setError] = useState(false);
@@ -132,7 +148,8 @@ function BuddyGraphPage({
   const stateScopeId = auth.status === "authenticated"
     ? JSON.stringify(["hosted", auth.subject, managedWorldId])
     : `managed:${managedWorldId}`;
-  const playgroundApi = useMemo(() => createBuddyIndexGraphApi(), []);
+  const guest = auth.status === "signed_out";
+  const playgroundApi = useMemo(() => createBuddyIndexGraphApi({ recoverExpiredOnGraphRead: guest }), [guest]);
   const [guestGeneration, setGuestGeneration] = useState(0);
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState("");
@@ -156,7 +173,9 @@ function BuddyGraphPage({
           .finally(() => setResetting(false));
       }}>Reset guest World</button>{resetError && <span role="alert">{resetError}</span>}</div>
       {resetting ? <p role="status">Resetting your World…</p> :
-        <NativeGraphDemo key={guestGeneration} api={playgroundApi} embedded mode="playground" worldTitle="Sizzek World" guestSessionRecovery={<GuestSessionRecovery />} renderGuestNodeDetails={id => <GuestNodeSources key={id} nodeId={id} read={playgroundApi.readSources} />} />}
+        <NativeGraphDemo key={guestGeneration} api={playgroundApi} embedded mode="playground" worldTitle="Sizzek World"
+          renderGuestStart={(retry, pending) => <GuestWorkspaceStart route="graph" retry={retry} pending={pending} />}
+          renderGuestNodeDetails={id => <GuestNodeSources key={id} nodeId={id} read={playgroundApi.readSources} />} />}
     </>;
   } else if (auth.status === "signed_out") {
     explorer = <main className="app-status" aria-labelledby="buddy-playground-title">
@@ -205,14 +224,20 @@ export function BuddyApp({ locationSnapshot }: { locationSnapshot: string }) {
     return guestBuild ? <IsolatedEntry><AppChrome activeRoute={route} localOnlyNavigation>{loading}</AppChrome></IsolatedEntry> : loading;
   }
   if (selectedWorld.kind === "error") {
+    if (guestBuild) {
+      const params = new URL(locationSnapshot, "http://localhost").searchParams;
+      return <IsolatedEntry><AppChrome activeRoute={route} localOnlyNavigation>
+        <GuestWorkspaceStart route={route} retry={retrySelectedWorld}
+          exactEntry={params.has("world") || params.has("documentId") || params.has("run")} />
+      </AppChrome></IsolatedEntry>;
+    }
     const error = <main className="app-status app-error" role="alert">
       <h1>World selection unavailable</h1>
       <p>{selectedWorld.message}</p>
-      {guestBuild && selectedWorld.guestSessionExpired ? <GuestSessionRecovery /> :
-        <button type="button" onClick={retrySelectedWorld}>Retry selection</button>}
-      {!guestBuild && <WorldSelector />}
+      <button type="button" onClick={retrySelectedWorld}>Retry selection</button>
+      <WorldSelector />
     </main>;
-    return guestBuild ? <IsolatedEntry><AppChrome activeRoute={route} localOnlyNavigation>{error}</AppChrome></IsolatedEntry> : error;
+    return error;
   }
   if (auth.status === "authenticated" && selectedWorld.kind !== "managed") {
     return <IsolatedEntry>
