@@ -13,6 +13,11 @@ export type BrowserHistoryStep = "active-message-request" | "active-message-json
 export type ObserveHistoryStep = (step: BrowserHistoryStep) => ((serverRequestId?: string) => void) | undefined;
 export type ObservePlanRevisionStep = (step: PlanRevisionReadStep) => ((serverRequestId?: string) => void) | undefined;
 export type ReplySendCheckpoint = readonly [entryKey: string, timeOrigin: number, sendAt: number];
+export type ReplyRecoveryCandidate = {
+  turnId: string;
+  conversationId: string | null;
+  checkpoint: unknown;
+};
 
 type BrowserInterval<Step> = {
   step: Step;
@@ -48,9 +53,11 @@ function isReadReceiptId(value: string | undefined): value is string {
   return value !== undefined && /^[a-f0-9]{32}$/.test(value);
 }
 
-function navigationEntryKey(): string | undefined {
-  return (window as Window & { navigation?: { currentEntry?: { key: string } | null } })
-    .navigation?.currentEntry?.key;
+function browserNavigation() {
+  return (window as Window & { navigation?: {
+    currentEntry?: { key: string } | null;
+    activation?: { entry?: { key: string } | null } | null;
+  } }).navigation;
 }
 
 /** One local timing record per surface. Marks contain identity and elapsed time only. */
@@ -76,22 +83,34 @@ export class BrowserReplyTiming {
 
   sendCheckpoint(): ReplySendCheckpoint | undefined {
     try {
-      const key = navigationEntryKey();
+      const key = browserNavigation()?.currentEntry?.key;
       if (key) return [key, performance.timeOrigin, this.sendAt];
     } catch {
       // The browser timing checkpoint is optional metadata on the product envelope.
     }
   }
 
-  static resume(surface: Surface, scopeKey: string, turnId: string, checkpoint: unknown) {
-    if (!Array.isArray(checkpoint) || checkpoint.length !== 3) return null;
+  static resume(surface: Surface, scopeKey: string, candidates: readonly ReplyRecoveryCandidate[]) {
+    if (!candidates.length) return null;
     try {
-      const [entryKey, timeOrigin, sendAt] = checkpoint;
       const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-      if (navigation?.type !== "reload" || !entryKey || navigationEntryKey() !== entryKey
-        || !Number.isFinite(timeOrigin) || timeOrigin <= 0 || !Number.isFinite(sendAt) || sendAt < 0
-        || timeOrigin + sendAt >= performance.timeOrigin) return null;
-      return new BrowserReplyTiming(surface, scopeKey, turnId, (timeOrigin - performance.timeOrigin) + sendAt, true);
+      // Startup may navigate within the new document before recovery loads.
+      const key = browserNavigation()?.activation?.entry?.key;
+      if (navigation?.type !== "reload" || !key) return null;
+      const currentOrigin = performance.timeOrigin;
+      let match: { candidate: ReplyRecoveryCandidate; sendAt: number } | null = null;
+      for (const candidate of candidates) {
+        if (!Array.isArray(candidate.checkpoint) || candidate.checkpoint.length !== 3) continue;
+        const [entryKey, timeOrigin, sendAt] = candidate.checkpoint;
+        if (entryKey !== key || !Number.isFinite(timeOrigin) || timeOrigin <= 0
+          || !Number.isFinite(sendAt) || sendAt < 0 || timeOrigin + sendAt >= currentOrigin) continue;
+        if (match) return null;
+        match = {candidate, sendAt: (timeOrigin - currentOrigin) + sendAt};
+      }
+      if (!match) return null;
+      const timing = new BrowserReplyTiming(surface, scopeKey, match.candidate.turnId, match.sendAt, true);
+      timing.conversationId = match.candidate.conversationId;
+      return timing;
     } catch {
       return null;
     }

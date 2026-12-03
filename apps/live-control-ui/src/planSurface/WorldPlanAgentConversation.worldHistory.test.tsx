@@ -3789,7 +3789,8 @@ describe("World Plan conversation consumer", () => {
     expect(postAsk).toHaveBeenCalledTimes(1);
   });
 
-  it.each([true, false])("reconciles a lost Graph Ask from exact history after remount with timing available %s", async (timingAvailable) => {
+  it.each(["ordinary", "startup-navigation", "other-entry-envelope", "clock-unavailable"] as const)(
+    "reconciles a lost Graph Ask from exact history after remount with %s", async (scenario) => {
     vi.stubGlobal("navigation", {currentEntry:{key:"same-entry"}});
     const cardA = { kind: "scene" as const, id: "scene:opening" };
     const cardB = { kind: "scene" as const, id: "scene:ending" };
@@ -3801,10 +3802,22 @@ describe("World Plan conversation consumer", () => {
     expect(pending.replySend).toEqual(["same-entry", performance.timeOrigin, expect.any(Number)]);
     pending.replySend = ["same-entry", performance.timeOrigin - 1000, 10];
     localStorage.setItem(storageKey, JSON.stringify(pending));
+    const otherId = "d8ba9e68-a8fc-4821-8ce0-51e675afa6a2";
+    const otherKey = storageKey.replace(request.turn_id, otherId);
+    if (scenario === "other-entry-envelope") {
+      localStorage.setItem(otherKey, JSON.stringify({...pending,
+        replySend: ["other-entry", performance.timeOrigin - 1500, 10],
+        request: {...pending.request, turn_id: otherId, message:"Other pending Ask"},
+      }));
+    }
+    vi.stubGlobal("navigation", {
+      currentEntry:{key:scenario === "startup-navigation" ? "new-entry" : "same-entry"},
+      activation:{navigationType:"reload", entry:{key:"same-entry"}},
+    });
     const navigation = vi.spyOn(performance, "getEntriesByType").mockReturnValue([
       {type:"reload"} as PerformanceNavigationTiming,
     ]);
-    if (!timingAvailable) navigation.mockImplementation(() => { throw new Error("Timing API unavailable"); });
+    if (scenario === "clock-unavailable") navigation.mockImplementation(() => { throw new Error("Timing API unavailable"); });
     const resume = vi.spyOn(BrowserReplyTiming, "resume");
     try {
       const context = await planGraphContext("graph_grounded", { request, execution: null });
@@ -3826,13 +3839,12 @@ describe("World Plan conversation consumer", () => {
       const answerTurn = transcript.querySelector("article");
       expect(answerTurn).toHaveTextContent(cardA.id);
       expect(answerTurn).not.toHaveTextContent(cardB.id);
-      await waitFor(() => expect(pendingAskKeys()).toEqual([]));
-      expect(localStorage.getItem(storageKey)).toBeNull();
-      expect(screen.queryByRole("region", { name: "Pending Ask recovery" })).not.toBeInTheDocument();
+      await waitFor(() => expect(localStorage.getItem(storageKey)).toBeNull());
+      expect(pendingAskKeys()).toEqual(scenario === "other-entry-envelope" ? [otherKey] : []);
       expect(JSON.parse(originalEnvelope ?? "{}").request.playable_target.id).toBe(cardA.id);
       expect(postAsk).toHaveBeenCalledTimes(1);
       const timing = resume.mock.results.find(row => row.type === "return" && row.value?.recovered)?.value;
-      if (timingAvailable) {
+      if (scenario !== "clock-unavailable") {
         expect(timing?.turnId).toBe(request.turn_id);
         await waitFor(() => expect(timing?.elapsedFromSend()?.find(row => row.phase === "saved-reply-render")
           ?.elapsedMs).toBeGreaterThan(990));

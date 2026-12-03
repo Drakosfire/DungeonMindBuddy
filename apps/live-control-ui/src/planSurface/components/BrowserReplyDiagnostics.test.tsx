@@ -105,18 +105,21 @@ it("bounds repeated refresh observations and does not complete an aborted read",
 });
 
 it.each(["build", "plan", "play"] as const)("joins %s recovery to the original Send only on the exact saved reply", surface => {
-  vi.stubGlobal("navigation", {currentEntry:{key:"same-entry"}});
+  vi.stubGlobal("navigation", {currentEntry:{key:"later-entry"}, activation:{entry:{key:"same-entry"}}});
   const navigation = vi.spyOn(performance, "getEntriesByType").mockReturnValue([
     { type: "reload" } as PerformanceNavigationTiming,
   ]);
   try {
     const timeOrigin = performance.timeOrigin;
-    expect(BrowserReplyTiming.resume(surface, "scope", "client", ["same-entry", timeOrigin, 0])).toBeNull();
-    expect(BrowserReplyTiming.resume(surface, "scope", "client", ["same-entry", timeOrigin - 400, Number.NaN])).toBeNull();
-    expect(BrowserReplyTiming.resume(surface, "scope", "client", ["other-entry", timeOrigin - 400, 200])).toBeNull();
-    const timing = BrowserReplyTiming.resume(surface, "scope", "client", ["same-entry", timeOrigin - 400, 200])!;
+    const candidate = (checkpoint: unknown, turnId = "client") => ({checkpoint, turnId, conversationId:"conversation"});
+    const resume = (...candidates: ReturnType<typeof candidate>[]) => BrowserReplyTiming.resume(surface, "scope", candidates);
+    expect(resume(candidate(["same-entry", timeOrigin, 0]))).toBeNull();
+    expect(resume(candidate(["same-entry", timeOrigin - 400, Number.NaN]))).toBeNull();
+    expect(resume(candidate(["other-entry", timeOrigin - 400, 200]))).toBeNull();
+    const valid = candidate(["same-entry", timeOrigin - 400, 200]);
+    expect(resume(valid, {...valid,turnId:"another-client"})).toBeNull();
+    const timing = resume(valid, candidate(["other-entry", timeOrigin - 800, 100], "cross-tab"))!;
     timing.idempotencyKey = "accepted-correlation";
-    timing.conversationId = "conversation";
     const refresh = timing.startHistoryRefresh()!;
     const receipt = "f".repeat(32);
     refresh.start("active-message-request")?.(receipt);
