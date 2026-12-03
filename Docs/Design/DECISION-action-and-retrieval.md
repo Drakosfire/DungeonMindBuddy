@@ -191,6 +191,8 @@ The latest Build recap recorded five guarded controller SDK entries totaling **2
 
 Verify one projection query, a valid reference retained across an attempt change, duplicate and malformed capture refusal, and exact prepared request parity through the writer-off stop. Compare projected payload size and local query time with the old read and preserve the latest signed-in trace.
 
+#5774 shipped this projection. The fixed Build pair moved 120,874 → 5,209 result bytes with identical requests and writer packet. The small pair's verifier took 3.107 → 4.141 ms in total. The large synthetic trace verifier took 1.522 → 0.200 ms median. The live route still had 845 foreground App SELECT tags and 91 commit tags. [Paired and live measurements](../Reports/REPORT-send-to-saved-reply-observability.md#exact-captured-prompt-proof)
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.
