@@ -1,4 +1,5 @@
 """One request-owned Plan Graph-need decision through the actual SDK gate."""
+from contextlib import nullcontext
 from hashlib import sha256
 from time import perf_counter
 import logging
@@ -11,7 +12,7 @@ from application_state.agent_conversation.native_plan_graph_need import (
 from application_state.agent_conversation.native_retrieval import NativePlanGraphNeedAuthorizedV1
 from application_state.agent_conversation.native_writer import json_container_count
 from application_state.agent_conversation.plan_authoring import strict_json
-from .plan_jev_dispatch import decision_client
+from .plan_jev_dispatch import decision_client, observe_jev_sdk_result
 
 
 class PlanGraphNeedDispatch:
@@ -91,11 +92,14 @@ class PlanGraphNeedDispatch:
 
     async def run(self, *, transport=None, api_key=None):
         trace = getattr(self.adapter, 'trace', None)
+        measure = getattr(trace, 'measure_retrieval_interval', nullcontext)
         client = decision_client(authorize=self.authorize, record=self.record, transport=transport, api_key=api_key,
             trace=trace)
         started = perf_counter()
         try:
             result = await client.decide(prepare_decision(self.parent))
+            if self.prepared is not None:
+                observe_jev_sdk_result(trace, self.prepared.attempt_id)
             if self.call is not None:
                 counts = {'input_tokens': result.observation.input_tokens, 'output_tokens': result.observation.output_tokens}
                 usage = {'status': 'reported' if any(v is not None for v in counts.values()) else 'unavailable', **counts}
@@ -107,8 +111,10 @@ class PlanGraphNeedDispatch:
             if self.call is not None:
                 self.call['duration_ms'] = (perf_counter() - started) * 1000
                 if self.adapter.context_capture is not None:
-                    self.adapter.context_capture.provider_usage([self.call])
-            await client.aclose()
+                    with measure('plan_graph_need_usage_capture'):
+                        self.adapter.context_capture.provider_usage([self.call])
+            with measure('plan_graph_need_client_close'):
+                await client.aclose()
 
 
 def settle_graph_need(adapter, observed, *, prepare_graph, prepare_corpus=False):
@@ -126,12 +132,14 @@ def settle_graph_need(adapter, observed, *, prepare_graph, prepare_corpus=False)
         NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
         NativePlanGraphQuerySettledV1, NativePlanGraphQueryClosedV1, NativePlanGraphQueryFailedV1,
     )
-    events = adapter.fence.turn.graph_context_execution.events
-    closed = [event for event in events if type(event) is NativePlanGraphQueryClosedV1]
-    settled = [event for event in events if type(event) is NativePlanGraphQuerySettledV1]
-    grants = [event for event in events if type(event) is NativePlanGraphQueryAuthorizedV1]
-    starts = [event for event in events if type(event) is NativePlanGraphQueryStartedV1]
-    failures = [event for event in events if type(event) is NativePlanGraphQueryFailedV1]
+    measure = getattr(getattr(adapter, 'trace', None), 'measure_retrieval_interval', nullcontext)
+    with measure('plan_graph_need_settlement_state'):
+        events = adapter.fence.turn.graph_context_execution.events
+        closed = [event for event in events if type(event) is NativePlanGraphQueryClosedV1]
+        settled = [event for event in events if type(event) is NativePlanGraphQuerySettledV1]
+        grants = [event for event in events if type(event) is NativePlanGraphQueryAuthorizedV1]
+        starts = [event for event in events if type(event) is NativePlanGraphQueryStartedV1]
+        failures = [event for event in events if type(event) is NativePlanGraphQueryFailedV1]
     if observed.choice == 'no_graph':
         source = authority = None
         if closed:
