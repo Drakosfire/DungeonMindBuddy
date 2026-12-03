@@ -1,6 +1,6 @@
 # Navigation readiness: first-World audit
 
-**Observed 2 December 2026.** This report covers the shared navigation and immediate World chooser, not the readiness of every Buddy surface. Checks below span several releases; the latest navigation candidate checked was `596f1c4139bd546cb8fb904f094bc84998025b80`, activated by [deployment run 47036216237](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47036216237). Results are observations by the author, not a usability study or accessibility certification.
+**Observed 2 December 2026.** This report covers the shared navigation and immediate World chooser, not the readiness of every Buddy surface. Checks below span several releases; the latest navigation candidate checked was `43472c882d7cd538516a452be12e561108a6820a`, activated by [deployment run 47037425714](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47037425714). Results are observations by the author, not a usability study or accessibility certification.
 
 ## What a creator can do
 
@@ -64,6 +64,8 @@ The Plan-to-Play action was also an unlabeled triangle. [#5665](https://github.c
 Long World names previously hid the switcher's dropdown arrow. [#5667](https://github.com/Drakosfire/DungeonMindBuddy/pull/5667) keeps the arrow visible while shortening the name visually. The [live check](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47033154126) verified a long name at desktop and 320px, the full accessible label, and opening and dismissing the menu with Escape. It did not switch Worlds.
 
 The selected name now has a visible **World:** prefix ([#5673](https://github.com/Drakosfire/DungeonMindBuddy/pull/5673)). That initially left only one letter of a long name at 320px; [#5674](https://github.com/Drakosfire/DungeonMindBuddy/pull/5674) allowed the controls to wrap. The [live check](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47036216237) saw the prefix, a longer name fragment and arrow, the full accessible label, and a menu that opened and closed with Escape. It did not switch Worlds. The initial session check reported authentication unavailable, then succeeded on retry. The prefix identifies the current context; it does not establish that a new creator understands World boundaries.
+
+The resulting 320px layout left Trash on a row by itself above the World controls. [#5676](https://github.com/Drakosfire/DungeonMindBuddy/pull/5676) placed the World selector before secondary actions in the DOM. The [live check](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47037425714) saw Create World and the selected World share a row, with Trash and Browse graph on the next; Escape returned focus to the switcher and Tab reached Trash. It used a selected long World name, did not switch Worlds, and did not repeat the no-World or short-name smoke.
 
 On release `0ccce57` at 320px, keyboard focus moved from Build through Plan, Play, Graph, Ingest, Combat Tracker and Trash to Create World; each target matched `:focus-visible`, and Play exposed `aria-current="page"`. Enter opened the creation panel, focus moved to the World name field, and Escape returned focus to Create World. No World was created. This checks the browser's focus and accessibility states, not a screen reader's spoken output.
 
