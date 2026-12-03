@@ -1,6 +1,6 @@
 # Navigation readiness: first-World audit
 
-**Observed 2 December 2026.** This report covers the shared navigation and immediate World chooser, not the readiness of every Buddy surface. The latest checked navigation candidate was `02c091798e8786557e76aba7b15729d6de967be4`, activated by [deployment run 46982946050](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46982946050). Earlier checks used preceding navigation releases; another release may have followed this observation. Results are observations by the author, not a usability study or accessibility certification.
+**Observed 2 December 2026.** This report covers the shared navigation and immediate World chooser, not the readiness of every Buddy surface. Checks below span several releases; the latest navigation candidate checked was `0ccce57dba070f6abe8a30a9009d476b1a55bd86`, activated by [deployment run 47033154126](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47033154126). Results are observations by the author, not a usability study or accessibility certification.
 
 ## What a creator can do
 
@@ -60,6 +60,8 @@ Build and Plan previously showed unlabeled plus icons for their creation actions
 The Plan-to-Play action was also an unlabeled triangle. [#5665](https://github.com/Drakosfire/DungeonMindBuddy/pull/5665) added a visible **Start Play** label while retaining its accessible name and saved-Plan guards. The [live check](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47031382404) saw the label at desktop and 320px and opened preparation without starting a session.
 
 Long World names previously hid the switcher's dropdown arrow. [#5667](https://github.com/Drakosfire/DungeonMindBuddy/pull/5667) keeps the arrow visible while shortening the name visually. The [live check](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47033154126) verified a long name at desktop and 320px, the full accessible label, and opening and dismissing the menu with Escape. It did not switch Worlds.
+
+On that release at 320px, keyboard focus moved from Build through Plan, Play, Graph, Ingest, Combat Tracker and Trash to Create World; each target matched `:focus-visible`, and Play exposed `aria-current="page"`. Enter opened the creation panel, focus moved to the World name field, and Escape returned focus to Create World. No World was created. This checks the browser's focus and accessibility states, not a screen reader's spoken output.
 
 The account disclosure previously reflowed the header and did not close on Escape. [#5645](https://github.com/Drakosfire/DungeonMindBuddy/pull/5645) styled it and added keyboard dismissal. Its first production smoke found the menu hidden behind the surface toolbar; [#5646](https://github.com/Drakosfire/DungeonMindBuddy/pull/5646) fixed that regression. The [deployed check](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47019060848) verified Sign out as the pointer hit target over the Play toolbar at desktop and 320px, Tab to the button and Escape focus return. It did not invoke production sign-out; focused tests covered failure and unsaved-PDF guards.
 
