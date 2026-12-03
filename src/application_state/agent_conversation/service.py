@@ -4889,10 +4889,11 @@ class AgentConversationService:
     def complete_pending_native_base_turn(self, result: TurnResult, *, output_proof,
             expected_rules_revision: int, work_proof=None, authorize_current_access):
         """Accept only a pending native reply through its live App pointer owner."""
-        if (type(result) is not TurnResult or type(expected_rules_revision) is not int
-                or expected_rules_revision < 1 or not callable(authorize_current_access)):
-            raise ApplicationStateValidationError('Pending completion requires its exact output and live App owner')
-        result = TurnResult.model_validate_json(result.model_dump_json(by_alias=True))
+        with storage_phase("pending_completion_input_validation"):
+            if (type(result) is not TurnResult or type(expected_rules_revision) is not int
+                    or expected_rules_revision < 1 or not callable(authorize_current_access)):
+                raise ApplicationStateValidationError('Pending completion requires its exact output and live App owner')
+            result = TurnResult.model_validate_json(result.model_dump_json(by_alias=True))
         return self._complete_turn(result, prepared_recovery=False, native_output_proof=output_proof,
             expected_rules_revision=expected_rules_revision, native_work_proof=work_proof,
             pending_current_access=authorize_current_access)
@@ -5306,67 +5307,68 @@ class AgentConversationService:
         from .plan_authoring import lock_authoring_owners,validate_authoring_transaction,validate_stored_authoring_result
         from application_state.plan_action_dialogue import repository as actions
         with self._transaction(dsn) as conn:
-            if pending_current_access is not None and prepared_recovery and type(result.completion) is not BuildAuthoringCompletionV1:
-                raise ApplicationStateValidationError('Pending completion cannot borrow another lifecycle owner')
-            pending_pointer = _lock_completion_app_pointer(
-                conn, world_id, result.conversation_id, pending_current_access)
-            from .lore_page_review import ProposedLorePage
-            from .types import LoreSaveReviewReference
-            if isinstance(result.completion, LoreSaveReviewReference):
-                from .lore_page_confirmation import resolve_lore_save_followup_locked
+            with storage_phase("completion_locked_owner_validation"):
+                if pending_current_access is not None and prepared_recovery and type(result.completion) is not BuildAuthoringCompletionV1:
+                    raise ApplicationStateValidationError('Pending completion cannot borrow another lifecycle owner')
+                pending_pointer = _lock_completion_app_pointer(
+                    conn, world_id, result.conversation_id, pending_current_access)
+                from .lore_page_review import ProposedLorePage
+                from .types import LoreSaveReviewReference
+                if isinstance(result.completion, LoreSaveReviewReference):
+                    from .lore_page_confirmation import resolve_lore_save_followup_locked
 
-                reference = resolve_lore_save_followup_locked(
-                    conn, world_id=world_id, conversation_id=result.conversation_id, current_turn_id=result.turn_id,
-                )
-                if reference != result.completion:
-                    raise ApplicationStateConflictError("The current lore review changed")
-            if isinstance(getattr(result.completion, "collaboration", None), ProposedLorePage):
-                repo.lock_conversation(conn, world_id, result.conversation_id)
-            action=(lock_authoring_owners(conn,authoring_proposal,world_id=world_id,
-                conversation_id=result.conversation_id,turn_id=result.turn_id) if authoring_proposal is not None else None)
-            turn = repo.lock_turn(conn, world_id, result.turn_id)
-            turn = _ordinary_mutation_turn(turn, result.conversation_id)
-            if turn is None or turn.conversation_id != result.conversation_id:
-                raise ApplicationStateNotFoundError("turn not found in verified World conversation")
-            _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
-            validate_authoring_transaction(conn,action,authoring_proposal,turn,result,native_output_proof)
-            if turn.status == "completed":
-                stored_binding = None
-                if turn.graph_context_execution is not None:
-                    stored_binding = next(
-                        (
-                            event
-                            for event in turn.graph_context_execution.events
-                            if isinstance(event, CompletionBindingEventV1)
-                        ),
-                        None,
+                    reference = resolve_lore_save_followup_locked(
+                        conn, world_id=world_id, conversation_id=result.conversation_id, current_turn_id=result.turn_id,
                     )
-                if (
-                    turn.assistant_text == result.assistant_text
-                    and turn.completion == result.completion
-                    and [item for event in (turn.graph_context_execution.events if turn.graph_context_execution else [])
-                        if isinstance(event, BuildSectionAnswerBindingV1) for item in event.bindings] == result.build_section_bindings
-                    and turn.revision == result.expected_revision + 1
-                    and (
-                        turn.graph_context_execution is None
-                        or (
-                            stored_binding is not None
-                            and stored_binding.provider_attempt_id == result.producing_provider_attempt_id
-                            and stored_binding.claim_graph_event_ids == result.claim_graph_event_ids
+                    if reference != result.completion:
+                        raise ApplicationStateConflictError("The current lore review changed")
+                if isinstance(getattr(result.completion, "collaboration", None), ProposedLorePage):
+                    repo.lock_conversation(conn, world_id, result.conversation_id)
+                action=(lock_authoring_owners(conn,authoring_proposal,world_id=world_id,
+                    conversation_id=result.conversation_id,turn_id=result.turn_id) if authoring_proposal is not None else None)
+                turn = repo.lock_turn(conn, world_id, result.turn_id)
+                turn = _ordinary_mutation_turn(turn, result.conversation_id)
+                if turn is None or turn.conversation_id != result.conversation_id:
+                    raise ApplicationStateNotFoundError("turn not found in verified World conversation")
+                _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
+                validate_authoring_transaction(conn,action,authoring_proposal,turn,result,native_output_proof)
+                if turn.status == "completed":
+                    stored_binding = None
+                    if turn.graph_context_execution is not None:
+                        stored_binding = next(
+                            (
+                                event
+                                for event in turn.graph_context_execution.events
+                                if isinstance(event, CompletionBindingEventV1)
+                            ),
+                            None,
                         )
+                    if (
+                        turn.assistant_text == result.assistant_text
+                        and turn.completion == result.completion
+                        and [item for event in (turn.graph_context_execution.events if turn.graph_context_execution else [])
+                            if isinstance(event, BuildSectionAnswerBindingV1) for item in event.bindings] == result.build_section_bindings
+                        and turn.revision == result.expected_revision + 1
+                        and (
+                            turn.graph_context_execution is None
+                            or (
+                                stored_binding is not None
+                                and stored_binding.provider_attempt_id == result.producing_provider_attempt_id
+                                and stored_binding.claim_graph_event_ids == result.claim_graph_event_ids
+                            )
+                        )
+                    ):
+                        if action is not None and validate_stored_authoring_result(action,turn)!=authoring_proposal:
+                            raise ApplicationStateConflictError('Replayed Plan proposal differs from the stored result')
+                        return turn
+                    raise ApplicationStateConflictError(
+                        "completed turn has a different recorded result or a different claim fence"
                     )
-                ):
-                    if action is not None and validate_stored_authoring_result(action,turn)!=authoring_proposal:
-                        raise ApplicationStateConflictError('Replayed Plan proposal differs from the stored result')
-                    return turn
-                raise ApplicationStateConflictError(
-                    "completed turn has a different recorded result or a different claim fence"
-                )
-            from .retry import require_leaf
-            require_leaf(conn, turn)
-            allowed_status = {"running", "interrupted"} if prepared_recovery else {"running"}
-            if turn.revision != result.expected_revision or turn.status not in allowed_status:
-                raise ApplicationStateConflictError("turn revision or lifecycle state changed")
+                from .retry import require_leaf
+                require_leaf(conn, turn)
+                allowed_status = {"running", "interrupted"} if prepared_recovery else {"running"}
+                if turn.revision != result.expected_revision or turn.status not in allowed_status:
+                    raise ApplicationStateConflictError("turn revision or lifecycle state changed")
             native_output_verified = False
             recovered_rules_state = None
             if prepared_recovery:
@@ -5384,13 +5386,15 @@ class AgentConversationService:
             if native_output_proof is not None:
                 from .native_rules_output import NativeRulesOutputProofV1, normalize_unused_native_output
                 from .rules_authority_store import load_turn_rules_locked
-                current = load_turn_rules_locked(conn, turn)
-                if (current is None or current.revision != expected_rules_revision
-                        or not isinstance(native_output_proof, NativeRulesOutputProofV1)):
-                    raise ApplicationStateConflictError("Native completion differs from its Rules ledger")
+                with storage_phase("completion_locked_proof_inputs"):
+                    current = load_turn_rules_locked(conn, turn)
+                    if (current is None or current.revision != expected_rules_revision
+                            or not isinstance(native_output_proof, NativeRulesOutputProofV1)):
+                        raise ApplicationStateConflictError("Native completion differs from its Rules ledger")
                 try:
-                    captured=conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',
-                        (turn.turn_id,turn.attempt)).fetchone()
+                    with storage_phase("completion_locked_proof_inputs"):
+                        captured=conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',
+                            (turn.turn_id,turn.attempt)).fetchone()
                     with storage_phase("native_completion_output_verification"):
                         from .types import BuildAuthoringCompletionV1,BuildImagePreparationCompletionV1
                         if isinstance(result.completion,(BuildAuthoringCompletionV1,BuildImagePreparationCompletionV1)):
@@ -5411,15 +5415,16 @@ class AgentConversationService:
                 native_output_verified = True
             execution = _validated_base_execution_locked(conn, turn, result,
                 prepared_recovery=prepared_recovery, native_output_verified=native_output_verified)
-            if pending_current_access is not None:
-                _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
-            if (pending_current_access is not None and not prepared_recovery
-                    and turn.claim_expires_at <= repo.database_clock(conn)):
-                raise ApplicationStateConflictError('Pending claim expired during final output verification')
-            from .rules_authority_store import close_unused_locked
-            # A recovered object does not reopen or erase the failed unused capability.
-            if recovered_rules_state != 'failed':
-                close_unused_locked(conn, turn)
+            with storage_phase("completion_before_turn_write"):
+                if pending_current_access is not None:
+                    _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
+                if (pending_current_access is not None and not prepared_recovery
+                        and turn.claim_expires_at <= repo.database_clock(conn)):
+                    raise ApplicationStateConflictError('Pending claim expired during final output verification')
+                from .rules_authority_store import close_unused_locked
+                # A recovered object does not reopen or erase the failed unused capability.
+                if recovered_rules_state != 'failed':
+                    close_unused_locked(conn, turn)
             completion_update = repo.complete_prepared_build_turn if prepared_recovery else repo.complete_claimed_turn
             updated = completion_update(
                 conn,
