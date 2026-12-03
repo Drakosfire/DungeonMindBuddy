@@ -1,6 +1,7 @@
 """Host-only pending Build source preparation and retained-query reopening."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from uuid import uuid4
 from application_state.agent_conversation import types as ledger
 from application_state.agent_conversation.build_source_free import build_observations, pending_source_work
@@ -142,15 +143,18 @@ class PendingBuildSourcePreparation:
             if fresh is not False:
                 raise ValueError('Pending reopening cannot create new source authority')
             adapter.turn = turn
-        if len(prepared) != 1:
-            raise ValueError('Pending source requires its one checked preparation result')
-        context, authority, query_context, query = prepared[0]
-        if observed_build_source(adapter._broker_receipt(), adapter._broker_execution()) != (authority, query):
-            raise ValueError('Pending host contexts differ from the admitted authority and query')
-        adapter.native_corpus_context, adapter.native_source_authority = context, authority
-        adapter.native_query_context, adapter.native_query = query_context, query
+        trace = getattr(adapter, "trace", None)
+        with trace.measure_host_work("pending_build_source_handoff") if trace is not None else nullcontext():
+            if len(prepared) != 1:
+                raise ValueError('Pending source requires its one checked preparation result')
+            context, authority, query_context, query = prepared[0]
+            if observed_build_source(adapter._broker_receipt(), adapter._broker_execution()) != (authority, query):
+                raise ValueError('Pending host contexts differ from the admitted authority and query')
+            adapter.native_corpus_context, adapter.native_source_authority = context, authority
+            adapter.native_query_context, adapter.native_query = query_context, query
         if stored is None:
-            observe_native_discovery(query)
+            with trace.measure_host_work("pending_build_discovery_publication") if trace is not None else nullcontext():
+                observe_native_discovery(query)
         return True
 
 

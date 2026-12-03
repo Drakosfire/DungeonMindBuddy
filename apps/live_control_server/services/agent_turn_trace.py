@@ -102,6 +102,10 @@ _RETRIEVAL_HANDOFF_WORK_OPERATIONS = frozenset({
 _SUPPLEMENTAL_WORK_TIERS = (_RETRIEVAL_HANDOFF_WORK_OPERATIONS, _GRAPH_PREGRANT_WORK_OPERATIONS)
 _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "turn_admission_receipt_preparation",
+    "pending_build_source_handoff",
+    "pending_build_discovery_publication",
+    "build_retrieval_setup",
+    "build_retrieval_terminal",
     "pending_rules_restore",
     "settled_retrieval_pass",
     "settled_retrieval_offer_projection",

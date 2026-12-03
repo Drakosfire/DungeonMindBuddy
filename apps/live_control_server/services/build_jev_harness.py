@@ -618,26 +618,27 @@ class BuildJevHarness:
             asyncio.run(assess_pending_app_coverage(adapter, self))
             from .build_pending_source import prepare_pending_native_source
             prepare_pending_native_source(adapter)
-        from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
-        from .plan_jev_rules_runtime import PlanRulesRuntime
-        from .plan_jev_driver import PlanJevDriver
-        from .plan_jev_writer import PlanJevWriter
-        rules = PlanRulesRuntime(adapter,self.rules_capability)
-        # Use the same frozen pairs as Build work selection and writing. Prior
-        # dialogue resolves follow-up references; it is never source evidence.
-        dialogue = tuple({'role': role, 'content': pair[role]}
-            for pair in adapter.build_frozen_history for role in ('user', 'assistant'))
-        from application_state.agent_conversation.writer_evidence_selection import native_work_terminal
-
-        terminal = native_work_terminal(adapter.turn)
-        from application_state.agent_conversation.native_execution import uses_build_source_observation
-        pending = uses_build_source_observation(adapter._broker_execution())
+        trace = getattr(adapter, "trace", None)
+        with trace.measure_host_work("build_retrieval_setup") if trace is not None else nullcontext():
+            from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
+            from .plan_jev_rules_runtime import PlanRulesRuntime
+            from .plan_jev_driver import PlanJevDriver
+            from .plan_jev_writer import PlanJevWriter
+            rules = PlanRulesRuntime(adapter, self.rules_capability)
+            # Use the same frozen pairs as Build work selection and writing. Prior
+            # dialogue resolves follow-up references; it is never source evidence.
+            dialogue = tuple({'role': role, 'content': pair[role]}
+                for pair in adapter.build_frozen_history for role in ('user', 'assistant'))
+        with trace.measure_host_work("build_retrieval_terminal") if trace is not None else nullcontext():
+            from application_state.agent_conversation.writer_evidence_selection import native_work_terminal
+            terminal = native_work_terminal(adapter.turn)
+            from application_state.agent_conversation.native_execution import uses_build_source_observation
+            pending = uses_build_source_observation(adapter._broker_execution())
         retrieval = None
         writer = None
         try:
             proof = {}
             if pending:
-                trace = getattr(adapter, "trace", None)
                 with trace.measure_host_work("pending_rules_restore") if trace is not None else nullcontext():
                     rules.restore_pending()
             if terminal is None:
