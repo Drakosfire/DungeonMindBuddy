@@ -2,7 +2,7 @@ import { useCampaignTrashScope } from "../workspaceLifecycle/campaignTrashScope"
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
-import { useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { APP_NAV_ITEMS, type AppRouteKey } from "./appChromeConfig";
 import { AppNavigationLinks } from "./AppNavigationLinks";
 import { interceptPrimaryNavigationClick, primaryAppNavigationTarget, shouldInterceptPrimaryNavigationClick } from "./appNavigation";
@@ -22,6 +22,19 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
   const signOutDialog = useRef<HTMLDialogElement>(null);
   const accountMenu = useRef<HTMLDetailsElement>(null);
   const accountSummary = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const dismissOutside = (event: PointerEvent) => {
+      const menu = accountMenu.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target) && !signOutDialog.current?.open) {
+        menu.open = false;
+      }
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, []);
+  useLayoutEffect(() => {
+    if (accountMenu.current) accountMenu.current.open = false;
+  }, [activeRoute]);
   useLayoutEffect(() => {
     if (!signingOut && signOutDialog.current?.open) signOutDialog.current.close();
   }, [signingOut]);
@@ -124,7 +137,11 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
     {auth.status === "signed_out" && <a className="app-nav-sign-in" href={dungeonMindLoginHref("/")} onClick={(event) => {
       if ((guestBuildActive() || activeRoute === "graph" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") && !window.confirm("Your guest work won't be moved to your account. Copy anything you want to keep before signing in. Continue?")) event.preventDefault();
     }}>Sign in</a>}
-    {auth.status === "authenticated" && <details ref={accountMenu} className="app-nav-account" onKeyDown={(event) => {
+    {auth.status === "authenticated" && <details ref={accountMenu} className="app-nav-account" onBlur={(event) => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !signOutDialog.current?.open) {
+        event.currentTarget.open = false;
+      }
+    }} onKeyDown={(event) => {
       if (event.key !== "Escape" || !accountMenu.current?.open) return;
       event.preventDefault();
       accountMenu.current.open = false;
