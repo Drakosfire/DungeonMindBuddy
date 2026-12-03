@@ -163,6 +163,8 @@ The shared claim renewer held the foreground lock for **1,016.6 ms** while a sou
 
 Verify one full Turn readback on successful ordinary renewal, exact checkpoint suffix preservation and expiry after a lock wait. Keep the lease duration and tick schedule fixed in timing comparisons. Compare foreground overlap separately from the renewal hold.
 
+The deletion shipped in #5767. The fixed-response pair kept the exact writer packet and citation reopen and removed one Turn decode and two SELECT tags per renewal. Both live Build renewals kept one decode and one commit. The live turn took longer overall with different Jev decisions and acquisition. [Matched and live results](../Reports/REPORT-send-to-saved-reply-observability.md#after-deleting-the-extra-renewal-turn-reconstruction)
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.
