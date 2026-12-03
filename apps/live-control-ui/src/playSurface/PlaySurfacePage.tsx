@@ -1,3 +1,4 @@
+import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {matchesNavigationTarget,useTourNavigationOwner,useTourNavigationGuard,useTourNavigationRegistry} from '../guidedTour/Navigation';
 import type {TourDispatchScope} from '../guidedTour/GuidedTour';
 import {runPins} from '../guidedTour/ownerPins';
@@ -29,6 +30,7 @@ import {
   getPlayRunReferenceManifest,
   getCommittedWorkspaceRevision,
   listWorldPlayRuns,
+  listWorldOwnedPlans,
   getWorldOwnedPlanSnapshot,
   listWorkspaceDocuments,
   listPlayRuns,
@@ -364,7 +366,7 @@ function PlaySurfacePublisher({
 
 function PlayChooser({
   continuityWarning,
-  initialPlanId,
+  initialPlanId: requestedPlanId,
   initialPlanRevisionPin,
 }: {
   continuityWarning?: string | null;
@@ -381,6 +383,46 @@ function PlayChooser({
   const [records, setRecords] = useState<AnyPlayRunRecord[]>([]);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [linkedPlanTitle, setLinkedPlanTitle] = useState<string | null>(null);
+  const [guestExample, setGuestExample] = useState<{
+    worldId: string; id: string; title: string; pin: NonNullable<ReturnType<typeof playPlanRevisionPin>>;
+  } | null>(null);
+  const showGuestExample = guestBuildActive() && !requestedPlanId && status === "ready" && records.length === 0;
+  const example = showGuestExample && guestExample?.worldId === selectedWorldId ? guestExample : null;
+  const initialPlanId = requestedPlanId ?? example?.id ?? null;
+
+  useEffect(() => {
+    if (!showGuestExample || !selectedWorldId) return;
+    let cancelled = false;
+    setGuestExample(null);
+    void (async () => {
+      const { records: plans } = await listWorldOwnedPlans(selectedWorldId);
+      if (cancelled) return;
+      const matching = plans.filter(plan => plan.world_id === selectedWorldId
+        && plan.kind === "plan" && plan.campaign_id === null && plan.status === "active"
+        && plan.content_status === "committed" && plan.title === "Sizzek's Apprentice");
+      const [plan] = matching;
+      if (matching.length !== 1 || !plan || !isCanonicalUuid(plan.document_id)) return;
+      const saved = await getWorldOwnedPlanCommittedRevision(plan.document_id);
+      if (cancelled || saved.scope_mode !== "world" || saved.world_id !== selectedWorldId
+        || saved.document_id !== plan.document_id || saved.kind !== "plan"
+        || saved.campaign_id !== null || saved.status !== "active"
+        || saved.has_divergent_working_copy || saved.object_revision !== plan.revision
+        || !Number.isSafeInteger(saved.revision_n) || saved.revision_n < 1
+        || !isCanonicalUuid(saved.work_revision_id) || !/^[0-9a-f]{64}$/.test(saved.content_sha256)) return;
+      setGuestExample({
+        worldId: selectedWorldId,
+        id: plan.document_id,
+        title: plan.title,
+        pin: {
+          revisionN: saved.revision_n,
+          workRevisionId: saved.work_revision_id,
+          contentSha256: saved.content_sha256,
+        },
+      });
+    })().catch(() => { /* The ordinary Play chooser is still available. */ });
+    return () => { cancelled = true; };
+  }, [selectedWorldId, showGuestExample, trashInventoryVersion]);
+
   const [activeId, setActiveId] = useState<string | null>(null);
   const [endedIds,setEndedIds]=useState<string[]>([]);
   useEffect(()=>{
@@ -454,7 +496,7 @@ function PlayChooser({
 
   useEffect(() => {
     setLinkedPlanTitle(null);
-    if (status !== "ready" || !selectedWorldId || !initialPlanId || titles[initialPlanId]) return;
+    if (example || status !== "ready" || !selectedWorldId || !initialPlanId || titles[initialPlanId]) return;
     let cancelled = false;
     void getWorldOwnedPlanSnapshot(initialPlanId).then(({ record }) => {
       if (!cancelled && record.document_id === initialPlanId && record.world_id === selectedWorldId
@@ -463,7 +505,7 @@ function PlayChooser({
       }
     }).catch(() => { /* The heading retains its fallback title. */ });
     return () => { cancelled = true; };
-  }, [initialPlanId, selectedWorldId, status, titles, trashInventoryVersion]);
+  }, [example, initialPlanId, selectedWorldId, status, titles, trashInventoryVersion]);
 
   const ordered = [...records].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const matching = initialPlanId ? ordered.filter(record => record.playable_artifact_id === initialPlanId) : ordered;
@@ -497,7 +539,7 @@ function PlayChooser({
     <main className="play-surface play-chooser" data-testid="play-run-chooser">
       <header>
         <p className="play-kicker">At the table</p>
-        <h1>{(initialPlanId ? titles[initialPlanId] || linkedPlanTitle : null) || "Bring your next session to life"}</h1>
+        <h1>{(initialPlanId ? example?.title || titles[initialPlanId] || linkedPlanTitle : null) || "Bring your next session to life"}</h1>
         <p className="play-welcome-intro">Run your game with scenes, read-alouds, images and Buddy beside you.</p>
         <p className="play-muted">Take scene notes and edit as you improvise. Your changes save to this session’s copy, keeping the Plan intact.</p>
         {selectedWorldId ? <p className="play-welcome-plan"><a href={`/plan?world=${encodeURIComponent(selectedWorldId)}`}>Open a Plan →</a><span>Prepare scenes, then press Play to begin a session.</span></p> : null}
@@ -529,7 +571,7 @@ function PlayChooser({
           key={`${selectedWorldId ?? "campaign"}:${initialPlanId ?? "runbook-chooser"}`}
           onStarted={navigateToRun} productCampaignId={productCampaignId} verifiedWorldId={selectedWorldId}
           initialPlanId={selectedWorldId ? initialPlanId : null}
-          initialPlanRevisionPin={selectedWorldId ? initialPlanRevisionPin : null}
+          initialPlanRevisionPin={selectedWorldId ? initialPlanRevisionPin ?? example?.pin ?? null : null}
         />
       </details> : null}
     </main>

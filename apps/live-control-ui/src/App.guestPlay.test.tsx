@@ -34,7 +34,7 @@ it("opens the existing Play surface in the guest World", async () => {
   expect(screen.queryByRole("heading", { name: "Sign in to DungeonMind" })).not.toBeInTheDocument();
 }, 15000);
 
-it("starts a guest session from an existing saved Plan", async () => {
+it.each(["plan", "play"])("starts a guest session from a saved Plan via %s", async route => {
   vi.stubEnv("PROD", true);
   vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "1");
   vi.stubEnv("VITE_HOSTED_GUEST_PLAN", "1");
@@ -45,7 +45,7 @@ it("starts a guest session from an existing saved Plan", async () => {
   const revisionId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
   const markdown = "<!-- dmb-playable-element:v2 kind=beat id=beat:opening beat_kind=spine -->\n## Opening\n";
   const digest = createHash("sha256").update(markdown).digest("hex");
-  const record = { schema_version: "dmb_world_owned_plan_record_v2", scope_mode: "world", document_id: documentId, title: "Guest Plan", campaign_id: null, world_id: worldId,
+  const record = { schema_version: "dmb_world_owned_plan_record_v2", scope_mode: "world", document_id: documentId, title: "Sizzek's Apprentice", campaign_id: null, world_id: worldId,
     target_session: null, kind: "plan", target_relpath: null, status: "active", content_status: "committed", revision: 2, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" };
   const snapshot = { schema_version: "dmb_workspace_document_snapshot_v2", record, markdown, content_sha256: digest, file_fingerprint: "postgres", file_exists: true, loaded_revision: 2 };
   const committed = { schema_version: "dmb_workspace_committed_revision_v2", scope_mode: "world", world_id: worldId, document_id: documentId, kind: "plan", campaign_id: null,
@@ -61,6 +61,9 @@ it("starts a guest session from an existing saved Plan", async () => {
     if (path === `/api/live/workspace-documents/${documentId}/committed-revision`) return response(200, committed);
     if (path.startsWith("/api/live/plan-view?")) return response(200, { schema_version: "dmb_managed_world_plan_context_v2", scope_mode: "world", world_id: worldId, campaign_id: null, session: null, timeline: [] });
     if (path.startsWith("/api/live/workspace-documents/world-plans?")) return response(200, { world_id: worldId, records: [record] });
+    if (path.startsWith("/api/live/world-play-runs/v2/active?")) return response(200, { schema_version: "dmb_world_play_active_run_v2", world_id: worldId, run_id: null, selected_at: null });
+    if (path.startsWith("/api/live/world-play-runs/v2?")) return response(200, { schema_version: "dmb_world_play_runs_list_v2", world_id: worldId, records: [], source_titles: {} });
+    if (path.startsWith("/api/live/workspace-documents/world-runbooks?")) return response(200, { schema_version: "dmb_world_owned_runbooks_list_v2", scope_mode: "world", world_id: worldId, records: [] });
     if (path.startsWith("/api/live/world-play-runs/v2/preparation?")) {
       const source = JSON.parse(String(init?.body));
       return response(200, { request: { ...source, schema_version: "dmb_world_session_create_v1", entry_scene_id: null, encounters: [] }, scenes: [], excluded_orphan_count: 0 });
@@ -79,12 +82,17 @@ it("starts a guest session from an existing saved Plan", async () => {
     return response(404, { detail: "Not found" });
   });
   vi.stubGlobal("fetch", fetchMock);
-  window.history.replaceState({}, "", `/plan?world=${worldId}&documentId=${documentId}`);
+  window.history.replaceState({}, "", route === "plan" ? `/plan?world=${worldId}&documentId=${documentId}` : "/play");
   render(<App />);
-  const play = await screen.findByTestId("world-plan-start-play", {}, { timeout: 10000 });
-  await waitFor(() => expect(play).toBeEnabled());
-  fireEvent.click(play);
-  await screen.findByRole("heading", { name: "Play this Plan" });
+  if (route === "plan") {
+    const play = await screen.findByTestId("world-plan-start-play", {}, { timeout: 10000 });
+    await waitFor(() => expect(play).toBeEnabled());
+    fireEvent.click(play);
+    await screen.findByRole("heading", { name: "Play this Plan" });
+  } else {
+    await screen.findByRole("heading", { name: "Sizzek's Apprentice" });
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+  }
   const start = await screen.findByTestId("play-start-run-submit");
   await waitFor(() => { if (start.hasAttribute("disabled")) throw new Error(`Requests: ${fetchMock.mock.calls.map(([path]) => String(path)).join(", ")}; view: ${document.body.textContent?.slice(-1600)}`); }, { timeout: 5000 });
   fireEvent.click(start);
