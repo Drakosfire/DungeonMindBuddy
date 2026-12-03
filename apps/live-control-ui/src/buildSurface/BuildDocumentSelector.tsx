@@ -211,7 +211,7 @@ export function BuildDocumentSelector({
       if (seenCampaigns.has(campaignId)) continue;
       groups.push({
         campaignId,
-        label: guest && selectedWorld.kind === "managed" && campaignId === selectedWorld.worldId
+        label: selectedWorld.kind === "managed" && campaignId === selectedWorld.worldId
           ? selectedWorld.name : campaignId ? formatReviewCampaignLabel(campaignId) : "Pages without a campaign tag",
         options: records.map((record) => ({
           id: record.document_id,
@@ -227,7 +227,7 @@ export function BuildDocumentSelector({
       const orphanCampaign = activeRecord.campaign_id ?? "";
       groups.unshift({
         campaignId: orphanCampaign,
-        label: guest && selectedWorld.kind === "managed" && orphanCampaign === selectedWorld.worldId
+        label: selectedWorld.kind === "managed" && orphanCampaign === selectedWorld.worldId
           ? selectedWorld.name : orphanCampaign ? formatReviewCampaignLabel(orphanCampaign) : "Pages without a campaign tag",
         options: [
           {
