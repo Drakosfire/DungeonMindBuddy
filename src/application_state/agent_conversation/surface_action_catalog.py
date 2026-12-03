@@ -20,9 +20,15 @@ _PLAN_DESCRIPTIONS = MappingProxyType({
 
 
 _PLAY_DESCRIPTIONS = MappingProxyType({
-    UNIVERSAL_OPENING_ACTIONS["discuss"]["play"]: "Discuss, explain, or brainstorm using the supplied conversation.",
+    UNIVERSAL_OPENING_ACTIONS["discuss"]["play"]: (
+        "Answer in chat using the current Play moment, its saved scene note, or the supplied conversation. "
+        "Choose this when the user asks to use only the saved current scene, including quoting its heading or checking a fact in it."
+    ),
     UNIVERSAL_OPENING_ACTIONS["clarify_request"]["play"]: "Ask what the user wants when the action or referent remains unclear.",
-    "read_source": "Consult Rules or saved sources for facts the user needs.",
+    "read_source": (
+        "Consult Rules or World sources beyond the current Play moment and its saved scene note "
+        "when the request needs and permits that lookup."
+    ),
     "play_edit": "Prepare a reviewable change to the current session scene.",
     "different_destination": "The request belongs to another surface or to an explicit operator control.",
 })
