@@ -1,0 +1,690 @@
+{
+  "base_sha": "6fc395d719fc1385e0694e248af5f216283c2529",
+  "deployment_run": 47160742266,
+  "metric_tuple": [
+    "count",
+    "elapsed_ms"
+  ],
+  "notes": [
+    "All live times are independent user-like sends. Browser marks and host ingress offsets use separate clocks.",
+    "One parent-first fixed-provider pair per local case. The parent arm uses the exact prior append method in the same runtime.",
+    "Source smoke reopens the first displayed citation. The fixture Stafl pair reopens the exact selected excerpt.",
+    "Local statement counts and physical append routing are matched. Live parent and candidate traces are independently selected executions."
+  ],
+  "paired_local": {
+    "anchored": {
+      "arms": {
+        "candidate": {
+          "bytes": 4990,
+          "commit_tags": 23,
+          "execution_writes": {
+            "checkpoint": 7,
+            "inline": 2
+          },
+          "first_jev_ms": 218.197705,
+          "graph_head": "rev:8ad09eea10cc72622ac84aacf6179a2c",
+          "jev_calls": 1,
+          "local_transport_ms": 452.785288,
+          "mutation_tags": 28,
+          "opening_and_first_two_outcome_mutations": [
+            {
+              "app_elapsed_ms": 13.1,
+              "operation": "authorize_pending_build_opening_with_prompt",
+              "sql_mutation": [
+                3,
+                0.7
+              ]
+            },
+            {
+              "app_elapsed_ms": 10.7,
+              "operation": "record_pending_app_controller_outcome",
+              "sql_mutation": [
+                2,
+                0.4
+              ]
+            }
+          ],
+          "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+          "provider_request_sha256": [
+            "7832e3b58f5fabb3ac50b3ce6a66229080ef1562cb14db19edd0f27bf2c8e16a",
+            "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da"
+          ],
+          "select_tags": 231,
+          "source_batch_closes": 0,
+          "writer_ready_ms": 391.231367
+        },
+        "parent": {
+          "bytes": 4990,
+          "commit_tags": 23,
+          "execution_writes": {
+            "checkpoint": 0,
+            "inline": 9
+          },
+          "first_jev_ms": 323.756992,
+          "graph_head": "rev:8ad09eea10cc72622ac84aacf6179a2c",
+          "jev_calls": 1,
+          "local_transport_ms": 782.572745,
+          "mutation_tags": 20,
+          "opening_and_first_two_outcome_mutations": [
+            {
+              "app_elapsed_ms": 65.9,
+              "operation": "authorize_pending_build_opening_with_prompt",
+              "sql_mutation": [
+                1,
+                52.8
+              ]
+            },
+            {
+              "app_elapsed_ms": 64.8,
+              "operation": "record_pending_app_controller_outcome",
+              "sql_mutation": [
+                1,
+                53.2
+              ]
+            }
+          ],
+          "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+          "provider_request_sha256": [
+            "7832e3b58f5fabb3ac50b3ce6a66229080ef1562cb14db19edd0f27bf2c8e16a",
+            "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da"
+          ],
+          "select_tags": 168,
+          "source_batch_closes": 0,
+          "writer_ready_ms": 713.068595
+        }
+      },
+      "exact_parity": true,
+      "mode": "anchored"
+    },
+    "reopen": {
+      "arms": {
+        "candidate": {
+          "commit_tags": 111,
+          "execution_writes": {
+            "checkpoint": 42,
+            "inline": 6
+          },
+          "graph_head": "rev:6030bd6770fbef8fd7167637a120b8c5",
+          "mutation_tags": 121,
+          "opening_and_first_two_outcome_mutations": [
+            {
+              "app_elapsed_ms": 14.9,
+              "operation": "authorize_pending_build_opening_with_prompt",
+              "sql_mutation": [
+                3,
+                0.7
+              ]
+            },
+            {
+              "app_elapsed_ms": 12.3,
+              "operation": "record_pending_app_controller_outcome",
+              "sql_mutation": [
+                2,
+                0.4
+              ]
+            },
+            {
+              "app_elapsed_ms": 13.0,
+              "operation": "record_pending_app_controller_outcome",
+              "sql_mutation": [
+                2,
+                0.4
+              ]
+            }
+          ],
+          "reopened_excerpt_sha256": "e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d",
+          "select_tags": 1208
+        },
+        "parent": {
+          "commit_tags": 111,
+          "execution_writes": {
+            "checkpoint": 18,
+            "inline": 30
+          },
+          "graph_head": "rev:6030bd6770fbef8fd7167637a120b8c5",
+          "mutation_tags": 96,
+          "opening_and_first_two_outcome_mutations": [
+            {
+              "app_elapsed_ms": 64.5,
+              "operation": "authorize_pending_build_opening_with_prompt",
+              "sql_mutation": [
+                1,
+                49.8
+              ]
+            },
+            {
+              "app_elapsed_ms": 64.4,
+              "operation": "record_pending_app_controller_outcome",
+              "sql_mutation": [
+                1,
+                49.9
+              ]
+            },
+            {
+              "app_elapsed_ms": 63.3,
+              "operation": "record_pending_app_controller_outcome",
+              "sql_mutation": [
+                1,
+                49.0
+              ]
+            }
+          ],
+          "reopened_excerpt_sha256": "e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d",
+          "select_tags": 990
+        }
+      },
+      "exact_parity": true,
+      "mode": "reopen"
+    },
+    "writer-off": {
+      "arms": {
+        "candidate": {
+          "bytes": 6746,
+          "commit_tags": 68,
+          "execution_writes": {
+            "checkpoint": 26,
+            "inline": 2
+          },
+          "first_jev_ms": 205.96436,
+          "graph_head": "rev:8ad09eea10cc72622ac84aacf6179a2c",
+          "jev_calls": 5,
+          "local_transport_ms": 909.702318,
+          "mutation_tags": 70,
+          "opening_and_first_two_outcome_mutations": [
+            {
+              "app_elapsed_ms": 11.9,
+              "operation": "authorize_pending_build_opening_with_prompt",
+              "sql_mutation": [
+                3,
+                0.6
+              ]
+            },
+            {
+              "app_elapsed_ms": 10.6,
+              "operation": "record_pending_app_controller_outcome",
+              "sql_mutation": [
+                2,
+                0.4
+              ]
+            },
+            {
+              "app_elapsed_ms": 10.3,
+              "operation": "record_pending_app_controller_outcome",
+              "sql_mutation": [
+                2,
+                0.4
+              ]
+            }
+          ],
+          "packet_sha256": "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c",
+          "provider_request_sha256": [
+            "5cfd48ddea02881dc9b05430725853f6102f5b70758d5a8939962b323101b07e",
+            "a33472d7957915ca4e0600cfff4a1f0ac66eb288a2fde30a0c252fc2e0c50b4d",
+            "329a4bcee2e395c93e22a34f66830ac5cf012a68f565b58a34edb9e906ad516a",
+            "fcdc5b17c3488927481095e953e31b41f6cfc639130e83768d2064db3ed8b603",
+            "9ecaed75250898916fb1eb995ad756bb072b429067fbf21697a8a1fb0ec7ca06",
+            "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c"
+          ],
+          "select_tags": 732,
+          "source_batch_closes": 1,
+          "writer_ready_ms": 842.751805
+        },
+        "parent": {
+          "bytes": 6746,
+          "commit_tags": 68,
+          "execution_writes": {
+            "checkpoint": 12,
+            "inline": 16
+          },
+          "first_jev_ms": 335.409123,
+          "graph_head": "rev:8ad09eea10cc72622ac84aacf6179a2c",
+          "jev_calls": 5,
+          "local_transport_ms": 1925.370328,
+          "mutation_tags": 56,
+          "opening_and_first_two_outcome_mutations": [
+            {
+              "app_elapsed_ms": 61.1,
+              "operation": "authorize_pending_build_opening_with_prompt",
+              "sql_mutation": [
+                1,
+                49.5
+              ]
+            },
+            {
+              "app_elapsed_ms": 61.0,
+              "operation": "record_pending_app_controller_outcome",
+              "sql_mutation": [
+                1,
+                50.0
+              ]
+            },
+            {
+              "app_elapsed_ms": 60.6,
+              "operation": "record_pending_app_controller_outcome",
+              "sql_mutation": [
+                1,
+                49.4
+              ]
+            }
+          ],
+          "packet_sha256": "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c",
+          "provider_request_sha256": [
+            "5cfd48ddea02881dc9b05430725853f6102f5b70758d5a8939962b323101b07e",
+            "a33472d7957915ca4e0600cfff4a1f0ac66eb288a2fde30a0c252fc2e0c50b4d",
+            "329a4bcee2e395c93e22a34f66830ac5cf012a68f565b58a34edb9e906ad516a",
+            "fcdc5b17c3488927481095e953e31b41f6cfc639130e83768d2064db3ed8b603",
+            "9ecaed75250898916fb1eb995ad756bb072b429067fbf21697a8a1fb0ec7ca06",
+            "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c"
+          ],
+          "select_tags": 604,
+          "source_batch_closes": 1,
+          "writer_ready_ms": 1860.203213
+        }
+      },
+      "exact_parity": true,
+      "mode": "writer-off"
+    }
+  },
+  "production": {
+    "anchored": {
+      "app_counts": {
+        "commit": 37,
+        "sql_mutation": 40,
+        "sql_select": 388
+      },
+      "browser": {
+        "answer_named_current_page_after_reload": true,
+        "durable_turn_id": "ac459dad-0659-4131-bbda-e2baf16e410c",
+        "page_save_stamp_unchanged": true,
+        "send_epoch_s": 1796318501,
+        "since_send_ms": {
+          "context_ready_receipt": 4106.7,
+          "dispatch": 4.5,
+          "first_usable_reply": 9000.4,
+          "reply_validated": 10424.8,
+          "saved_render": 10750.3,
+          "terminal_response": 10423.9
+        }
+      },
+      "checkpoint_phase_app_rows": [
+        {
+          "end_offset_ms": 1271.9,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              5.5
+            ],
+            "sql_mutation": [
+              3,
+              3.7
+            ],
+            "sql_select": [
+              22,
+              57.0
+            ]
+          },
+          "operation": "authorize_pending_build_opening_with_prompt",
+          "start_offset_ms": 1144.0
+        },
+        {
+          "end_offset_ms": 1958.4,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              50.0
+            ],
+            "sql_mutation": [
+              2,
+              2.8
+            ],
+            "sql_select": [
+              22,
+              27.7
+            ]
+          },
+          "operation": "record_pending_app_controller_outcome",
+          "start_offset_ms": 1820.0
+        },
+        {
+          "end_offset_ms": 2252.7,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              43.6
+            ],
+            "sql_mutation": [
+              2,
+              2.7
+            ],
+            "sql_select": [
+              22,
+              33.3
+            ]
+          },
+          "operation": "authorize_pending_build_source_scope",
+          "start_offset_ms": 2118.3
+        },
+        {
+          "end_offset_ms": 3105.7,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              62.4
+            ],
+            "sql_mutation": [
+              2,
+              2.2
+            ],
+            "sql_select": [
+              22,
+              44.0
+            ]
+          },
+          "operation": "record_pending_app_controller_outcome",
+          "start_offset_ms": 2893.4
+        },
+        {
+          "end_offset_ms": 4327.076,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              68.4
+            ],
+            "sql_mutation": [
+              3,
+              225.1
+            ],
+            "sql_select": [
+              25,
+              29.9
+            ]
+          },
+          "operation": "authorize_pending_build_writer",
+          "start_offset_ms": 3908.477
+        }
+      ],
+      "durable_turn_id": "ac459dad-0659-4131-bbda-e2baf16e410c",
+      "fresh_preparation_app": 0,
+      "jev_attempts": 2,
+      "jev_dispatch_to_sdk_result_sum_ms": 1176.9,
+      "original_retention": {
+        "complete": true,
+        "original_app_storage_operations": 30,
+        "original_jev_transport_attempts": 2,
+        "original_model_calls": 3,
+        "original_retrieval_work_intervals": 30,
+        "original_spans": 52,
+        "scope": "allowlisted_metadata"
+      },
+      "post_ingress_ms": {
+        "durable_completion": 10288.9,
+        "first_jev_dispatch": 1574.5,
+        "terminal_delivery": 10324.2,
+        "verified_writer_ready": 4710.9,
+        "writer_dispatch": 5153.6
+      },
+      "retained_counts": {
+        "app_storage": 30,
+        "jev_transport": 2,
+        "model_calls": 3,
+        "retrieval_work": 30,
+        "spans": 52
+      },
+      "retained_original_sha256": {
+        "app_companion": null,
+        "post": "61a0478e23ba3d2893e31d58ecdfb8ee1b7b47744eb06c1b977474ded75da260",
+        "primary": "7df8b431a731b9036117cb62d0cee3ef650878f2c2a34cb98f49850e0e3da2a2"
+      },
+      "serving_revision": "40a1ce269078d53ae623c33de8986501121d3e4f",
+      "source_materialization_count": 0,
+      "trace_id": "agent-trace-a6ffd696642f"
+    },
+    "source": {
+      "app_counts": {
+        "commit": 86,
+        "sql_mutation": 81,
+        "sql_select": 917
+      },
+      "browser": {
+        "citations_displayed": 4,
+        "citations_sampled_after_reload": 1,
+        "durable_turn_id": "f449b5f7-d133-4115-bb3f-69ac74c6173c",
+        "exact_quoted_text_in_reopened_original_recap": true,
+        "send_epoch_s": 1796318400,
+        "since_send_ms": {
+          "context_ready_receipt": 42710.9,
+          "dispatch": 6.0,
+          "first_usable_reply": 51196.5,
+          "reply_validated": 60872.5,
+          "saved_render": 62798.0,
+          "terminal_response": 60870.6
+        }
+      },
+      "checkpoint_phase_app_rows": [
+        {
+          "end_offset_ms": 3506.1,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              4.6
+            ],
+            "sql_mutation": [
+              3,
+              4.0
+            ],
+            "sql_select": [
+              22,
+              86.4
+            ]
+          },
+          "operation": "authorize_pending_build_opening_with_prompt",
+          "start_offset_ms": 3207.5
+        },
+        {
+          "end_offset_ms": 4890.5,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              13.1
+            ],
+            "sql_mutation": [
+              2,
+              3.1
+            ],
+            "sql_select": [
+              22,
+              40.7
+            ]
+          },
+          "operation": "record_pending_app_controller_outcome",
+          "start_offset_ms": 4749.1
+        },
+        {
+          "end_offset_ms": 5634.9,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              14.3
+            ],
+            "sql_mutation": [
+              2,
+              14.4
+            ],
+            "sql_select": [
+              22,
+              104.3
+            ]
+          },
+          "operation": "authorize_pending_build_source_scope",
+          "start_offset_ms": 5325.0
+        },
+        {
+          "end_offset_ms": 6884.0,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              19.0
+            ],
+            "sql_mutation": [
+              2,
+              9.3
+            ],
+            "sql_select": [
+              22,
+              63.9
+            ]
+          },
+          "operation": "record_pending_app_controller_outcome",
+          "start_offset_ms": 6705.0
+        },
+        {
+          "end_offset_ms": 12008.8,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              8,
+              121.9
+            ],
+            "sql_mutation": [
+              2,
+              6.0
+            ],
+            "sql_select": [
+              58,
+              232.3
+            ]
+          },
+          "operation": "settle_pending_build_source",
+          "start_offset_ms": 8033.5
+        },
+        {
+          "end_offset_ms": 17020.3,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              2.6
+            ],
+            "sql_mutation": [
+              2,
+              2.4
+            ],
+            "sql_select": [
+              21,
+              78.5
+            ]
+          },
+          "operation": "record_pending_app_controller_outcome",
+          "start_offset_ms": 16696.1
+        },
+        {
+          "end_offset_ms": 32979.3,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              28.6
+            ],
+            "sql_mutation": [
+              2,
+              1.8
+            ],
+            "sql_select": [
+              21,
+              116.1
+            ]
+          },
+          "operation": "record_pending_app_controller_outcome",
+          "start_offset_ms": 32321.6
+        },
+        {
+          "end_offset_ms": 38348.4,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              70.4
+            ],
+            "sql_mutation": [
+              2,
+              2.1
+            ],
+            "sql_select": [
+              22,
+              109.3
+            ]
+          },
+          "operation": "record_pending_app_controller_outcome",
+          "start_offset_ms": 37811.5
+        },
+        {
+          "end_offset_ms": 45714.811,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              37.8
+            ],
+            "sql_mutation": [
+              3,
+              354.8
+            ],
+            "sql_select": [
+              25,
+              165.2
+            ]
+          },
+          "operation": "authorize_pending_build_writer",
+          "start_offset_ms": 42771.265
+        }
+      ],
+      "durable_turn_id": "f449b5f7-d133-4115-bb3f-69ac74c6173c",
+      "fresh_preparation_app": 1,
+      "jev_attempts": 5,
+      "jev_dispatch_to_sdk_result_sum_ms": 5098.9,
+      "original_retention": {
+        "complete": false,
+        "original_app_storage_operations": 62,
+        "original_jev_transport_attempts": 5,
+        "original_model_calls": 6,
+        "original_retrieval_work_intervals": 94,
+        "original_spans": 102,
+        "scope": "allowlisted_metadata"
+      },
+      "post_ingress_ms": {
+        "durable_completion": 59753.1,
+        "first_jev_dispatch": 4019.9,
+        "terminal_delivery": 60717.2,
+        "verified_writer_ready": 46283.0,
+        "writer_dispatch": 47311.7
+      },
+      "retained_counts": {
+        "app_storage": 62,
+        "jev_transport": 5,
+        "model_calls": 6,
+        "retrieval_work": 87,
+        "spans": 99
+      },
+      "retained_original_sha256": {
+        "app_companion": "5e8ce0f41fdb823d66a9b2a5772d1eea8d82d1754c4ce19691e7c6781568f76d",
+        "post": "06ad4d559ca5e47d75e5ebe2e7aa24ac01d23bc7b0499891e97c82af24f6d04d",
+        "primary": "6a2ce247f2659a34952ea4973ca5ac6d25d80304cefa8345a2d7f8fa766a9573"
+      },
+      "serving_revision": "40a1ce269078d53ae623c33de8986501121d3e4f",
+      "source_materialization_count": 2,
+      "trace_id": "agent-trace-e86491c523ca"
+    }
+  },
+  "publication_run": 47160289115,
+  "reviewed_sha": "99ac3973b2bcaeba0830ad76ef8efb1c329081c0",
+  "runtime_pr": 5784
+}

@@ -1712,6 +1712,26 @@ On deployed `75b9c5fae52`, ordinary signed-in Build, Plan and Play each answered
 
 All 13 captured prompt scopes had one trace schema check, two connections, six SELECT tags and three commits each. The prior Build sample used two trace schema checks, three connections, ten SELECT tags and four commits per capture. The full foreground App totals on the deployed turn were **825 SELECT tags and 86 commits** versus **845 and 91** on the earlier same-question Build. The capture envelope remained about **1.325 s**. Browser saved render rose from **55.722 to 64.040 s**, and verified writer-ready rose from **40.426 to 48.905 s**. Those are observed differences across independent live model outputs and different host work. The trace does not isolate a latency effect for batching. [Earlier Build](evidence/live-build-prompt-projection-46d98905b32.json)
 
+##### Start the shared checkpoint at Build opening
+
+[#5784](https://github.com/Drakosfire/DungeonMindBuddy/pull/5784) starts the shared suffix checkpoint in the transaction that commits the first ordinary Build provider authorization and prompt reference. Before this change the source-required path rewrote the inline execution before starting its retrieval checkpoint. The existing suffix appends now carry opening authorization, SDK entry and outcome. The one-shot dispatch proof and separate outcome commit remain. Writer admission and interruption still settle the checkpoint. A real App test rolled back the prompt reference, authorization and marker together after an injected trace failure. Another recovered the committed source observation and reused it without a second read. [Independent review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5784#issuecomment-7386178860)
+
+| Ordinary Build writer-off pair | First Jev, parent / candidate | Verified writer-ready, parent / candidate | Local writer transport, parent / candidate | SELECT / mutation / commit tags, parent → candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Source required | 335.4 / 206.0 ms | 1,860.2 / 842.8 ms | 1,925.4 / 909.7 ms | 604 / 56 / 68 → 732 / 70 / 68 |
+| Anchored clarification | 323.8 / 218.2 ms | 713.1 / 391.2 ms | 782.6 / 452.8 ms | 168 / 20 / 23 → 231 / 28 / 23 |
+
+The source pair held five Jev requests, one source batch close and a 6,746-byte writer packet exact. The anchor pair held one Jev request, zero source preparation and a 4,990-byte writer packet exact. The Stafl saved-page replay retained the same source ballots, writer requests and reopened excerpt bytes. The source fixture dropped from 16 full inline append calls to two after writer settlement. The suffix path increased statement counts without adding commits. These are single local parent-first pairs.
+
+The deployed source-required Build turn saved four citations and reopened the original recap and quoted words from the first citation after reload. The anchored turn named the current page after reload, preserved its save stamp, and performed zero fresh preparation and zero source materializations. It still made a second Jev decision on source scope. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47160742266) · [Matched and live receipts](evidence/live-build-opening-checkpoint-40a1ce26907.json)
+
+| Signed-in Build route | Browser dispatch / first usable / saved, since Send | First Jev / verified writer-ready, since POST | Jev attempts / source materializations |
+| --- | --- | --- | --- |
+| Source required | 6.0 ms / 51.197 s / 62.798 s | 4.020 s / 46.283 s | 5 / 2 |
+| Anchored title | 4.5 ms / 9.000 s / 10.750 s | 1.575 s / 4.711 s | 2 / 0 |
+
+The deployed source turn's first two outcome scopes each recorded two suffix SQL mutation tags, totaling **3.1 and 9.3 ms** respectively. The earlier same-question trace recorded one inline mutation each at **215.1 and 280.4 ms**. The source turn recorded **917 SELECT tags and 86 commits** versus the earlier **825 and 86**. Its first Jev was **415 ms later**, verified writer-ready was **2.622 s earlier**, and saved render was **1.242 s earlier**. Both runs made five Jev calls and two source materializations, with independently generated model outputs. The local pairs establish the write-path change. The live trace verifies that the path ran and gives observed wall-time differences. [Earlier same-question trace](evidence/live-shared-prompt-activity-75b9c5fae52.json)
+
 ##### Writer admission timing
 
 Writer admission now retains exact App child intervals for native execution binding, Rules ledger load and preparation, Play owner verification, packet proof verification, Rules persistence, and Turn persistence. The shared and pending Build App operation rows use the existing bounded interval export. Plan's session calls the shared admission owner. A rejected packet retains the failed verification phase and skips both persistence phases. SELECTs and mutations can nest within the owner intervals, and the commit remains its own scope. Use the interval union for coverage and keep unassigned time explicit. [App admission owner](../../src/application_state/agent_conversation/service.py) · [Rules proof owner](../../src/application_state/agent_conversation/rules_authority_store.py)
