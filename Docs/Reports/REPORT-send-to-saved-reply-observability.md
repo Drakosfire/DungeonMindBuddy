@@ -1428,6 +1428,10 @@ An ordinary signed-in Build recap turn on `725b33c4902` saved at **55.570 s** on
 
 Both appends retained all **11 child intervals** in the primary record. Each recorded one connection, four SELECTs, and one commit. Both schema readiness intervals include a SELECT. The table credits that overlap to SELECT and counts the remaining readiness time in other named work alongside observation validation, decode, append validation, and payload projection. No claim-lock wait met the 0.1 ms threshold. The driver scopes accounted for **398.893 ms** of **423.137 ms**. They do not separate network delay, database execution, and other driver work within the named scopes. The **17.786 ms** unassigned belongs to these two appends. The earlier **1,238.4 ms** bound belongs to a different turn without these child timings, so its cause and any between-revision latency effect remain unproven. [Per-operation counts and disjoint interval partitions](evidence/live-build-source-progress-725b33c4902.json)
 
+##### Writer admission timing
+
+Writer admission now retains exact App child intervals for native execution binding, Rules ledger load and preparation, Play owner verification, packet proof verification, Rules persistence, and Turn persistence. The shared and pending Build App operation rows use the existing bounded interval export. Plan's session calls the shared admission owner. A rejected packet retains the failed verification phase and skips both persistence phases. SELECTs and mutations can nest within the owner intervals, and the commit remains its own scope. Use the interval union for coverage and keep unassigned time explicit. [App admission owner](../../src/application_state/agent_conversation/service.py) · [Rules proof owner](../../src/application_state/agent_conversation/rules_authority_store.py)
+
 #### Observability gate status
 
 | Requirement | Verified evidence and limits |

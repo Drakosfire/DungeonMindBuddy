@@ -53,6 +53,8 @@ _APP_STORAGE_INTERVAL_OPERATIONS = frozenset({
     "authorize_native_direct_sources",
     "observe_native_direct_sources",
     "record_native_source_progress",
+    "authorize_native_writer",
+    "authorize_pending_build_writer",
 })
 
 _WRITER_WORK_OPERATIONS = frozenset({

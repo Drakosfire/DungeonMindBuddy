@@ -2244,10 +2244,11 @@ class AgentConversationService:
                 if not prior and event.sequence != len(execution.events):
                     raise ApplicationStateConflictError("Native writer execution sequence is stale")
                 try:
-                    prospective = execution if prior else execution.model_copy(
-                        update={'events': [*execution.events, event]})
-                    from .native_execution import validate_context_binding
-                    prospective = validate_context_binding(turn.graph_context_receipt, prospective)
+                    with storage_phase("native_writer_execution_binding"):
+                        prospective = execution if prior else execution.model_copy(
+                            update={'events': [*execution.events, event]})
+                        from .native_execution import validate_context_binding
+                        prospective = validate_context_binding(turn.graph_context_receipt, prospective)
                     from .rules_authority_store import admit_native_writer_input_locked
                     _rules,fresh = admit_native_writer_input_locked(conn,turn,prospective,event,
                         expected_revision=native_writer_proof["expected_rules_revision"],
@@ -2257,8 +2258,9 @@ class AgentConversationService:
                     raise ApplicationStateValidationError(str(exc)) from exc
                 if not fresh:
                     return turn,False
-                updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                    expected_revision=expected_revision, execution=prospective, locked_turn=turn)
+                with storage_phase("native_writer_turn_persist"):
+                    updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                        expected_revision=expected_revision, execution=prospective, locked_turn=turn)
                 if updated is None:
                     raise ApplicationStateConflictError("Native writer claim expired during atomic admission")
                 return updated,True
@@ -3025,8 +3027,9 @@ class AgentConversationService:
             if authorization.sequence != len(execution.events):
                 raise ApplicationStateConflictError('Pending writer authorization has a stale sequence')
             try:
-                prospective = self._bind_execution_append(turn.graph_context_receipt,
-                    execution.model_copy(update={'events': [*execution.events, authorization]}))
+                with storage_phase("native_writer_execution_binding"):
+                    prospective = self._bind_execution_append(turn.graph_context_receipt,
+                        execution.model_copy(update={'events': [*execution.events, authorization]}))
                 _rules, fresh = admit_native_writer_input_locked(conn, turn, prospective, authorization,
                     expected_revision=expected_rules_revision, prepared_request_json=prepared_request_json,
                     work_proof=work_proof)
@@ -3038,9 +3041,10 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Current App access changed during pending writer admission')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending writer claim expired during input verification')
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=prospective,
-                locked_turn=_locked_pending_append_input(turn, authorize_current_access))
+            with storage_phase("native_writer_turn_persist"):
+                updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                    expected_revision=expected_revision, execution=prospective,
+                    locked_turn=_locked_pending_append_input(turn, authorize_current_access))
             if updated is None:
                 raise ApplicationStateConflictError('Pending writer lost its claim before atomic admission')
             return updated, True
