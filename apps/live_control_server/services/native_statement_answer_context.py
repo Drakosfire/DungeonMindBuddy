@@ -1,5 +1,7 @@
 """Trusted native statement/source composition at one immutable read revision."""
 
+from contextlib import nullcontext
+
 from fastapi.encoders import jsonable_encoder
 from dungeonmind.application.vnext import EntityReadService, open_admitted_native_text
 from application_state.agent_conversation.native_statement_input import (
@@ -91,43 +93,45 @@ def build_frame(selection, principal):
     )
 
 
-def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=False):
+def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=False, measure_detail=nullcontext):
     """One original publication/source proof, shared by both read owners."""
-    original = statements._recover(repo, space, bundle["payload"])
-    if (
-        original is None
-        or original["bundle"]["statement_id"] != bundle["statement_id"]
-    ):
-        raise ValueError("Original qualified statement publication unavailable")
-    child = original["receipt"]["published_revision_id"]
-    ancestry, seen, cursor = [], set(), revision_id
-    while cursor is not None:
-        if cursor in seen:
-            raise ValueError("Native correspondence ancestry cycles")
-        seen.add(cursor)
-        node = repo.get_revision(space, cursor)
-        if node is None:
-            raise ValueError("Native correspondence ancestry unavailable")
-        row = header(node)
-        ancestry.append(row)
-        if cursor == child:
-            if (
-                row["parent_revision_id"]
-                != original["receipt"]["expected_parent_revision_id"]
-                or row["graph_sha256"]
-                != original["receipt"]["graph_payload_sha256"]
-            ):
-                raise ValueError("Native original receipt/header differs")
-            break
-        cursor = row["parent_revision_id"]
-    else:
-        raise ValueError("Read revision is not descended from publication")
+    with measure_detail("native_graph_statement_lineage"):
+        original = statements._recover(repo, space, bundle["payload"])
+        if (
+            original is None
+            or original["bundle"]["statement_id"] != bundle["statement_id"]
+        ):
+            raise ValueError("Original qualified statement publication unavailable")
+        child = original["receipt"]["published_revision_id"]
+        ancestry, seen, cursor = [], set(), revision_id
+        while cursor is not None:
+            if cursor in seen:
+                raise ValueError("Native correspondence ancestry cycles")
+            seen.add(cursor)
+            node = repo.get_revision(space, cursor)
+            if node is None:
+                raise ValueError("Native correspondence ancestry unavailable")
+            row = header(node)
+            ancestry.append(row)
+            if cursor == child:
+                if (
+                    row["parent_revision_id"]
+                    != original["receipt"]["expected_parent_revision_id"]
+                    or row["graph_sha256"]
+                    != original["receipt"]["graph_payload_sha256"]
+                ):
+                    raise ValueError("Native original receipt/header differs")
+                break
+            cursor = row["parent_revision_id"]
+        else:
+            raise ValueError("Read revision is not descended from publication")
     payload = bundle["payload"]
-    opened = open_admitted_native_text(
-        pinned[1], payload["proof"]["evidence_ref_id"]
-    )
-    if opened.status != "available":
-        raise ValueError("Exact admitted source unavailable")
+    with measure_detail("native_graph_source_open"):
+        opened = open_admitted_native_text(
+            pinned[1], payload["proof"]["evidence_ref_id"]
+        )
+        if opened.status != "available":
+            raise ValueError("Exact admitted source unavailable")
     clause = payload["clause"]
     support = {
         "statement_id": bundle["statement_id"],
