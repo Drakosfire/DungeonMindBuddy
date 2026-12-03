@@ -4777,9 +4777,10 @@ def test_deferred_build_opening_prompt_failure_rolls_back_authorization(lane, tm
 
 
 def test_deferred_build_provider_failure_never_reads_graph(lane, tmp_path, monkeypatch, committed_build_startup):
-    from apps.live_control_server.services import build_jev_harness, native_graph_reads
+    from apps.live_control_server.services import agent_turn_trace, build_jev_harness, native_graph_reads
 
     graph_reads = []
+    retained = []
 
     def unexpected_read(*_args, **_kwargs):
         graph_reads.append("prepare_query")
@@ -4795,9 +4796,19 @@ def test_deferred_build_provider_failure_never_reads_graph(lane, tmp_path, monke
 
     monkeypatch.setattr(build_jev_harness._BUILD_GRAPH_PREPARATION, "submit", unexpected_submission)
     monkeypatch.setattr(native_graph_reads, "prepare_query", unexpected_read)
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
+        lambda payload: retained.append(agent_turn_trace.retained_trace_payload(payload)))
     _fresh_case(lane, tmp_path, monkeypatch, "deferred_provider_failure",
                 False, False, False, saved_statblock="by-name", before_provider=fail_at_transport)
     assert graph_reads == []
+    [trace] = [row for row in retained if row["status"] == "error" and row.get("jev_transport")]
+    [diagnostic] = [row["attributes"] for row in trace["spans"] if row["name"] == "build_failure_diagnostic_store"]
+    [shutdown] = [row["attributes"] for row in trace["spans"] if row["name"] == "guarded_claim_shutdown"]
+    [settlement] = [row for row in trace["app_storage"] if row["operation"] == "interrupt_policy_delivery"]
+    assert diagnostic["end_offset_ms"] <= shutdown["start_offset_ms"]
+    assert round(shutdown["end_offset_ms"], 1) <= settlement["start_offset_ms"]
+    assert not settlement["failed"]
+    assert settlement["metrics"]["commit"]["count"] == 1
 
 
 def test_deferred_build_display_keeps_admission_and_exact_native_citations(

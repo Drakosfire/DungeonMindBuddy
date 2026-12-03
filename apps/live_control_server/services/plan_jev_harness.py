@@ -276,7 +276,9 @@ class PlanJevHarness:
             self.output_limit_exceeded = writer.output_limit_exceeded if writer is not None else False
             if adapter.fence is not None:
                 try:
-                    adapter.stop()
+                    phase = getattr(trace, "phase", nullcontext) if primary_error else nullcontext
+                    with phase("guarded_claim_shutdown"):
+                        adapter.stop()
                 except Exception:
                     if not primary_error:
                         raise
@@ -299,7 +301,8 @@ class PlanJevHarness:
                 code = failure_code
             if adapter.context_capture is not None:
                 try:
-                    adapter.context_capture.observe(dict(kind='failure', phase='delivery', code=code))
+                    with trace.measure_app_storage("record_guarded_delivery_failure"):
+                        adapter.context_capture.observe(dict(kind='failure', phase='delivery', code=code))
                 except Exception:
                     logging.getLogger(__name__).exception(
                         "Plan failure observation could not be recorded; preserving the execution failure")
@@ -307,6 +310,7 @@ class PlanJevHarness:
             if adapter.fence is not None:
                 current=adapter.fence.turn
                 if current.status=='running': _interrupt_policy_delivery(adapter.service,current,
+                    trace=trace,
                     output_limit_exceeded=self.output_limit_exceeded,
                     failure_code_override=exc.code if isinstance(exc,AgentTurnServiceError) and exc.code in {
                         "plan_authoring_target_unavailable", "plan_authoring_target_changed", "plan_authoring_destination_unavailable",

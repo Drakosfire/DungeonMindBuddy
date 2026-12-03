@@ -7297,6 +7297,7 @@ def _accept_world_turn(
 def _interrupt_policy_delivery(
     service: AgentConversationService, turn: Turn, *, output_limit_exceeded: bool = False,
     failure_code_override: str | None = None,
+    trace: AgentTurnTraceBuilder | None = None,
 ) -> None:
     """Settle the owned claim without rewriting provider outcome or retry authority."""
     failure_code = failure_code_override or "plan_context_delivery_failure"
@@ -7314,11 +7315,13 @@ def _interrupt_policy_delivery(
     if output_limit_exceeded:
         failure_code = "provider_output_limit_exceeded"
     try:
-        service.fail_turn(TurnFailure(
-            world_id=turn.world_id, conversation_id=turn.conversation_id,
-            turn_id=turn.turn_id, expected_revision=turn.revision,
-            failure_code=failure_code,
-        ), interrupted=True)
+        measure = trace.measure_app_storage("interrupt_policy_delivery") if trace is not None else nullcontext()
+        with measure:
+            service.fail_turn(TurnFailure(
+                world_id=turn.world_id, conversation_id=turn.conversation_id,
+                turn_id=turn.turn_id, expected_revision=turn.revision,
+                failure_code=failure_code,
+            ), interrupted=True)
     except (ApplicationStateError, psycopg.OperationalError) as exc:
         raise AgentTurnServiceError(
             "The interrupted Plan Graph delivery could not be durably confirmed.",

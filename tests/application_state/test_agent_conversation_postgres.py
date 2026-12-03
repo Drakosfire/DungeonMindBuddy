@@ -1564,15 +1564,21 @@ def test_execution_partial_citations_require_sufficient_evidence(
 
 @pytest.mark.parametrize("expired", [False, True], ids=["owned-claim", "expired-claim"])
 def test_delivery_settlement_preserves_unknown_and_owner_fences(
-    application_state_dsn: str, expired: bool,
+    application_state_dsn: str, expired: bool, monkeypatch,
 ) -> None:
     import psycopg
     from application_state.agent_conversation.types import ProviderOutcomeEventV1
     from apps.live_control_server.services.agent_turn_service import (
         AgentTurnServiceError, _interrupt_policy_delivery,
     )
+    from apps.live_control_server.services import agent_turn_trace
 
     service = AgentConversationService()
+    trace = agent_turn_trace.AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+        runtime="jev", backend="application_state", mode="test")
+    retained = []
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
+        lambda payload: retained.append(agent_turn_trace.retained_trace_payload(payload)))
     world_id = f"delivery-settlement-{expired}"
     conversation, _, accepted, claimed = _accepted_execution_turn(service, world_id)
     attempt_id = uuid4()
@@ -1609,7 +1615,7 @@ def test_delivery_settlement_preserves_unknown_and_owner_fences(
                 (accepted.turn_id,),
             )
         with pytest.raises(AgentTurnServiceError) as expired_settlement:
-            _interrupt_policy_delivery(service, current)
+            _interrupt_policy_delivery(service, current, trace=trace)
         assert expired_settlement.value.code == "turn_persistence_indeterminate"
         with pytest.raises(ApplicationStateConflictError, match="recorded as potentially sent"):
             service.claim_turn(
@@ -1618,13 +1624,17 @@ def test_delivery_settlement_preserves_unknown_and_owner_fences(
             )
         settled = service.list_turns(world_id, conversation.conversation_id)[0]
     else:
-        _interrupt_policy_delivery(service, current)
+        _interrupt_policy_delivery(service, current, trace=trace)
         settled = service.list_turns(world_id, conversation.conversation_id)[0]
         assert service.fail_turn(failure, interrupted=True) == settled
         with pytest.raises(ApplicationStateConflictError):
             service.fail_turn(failure.model_copy(update={
                 "failure_code": "different_failure",
             }), interrupted=True)
+    trace.finalize_and_log(status="error")
+    [operation] = retained[0]["app_storage"]
+    assert operation["operation"] == "interrupt_policy_delivery"
+    assert operation["failed"] is expired
     assert settled.status == "interrupted"
     assert settled.revision == current.revision + 1 and settled.attempt == current.attempt
     assert settled.graph_context_execution == ledger

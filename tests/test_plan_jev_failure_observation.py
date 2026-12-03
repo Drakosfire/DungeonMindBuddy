@@ -1,4 +1,5 @@
 """Plan's real orchestration retains failures without turning them into answers."""
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -22,6 +23,7 @@ def test_refusal_is_observed_before_terminal_settlement(monkeypatch, code):
         assert kwargs['failure_code_override'] == code
     monkeypatch.setattr('apps.live_control_server.services.agent_turn_service._interrupt_policy_delivery', settle)
     trace = Mock()
+    trace.measure_app_storage.return_value = nullcontext()
     with pytest.raises(AgentTurnServiceError) as failed:
         harness.execute_response(adapter, owner=None, trace=trace)
     assert failed.value is error
@@ -40,6 +42,7 @@ def test_unexpected_failure_does_not_export_exception_text_or_disappear(monkeypa
     adapter = SimpleNamespace(context_capture=SimpleNamespace(observe=observe), fence=None,
         request=SimpleNamespace(surface=SimpleNamespace(surface_id='plan')))
     trace = Mock()
+    trace.measure_app_storage.return_value = nullcontext()
     with pytest.raises(AgentTurnServiceError) as failed:
         harness.execute_response(adapter, owner=None, trace=trace)
     assert failed.value.code == 'plan_jev_delivery_failure'

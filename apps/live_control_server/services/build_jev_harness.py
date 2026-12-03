@@ -179,6 +179,7 @@ class BuildJevHarness:
             trace.complete_phase(span, status="error")
             if adapter.turn is not None and not isinstance(adapter.turn, MixedCompletedTurnV1) and adapter.turn.status == "running":
                 _interrupt_policy_delivery(adapter.service, adapter.turn,
+                    trace=trace,
                     output_limit_exceeded=self.output_limit_exceeded,
                     failure_code_override="build_compose_target_unavailable" if target_unavailable else None)
             trace.finalize_and_log(
@@ -467,7 +468,9 @@ class BuildJevHarness:
             raise
         finally:
             try:
-                adapter.stop()
+                phase = getattr(getattr(adapter, "trace", None), "phase", nullcontext) if primary_error else nullcontext
+                with phase("guarded_claim_shutdown"):
+                    adapter.stop()
             except Exception as cleanup_error:
                 if not primary_error:
                     self.failure_stage = "claim_cleanup"
@@ -485,14 +488,19 @@ class BuildJevHarness:
             turn = adapter.turn
             if turn is None:
                 return
-            metadata = store_failure(
-                exc, stage=stage, turn_id=turn.turn_id, attempt=turn.attempt,
-                owner=(turn.world_id, turn.conversation_id),
-            )
+            trace = getattr(adapter, "trace", None)
+            phase = getattr(trace, "phase", nullcontext)
+            with phase("build_failure_diagnostic_store"):
+                metadata = store_failure(
+                    exc, stage=stage, turn_id=turn.turn_id, attempt=turn.attempt,
+                    owner=(turn.world_id, turn.conversation_id),
+                )
             logging.getLogger(__name__).error("Build failure diagnostic %s", metadata["diagnostic_id"])
             if adapter.context_capture:
-                adapter.context_capture.observe({"kind": "failure", "phase": "context_build" if capacity else "provider" if stage == "writer_generation" else "delivery",
-                    "code": code, **metadata})
+                measure = getattr(trace, "measure_app_storage", nullcontext)
+                with measure("record_guarded_delivery_failure"):
+                    adapter.context_capture.observe({"kind": "failure", "phase": "context_build" if capacity else "provider" if stage == "writer_generation" else "delivery",
+                        "code": code, **metadata})
         except Exception as capture_error:
             logging.getLogger(__name__).error("Build failure diagnostic capture failed (%s); original exception preserved", type(capture_error).__name__)
             if adapter.context_capture:
