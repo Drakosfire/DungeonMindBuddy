@@ -5094,6 +5094,22 @@ def test_pending_native_ballot_refuses_schema_mismatch_before_lock(monkeypatch, 
         assert state.locks == [] and state.persisted == persisted
 
 
+def test_native_ballot_handoff_is_consumed_and_discards_changed_claim(monkeypatch):
+    from application_state.agent_conversation.repository import RetrievalCheckpointImage
+    from application_state.agent_conversation.service import NativeBallotHandoff
+
+    with pending_native_dispatch_case(monkeypatch) as (state, *_):
+        turn = state.turn
+        prefix = (turn, RetrievalCheckpointImage((), 0))
+        handoff = NativeBallotHandoff(prefix)
+        owner = (turn.world_id, turn.conversation_id, turn.turn_id)
+        assert handoff.take(*owner, turn.revision, turn.attempt) is prefix
+        assert handoff.take(*owner, turn.revision, turn.attempt) is None
+        handoff.committed = prefix
+        assert handoff.take(*owner, turn.revision + 1, turn.attempt) is None
+        assert handoff.committed is None
+
+
 @pytest.mark.parametrize('failure', [
     'wire', 'parent', 'scope', 'source_pin', 'pointer', 'access', 'expired', 'successor', 'cas',
     'access_changed', 'mutable_access_callback',

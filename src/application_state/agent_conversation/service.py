@@ -6,6 +6,7 @@ import hashlib
 import json
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import cache
 from threading import get_ident
 from datetime import UTC, datetime
@@ -334,6 +335,24 @@ def _locked_pending_append_input(turn, authorize_current_access):
     # An open host callback received the mutable Turn. The ordinary access
     # owner passes only its World ID to the external authority.
     return turn if type(authorize_current_access) is PendingBuildWorldAccess else None
+
+
+@dataclass
+class NativeBallotHandoff:
+    """Private to one moving claim. Publish only after the response commits."""
+
+    committed: tuple[Turn, repo.RetrievalCheckpointImage] | None = None
+
+    def take(self, world_id, conversation_id, turn_id, revision, attempt):
+        owned, self.committed = self.committed, None
+        if owned is None:
+            return None
+        turn, _ = owned
+        if (turn.world_id, turn.conversation_id, turn.turn_id, turn.revision, turn.attempt) != (
+            world_id, conversation_id, turn_id, revision, attempt,
+        ):
+            return None
+        return owned
 
 
 def _lock_completion_app_pointer(conn, world_id, conversation_id, authorize_current_access):
@@ -3516,14 +3535,19 @@ class AgentConversationService:
 
     def _pending_source_turn_locked(self, conn, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, replay_event_id=None, replay_event_type=None,
-                                    allow_native_build_intent=False):
+                                    allow_native_build_intent=False, guarded_prefix=None):
         """Use reset's lock order and the actual moving claim, not a source grant."""
         from .native_context import SurfaceNativeContextReceiptV1
         from .native_execution import NativeBuildActionV1, SurfaceNativeExecutionV1, uses_build_source_observation
         from .build_source_free import validate_pending_conversation_pointer
         pointer = repo.lock_world_state(conn, world_id)
         conversation = repo.lock_conversation(conn, world_id, conversation_id)
-        turn = _ordinary_mutation_turn(self._lock_execution_append_turn(conn, world_id, turn_id), conversation_id)
+        if guarded_prefix is None:
+            turn = _ordinary_mutation_turn(self._lock_execution_append_turn(conn, world_id, turn_id), conversation_id)
+        else:
+            turn, checkpoint = guarded_prefix
+            with storage_phase("locked_load"):
+                repo.guard_retrieval_checkpoint(conn, turn, checkpoint)
         if (turn is None or turn.conversation_id != conversation_id
                 or conversation is None or conversation.status != 'active'):
             raise ApplicationStateConflictError('Pending source lost its active conversation')
@@ -4099,7 +4123,7 @@ class AgentConversationService:
                 return turn, False
             return self._append_pending_retrieval_suffix(conn, turn, events)
 
-    def _append_pending_retrieval_suffix(self, conn, turn, events):
+    def _append_pending_retrieval_suffix(self, conn, turn, events, *, guarded_image=None, retain_checkpoint=False):
         """Advance the shared checkpoint from a locked, verified Build prefix."""
         from .native_execution import _append_owned_pending_read_events
 
@@ -4110,9 +4134,19 @@ class AgentConversationService:
             raise ApplicationStateValidationError(str(exc)) from exc
         if turn.claim_expires_at <= repo.database_clock(conn):
             raise ApplicationStateConflictError('Pending retrieval claim expired before append')
-        updated = repo.append_retrieval_checkpoint(conn, turn, execution, start_checkpoint=True)
+        if guarded_image is None and not retain_checkpoint:
+            updated = repo.append_retrieval_checkpoint(conn, turn, execution, start_checkpoint=True)
+            checkpoint = None
+        else:
+            updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
+                conn, turn, execution, start_checkpoint=True, guarded_image=guarded_image,
+            )
         if updated is None:
             raise ApplicationStateConflictError('Pending retrieval lost its claim fence')
+        if retain_checkpoint:
+            if checkpoint is None:
+                raise ApplicationStateIntegrityError('Pending response has no committed checkpoint image')
+            return updated, True, (updated.model_copy(deep=True), checkpoint)
         return updated, True
 
     def authorize_pending_native_read(self, world_id, conversation_id, turn_id, *,
@@ -4178,7 +4212,7 @@ class AgentConversationService:
 
     def record_pending_native_selection(self, world_id, conversation_id, turn_id, *,
                                         expected_revision, expected_attempt, selection,
-                                        producer_proof, authorize_current_access):
+                                        producer_proof, authorize_current_access, ballot_handoff=None):
         """Join native choices to their protected actual SDK request/response."""
         from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, verify_selection
         from .build_pending_app_coverage import pending_writer_access_pages
@@ -4192,9 +4226,14 @@ class AgentConversationService:
             selection = type(selection).model_validate_json(selection.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+        guarded_prefix = None
+        if type(ballot_handoff) is NativeBallotHandoff:
+            owned = ballot_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt)
+            if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
+                guarded_prefix = owned
         with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             pages = pending_writer_access_pages(turn)
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize native selection')
@@ -4216,7 +4255,9 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == selection:
                     return turn, False
                 raise ApplicationStateConflictError('Pending native selection identity was reused with changed content')
-            return self._append_pending_retrieval_suffix(conn, turn, (selection,))
+            if guarded_prefix is None:
+                return self._append_pending_retrieval_suffix(conn, turn, (selection,))
+            return self._append_pending_retrieval_suffix(conn, turn, (selection,), guarded_image=guarded_prefix[1])
 
     def authorize_pending_app_page_selection(self, world_id, conversation_id, turn_id, *,
                                              expected_revision, expected_attempt, authorization,
@@ -4370,11 +4411,13 @@ class AgentConversationService:
 
     def record_pending_app_controller_outcome(self, world_id, conversation_id, turn_id, *,
                                               expected_revision, expected_attempt, outcome,
-                                              authorize_current_access):
+                                              authorize_current_access, ballot_handoff=None):
         """Record the actual resolved/unknown observation; never grant SDK entry."""
         from .native_execution import BuildAppPageSelectionAuthorizedV1, BuildSourceScopeAuthorizedV1
         from .types import ProviderAttemptAuthorizedEventV5
         from .build_source_free import BuildAppPageCatalogObservedV1
+        if type(ballot_handoff) is NativeBallotHandoff:
+            ballot_handoff.committed = None
         world_id = _world_id(world_id)
         if (type(outcome) is not ProviderOutcomeEventV1 or outcome.outcome == 'sdk_entered'
                 or type(expected_revision) is not int or expected_revision < 1
@@ -4414,10 +4457,19 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == outcome:
                     return turn, False
                 raise ApplicationStateConflictError('Pending outcome identity was reused with changed content')
-            if type(authorization) is NativeRetrievalAuthorizedV1:
+            if type(authorization) is not NativeRetrievalAuthorizedV1:
+                return self._append_pending_checked(conn, turn, outcome, expected_revision,
+                    authorize_current_access=authorize_current_access)
+            from .native_execution import SurfaceNativeExecutionV1
+            if (outcome.outcome != 'response_received' or type(ballot_handoff) is not NativeBallotHandoff
+                    or type(turn.graph_context_execution) is not SurfaceNativeExecutionV1
+                    or _locked_pending_append_input(turn, authorize_current_access) is None):
                 return self._append_pending_retrieval_suffix(conn, turn, (outcome,))
-            return self._append_pending_checked(conn, turn, outcome, expected_revision,
-                authorize_current_access=authorize_current_access)
+            updated, fresh, committed = self._append_pending_retrieval_suffix(
+                conn, turn, (outcome,), retain_checkpoint=True,
+            )
+        ballot_handoff.committed = committed
+        return updated, fresh
 
     def record_pending_app_page_selection(self, world_id, conversation_id, turn_id, *,
                                           expected_revision, expected_attempt, selection,

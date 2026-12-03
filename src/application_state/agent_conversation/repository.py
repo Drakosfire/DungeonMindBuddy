@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 import json
@@ -253,15 +254,40 @@ def _lock_plan_checkpoint(conn, turn_id, revision, attempt, count, *, start=Fals
     return checkpoint
 
 
-def _verify_plan_checkpoint(conn, turn, base_count):
+def _verify_plan_checkpoint(conn, turn, base_count, *, marker_version=None):
     actual = conn.execute(
-        "SELECT revision, attempt, base_count, event_count "
-        "FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
-        (turn.turn_id,),
+        """
+        SELECT c.revision, c.attempt, c.base_count, c.event_count,
+               c.xmin::text, c.ctid::text,
+               NOT %s OR (
+                   NOT EXISTS (SELECT 1 FROM agent.plan_execution_event e
+                               WHERE e.turn_id=c.turn_id AND e.sequence<c.base_count)
+                   AND NOT EXISTS (SELECT 1 FROM agent.plan_execution_event e
+                                   WHERE e.turn_id=c.turn_id AND e.sequence>=c.event_count)
+               )
+        FROM agent.plan_execution_checkpoint c WHERE c.turn_id=%s FOR UPDATE OF c
+        """,
+        (marker_version is not None, turn.turn_id),
     ).fetchone()
     expected = (turn.revision, turn.attempt, base_count, len(turn.graph_context_execution.events))
-    if actual != expected:
+    if (actual is None or actual[:4] != expected
+            or (marker_version is not None and (actual[4:6] != marker_version or actual[6] is not True))):
         raise ApplicationStateIntegrityError("Plan session differs from current event checkpoint")
+
+
+@dataclass(frozen=True)
+class RetrievalCheckpointImage:
+    storage: tuple
+    base_count: int
+    marker_version: tuple[str, str] | None = None
+
+
+def guard_retrieval_checkpoint(conn, turn, checkpoint):
+    """Prove the saved root and append-only checkpoint still own the prefix."""
+    current = _lock_plan_session_image(conn, turn.world_id, turn.turn_id)
+    if current != checkpoint.storage:
+        raise ApplicationStateIntegrityError("Retrieval prefix differs from current locked storage")
+    _verify_plan_checkpoint(conn, turn, checkpoint.base_count, marker_version=checkpoint.marker_version)
 
 
 def _read_plan_checkpoint(conn, turn_id, revision, attempt):
@@ -362,12 +388,13 @@ def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, p
     marker_ack = conn.execute(
         "UPDATE agent.plan_execution_checkpoint SET revision=%s,event_count=%s "
         "WHERE turn_id=%s AND revision=%s AND attempt=%s AND event_count=%s "
-        "RETURNING turn_id, revision, attempt, base_count, event_count",
+        "RETURNING turn_id, revision, attempt, base_count, event_count, xmin::text, ctid::text",
         (prior["revision"] + 1, len(execution.events), turn_id,
          prior["revision"], prior["attempt"], prior_count),
     ).fetchone()
-    if marker_ack != (turn_id, prior["revision"] + 1, prior["attempt"],
-                       checkpoint[2], len(execution.events)):
+    if marker_ack is None or marker_ack[:5] != (
+        turn_id, prior["revision"] + 1, prior["attempt"], checkpoint[2], len(execution.events),
+    ):
         raise ApplicationStateIntegrityError("Plan event checkpoint differs from its SQL acknowledgement")
     after = _lock_plan_session_image(conn, world_id, turn_id)
     finished = database_clock(conn)
@@ -375,11 +402,19 @@ def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, p
             or dict(after[0]) != prior | {"revision": root_ack[0], "updated_at": root_ack[1]}
             or not started <= root_ack[1] <= finished):
         raise ApplicationStateIntegrityError("Plan event acknowledgement changed its locked storage image")
-    return after
+    return RetrievalCheckpointImage(after, marker_ack[3], marker_ack[5:])
 
 
 def append_retrieval_checkpoint(conn, previous, execution, *, start_checkpoint=False):
     """Persist a validated retrieval continuation through the shared suffix store."""
+    updated, _ = append_retrieval_checkpoint_with_image(
+        conn, previous, execution, start_checkpoint=start_checkpoint,
+    )
+    return updated
+
+
+def append_retrieval_checkpoint_with_image(conn, previous, execution, *,
+                                           start_checkpoint=False, guarded_image=None):
     from .native_execution import NATIVE_WRITER_TYPES, _join_turn_fields, _join_turn_lifecycle
 
     prefix = previous.graph_context_execution
@@ -388,27 +423,28 @@ def append_retrieval_checkpoint(conn, previous, execution, *, start_checkpoint=F
             or tuple(execution.events[:prior_count]) != tuple(prefix.events)
             or execution.model_copy(update={"events": prefix.events}) != prefix):
         raise ApplicationStateIntegrityError("Retrieval append changed its committed history")
-    image = _lock_plan_session_image(conn, previous.world_id, previous.turn_id)
+    image = (guarded_image.storage if guarded_image is not None
+             else _lock_plan_session_image(conn, previous.world_id, previous.turn_id))
     if image is None:
-        return None
+        return None, None
     root = dict(image[0])
     if (root["revision"], root["attempt"]) != (previous.revision, previous.attempt):
-        return None
+        return None, None
     if type(execution.events[-1]) in NATIVE_WRITER_TYPES:
         if start_checkpoint:
             _activate_plan_checkpoint(conn, previous)
-        return _persist_plan_writer_frontier(conn, previous, execution, image)
+        return _persist_plan_writer_frontier(conn, previous, execution, image), None
     after = _append_plan_session_events(conn, world_id=previous.world_id,
         turn_id=previous.turn_id, before=image, execution=execution, prior_count=prior_count,
         start_checkpoint=start_checkpoint)
     if after is None:
-        return None
-    root = dict(after[0])
+        return None, None
+    root = dict(after.storage[0])
     updated = previous.model_copy(update={"revision": root["revision"],
         "updated_at": root["updated_at"], "graph_context_execution": execution})
     _join_turn_fields(updated.graph_context_receipt, execution, updated.completion, updated.assistant_text)
     _join_turn_lifecycle(updated)
-    return updated
+    return updated, after
 
 
 def _jsonb_integer_prefix(value):
