@@ -2768,6 +2768,10 @@
       "concurrent_named_ms": 176.4
     }
   ],
+  "observed_source_work_counts": {
+    "host_native_source_materialization": 0,
+    "app_conclude_native_read_batch": 0
+  },
   "history_app_driver_counts": {
     "active_message": {
       "connection": 24,
