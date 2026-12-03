@@ -931,6 +931,24 @@ Build's locked output proof and binding checks together took **6.20 s** of **10.
 
 The base path separates four more existing parts of acceptance. Pending Build's input validation includes its pre-transaction `TurnResult` JSON round trip. Locked owner validation covers the initial lock, Turn load, access and claim checks, and saved-result replay. The proof-input counter aggregates two separate intervals, the locked Rules owner read and the captured-output read. The pre-write counter covers the final pending access and expiry checks and closure of the unused Rules ledger. A rejected Rules revision leaves one failed proof-input interval and skips output verification and pre-write work. A stored-result replay may finish during owner validation. Connection setup, commit, and any optional work after the claimed Turn write remain outside these counters. [App acceptance owner](../../src/application_state/agent_conversation/service.py) · [Unused Rules closure](../../src/application_state/agent_conversation/rules_authority_store.py)
 
+On `deef7b48aae`, a signed-in Build recap reply saved and reopened its citation. Trace `agent-trace-ea44795633c7` joins durable turn `307f8748-6c8d-4ba0-9760-0f83537fee64` to its **165.498 s** POST. The **79,977-byte** record retained all **75 App rows**, including the acceptance counters, and **87 of 103 spans and 93 of 108 work rows**. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47056167992)
+
+| Disjoint App acceptance work on this Build turn | Calls | Elapsed |
+| --- | ---: | ---: |
+| Pending `TurnResult` input validation | 1 | 2.4 ms |
+| Locked owner validation | 1 | 1,271.2 ms |
+| Locked Rules and output capture reads | 2 | 15.0 ms |
+| Locked output proof | 1 | 2,142.2 ms |
+| Completion binding validation | 1 | 1,743.5 ms |
+| Final checks before the Turn write | 1 | 159.5 ms |
+| Turn write and readback | 1 | 1,399.5 ms |
+| Outside the measured phases | — | 271.9 ms |
+| **App acceptance** | — | **7,005.2 ms** |
+
+The four new counters cover **1,448.1 ms** of the **1,720.0 ms** that the previous three counters would leave outside timed phases in this same turn. The initial locked load took **210.3 ms** inside owner validation, which also includes Turn decode and ownership checks. The two completion-operation commits totaled **66.1 ms** across the acceptance and earlier answer-context transactions. That sum does not give the acceptance commit time. The remaining **271.9 ms** includes transaction entry or exit, optional work after the write, and transitions between scopes. The earlier Build trace recorded **230.4 ms** of locked load outside its three named phases. Its **2,136.7 ms** window has no complete breakdown from these new counters. [Transaction owner](../../src/application_state/agent_conversation/service.py)
+
+In **24 alternating local pairs of 5,000 iterations**, the five empty scope invocations for these four counters added a median **3.30 μs** per iteration, with pair averages from **3.27 to 3.36 μs**. This isolates counter recording with the same request-local observer in both arms. The retained component sample SHA-256 is `7fdab553517f44e045c2c7ec9c82d33422685161476fe0935ae40b4509fa4edf`.
+
 In **24 alternating local pairs of 5,000 iterations**, adding the three empty counter scopes inside the same observer cost a median of **2.03 μs** per iteration, with a **2.00–2.09 μs** range over pair averages. This isolates the timing scopes and counter recording. It leaves database, serialization, hosted scheduling and end-to-end effects to the separate comparisons. The retained component sample SHA-256 is `b8602b054cd84e2347e8c917c07c6bf0cc828688d9848095a931beba8c914814`.
 
 The signed-in source-required Build turn on `af4dafa3a3` reopened after reload under durable ID `dc805fb8-a4c6-468e-94ca-0807dde5909a`. The reopened citation displayed the supporting sentence in the document body. The host record `agent-trace-4cd751a1e3ff` retained all **68 work intervals, 53 App operations, six Jev attempts, and seven model-call rows**. It retained **22 of 68 ordinary spans**. The log event including its prefix was **47,891 bytes**. [Signed-in receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5558#issuecomment-7355862551) · [Production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46948036304)
