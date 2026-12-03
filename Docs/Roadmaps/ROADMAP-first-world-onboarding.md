@@ -4,17 +4,26 @@
 
 The [one-shot creator problem brief](../Design/DESIGN-one-shot-creator-problems.md) grounds this work in the commissioned creator’s needs and proposed handoff.
 
-## Outcome
+## Desktop delivery goal
 
-A new user can arrive at Buddy, create their own World, start with an immediately usable empty graph, write or import a source, review what Buddy extracts, explore and extend the resulting graph, ask Buddy for grounded and creative help, and prepare and run a small one-shot. They can learn progressively through concise written references, short captioned workflow videos, and in-context control explanations, then return to those materials when needed.
+On desktop, the commissioned writer can explore *Sizzek’s Apprentice* while signed out, create a separate World, write and save original material in Build, and use that material in a saved Plan that Alan can open and run in Play. Finish when an ordinary deployed walkthrough connects all four steps, including the GM’s access and a reopened scene containing the writer’s own words.
 
-The signed-out Sizzek experience should use Buddy's normal surfaces to show an existing example and invite exploration. The first-World journey teaches creation in the user's own World. Do not invent additional landing pages or confuse the public demo with the learner's authored World.
+The immediate deliverable is one playable original scene that demonstrates the workflow the writer can repeat across the one-shot. Keep navigation and keyboard access usable throughout. Mobile refinement, additional adventures and the wider capability audit can follow this desktop path.
 
-## First-open direction
+## Delivery order and acceptance
 
-The [first-open design](../Design/DESIGN-first-world-onboarding.md#first-open-an-invitation-to-make-an-adventure) invites the commissioned creator to make a one-shot, explore the existing Sizzek example or create their own World, and progress from a source to reviewed graph knowledge and a playable scene. Present this through the existing Home and product surfaces, with optional written guides, captioned videos and contextual help. Do not claim the desired flow is live until its relevant signed-out and signed-in actions have been verified.
+| Step | Work at the first point the journey breaks | Evidence that closes the step |
+| --- | --- | --- |
+| 1. See a finished adventure | Open Buddy signed out and explore Sizzek through the existing surfaces. Use a real passage, a named graph connection and a prepared scene to show how the adventure hangs together. | Record the source and scene reached from Home with no sign-in or private World access. |
+| 2. Start writing | Carry Create World through sign-in. Open the named, empty World in Build. Write a short original passage containing a recognizable clue and a player decision, save it and reopen it. | The writer can identify their World and find the passage after reload. Sizzek remains a separate example. |
+| 3. Turn the passage into a Plan | Follow the supported authoring route with that page still available. Make clear how to create or select the Plan, what material the writer brings across, and how to prepare an opening scene. | Record the actual controls and any manual transfer. Reopen both documents and find the clue and decision in the saved scene and the original passage intact in Build. |
+| 4. Run the writer’s material | Use the agreed, authorized recipient path. As GM, find the saved Plan, start Play, run the opening decision and reopen the session. | Identify the desktop release, World, Plan and scene in the evidence. Show that the recipient can reach the intended material with the expected permissions. Record the recovery step if access or launch fails. |
 
-The target navigation order is Home, **Build, Plan, Play**, Graph, Ingest and Combat Tracker, with the three main working surfaces prominent. The [design quality target](../Design/DESIGN-first-world-onboarding.md#aspirational-surface-order-and-visual-quality) and [dated Sizzek surface assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) connect the mockups to concrete product and presentation gaps.
+Use existing feedback and focused checks on each break. Publish a short written reference and matching captioned video using the verified Build-to-Plan-to-Play steps. Record where the writer needed guidance and which parts of the session survive reopening. Keep the guide available from the point where the writer needs it.
+
+## Evidence entering this milestone
+
+The [Sizzek assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) observed a generic signed-out Home and an empty signed-in Sizzek Plan. The [navigation audit](../Reports/REPORT-navigation-readiness-2026-12-02.md) later verified World creation into Build and a persistent new-World graph object. The [opening-scene handoff](../Plans/HANDOFF-ONBOARD-opening-scene.md) records a saved prose Plan starting and reopening in Play. That trial began with material already in Plan. The transfer from a Build page and access as the receiving GM still need evidence. Recheck the guest entry on the serving release first.
 
 ## Baseline and evidence
 
@@ -29,18 +38,9 @@ A signed-in production walkthrough on **28 November 2026** used a newly created,
 
 Fresh-account enrollment, cross-account authorization, comprehensive accessibility and responsive behavior were not established by that audit. Do not describe these checks as passed. See the [source-to-World contract](../Design/DESIGN-source-to-world-authoring-interaction-contract.md) and [interaction language](../Design/ui-language/DESIGN-interaction-layer-language.md) for the owning product boundaries and visual direction.
 
-## Delivery slices and dependencies
+## Follow-on work
 
-The sequence expresses dependencies, not permission to change leased files or bypass review. Re-anchor on current product behavior and open work before each slice. Keep independently useful capabilities in reviewable PRs, with their relevant tests and documentation.
-
-1. **Map and recheck the real journey.** Follow signed-out entry and sign-in, then create a fresh or isolated World and attempt the original-adventure journey. Record current screenshots, exact routes, failure states and changes since the November baseline. Identify owners and existing work for the remaining gaps. This is the foundation for accurate design and teaching content; do not require every later feature to work before starting it.
-2. **Create a World with a usable graph.** Expose a clear Create World action and take the user to a useful empty World and graph with an obvious next step. Keep World isolation and authorization with the implementation. Verify creation, opening, persistence and relevant failure cases. Graph authoring and data-contract dependencies may require separate slices.
-3. **Make sources and graph review trustworthy.** Make writing/importing and saving a source discoverable; provide a comprehensible extraction and review path with source support, readable relationships, safe selection and error correction. Address observed misclassification and endpoint errors at their owning boundary. Verify save/reopen, correct and incorrect proposals, confirmation and isolation. Preserve honest partial-data states.
-4. **Make Graph useful to explore and extend.** Improve legible layout, story-first node details, relationship navigation and source access; support the authorized path for adding and revising nodes and relationships, with visible refresh after a committed change. Verify empty, sparse and populated Worlds, long labels, persistence and relevant authorization failures. Coordinate with the graph operation contract rather than presenting unavailable edits as shipped.
-5. **Make Buddy assistance understandable.** Support a reviewable creative edit and a grounded answer combining multiple sources, with clear citations, uncertainty, user approval and durable save. Verify ordinary user actions, failure/recovery and World isolation; do not claim general reasoning reliability from one example. Restore or fix inline media insertion and verify save/reopen before teaching it as a successful workflow.
-6. **Prepare and run.** Make playable Beats and Scenes discoverable; provide actionable launch errors; connect Plan, Play and Combat, with a prepared encounter and persistence. Verify the signed-in journey and separately address intended guest behavior, including any still-reproducible guest authorization failure.
-7. **Unify help and presentation.** Remove the unfinished tour entry points now and reconsider any future tour separately. Provide a discoverable keyboard help mode with meaningful descriptions and non-overlapping, non-obscuring placement or an accessible dense-layout fallback. Polish shared navigation, fields, status, loading and error patterns in the established visual language. Verify keyboard, focus, responsive layout, readable contrast and representative surfaces. These changes can be sliced independently where no behavioral dependency exists.
-8. **Deliver and validate the teaching materials.** Once each workflow is stable enough to demonstrate, publish its searchable written guide and captioned short video together, reachable from the relevant surface and persistent Help. Use the same small example and gradual release described in the design. Test the written path without requiring video; run a new-user observation from an empty World and revise product and materials from observed difficulties.
+Use the wider stress test below to prioritize extraction accuracy, graph editing, Buddy assistance, inline media, Combat, contextual help and the rest of the learning library. Bring a follow-on item forward when a desktop walkthrough identifies the exact step it prevents.
 
 ## Stress-test with several one-shots
 
@@ -56,7 +56,7 @@ Use the existing Sizzek one-shot as the first encounter and several other availa
 
 This is an exploratory product workflow, not an instruction to launch a database benchmark. If a separate benchmark is needed, follow the current lab instructions and the user's shared database policy. Avoid full-project verification; use focused checks at each changed boundary. Short guides and videos should be recorded from working flows and updated after material changes, not used to disguise broken ones.
 
-## Acceptance
+## Acceptance for the broader stress test
 
 - A representative new user can complete the core path using ordinary UI, without a facilitator supplying undocumented steps; they can find a relevant written guide again and may use videos or contextual help at their discretion.
 - They can review and reject an incorrect extracted fact, locate its source, follow a graph relationship, create or revise a supported graph item, and reopen their saved work in the correct World.
