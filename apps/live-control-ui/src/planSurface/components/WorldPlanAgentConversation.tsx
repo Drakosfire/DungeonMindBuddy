@@ -1,4 +1,4 @@
-import { BrowserReplyTiming, type HistoryPublicationTiming, type ObserveHistoryStep, type ReplySendCheckpoint } from "../../agentInteraction/browserReplyTiming";
+import { BrowserReplyTiming, type HistoryPublicationTiming, type ObserveHistoryStep, type ReplyRecoveryCandidate, type ReplySendCheckpoint } from "../../agentInteraction/browserReplyTiming";
 import { AppearanceControl } from "../../ui/AppearanceControl";
 import { appearanceAccentRequest, type AppearanceAccent } from "../../ui/appearanceSettings";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../../auth/HostedAuthGate";
@@ -3063,13 +3063,11 @@ export function WorldPlanAgentConversation({
         && observedBuildConversationId !== timing.conversationId))) replyTiming.current = null;
   }, [scopeKey, retrievalSurface, observedBuildConversationId]);
 
-  function resumeReplyTiming(request: WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1 | WorldBuildAgentTurnRequestV1,
-    checkpoint: unknown, conversationId: string | null) {
-    if (replyTiming.current || request.surface.surface_id !== retrievalSurface) return;
-    const timing = BrowserReplyTiming.resume(retrievalSurface, scopeKey, request.turn_id, checkpoint);
+  function resumeReplyTiming(surface: typeof retrievalSurface, world: string, candidates: readonly ReplyRecoveryCandidate[]) {
+    if (replyTiming.current || surface !== retrievalSurface) return;
+    const timing = BrowserReplyTiming.resume(surface, scopeKey, candidates);
     if (!timing) return;
-    timing.conversationId = conversationId;
-    timing.correlation = worldTurnIdempotencyKey(request.owner_scope.world_id, request.turn_id).then(key => {
+    timing.correlation = worldTurnIdempotencyKey(world, timing.turnId).then(key => {
       timing.idempotencyKey = key;
       return key;
     });
@@ -3560,9 +3558,12 @@ export function WorldPlanAgentConversation({
     }
     try {
       const pending = readPendingAsks(verifiedWorldId, documentId);
-      const recoverable = pending.filter(item => item.envelope && !isPendingAskFailureConfirmed(item));
-      const envelope = recoverable.length === 1 ? recoverable[0]?.envelope : null;
-      if (envelope) resumeReplyTiming(envelope.request, envelope.replySend, envelope.origin.conversationId);
+      resumeReplyTiming("plan", verifiedWorldId, pending.flatMap(item => {
+        const envelope = item.envelope;
+        return envelope?.replySend && !isPendingAskFailureConfirmed(item)
+          ? [{turnId: envelope.request.turn_id, checkpoint: envelope.replySend, conversationId: envelope.origin.conversationId}]
+          : [];
+      }));
       setPendingAsks(pending);
       setPendingAskLoadError(null);
     } catch (reason) {
@@ -3592,8 +3593,10 @@ export function WorldPlanAgentConversation({
       setPendingPlayTurn(stored);
       setPendingPlayLoadError(null);
       setPendingPlayLoadedWorldId(verifiedWorldId);
-      if (stored) resumeReplyTiming(stored.request, stored.replySend,
-        "build_draft_context" in stored.request ? stored.request.build_draft_context?.conversation_id ?? null : null);
+      if (stored?.replySend) resumeReplyTiming(stored.request.surface.surface_id, verifiedWorldId, [{
+        turnId: stored.request.turn_id, checkpoint: stored.replySend,
+        conversationId: "build_draft_context" in stored.request ? stored.request.build_draft_context?.conversation_id ?? null : null,
+      }]);
       if (stored) sharedConversation?.setPendingTurn((current) => current ?? { surface: stored.request.surface.surface_id, turnId: stored.request.turn_id });
     } catch (reason) {
       if(active){
