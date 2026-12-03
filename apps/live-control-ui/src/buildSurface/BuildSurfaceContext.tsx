@@ -27,6 +27,7 @@ import {
   SurfaceContextStatus,
   useSurfaceContextContribution,
 } from "../surfaceInteraction/contextHost";
+import { BuildCopyForPlan } from "./BuildCopyForPlan";
 import { BuildConnectedPageControl } from "./BuildConnectedPageControl";
 import { BuildDocumentCreateControl } from "./BuildDocumentCreateControl";
 import { BuildDocumentRenameControl } from "./BuildDocumentRenameControl";
@@ -147,6 +148,7 @@ export function BuildSurfaceContext({
   const saveBusy = session?.activeCommand?.id === DOCUMENT_SAVE_COMMAND_ID;
   const documentMutationBusy = metadataBusy || saveBusy || switching || creating;
   const needsRecovery = session?.phase === "conflict" || session?.exportedMarkdownAuthoritative === true;
+  const savedPage = session?.snapshot;
   const renameAdmitted = Boolean(session?.lookupAdmission("editable").ok);
 
   const content = useMemo(
@@ -254,6 +256,14 @@ export function BuildSurfaceContext({
               {!documentHeaderHost && rename}
             </div>
           </details>}
+          {!guest && documentWorldId && savedPage?.record?.world_id === documentWorldId
+            && savedPage.record.document_id === activeDocumentId && savedPage.record.kind === "worldbuilding_source"
+            && savedPage.committed_markdown?.trim() ? <BuildCopyForPlan
+              key={`${documentWorldId}:${activeDocumentId}:${savedPage.loaded_revision}`}
+              worldId={documentWorldId}
+              markdown={savedPage.committed_markdown}
+              disabled={documentMutationBusy || !session || session.dirty || buildSaveStateFor(session) !== "saved"}
+            /> : null}
           {activeDocumentId ? <>
             <SurfaceContextAction className="build-navbar-tool" aria-label="Link existing node" title={guest ? "Node linking in Build is not yet available to guests" : "Link an existing graph node"} disabled={guest || !linkAvailable || !renameAdmitted || documentMutationBusy}
               onClick={() => { if (linkAvailable) openReferenceTool?.(BUILD_FIND_EXISTING_TOOL_ID); }}>Link node</SurfaceContextAction>
@@ -332,6 +342,7 @@ export function BuildSurfaceContext({
       retryImportSource,
       selectDocument,
       saveBusy,
+      savedPage,
       session,
       suggestedCreateCampaignId,
       suggestedDestinationValue,
