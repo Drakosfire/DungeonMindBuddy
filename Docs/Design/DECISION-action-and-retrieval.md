@@ -217,6 +217,8 @@ In the deployed Build recap at `40a1ce26907`, App took **1,853.0 ms** to authori
 
 Compare the suffix against the full codec, preserve exact writer requests and citation reopening, and exercise a callback that changes the prefix after proof. The projection of selection trace data and construction of its evidence catalog remain separate measured candidates.
 
+#5787 shipped this reuse. The matched source-required pair used two fewer full prospective codecs and SELECTs with an exact writer packet. The backend-equivalent live replay recorded 72.3 ms less prospective validation across the two scopes and took 35.365 s longer to verified writer-ready, with 25.384 s of that difference before selection authorization. [Matched and deployed evidence](../Reports/REPORT-send-to-saved-reply-observability.md#reuse-the-locked-writer-selection-prefix)
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.

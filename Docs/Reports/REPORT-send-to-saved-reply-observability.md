@@ -1732,6 +1732,31 @@ The deployed source-required Build turn saved four citations and reopened the or
 
 The deployed source turn's first two outcome scopes each recorded two suffix SQL mutation tags, totaling **3.1 and 9.3 ms** respectively. The earlier same-question trace recorded one inline mutation each at **215.1 and 280.4 ms**. The source turn recorded **917 SELECT tags and 86 commits** versus the earlier **825 and 86**. Its first Jev was **415 ms later**, verified writer-ready was **2.622 s earlier**, and saved render was **1.242 s earlier**. Both runs made five Jev calls and two source materializations, with independently generated model outputs. The local pairs establish the write-path change. The live trace verifies that the path ran and gives observed wall-time differences. [Earlier same-question trace](evidence/live-shared-prompt-activity-75b9c5fae52.json)
 
+##### Reuse the locked writer-selection prefix
+
+[#5787](https://github.com/Drakosfire/DungeonMindBuddy/pull/5787) reuses the App-admitted prefix within each ordinary Build writer-selection transaction. The strict suffix validator checks the new authorization or receipt against that prefix. The two transactions still enforce the claim, access and separate prepared-request and response proofs. An open callback can mutate the prefix, so it still takes full validation. The App tests compare both suffixes with the full codec, exercise that mutable-callback refusal and preserve interruption recovery. [Independent review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5787#issuecomment-7386615901)
+
+| Fixed-input Build pair | Full prospective codecs | App SELECT / commit tags | Summed selection App time | Dispatch to verified writer-ready |
+| --- | ---: | ---: | ---: | ---: |
+| Source required, parent → candidate | 2 → 0 | 732 / 68 → 730 / 68 | 34.3 → 29.2 ms | 1,163.4 → 831.9 ms |
+| Anchored clarification, parent → candidate | 1 → 0 | 231 / 23 → 230 / 23 | 12.5 → 13.4 ms | 385.5 → 385.2 ms |
+
+The source pair held five Jev requests, one source batch close and a 6,746-byte writer packet exact. Dispatch to first Jev was **236.3 / 207.0 ms** and guarded local writer transport **1,229.2 / 897.5 ms**. The anchor preserved one exact Jev request, a 4,990-byte writer packet and zero fresh preparation. Its guarded transport was **448.7 / 448.7 ms**. The saved-page replay held exact ordered source ballots, writer requests and reopened excerpt bytes. In the source pair, prospective validation inside the selection scopes totaled **2.6 / 1.3 ms**. The recorded 331.5 ms writer-ready difference is a single parent-first observation. It exceeds the measured 5.1 ms difference in those scopes and cannot be attributed to the reuse.
+
+The first signed-in source turn survived a browser session failure during a separate Build editor release. It reopened the same durable reply and the original recap with the quoted words. The old container had been replaced by the time of collection, and the browser timing panel did not survive recovery. A subsequent source check on `07eaa0f0a66` saved three citations and reopened the first against the original recap after reload. This successor differs from the retrieval release only in a Build editor component and its test. The anchored turn also recovered the saved response after session restoration. Its server trace recorded two Jev calls and zero fresh preparation or source materialization. [Retrieval deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47163837727) · [Backend-equivalent successor](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47164706555) · [Retained failures and receipts](evidence/live-build-writer-selection-prefix-07eaa0f0a66.json)
+
+The successor source check dispatched from the browser in **13.4 ms**, first rendered usable text at **89.643 s**, and saved at **108.696 s** from Send. On the server clock it reached first Jev in **1.490 s** and verified writer-ready in **81.648 s**. The anchored check reached those server milestones in **1.824 s** and **10.314 s** and committed its reply at **15.162 s**. Its browser timing was unobserved. [Joined production measurements](evidence/live-build-writer-selection-prefix-07eaa0f0a66.json)
+
+| Disjoint host interval, source-required Build | Earlier run | Successor |
+| --- | ---: | ---: |
+| POST ingress to writer-selection authorization | 35.309 s | 60.694 s |
+| Selection authorization | 1.853 s | 2.431 s |
+| After authorization through start of recording | 1.844 s | 6.865 s |
+| Selection recording | 1.912 s | 2.666 s |
+| After recording through verified writer-ready | 5.365 s | 8.993 s |
+
+The test was **35.365 s** slower to writer-ready. **25.384 s** of that difference occurred before selection authorization. Both runs made five Jev calls and two source materializations, with independent inputs to the selection, independent model output and different host timings. Inside the two affected App operations, prospective validation was **422.7 → 350.4 ms** and SELECT tags were **49 → 47**. Summed SQL SELECT time was **538.6 → 1,467.0 ms** and locked Turn decode was **692.8 → 1,023.1 ms**. These counters are nested within their enclosing operations. The matched checks establish the work removal. The observed production slowdown remains, and the comparison does not isolate a causal regression from this change. [Earlier trace](evidence/live-build-opening-checkpoint-40a1ce26907.json)
+
 ##### Writer admission timing
 
 Writer admission now retains exact App child intervals for native execution binding, Rules ledger load and preparation, Play owner verification, packet proof verification, Rules persistence, and Turn persistence. The shared and pending Build App operation rows use the existing bounded interval export. Plan's session calls the shared admission owner. A rejected packet retains the failed verification phase and skips both persistence phases. SELECTs and mutations can nest within the owner intervals, and the commit remains its own scope. Use the interval union for coverage and keep unassigned time explicit. [App admission owner](../../src/application_state/agent_conversation/service.py) · [Rules proof owner](../../src/application_state/agent_conversation/rules_authority_store.py)
