@@ -479,6 +479,33 @@ def test_retained_trace_drops_rows_at_exact_byte_limit_without_reencoding_payloa
     assert whole_payload_encodes == 1
 
 
+def test_retained_span_times_fit_reporting_resolution_without_changing_trace_or_app_intervals():
+    from apps.live_control_server.services import agent_turn_trace as module
+
+    root = {"span_id":"root", "parent_span_id":None, "kind":"phase", "status":"ok",
+            "started_at":"2026-12-03T12:00:00.000Z", "completed_at":"2026-12-03T12:00:00.013Z",
+            "duration_ms":12.9683, "attributes":{"start_offset_ms":1.02421, "end_offset_ms":13.99251}}
+    child = {"span_id":"child", "parent_span_id":"root", "kind":"cumulative", "status":"error",
+             "duration_ms":1.349941, "attributes":{"count":2, "error_count":1, "max_duration_ms":1.004831}}
+    app = {"operation":"authorize_native_writer", "start_offset_ms":13.992, "end_offset_ms":15.036,
+           "metrics":{}, "storage_interval_count":1, "storage_intervals":{"sql_select":[[14.005, 14.056, False]]}}
+    source = {"status":"ok", "spans":[root, child], "app_storage":[app], "app_storage_operation_count":1}
+    result = module.retained_trace_payload(source)
+    first, second = result["spans"]
+
+    assert result["retention"]["complete"]
+    assert "parent_span_id" not in first
+    assert first["started_at"] == root["started_at"] and first["completed_at"] == root["completed_at"]
+    assert first["duration_ms"] == 13.0
+    assert first["attributes"] == {"start_offset_ms":1.0, "end_offset_ms":14.0}
+    assert second["parent_span_id"] == "root" and second["status"] == "error"
+    assert second["duration_ms"] == 1.3
+    assert second["attributes"] == {"count":2, "error_count":1, "max_duration_ms":1.0}
+    assert result["app_storage"] == [app]
+    assert root["parent_span_id"] is None and root["attributes"]["start_offset_ms"] == 1.02421
+    assert child["duration_ms"] == 1.349941
+
+
 @pytest.mark.parametrize(
     ("work_count", "span_count", "app_count"),
     [(18, 41, 39), (68, 41, 39), (87, 77, 66), (99, 85, 60)],

@@ -695,6 +695,25 @@ def _log_metrics(value: Any, keys: Iterable[str]) -> dict[str, Any]:
     return _log_scalars(value, keys) if isinstance(value, Mapping) else {}
 
 
+def _retained_span(span: Mapping[str, Any]) -> dict[str, Any]:
+    row = _log_scalars(span, (
+        "span_id", "parent_span_id", "kind", "name", "status",
+        "started_at", "completed_at", "duration_ms",
+    ))
+    if row.get("parent_span_id") is None:
+        row.pop("parent_span_id", None)
+    attributes = _log_metrics(span.get("attributes"), _SPAN_ATTRIBUTE_KEYS)
+    # Match the 0.1 ms resolution of the turn waterfall. App child intervals
+    # use their own precision and are projected separately.
+    for fields, keys in ((row, ("duration_ms",)),
+                         (attributes, ("start_offset_ms", "end_offset_ms", "max_duration_ms"))):
+        for key in keys:
+            if isinstance(value := fields.get(key), float):
+                fields[key] = round(value, 1)
+    row["attributes"] = attributes
+    return row
+
+
 def _discard_latest_non_priority_work(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
     for index in range(len(rows) - 1, -1, -1):
         if rows[index]["operation"] not in _PRIORITY_WORK_OPERATIONS:
@@ -770,14 +789,7 @@ def retained_trace_payload(
                           ("request_summary", _REQUEST_SUMMARY_KEYS)):
             row[key] = _log_metrics(call.get(key), keys)
         out["model_calls"].append(row)
-    out["spans"] = []
-    for span in spans:
-        row = _log_scalars(span, (
-            "span_id", "parent_span_id", "kind", "name", "status",
-            "started_at", "completed_at", "duration_ms",
-        ))
-        row["attributes"] = _log_metrics(span.get("attributes"), _SPAN_ATTRIBUTE_KEYS)
-        out["spans"].append(row)
+    out["spans"] = [_retained_span(span) for span in spans]
     out["retention"] = {"scope": "allowlisted_metadata", "complete": True, "original_model_calls": len(calls),
                         "original_spans": len(spans)}
     if attempts := trace.get("jev_transport_attempt_count", 0):
