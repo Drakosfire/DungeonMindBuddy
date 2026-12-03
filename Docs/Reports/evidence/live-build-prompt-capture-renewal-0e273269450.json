@@ -1,0 +1,125 @@
+{
+  "serving_revision": "0e2732694503f3586b16cee3c1ed0901869259dd",
+  "durable_turn_id": "1c41d1d2-6f55-4f07-b8a6-441f729a64d4",
+  "trace_id": "agent-trace-74e850551ec9",
+  "retained_original_sha256": {
+    "post": "7ef430baece293304ac5873e7204e77dd12edf55fc2b9156a3e7ff6b00ea6e06",
+    "primary": "0b43425489a0db15d5194d9713b34d05d8788223ce149df9e79edbd8d834fccd",
+    "app_companion": "d7dd2407286c62674ef5c5176403bc1e0305d06271c6f5d3ca34647ab165a202"
+  },
+  "http_start_to_turn_trace_ms": 114.8,
+  "writer_ready_trace_offset_ms": 34369.9,
+  "capture_prepared_prompt": {
+    "operation": "capture_prepared_prompt",
+    "start_offset_ms": 32899.4,
+    "end_offset_ms": 34341.5,
+    "failed": false,
+    "metrics": {
+      "commit": {
+        "count": 4,
+        "elapsed_ms": 101.5,
+        "failures": 0
+      },
+      "connection": {
+        "count": 3,
+        "elapsed_ms": 138.6,
+        "failures": 0
+      },
+      "context_trace_append_decode": {
+        "count": 2,
+        "elapsed_ms": 2.0,
+        "failures": 0
+      },
+      "context_trace_append_schema_readiness": {
+        "count": 2,
+        "elapsed_ms": 20.7,
+        "failures": 0
+      },
+      "context_trace_append_validation": {
+        "count": 2,
+        "elapsed_ms": 1.6,
+        "failures": 0
+      },
+      "context_trace_observation_validation": {
+        "count": 1,
+        "elapsed_ms": 0.1,
+        "failures": 0
+      },
+      "context_trace_payload_projection": {
+        "count": 2,
+        "elapsed_ms": 0.3,
+        "failures": 0
+      },
+      "sql_mutation": {
+        "count": 1,
+        "elapsed_ms": 3.0,
+        "failures": 0
+      },
+      "sql_select": {
+        "count": 10,
+        "elapsed_ms": 136.6,
+        "failures": 0
+      }
+    }
+  },
+  "foreground_claim_lock_wait": {
+    "operation": "prompt_capture_claim_lock_wait",
+    "start_offset_ms": 33052.7,
+    "end_offset_ms": 34069.4,
+    "failed": false
+  },
+  "renewal_claim_lock_holder": {
+    "operation": "turn_claim_renewal_lock_hold",
+    "start_offset_ms": 33052.7,
+    "end_offset_ms": 34069.3,
+    "failed": false,
+    "metrics": {
+      "commit": {
+        "count": 1,
+        "elapsed_ms": 20.1,
+        "failures": 0
+      },
+      "connection": {
+        "count": 2,
+        "elapsed_ms": 30.1,
+        "failures": 0
+      },
+      "locked_load": {
+        "count": 1,
+        "elapsed_ms": 49.2,
+        "failures": 0
+      },
+      "sql_mutation": {
+        "count": 1,
+        "elapsed_ms": 313.2,
+        "failures": 0
+      },
+      "sql_select": {
+        "count": 6,
+        "elapsed_ms": 51.7,
+        "failures": 0
+      },
+      "turn_decode_validation": {
+        "count": 2,
+        "elapsed_ms": 554.2,
+        "failures": 0
+      }
+    }
+  },
+  "original_retention": {
+    "complete": false,
+    "original_app_storage_operations": 53,
+    "original_jev_transport_attempts": 4,
+    "original_model_calls": 5,
+    "original_retrieval_work_intervals": 78,
+    "original_spans": 102,
+    "scope": "allowlisted_metadata"
+  },
+  "retained_counts": {
+    "spans": 102,
+    "retrieval_work": 78,
+    "app_storage": 53,
+    "jev_transport": 4,
+    "model_calls": 5
+  }
+}
