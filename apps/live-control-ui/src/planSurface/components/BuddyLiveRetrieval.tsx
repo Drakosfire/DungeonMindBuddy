@@ -26,9 +26,12 @@ export default function BuddyLiveRetrieval({ frames }: { frames: readonly Retrie
 
   const frame = frames[index]
   if (!frame) return null
+  const sample = frame.stage === 'intent' ? undefined : frames.slice(0, index + 1)
+    .reverse().find(item => item.stage === 'native_retrieval' || (item.stage === 'hop' && item.neighborhood !== undefined))
+  const neighborhood = sample?.stage === 'hop' ? sample.neighborhood ?? undefined : undefined
   return <section className="buddy-retrieval-replay buddy-crawl" aria-label="Live retrieval trail">
     {layout.objects.size > 0 && frames.slice(0, index + 1).some(item => item.stage === 'hop') && <Trail layout={layout} active={index} wide={false} resolve={resolve}
-      pruned={noPruning} reveal inspectedId={null} />}
+      pruned={noPruning} reveal inspectedId={null} neighborhood={neighborhood} />}
     <div role="status">
       {frame.stage === 'intent' ? <>
         <p>How Buddy will find context</p>

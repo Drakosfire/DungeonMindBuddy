@@ -50,3 +50,20 @@ it('shows saved-source operations before any recorded graph hop', () => {
   expect(screen.getByText('Reading Session 1 recap')).toBeTruthy()
   expect(pending.container.querySelectorAll('.buddy-retrieval-replay__hop')).toHaveLength(0)
 })
+
+it('shows bounded nearby links behind the real hop without turning them into steps', () => {
+  const frames: RetrievalFrame[] = [
+    {sequence: 1, stage: 'hop', from_id: 'root', to_id: 'hop', from_label: 'Root', to_label: 'Hop target',
+      neighborhood: {
+        revision_id: 'rev-1',
+        nodes: [{node_id: 'root', label: 'Root', kind: 'character'}, {node_id: 'nearby', label: 'Nearby', kind: 'location'}],
+        links: [{relationship_id: 'nearby-link', source_node_id: 'root', target_node_id: 'nearby'}],
+      }},
+  ]
+  const {container} = render(<BuddyLiveRetrieval frames={frames} />)
+  expect(screen.getByText('Sample of nearby World Graph')).toBeInTheDocument()
+  expect(screen.getByText('Hop 1')).toBeInTheDocument()
+  expect(container.querySelectorAll('.buddy-crawl__sample line')).toHaveLength(1)
+  expect(container.querySelectorAll('[data-current-hop]')).toHaveLength(1)
+  expect(screen.queryByRole('img', {name: 'Nearby'})).toBeNull()
+})

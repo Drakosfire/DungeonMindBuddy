@@ -47,7 +47,7 @@ def observe_retrieval_exclusions(recorded) -> None:
         pass  # Projection is optional and runs only after the selection is recorded.
 
 
-def observe_native_discovery(query) -> None:
+def observe_native_discovery(query, *, context=None) -> None:
     if retrieval_sink.get() is None or not getattr(query, 'discovery_hops', ()):
         return
     try:
@@ -57,13 +57,15 @@ def observe_native_discovery(query) -> None:
         for match in query.assertion_matches:
             if match.subject_entity_id in endpoints:
                 labels.setdefault(match.subject_entity_id, match.label.rsplit(' · ', 1)[0][:128])
-        for hop in query.discovery_hops:
+        sample = getattr(context, 'replay_neighborhood', None) if getattr(context, 'query', None) is query else None
+        for index, hop in enumerate(query.discovery_hops):
             observe_retrieval({
                 'stage': 'hop',
                 'from_id': hop.from_node_id,
                 'to_id': hop.to_node_id,
                 'from_label': labels.get(hop.from_node_id),
                 'to_label': labels.get(hop.to_node_id),
+                **({'neighborhood': sample} if index == 0 and sample else {}),
             })
     except Exception:
         pass  # Presentation cannot interrupt the admitted query.

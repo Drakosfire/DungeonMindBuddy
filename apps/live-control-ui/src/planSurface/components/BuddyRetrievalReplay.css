@@ -243,3 +243,13 @@
   min-inline-size: 4rem;
   accent-color: var(--crawl-gold);
 }
+
+.buddy-crawl__sample-label {
+  margin: 0 0 .25rem;
+  color: var(--crawl-quiet);
+  font-size: .75rem;
+}
+
+.buddy-crawl__sample { opacity: .4; pointer-events: none; }
+.buddy-crawl__sample line { stroke: var(--crawl-quiet); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.buddy-retrieval-replay__canvas [data-visit='pruned'] .buddy-crawl__node--world { fill-opacity: .4; }

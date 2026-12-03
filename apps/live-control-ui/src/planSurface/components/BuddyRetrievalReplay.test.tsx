@@ -543,3 +543,20 @@ it('fits every revealed endpoint as the trail grows and returns to its root', ()
   fireEvent.change(slider, {target: {value: '1'}})
   expect(graph).toHaveAttribute('viewBox', startingView)
 })
+
+it('shows only saved background links with matching revision and endpoints', () => {
+  const root = lookup(1, 'Root').result.nodes[0]
+  const nearby = lookup(2, 'Nearby').result.nodes[0]
+  const link = {relationship_id: 'related', source_node_id: root.node_id, target_node_id: nearby.node_id}
+  const step = {...lookup(1, 'Root'), revision_pin: 'exact', scope_mode: 'world' as const, campaign_id: null}
+  const trace = {observations: [{
+    ...step, kind: 'graph_tool',
+    result: {...step.result, graph_revision: 'exact', nodes: [root, nearby], relationships: [link]},
+  }]} as BuddyTurnContextTrace
+  const {container, rerender} = render(<BuddyRetrievalReplay steps={[step]} trace={trace} graphFirst />)
+  expect(screen.getByText('Sample of nearby World Graph')).toBeInTheDocument()
+  expect(container.querySelectorAll('.buddy-crawl__sample line')).toHaveLength(1)
+  expect(container.querySelectorAll('[data-current-hop]')).toHaveLength(0)
+  rerender(<BuddyRetrievalReplay steps={[{...step, revision_pin: 'other'}]} trace={trace} graphFirst />)
+  expect(screen.queryByText('Sample of nearby World Graph')).toBeNull()
+})

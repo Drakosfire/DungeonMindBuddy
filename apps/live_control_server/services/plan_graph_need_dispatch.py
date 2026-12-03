@@ -207,7 +207,7 @@ def settle_graph_need(adapter, observed, *, prepare_graph, prepare_corpus=False)
         raise
     adapter.turn = _require_fresh_execution_append(adapter.fence.commit('_transition_plan_graph_need',
         action='settle', event_id=uuid4(), query=query, source_authority=authority))
-    observe_native_discovery(query)
+    observe_native_discovery(query, context=context)
     if authority is not None:
         adapter.native_corpus_context = source
         adapter.native_source_authority = authority

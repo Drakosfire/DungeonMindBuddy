@@ -172,3 +172,17 @@ it('keeps bounded retrieval observations and the reply on independent sequences'
   expect(retrieval.mock.calls).toEqual([[[start]], [[hop]], [[pruning]], [[source]]]);
   expect(reply).toHaveBeenLastCalledWith({kind: 'text', sequence: 1, text: 'Ready'});
 });
+
+it('drops invalid neighborhood context without dropping its hop or the next beat', async () => {
+  const retrieval = vi.fn();
+  const hop = {sequence: 1, stage: 'hop', from_id: 'a', to_id: 'b', from_label: null, to_label: null};
+  const next = {sequence: 2, stage: 'native_retrieval'};
+  const result = {schema: 'answer'};
+  expect(await readBuildConstructionStream(response([
+    frame('retrieval_trail', {frames: [{...hop, neighborhood: {
+      revision_id: 'rev', nodes: [], links: [{relationship_id: 'rel', source_node_id: 'a', target_node_id: 'foreign'}],
+    }}, next]}),
+    frame('result', {response: result}),
+  ]), request, vi.fn(), undefined, undefined, retrieval)).toEqual(result);
+  expect(retrieval).toHaveBeenCalledWith([{...hop, neighborhood: null}, next]);
+});

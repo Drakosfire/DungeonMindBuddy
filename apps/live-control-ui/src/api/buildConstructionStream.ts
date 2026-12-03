@@ -1,3 +1,4 @@
+import { isRetrievalNeighborhood, type RetrievalNeighborhood } from './retrievalNeighborhood'
 import type {WorldBuildAgentTurnRequestV1, WorldPlanAgentTurnRequestV1, WorldPlayAgentTurnRequestV1, WorldPlanAgentTurnResponse} from './types';
 import type {BuildProposalBasis} from './buildDocumentProposalApi';
 
@@ -40,7 +41,7 @@ export type RetrievalFrame =
   | { sequence: number; stage: 'native_retrieval' }
   | { sequence: number; stage: 'source'; operation: 'search' | 'read'; label: string | null }
   | { sequence: number; stage: 'pruning'; total: number; labels: string[] }
-  | { sequence: number; stage: 'hop'; from_id: string; to_id: string; from_label: string | null; to_label: string | null };
+  | { sequence: number; stage: 'hop'; from_id: string; to_id: string; from_label: string | null; to_label: string | null; neighborhood?: RetrievalNeighborhood | null };
 
 function isRetrievalFrame(value: unknown, previous: number): value is RetrievalFrame {
   if (!value || typeof value !== 'object') return false;
@@ -182,7 +183,11 @@ export async function readBuildConstructionStream(response:Response, request:Str
           if (onRetrieval && Array.isArray(event.frames) && event.frames.length <= 40) {
             for (const frame of event.frames) {
               if (!isRetrievalFrame(frame, retrievalSequence)) break;
-              frames.push(frame);
+              if (frame.stage === 'hop' && frame.neighborhood != null && !isRetrievalNeighborhood(frame.neighborhood)) {
+                frames.push({...frame, neighborhood: null});
+              } else {
+                frames.push(frame);
+              }
               retrievalSequence += 1;
             }
             if (frames.length) try { onRetrieval(frames); } catch { /* Observation only. */ }
