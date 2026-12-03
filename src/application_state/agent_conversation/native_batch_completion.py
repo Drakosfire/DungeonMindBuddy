@@ -177,6 +177,12 @@ def conclude_selected_batch(turn, *, event_id, selection_event_id, exhausted_con
     from .native_retrieval import owner
     with storage_phase("native_batch_owner_binding"):
         receipt, execution = owner(turn)
+    return _conclude_owned_selected_batch(receipt, execution, event_id=event_id,
+        selection_event_id=selection_event_id, exhausted_continuation=exhausted_continuation)
+
+
+def _conclude_owned_selected_batch(receipt, execution, *, event_id, selection_event_id, exhausted_continuation=None):
+    """Prove closure against the caller's already admitted execution prefix."""
     prior = next((e for e in execution.events if e.event_id == event_id), None)
     if prior is not None:
         if (type(prior) is not NativeReadBatchConcludedV1

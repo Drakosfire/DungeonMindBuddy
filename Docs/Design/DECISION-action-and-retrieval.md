@@ -118,6 +118,20 @@ earlier proof still holds.
 
 The six-second gate applies to the ordinary writer-off path. Use a fixed replay to locate waste before making more model calls. Each PR should remove a measured operation or an identified bypass and retain its before/after evidence in the performance record.
 
+### Locked selected-source batch closure
+
+In the signed-in source-required Build trace, locked closure took **1,409.1 ms**. Disjoint Turn decode, two execution validation scopes, and producer owner binding took **871.3 ms**. The second owner binding took **243.6 ms** of that time. This is one measured turn. Use matched writer-off runs to measure the effect of deletion. [Production interval partition](../Reports/evidence/live-build-locked-batch-closure-0e273269450.json)
+
+| Step and owner | Decision and reason |
+| --- | --- |
+| Host preflight in `native_retrieval_runtime.conclude_final_batch` | **Retain for now.** The controller uses a negative result to continue a partially settled batch, including on recovery. Removing it requires the locked owner to distinguish an incomplete batch from invalid or revoked evidence. |
+| App's locked Turn admission in `_pending_native_read_operation` | **Retain one admitted prefix.** The current pointer, Turn revision, attempt and claim fence govern the append. A moved pointer or an expired claim can make the host snapshot stale. Reuse the verified receipt and execution only in this transaction with the same prefix. A new transaction or changed receipt, execution, pointer, revision, attempt or claim requires fresh admission. |
+| Pending closure producer in `native_batch_completion` | **Delete the second full Turn round trip.** The producer consumes the App-admitted receipt and execution under the same lock. Keep the selected-read proof, which binds the exact selection to its successful grants and observations. A missing excerpt, unresolved grant or changed replay identity can fail here even when the prefix is valid. Generic Plan and Play admission continues to use the surface owner and the same closure proof. |
+| Current access, claim checks and Rules gate in App | **Retain at admission and append.** The immutable prefix does not prove current access or lease expiry. An unresolved Rules read prevents closure. Access can be revoked while the proof runs. |
+| App suffix validation and commit | **Retain one closure append.** The codec verifies the new event against the admitted prefix. The committed event lets recovery resume after already-completed reads and a same-event replay return without a second append. Source grants and observations retain their own ordering around actual source I/O. |
+
+The regression check is one pending owner validation per close with the same ordered evidence, verified writer packet and citation reopens. Exercise a fresh close, exact replay and refusal after stale state, revoked access or incomplete proof. [Shared producer](../../src/application_state/agent_conversation/native_batch_completion.py) · [Locked App path](../../src/application_state/agent_conversation/service.py)
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.

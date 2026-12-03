@@ -4033,7 +4033,7 @@ class AgentConversationService:
         from .native_reads import (_NativeReadOperation, authorize_read,
             observe_selected_read_locked, authorize_direct_sources_locked, observe_direct_sources_locked,
             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked)
-        from .native_batch_completion import conclude_selected_batch
+        from .native_batch_completion import conclude_selected_batch, _conclude_owned_selected_batch
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
@@ -4070,7 +4070,12 @@ class AgentConversationService:
                         self._require_pending_native_rules_closed(conn, turn)
                 except ValueError as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
-            produced = operation(conn, turn)
+                try:
+                    produced = _conclude_owned_selected_batch(validated_receipt, validated_execution, **arguments)
+                except (ValueError, TypeError, KeyError, AttributeError) as exc:
+                    raise ApplicationStateValidationError(str(exc)) from exc
+            else:
+                produced = operation(conn, turn)
             events = produced if type(produced) is tuple else (produced,)
             if not events:
                 raise ApplicationStateValidationError('Pending native producer returned no records')
