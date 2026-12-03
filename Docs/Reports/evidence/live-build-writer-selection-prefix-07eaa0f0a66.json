@@ -1,0 +1,793 @@
+{
+  "backend_equivalent_successor_deployment_run": 47164706555,
+  "deployment_run": 47163837727,
+  "first_source_send_without_host_timing": {
+    "browser_session_failed_during_concurrent_cutover": true,
+    "durable_turn_id": "fa531211-3563-4cd0-9f55-8432d6b29bac",
+    "first_citation_reopened_and_matched_quoted_text": true,
+    "same_turn_reopened_after_session_recovery": true,
+    "send_epoch_s": 1796319411,
+    "terminal_timing_available": false
+  },
+  "limits": [
+    "Matched fixture providers use exact request and output bytes. Work removal is causal under those inputs; one parent-first elapsed pair per case does not estimate a latency distribution.",
+    "Live turns use independent model decisions and host conditions. The source replay has one fewer displayed citation than the earlier comparison. App children overlap their enclosing App scopes.",
+    "The successor diff changes only the Build editor consequence row and its test. Application state, server and dependencies match the reviewed merge.",
+    "The first source send and the anchored turn survived browser session recovery. Their browser timing panel was unavailable after recovery."
+  ],
+  "merged_sha": "d560a5041eda937f0bc0c57e845e8e204681c767",
+  "metric_tuple": [
+    "count",
+    "elapsed_ms"
+  ],
+  "paired_local": {
+    "anchored": {
+      "arms": {
+        "candidate": {
+          "app_operations": [
+            {
+              "elapsed_ms": 13.4,
+              "metrics": {
+                "commit": [
+                  1,
+                  0.1
+                ],
+                "execution_validation": [
+                  1,
+                  0.4
+                ],
+                "locked_load": [
+                  3,
+                  2.4
+                ],
+                "sql_mutation": [
+                  2,
+                  0.4
+                ],
+                "sql_select": [
+                  20,
+                  4.2
+                ],
+                "turn_decode_validation": [
+                  1,
+                  0.8
+                ],
+                "write_readback": [
+                  1,
+                  1.3
+                ]
+              },
+              "operation": "record_pending_build_writer_selection"
+            }
+          ],
+          "bytes": 4990,
+          "commit_tags": 23,
+          "first_jev_ms": 211.568891,
+          "full_appended_codec_phases": [],
+          "graph_head": "rev:8ad09eea10cc72622ac84aacf6179a2c",
+          "jev_calls": 1,
+          "local_transport_ms": 448.722509,
+          "mutation_tags": 28,
+          "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+          "select_tags": 230,
+          "source_batch_closes": 0,
+          "writer_ready_ms": 385.226062
+        },
+        "parent": {
+          "app_operations": [
+            {
+              "elapsed_ms": 12.5,
+              "metrics": {
+                "commit": [
+                  1,
+                  0.1
+                ],
+                "execution_validation": [
+                  1,
+                  0.5
+                ],
+                "locked_load": [
+                  3,
+                  2.1
+                ],
+                "sql_mutation": [
+                  2,
+                  0.4
+                ],
+                "sql_select": [
+                  21,
+                  3.9
+                ],
+                "turn_decode_validation": [
+                  1,
+                  0.7
+                ],
+                "write_readback": [
+                  1,
+                  1.2
+                ]
+              },
+              "operation": "record_pending_build_writer_selection"
+            }
+          ],
+          "bytes": 4990,
+          "commit_tags": 23,
+          "first_jev_ms": 209.531207,
+          "full_appended_codec_phases": [
+            "build_writer_evidence_selection_v2"
+          ],
+          "graph_head": "rev:8ad09eea10cc72622ac84aacf6179a2c",
+          "jev_calls": 1,
+          "local_transport_ms": 448.66813,
+          "mutation_tags": 28,
+          "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+          "select_tags": 231,
+          "source_batch_closes": 0,
+          "writer_ready_ms": 385.497839
+        }
+      },
+      "exact_parity": true,
+      "mode": "anchored"
+    },
+    "reopen": {
+      "arms": {
+        "candidate": {
+          "app_operations": [
+            {
+              "elapsed_ms": 19.0,
+              "metrics": {
+                "commit": [
+                  1,
+                  0.0
+                ],
+                "execution_validation": [
+                  1,
+                  2.0
+                ],
+                "locked_load": [
+                  3,
+                  2.3
+                ],
+                "sql_mutation": [
+                  2,
+                  0.5
+                ],
+                "sql_select": [
+                  20,
+                  4.0
+                ],
+                "turn_decode_validation": [
+                  1,
+                  1.9
+                ],
+                "write_readback": [
+                  1,
+                  1.3
+                ]
+              },
+              "operation": "record_pending_build_writer_selection"
+            },
+            {
+              "elapsed_ms": 20.9,
+              "metrics": {
+                "commit": [
+                  1,
+                  0.0
+                ],
+                "execution_validation": [
+                  1,
+                  1.5
+                ],
+                "locked_load": [
+                  3,
+                  2.7
+                ],
+                "sql_mutation": [
+                  2,
+                  0.4
+                ],
+                "sql_select": [
+                  22,
+                  4.7
+                ],
+                "turn_decode_validation": [
+                  1,
+                  2.5
+                ],
+                "write_readback": [
+                  1,
+                  1.2
+                ]
+              },
+              "operation": "authorize_pending_writer_selection"
+            },
+            {
+              "elapsed_ms": 21.5,
+              "metrics": {
+                "commit": [
+                  1,
+                  0.0
+                ],
+                "execution_validation": [
+                  1,
+                  1.5
+                ],
+                "locked_load": [
+                  3,
+                  2.7
+                ],
+                "sql_mutation": [
+                  2,
+                  0.5
+                ],
+                "sql_select": [
+                  21,
+                  4.7
+                ],
+                "turn_decode_validation": [
+                  1,
+                  3.0
+                ],
+                "write_readback": [
+                  1,
+                  1.4
+                ]
+              },
+              "operation": "record_pending_build_writer_selection"
+            }
+          ],
+          "commit_tags": 111,
+          "full_appended_codec_phases": [],
+          "graph_head": "rev:6030bd6770fbef8fd7167637a120b8c5",
+          "mutation_tags": 121,
+          "reopened_excerpt_sha256": "e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d",
+          "select_tags": 1205
+        },
+        "parent": {
+          "app_operations": [
+            {
+              "elapsed_ms": 19.3,
+              "metrics": {
+                "commit": [
+                  1,
+                  0.0
+                ],
+                "execution_validation": [
+                  1,
+                  2.2
+                ],
+                "locked_load": [
+                  3,
+                  2.5
+                ],
+                "sql_mutation": [
+                  2,
+                  0.5
+                ],
+                "sql_select": [
+                  21,
+                  4.4
+                ],
+                "turn_decode_validation": [
+                  1,
+                  1.8
+                ],
+                "write_readback": [
+                  1,
+                  1.5
+                ]
+              },
+              "operation": "record_pending_build_writer_selection"
+            },
+            {
+              "elapsed_ms": 22.5,
+              "metrics": {
+                "commit": [
+                  1,
+                  0.0
+                ],
+                "execution_validation": [
+                  1,
+                  2.3
+                ],
+                "locked_load": [
+                  3,
+                  2.8
+                ],
+                "sql_mutation": [
+                  2,
+                  0.4
+                ],
+                "sql_select": [
+                  23,
+                  4.9
+                ],
+                "turn_decode_validation": [
+                  1,
+                  2.8
+                ],
+                "write_readback": [
+                  1,
+                  1.3
+                ]
+              },
+              "operation": "authorize_pending_writer_selection"
+            },
+            {
+              "elapsed_ms": 24.7,
+              "metrics": {
+                "commit": [
+                  1,
+                  0.0
+                ],
+                "execution_validation": [
+                  1,
+                  2.6
+                ],
+                "locked_load": [
+                  3,
+                  2.8
+                ],
+                "sql_mutation": [
+                  2,
+                  0.5
+                ],
+                "sql_select": [
+                  22,
+                  4.9
+                ],
+                "turn_decode_validation": [
+                  1,
+                  3.3
+                ],
+                "write_readback": [
+                  1,
+                  1.3
+                ]
+              },
+              "operation": "record_pending_build_writer_selection"
+            }
+          ],
+          "commit_tags": 111,
+          "full_appended_codec_phases": [
+            "build_writer_evidence_selection_v2",
+            "provider_attempt_authorized_v5",
+            "build_writer_evidence_selection_v2"
+          ],
+          "graph_head": "rev:6030bd6770fbef8fd7167637a120b8c5",
+          "mutation_tags": 121,
+          "reopened_excerpt_sha256": "e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d",
+          "select_tags": 1208
+        }
+      },
+      "exact_parity": true,
+      "mode": "reopen"
+    },
+    "writer-off": {
+      "arms": {
+        "candidate": {
+          "app_operations": [
+            {
+              "elapsed_ms": 14.4,
+              "metrics": {
+                "commit": [
+                  1,
+                  0.0
+                ],
+                "execution_validation": [
+                  1,
+                  0.6
+                ],
+                "locked_load": [
+                  3,
+                  2.4
+                ],
+                "sql_mutation": [
+                  2,
+                  0.4
+                ],
+                "sql_select": [
+                  22,
+                  4.3
+                ],
+                "turn_decode_validation": [
+                  1,
+                  1.1
+                ],
+                "write_readback": [
+                  1,
+                  1.2
+                ]
+              },
+              "operation": "authorize_pending_writer_selection"
+            },
+            {
+              "elapsed_ms": 14.8,
+              "metrics": {
+                "commit": [
+                  1,
+                  0.0
+                ],
+                "execution_validation": [
+                  1,
+                  0.7
+                ],
+                "locked_load": [
+                  3,
+                  2.5
+                ],
+                "sql_mutation": [
+                  2,
+                  0.4
+                ],
+                "sql_select": [
+                  21,
+                  4.3
+                ],
+                "turn_decode_validation": [
+                  1,
+                  1.3
+                ],
+                "write_readback": [
+                  1,
+                  1.2
+                ]
+              },
+              "operation": "record_pending_build_writer_selection"
+            }
+          ],
+          "bytes": 6746,
+          "commit_tags": 68,
+          "first_jev_ms": 207.039663,
+          "full_appended_codec_phases": [],
+          "graph_head": "rev:8ad09eea10cc72622ac84aacf6179a2c",
+          "jev_calls": 5,
+          "local_transport_ms": 897.532824,
+          "mutation_tags": 70,
+          "packet_sha256": "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c",
+          "select_tags": 730,
+          "source_batch_closes": 1,
+          "writer_ready_ms": 831.906303
+        },
+        "parent": {
+          "app_operations": [
+            {
+              "elapsed_ms": 16.6,
+              "metrics": {
+                "commit": [
+                  1,
+                  0.1
+                ],
+                "execution_validation": [
+                  1,
+                  1.0
+                ],
+                "locked_load": [
+                  3,
+                  2.9
+                ],
+                "sql_mutation": [
+                  2,
+                  0.4
+                ],
+                "sql_select": [
+                  23,
+                  5.3
+                ],
+                "turn_decode_validation": [
+                  1,
+                  1.3
+                ],
+                "write_readback": [
+                  1,
+                  1.3
+                ]
+              },
+              "operation": "authorize_pending_writer_selection"
+            },
+            {
+              "elapsed_ms": 17.7,
+              "metrics": {
+                "commit": [
+                  1,
+                  0.1
+                ],
+                "execution_validation": [
+                  1,
+                  1.6
+                ],
+                "locked_load": [
+                  3,
+                  2.6
+                ],
+                "sql_mutation": [
+                  2,
+                  0.5
+                ],
+                "sql_select": [
+                  22,
+                  4.8
+                ],
+                "turn_decode_validation": [
+                  1,
+                  1.8
+                ],
+                "write_readback": [
+                  1,
+                  1.6
+                ]
+              },
+              "operation": "record_pending_build_writer_selection"
+            }
+          ],
+          "bytes": 6746,
+          "commit_tags": 68,
+          "first_jev_ms": 236.348924,
+          "full_appended_codec_phases": [
+            "provider_attempt_authorized_v5",
+            "build_writer_evidence_selection_v2"
+          ],
+          "graph_head": "rev:8ad09eea10cc72622ac84aacf6179a2c",
+          "jev_calls": 5,
+          "local_transport_ms": 1229.163778,
+          "mutation_tags": 70,
+          "packet_sha256": "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c",
+          "select_tags": 732,
+          "source_batch_closes": 1,
+          "writer_ready_ms": 1163.369698
+        }
+      },
+      "exact_parity": true,
+      "mode": "writer-off"
+    }
+  },
+  "production": {
+    "anchored": {
+      "app_counts": {
+        "commit": 37,
+        "sql_mutation": 40,
+        "sql_select": 387
+      },
+      "browser": {
+        "named_current_page": true,
+        "same_turn_recovered_after_session_restore": true,
+        "send_epoch_s": 1796319656,
+        "since_send_ms": null
+      },
+      "durable_turn_id": "c2faf39c-c864-4ca8-a4fc-4d8e86b7d6b1",
+      "fresh_preparation_app": 0,
+      "jev_attempts": 2,
+      "jev_dispatch_to_sdk_result_sum_ms": 2185.6,
+      "original_retention": {
+        "complete": true,
+        "original_app_storage_operations": 30,
+        "original_jev_transport_attempts": 2,
+        "original_model_calls": 3,
+        "original_retrieval_work_intervals": 30,
+        "original_spans": 52,
+        "scope": "allowlisted_metadata"
+      },
+      "post_ingress_ms": {
+        "durable_completion": 15162.4,
+        "first_jev_dispatch": 1824.0,
+        "terminal_delivery": 15208.4,
+        "verified_writer_ready": 10313.8,
+        "writer_dispatch": 10681.3
+      },
+      "retained_counts": {
+        "app_storage": 30,
+        "jev_transport": 2,
+        "model_calls": 3,
+        "retrieval_work": 30,
+        "spans": 52
+      },
+      "retained_original_sha256": {
+        "app_companion": null,
+        "post": "e5d8518f2d2cb772295b9414d4153ccadc0ff08c1e8c694cae6aea5950a5ad75",
+        "primary": "ab92d12137d69df314114334108feeb9d6ed3b7e2b76af6816429a1012dd099b"
+      },
+      "serving_revision": "07eaa0f0a667fe1ce7cdc2be9a0b6c34ff16ea11",
+      "source_materialization_count": 0,
+      "trace_id": "agent-trace-1f1a882357de",
+      "writer_selection_app_rows": [
+        {
+          "end_offset_ms": 7839.2,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              73.4
+            ],
+            "connection": [
+              4,
+              126.3
+            ],
+            "execution_validation": [
+              1,
+              4.4
+            ],
+            "locked_load": [
+              3,
+              63.7
+            ],
+            "sql_mutation": [
+              2,
+              18.6
+            ],
+            "sql_select": [
+              22,
+              131.1
+            ],
+            "turn_decode_validation": [
+              1,
+              4.6
+            ],
+            "write_readback": [
+              1,
+              69.4
+            ]
+          },
+          "operation": "record_pending_build_writer_selection",
+          "start_offset_ms": 7464.4
+        }
+      ]
+    },
+    "source": {
+      "app_counts": {
+        "commit": 88,
+        "sql_mutation": 84,
+        "sql_select": 924
+      },
+      "browser": {
+        "citations_displayed": 3,
+        "citations_reopened_after_reload": 1,
+        "reopened_original_recap_supports_cited_storm_claim": true,
+        "send_epoch_s": 1796319760,
+        "since_send_ms": {
+          "context_ready_received": 74377,
+          "dispatch": 13.4,
+          "first_usable_reply": 89643,
+          "reply_validated": 106519.9,
+          "saved_render": 108696,
+          "terminal_response": 106518
+        }
+      },
+      "durable_turn_id": "728bc6b6-8d00-41ff-9d77-b326f9e79a74",
+      "fresh_preparation_app": 1,
+      "jev_attempts": 5,
+      "jev_dispatch_to_sdk_result_sum_ms": 8054.6,
+      "original_retention": {
+        "complete": false,
+        "original_app_storage_operations": 64,
+        "original_jev_transport_attempts": 5,
+        "original_model_calls": 6,
+        "original_retrieval_work_intervals": 95,
+        "original_spans": 102,
+        "scope": "allowlisted_metadata"
+      },
+      "post_ingress_ms": {
+        "durable_completion": 105393.5,
+        "first_jev_dispatch": 1489.5,
+        "terminal_delivery": 106408.9,
+        "verified_writer_ready": 81648.1,
+        "writer_dispatch": 86610.0
+      },
+      "retained_counts": {
+        "app_storage": 64,
+        "jev_transport": 5,
+        "model_calls": 6,
+        "retrieval_work": 88,
+        "spans": 95
+      },
+      "retained_original_sha256": {
+        "app_companion": "2e4a8e7dca37ce50f6e26f5dde65594cce04a095d96fd26d57c1c7349e372998",
+        "post": "f77d3379ee7c0704746ede88d8f0fdc785dbf180af8311f899ade04c17e4841e",
+        "primary": "5229156d2d7b2745ea42b8f5d32b5da4169f376f951d84d239ee8d8a123eabbd"
+      },
+      "serving_revision": "07eaa0f0a667fe1ce7cdc2be9a0b6c34ff16ea11",
+      "source_materialization_count": 2,
+      "trace_id": "agent-trace-2d1d054644bc",
+      "writer_selection_app_rows": [
+        {
+          "end_offset_ms": 62977.3,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              8.1
+            ],
+            "connection": [
+              4,
+              443.1
+            ],
+            "execution_validation": [
+              1,
+              156.6
+            ],
+            "locked_load": [
+              3,
+              335.5
+            ],
+            "sql_mutation": [
+              2,
+              24.9
+            ],
+            "sql_select": [
+              24,
+              569.7
+            ],
+            "turn_decode_validation": [
+              1,
+              454.9
+            ],
+            "write_readback": [
+              1,
+              116.7
+            ]
+          },
+          "operation": "authorize_pending_writer_selection",
+          "start_offset_ms": 60546.5
+        },
+        {
+          "end_offset_ms": 72508.1,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              4.9
+            ],
+            "connection": [
+              4,
+              199.3
+            ],
+            "execution_validation": [
+              1,
+              193.8
+            ],
+            "locked_load": [
+              3,
+              617.7
+            ],
+            "sql_mutation": [
+              2,
+              22.9
+            ],
+            "sql_select": [
+              23,
+              897.3
+            ],
+            "turn_decode_validation": [
+              1,
+              568.2
+            ],
+            "write_readback": [
+              1,
+              252.5
+            ]
+          },
+          "operation": "record_pending_build_writer_selection",
+          "start_offset_ms": 69842.3
+        }
+      ]
+    }
+  },
+  "production_source_partition_ms": {
+    "current_build": {
+      "after_recording_to_verified_writer_ready": 8993.0,
+      "authorization": 2430.8,
+      "between_authorization_and_recording": 6865.0,
+      "post_ingress_to_selection_authorization": 60693.5,
+      "recording": 2665.8
+    },
+    "earlier_build": {
+      "after_recording_to_verified_writer_ready": 5364.7,
+      "authorization": 1853.0,
+      "between_authorization_and_recording": 1844.1,
+      "post_ingress_to_selection_authorization": 35309.3,
+      "recording": 1911.9
+    }
+  },
+  "publication_run": 47163463924,
+  "reviewed_sha": "d196b6756eb1e692d2cf432d4b8db3b186646fbc",
+  "runtime_pr": 5787
+}
