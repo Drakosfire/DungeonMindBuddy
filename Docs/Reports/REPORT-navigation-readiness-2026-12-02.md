@@ -46,6 +46,8 @@ These checks do not establish an end-to-end human usability or screen-reader stu
 
 - [#5627](https://github.com/Drakosfire/DungeonMindBuddy/pull/5627) addressed a medium-width header where Combat Tracker was hidden behind horizontal scrolling. After [deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47008282264), all seven signed-in destinations fit at 1036px; at 320px they and Create World remained visible, and Tab after Combat Tracker reached Trash. Signed-out Home at 1036px and protected Plan at 320px also showed their links. Sign-in required a second attempt during that check.
 
+- A later signed-in Sizzek check at 390 × 844 showed all seven World-scoped destination links; Build opened *Sizzek’s Apprentice*, while Plan showed a new empty draft and Play reported no saved sessions. The latter are Sizzek content-readiness gaps, not proof of missing navigation. The Graph launcher also announced “Sizzek World World graph”; the focused label fix is tracked in [the Graph control handoff](../Plans/HANDOFF-ONBOARD-graph-control-label.md).
+
 ## First-use navigation exercise
 
 Ask the intended creator to think aloud, without naming the controls or explaining the tab order. Observe where they hesitate and what they expect each destination to contain.

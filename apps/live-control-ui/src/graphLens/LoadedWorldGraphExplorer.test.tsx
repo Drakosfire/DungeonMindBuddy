@@ -30,7 +30,7 @@ it("mounts inspection only while open, closes with Escape and restores focus", a
   const launcher = screen.getByRole("button", { name: "Explore graph" });
   expect(screen.queryByRole("region", { name: "Native inspector" })).not.toBeInTheDocument();
   fireEvent.click(launcher);
-  const dialog = screen.getByRole("dialog", { name: "Elderwyld World graph" });
+  const dialog = screen.getByRole("dialog", { name: "Graph for Elderwyld" });
   expect(await screen.findByRole("region", { name: "Native inspector" })).toHaveTextContent("elderwyld");
   expect(screen.queryByRole("group", { name: "Graph material" })).not.toBeInTheDocument();
   fireEvent(dialog, new Event("cancel", { cancelable: true }));
@@ -53,7 +53,7 @@ it("discards the inspector on managed World switch and opens the new World", asy
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.queryByText("elderwyld")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Explore graph" }));
-  expect(screen.getByRole("dialog", { name: "Sheep World graph" })).toBeVisible();
+  expect(screen.getByRole("dialog", { name: "Graph for Sheep" })).toBeVisible();
   expect(await screen.findByRole("region", { name: "Native inspector" })).toHaveTextContent("sheep");
 });
 
@@ -71,7 +71,7 @@ it("contains a failed inspector download and retries inside the same modal", asy
     render(<LoadedWorldGraphExplorer />);
     const launcher = screen.getByRole("button", { name: "Explore graph" });
     fireEvent.click(launcher);
-    const dialog = screen.getByRole("dialog", { name: "Elderwyld World graph" });
+    const dialog = screen.getByRole("dialog", { name: "Graph for Elderwyld" });
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load World graph.");
     expect(dialog).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Retry World graph" }));
@@ -107,7 +107,7 @@ it("opens recaps directly, resets Sources on repeated launch, and returns focus"
   expect(launcher).toHaveFocus();
   fireEvent.click(launcher);
   await screen.findByRole("region", { name: "Native source browser" });
-  fireEvent(screen.getByRole("dialog", { name: "Elderwyld World sources" }), new Event("cancel", { cancelable: true }));
+  fireEvent(screen.getByRole("dialog", { name: "Sources for Elderwyld" }), new Event("cancel", { cancelable: true }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(launcher).toHaveFocus();
 });
