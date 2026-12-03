@@ -283,6 +283,9 @@ describe("BuildSurfacePage", () => {
 
     const landing = await screen.findByTestId("build-surface-empty");
     expect(landing).toHaveClass("build-empty-landing");
+    const title = within(landing).getByRole("textbox", { name: "Page title" });
+    expect(title).toHaveAttribute("placeholder", "Give your story a name");
+    expect(title).toHaveValue("");
     expect(landing.closest(".build-surface-shell")).toBe(landing);
     expect(landing.closest('[data-document-surface="build"]')).not.toBeNull();
     expect(await within(landing).findByRole("textbox", { name: "Page text" })).toHaveAttribute("contenteditable", "true");
@@ -403,6 +406,7 @@ describe("BuildSurfacePage", () => {
   });
 
   it("opens with native image, table and !Blocks in the starter and keeps edits and removals", async () => {
+    const user = userEvent.setup();
     mockUntitledDraftCreate();
     const { unmount } = renderBuildPage();
     const editable = await screen.findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
@@ -444,10 +448,12 @@ describe("BuildSurfacePage", () => {
         .insertContentAt(1, "The party arrives. ").run();
     });
     expect(within(editable).queryByRole("img")).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Page title" }), "A bell at the mill");
     unmount();
     renderBuildPage();
     const recovered = await screen.findByRole("textbox", { name: "Page text" });
     expect(recovered).toHaveTextContent("The party arrives.");
+    expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("A bell at the mill");
     expect(within(recovered).queryByRole("img")).not.toBeInTheDocument();
     expect(within(recovered).getByRole("table")).toBeInTheDocument();
   });
