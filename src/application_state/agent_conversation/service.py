@@ -4331,7 +4331,8 @@ class AgentConversationService:
                 authorize_current_access=authorize_current_access)
 
     def _append_pending_checked(self, conn, turn, event, expected_revision, *,
-                                authorize_current_access, allow_native_build_intent=False):
+                                authorize_current_access, allow_native_build_intent=False,
+                                start_checkpoint=False):
         """Append only after the caller's locked claim and proof checks."""
         from .native_execution import SurfaceNativeExecutionV1, uses_build_source_observation
         prior = turn.graph_context_execution
@@ -4345,9 +4346,12 @@ class AgentConversationService:
             raise ApplicationStateValidationError(str(exc)) from exc
         if turn.claim_expires_at <= repo.database_clock(conn):
             raise ApplicationStateConflictError('Pending claim expired before verified append')
-        updated = self._persist_execution_append(conn, world_id=turn.world_id, turn_id=turn.turn_id,
-            expected_revision=expected_revision, execution=execution,
-            locked_turn=_locked_pending_append_input(turn, authorize_current_access))
+        locked_turn = _locked_pending_append_input(turn, authorize_current_access)
+        if start_checkpoint and locked_turn is not None and type(prior) is SurfaceNativeExecutionV1:
+            updated = repo.append_retrieval_checkpoint(conn, locked_turn, execution, start_checkpoint=True)
+        else:
+            updated = self._persist_execution_append(conn, world_id=turn.world_id, turn_id=turn.turn_id,
+                expected_revision=expected_revision, execution=execution, locked_turn=locked_turn)
         if updated is None:
             raise ApplicationStateConflictError('Pending verified append lost its claim fence')
         return updated, True
@@ -4573,7 +4577,7 @@ class AgentConversationService:
                    for prior in turn.graph_context_execution.events):
                 raise ApplicationStateConflictError('Pending opening provider authorization is already committed')
             updated, fresh = self._append_pending_checked(conn, turn, event, expected_revision,
-                authorize_current_access=authorize_current_access)
+                authorize_current_access=authorize_current_access, start_checkpoint=True)
             trace = append_opening_prompt_locked(conn, updated, trace_id, prompt, authorized)
             return updated, fresh, trace
 
