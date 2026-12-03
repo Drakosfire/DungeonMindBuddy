@@ -1490,8 +1490,12 @@ def test_older_support_remains_readable_after_unrelated_source_admission(lane, e
 
 def test_core_source_integrity_failure_remains_fail_closed(lane, monkeypatch):
     from dungeonmind.application.vnext.errors import NativeTextSourceAccessIntegrityError
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+
     publish(lane)
     context, _ = query(lane)
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+                                 runtime="test", backend="test", mode="graph")
     view_type = type(context.pinned[1].source_view)
     original = view_type.get_native_text_source
     def damaged_body(view, **kwargs):
@@ -1499,8 +1503,12 @@ def test_core_source_integrity_failure_remains_fail_closed(lane, monkeypatch):
         return replace(stored, body_bytes=b"tampered")
     monkeypatch.setattr(view_type, "get_native_text_source", damaged_body)
     with pytest.raises(NativeTextSourceAccessIntegrityError) as failure:
-        read_selected(context, grant(context), GM)
+        read_selected(context, grant(context), GM, measure_work=trace.phase)
     assert failure.value.reason == "body digest mismatch"
+    assert [(span["name"], span["status"]) for span in trace.spans] == [
+        ("native_selected_graph_authority_check", "ok"),
+        ("native_selected_graph_materialization", "error"),
+    ]
 
 
 def test_fresh_plan_cannot_dispatch_the_retired_optional_graph_contract(lane,tmp_path,monkeypatch,native_read_admission_probes):

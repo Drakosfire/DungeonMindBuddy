@@ -222,7 +222,7 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
     examined_inputs = []
     selected_object_labels = []
     if unavailable_read:
-        monkeypatch.setattr(native_query, 'read_selected', lambda context, authorization, principal:
+        monkeypatch.setattr(native_query, 'read_selected', lambda context, authorization, principal, **_timing:
             ((), authorization.statement_ids if hasattr(authorization, 'statement_ids') else authorization.assertion_ids))
     class Decisions(httpx2.AsyncBaseTransport):
         async def handle_async_request(self, req):
