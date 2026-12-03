@@ -1,0 +1,345 @@
+{
+  "trace_id": "agent-trace-e240c1fd241e",
+  "serving_revision": "725b33c490226066a97830392c23accc69f5821b",
+  "durable_turn_id": "5019f333-6ece-4ef1-b3ba-5ea7a60a3140",
+  "retention": {
+    "complete": true,
+    "original_app_storage_operations": 49,
+    "original_jev_transport_attempts": 4,
+    "original_model_calls": 5,
+    "original_retrieval_work_intervals": 73,
+    "original_spans": 97,
+    "scope": "allowlisted_metadata"
+  },
+  "retained_counts": {
+    "spans": 97,
+    "retrieval_work": 73,
+    "app_storage": 49,
+    "jev_transport": 4,
+    "model_calls": 5
+  },
+  "retained_logs_sha256": {
+    "post": "ddbaa9e68d680ac5f383b9a180edf34b9b40bccdbc7ef01c5e6b88c40c7b2047",
+    "primary": "8d6a8cbb6f6953936d57db06c2e610d8472a4cb11b793c331bc5a28c12ddc1b3",
+    "app_companion": null
+  },
+  "allowlisted_input_sha256": "009bd86cf1a5307c9f4458b13a8e1fed2c5899af42e3e927460815b8aa531292",
+  "app_claim_wait_recording_threshold_ms": 0.1,
+  "progress": [
+    {
+      "app_index": 29,
+      "start_ms": 23804.894,
+      "end_ms": 24184.245,
+      "elapsed_ms": 379.351,
+      "expected_app_children": 11,
+      "retained_app_children": 11,
+      "observed_claim_waits": 0,
+      "retained_metrics": {
+        "commit": {
+          "count": 1,
+          "elapsed_ms": 147.8,
+          "failures": 0
+        },
+        "connection": {
+          "count": 1,
+          "elapsed_ms": 100.3,
+          "failures": 0
+        },
+        "context_trace_append_decode": {
+          "count": 1,
+          "elapsed_ms": 1.1,
+          "failures": 0
+        },
+        "context_trace_append_schema_readiness": {
+          "count": 1,
+          "elapsed_ms": 15.5,
+          "failures": 0
+        },
+        "context_trace_append_validation": {
+          "count": 1,
+          "elapsed_ms": 1.0,
+          "failures": 0
+        },
+        "context_trace_observation_validation": {
+          "count": 1,
+          "elapsed_ms": 0.1,
+          "failures": 0
+        },
+        "context_trace_payload_projection": {
+          "count": 1,
+          "elapsed_ms": 0.2,
+          "failures": 0
+        },
+        "sql_select": {
+          "count": 4,
+          "elapsed_ms": 117.9,
+          "failures": 0
+        }
+      },
+      "partition_ms": {
+        "unassigned": 10.943,
+        "context_trace_observation_validation": 0.056,
+        "connection": 100.278,
+        "context_trace_append_schema_readiness": 0.108,
+        "context_trace_append_schema_readiness + sql_select": 15.362,
+        "sql_select": 102.522,
+        "context_trace_append_decode": 1.103,
+        "context_trace_append_validation": 0.98,
+        "context_trace_payload_projection": 0.17,
+        "commit": 147.829
+      },
+      "union_with_each_active_label_ms": {
+        "context_trace_observation_validation": 0.056,
+        "connection": 100.278,
+        "context_trace_append_schema_readiness": 15.47,
+        "sql_select": 117.884,
+        "context_trace_append_decode": 1.103,
+        "context_trace_append_validation": 0.98,
+        "context_trace_payload_projection": 0.17,
+        "commit": 147.829
+      },
+      "child_intervals_on_post_clock": [
+        {
+          "start_ms": 24035.768,
+          "end_ms": 24183.597,
+          "operation": "commit",
+          "failed": false
+        },
+        {
+          "start_ms": 23805.171,
+          "end_ms": 23905.449,
+          "operation": "connection",
+          "failed": false
+        },
+        {
+          "start_ms": 24001.577,
+          "end_ms": 24002.68,
+          "operation": "context_trace_append_decode",
+          "failed": false
+        },
+        {
+          "start_ms": 23912.833,
+          "end_ms": 23928.303,
+          "operation": "context_trace_append_schema_readiness",
+          "failed": false
+        },
+        {
+          "start_ms": 24002.712,
+          "end_ms": 24003.692,
+          "operation": "context_trace_append_validation",
+          "failed": false
+        },
+        {
+          "start_ms": 23804.947,
+          "end_ms": 23805.003,
+          "operation": "context_trace_observation_validation",
+          "failed": false
+        },
+        {
+          "start_ms": 24003.71,
+          "end_ms": 24003.88,
+          "operation": "context_trace_payload_projection",
+          "failed": false
+        },
+        {
+          "start_ms": 23912.9,
+          "end_ms": 23928.262,
+          "operation": "sql_select",
+          "failed": false
+        },
+        {
+          "start_ms": 23929.409,
+          "end_ms": 23964.197,
+          "operation": "sql_select",
+          "failed": false
+        },
+        {
+          "start_ms": 23964.418,
+          "end_ms": 24000.479,
+          "operation": "sql_select",
+          "failed": false
+        },
+        {
+          "start_ms": 24004.019,
+          "end_ms": 24035.692,
+          "operation": "sql_select",
+          "failed": false
+        }
+      ]
+    },
+    {
+      "app_index": 31,
+      "start_ms": 26159.71,
+      "end_ms": 26203.496,
+      "elapsed_ms": 43.786,
+      "expected_app_children": 11,
+      "retained_app_children": 11,
+      "observed_claim_waits": 0,
+      "retained_metrics": {
+        "commit": {
+          "count": 1,
+          "elapsed_ms": 1.9,
+          "failures": 0
+        },
+        "connection": {
+          "count": 1,
+          "elapsed_ms": 16.6,
+          "failures": 0
+        },
+        "context_trace_append_decode": {
+          "count": 1,
+          "elapsed_ms": 0.9,
+          "failures": 0
+        },
+        "context_trace_append_schema_readiness": {
+          "count": 1,
+          "elapsed_ms": 2.1,
+          "failures": 0
+        },
+        "context_trace_append_validation": {
+          "count": 1,
+          "elapsed_ms": 2.8,
+          "failures": 0
+        },
+        "context_trace_observation_validation": {
+          "count": 1,
+          "elapsed_ms": 0.1,
+          "failures": 0
+        },
+        "context_trace_payload_projection": {
+          "count": 1,
+          "elapsed_ms": 0.2,
+          "failures": 0
+        },
+        "sql_select": {
+          "count": 4,
+          "elapsed_ms": 14.5,
+          "failures": 0
+        }
+      },
+      "partition_ms": {
+        "unassigned": 6.843,
+        "context_trace_observation_validation": 0.067,
+        "connection": 16.557,
+        "context_trace_append_schema_readiness": 0.103,
+        "context_trace_append_schema_readiness + sql_select": 2.012,
+        "sql_select": 12.479,
+        "context_trace_append_decode": 0.908,
+        "context_trace_append_validation": 2.8,
+        "context_trace_payload_projection": 0.163,
+        "commit": 1.854
+      },
+      "union_with_each_active_label_ms": {
+        "context_trace_observation_validation": 0.067,
+        "connection": 16.557,
+        "context_trace_append_schema_readiness": 2.115,
+        "sql_select": 14.491,
+        "context_trace_append_decode": 0.908,
+        "context_trace_append_validation": 2.8,
+        "context_trace_payload_projection": 0.163,
+        "commit": 1.854
+      },
+      "child_intervals_on_post_clock": [
+        {
+          "start_ms": 26201.312,
+          "end_ms": 26203.166,
+          "operation": "commit",
+          "failed": false
+        },
+        {
+          "start_ms": 26160.062,
+          "end_ms": 26176.619,
+          "operation": "connection",
+          "failed": false
+        },
+        {
+          "start_ms": 26190.406,
+          "end_ms": 26191.314,
+          "operation": "context_trace_append_decode",
+          "failed": false
+        },
+        {
+          "start_ms": 26181.832,
+          "end_ms": 26183.947,
+          "operation": "context_trace_append_schema_readiness",
+          "failed": false
+        },
+        {
+          "start_ms": 26191.354,
+          "end_ms": 26194.154,
+          "operation": "context_trace_append_validation",
+          "failed": false
+        },
+        {
+          "start_ms": 26159.803,
+          "end_ms": 26159.87,
+          "operation": "context_trace_observation_validation",
+          "failed": false
+        },
+        {
+          "start_ms": 26194.171,
+          "end_ms": 26194.334,
+          "operation": "context_trace_payload_projection",
+          "failed": false
+        },
+        {
+          "start_ms": 26181.895,
+          "end_ms": 26183.907,
+          "operation": "sql_select",
+          "failed": false
+        },
+        {
+          "start_ms": 26183.982,
+          "end_ms": 26187.713,
+          "operation": "sql_select",
+          "failed": false
+        },
+        {
+          "start_ms": 26187.813,
+          "end_ms": 26189.696,
+          "operation": "sql_select",
+          "failed": false
+        },
+        {
+          "start_ms": 26194.377,
+          "end_ms": 26201.242,
+          "operation": "sql_select",
+          "failed": false
+        }
+      ]
+    }
+  ],
+  "post_final_body_ms": 54217.2,
+  "writer_milestones_ms": {
+    "completion_offset_ms": 53277.9,
+    "dispatch_offset_ms": 41006.1,
+    "first_preview_offset_ms": 45216.0,
+    "ready_offset_ms": 39325.3,
+    "reply_captured_offset_ms": 48994.0,
+    "response_headers_offset_ms": 42204.1,
+    "sdk_result_offset_ms": 48035.2
+  },
+  "release": {
+    "runtime_pr": 5728,
+    "publish_run": 47090915201,
+    "deploy_run": 47091584679,
+    "image_config_digest": "sha256:1091ae5c7dfa69e76e0e268b0a30a87c8042398fa41384c91bf4ef35cb23663d",
+    "registry_manifest_digest": "sha256:785002c90bd84cc6675649d1a2f949f45135375235b406170535d7b39b3a7276"
+  },
+  "browser_from_send_ms": {
+    "dispatch": 5.6,
+    "context_ready_frame": 37633.0,
+    "first_usable_reply_dom": 45285.0,
+    "terminal_frame": 54358.9,
+    "reply_validated": 54360.5,
+    "saved_reply_dom": 55569.9,
+    "failure_dom": null
+  },
+  "ordinary_build_check": {
+    "source_required": true,
+    "same_durable_turn_after_reload": true,
+    "full_document_citation_controls": 5,
+    "first_source_citation_opened": true,
+    "first_opened_source_contains_quoted_support": true
+  }
+}
