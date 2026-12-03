@@ -568,14 +568,13 @@ def test_retrieval_work_keeps_occurrence_offsets_and_failure_in_bounded_log_only
     trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="client",
         runtime="test", backend="test", mode="graph")
 
-    for fail in (False, True, False):
-        if fail:
-            with pytest.raises(ValueError, match=PRIVACY_SENTINEL):
-                with trace.measure_retrieval_interval("native_graph_read_state"):
-                    raise ValueError(PRIVACY_SENTINEL)
-        else:
-            with trace.measure_host_work("plan_jev_request_preparation"):
-                pass
+    with trace.measure_host_work("plan_jev_request_preparation"):
+        pass
+    with pytest.raises(ValueError, match=PRIVACY_SENTINEL):
+        with trace.measure_retrieval_interval("native_graph_read_state"):
+            raise ValueError(PRIVACY_SENTINEL)
+    with trace.measure_retrieval_interval("native_graph_read_catalog"):
+        pass
     with trace.measure_host_work("unrelated_host_work"):
         pass
     trace._retrieval_work[0]["request"] = PRIVACY_SENTINEL
@@ -592,6 +591,43 @@ def test_retrieval_work_keeps_occurrence_offsets_and_failure_in_bounded_log_only
          "end_offset_ms": 3000.0, "failed": True},
     ]
     assert PRIVACY_SENTINEL not in json.dumps(saved)
+
+
+@pytest.mark.parametrize("budget", ["rows", "bytes"])
+def test_pregrant_intervals_yield_to_existing_stages_near_trace_limits(monkeypatch, budget):
+    from apps.live_control_server.services import agent_turn_trace as module
+
+    retained = []
+    monkeypatch.setattr(module, "emit_baseline_trace_log", retained.append)
+    if budget == "rows":
+        monkeypatch.setattr(module, "MAX_RETRIEVAL_WORK_INTERVALS", 2)
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="client",
+        runtime="test", backend="test", mode="graph")
+    with trace.phase("native_selected_graph_materialization"):
+        pass
+    with trace.measure_host_work("controller_wire_validation"):
+        pass
+    with trace.measure_retrieval_interval("native_graph_read_state"):
+        pass
+    with trace.measure_retrieval_interval("native_graph_read_catalog"):
+        pass
+    with trace.measure_host_work("plan_jev_request_preparation"):
+        pass
+    trace.finalize_and_log(status="ok")
+    [logged] = retained
+    prior_rows = [row for row in logged["retrieval_work"]
+                  if not row["operation"].startswith("native_graph_read_")]
+    prior = dict(logged, retrieval_work=prior_rows, retrieval_work_interval_count=len(prior_rows))
+    prior = module.retained_trace_payload(prior)
+    if budget == "bytes":
+        size = len((module.LOG_EVENT + " ").encode()) + len(trace_json_bytes(prior).encode())
+        monkeypatch.setattr(module, "MAX_LOG_BYTES", size + 4)
+
+    compact = module.retained_trace_payload(logged)
+    assert compact["retrieval_work"] == prior_rows
+    assert compact["spans"] == prior["spans"]
+    assert compact["retention"]["original_retrieval_work_intervals"] == 4
+    assert compact["retention"]["complete"] is False
 
 
 def assert_writer_completion_trace(trace):
