@@ -804,6 +804,21 @@ The snapshot breaks out the existing schema readiness check, the SELECT that rec
 
 For a same-host join, use the successful GET's durable turn ID to find the primary trace and its POST `turn_timing` record. Subtract the POST's `request_start_monotonic_ms` from the GET's and add the individual GET offsets. Compare intervals by intersection with the POST and its writer-ready boundary. The common monotonic field is a host clock, with 0.1 ms recording resolution. Browser Send remains on the browser clock. Time spent in adjacent GETs may overlap each other and the POST and does not establish their contention cost.
 
+On `51d76c0e846`, a fresh signed-in Build source turn saved and reopened its citation. First Jev dispatched at **1.962 s**, verified writer-ready was **81.617 s**, and the POST handed off its final ASGI body at **99.852 s**, all from server ingress. The trace joined **23 successful activity GETs** for the same turn, from **3.184 to 97.859 s** including the last GET's exit. All started after first Jev and **20** started before writer-ready. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47073059871) · [Joined receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5711#issuecomment-7373352917) · [Exact activity request intervals](evidence/live-activity-overlap-51d76c0e846.json)
+
+These reads returned **2,221,378 bytes** and recorded **115 connections, 276 SELECT tags, and 69 commits** with zero mutation tags. Median ingress-to-body was **1.989 s**. The union of those request windows covers **47.053 s** of the POST, including **37.133 s** before writer-ready. The App snapshot portion covers **39.183 s** across the POST and **30.756 s** before writer-ready. These are concurrent work windows. The capture does not isolate their effect on the turn.
+
+| Disjoint child work inside the App snapshots | Total across 23 reads |
+| --- | ---: |
+| Schema readiness | 1.451 s |
+| Execution reconstruction SELECT and fetch | 3.016 s |
+| Trace attempts SELECT and fetch | 0.299 s |
+| Trace payload decoding | 0.031 s |
+| Binding checks and replay projection | 32.885 s |
+| Outside these five children | 1.501 s |
+
+Binding checks and replay projection accounted for **84%** of the measured snapshot workload. The reconstruction SELECT is a separate timed scope and includes its driver round trip and fetch. The evidence leaves the individual checks inside replay projection, server contention, and browser-to-host offset open for this sample.
+
 #### Production span retention
 
 The work-row collection bound is **128**. The preceding 96-row bound dropped three intervals on all five source arms in the [ordinary-polling comparison](#serving-host-repeat-with-ordinary-polling). A local replay reused one retained source envelope and repeated three known supplemental rows to test the 99-row shape. The old bound encoded **71,986 bytes** with 96 rows. The new bound encoded **72,297 bytes** with 99 rows and the same ordinary spans, App rows, provider attempts and writer milestones. Collection plus encoding increased by a median **0.005 ms** over 48 alternating local pairs, with pair deltas from **−0.037 to +0.038 ms**. The three original discarded rows could not be reconstructed from that log. The existing **80,000-byte** ceiling still applies and can trim longer records. [Retention owner](../../apps/live_control_server/services/agent_turn_trace.py)
