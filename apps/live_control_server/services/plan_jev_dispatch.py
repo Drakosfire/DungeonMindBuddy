@@ -519,29 +519,35 @@ class PlanJevDispatch:
 
     def acknowledge(self, result):
         trace = getattr(self.adapter, "trace", None)
-        with trace.measure_host_work('controller_selection_acknowledgement') if trace is not None else nullcontext():
+        measure = getattr(trace, "measure_host_work", nullcontext)
+        measure_storage = getattr(trace, "measure_app_storage", nullcontext)
+        with measure("controller_selection_acknowledgement"), ExitStack() as preparation:
             from .agent_turn_service import _require_fresh_execution_append
             if self.prepared is None or self.authorization is None or self.selection is not None:
                 raise ValueError("Plan decision has no unique actual authorized producer")
             a = self.adapter
             pending = self._pending_prefix is not None
-            if pending:
-                from .build_jev_driver import canonical
+            with measure("controller_response_serialization"):
+                if pending:
+                    from .build_jev_driver import canonical
 
-                raw = canonical(result.model_dump(mode="json"))
-                a.context_capture.controller_decision_response(
-                    raw, producing_provider_attempt_id=self.authorization.provider_attempt_id)
-            else:
-                raw = result.model_dump_json()
-            from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
-            native = type(self.authorization) is NativeRetrievalAuthorizedV1
-            capture_name = "unvalidated-native-retrieval-result" if native else "unvalidated-plan-jev-result"
-            a.context_capture.observe({"kind": "context_snapshot", "stage": "after", "materials": [{
-                "item_id": f"{capture_name}:{self.authorization.provider_attempt_id}",
-                "state": "model_context", "role": "assistant", "text": raw}]})
+                    raw = canonical(result.model_dump(mode="json"))
+                else:
+                    raw = result.model_dump_json()
+            with measure_storage("controller_response_capture"):
+                if pending:
+                    a.context_capture.controller_decision_response(
+                        raw, producing_provider_attempt_id=self.authorization.provider_attempt_id)
+                from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
+                native = type(self.authorization) is NativeRetrievalAuthorizedV1
+                capture_name = "unvalidated-native-retrieval-result" if native else "unvalidated-plan-jev-result"
+                a.context_capture.observe({"kind": "context_snapshot", "stage": "after", "materials": [{
+                    "item_id": f"{capture_name}:{self.authorization.provider_attempt_id}",
+                    "state": "model_context", "role": "assistant", "text": raw}]})
             from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
             if type(self.authorization) is NativePlanAuthorScopeAuthorizedV1:
                 return self._acknowledge_author_scope(result, raw)
+            preparation.enter_context(measure("controller_selection_preparation"))
             semantic = isinstance(self.parent, PlanRequestedWorkInputV1)
             from application_state.agent_conversation.native_plan_opening import (
                 NATIVE_PLAN_OPENING_INPUT_TYPES, NativePlanOpeningInputV2, NativePlanOpeningInputV3,
@@ -627,6 +633,7 @@ class PlanJevDispatch:
                 actual_input_tokens=result.observation.input_tokens,
                 actual_output_tokens=result.observation.output_tokens)
             self.proof = self.proof | {"response_json": raw}
+            preparation.close()
             if pending:
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     'record_pending_native_selection', 'selection', event, producer_proof=self.proof,
@@ -655,19 +662,22 @@ class PlanJevDispatch:
         )
 
         adapter = self.adapter
-        execution = adapter.fence.plan_execution_checkpoint()
-        observation = decode_author_scope_decision(self.parent, result)
-        event = NativePlanAuthorScopeObservedV1(event_id=uuid4(), sequence=execution.sequence,
-            decision_request_id=self.parent.request_id, controller_attempt_id=self.authorization.provider_attempt_id,
-            context_receipt_sha256=execution.context_receipt_sha256,
-            execution_policy_sha256=execution.execution_policy_sha256,
-            parent_request_sha256=self.parent.digest, controller_envelope_sha256=self.prepared.body_sha256,
-            controller_response_sha256=sha256(raw.encode()).hexdigest(), scope_observation=observation,
-            actual_input_tokens=result.observation.input_tokens, actual_output_tokens=result.observation.output_tokens)
+        measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
+        with measure("controller_selection_preparation"):
+            execution = adapter.fence.plan_execution_checkpoint()
+            observation = decode_author_scope_decision(self.parent, result)
+            event = NativePlanAuthorScopeObservedV1(event_id=uuid4(), sequence=execution.sequence,
+                decision_request_id=self.parent.request_id, controller_attempt_id=self.authorization.provider_attempt_id,
+                context_receipt_sha256=execution.context_receipt_sha256,
+                execution_policy_sha256=execution.execution_policy_sha256,
+                parent_request_sha256=self.parent.digest, controller_envelope_sha256=self.prepared.body_sha256,
+                controller_response_sha256=sha256(raw.encode()).hexdigest(), scope_observation=observation,
+                actual_input_tokens=result.observation.input_tokens, actual_output_tokens=result.observation.output_tokens)
+            proof = {'parent_request_json': self.parent.model_dump_json(by_alias=True),
+                'request_json': self.prepared.body.decode(), 'response_json': raw}
         adapter.turn = _require_fresh_execution_append(adapter.fence.append(
             'record_plan_author_scope_observation', 'observation', event,
-            producer_proof={'parent_request_json': self.parent.model_dump_json(by_alias=True),
-                'request_json': self.prepared.body.decode(), 'response_json': raw}))
+            producer_proof=proof))
         self.selection_event, self.selection = event, observation
         return observation
 
@@ -711,6 +721,12 @@ class PlanJevDispatch:
                 with self._sdk_preparation as preparation:
                     preparation.enter_context(measure("controller_sdk_preparation"))
                     result = await client.decide(request)
+                    if trace is not None and self.prepared is not None:
+                        try:
+                            trace.observe_jev_transport(self.prepared.attempt_id, "sdk_result")
+                        except Exception:
+                            # A timing failure does not reject an already received decision.
+                            pass
                 observation = result.observation
                 if self._pending_prefix is not None:
                     self._record_build_usage(observation, started, "ok")

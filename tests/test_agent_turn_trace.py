@@ -716,6 +716,10 @@ def test_retained_jev_transport_bounds_attempt_count_and_keeps_only_host_timings
         trace.observe_jev_transport(str(index), 'dispatch')
         trace.observe_jev_transport(str(index), 'response_headers')
     trace.observe_jev_transport('no-dispatch', 'response_headers')
+    trace.observe_jev_transport('0', 'response_body')
+    trace.observe_jev_transport('0', 'sdk_result')
+    trace.observe_jev_transport('1', 'response_body_interrupted')
+    trace.observe_jev_transport('no-dispatch', 'sdk_result')
     trace._jev_transport['0']['body'] = PRIVACY_SENTINEL
     public = trace.finalize_and_log(status='ok')
     assert 'jev_transport' not in public
@@ -724,6 +728,9 @@ def test_retained_jev_transport_bounds_attempt_count_and_keeps_only_host_timings
     assert saved['retention']['original_jev_transport_attempts'] == limit + 1
     assert len(saved['jev_transport']) == limit
     assert [row['provider_attempt_id'] for row in saved['jev_transport']] == list(map(str, range(limit)))
+    first, interrupted = saved['jev_transport'][:2]
+    assert first['response_body_offset_ms'] <= first['sdk_result_offset_ms']
+    assert 'sdk_result_offset_ms' not in interrupted
     assert 'body' not in saved['jev_transport'][0]
     assert len(('dmb_agent_turn_trace ' + trace_json_bytes(saved)).encode()) <= module.MAX_LOG_BYTES
 
