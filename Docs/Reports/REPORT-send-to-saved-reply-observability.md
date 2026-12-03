@@ -915,6 +915,22 @@ For base replies, App loads the locked Rules ledger and captured reply, normaliz
 
 The base acceptance path records `native_completion_output_verification` after fetching the captured reply. It includes locked normalization and the comparison to the result offered by the writer. `completion_binding_validation` brackets the existing binding construction and validation before the write. `write_readback` covers the claimed completion update, context-trace close, and returned Turn decode. The root transaction commit has its own driver counter. SQL and decode counters may overlap these inclusive phases. Rejected output can record a failed verification with no binding, write, or commit. Replays that return a stored completion before proof verification skip these counters. The Rules-mixed output verification still has no dedicated counter. [App storage observation](../../src/application_state/storage_observation.py) · [Claimed completion write](../../src/application_state/agent_conversation/repository.py)
 
+#### Locked base-reply acceptance in production
+
+On deployed `0fae9bdd9b4`, ordinary signed-in recap questions ran serially. The three named acceptance phases each occurred once in the retained completion operation. Their call paths are disjoint. The last column subtracts only those three phases from acceptance. It includes other App work such as owner checks, locked loads, Rules and captured-output reads, and commit. Whole-operation driver counts cannot divide that residual because some SQL and decoding are already inside the three named phases. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47053610416)
+
+| Surface and trace | Host normalization before acceptance | App acceptance | Locked output proof | Completion binding validation | Write and readback | Outside the three App phases |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Build `agent-trace-844b1e3994d9` | 3,978.2 ms | 10,294.3 ms | 3,960.2 ms | 2,240.3 ms | 1,957.1 ms | 2,136.7 ms |
+| Plan `agent-trace-c40a3eefe777` | 1,108.6 ms | 3,198.3 ms | 594.8 ms | 541.6 ms | 1,190.8 ms | 871.1 ms |
+| Play `agent-trace-1f6ab044c540` | 1,524.6 ms | 5,367.2 ms | 2,882.3 ms | 1,043.6 ms | 1,059.2 ms | 382.1 ms |
+
+All three replies saved and reopened their citations. Plan and Play retained all rows. Each of their `writer_completion` operations recorded **17 SELECT tags, two mutation tags, and two commits**. One commit belongs to the earlier answer-context capture within that operation. Their statement counts match. The different proof and binding durations do not isolate which input or execution conditions caused the difference.
+
+Build's locked output proof and binding checks together took **6.20 s** of **10.29 s** in App acceptance, after **3.98 s** of earlier host normalization. Its completion operation recorded **22 SELECT tags, two mutation tags, and two commits**. The **237.482 s** server POST had **99.15%** coverage by the named interval union. The **79,753-byte** log retained **91 of 97 spans, 92 of 104 work rows, and all 73 App rows**, including every App acceptance counter above. Coverage and retention are separate from the remaining **2.14 s** outside the three child phases. Existing SQL, decoding and transaction counters overlap the new phases and cannot allocate that remainder exclusively.
+
+In **24 alternating local pairs of 5,000 iterations**, adding the three empty counter scopes inside the same observer cost a median of **2.03 μs** per iteration, with a **2.00–2.09 μs** range over pair averages. This isolates the timing scopes and counter recording. It leaves database, serialization, hosted scheduling and end-to-end effects to the separate comparisons. The retained component sample SHA-256 is `b8602b054cd84e2347e8c917c07c6bf0cc828688d9848095a931beba8c914814`.
+
 The signed-in source-required Build turn on `af4dafa3a3` reopened after reload under durable ID `dc805fb8-a4c6-468e-94ca-0807dde5909a`. The reopened citation displayed the supporting sentence in the document body. The host record `agent-trace-4cd751a1e3ff` retained all **68 work intervals, 53 App operations, six Jev attempts, and seven model-call rows**. It retained **22 of 68 ordinary spans**. The log event including its prefix was **47,891 bytes**. [Signed-in receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5558#issuecomment-7355862551) · [Production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46948036304)
 
 | Key interval | Start–end on turn trace, ms | Covered and remaining |
