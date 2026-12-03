@@ -1331,6 +1331,24 @@ The guard still admitted preparation after the first Jev response. The start and
 
 All **11** captured browser history request IDs matched server receipts. The six active-message reads recorded **24 connections, 58 SELECT tags, and 12 commits** across their timed App scopes. The five full-history reads recorded **50 connections, 75 SELECT tags, and 25 commits**. Refresh six returned the active-message page used for the saved DOM. Both of its GETs began after the POST body was sent on the host clock. The first nine GETs overlapped the POST and are accounted for separately from foreground POST coverage.
 
+#### Current Play source turns
+
+Two ordinary signed-in turns on `ba360d4f6ac` answered the same Longmont Session 3 recap question while the same saved Play scene was open. Both answers reported partial retrieval. Both durable replies reopened after reload, and the quoted sentence was visible in each linked full document. The first browser Diagnostics panel had no reply timing before reload. The repeat was sent after the new conversation finished switching and retained its browser marks. This sequence records the timing loss without identifying its cause. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47084212160) · [Joined Play-source evidence](evidence/live-play-source-ba360d4f6ac.json)
+
+| Server clock from POST ingress | First capture | Repeat |
+| --- | ---: | ---: |
+| First Jev dispatch | 3.780 s | 2.361 s |
+| Verified writer-ready | 28.216 s | 29.307 s |
+| Durable completion | 42.163 s | 41.047 s |
+| Final ASGI body | 42.601 s | 41.325 s |
+| Named coverage | 99.55% | 99.42% |
+
+Each trace retained all **80 spans, 77 work intervals, 44 App operations and three Jev attempts**. Each POST recorded **506 SELECT tags and 59 commits**. Each ran Play source preparation, selected Graph acquisition, two source materialization intervals, one direct-source grant and one direct-source observation. Neither trace recorded a native read-batch closure. In the repeat the Graph statement query took **1.120 s** and selected Graph materialization took **1.169 s**. Its largest unassigned interval was **89.4 ms** after prompt capture and before the third Jev attempt's App provider-outcome record. The next-largest was **64.1 ms** after native writer authorization. This describes the work actually observed on the source route. The saved-scene control above ran the opening Graph query and skipped the selected source reads.
+
+From browser Send, the repeat dispatched in **3.7 ms**, received the terminal message at **41.544 s**, and rendered both the first usable and saved reply at **41.753 s**. Play has no browser context-ready frame. All **16** visible history IDs joined. Eight active-message reads recorded **80 SELECT tags and 16 commits**, and eight full-history reads recorded **120 SELECT tags and 40 commits**. The earlier four refreshes were omitted by the browser recorder. Refresh 12 published its active-message result before full-history response headers arrived at **43.258 s**. This delivery path did not wait for full-history completion. [Stream route](../../apps/live_control_server/routes/agent.py)
+
+The repeat also joined **11** same-turn activity GETs starting before the POST body, with **132 SELECT tags, 33 commits**, and **14.424 s** of host-clock POST overlap. The first capture had no same-turn activity receipts in that window. The two independent POSTs had different timings and live responses. Equal foreground counts and different activity overlap do not establish the cost of polling.
+
 | Play history boundary | Saved scene | Source required |
 | --- | ---: | ---: |
 | Active-message requests observed / retained and joined | 8 / 8 | 16 / 8 |
