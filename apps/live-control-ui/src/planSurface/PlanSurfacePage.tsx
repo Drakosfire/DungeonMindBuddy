@@ -2443,7 +2443,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             <SurfaceNavbarIconButton icon="save" label="Retry save" className="world-plan-context-toolbar__retry"
               onClick={() => { setAutoSavePaused(false); void saveRef.current(); }} />
           ) : null}
-          <SurfaceContextPopover title="Start session" open={sessionStart?.documentId===documentId&&sessionStart?.worldId===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton icon="play" label={startingPlay ? "Verifying saved Plan…" : "Start Play from this Plan"} className="world-plan-context-toolbar__start" data-testid="world-plan-start-play" data-guided-control="plan start-play"
+          <SurfaceContextPopover title="Start session" open={sessionStart?.documentId===documentId&&sessionStart?.worldId===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton icon="play" label={startingPlay ? "Verifying saved Plan…" : "Start Play from this Plan"} showLabel visibleLabel={startingPlay ? "Verifying saved Plan…" : "Start Play"} className="world-plan-context-toolbar__start" data-testid="world-plan-start-play" data-guided-control="plan start-play"
             aria-describedby={status === "ready" && !canStartPlayFromSavedPlan && !startingPlay && documentId ? "world-plan-start-play-reason" : undefined}
             title={canStartPlayFromSavedPlan ? "Start Play from this saved Plan" : "Save and reopen a clean, committed Plan before starting Play."}
             disabled={!canStartPlayFromSavedPlan} onClick={() => { void startPlayFromSavedPlan(); }} />}>

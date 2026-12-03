@@ -3135,6 +3135,8 @@ it("opens shared session preparation from the exact saved Plan without unmountin
 
   const start = await screen.findByTestId("world-plan-start-play");
   await waitFor(() => expect(start).toBeEnabled());
+  expect(start).toHaveTextContent("Start Play");
+  expect(start).toHaveAccessibleName("Start Play from this Plan");
   const page = screen.getByTestId("world-owned-plan");
   const bar = screen.getByTestId("surface-context-host");
   expect(bar).toContainElement(start);
@@ -3148,7 +3150,12 @@ it("opens shared session preparation from the exact saved Plan without unmountin
   expect(screen.getByRole('button',{name:'Show scene: Arrival'})).toHaveAttribute('aria-current','true');
   fireEvent.click(within(reader).getByRole('button',{name:'Next scene'}));
   expect(screen.getByRole('button',{name:'Show scene: Warehouse'})).toHaveAttribute('aria-current','true');
+  let finishVerification!: (value: WorldOwnedCommittedRevisionV2) => void;
+  getCommitted.mockImplementationOnce(() => new Promise(resolve => { finishVerification = resolve; }));
   fireEvent.click(start);
+  expect(start).toBeDisabled();
+  expect(start).toHaveTextContent("Verifying saved Plan…");
+  await act(async () => { finishVerification(committed); });
 
   await screen.findByRole('heading',{name:'Play this Plan'});
   expect(window.location.pathname).toBe('/plan');
@@ -3268,6 +3275,7 @@ it("keeps Start Play disabled while the selected World Plan has unsaved edits", 
   act(() => capturedPlanControls().changeTitle({ target: { value: "Unsaved title" } }));
 
   expect(start).toBeDisabled();
+  expect(start).toHaveTextContent("Start Play");
   expect(screen.getByTestId("world-plan-start-play-disabled")).toHaveTextContent(/clean, committed Plan/i);
 });
 
