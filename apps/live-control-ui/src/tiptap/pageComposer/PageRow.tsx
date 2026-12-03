@@ -11,6 +11,7 @@ import './PageRow.css';
 
 const BLOCKS = ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'table', 'callout', 'horizontalRule'];
 const SLOT_BLOCKS = [...BLOCKS, 'pageImageText'];
+const SOURCE_BLOCKS = [...BLOCKS, 'decisionConsequence'];
 const newId = () => `page-${crypto.randomUUID()}`;
 const PLAIN_REVIEW_INSERTION = 'dmbPlainReviewInsertion';
 
@@ -301,7 +302,7 @@ function forEachSourceBlock(doc: PMNode, visit: (block: PMNode, pos: number) => 
   const walk = (block: PMNode, pos: number) => {
     if (block.type.name === 'pageImageText') {
       block.forEach((child, offset) => walk(child, pos + 1 + offset));
-    } else if (BLOCKS.includes(block.type.name)) {
+    } else if (SOURCE_BLOCKS.includes(block.type.name)) {
       visit(block, pos);
     }
   };
@@ -318,7 +319,7 @@ function forEachSourceBlock(doc: PMNode, visit: (block: PMNode, pos: number) => 
 function hasSourceBlockIdentities(doc: PMNode): boolean {
   let hasIdentities = false;
   doc.forEach(block => {
-    if (!BLOCKS.includes(block.type.name) || block.attrs.pageBlockId) hasIdentities = true;
+    if (!SOURCE_BLOCKS.includes(block.type.name) || block.attrs.pageBlockId) hasIdentities = true;
   });
   return hasIdentities;
 }
@@ -356,7 +357,7 @@ export function prepareReviewedBlockIdentities(tr: Transaction): Transaction {
 
 export const PageBlockIdentity = Extension.create({
   name: 'pageBlockIdentity',
-  addGlobalAttributes() { return [{ types: BLOCKS, attributes: { pageBlockId: { default: null, rendered: false } } }]; },
+  addGlobalAttributes() { return [{ types: SOURCE_BLOCKS, attributes: { pageBlockId: { default: null, rendered: false } } }]; },
   addProseMirrorPlugins() {
     return [new Plugin({
       appendTransaction(transactions, _oldState, state) {
