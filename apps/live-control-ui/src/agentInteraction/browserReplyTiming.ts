@@ -12,6 +12,7 @@ export type BrowserHistoryStep = "active-message-request" | "active-message-json
   | "history-verification" | "history-reconciliation";
 export type ObserveHistoryStep = (step: BrowserHistoryStep) => ((serverRequestId?: string) => void) | undefined;
 export type ObservePlanRevisionStep = (step: PlanRevisionReadStep) => ((serverRequestId?: string) => void) | undefined;
+export type ReplySendCheckpoint = readonly [entryKey: string, timeOrigin: number, sendAt: number];
 
 type BrowserInterval<Step> = {
   step: Step;
@@ -47,6 +48,11 @@ function isReadReceiptId(value: string | undefined): value is string {
   return value !== undefined && /^[a-f0-9]{32}$/.test(value);
 }
 
+function navigationEntryKey(): string | undefined {
+  return (window as Window & { navigation?: { currentEntry?: { key: string } | null } })
+    .navigation?.currentEntry?.key;
+}
+
 /** One local timing record per surface. Marks contain identity and elapsed time only. */
 export class BrowserReplyTiming {
   private readonly owner = Symbol();
@@ -61,10 +67,34 @@ export class BrowserReplyTiming {
   correlation: Promise<string | null> | null = null;
   failure: string | null = null;
 
-  constructor(readonly surface: Surface, readonly scopeKey: string, readonly turnId: string, private readonly sendAt: number) {
+  constructor(readonly surface: Surface, readonly scopeKey: string, readonly turnId: string,
+    private readonly sendAt: number, readonly recovered = false) {
     current.set(surface, this.owner);
     for (const phase of phases) performance.clearMarks(this.name(phase));
-    this.mark("send", sendAt);
+    if (!recovered) this.mark("send", sendAt);
+  }
+
+  sendCheckpoint(): ReplySendCheckpoint | undefined {
+    try {
+      const key = navigationEntryKey();
+      if (key) return [key, performance.timeOrigin, this.sendAt];
+    } catch {
+      // The browser timing checkpoint is optional metadata on the product envelope.
+    }
+  }
+
+  static resume(surface: Surface, scopeKey: string, turnId: string, checkpoint: unknown) {
+    if (!Array.isArray(checkpoint) || checkpoint.length !== 3) return null;
+    try {
+      const [entryKey, timeOrigin, sendAt] = checkpoint;
+      const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+      if (navigation?.type !== "reload" || !entryKey || navigationEntryKey() !== entryKey
+        || !Number.isFinite(timeOrigin) || timeOrigin <= 0 || !Number.isFinite(sendAt) || sendAt < 0
+        || timeOrigin + sendAt >= performance.timeOrigin) return null;
+      return new BrowserReplyTiming(surface, scopeKey, turnId, (timeOrigin - performance.timeOrigin) + sendAt, true);
+    } catch {
+      return null;
+    }
   }
 
   startSendWork(step: BrowserSendStep) {
@@ -158,14 +188,20 @@ export class BrowserReplyTiming {
       .map(entry => entry as PerformanceMark)
       .find(entry => entry.detail?.turnId === this.turnId);
     const send = ownMark("send");
-    if (!send) return null;
+    if (!send && !this.recovered) return null;
+    const sendAt = send?.startTime ?? this.sendAt;
     return phases.map(phase => {
       const mark = phase === "send" ? send : ownMark(phase);
-      return { phase, elapsedMs: mark ? mark.startTime - send.startTime : null };
+      return { phase, elapsedMs: phase === "send" ? 0 : mark ? mark.startTime - sendAt : null };
     });
   }
 
   matchesSaved(turn: WorldAgentConversationHistoryTurn, conversationId: string | null) {
+    if (this.recovered) {
+      return Boolean(conversationId && (this.conversationId === null || conversationId === this.conversationId)
+        && turn.provenance.surface_id === this.surface && this.idempotencyKey
+        && "idempotency_key" in turn && turn.idempotency_key === this.idempotencyKey);
+    }
     return Boolean(conversationId && conversationId === this.conversationId
       && turn.provenance.surface_id === this.surface
       && ("idempotency_key" in turn

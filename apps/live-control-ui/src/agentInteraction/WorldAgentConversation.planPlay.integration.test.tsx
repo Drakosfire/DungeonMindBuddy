@@ -51,7 +51,7 @@ import { SESSION_COPY_AGENT_UNAVAILABLE } from "../playSurface/playRunEffectiveC
 import { useMemo, useState } from "react";
 import { webcrypto } from "node:crypto";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { getNativeGraphCatalog, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead, postWorldPlanDocumentEditProposal } from "../api/liveApi";
 import type { AgentInteractionTurn, WorkspaceDocumentRecord, WorkspaceDocumentSnapshot, WorldAgentConversationHistoryResponseV1, WorldPlanAgentTurnRequestV1, WorldPlayAgentTurnRequestV1, WorldBuildAgentTurnRequestV1, WorldPlanAgentPlanContextV2, WorldPlanGraphAnswerContextStatusV1, WorldPlanGraphExecutionProjectionV1, WorldAgentConversationHistoryResponse, WorldBuildKnowledgeContextV1 } from "../api/types";
 import { DocumentConversationDock, type PlanConversationPresentationHosts } from "../planSurface/components/PlanConversationDockAdapter";
@@ -1078,6 +1078,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
   it.each(['build', 'play'] as const)('keeps an unresolved %s request with exact references and restores it without dispatch', async surface => {
+    vi.stubGlobal("navigation", {currentEntry:{key:"same-entry"}});
+    onTestFinished(() => vi.unstubAllGlobals());
     const refs = authoredReferences([surface === 'build' ? authoredRef('original-box') : {
       schema:'dmb_authored_source_reference_v1',managed_world_id:WORLD,native_world_id:'native',binding_version:1,
       knowledge_revision:'selected-revision',source_artifact_id:'source-20',source_revision_id:'saved-20',
@@ -1095,6 +1097,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await screen.findByRole('button',{name:'Keep for later',exact:true});
     const request = post.mock.calls[0]![0], pendingKey = canonicalPendingKey(WORLD, request.turn_id);
     const raw = localStorage.getItem(pendingKey)!, keptKey = `${legacyPendingKey(WORLD)}:retained:${request.turn_id}`;
+    expect(JSON.parse(raw).replySend).toEqual(["same-entry", performance.timeOrigin, expect.any(Number)]);
+    expect(request).not.toHaveProperty("replySend");
     fireEvent.change(input,{target:{value:'Keep my newer independent thought.'}});
     fireEvent.click(screen.getByRole('button',{name:'Keep for later',exact:true}));
     await waitFor(() => expect(pendingTurnEntries(localStorage,WORLD)).toEqual([]));

@@ -103,3 +103,44 @@ it("bounds repeated refresh observations and does not complete an aborted read",
   expect(old).toBeNull();
   expect(next.historyDelivery()?.activeMessageRequests).toBe(0);
 });
+
+it.each(["build", "plan", "play"] as const)("joins %s recovery to the original Send only on the exact saved reply", surface => {
+  vi.stubGlobal("navigation", {currentEntry:{key:"same-entry"}});
+  const navigation = vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+    { type: "reload" } as PerformanceNavigationTiming,
+  ]);
+  try {
+    const timeOrigin = performance.timeOrigin;
+    expect(BrowserReplyTiming.resume(surface, "scope", "client", ["same-entry", timeOrigin, 0])).toBeNull();
+    expect(BrowserReplyTiming.resume(surface, "scope", "client", ["same-entry", timeOrigin - 400, Number.NaN])).toBeNull();
+    expect(BrowserReplyTiming.resume(surface, "scope", "client", ["other-entry", timeOrigin - 400, 200])).toBeNull();
+    const timing = BrowserReplyTiming.resume(surface, "scope", "client", ["same-entry", timeOrigin - 400, 200])!;
+    timing.idempotencyKey = "accepted-correlation";
+    timing.conversationId = "conversation";
+    const refresh = timing.startHistoryRefresh()!;
+    const receipt = "f".repeat(32);
+    refresh.start("active-message-request")?.(receipt);
+    timing.recordSavedPublication(refresh.publication("active-messages"), performance.now());
+    refresh.finish("completed");
+    timing.mark("saved-reply-render", 50, "saved");
+    const savedTurn = {
+      turn_id: "saved", idempotency_key: "accepted-correlation", provenance: {surface_id:surface},
+    } as WorldAgentConversationHistoryTurn;
+    const diagnostics = (turn: WorldAgentConversationHistoryTurn, conversationId = "conversation") =>
+      <TraceTabContext.Provider value="diagnostics">
+        <BrowserReplyDiagnostics open timing={timing} turn={turn} conversationId={conversationId} />
+      </TraceTabContext.Provider>;
+    const {rerender} = render(diagnostics({...savedTurn, idempotency_key:"other"}));
+    expect(screen.queryByRole("region", {name:"Browser reply timing"})).not.toBeInTheDocument();
+    rerender(diagnostics(savedTurn, "other-conversation"));
+    expect(screen.queryByRole("region", {name:"Browser reply timing"})).not.toBeInTheDocument();
+    rerender(diagnostics(savedTurn));
+    expect(screen.getByRole("region", {name:"Browser reply timing"})).toHaveTextContent("Elapsed from the original Send across this reload.");
+    expect(timing.elapsedFromSend()?.find(row => row.phase === "saved-reply-render")?.elapsedMs).toBe(250);
+    expect(timing.elapsedFromSend()?.find(row => row.phase === "request-dispatch")?.elapsedMs).toBeNull();
+    expect(screen.getByRole("table", {name:"Browser history refreshes"})).toHaveTextContent(receipt);
+  } finally {
+    navigation.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
