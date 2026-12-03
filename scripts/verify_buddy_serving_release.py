@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify an exact merged serving PR before an off-main image build."""
+"""Verify the source lineage of guest releases."""
 from __future__ import annotations
 
 import argparse
@@ -50,6 +50,45 @@ def validate_serving_parent(*, revision: str, parent: str) -> None:
         raise ValueError("candidate base differs from the currently serving source tree")
 
 
+def fetch_serving_ref(branch: str) -> str:
+    if not BRANCH.fullmatch(branch) or '..' in branch or branch.endswith(('/', '.', '.lock')):
+        raise ValueError("a configured codex serving branch is required")
+    ref = f"refs/remotes/origin/{branch}"
+    if not os.environ.get("GH_TOKEN"):
+        raise ValueError("GitHub token unavailable for serving-source verification")
+    with tempfile.TemporaryDirectory(prefix="buddy-serving-fetch-") as directory:
+        askpass = Path(directory) / "askpass"
+        askpass.write_text('#!/bin/sh\ncase "$1" in *Username*) printf "%s\\n" x-access-token ;; *) printf "%s\\n" "$GH_TOKEN" ;; esac\n')
+        askpass.chmod(0o700)
+        env = {**os.environ, "GIT_ASKPASS": str(askpass), "GIT_TERMINAL_PROMPT": "0"}
+        subprocess.run(["git", "fetch", "--no-tags", "origin", f"+refs/heads/{branch}:{ref}"], check=True, env=env)
+    return ref
+
+
+def validate_main_successor(*, revision: str, parent: str) -> None:
+    """Admit a main successor when every diverged serving change is a Markdown document."""
+    bases = subprocess.check_output(["git", "merge-base", "--all", parent, revision], text=True).splitlines()
+    first_parents = subprocess.check_output(["git", "rev-list", "--first-parent", revision], text=True).splitlines()
+    if len(bases) != 1 or bases[0] not in first_parents:
+        raise ValueError("serving source does not share a unique first-parent main ancestor")
+    base = bases[0]
+    if base == revision:
+        raise ValueError("candidate cannot precede the live serving source")
+    changed = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, parent])
+    if any(not (path.startswith(b"Docs/") and path.endswith(b".md"))
+           for path in changed.split(b"\0") if path):
+        raise ValueError("serving source has changes outside Markdown documentation")
+
+
+def verify_main(*, revision: str, parent: str, branch: str) -> None:
+    if not SHA.fullmatch(revision) or not SHA.fullmatch(parent) or revision == parent:
+        raise ValueError("exact, distinct candidate and serving-parent revisions are required")
+    if subprocess.run(["git", "cat-file", "-e", f"{parent}^{{commit}}"], capture_output=True).returncode != 0:
+        ref = fetch_serving_ref(branch)
+        subprocess.run(["git", "merge-base", "--is-ancestor", parent, ref], check=True)
+    validate_main_successor(revision=revision, parent=parent)
+
+
 def verify(*, revision: str, parent: str, pr: str, branch: str, repository: str) -> None:
     if not SHA.fullmatch(revision) or not SHA.fullmatch(parent) or revision == parent:
         raise ValueError("exact, distinct candidate and serving-parent revisions are required")
@@ -63,15 +102,7 @@ def verify(*, revision: str, parent: str, pr: str, branch: str, repository: str)
         ["gh", "api", f"repos/{repository}/pulls/{pr}"], text=True,
     ))
     validate_pr(record, revision=revision, branch=branch)
-    ref = f"refs/remotes/origin/{branch}"
-    if not os.environ.get("GH_TOKEN"):
-        raise ValueError("GitHub token unavailable for serving-source verification")
-    with tempfile.TemporaryDirectory(prefix="buddy-serving-fetch-") as directory:
-        askpass = Path(directory) / "askpass"
-        askpass.write_text('#!/bin/sh\ncase "$1" in *Username*) printf "%s\\n" x-access-token ;; *) printf "%s\\n" "$GH_TOKEN" ;; esac\n')
-        askpass.chmod(0o700)
-        env = {**os.environ, "GIT_ASKPASS": str(askpass), "GIT_TERMINAL_PROMPT": "0"}
-        subprocess.run(["git", "fetch", "--no-tags", "origin", f"+refs/heads/{branch}:{ref}"], check=True, env=env)
+    ref = fetch_serving_ref(branch)
     actual = subprocess.check_output(["git", "rev-parse", ref], text=True).strip()
     if actual != revision:
         raise ValueError("candidate must be the configured serving branch tip")
@@ -82,12 +113,17 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--revision", required=True)
     parser.add_argument("--parent", required=True)
-    parser.add_argument("--pr", required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--pr")
+    source.add_argument("--main", action="store_true")
     args = parser.parse_args()
     try:
-        verify(revision=args.revision, parent=args.parent, pr=args.pr,
-               branch=os.environ.get("BUDDY_SERVING_RELEASE_BRANCH", ""),
-               repository=os.environ.get("GITHUB_REPOSITORY", ""))
+        branch = os.environ.get("BUDDY_SERVING_RELEASE_BRANCH", "")
+        if args.main:
+            verify_main(revision=args.revision, parent=args.parent, branch=branch)
+        else:
+            verify(revision=args.revision, parent=args.parent, pr=args.pr, branch=branch,
+                   repository=os.environ.get("GITHUB_REPOSITORY", ""))
     except (ValueError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
         print(f"Serving release rejected: {exc}", file=sys.stderr)
         return 1

@@ -81,6 +81,15 @@ the guest-enabled frontend build alone does not enable the backend routes.
 Before a recreation, verify the selected Compose configuration and, after it,
 check the anonymous public manifest and an anonymous private-World denial.
 
+For a reviewed guest-enabled successor on `main`, publish the exact merge
+revision with the live source SHA as `serving_parent` and the current guest
+build flags. The publisher checks first-parent `main` ancestry and permits a
+diverged serving source only when its tree differs from the shared ancestor in
+Markdown under `Docs/`. Stage the immutable candidate with the actual live
+source SHA and image ID, current release mode and approved document digest.
+The staging and activation receipts verify the image identity and guest
+configuration. [Image publication](../../.github/workflows/publish-buddy-image.yml) · [Source verifier](../../scripts/verify_buddy_serving_release.py)
+
 For PDF extraction, run the GenerationEngine private OCR worker at
 `3e4f34ee5e6c99517c0cb7163d782a7695199071` on the approved GPU host. Record
 the CUDA environment, GPU UUID, checkpoint revision and checksums, and private
