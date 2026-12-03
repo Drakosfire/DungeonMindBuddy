@@ -148,6 +148,27 @@ describe("NativeGraphDemo", () => {
     return { ...graph, nodes, edges };
   }
 
+  it("shows an unconnected node when a small managed World is reopened, and lets the owner hide it", async () => {
+    const isolated: NativeGraph = { ...graph, nodes: [{ id:"entity:bridge", name:"Hollow Bridge", kind:"location" }], edges:[] };
+    const api = makeApi({ readGraph: vi.fn().mockResolvedValue(isolated) });
+    const view = renderEmbeddedDemo({ api, mode:"managed", stateScopeId:"managed:new-world" });
+    expect(await screen.findByRole("button", {name:"Hollow Bridge, location"})).toBeInTheDocument();
+    const control = revealControl();
+    expect(control).toBeChecked();
+    fireEvent.click(control);
+    expect(screen.queryByRole("button", {name:"Hollow Bridge, location"})).not.toBeInTheDocument();
+    view.unmount();
+    renderEmbeddedDemo({ api, mode:"managed", stateScopeId:"managed:new-world" });
+    expect(await screen.findByRole("button", {name:"Hollow Bridge, location"})).toBeInTheDocument();
+  });
+
+  it("keeps unconnected objects hidden by default in a large managed World", async () => {
+    const large = corpusGraph();
+    renderEmbeddedDemo({ api:makeApi({ readGraph:vi.fn().mockResolvedValue(large) }), mode:"managed", stateScopeId:"managed:large" });
+    await screen.findByRole("button", {name:/Object 0000, location/});
+    expect(revealControl()).not.toBeChecked();
+  });
+
   it("shows recorded names, searches hidden alternatives and leaves native identities and exports intact", async () => {
     const namedGraph: NativeGraph = { ...graph, nodes: graph.nodes.map((node) => node.id === "entity:tomas" ? {
       ...node, name: "Multiple recorded names · tomas", kind: "object",
@@ -156,6 +177,7 @@ describe("NativeGraphDemo", () => {
     const api = makeApi({ readGraph: vi.fn().mockResolvedValue(namedGraph) });
     renderEmbeddedDemo({ api, mode: "managed", worldTitle: "Elderwyld", stateScopeId: "managed:names" });
     await screen.findByRole("button", { name: /Mara, npc/i });
+    fireEvent.click(revealControl());
     expect(document.querySelector('[data-node-id="entity:tomas"]')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Find an object · 3 loaded" }));
     fireEvent.change(screen.getByLabelText("Search loaded objects"), { target: { value: "Zed" } });
