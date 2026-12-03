@@ -791,9 +791,14 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
                 wire.failure = traceback.format_exc()
                 raise
     direct_outcomes = []
+    direct_traces = []
     if direct:
         import psycopg
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+        from apps.live_control_server.services import agent_turn_trace
+
+        monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+                            lambda trace: direct_traces.append(agent_turn_trace.retained_trace_payload(trace)))
 
         read_direct = native_corpus_source.DirectNativeSourceBatch.read
         save_outcomes = AgentConversationService.observe_native_direct_sources
@@ -965,6 +970,10 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     assert reads[0].authorization_event_id == grants[0].event_id
     assert grants[0].sequence < reads[0].sequence
     if direct:
+        from tests.test_agent_turn_trace import assert_direct_source_app_timing
+
+        [trace] = [row for row in direct_traces if row.get('jev_transport')]
+        assert_direct_source_app_timing(trace, pending_build=False)
         catalog = reads[0].catalog
         assert reads[0].excerpt.selector_policy == 'native_full_document_v1'
         assert direct_outcomes == [reads[0].event_id]

@@ -58,13 +58,18 @@ class _NativeReadOperation:
             raise ValueError('Native read requires its existing closed producer')
 
     @property
-    def selected_graph_read(self):
-        return self.producer in (authorize_read, observe_read, observe_selected_read_locked)
+    def timing_family(self):
+        if self.producer in (authorize_read, observe_read, observe_selected_read_locked):
+            return "graph"
+        if self.producer in (authorize_direct_sources_locked, observe_direct_sources_locked):
+            return "source"
+        return None
 
     def __call__(self, conn, turn):
         from application_state.errors import ApplicationStateValidationError
+        family = self.timing_family
         try:
-            with storage_phase("native_graph_event") if self.selected_graph_read else nullcontext():
+            with storage_phase(f"native_{family}_event") if family else nullcontext():
                 return self.producer(turn, **self.arguments)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
@@ -656,10 +661,12 @@ def authorize_direct_sources_locked(turn, *, grants):
     from .native_execution import uses_build_source_observation
     from .build_pending_native import read_source_authority
     from .build_pending_native import read_selection as current_selection
-    receipt, execution = _owner(turn, require_source=True)
+    with storage_phase("native_source_event_owner"):
+        receipt, execution = _owner(turn, require_source=True)
     if type(receipt) is not SurfaceNativeContextReceiptV1 and not uses_build_source_observation(execution):
         raise ValueError("Direct source selection requires its actual native owner")
-    authority = read_source_authority(receipt, execution)
+    with storage_phase("native_source_event_authority"):
+        authority = read_source_authority(receipt, execution)
     fields = {"event_id", "source_artifact_id", "source_revision_id", "content_sha256"}
     if not isinstance(grants, tuple) or not grants or any(type(row) is not dict or set(row) != fields for row in grants):
         raise ValueError("Direct source grants require a nonempty closed batch")
@@ -667,7 +674,8 @@ def authorize_direct_sources_locked(turn, *, grants):
         row["source_artifact_id"], row["source_revision_id"], row["content_sha256"]) for row in grants]
     if len({row["event_id"] for row in grants}) != len(grants) or len(set(handles)) != len(handles):
         raise ValueError("Direct source batch repeats a grant or source")
-    selection = current_selection(turn)
+    with storage_phase("native_source_event_selection"):
+        selection = current_selection(turn)
     if selection.operation != "select_candidates" or any(handle not in selection.selected_handles for handle in handles):
         raise ValueError("Direct source batch differs from its acknowledged selection")
     positions = [selection.selected_handles.index(handle) for handle in handles]
@@ -726,9 +734,12 @@ def observe_direct_sources_locked(turn, *, reads):
     if any(type(value) is not UUID for value in event_ids + auth_ids) or (
             len(set(event_ids)) != len(reads) or len(set(auth_ids)) != len(reads)):
         raise ValueError('Direct source outcomes repeat or change an event identity')
-    receipt, execution = _owner(turn, require_source=True)
-    selection = read_selection(turn)
-    authority = read_source_authority(receipt, execution)
+    with storage_phase("native_source_event_owner"):
+        receipt, execution = _owner(turn, require_source=True)
+    with storage_phase("native_source_event_selection"):
+        selection = read_selection(turn)
+    with storage_phase("native_source_event_authority"):
+        authority = read_source_authority(receipt, execution)
     events = {event.event_id: event for event in execution.events}
     grants = tuple(events.get(auth_id) for auth_id in auth_ids)
     if selection.operation != 'select_candidates' or any(

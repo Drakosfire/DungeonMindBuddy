@@ -5348,12 +5348,14 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
                 elif failure == 'producer':
                     call('_pending_native_read_operation', producer=lambda *args: pytest.fail('generic producer invoked'))
                 else: observe()
-            if record_kind != 'direct' and failure == 'access':
-                assert metrics['native_graph_access'].count == metrics['native_graph_access'].failures == 1
-                assert 'native_graph_event' not in metrics
-            if record_kind != 'direct' and failure == 'grant':
-                assert metrics['native_graph_event'].count == metrics['native_graph_event'].failures == 1
-                assert metrics['native_graph_access'].count == 1 and metrics['native_graph_access'].failures == 0
+            timing_family = 'source' if record_kind == 'direct' else 'graph'
+            access_metric, event_metric = f'native_{timing_family}_access', f'native_{timing_family}_event'
+            if failure == 'access':
+                assert metrics[access_metric].count == metrics[access_metric].failures == 1
+                assert event_metric not in metrics
+            if failure == 'grant':
+                assert metrics[event_metric].count == metrics[event_metric].failures == 1
+                assert metrics[access_metric].count == 1 and metrics[access_metric].failures == 0
             assert state.persisted == before
             assert len(callbacks) == int(failure in {'access_after', 'prefix_changed', 'expiry_after', 'cas'})
         assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
