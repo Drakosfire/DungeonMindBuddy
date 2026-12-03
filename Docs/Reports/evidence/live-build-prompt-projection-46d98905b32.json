@@ -1,0 +1,454 @@
+{
+  "live_build": {
+    "app_operations_using_prompt_reference_proof": [
+      {
+        "counts": {
+          "commit": 1,
+          "connection": 3,
+          "sql_mutation": 1,
+          "sql_select": 14
+        },
+        "end_offset_ms": 2734.3,
+        "failed": false,
+        "operation": "enter_pending_app_page_sdk",
+        "start_offset_ms": 2397.7
+      },
+      {
+        "counts": {
+          "commit": 1,
+          "connection": 3,
+          "sql_mutation": 1,
+          "sql_select": 14
+        },
+        "end_offset_ms": 5368.1,
+        "failed": false,
+        "operation": "enter_pending_app_page_sdk",
+        "start_offset_ms": 4981.9
+      },
+      {
+        "counts": {
+          "commit": 1,
+          "connection": 3,
+          "sql_mutation": 2,
+          "sql_select": 22
+        },
+        "end_offset_ms": 13112.9,
+        "failed": false,
+        "operation": "enter_pending_app_page_sdk",
+        "start_offset_ms": 12815.0
+      },
+      {
+        "counts": {
+          "commit": 1,
+          "connection": 3,
+          "sql_mutation": 2,
+          "sql_select": 22
+        },
+        "end_offset_ms": 27668.8,
+        "failed": false,
+        "operation": "enter_pending_app_page_sdk",
+        "start_offset_ms": 27322.4
+      },
+      {
+        "counts": {
+          "commit": 1,
+          "connection": 4,
+          "sql_mutation": 2,
+          "sql_select": 25
+        },
+        "end_offset_ms": 31536.4,
+        "failed": false,
+        "operation": "authorize_pending_writer_selection",
+        "start_offset_ms": 30689.0
+      },
+      {
+        "counts": {
+          "commit": 1,
+          "connection": 3,
+          "sql_mutation": 2,
+          "sql_select": 23
+        },
+        "end_offset_ms": 32213.7,
+        "failed": false,
+        "operation": "enter_pending_app_page_sdk",
+        "start_offset_ms": 31721.7
+      },
+      {
+        "counts": {
+          "commit": 1,
+          "connection": 4,
+          "sql_mutation": 2,
+          "sql_select": 24
+        },
+        "end_offset_ms": 35258.5,
+        "failed": false,
+        "operation": "record_pending_build_writer_selection",
+        "start_offset_ms": 34532.3
+      }
+    ],
+    "browser_since_send_ms": {
+      "context_ready_received": 37370.7,
+      "first_usable_reply": 45145.1,
+      "reply_validated": 54609.3,
+      "request_dispatch": 5.9,
+      "saved_reply_rendered": 55721.9,
+      "terminal_response_received": 54606.5
+    },
+    "deploy_workflow_run": 47152048466,
+    "durable_turn_id": "fff8df50-f116-434a-a349-75609dcace46",
+    "foreground_app_commit_tags": 91,
+    "foreground_app_select_tags": 845,
+    "http_start_to_turn_trace_ms": 115.3,
+    "jev_dispatch_to_sdk_results_sum_ms": 5064.8,
+    "jev_transport": [
+      {
+        "dispatch_offset_ms": 2734.7,
+        "response_acknowledged_offset_ms": 3865.5,
+        "response_body_offset_ms": 3867.3,
+        "response_headers_offset_ms": 3489.5,
+        "sdk_result_offset_ms": 3868.5
+      },
+      {
+        "dispatch_offset_ms": 5371.2,
+        "response_acknowledged_offset_ms": 6308.4,
+        "response_body_offset_ms": 6312.1,
+        "response_headers_offset_ms": 5750.5,
+        "sdk_result_offset_ms": 6313.7
+      },
+      {
+        "dispatch_offset_ms": 13116.2,
+        "response_acknowledged_offset_ms": 13871.5,
+        "response_body_offset_ms": 13873.5,
+        "response_headers_offset_ms": 13556.4,
+        "sdk_result_offset_ms": 13877.4
+      },
+      {
+        "dispatch_offset_ms": 27672.6,
+        "response_acknowledged_offset_ms": 28718.8,
+        "response_body_offset_ms": 28720.3,
+        "response_headers_offset_ms": 28118.3,
+        "sdk_result_offset_ms": 28723.4
+      },
+      {
+        "dispatch_offset_ms": 33107.1,
+        "response_acknowledged_offset_ms": 34281.1,
+        "response_body_offset_ms": 34282.2,
+        "response_headers_offset_ms": 33591.9,
+        "sdk_result_offset_ms": 34283.6
+      }
+    ],
+    "native_source_materialization_rows": [
+      {
+        "end_offset_ms": 20067.0,
+        "failed": false,
+        "operation": "native_source_materialization",
+        "start_offset_ms": 19608.0
+      },
+      {
+        "end_offset_ms": 22757.2,
+        "failed": false,
+        "operation": "native_source_materialization",
+        "start_offset_ms": 21887.7
+      }
+    ],
+    "original_retention": {
+      "complete": false,
+      "original_app_storage_operations": 62,
+      "original_jev_transport_attempts": 5,
+      "original_model_calls": 6,
+      "original_retrieval_work_intervals": 95,
+      "original_spans": 102,
+      "scope": "allowlisted_metadata"
+    },
+    "post_ingress_ms": {
+      "durable_completion": 53266.8,
+      "first_jev_dispatch": 2850.0,
+      "terminal_delivery": 54451.9,
+      "verified_writer_ready": 40425.9,
+      "writer_dispatch": 41286.8
+    },
+    "retained_counts": {
+      "app_storage": 62,
+      "jev_transport": 5,
+      "model_calls": 6,
+      "retrieval_work": 88,
+      "spans": 97
+    },
+    "retained_original_sha256": {
+      "app_companion": "7a0caf4efc95464fc51e28e76c6a19ed7dba43c9c24cfd336d22a46995b49d31",
+      "post": "1715102a28a8e1168a118a836e0c96d6f0e7f83ebabacc08af623c55308744dc",
+      "primary": "4334b251f6b0e41bc0de0270b214a3dbad7597080189a821f4988fc3eb34b9fc"
+    },
+    "saved_reply": {
+      "citations_checked_in_browser": 1,
+      "first_citation_reopened_original_session_3_and_matched_quoted_text": true,
+      "full_document_citations": 4,
+      "same_durable_turn_after_reload": true
+    },
+    "serving_revision": "46d98905b32f43cb667cef3f6408fe9525032853",
+    "trace_id": "agent-trace-4ff9f72a47c1",
+    "writer_timing": {
+      "completion_offset_ms": 53151.5,
+      "dispatch_offset_ms": 41171.5,
+      "first_preview_offset_ms": 44956.1,
+      "ready_offset_ms": 40310.6,
+      "reply_captured_offset_ms": 48810.5,
+      "response_headers_offset_ms": 42208.2,
+      "sdk_result_offset_ms": 47725.5
+    }
+  },
+  "paired_local": {
+    "candidate_sha": "241d67077f4d1bd550cabb944c756d12131c9bd8",
+    "fixtures": {
+      "large-trace": "Synthetic two-attempt trace, 262144 deterministic text characters per snapshot, 12 alternating paired samples",
+      "reopen": "Synthetic placement replay, page_body, exact reopen",
+      "writer-off": "Ordinary build, narrow synthetic lane, direct source lookup; writer guarded off"
+    },
+    "focused_logs": {
+      "paired": "4 passed; 4 Pydantic serialization warnings",
+      "protocol_focused": "26 passed, 568 deselected",
+      "transport": "1 failed during fixture setup: missing conversation_observation"
+    },
+    "large-trace": {
+      "arms": {
+        "candidate": {
+          "lookup_count": 12,
+          "median_query_ms": 0.184581,
+          "median_verifier_ms": 0.19999050000000002,
+          "samples": [
+            {
+              "elapsed_ms": 0.500425,
+              "payload_bytes": 402,
+              "rows": 1
+            },
+            {
+              "elapsed_ms": 0.246502,
+              "payload_bytes": 402,
+              "rows": 1
+            },
+            {
+              "elapsed_ms": 0.200396,
+              "payload_bytes": 402,
+              "rows": 1
+            },
+            {
+              "elapsed_ms": 0.1808,
+              "payload_bytes": 402,
+              "rows": 1
+            },
+            {
+              "elapsed_ms": 0.188362,
+              "payload_bytes": 402,
+              "rows": 1
+            },
+            {
+              "elapsed_ms": 0.200146,
+              "payload_bytes": 402,
+              "rows": 1
+            },
+            {
+              "elapsed_ms": 0.163734,
+              "payload_bytes": 402,
+              "rows": 1
+            },
+            {
+              "elapsed_ms": 0.157022,
+              "payload_bytes": 402,
+              "rows": 1
+            },
+            {
+              "elapsed_ms": 0.164034,
+              "payload_bytes": 402,
+              "rows": 1
+            },
+            {
+              "elapsed_ms": 0.155261,
+              "payload_bytes": 402,
+              "rows": 1
+            },
+            {
+              "elapsed_ms": 0.200596,
+              "payload_bytes": 402,
+              "rows": 1
+            },
+            {
+              "elapsed_ms": 0.169066,
+              "payload_bytes": 402,
+              "rows": 1
+            }
+          ],
+          "total_payload_bytes": 4824,
+          "total_query_elapsed_ms": 2.526344,
+          "total_rows": 12,
+          "total_verifier_ms": 2.745535,
+          "verifier_ms": [
+            0.538027,
+            0.267348,
+            0.222284,
+            0.195504,
+            0.204477,
+            0.214561,
+            0.179279,
+            0.169666,
+            0.178879,
+            0.167775,
+            0.222464,
+            0.185271
+          ]
+        },
+        "parent": {
+          "lookup_count": 12,
+          "median_query_ms": 1.0049510000000001,
+          "median_verifier_ms": 1.5222765,
+          "samples": [
+            {
+              "elapsed_ms": 1.360089,
+              "payload_bytes": 1051032,
+              "rows": 2
+            },
+            {
+              "elapsed_ms": 1.037962,
+              "payload_bytes": 1051032,
+              "rows": 2
+            },
+            {
+              "elapsed_ms": 1.085037,
+              "payload_bytes": 1051032,
+              "rows": 2
+            },
+            {
+              "elapsed_ms": 0.992117,
+              "payload_bytes": 1051032,
+              "rows": 2
+            },
+            {
+              "elapsed_ms": 1.06037,
+              "payload_bytes": 1051032,
+              "rows": 2
+            },
+            {
+              "elapsed_ms": 1.004501,
+              "payload_bytes": 1051032,
+              "rows": 2
+            },
+            {
+              "elapsed_ms": 0.982804,
+              "payload_bytes": 1051032,
+              "rows": 2
+            },
+            {
+              "elapsed_ms": 0.976222,
+              "payload_bytes": 1051032,
+              "rows": 2
+            },
+            {
+              "elapsed_ms": 0.986755,
+              "payload_bytes": 1051032,
+              "rows": 2
+            },
+            {
+              "elapsed_ms": 1.005401,
+              "payload_bytes": 1051032,
+              "rows": 2
+            },
+            {
+              "elapsed_ms": 1.050827,
+              "payload_bytes": 1051032,
+              "rows": 2
+            },
+            {
+              "elapsed_ms": 0.991617,
+              "payload_bytes": 1051032,
+              "rows": 2
+            }
+          ],
+          "total_payload_bytes": 12612384,
+          "total_query_elapsed_ms": 12.533702,
+          "total_rows": 24,
+          "total_verifier_ms": 18.974953,
+          "verifier_ms": [
+            2.179888,
+            1.551561,
+            1.590634,
+            1.493853,
+            1.566056,
+            1.508477,
+            1.489951,
+            1.504256,
+            1.489651,
+            1.536076,
+            1.566786,
+            1.497764
+          ]
+        }
+      }
+    },
+    "limitations": [
+      "Synthetic fixtures; timing samples are local observations, not production latency or cold-cache qualification.",
+      "Large-trace verifier success and sizes are recorded; exact output parity was not separately asserted in that test.",
+      "SQL result payload bytes are captured result serialization sizes, not server-side work or network wire bytes.",
+      "Transport focused test failed before exercising the intended path: SurfaceNativeContextReceiptV1 lacks conversation_observation."
+    ],
+    "parent_sha": "566ee43b4dc815427d92494bea7ec29a7e8ea0ff",
+    "reopen": {
+      "arms": {
+        "candidate": {
+          "graph_head": "rev:6030bd6770fbef8fd7167637a120b8c5",
+          "lookup_count": 18,
+          "reopened_excerpt_sha256": "e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d",
+          "total_payload_bytes": 7808,
+          "total_query_elapsed_ms": 5.285917,
+          "total_rows": 18,
+          "total_verifier_ms": 6.171009
+        },
+        "parent": {
+          "graph_head": "rev:6030bd6770fbef8fd7167637a120b8c5",
+          "lookup_count": 18,
+          "reopened_excerpt_sha256": "e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d",
+          "total_payload_bytes": 244381,
+          "total_query_elapsed_ms": 3.216361,
+          "total_rows": 18,
+          "total_verifier_ms": 4.909609
+        }
+      },
+      "observed_reopen_hash_parity": true,
+      "recorded_exact_parity": true
+    },
+    "writer-off": {
+      "arms": {
+        "candidate": {
+          "bytes": 6746,
+          "first_jev_ms": 307.828979,
+          "graph_head": "rev:8ad09eea10cc72622ac84aacf6179a2c",
+          "jev_calls": 5,
+          "local_transport_ms": 1671.940469,
+          "lookup_count": 12,
+          "packet_sha256": "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c",
+          "source_batch_closes": 1,
+          "total_payload_bytes": 5209,
+          "total_query_elapsed_ms": 3.562223,
+          "total_rows": 12,
+          "total_verifier_ms": 4.140955,
+          "writer_ready_ms": 1605.425086
+        },
+        "parent": {
+          "bytes": 6746,
+          "first_jev_ms": 341.548038,
+          "graph_head": "rev:8ad09eea10cc72622ac84aacf6179a2c",
+          "jev_calls": 5,
+          "local_transport_ms": 1809.672262,
+          "lookup_count": 12,
+          "packet_sha256": "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c",
+          "source_batch_closes": 1,
+          "total_payload_bytes": 120874,
+          "total_query_elapsed_ms": 2.110583,
+          "total_rows": 12,
+          "total_verifier_ms": 3.106898,
+          "writer_ready_ms": 1744.659109
+        }
+      },
+      "observed_packet_parity": true,
+      "recorded_exact_parity": true
+    }
+  }
+}
