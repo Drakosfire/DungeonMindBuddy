@@ -1,0 +1,827 @@
+{
+  "clocks": {
+    "browser_ms": "Elapsed from the browser Send handler.",
+    "post_ms": "Elapsed from server POST ingress.",
+    "trace_ms": "Host trace origin plus trace_ingress_offset_ms gives POST on the same turn.",
+    "writer_native_binding_passes": "Local wrapper counts full receipt/execution binds during the actual App writer-admission operation. The authorized count covers complete executions containing the writer event. The prefix count covers the earlier slice. App tags include read-only commits."
+  },
+  "fixed_ordinary_build": {
+    "anchored": {
+      "arms": {
+        "candidate": {
+          "binding_counts": {
+            "authorized": 1,
+            "prefix": 1
+          },
+          "bytes": 4990,
+          "commits": 23,
+          "first_jev_ms": 203.118426,
+          "jev_calls": 1,
+          "local_transport_ms": 439.492716,
+          "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+          "source_batch_closes": 0,
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 70.591,
+              "mutations": 3,
+              "packet_verification_ms": 2.6,
+              "selects": 23
+            }
+          ],
+          "writer_ready_ms": 375.982691
+        },
+        "parent": {
+          "binding_counts": {
+            "authorized": 2,
+            "prefix": 1
+          },
+          "bytes": 4990,
+          "commits": 23,
+          "first_jev_ms": 202.74399,
+          "jev_calls": 1,
+          "local_transport_ms": 434.17522,
+          "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+          "source_batch_closes": 0,
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 67.982,
+              "mutations": 3,
+              "packet_verification_ms": 3.1,
+              "selects": 23
+            }
+          ],
+          "writer_ready_ms": 371.273113
+        }
+      },
+      "exact_parity": true
+    },
+    "anchored-reverse": {
+      "arms": {
+        "candidate": {
+          "binding_counts": {
+            "authorized": 1,
+            "prefix": 1
+          },
+          "bytes": 4990,
+          "commits": 23,
+          "first_jev_ms": 207.870752,
+          "jev_calls": 1,
+          "local_transport_ms": 444.977503,
+          "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+          "source_batch_closes": 0,
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 65.936,
+              "mutations": 3,
+              "packet_verification_ms": 3.0,
+              "selects": 23
+            }
+          ],
+          "writer_ready_ms": 378.055397
+        },
+        "parent": {
+          "binding_counts": {
+            "authorized": 2,
+            "prefix": 1
+          },
+          "bytes": 4990,
+          "commits": 23,
+          "first_jev_ms": 210.355924,
+          "jev_calls": 1,
+          "local_transport_ms": 442.598009,
+          "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+          "source_batch_closes": 0,
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 65.556,
+              "mutations": 3,
+              "packet_verification_ms": 2.9,
+              "selects": 23
+            }
+          ],
+          "writer_ready_ms": 380.119361
+        }
+      },
+      "exact_parity": true
+    },
+    "large": {
+      "arms": {
+        "candidate": {
+          "binding_counts": {
+            "authorized": 1,
+            "prefix": 1
+          },
+          "bytes": 89836,
+          "commits": 69,
+          "first_jev_ms": 208.126057,
+          "jev_calls": 5,
+          "local_transport_ms": 914.364085,
+          "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+          "source_batch_closes": 1,
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 80.775,
+              "mutations": 3,
+              "packet_verification_ms": 10.1,
+              "selects": 23
+            }
+          ],
+          "writer_ready_ms": 846.846862
+        },
+        "parent": {
+          "binding_counts": {
+            "authorized": 2,
+            "prefix": 1
+          },
+          "bytes": 89836,
+          "commits": 69,
+          "first_jev_ms": 202.71666,
+          "jev_calls": 5,
+          "local_transport_ms": 906.611824,
+          "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+          "source_batch_closes": 1,
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 78.826,
+              "mutations": 3,
+              "packet_verification_ms": 10.7,
+              "selects": 23
+            }
+          ],
+          "writer_ready_ms": 840.645883
+        }
+      },
+      "exact_parity": true
+    },
+    "large-reverse": {
+      "arms": {
+        "candidate": {
+          "binding_counts": {
+            "authorized": 1,
+            "prefix": 1
+          },
+          "bytes": 89836,
+          "commits": 69,
+          "first_jev_ms": 227.58908,
+          "jev_calls": 5,
+          "local_transport_ms": 1216.543267,
+          "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+          "source_batch_closes": 1,
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 81.051,
+              "mutations": 3,
+              "packet_verification_ms": 7.3,
+              "selects": 23
+            }
+          ],
+          "writer_ready_ms": 1147.492133
+        },
+        "parent": {
+          "binding_counts": {
+            "authorized": 2,
+            "prefix": 1
+          },
+          "bytes": 89836,
+          "commits": 69,
+          "first_jev_ms": 214.159914,
+          "jev_calls": 5,
+          "local_transport_ms": 923.313655,
+          "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+          "source_batch_closes": 1,
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 76.843,
+              "mutations": 3,
+              "packet_verification_ms": 8.4,
+              "selects": 23
+            }
+          ],
+          "writer_ready_ms": 856.820536
+        }
+      },
+      "exact_parity": true
+    },
+    "large-reverse-warm": {
+      "arms": {
+        "candidate": {
+          "binding_counts": {
+            "authorized": 1,
+            "prefix": 1
+          },
+          "bytes": 89836,
+          "commits": 69,
+          "first_jev_ms": 233.395367,
+          "jev_calls": 5,
+          "local_transport_ms": 1043.263183,
+          "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+          "source_batch_closes": 1,
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 78.004,
+              "mutations": 3,
+              "packet_verification_ms": 8.8,
+              "selects": 23
+            }
+          ],
+          "writer_client_setup_ms": 84.772756,
+          "writer_ready_ms": 972.142117
+        },
+        "parent": {
+          "binding_counts": {
+            "authorized": 2,
+            "prefix": 1
+          },
+          "bytes": 89836,
+          "commits": 69,
+          "first_jev_ms": 219.448311,
+          "jev_calls": 5,
+          "local_transport_ms": 935.019256,
+          "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+          "source_batch_closes": 1,
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 79.923,
+              "mutations": 3,
+              "packet_verification_ms": 11.3,
+              "selects": 23
+            }
+          ],
+          "writer_client_setup_ms": 0.126902,
+          "writer_ready_ms": 867.880467
+        }
+      },
+      "exact_parity": true
+    },
+    "reopen": {
+      "arms": {
+        "candidate": {
+          "binding_counts": {
+            "authorized": 2,
+            "prefix": 2
+          },
+          "commits": 111,
+          "reopened_excerpt_sha256": "e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d",
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 79.224,
+              "mutations": 3,
+              "packet_verification_ms": 10.2,
+              "selects": 23
+            },
+            {
+              "commits": 1,
+              "elapsed_ms": 82.907,
+              "mutations": 3,
+              "packet_verification_ms": 11.8,
+              "selects": 23
+            }
+          ]
+        },
+        "parent": {
+          "binding_counts": {
+            "authorized": 4,
+            "prefix": 2
+          },
+          "commits": 111,
+          "reopened_excerpt_sha256": "e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d",
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 83.135,
+              "mutations": 3,
+              "packet_verification_ms": 13.0,
+              "selects": 23
+            },
+            {
+              "commits": 1,
+              "elapsed_ms": 85.106,
+              "mutations": 3,
+              "packet_verification_ms": 14.2,
+              "selects": 23
+            }
+          ]
+        }
+      },
+      "exact_parity": true
+    },
+    "writer-off": {
+      "arms": {
+        "candidate": {
+          "binding_counts": {
+            "authorized": 1,
+            "prefix": 1
+          },
+          "bytes": 6746,
+          "commits": 68,
+          "first_jev_ms": 207.239304,
+          "jev_calls": 5,
+          "local_transport_ms": 884.151912,
+          "packet_sha256": "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c",
+          "source_batch_closes": 1,
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 72.742,
+              "mutations": 3,
+              "packet_verification_ms": 4.7,
+              "selects": 23
+            }
+          ],
+          "writer_ready_ms": 819.166426
+        },
+        "parent": {
+          "binding_counts": {
+            "authorized": 2,
+            "prefix": 1
+          },
+          "bytes": 6746,
+          "commits": 68,
+          "first_jev_ms": 227.936109,
+          "jev_calls": 5,
+          "local_transport_ms": 1187.139921,
+          "packet_sha256": "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c",
+          "source_batch_closes": 1,
+          "writer_admissions": [
+            {
+              "commits": 1,
+              "elapsed_ms": 72.366,
+              "mutations": 3,
+              "packet_verification_ms": 6.1,
+              "selects": 23
+            }
+          ],
+          "writer_ready_ms": 1121.976752
+        }
+      },
+      "exact_parity": true
+    }
+  },
+  "ordinary_signed_in": {
+    "build_anchored": {
+      "browser_ms": {
+        "context_ready": 3887.6,
+        "dispatch": 17.0,
+        "first_usable": 6808.0,
+        "saved_dom": 8476.5,
+        "terminal": 8123.7
+      },
+      "cost": {
+        "priced_call_count": 0,
+        "status": "unavailable",
+        "unpriced_call_count": 3,
+        "usd": null
+      },
+      "jev_calls": 2,
+      "post_ms": {
+        "durable_completion": 7974.0,
+        "first_jev": 1600.7,
+        "terminal_delivery": 8011.6,
+        "writer_dispatch": 4748.2,
+        "writer_ready": 4351.0
+      },
+      "record_digests": {
+        "app_companion": null,
+        "post": "f2d324447d65f11f0fffab2986298babbc3e4fc89db1e34e165a5b15ee0b3795",
+        "trace": "62b62b6cfb770d51e470b1af2770a568bb55f9c39c559c01d645768928c4e00c"
+      },
+      "reopened_support": {
+        "method": "saved-page title",
+        "presented": 0,
+        "verified_after_reload": 0
+      },
+      "retained_app_tags": {
+        "commit": 37,
+        "sql_mutation": 40,
+        "sql_select": 387
+      },
+      "retained_preparation_and_read_marks": {},
+      "status": "ok",
+      "trace_id": "agent-trace-67fe876528d5",
+      "trace_ingress_offset_ms": 122.7,
+      "trace_shapes": {
+        "reported": {
+          "complete": true,
+          "original_app_storage_operations": 30,
+          "original_jev_transport_attempts": 2,
+          "original_model_calls": 3,
+          "original_retrieval_work_intervals": 30,
+          "original_spans": 52,
+          "scope": "allowlisted_metadata"
+        },
+        "retained": {
+          "app_storage": 30,
+          "jev_transport": 2,
+          "retrieval_work": 30,
+          "spans": 52
+        }
+      },
+      "turn_id": "10f778ea-1216-4816-9319-2b435e03a699",
+      "usage": {
+        "available": true,
+        "cache_write_input_tokens": null,
+        "cached_input_tokens": null,
+        "input_tokens": 2709,
+        "model_call_count": 3,
+        "output_tokens": 549,
+        "reasoning_tokens": null,
+        "status": "reported",
+        "total_tokens": 3258,
+        "uncached_input_tokens": null,
+        "usage_reported_call_count": 3
+      },
+      "writer_admission": {
+        "decode_intervals_ms": [
+          [
+            3760.574,
+            3764.26
+          ]
+        ],
+        "end_offset_ms": 4047.011,
+        "full_binding_intervals_ms": [
+          [
+            3781.594,
+            3788.308
+          ]
+        ],
+        "operation": "authorize_pending_build_writer",
+        "overlapping_driver_intervals": [],
+        "packet_verification_ms": 13.919,
+        "packet_verification_offsets_ms": [
+          3790.412,
+          3804.331
+        ],
+        "retained_child_intervals": 45,
+        "start_offset_ms": 3715.933
+      },
+      "writer_host_trace_intervals_ms": {
+        "writer_client_setup": [
+          3679.4,
+          3689.5
+        ],
+        "writer_packet_composition": [
+          3660.3,
+          3679.0
+        ],
+        "writer_work_commitment": [
+          3706.8,
+          3715.5
+        ]
+      }
+    },
+    "build_source": {
+      "browser_ms": {
+        "context_ready": 35543.7,
+        "dispatch": 6.1,
+        "first_usable": 45768.7,
+        "saved_dom": 56652.8,
+        "terminal": 56125.0
+      },
+      "cost": {
+        "priced_call_count": 0,
+        "status": "unavailable",
+        "unpriced_call_count": 6,
+        "usd": null
+      },
+      "jev_calls": 5,
+      "post_ms": {
+        "durable_completion": 55255.5,
+        "first_jev": 1905.6,
+        "terminal_delivery": 55976.9,
+        "writer_dispatch": 41696.1,
+        "writer_ready": 40339.1
+      },
+      "record_digests": {
+        "app_companion": "7e8aa8a0d54a126892ffeb5dbadd8be9809897334c6f5a856622d62e8fdfbade",
+        "post": "0751b25df78172fcffa00129a8eb88c7b91709ffb88067092899b10a243658c7",
+        "trace": "bf3c365ed89894ccbb77cbf0ef1881c236056d19ffeb89d5cb674b3ee263c070"
+      },
+      "reopened_support": {
+        "method": "original document and supporting words",
+        "presented": 4,
+        "verified_after_reload": 4
+      },
+      "retained_app_tags": {
+        "commit": 86,
+        "sql_mutation": 81,
+        "sql_select": 911
+      },
+      "retained_preparation_and_read_marks": {
+        "native_source_grant_group": 2,
+        "native_source_materialization": 2,
+        "settle_pending_build_source": 1
+      },
+      "status": "ok",
+      "trace_id": "agent-trace-06715c5f3c60",
+      "trace_ingress_offset_ms": 106.2,
+      "trace_shapes": {
+        "reported": {
+          "complete": false,
+          "original_app_storage_operations": 62,
+          "original_jev_transport_attempts": 5,
+          "original_model_calls": 6,
+          "original_retrieval_work_intervals": 94,
+          "original_spans": 102,
+          "scope": "allowlisted_metadata"
+        },
+        "retained": {
+          "app_storage": 62,
+          "jev_transport": 5,
+          "retrieval_work": 87,
+          "spans": 100
+        }
+      },
+      "turn_id": "69bf0189-04e2-48d6-913b-5333f42b4995",
+      "usage": {
+        "available": true,
+        "cache_write_input_tokens": null,
+        "cached_input_tokens": null,
+        "input_tokens": 30891,
+        "model_call_count": 6,
+        "output_tokens": 6308,
+        "reasoning_tokens": null,
+        "status": "reported",
+        "total_tokens": 37199,
+        "uncached_input_tokens": null,
+        "usage_reported_call_count": 6
+      },
+      "writer_admission": {
+        "decode_intervals_ms": [
+          [
+            36196.864,
+            36359.023
+          ]
+        ],
+        "end_offset_ms": 39698.416,
+        "full_binding_intervals_ms": [
+          [
+            36382.849,
+            36739.362
+          ]
+        ],
+        "operation": "authorize_pending_build_writer",
+        "overlapping_driver_intervals": [],
+        "packet_verification_ms": 1170.861,
+        "packet_verification_offsets_ms": [
+          36744.413,
+          37915.274
+        ],
+        "retained_child_intervals": 45,
+        "start_offset_ms": 36035.274
+      },
+      "writer_host_trace_intervals_ms": {
+        "writer_client_setup": [
+          34063.7,
+          35370.5
+        ],
+        "writer_packet_composition": [
+          32919.4,
+          34063.3
+        ],
+        "writer_work_commitment": [
+          35452.9,
+          36033.7
+        ]
+      }
+    },
+    "plan_anchored": {
+      "browser_ms": {
+        "context_ready": null,
+        "dispatch": 228.5,
+        "first_usable": 18041.3,
+        "saved_dom": 18041.3,
+        "terminal": 17694.1
+      },
+      "cost": {
+        "priced_call_count": 0,
+        "status": "unavailable",
+        "unpriced_call_count": 3,
+        "usd": null
+      },
+      "jev_calls": 2,
+      "post_ms": {
+        "durable_completion": 17211.7,
+        "first_jev": 2107.7,
+        "terminal_delivery": 17328.4,
+        "writer_dispatch": 14027.8,
+        "writer_ready": 12663.7
+      },
+      "record_digests": {
+        "app_companion": null,
+        "post": "d7d2bf27c24207b9601c3061379c51eefedada74de743f2ae63baff3b6ae6b59",
+        "trace": "2e2a7ab802d4e173c3bd92e0d991d985da11e6b654d7ebcffbd3aafa8f96e5da"
+      },
+      "reopened_support": {
+        "method": "committed Plan quote",
+        "presented": 1,
+        "verified_after_reload": 1
+      },
+      "retained_app_tags": {
+        "commit": 35,
+        "sql_mutation": 26,
+        "sql_select": 205
+      },
+      "retained_preparation_and_read_marks": {},
+      "status": "ok",
+      "trace_id": "agent-trace-73327fee080b",
+      "trace_ingress_offset_ms": 98.7,
+      "trace_shapes": {
+        "reported": {
+          "complete": true,
+          "original_app_storage_operations": 24,
+          "original_jev_transport_attempts": 2,
+          "original_model_calls": 3,
+          "original_retrieval_work_intervals": 46,
+          "original_spans": 55,
+          "scope": "allowlisted_metadata"
+        },
+        "retained": {
+          "app_storage": 24,
+          "jev_transport": 2,
+          "retrieval_work": 46,
+          "spans": 55
+        }
+      },
+      "turn_id": "084e0b41-6b36-4f11-ad75-6a83a32d8418",
+      "usage": {
+        "available": true,
+        "cache_write_input_tokens": null,
+        "cached_input_tokens": null,
+        "input_tokens": 8150,
+        "model_call_count": 3,
+        "output_tokens": 1129,
+        "reasoning_tokens": null,
+        "status": "reported",
+        "total_tokens": 9279,
+        "uncached_input_tokens": null,
+        "usage_reported_call_count": 3
+      },
+      "writer_admission": {
+        "decode_intervals_ms": [],
+        "end_offset_ms": 12148.497,
+        "full_binding_intervals_ms": [
+          [
+            11345.362,
+            11475.62
+          ]
+        ],
+        "operation": "authorize_native_writer",
+        "overlapping_driver_intervals": [],
+        "packet_verification_ms": 167.31,
+        "packet_verification_offsets_ms": [
+          11478.699,
+          11646.009
+        ],
+        "retained_child_intervals": 32,
+        "start_offset_ms": 11222.838
+      },
+      "writer_host_trace_intervals_ms": {
+        "writer_client_setup": [
+          11169.7,
+          11190.4
+        ],
+        "writer_packet_composition": [
+          9567.4,
+          11168.6
+        ]
+      }
+    },
+    "play_source": {
+      "browser_ms": {
+        "context_ready": null,
+        "dispatch": 1.8,
+        "first_usable": 25366.6,
+        "saved_dom": 25366.6,
+        "terminal": 25101.3
+      },
+      "cost": {
+        "priced_call_count": 0,
+        "status": "unavailable",
+        "unpriced_call_count": 4,
+        "usd": null
+      },
+      "jev_calls": 3,
+      "post_ms": {
+        "durable_completion": 24828.8,
+        "first_jev": 2102.8,
+        "terminal_delivery": 25050.7,
+        "writer_dispatch": 16896.3,
+        "writer_ready": 16083.8
+      },
+      "record_digests": {
+        "app_companion": null,
+        "post": "2c2b65994e3fb8b19936c5a7ebfac7c3d2a88ec04aec0ec480a5a69fb8100780",
+        "trace": "2160efb3a81c19c1fdc171a9a076151dbb632e7a4e4c7f9f890e797321372032"
+      },
+      "reopened_support": {
+        "method": "original document and supporting words",
+        "presented": 3,
+        "verified_after_reload": 3
+      },
+      "retained_app_tags": {
+        "commit": 56,
+        "sql_mutation": 58,
+        "sql_select": 492
+      },
+      "retained_preparation_and_read_marks": {
+        "native_source_grant_group": 2,
+        "native_source_materialization": 2,
+        "record_play_source_preparation": 2
+      },
+      "status": "ok",
+      "trace_id": "agent-trace-c398abda8bc4",
+      "trace_ingress_offset_ms": 105.7,
+      "trace_shapes": {
+        "reported": {
+          "complete": true,
+          "original_app_storage_operations": 44,
+          "original_jev_transport_attempts": 3,
+          "original_model_calls": 4,
+          "original_retrieval_work_intervals": 79,
+          "original_spans": 80,
+          "scope": "allowlisted_metadata"
+        },
+        "retained": {
+          "app_storage": 44,
+          "jev_transport": 3,
+          "retrieval_work": 79,
+          "spans": 80
+        }
+      },
+      "turn_id": "31eab0df-bc3e-4e8a-b6e9-dff841a9110c",
+      "usage": {
+        "available": true,
+        "cache_write_input_tokens": null,
+        "cached_input_tokens": null,
+        "input_tokens": 22726,
+        "model_call_count": 4,
+        "output_tokens": 4193,
+        "reasoning_tokens": null,
+        "status": "reported",
+        "total_tokens": 26919,
+        "uncached_input_tokens": null,
+        "usage_reported_call_count": 4
+      },
+      "writer_admission": {
+        "decode_intervals_ms": [
+          [
+            14897.087,
+            15019.727
+          ]
+        ],
+        "end_offset_ms": 15863.018,
+        "full_binding_intervals_ms": [
+          [
+            15028.108,
+            15149.369
+          ]
+        ],
+        "operation": "authorize_native_writer",
+        "overlapping_driver_intervals": [],
+        "packet_verification_ms": 246.077,
+        "packet_verification_offsets_ms": [
+          15159.602,
+          15405.679
+        ],
+        "retained_child_intervals": 39,
+        "start_offset_ms": 14789.506
+      },
+      "writer_host_trace_intervals_ms": {
+        "writer_client_setup": [
+          14763.2,
+          14771.3
+        ],
+        "writer_packet_composition": [
+          14488.3,
+          14762.9
+        ]
+      }
+    }
+  },
+  "release": {
+    "activate_run": 47187778323,
+    "capacity_followup": "https://github.com/Drakosfire/DungeonMindBuddy/issues/3560#issuecomment-7390291813",
+    "image_config": "sha256:e680400145f607cb4fb6b7d309b402bcc1d2ae1c1a047a8c710c8cee93b80253",
+    "publish_run": 47187280166,
+    "registry_manifest": "sha256:0476168e49ff1c89eaf74e47e4d37712a7cc2339bc2db84736373230c17ad13b",
+    "revision": "bfac9acea461fa9f04b6ebd321cd358db65671de",
+    "runtime_pr": 5802,
+    "successful_attempt": 2
+  },
+  "reverse_large_setup_ms": {
+    "candidate": 258.3,
+    "parent": 0.1,
+    "precision": "0.1 ms from detailed host trace"
+  }
+}
