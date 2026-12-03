@@ -593,14 +593,20 @@ def test_retrieval_work_keeps_occurrence_offsets_and_failure_in_bounded_log_only
 
 
 def assert_writer_completion_trace(trace):
-    [completion] = [row for row in trace["app_storage"] if row["operation"] == "writer_completion"]
-    names = ("writer_claim_shutdown", "writer_rules_completion", "writer_output_normalization",
+    app = trace["app_storage"]
+    [draft] = [row for row in app if row["operation"] == "writer_draft_capture"]
+    [usage] = [row for row in app if row["operation"] == "writer_usage_capture"]
+    [completion] = [row for row in app if row["operation"] == "writer_completion"]
+    names = ("writer_client_close", "writer_claim_shutdown", "writer_rules_completion", "writer_output_normalization",
              "writer_answer_context", "writer_result_acceptance")
-    shutdown, rules, output, capture, accept = [
+    close, shutdown, rules, output, capture, accept = [
         next(row for row in trace["retrieval_work"] if row["operation"] == name) for name in names
     ]
-    assert not any(row["failed"] for row in (completion, shutdown, rules, output, capture, accept))
+    assert not any(row["failed"] for row in (draft, usage, close, completion, shutdown, rules, output, capture, accept))
     assert (trace["writer_timing"]["reply_captured_offset_ms"]
+            <= draft["start_offset_ms"] <= draft["end_offset_ms"]
+            <= usage["start_offset_ms"] <= usage["end_offset_ms"]
+            <= close["start_offset_ms"] <= close["end_offset_ms"]
             <= completion["start_offset_ms"] <= shutdown["start_offset_ms"]
             <= shutdown["end_offset_ms"] <= rules["start_offset_ms"]
             <= output["start_offset_ms"] <= output["end_offset_ms"]

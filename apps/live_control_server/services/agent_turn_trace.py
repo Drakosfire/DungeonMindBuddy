@@ -65,6 +65,7 @@ _WRITER_WORK_OPERATIONS = frozenset({
     "writer_rules_claim_lock_wait",
     "writer_rules_owner_binding",
     "writer_rules_ledger_reload",
+    "writer_client_close",
     "writer_claim_shutdown",
     "writer_rules_completion",
     "writer_output_normalization",

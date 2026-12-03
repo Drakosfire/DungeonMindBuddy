@@ -57,6 +57,20 @@ def stage_graph(adapter):
     return PlanJevWriter(adapter,proof,rules)
 
 
+@pytest.fixture
+def writer_trace(plan_adapter, monkeypatch):
+    from apps.live_control_server.services import agent_turn_trace
+
+    traces = []
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
+        lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
+    plan_adapter.trace = agent_turn_trace.AgentTurnTraceBuilder(
+        agent_thread_id=None, turn_id=plan_adapter.request.turn_id,
+        runtime="test", backend="test", mode="graph",
+    )
+    return traces
+
+
 def test_actual_plan_writer_accepts_source_citation_and_exact_prompt(plan_adapter):
     writer=stage_graph(plan_adapter)
     wire=WriterWire(plan_adapter,json.dumps(graph_answer()))
@@ -114,7 +128,7 @@ def test_actual_plan_writer_accepts_rules_and_no_graph(plan_adapter):
     assert rules.native.record.execution.events[-1].api_mode=='responses'
 
 
-def test_incomplete_plan_reply_is_not_sealed_accepted_or_retried(plan_adapter):
+def test_incomplete_plan_reply_is_not_sealed_accepted_or_retried(plan_adapter, writer_trace):
     writer=stage_graph(plan_adapter)
     wire=WriterWire(plan_adapter,json.dumps(graph_answer()),status='incomplete')
     with pytest.raises(GenerationEngineError): asyncio.run(writer.run(transport=wire,api_key='synthetic-not-secret'))
@@ -125,6 +139,14 @@ def test_incomplete_plan_reply_is_not_sealed_accepted_or_retried(plan_adapter):
     assert writer.output_limit_exceeded
     assert any(row.kind=='context_snapshot' and any(item.text==json.dumps(graph_answer()) for item in row.materials)
         for row in plan_adapter.context_capture.trace.observations)
+    plan_adapter.trace.finalize_and_log(status="error")
+    [trace] = writer_trace
+    [draft] = [row for row in trace["app_storage"] if row["operation"] == "writer_draft_capture"]
+    [usage] = [row for row in trace["app_storage"] if row["operation"] == "writer_usage_capture"]
+    [close] = [row for row in trace["retrieval_work"] if row["operation"] == "writer_client_close"]
+    assert not any(row["failed"] for row in (draft, usage, close))
+    assert draft["end_offset_ms"] <= usage["start_offset_ms"] <= usage["end_offset_ms"] <= close["start_offset_ms"]
+    assert not any(row["operation"] == "writer_completion" for row in trace["app_storage"])
 
 
 def test_unexpected_sdk_tool_output_cannot_be_sealed_as_empty_tool_list(plan_adapter):
@@ -137,7 +159,7 @@ def test_unexpected_sdk_tool_output_cannot_be_sealed_as_empty_tool_list(plan_ada
     assert not any(row.kind=='native_provider_outcome' for row in writer.rules.native.record.execution.events)
 
 
-def test_transport_close_failure_does_not_hide_an_already_accepted_turn(plan_adapter):
+def test_transport_close_failure_does_not_hide_an_already_accepted_turn(plan_adapter, writer_trace):
     writer=stage_graph(plan_adapter)
     class CloseFailure(WriterWire):
         async def aclose(self):
@@ -148,6 +170,13 @@ def test_transport_close_failure_does_not_hide_an_already_accepted_turn(plan_ada
         asyncio.run(writer.run(transport=wire,api_key='synthetic-not-secret'))
     turn=plan_adapter.service.list_turns(plan_adapter.world_id,plan_adapter.turn.conversation_id)[0]
     assert len(wire.calls)==1 and wire.closed and turn.status!='completed'
+    plan_adapter.trace.finalize_and_log(status="error")
+    [trace] = writer_trace
+    [usage] = [row for row in trace["app_storage"] if row["operation"] == "writer_usage_capture"]
+    [close] = [row for row in trace["retrieval_work"] if row["operation"] == "writer_client_close"]
+    assert not usage["failed"] and close["failed"]
+    assert usage["end_offset_ms"] <= close["start_offset_ms"] <= close["end_offset_ms"]
+    assert not any(row["operation"] == "writer_completion" for row in trace["app_storage"])
 
 
 def test_unused_graph_can_return_a_labeled_proposal_without_factual_connective(plan_adapter):

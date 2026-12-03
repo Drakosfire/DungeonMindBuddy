@@ -837,19 +837,22 @@ class PlanJevWriter:
                 self.call['response_service_tier'] = provider.actual_response.service_tier
             stage = 'draft'
             if not self.shared:
-                self.capture_draft(provider.actual_response)
+                with measure_storage("writer_draft_capture"):
+                    self.capture_draft(provider.actual_response)
             stage = self.failure_stage = 'capture'
             with measure_storage("writer_reply_capture"):
                 reply = self.capture(result,provider.actual_response,provider)
             self._note_timing("reply_captured")
             if self.shared:
-                from application_state.agent_conversation.native_execution import NativePlanActionV3
-                self.capture_draft(provider.actual_response, selected_text=(reply.text
-                    if type(self.adapter._broker_execution().policy.action) is NativePlanActionV3 else None))
+                with measure_storage("writer_draft_capture"):
+                    from application_state.agent_conversation.native_execution import NativePlanActionV3
+                    self.capture_draft(provider.actual_response, selected_text=(reply.text
+                        if type(self.adapter._broker_execution().policy.action) is NativePlanActionV3 else None))
             if self.call is not None:
-                self.call['duration_ms']=(perf_counter()-started)*1000
-                self.adapter.context_capture.provider_usage([self.call])
-                self._usage_recorded = True
+                with measure_storage("writer_usage_capture"):
+                    self.call['duration_ms']=(perf_counter()-started)*1000
+                    self.adapter.context_capture.provider_usage([self.call])
+                    self._usage_recorded = True
         except BaseException as exc:
             self._note_timing("failed")
             response=provider.actual_response
@@ -865,7 +868,8 @@ class PlanJevWriter:
                 'phase':'context_build' if preparation else 'provider' if stage == 'generation' else 'delivery',
                 'code':code if preparation else exc.code if isinstance(exc, _ReplyRejected) else f'plan_writer_{stage}_rejected'})
             try:
-                self.capture_draft(response)
+                with measure_storage("writer_draft_capture"):
+                    self.capture_draft(response)
             except BaseException:
                 self.adapter.context_capture.observe({'kind':'failure', 'phase':'delivery',
                     'code':'plan_writer_draft_rejected'})
@@ -873,11 +877,13 @@ class PlanJevWriter:
         finally:
             try:
                 if self.call is not None and not self._usage_recorded:
-                    self.call['duration_ms']=(perf_counter()-started)*1000
-                    self.adapter.context_capture.provider_usage([self.call])
+                    with measure_storage("writer_usage_capture"):
+                        self.call['duration_ms']=(perf_counter()-started)*1000
+                        self.adapter.context_capture.provider_usage([self.call])
             finally:
                 try:
-                    await client.aclose()
+                    with measure("writer_client_close"):
+                        await client.aclose()
                 except BaseException:
                     self._note_timing("failed")
                     self.adapter.context_capture.observe({"kind":"failure", "phase":"delivery",
