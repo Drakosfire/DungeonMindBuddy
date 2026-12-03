@@ -88,6 +88,49 @@ it("does not mount a late guest World after sign-in", async () => {
   await waitFor(() => expect(screen.queryByText("Sizzek World")).not.toBeInTheDocument());
 });
 
+it("inserts a privately retained guest image into the untitled draft", async () => {
+  vi.stubEnv("PROD", true);
+  vi.stubEnv("VITE_HOSTED_GUEST_GRAPH", "1");
+  vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "1");
+  vi.stubEnv("VITE_HOSTED_GUEST_MEDIA", "1");
+  const worldId = `guest-${"b".repeat(32)}`;
+  const assetId = "22222222-2222-4222-8222-222222222222";
+  const generatedPath = `/api/live/media/images/generate?world_id=${worldId}`;
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    if (path === "/api/auth/session") return response(401, { status: "signed_out" });
+    if (path === "/api/live/index-graph/session") return response(200, { csrf_token: "guest-csrf" });
+    if (path === "/api/live/index-graph/world") return response(200, { world_id: worldId, name: "Sizzek World" });
+    if (path.startsWith("/api/live/workspace-documents/pages/inventory")) return response(200, { schema_version: "dmb_workspace_documents_v1", records: [], campaign_tags: [] });
+    if (path === `/api/live/media/images/capabilities?world_id=${worldId}`) return response(200, {
+      configured: true, library_ready: true, storage_configured: false,
+      models: [{ id: "fixture", label: "Fixture", formats: ["png"], controls: [] }],
+    });
+    if (path === generatedPath && init?.method === "POST") return response(200, {
+      images: [{ asset_id: assetId, state: "staged", media_type: "image/png", data_url: "data:image/png;base64,AA==" }],
+      model: "fixture", prompt: "A brass key",
+    });
+    if (path === `/api/live/media/images/${assetId}/metadata`) return response(200, { asset_id: assetId, state: "staged" });
+    return response(404, { error: "Not found." });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  window.history.replaceState({}, "", "/build");
+  render(<App />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Add image" }, { timeout: 8000 }));
+  await user.type(await screen.findByRole("textbox", { name: "What would you like to see?" }, { timeout: 8000 }), "A brass key");
+  await user.click(screen.getByRole("button", { name: "Generate image", exact: true }));
+  await user.click(await screen.findByRole("button", { name: "Insert image", exact: true }));
+  const editable = screen.getByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
+  await waitFor(() => expect(editable.editor.getJSON().content?.[0]?.content?.[0]).toMatchObject({
+    type: "mediaImage", attrs: { assetId },
+  }));
+  expect(fetchMock.mock.calls.some(([path]) => String(path).endsWith(`/${assetId}/metadata`))).toBe(true);
+  const request = fetchMock.mock.calls.find(([path]) => String(path) === generatedPath);
+  expect(new Headers(request?.[1]?.headers).get("X-DMB-Index-Graph-CSRF")).toBe("guest-csrf");
+  expect(fetchMock.mock.calls.some(([path]) => String(path) === "/api/live/workspace-documents")).toBe(false);
+});
+
 it("keeps a Build starting place and navigation visible during a guest outage", async () => {
   vi.stubEnv("PROD", true);
   vi.stubEnv("VITE_HOSTED_GUEST_GRAPH", "1");

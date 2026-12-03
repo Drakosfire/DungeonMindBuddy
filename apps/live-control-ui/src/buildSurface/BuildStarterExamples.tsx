@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
+import { authenticatedApiFetch } from "../api/liveApi";
 import exampleImage from "../home/mill-at-dusk.webp";
 import { DeferredMediaImageWizard } from "../media/DeferredMediaImageWizard";
 import { MEDIA_ASSET_ID } from "../media/mediaReferences";
@@ -78,11 +79,17 @@ export function BuildStarterExamples({ editor, disabled, imageAvailable }: {
       {insertError && <p role="alert">{insertError}</p>}
     </section>
     {imageOpen && imageAvailable && <aside className="build-media-studio">
-      <DeferredMediaImageWizard selectionOnly requireSaved chooseLabel="Insert image"
+      <DeferredMediaImageWizard selectionOnly chooseLabel="Insert image"
         onClose={() => setImageOpen(false)}
-        onChoose={(image, _result, { signal }) => {
+        onChoose={async (image, _result, { signal }) => {
           signal.throwIfAborted();
-          if (image.state !== "ready" || !MEDIA_ASSET_ID.test(image.asset_id)) throw new Error("Save the image in Image Studio before inserting it.");
+          if (!MEDIA_ASSET_ID.test(image.asset_id)) throw new Error("Choose a retained image in Image Studio.");
+          const { response } = await authenticatedApiFetch(`/api/live/media/images/${image.asset_id}/metadata`, { signal });
+          const retained = response.ok ? await response.json() : null;
+          signal.throwIfAborted();
+          if (retained?.asset_id !== image.asset_id || !["staged", "ready"].includes(retained.state)) {
+            throw new Error("This image is unavailable. Choose another from Image Studio.");
+          }
           if (!insert([{ type: "paragraph", content: [{ type: "mediaImage", attrs: { assetId: image.asset_id, alt: "Scene illustration" } }] }])) {
             throw new Error("Open an editable draft before inserting the image.");
           }
