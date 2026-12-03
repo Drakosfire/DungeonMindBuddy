@@ -12,12 +12,29 @@ revision=$1
 readonly config_dir=/etc/buddy-deploy
 release="$config_dir/releases/$revision.conf"
 
-if [[ ${BUDDY_DEPLOY_LOCK_HELD:-0} == 1 ]]; then
-  [[ /proc/self/fd/9 -ef /run/lock/buddy-production-deploy.lock ]] ||
-    fail "missing inherited Buddy deployment lock"
-else
-  exec 9>/run/lock/buddy-production-deploy.lock
+if [[ ${BUDDY_DEPLOY_LOCK_HELD:-0} != 1 ]]; then
+  exec /usr/bin/python3 -c '
+import fcntl, os, stat, sys
+path = "/run/lock/buddy-production-deploy.lock"
+fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+opened, named = os.fstat(fd), os.lstat(path)
+if (not stat.S_ISREG(opened.st_mode) or opened.st_uid != os.geteuid()
+        or opened.st_mode & 0o022
+        or (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)):
+    raise SystemExit("Buddy deploy: untrusted deployment lock")
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    raise SystemExit("Buddy deploy: another Buddy deploy is active")
+os.dup2(fd, 9)
+os.set_inheritable(9, True)
+env = dict(os.environ, BUDDY_DEPLOY_LOCK_HELD="1")
+os.execve("/bin/bash", ["/bin/bash", sys.argv[1], *sys.argv[2:]], env)
+' "$0" "$@"
 fi
+[[ /proc/self/fd/9 -ef /run/lock/buddy-production-deploy.lock ]] || fail "missing inherited Buddy deployment lock"
+read -r lock_owner lock_mode < <(stat -Lc '%u %a' /proc/self/fd/9)
+[[ "$lock_owner" == "$EUID" ]] && (( (8#$lock_mode & 8#022) == 0 )) || fail "untrusted Buddy deployment lock"
 flock -n 9 || fail "another Buddy deploy is active"
 
 # These files are local operator policy, never supplied by the SSH caller.

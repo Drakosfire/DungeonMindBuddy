@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -16,6 +17,7 @@ sed -e "s|/etc/buddy-deploy|$scratch|" \
     "$src/stage-buddy-release" > "$scratch/stage"
 cat > "$scratch/bin/stat" <<'STUB'
 #!/usr/bin/env bash
+if [[ $1 == -Lc ]]; then printf '%s 600\n' "$(id -u)"; exit 0; fi
 printf '0 700\n'
 STUB
 cat > "$scratch/bin/docker" <<'STUB'
@@ -77,6 +79,11 @@ refuse() {
   grep -F -- "$1" "$scratch/stderr"
   [[ ! -s "$scratch/stdout" ]]
 }
+printf 'do not truncate\n' > "$scratch/protected"
+ln -s "$scratch/protected" "$scratch/lock"
+if run >"$scratch/stdout" 2>"$scratch/stderr"; then exit 1; fi
+[[ $(cat "$scratch/protected") == 'do not truncate' && ! -e "$record" ]]
+rm "$scratch/lock"
 (
   flock -n 9
   refuse 'another Buddy deploy is active'

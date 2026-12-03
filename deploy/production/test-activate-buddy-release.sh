@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Isolated command-contract tests for the production activator.
 set -euo pipefail
+umask 077
 
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 scratch=$(mktemp -d)
@@ -56,6 +57,7 @@ printf 'candidate_id=%s\nrollback_id=%s\n' "$candidate_id" "$rollback_id" >> "$s
 
 cat > "$scratch/bin/stat" <<'STUB'
 #!/usr/bin/env bash
+if [[ $1 == -Lc ]]; then printf '%s 600\n' "$(id -u)"; exit 0; fi
 [[ $1 == -c && $2 == '%u %a' && $3 == -- ]] || exit 91
 printf '%s\n' "$4" >> "$TEST_ROOT/policy-checks"
 printf '%s 600\n' "${TEST_OWNER:-0}"
@@ -250,6 +252,11 @@ run() {
   bash "$scratch/activate" "$candidate" > "$scratch/stdout" 2> "$scratch/stderr"
 }
 
+printf 'do not truncate\n' > "$scratch/protected"
+ln -s "$scratch/protected" "$scratch/lock"
+if run; then exit 1; fi
+[[ $(cat "$scratch/protected") == 'do not truncate' && ! -s "$scratch/activations" ]]
+rm "$scratch/lock"
 reset "$rollback_id"
 if FAIL_PUBLIC=1 run; then echo 'Failed release accepted' >&2; exit 1; fi
 [[ ! -e "$scratch/completed/$candidate" ]]

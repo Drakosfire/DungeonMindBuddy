@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -32,9 +33,27 @@ if flock -n "$TEST_ROOT/lock" true; then exit 97; fi
 printf 'stage\n' >> "$TEST_ROOT/calls"
 exit "${TEST_STAGE_EXIT:-0}"
 MOCK
+cat > "$scratch/deploy-buddy-app-fence" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $BUDDY_DEPLOY_LOCK_HELD == 1 && /proc/self/fd/9 -ef $TEST_ROOT/lock ]]
+cat > "$TEST_ROOT/fence-input"
+MOCK
 sed 's/stage\\n/activate\\n/' "$scratch/stage-buddy-release" > "$scratch/activate-buddy-release"
-chmod +x "$scratch/"{docker,stage-buddy-release,activate-buddy-release}
+chmod +x "$scratch/"{docker,stage-buddy-release,activate-buddy-release,deploy-buddy-app-fence}
 
+printf 'do not truncate\n' > "$scratch/protected"
+ln -s "$scratch/protected" "$scratch/lock"
+if bash "$scratch/deploy" "$request" >"$scratch/stdout" 2>"$scratch/stderr"; then exit 1; fi
+[[ $(cat "$scratch/protected") == 'do not truncate' && ! -e "$scratch/calls" ]]
+rm "$scratch/lock"
+sed 's/opened.st_uid != os.geteuid()/opened.st_uid != os.geteuid() + 1/' "$scratch/deploy" > "$scratch/foreign-deploy"
+if bash "$scratch/foreign-deploy" "$request" >"$scratch/stdout" 2>"$scratch/stderr"; then exit 1; fi
+grep -F 'untrusted deployment lock' "$scratch/stderr"
+[[ ! -e "$scratch/calls" ]]
+fence_request="app-fence $candidate $candidate_id $candidate_id $rollback $rollback_id ${candidate_id#sha256:}"
+printf 'sealed packet input' | bash "$scratch/deploy" "$fence_request"
+[[ $(cat "$scratch/fence-input") == 'sealed packet input' ]]
 if bash "$scratch/deploy" "$request extra"; then exit 1; fi
 if bash "$scratch/deploy" "$request"$'\nextra'; then exit 1; fi
 if TEST_HEALTH=unhealthy bash "$scratch/deploy" "$request"; then exit 1; fi
