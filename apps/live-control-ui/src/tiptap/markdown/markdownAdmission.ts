@@ -1,7 +1,7 @@
 import {parseWorkPlanFence,workPlanIdentity} from "../../surface/workPlans/workPlanReference";
 import {parseTableFence} from "../../preparedTables/tableGrammar";
 import { webSourceHref, validWebSourceTitle } from "./webSourceHref";
-import { mediaAssetId, imagePresentation } from "../../media/mediaReferences";
+import { mediaAssetId, imagePresentation, STARTER_ILLUSTRATION, starterIllustrationMarkdown } from "../../media/mediaReferences";
 import type {
   Blockquote,
   Heading,
@@ -334,6 +334,9 @@ function visitInlineNode(node: PhrasingContent, state: VisitorState): TiptapNode
       return sourceTextNodes(node, state);
     }
     case "image": {
+      if (node.url === STARTER_ILLUSTRATION && !node.title && starterIllustrationMarkdown(node.alt)) {
+        return [{ type: "starterIllustration", attrs: { alt: node.alt } }];
+      }
       const assetId = mediaAssetId(node.url);
       const presentation = imagePresentation(node.title);
       if (assetId && (!node.title || presentation) && node.alt?.trim() && !/[\r\n]/.test(node.alt)) return [{type:"mediaImage",attrs:{assetId,alt:node.alt,...(presentation ?? {})}}];

@@ -14,3 +14,12 @@ export function mediaMarkdown(assetId: string, alt: string, width?: unknown, col
   const title = explicit ? ` "dmb-image:v1 width=${width} collapsed=${collapsed}"` : '';
   return `![${alt.replace(/[\\\[\]*_`<>]/g, '\\$&')}](dmb-media:${assetId}${title})`;
 }
+
+// This exact destination maps to a bundled illustration. It never loads a
+// user-supplied URL and does not grant access to the managed image library.
+export const STARTER_ILLUSTRATION = "dmb-illustration:mill-at-dusk";
+
+export function starterIllustrationMarkdown(alt: unknown): string | null {
+  if (typeof alt !== "string" || !alt.trim() || /[\r\n]/.test(alt)) return null;
+  return `![${alt.replace(/[\\\[\]*_`<>]/g, "\\$&")}](${STARTER_ILLUSTRATION})`;
+}

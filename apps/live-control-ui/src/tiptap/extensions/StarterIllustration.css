@@ -1,0 +1,11 @@
+.document-starter-illustration {
+  display: block;
+  max-inline-size: min(100%, 34rem);
+  max-block-size: 17rem;
+  object-fit: contain;
+  border-radius: .35rem;
+}
+.document-starter-illustration.ProseMirror-selectednode {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 3px;
+}
