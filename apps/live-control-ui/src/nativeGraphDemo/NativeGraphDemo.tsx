@@ -88,7 +88,7 @@ interface LayoutState {
 
 type PendingStatus = "none" | "prepare_retry" | "not_sent" | "preparing" | "checking" | "not_found" | "rejected" | "unknown" | "prepared";
 type NoticeKind = "success" | "info" | "warning" | "error";
-interface Notice { readonly kind: NoticeKind; readonly text: string; readonly accessDenied?: boolean; readonly guestSessionExpired?: boolean }
+interface Notice { readonly kind: NoticeKind; readonly text: string; readonly accessDenied?: boolean }
 
 const EMPTY_DRAFT: DemoFormDraft = {
   objectName: "",
@@ -471,11 +471,11 @@ export interface NativeGraphDemoProps {
   readonly entityOnlyDetails?: boolean;
   readonly readOnly?: boolean;
   /** Extra release-local evidence for a selected guest point. */
-  readonly guestSessionRecovery?: ReactNode;
+  readonly renderGuestStart?: (retry: () => void, pending: boolean) => ReactNode;
   readonly renderGuestNodeDetails?: (nodeId: string, onExplore: (nodeId: string) => void) => ReactNode;
 }
 
-export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "playground", worldTitle, stateScopeId, openBuildHref, entityOnlyDetails = false, readOnly: requestedReadOnly = false, renderGuestNodeDetails, guestSessionRecovery }: NativeGraphDemoProps) {
+export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "playground", worldTitle, stateScopeId, openBuildHref, entityOnlyDetails = false, readOnly: requestedReadOnly = false, renderGuestNodeDetails, renderGuestStart }: NativeGraphDemoProps) {
   const readOnly = requestedReadOnly || mode === "guest";
   const api = useMemo(() => providedApi ?? (mode !== "playground" ? MISSING_MANAGED_API : createNativeGraphDemoApi()), [mode, providedApi]);
   const [graph, setGraph] = useState<NativeGraph | null>(null);
@@ -1024,8 +1024,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     }).catch((error: unknown) => {
       if (!ownsMount(owner) || graphRequest !== graphRequestGenerationRef.current) return;
       setLoading(false);
-      setNotice({ kind: "error", text: describeError(error), accessDenied: isGraphAccessDenied(error),
-        guestSessionExpired: asApiError(error)?.code === "session_expired" });
+      setNotice({ kind: "error", text: describeError(error), accessDenied: isGraphAccessDenied(error) });
     });
     return () => {
       controller.abort();
@@ -1059,7 +1058,6 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         kind: "error",
         text: `The latest graph could not be loaded. Your draft is unchanged: ${describeError(error)}`,
         accessDenied: isGraphAccessDenied(error),
-        guestSessionExpired: asApiError(error)?.code === "session_expired",
       });
     } finally {
       if (refreshControllerRef.current === controller) {
@@ -1634,6 +1632,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   }
 
   if (!graph) {
+    if (renderGuestStart) return renderGuestStart(() => void refreshGraph(), refreshing);
     const accessDenied = mode === "managed" && notice?.accessDenied;
     return (
       <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
@@ -1643,7 +1642,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
           <h1 id="native-demo-title">{accessDenied ? "Graph access unavailable" : "The graph is not available yet"}</h1>
           <p role="alert">{notice?.text ?? (embedded ? mode === "managed" ? `Buddy could not open ${worldTitle?.trim() || "the selected World"} right now.` : "Buddy could not open the private playground right now." : "The isolated DungeonMind service has not returned a graph.")}</p>
           <div className="native-demo-error-actions">
-            {notice?.guestSessionExpired && guestSessionRecovery ? guestSessionRecovery : mode !== "managed" || stateScopeId ? <button className="native-demo-button native-demo-button--light" type="button" onClick={() => void refreshGraph()} disabled={refreshing}>
+            {mode !== "managed" || stateScopeId ? <button className="native-demo-button native-demo-button--light" type="button" onClick={() => void refreshGraph()} disabled={refreshing}>
               {refreshing ? "Checking…" : "Try again"}
             </button> : null}
             {mode === "managed" && stateScopeId && openBuildHref && !accessDenied ? (

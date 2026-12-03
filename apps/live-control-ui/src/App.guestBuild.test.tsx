@@ -14,7 +14,7 @@ function response(status: number, payload: unknown): Response {
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
-it("opens the existing Build surface for a signed-out guest World", async () => {
+it.each([false, true])("opens the existing Build workspace with expired cookie: %s", async expired => {
   vi.stubEnv("PROD", true);
   vi.stubEnv("VITE_HOSTED_GUEST_GRAPH", "1");
   vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "1");
@@ -22,7 +22,9 @@ it("opens the existing Build surface for a signed-out guest World", async () => 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     if (path === "/api/auth/session") return response(401, { status: "signed_out" });
-    if (path === "/api/live/index-graph/session") return response(200, { csrf_token: "guest-csrf" });
+    if (path === "/api/live/index-graph/session") return expired
+      ? response(401, { code: "session_expired" }) : response(200, { csrf_token: "guest-csrf" });
+    if (path === "/api/live/index-graph/session?restart_expired=1") return response(200, { csrf_token: "guest-csrf" });
     if (path === "/api/live/index-graph/world") return response(200, { world_id: worldId, name: "Sizzek World" });
     if (path.startsWith("/api/live/workspace-documents/pages/inventory")) return response(200, { schema_version: "dmb_workspace_documents_v1", records: [], campaign_tags: [] });
     if (path === "/api/live/workspace-documents" && init?.method === "POST") return response(200, {
@@ -40,6 +42,7 @@ it("opens the existing Build surface for a signed-out guest World", async () => 
   expect(await screen.findByRole("navigation", { name: /navigation/i })).toBeInTheDocument();
   await waitFor(() => expect(fetchMock.mock.calls.some(([path]) => String(path).startsWith("/api/live/workspace-documents/pages/inventory"))).toBe(true));
   expect(screen.queryByRole("heading", { name: "Sign in to DungeonMind" })).not.toBeInTheDocument();
+  expect(fetchMock.mock.calls.filter(([path]) => String(path).includes("restart_expired"))).toHaveLength(expired ? 1 : 0);
   expect(fetchMock.mock.calls.some(([path]) => String(path) === "/api/live/world-containers")).toBe(false);
   const user = userEvent.setup();
   await user.click(await screen.findByTestId("build-document-create-open"));
@@ -76,7 +79,7 @@ it("does not mount a late guest World after sign-in", async () => {
   await waitFor(() => expect(screen.queryByText("Sizzek World")).not.toBeInTheDocument());
 });
 
-it("keeps navigation visible when the guest World is unavailable", async () => {
+it("keeps a Build starting place and navigation visible during a guest outage", async () => {
   vi.stubEnv("PROD", true);
   vi.stubEnv("VITE_HOSTED_GUEST_GRAPH", "1");
   vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "1");
@@ -84,7 +87,7 @@ it("keeps navigation visible when the guest World is unavailable", async () => {
     ? response(401, { status: "signed_out" }) : response(503, { error: "unavailable" })));
   window.history.replaceState({}, "", "/build");
   render(<App />);
-  expect(await screen.findByRole("heading", { name: "World selection unavailable" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Start with a page" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Graph" })).toHaveAttribute("href", "/graph");
-  expect(screen.getByRole("button", { name: "Retry selection" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Open the example" })).toBeInTheDocument();
 });

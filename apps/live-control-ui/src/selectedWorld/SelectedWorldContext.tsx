@@ -1,4 +1,4 @@
-import { clearGuestBuildSession, GuestSessionExpiredError, openGuestBuildWorld } from "../guestWorld/guestBuildSession";
+import { clearGuestBuildSession, openGuestBuildWorld } from "../guestWorld/guestBuildSession";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { getExtractionRun, getHostedWorldContainer, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocumentAny, listWorldContainers } from "../api/liveApi";
@@ -19,7 +19,7 @@ export interface VerifiedManagedWorld {
 export type SelectedWorldState =
   | { kind: "legacy" }
   | { kind: "loading"; requestedWorldId: string | null }
-  | { kind: "error"; message: string; guestSessionExpired?: boolean }
+  | { kind: "error"; message: string }
   | VerifiedManagedWorld;
 
 const SelectedWorldContext = createContext<SelectedWorldState>({ kind: "legacy" });
@@ -291,9 +291,10 @@ export function GuestBuildWorldProvider({ locationSnapshot, children }: { locati
     setState({ kind: "loading", requestedWorldId: null });
     void (async () => {
       try {
-        const world = await openGuestBuildWorld(controller.signal);
-        guestWorldRef.current = world.worldId;
         const selection = requestedWorldSelection(locationSnapshot);
+        const resumeExactSelection = selection.explicit || Boolean(selection.documentId || selection.runId);
+        const world = await openGuestBuildWorld(controller.signal, !resumeExactSelection);
+        guestWorldRef.current = world.worldId;
         if (selection.explicit && selection.worldId !== world.worldId) throw new Error("This document belongs to another World.");
         if (selection.documentId) {
           const document = await getWorkspaceDocumentAny(selection.documentId);
@@ -309,7 +310,6 @@ export function GuestBuildWorldProvider({ locationSnapshot, children }: { locati
         if (!controller.signal.aborted) setState({
           kind: "error",
           message: error instanceof Error ? error.message : "Guest World unavailable.",
-          guestSessionExpired: error instanceof GuestSessionExpiredError,
         });
       }
     })();

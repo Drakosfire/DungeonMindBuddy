@@ -10,8 +10,9 @@ own World.
    Sizzek. Follow the relationship to Sizzek’s Carnival.
 2. Open **Build → Open document → All documents → Sizzek’s Apprentice** to read the source.
 3. Open **Play**. Choose **Start session from Plan** and begin at **The contract**.
-   If you’ve already started the example, use **Resume session**. If Buddy
-   reports an expired guest session, choose **Start a fresh guest session**.
+   If you’ve already started the example, use **Resume session**. If your
+   guest session expired, opening the workspace from navigation starts a
+   fresh copy of the example.
 
 ## Write an opening scene
 

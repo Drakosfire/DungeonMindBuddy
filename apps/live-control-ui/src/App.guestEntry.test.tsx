@@ -577,7 +577,12 @@ describe("canonical local guest entry", () => {
     expect(screen.getByText("Lina lives near the quay.")).toBeInTheDocument();
   });
 
-  it.each(["/graph", "/build", "/plan", "/play"])("offers an explicit guest restart after expiry on %s", async location => {
+  it.each([
+    ["/graph", "Start with a connection"],
+    ["/build", "Start with a page"],
+    ["/plan", "Prepare an opening scene"],
+    ["/play", "Start at the table"],
+  ])("makes one automatic recovery attempt and keeps a starting place on %s", async (location, heading) => {
     vi.stubEnv("VITE_HOSTED_GUEST_GRAPH", "1");
     vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "1");
     vi.stubEnv("VITE_HOSTED_GUEST_PLAN", "1");
@@ -592,10 +597,30 @@ describe("canonical local guest entry", () => {
     vi.stubGlobal("fetch", fetchMock);
     window.history.replaceState({}, "", location);
     render(<App />);
-    const restart = await screen.findByRole("button", { name: "Start a fresh guest session" });
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("restart_expired"))).toBe(false);
-    await userEvent.setup().click(restart);
-    expect(await screen.findByText("Your guest session is still active. Try opening it again.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open the example" })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("restart_expired"))).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url) === "/api/live/index-graph/session")).toHaveLength(2);
+  });
+
+  it("keeps expired guest document links separate from a fresh workspace", async () => {
+    vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "1");
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input) === "/api/auth/session"
+      ? response(401, { status: "signed_out" }) : response(401, { code: "session_expired" }));
+    vi.stubGlobal("fetch", fetchMock);
+    window.history.replaceState({}, "", "/build?documentId=11111111-1111-4111-8111-111111111111");
+    render(<App />);
+    const start = await screen.findByRole("link", { name: "Open workspace" });
+    expect(start).toHaveAttribute("href", "/build");
+    const observeNavigation = vi.fn((event: MouseEvent) => {
+      const wasIntercepted = event.defaultPrevented;
+      event.preventDefault(); // JSDOM cannot follow a native navigation.
+      return wasIntercepted;
+    });
+    document.addEventListener("click", observeNavigation, { once: true });
+    await userEvent.setup().click(start);
+    expect(observeNavigation).toHaveReturnedWith(false);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(["/api/auth/session", "/api/live/index-graph/session"]);
   });
 
   it("offers the Sizzek Graph from Buddy Home when signed out", async () => {

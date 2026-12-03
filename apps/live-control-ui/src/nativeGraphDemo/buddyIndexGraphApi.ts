@@ -3,6 +3,7 @@ import {
   type NativeGraphDemoApi,
   type NativeGraphDemoTransport,
 } from "./nativeGraphDemoApi";
+import { openGuestSession } from "../guestWorld/openGuestSession";
 
 const INDEX_GRAPH_API = "/api/live/index-graph";
 const CSRF_HEADER = "X-DMB-Index-Graph-CSRF";
@@ -37,22 +38,22 @@ function buddyPath(nativePath: string): string | null {
  */
 export interface GuestSource { readonly text: string; readonly role: string; readonly claim: string; readonly qualification: string }
 
-export function createBuddyIndexGraphApi(options: { readonly fetcher?: FetchLike } = {}): NativeGraphDemoApi & { reset: () => Promise<void>; readSources: (id: string) => Promise<readonly GuestSource[]> } {
+export function createBuddyIndexGraphApi(options: { readonly fetcher?: FetchLike; readonly recoverExpiredOnGraphRead?: boolean } = {}): NativeGraphDemoApi & { reset: () => Promise<void>; readSources: (id: string) => Promise<readonly GuestSource[]> } {
   const fetcher = options.fetcher ?? ((input, init) => globalThis.fetch(input, init));
   let csrfToken: string | null = null;
   let bootstrapInFlight: Promise<string | Response> | null = null;
 
-  async function bootstrap(): Promise<string | Response> {
+  async function bootstrap(recoverExpired = false): Promise<string | Response> {
     if (csrfToken) return csrfToken;
     if (!bootstrapInFlight) {
       bootstrapInFlight = (async () => {
-        const response = await fetcher(`${INDEX_GRAPH_API}/session`, {
+        const response = await openGuestSession(fetcher, {
           method: "POST",
           headers: { Accept: "application/json" },
           cache: "no-store",
           credentials: "same-origin",
           redirect: "error",
-        });
+        }, recoverExpired);
         if (!response.ok) {
           // Return the server response to the shared client so it can preserve
           // the status and message. The caller's API operation is not sent.
@@ -75,11 +76,11 @@ export function createBuddyIndexGraphApi(options: { readonly fetcher?: FetchLike
     const target = buddyPath(nativePath);
     if (!target) return errorResponse("The Buddy graph request is unsupported.", "unsupported_request", 400);
 
-    const session = await bootstrap();
+    const method = (init.method ?? "GET").toUpperCase();
+    const session = await bootstrap(Boolean(options.recoverExpiredOnGraphRead && nativePath === "/api/graph" && method === "GET"));
     if (typeof session !== "string") return session.clone();
 
     const headers = new Headers(init.headers);
-    const method = (init.method ?? "GET").toUpperCase();
     if (method !== "GET" && method !== "HEAD") headers.set(CSRF_HEADER, session);
     const response = await fetcher(target, {
       ...init,
