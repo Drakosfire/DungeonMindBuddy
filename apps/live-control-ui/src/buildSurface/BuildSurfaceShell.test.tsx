@@ -24,6 +24,7 @@ import type { BuildSourceNavigationResponse } from "../api/types";
 import { BuildCanvasTestProvider } from "./buildCanvasTestProvider";
 import { BUILD_AUTHORITY_REJECTION_AMBIENT, BuildSurfaceShell } from "./BuildSurfaceShell";
 import { useMarkdownCanvasSession } from "../markdownCanvas/MarkdownCanvasSession";
+import { buildDraftScope, buildStarterTransferKey, buildUnsavedStarterPrefix } from "./buildStudioActions";
 
 let buildShellTestEditor: Editor | null = null;
 
@@ -298,6 +299,26 @@ describe("BuildSurfaceShell", () => {
     render(<BuildDocumentHarness documentId={DOC_ID} />);
     await waitFor(() => expect(buildShellTestEditor?.getText()).toContain("Build Source"));
     expect(buildShellTestEditor?.getText()).not.toContain("Start with a spark");
+    expect(liveApi.prepareTiptapMarkdownWrite).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    buildDraftScope("authenticated", "another-author", "elderwyld"),
+    buildDraftScope("local_operator", null, "another-world"),
+  ])("keeps queued starter prose isolated from an unmatched author or World", async scope => {
+    const snapshot = buildWorldbuildingSnapshot(DOC_ID);
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({
+      ...snapshot, markdown: "", record: { ...snapshot.record, world_id: "elderwyld" },
+    });
+    const key = buildStarterTransferKey(DOC_ID, scope);
+    sessionStorage.setItem(key, JSON.stringify({
+      title: "Private draft", storageKey: buildUnsavedStarterPrefix + scope,
+      content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Uncommitted author prose" }] }] },
+    }));
+    render(<BuildDocumentHarness documentId={DOC_ID} />);
+    await waitForEditor();
+    expect(buildShellTestEditor?.isEmpty).toBe(true);
+    expect(sessionStorage.getItem(key)).not.toBeNull();
     expect(liveApi.prepareTiptapMarkdownWrite).not.toHaveBeenCalled();
   });
 

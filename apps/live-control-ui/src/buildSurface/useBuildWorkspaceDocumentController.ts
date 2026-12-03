@@ -1,6 +1,7 @@
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {useTourNavigationRegistry} from '../guidedTour/Navigation';
-import { buildStarterKey } from "./buildStudioActions";
+import { buildDraftScope, buildStarterKey, buildStarterTransferKey } from "./buildStudioActions";
+import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -302,6 +303,7 @@ export interface BuildWorkspaceDocumentController {
 
 export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentController {
   const tourNavigation=useTourNavigationRegistry();
+  const { status: authStatus, subject } = useHostedAuthStatus();
   const selectedWorld = useSelectedWorld();
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const canResume = selectedWorld.kind === "managed" || selectedWorld.kind === "legacy";
@@ -788,9 +790,10 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       setActivationError(null);
       setImportError(null);
       importCommittedRef.current = false;
-      persistPendingImportDocumentId(null);
       let worldCreated = false;
       try {
+        if (starterDraft && pendingImportDocumentIdRef.current) createControllerRef.current.supersedePendingCreateIntent();
+        persistPendingImportDocumentId(null);
         const scope = await resolveBuildDestinationScope(destination);
         worldCreated = scope.createdNewWorld;
         void refreshManagedWorlds();
@@ -807,7 +810,8 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
             return;
           }
           try {
-            sessionStorage.setItem(buildStarterKey(created.record.document_id), JSON.stringify(starterDraft));
+            const scopeKey = buildDraftScope(authStatus, subject, scope.worldId);
+            sessionStorage.setItem(buildStarterTransferKey(created.record.document_id, scopeKey), JSON.stringify(starterDraft));
           } catch {
             setCreateError("The browser couldn’t transfer your draft. Your text is still on the starting page.");
             return;
@@ -847,7 +851,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         setCreating(false);
       }
     },
-    [activateCreatedRecord, persistPendingImportDocumentId, refreshDocuments, refreshManagedWorlds],
+    [activateCreatedRecord, authStatus, persistPendingImportDocumentId, refreshDocuments, refreshManagedWorlds, subject],
   );
 
   const importSourceDocument = useCallback(

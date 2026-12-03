@@ -14,6 +14,10 @@ export function requestBuildStudioAction(action: BuildStudioAction) {
 }
 export const buildStarterKey = (documentId: string) => `dmb.build.starter.${documentId}`;
 export const buildUnsavedStarterPrefix = "dmb.build.unsaved.";
+export const buildDraftScope = (status: string, subject: string | null, worldId: string | null) =>
+  JSON.stringify([status, subject, worldId]);
+export const buildStarterTransferKey = (documentId: string, scope: string) =>
+  `dmb.build.starter-transfer.${JSON.stringify([documentId, scope])}`;
 
 export function readStoredBuildStarter(raw: string | null): BuildStarterDraft | null {
   if (!raw) return null;

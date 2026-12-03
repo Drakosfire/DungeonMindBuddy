@@ -5,8 +5,9 @@ import { saveBuildProposal } from './saveBuildProposal';
 import { mediaMarkdown } from "../media/mediaReferences";
 import { DeferredMediaImageWizard } from "../media/DeferredMediaImageWizard";
 import { createBuildComposeBridge, type BuildComposeBridge, type BuildComposeEditorState } from "./buildComposeBridge";
-import { BUILD_STARTER_CONTENT, BUILD_STUDIO_ACTION, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterKey, readStoredBuildStarter, requestBuildStudioAction } from "./buildStudioActions";
-import type { Editor, JSONContent } from "@tiptap/core";
+import { BUILD_STARTER_CONTENT, BUILD_STUDIO_ACTION, buildDraftScope, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterKey, buildStarterTransferKey, readStoredBuildStarter, requestBuildStudioAction } from "./buildStudioActions";
+import { useHostedAuthStatus } from "../auth/HostedAuthGate";
+import type { JSONContent } from "@tiptap/core";
 import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -59,6 +60,7 @@ function BuildPresentableSourceView({
   onEditorTools?: (tools: AppChromeToolsGeneration | null) => void;
 }) {
   useBuildAutosave(session);
+  const { status: authStatus, subject } = useHostedAuthStatus();
   const appliedStarter = useRef<string | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [mediaError,setMediaError]=useState('');
@@ -71,11 +73,16 @@ function BuildPresentableSourceView({
     const editor = session.editor;
     const record = session.record;
     if (!editor || !record || navigationTarget.status !== "none") return;
-    const key = buildStarterKey(record.document_id);
+    const key = buildStarterTransferKey(record.document_id, buildDraftScope(authStatus, subject, record.world_id ?? null));
+    const templateKey = buildStarterKey(record.document_id);
     let stored: string | null;
-    try { stored = sessionStorage.getItem(key); } catch { return; }
+    let template: string | null;
+    try {
+      stored = sessionStorage.getItem(key);
+      template = sessionStorage.getItem(templateKey);
+    } catch { return; }
     const draft = readStoredBuildStarter(stored);
-    if (!draft && stored !== "worldbuilding") return;
+    if (!draft && template !== "worldbuilding") return;
     function clearDraftTransfer(loaded: BuildStarterDraft) {
       if (sessionStorage.getItem(loaded.storageKey) === stored) sessionStorage.removeItem(loaded.storageKey);
       sessionStorage.removeItem(key);
@@ -101,10 +108,10 @@ function BuildPresentableSourceView({
         }
         session.handleEditorUpdate(editor.getJSON(), editor, { programmatic: false });
       }
-      if (!draft) sessionStorage.removeItem(key);
+      if (!draft) sessionStorage.removeItem(templateKey);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [session.editor, session.documentKey, session.record, session.snapshot, session.dirty, session.handleEditorUpdate, navigationTarget.status]);
+  }, [authStatus, subject, session.editor, session.documentKey, session.record, session.snapshot, session.dirty, session.handleEditorUpdate, navigationTarget.status]);
   useEffect(() => {
     onEditorTools?.({ target: { kind: "document", id: session.record!.document_id },
       tools: { sections: [{ id: "build-document", title: "Document", defaultOpen: true, actions: [],
@@ -221,12 +228,6 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
     }
   }
 
-  const labelEditor = useCallback((editor: Editor | null) => {
-    editor?.view.dom.setAttribute("aria-label", "Page text");
-    editor?.view.dom.setAttribute("role", "textbox");
-    editor?.view.dom.setAttribute("aria-multiline", "true");
-  }, []);
-
   const reader = (
     <div className="build-surface-with-graph-context document-projection" data-document-surface="build">
       <main className="build-surface-shell build-empty-landing" data-testid="build-surface-empty"
@@ -244,7 +245,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
             {!hasBody && <span aria-hidden="true">Start with a spark. What does the party notice first?</span>}
             <MarkdownEditorCore content={draft.content} editable={!isLoading && !saving}
               className="build-surface-editor tiptap-spike-editor" dataTestId="build-starter-editor"
-              onEditorChange={labelEditor}
+              ariaLabel="Page text"
               onUpdate={(content: JSONContent, _editor, meta) => {
                 if (!meta.programmatic) updateDraft({ content });
               }} />

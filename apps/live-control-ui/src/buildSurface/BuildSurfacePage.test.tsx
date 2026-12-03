@@ -400,6 +400,30 @@ describe("BuildSurfacePage", () => {
     expect(liveApi.createWorkspaceDocument).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the starter editable if browser storage blocks creation", async () => {
+    const user = userEvent.setup();
+    mockUntitledDraftCreate();
+    renderBuildPage();
+    const page = await screen.findByRole("main", { name: "New Build page" });
+    await user.type(within(page).getByRole("textbox", { name: "Page title" }), "Keep this draft");
+    const editor = await within(page).findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
+    act(() => { editor.editor.commands.insertContent("Keep this paragraph.", { updateSelection: false }); });
+    await user.click(within(page).getByRole("button", { name: "Save page", exact: true }));
+    const form = await screen.findByTestId("build-document-create-form");
+    await user.selectOptions(within(form).getByTestId("build-document-create-destination"), "campaign:longmont-c2");
+
+    const removeItem = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new Error("Browser storage blocked"); });
+    try {
+      await user.click(within(form).getByRole("button", { name: "Save page", exact: true }));
+      expect(await within(form).findByRole("alert")).toHaveTextContent("Browser storage blocked");
+      expect(within(form).getByRole("button", { name: "Save page", exact: true })).toBeEnabled();
+      expect(editor).toHaveTextContent("Keep this paragraph.");
+      expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+    } finally {
+      removeItem.mockRestore();
+    }
+  });
+
   it("keeps navbar Save disabled until a new blank source has edits", async () => {
     const user = userEvent.setup();
     const createdId = "33333333-3333-4333-8333-333333333333";

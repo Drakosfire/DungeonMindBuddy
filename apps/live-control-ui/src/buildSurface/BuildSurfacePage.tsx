@@ -19,6 +19,7 @@ import { BuildSurfaceContext } from "./BuildSurfaceContext";
 import { BuildEmptyLanding, BuildSurfaceShell } from "./BuildSurfaceShell";
 import { BuildReferenceCapability } from "./reference/BuildReferenceCapability";
 import { useBuildWorkspaceDocumentController } from "./useBuildWorkspaceDocumentController";
+import { buildDraftScope } from "./buildStudioActions";
 import "./buildSurface.css";
 
 export function BuildSurfacePage() {
@@ -26,7 +27,7 @@ export function BuildSurfacePage() {
   const hosted = auth.status === "authenticated" || guestBuildActive();
   const selectedWorld = useSelectedWorld();
   const worldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
-  const draftScope = JSON.stringify([auth.status, auth.subject, worldId]);
+  const draftScope = buildDraftScope(auth.status, auth.subject, worldId);
   const [droppedPdf, setDroppedPdf] = useState<{ file: File; worldId: string; version: number }>();
   const [editorTools, setEditorTools] = useState<AppChromeToolsGeneration | null>(null);
   const controller = useBuildWorkspaceDocumentController();
