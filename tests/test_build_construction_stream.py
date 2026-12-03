@@ -449,8 +449,8 @@ def test_live_discovery_attaches_context_only_once_and_only_for_its_own_query():
     frames = []
     token = stream.retrieval_sink.set(frames.append)
     try:
-        stream.observe_native_discovery(query, context=Row(query=Row(), replay_neighborhood=sample))
-        stream.observe_native_discovery(query, context=Row(query=query, replay_neighborhood=sample))
+        stream.observe_native_discovery(query, context=Row(query=Row(), replay_neighborhood=lambda: sample))
+        stream.observe_native_discovery(query, context=Row(query=query, replay_neighborhood=lambda: sample))
     finally:
         stream.retrieval_sink.reset(token)
 

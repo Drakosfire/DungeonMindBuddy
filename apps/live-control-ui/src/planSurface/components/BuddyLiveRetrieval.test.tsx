@@ -67,3 +67,26 @@ it('shows bounded nearby links behind the real hop without turning them into ste
   expect(container.querySelectorAll('[data-current-hop]')).toHaveLength(1)
   expect(screen.queryByRole('img', {name: 'Nearby'})).toBeNull()
 })
+
+it('keeps the first neighborhood in place when a later root supplies another branch', () => {
+  vi.useFakeTimers()
+  const frames: RetrievalFrame[] = [
+    {sequence: 1, stage: 'hop', from_id: 'root', to_id: 'hop', from_label: 'Root', to_label: 'Hop target',
+      neighborhood: {
+        revision_id: 'rev-1',
+        nodes: ['later', 'branch', 'root', 'nearby'].map(node_id => ({node_id, label: node_id, kind: 'location'})),
+        links: [
+          {relationship_id: 'first-sample', source_node_id: 'later', target_node_id: 'branch'},
+          {relationship_id: 'second-sample', source_node_id: 'root', target_node_id: 'nearby'},
+        ],
+      }},
+    {sequence: 2, stage: 'hop', from_id: 'later', to_id: 'other', from_label: 'Later root', to_label: 'Other target'},
+  ]
+  const {container} = render(<BuddyLiveRetrieval frames={frames} />)
+  const nearby = container.querySelector('[data-sample-node="nearby"]')!
+  const before = [nearby.getAttribute('cx'), nearby.getAttribute('cy')]
+  expect(container.querySelector('[data-sample-node="branch"]')).toBeNull()
+  act(() => vi.advanceTimersByTime(500))
+  expect(container.querySelector('[data-sample-node="branch"]')).toBeInTheDocument()
+  expect([nearby.getAttribute('cx'), nearby.getAttribute('cy')]).toEqual(before)
+})

@@ -57,7 +57,12 @@ def observe_native_discovery(query, *, context=None) -> None:
         for match in query.assertion_matches:
             if match.subject_entity_id in endpoints:
                 labels.setdefault(match.subject_entity_id, match.label.rsplit(' · ', 1)[0][:128])
-        sample = getattr(context, 'replay_neighborhood', None) if getattr(context, 'query', None) is query else None
+        sample = None
+        if getattr(context, 'query', None) is query and (build_sample := getattr(context, 'replay_neighborhood', None)):
+            try:
+                sample = build_sample()
+            except Exception:
+                pass  # Optional context cannot suppress the recorded hops.
         for index, hop in enumerate(query.discovery_hops):
             observe_retrieval({
                 'stage': 'hop',

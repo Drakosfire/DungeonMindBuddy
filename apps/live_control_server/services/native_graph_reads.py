@@ -6,6 +6,8 @@ Query discovery never opens supporting text; selected reads and citation reopeni
 share the same pinned authority and binding checks.
 """
 from collections import Counter
+from collections.abc import Callable
+from functools import partial
 from contextlib import nullcontext
 from dataclasses import dataclass
 import json
@@ -43,7 +45,7 @@ class QueryContext:
     repository: object
     principal: object
     resolve_binding: object
-    replay_neighborhood: dict | None = None
+    replay_neighborhood: Callable[[], dict | None] | None = None
 
 
 def _require_gm(principal):
@@ -625,14 +627,11 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     if discovery_hops:
         from .retrieval_neighborhood_sample import sample_admitted_neighborhood
 
-        try:
-            replay_neighborhood = sample_admitted_neighborhood(
-                world_id=space, revision_id=revision_id, entities=replay_entities,
-                roots={hop.from_node_id for hop in discovery_hops}, hops=discovery_hops,
-            )
-        except (ValueError, TypeError, KeyError, AttributeError):
-            # The viewer is optional. A display projection cannot change retrieval.
-            pass
+        replay_neighborhood = partial(
+            sample_admitted_neighborhood,
+            world_id=space, revision_id=revision_id, entities=replay_entities,
+            roots={hop.from_node_id for hop in discovery_hops}, hops=discovery_hops,
+        )
     if resolve(managed_world_id) != bound:
         raise ValueError('Active Graph binding changed during native query')
     if selective is not None:

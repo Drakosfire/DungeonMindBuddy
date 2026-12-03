@@ -334,20 +334,25 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
   const samplePoints = new Map<string, {x: number; y: number}>()
   const sampleLinks = (neighborhood?.links ?? []).filter(link =>
     shown.has(link.source_node_id) || shown.has(link.target_node_id))
+  const anchors = new Map<string, (typeof visibleNodes)[number]>()
   for (const link of sampleLinks) {
-    const anchor = layout.objects.get(shown.has(link.source_node_id) ? link.source_node_id : link.target_node_id)
-    if (!anchor) continue
-    for (const id of [link.source_node_id, link.target_node_id]) {
-      if (samplePoints.has(id)) continue
-      const recorded = layout.objects.get(id)
-      if (recorded) samplePoints.set(id, recorded)
-      else {
-        const angle = samplePoints.size * 2.4
-        samplePoints.set(id, {
-          x: Math.min(layout.width - 18, Math.max(18, anchor.x + Math.cos(angle) * 64)),
-          y: Math.max(18, anchor.y + Math.sin(angle) * 54),
-        })
-      }
+    for (const [id, other] of [[link.source_node_id, link.target_node_id], [link.target_node_id, link.source_node_id]]) {
+      const anchor = shown.has(other) ? layout.objects.get(other) : undefined
+      const previous = anchors.get(id)
+      if (anchor && (!previous || anchor.visits[0] < previous.visits[0])) anchors.set(id, anchor)
+    }
+  }
+  for (const [index, node] of (neighborhood?.nodes ?? []).entries()) {
+    if (!anchors.has(node.node_id) && !shown.has(node.node_id)) continue
+    const recorded = layout.objects.get(node.node_id)
+    const anchor = anchors.get(node.node_id)
+    if (recorded) samplePoints.set(node.node_id, recorded)
+    else if (anchor) {
+      const angle = index * 2.4
+      samplePoints.set(node.node_id, {
+        x: Math.min(layout.width - 18, Math.max(18, anchor.x + Math.cos(angle) * 64)),
+        y: Math.max(18, anchor.y + Math.sin(angle) * 54),
+      })
     }
   }
   const padding = 44
@@ -366,7 +371,7 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
           return start && end && <line key={link.relationship_id} x1={start.x} y1={start.y} x2={end.x} y2={end.y} />
         })}
         {[...samplePoints.entries()].filter(([id]) => !shown.has(id)).map(([id, point]) => (
-          <circle key={id} cx={point.x} cy={point.y} r="7"
+          <circle key={id} data-sample-node={id} cx={point.x} cy={point.y} r="7"
             fill={graphTypeColor(sampleNodes.get(id)?.kind ?? '')} />
         ))}
       </g>}
