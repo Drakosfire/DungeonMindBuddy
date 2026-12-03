@@ -9,8 +9,8 @@ export function AppChromeWorldGraphStatus({ activeRoute = "surface" }: { activeR
   if (activeRoute === "graph") {
     if (world.kind !== "managed") return null;
     return <button className="app-world-graph-status__trigger" data-testid="app-chrome-world-graph-status"
-      type="button" aria-label={`Focus ${world.name} graph canvas`}
-      title={`Go to ${world.name}’s graph workspace`}
+      type="button" aria-label={`Focus graph for ${world.name}`}
+      title={`Focus the graph canvas for ${world.name}`}
       onClick={() => document.getElementById("loaded-native-graph-canvas")?.focus()}>
       <svg className="app-world-graph-status__glyph" viewBox="0 0 16 14" width="14" height="12" aria-hidden="true" focusable="false">
         <line className="app-world-graph-status__edge" x1="8" y1="3" x2="3" y2="11" />
@@ -19,7 +19,7 @@ export function AppChromeWorldGraphStatus({ activeRoute = "surface" }: { activeR
         <circle className="app-world-graph-status__node" cx="8" cy="3" r="2" />
         <circle className="app-world-graph-status__node" cx="3" cy="11" r="2" />
         <circle className="app-world-graph-status__node" cx="13" cy="11" r="2" />
-      </svg><span>Graph</span>
+      </svg><span>Focus graph</span>
     </button>;
   }
   return <LoadedWorldGraphExplorer compact />;
