@@ -1224,7 +1224,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     def record_append(conn, **fields):
         image = append(conn, **fields)
         if image is not None:
-            assert dict(image[0])["graph_context_execution"] == dict(fields["before"][0])["graph_context_execution"]
+            assert dict(image.storage[0])["graph_context_execution"] == dict(fields["before"][0])["graph_context_execution"]
             appended.extend(event.kind for event in fields["execution"].events[fields["prior_count"]:])
         return image
 

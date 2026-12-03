@@ -96,7 +96,9 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
         with pytest.raises(ApplicationStateIntegrityError, match='differs from its checkpoint'):
             repo._append_plan_session_events(conn, **append_fields)
         with conn.transaction(force_rollback=True):
-            acknowledged = repo._append_plan_session_events(conn, **append_fields, start_checkpoint=True)
+            checkpoint = repo._append_plan_session_events(conn, **append_fields, start_checkpoint=True)
+            assert checkpoint.base_count == count
+            acknowledged = checkpoint.storage
             assert dict(acknowledged[0])['revision'] == turn.revision + 1
             assert repo._read_plan_checkpoint(conn, turn.turn_id, turn.revision + 1, turn.attempt) == (
                 candidate.model_dump(mode="json", by_alias=True)
@@ -110,7 +112,7 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
                 repo._append_plan_session_events(conn, **append_fields, start_checkpoint=True)
             assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
         with conn.transaction(force_rollback=True):
-            acknowledged = repo._append_plan_session_events(conn, **append_fields)
+            acknowledged = repo._append_plan_session_events(conn, **append_fields).storage
             assert dict(acknowledged[0])['revision'] == turn.revision + 1
             assert dict(acknowledged[0])['graph_context_execution'] == dict(before[0])['graph_context_execution']
             assert acknowledged[1:] == before[1:]

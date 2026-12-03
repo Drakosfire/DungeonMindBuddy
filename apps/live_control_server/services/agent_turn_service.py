@@ -19,6 +19,7 @@ from typing import Annotated, Any, Callable, Mapping, Protocol
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from application_state.agent_conversation import AgentConversationService
+from application_state.agent_conversation.service import NativeBallotHandoff
 from application_state.agent_conversation.context_trace import TracePromptReference, TraceProviderCall, TurnContextTraceV1
 from application_state.build_proposal.types import BuildWriteCapability
 from application_state.content.page_presentation import PagePresentation
@@ -1805,6 +1806,7 @@ class _ClaimFence:
         self.service = service
         self.trace = trace
         self.pending_build_access = pending_build_access
+        self._ballot_handoff = NativeBallotHandoff() if pending_build_access is not None else None
         self.renewer = _TurnClaimRenewer(service, turn, trace=trace)
 
     @property
@@ -1933,6 +1935,11 @@ class _ClaimFence:
                         self.renewer._turn = updated
                         return updated, fresh
                 else:
+                    if self._ballot_handoff is not None and type(self.service) is AgentConversationService:
+                        if method_name in {"record_pending_app_controller_outcome", "record_pending_native_selection"}:
+                            fields["ballot_handoff"] = self._ballot_handoff
+                        else:
+                            self._ballot_handoff.committed = None
                     with measure("native_writer_authorization_persistence"):
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)

@@ -183,7 +183,7 @@ class _SessionAdmission(AgentConversationService):
                 prior_count=len(owner._committed.graph_context_execution.events))
         if image is None:
             return None
-        root = dict(image[0])
+        root = dict(image.storage[0])
         # The complete prospective execution has just passed the existing
         # context owner. All other root/provenance fields are byte-identical to
         # the validated committed root, apart from the verified revision/clock.
@@ -193,7 +193,7 @@ class _SessionAdmission(AgentConversationService):
         _join_turn_fields(candidate.graph_context_receipt, execution,
                           candidate.completion, candidate.assistant_text)
         _join_turn_lifecycle(candidate)
-        owner._pending = candidate, image
+        owner._pending = candidate, image.storage
         return candidate
 
 
@@ -269,11 +269,9 @@ class NativePlanSession:
     def _guard_locked(self, conn):
         self._require_live()
         turn = self._committed
-        current = repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id)
-        if current != self._image:
-            raise ApplicationStateIntegrityError('Plan session differs from current locked storage')
-        repo._verify_plan_checkpoint(conn, turn, self._checkpoint_base_count)
-        return current
+        checkpoint = repo.RetrievalCheckpointImage(self._image, self._checkpoint_base_count)
+        repo.guard_retrieval_checkpoint(conn, turn, checkpoint)
+        return checkpoint.storage
 
     def _seal(self):
         self._sealed = True

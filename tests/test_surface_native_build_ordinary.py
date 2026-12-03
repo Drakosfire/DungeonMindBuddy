@@ -3161,13 +3161,14 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
 
 
 @pytest.mark.parametrize("interrupt_after,finish_after_reads", [
-    (None, False), (None, True), ("grant", True), ("observation", True),
+    (None, False), (None, True), ("grant", True), ("observation", True), ("ballot_response", True),
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
     import psycopg
     from application_state.agent_conversation import build_pending_native, repository
     from application_state.agent_conversation.native_corpus import acquired_body_reads
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services import agent_turn_trace, plan_source_turn
     from tests.test_agent_turn_trace import assert_direct_source_app_timing
@@ -3245,14 +3246,48 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(native_execution, "_append_owned_pending_read_events", compare_with_original_codec)
 
     appended = []
+    guarded_selections = []
+    guard_checkpoint = repository.guard_retrieval_checkpoint
+
+    def track_guard(conn, turn, checkpoint):
+        if turn.provenance.surface_id == "build":
+            if not guarded_selections and interrupt_after is None:
+                with conn.transaction(force_rollback=True):
+                    conn.execute("UPDATE agent.turn SET request_fingerprint=repeat('a',64) WHERE turn_id=%s",
+                                 (turn.turn_id,))
+                    with pytest.raises(ApplicationStateIntegrityError, match="current locked storage"):
+                        guard_checkpoint(conn, turn, checkpoint)
+                with conn.transaction(force_rollback=True):
+                    conn.execute("UPDATE agent.plan_execution_checkpoint SET event_count=event_count+1 WHERE turn_id=%s",
+                                 (turn.turn_id,))
+                    with pytest.raises(ApplicationStateIntegrityError, match="current event checkpoint"):
+                        guard_checkpoint(conn, turn, checkpoint)
+                with conn.transaction(force_rollback=True):
+                    conn.execute("UPDATE agent.plan_execution_checkpoint SET event_count=event_count WHERE turn_id=%s",
+                                 (turn.turn_id,))
+                    with pytest.raises(ApplicationStateIntegrityError, match="current event checkpoint"):
+                        guard_checkpoint(conn, turn, checkpoint)
+                with conn.transaction(force_rollback=True):
+                    sequence = len(turn.graph_context_execution.events) + 1
+                    conn.execute(
+                        "INSERT INTO agent.plan_execution_event(turn_id,sequence,payload) "
+                        "VALUES (%s,%s,jsonb_build_object('sequence',%s::integer))",
+                        (turn.turn_id, sequence, sequence),
+                    )
+                    with pytest.raises(ApplicationStateIntegrityError, match="current event checkpoint"):
+                        guard_checkpoint(conn, turn, checkpoint)
+            guarded_selections.append(turn.graph_context_execution.events[-1])
+        return guard_checkpoint(conn, turn, checkpoint)
+
+    monkeypatch.setattr(repository, "guard_retrieval_checkpoint", track_guard)
     append = repository._append_plan_session_events
 
     def record(conn, **kwargs):
-        image = append(conn, **kwargs)
-        if image is not None:
-            assert dict(image[0])["graph_context_execution"] == dict(kwargs["before"][0])["graph_context_execution"]
+        checkpoint = append(conn, **kwargs)
+        if checkpoint is not None:
+            assert dict(checkpoint.storage[0])["graph_context_execution"] == dict(kwargs["before"][0])["graph_context_execution"]
             appended.extend(event.kind for event in kwargs["execution"].events[kwargs["prior_count"]:])
-        return image
+        return checkpoint
 
     monkeypatch.setattr(repository, "_append_plan_session_events", record)
 
@@ -3279,10 +3314,21 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     monkeypatch.setattr(repository, "_persist_plan_writer_frontier", compare_writer_settlement)
 
-    committed = []
-    if interrupt_after is not None:
-        from application_state.errors import ApplicationStateConflictError
+    committed, rolled_back_responses = [], []
+    if interrupt_after == "ballot_response":
+        append_suffix = AgentConversationService._append_pending_retrieval_suffix
 
+        def interrupt_response(service, conn, turn, events, **kwargs):
+            result = append_suffix(service, conn, turn, events, **kwargs)
+            if kwargs.get("retain_checkpoint"):
+                saved, _, (owned, _) = result
+                assert owned == saved and owned.graph_context_execution is not saved.graph_context_execution
+                rolled_back_responses.append(events[0].event_id)
+                raise ApplicationStateConflictError("Injected rollback after staging response prefix")
+            return result
+
+        monkeypatch.setattr(AgentConversationService, "_append_pending_retrieval_suffix", interrupt_response)
+    elif interrupt_after is not None:
         original = AgentConversationService._pending_native_read_operation
         producers = {
             "grant": {"authorize_body_reads_locked", "authorize_direct_sources_locked"},
@@ -3342,6 +3388,13 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads,
         direct_source=True, before_provider=before_provider)
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", reader)
+    if interrupt_after == "ballot_response":
+        assert case.response.status_code >= 400, case.response.text
+        assert rolled_back_responses and not guarded_selections
+        assert all(adapter.fence._ballot_handoff.committed is None for adapter in adapters)
+        assert all(event.event_id not in rolled_back_responses for event in case.turn.graph_context_execution.events)
+        assert not physical_reads and not case.writer.calls
+        return
     if interrupt_after is not None:
         assert bool(physical_reads) == (interrupt_after == "observation")
         assert case.response.status_code >= 400, case.response.text
@@ -3373,6 +3426,9 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert locked_ballot_bindings
     rows = trace['retrieval_work']
     selections = [row for row in trace['app_storage'] if row['operation'] == 'record_pending_native_selection']
+    assert len(guarded_selections) == len(selections)
+    assert all(event.outcome == "response_received" for event in guarded_selections)
+    assert all('turn_decode_validation' not in row['metrics'] for row in selections)
     post_append = [row for row in rows if row['operation'] == 'controller_selection_post_append']
     usage = [row for row in rows if row['operation'] == 'controller_usage_capture']
     completions = [row for row in rows if row['operation'] == 'retrieval_round_completion']
@@ -4930,7 +4986,7 @@ def test_deferred_build_display_keeps_admission_and_exact_native_citations(
     def observe_append(conn, **fields):
         result = append(conn, **fields)
         if result is not None:
-            assert dict(result[0])["graph_context_execution"] == dict(fields["before"][0])["graph_context_execution"]
+            assert dict(result.storage[0])["graph_context_execution"] == dict(fields["before"][0])["graph_context_execution"]
             appended.extend(event.kind for event in fields["execution"].events[fields["prior_count"]:])
         return result
 
