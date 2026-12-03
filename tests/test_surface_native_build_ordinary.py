@@ -3211,6 +3211,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     validate_suffix = native_execution._append_owned_pending_read_events
     compared_suffixes = []
+    writer_selection_suffix = []
 
     def compare_with_original_codec(turn, events):
         candidate = validate_suffix(turn, events)
@@ -3223,6 +3224,9 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         with pytest.raises(ValueError):
             validate_suffix(turn, (changed, *events[1:]))
         compared_suffixes.extend(event.kind for event in events)
+        writer_selection_suffix.extend(event for event in events
+            if (type(event) is t.ProviderAttemptAuthorizedEventV5 and event.context_phase == "writer_selection")
+            or type(event) is t.BuildWriterEvidenceSelectionV2)
         return candidate
 
     monkeypatch.setattr(native_execution, "_append_owned_pending_read_events", compare_with_original_codec)
@@ -3384,7 +3388,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     last_selection = next(event for event in reversed(events) if event.kind == "native_retrieval_selected_v2")
     if finish_after_reads:
         settlement, = settlements
-        assert proofs[-1]['end_offset_ms'] <= settlement['start_offset_ms']
+        # Retrieval-work rows retain tenths of a millisecond.
+        assert proofs[-1]['end_offset_ms'] <= round(settlement['start_offset_ms'], 1)
         conclusion, = conclusions
         assert last_selection.event_id == conclusion.selection_event_id
         assert last_selection.operation == "select_candidates"
@@ -3399,6 +3404,10 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert any("read_observed" in kind or "source_observed" in kind for kind in appended)
     assert "native_retrieval_authorized_v1" in compared_suffixes
     assert "native_retrieval_selected_v2" in compared_suffixes
+    authorization, selection = writer_selection_suffix
+    assert type(authorization) is t.ProviderAttemptAuthorizedEventV5
+    assert type(selection) is t.BuildWriterEvidenceSelectionV2
+    assert authorization.provider_attempt_id == selection.controller_attempt_id
     for index, kind in enumerate(compared_suffixes):
         if kind == "native_retrieval_authorized_v1":
             assert compared_suffixes[index + 1:index + 4] == [

@@ -181,7 +181,7 @@ The deletion shipped in #5770. Three fixed-response Build pairs removed the same
 
 ### App proof of captured dispatch bytes
 
-The latest Build recap recorded five guarded controller SDK entries totaling **2.660 s** inside the foreground App scope. Its writer-selection settlement took **1.641 s**. Both use the captured prompt-reference proof. These totals include lock, commit and append work. They do not isolate the prompt read. [Production trace](../Reports/evidence/live-build-lightweight-delivery-6be1fc0be96.json)
+In an earlier Build recap, five guarded controller SDK entries totaled **2.660 s** inside the foreground App scope. Its writer-selection settlement took **1.641 s**. Both use the captured prompt-reference proof. These totals include lock, commit and append work. They do not isolate the prompt read. [Production trace](../Reports/evidence/live-build-lightweight-delivery-6be1fc0be96.json)
 
 | Step and owner | Decision and reason |
 | --- | --- |
@@ -205,6 +205,17 @@ The shared native dispatch adapter records a required exact prompt reference and
 Verify ordered observations before transport, one append and schema check per usual pair, exact replay and changed-pair refusal, and the prompt-only capacity case. Keep the paired writer-ready packet and citation reopening exact. Callers with a separate activity publisher continue to record their own event.
 
 #5780 shipped this batch. The matched writer-off Build pair removed five trace appends, five commits and 20 SELECT tags with all Jev requests and the writer packet exact. All 13 retained prompt captures across deployed Build, Plan and Play used one trace schema check. The live Build saved reply took 64.040 s versus 55.722 s in the earlier independent run. Capture elapsed was about 1.325 s in both. [Matched pairs and shipped evidence](../Reports/REPORT-send-to-saved-reply-observability.md#batched-prompt-reference-and-authorization-activity)
+
+### Reuse the locked prefix for writer selection
+
+In the deployed Build recap at `40a1ce26907`, App took **1,853.0 ms** to authorize the writer-selection request and **1,911.9 ms** to record its actual response. The operation counters included **167.2 and 255.5 ms** in prospective execution validation after a locked Turn decode in each operation. [Production trace](../Reports/evidence/live-build-opening-checkpoint-40a1ce26907.json)
+
+| Step and owner | Decision and reason |
+| --- | --- |
+| App admission and exact selection proof | **Retain before and after transport.** The authorization binds the exact prepared request to all admitted evidence. The later receipt binds the actual response, terminal decision and evidence closure used by the writer. A changed claim, authority, evidence set or response invalidates the earlier proof. A saved-only turn with empty evidence records its deterministic closure without a provider vote. |
+| Prospective execution validated before checkpoint append | **Reuse within the transaction.** For shared pending Build with its exact World access owner, the locked prefix has already passed the full codec and stays private to App. Strictly decode the new authorization or receipt and validate its relationship to the prefix. Open access callbacks can mutate the Turn and retain the full validation path. The historical receipt family retains its admission path. |
+
+Compare the suffix against the full codec, preserve exact writer requests and citation reopening, and exercise a callback that changes the prefix after proof. The projection of selection trace data and construction of its evidence catalog remain separate measured candidates.
 
 ## Keep durable append work proportional to the new events
 

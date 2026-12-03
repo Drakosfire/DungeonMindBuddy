@@ -681,7 +681,89 @@
       },
       "serving_revision": "40a1ce269078d53ae623c33de8986501121d3e4f",
       "source_materialization_count": 2,
-      "trace_id": "agent-trace-e86491c523ca"
+      "trace_id": "agent-trace-e86491c523ca",
+      "writer_selection_app_rows": [
+        {
+          "end_offset_ms": 36814.5,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              33.9
+            ],
+            "connection": [
+              4,
+              327.4
+            ],
+            "execution_validation": [
+              1,
+              167.2
+            ],
+            "locked_load": [
+              3,
+              129.0
+            ],
+            "sql_mutation": [
+              2,
+              2.7
+            ],
+            "sql_select": [
+              25,
+              220.0
+            ],
+            "turn_decode_validation": [
+              1,
+              298.7
+            ],
+            "write_readback": [
+              1,
+              10.0
+            ]
+          },
+          "operation": "authorize_pending_writer_selection",
+          "start_offset_ms": 34961.5
+        },
+        {
+          "end_offset_ms": 40570.5,
+          "failed": false,
+          "metrics": {
+            "commit": [
+              1,
+              2.5
+            ],
+            "connection": [
+              4,
+              188.9
+            ],
+            "execution_validation": [
+              1,
+              255.5
+            ],
+            "locked_load": [
+              3,
+              255.2
+            ],
+            "sql_mutation": [
+              2,
+              3.3
+            ],
+            "sql_select": [
+              24,
+              318.6
+            ],
+            "turn_decode_validation": [
+              1,
+              394.1
+            ],
+            "write_readback": [
+              1,
+              11.5
+            ]
+          },
+          "operation": "record_pending_build_writer_selection",
+          "start_offset_ms": 38658.6
+        }
+      ]
     }
   },
   "publication_run": 47160289115,
