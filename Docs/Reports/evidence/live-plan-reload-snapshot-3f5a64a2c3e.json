@@ -1,0 +1,1361 @@
+{
+  "serving_revision": "3f5a64a2c3e1c524b69864d4b67ad81973478187",
+  "serving_image": "sha256:9e956064d64d553837cdc61161654b6b9634e27ab18f88333e46701f2eea1581",
+  "durable_turn_id": "8daf71cf-8f7c-42ce-8d63-47969b98a421",
+  "bounded_log_since_unix": 1796304446,
+  "matches": {
+    "worker_records": 2,
+    "original_post_worker_joins": 1,
+    "history": 11
+  },
+  "missing_or_ambiguous": [],
+  "original_trace_id": "agent-trace-c140ba39eb81",
+  "original_post": {
+    "offsets_ms": {
+      "hosted_principal_start": 0.3,
+      "hosted_principal_end": 36.4,
+      "hosted_write_origin_start": 36.4,
+      "hosted_write_origin_end": 36.7,
+      "hosted_world_selectors_start": 36.7,
+      "hosted_world_selectors_end": 37.6,
+      "hosted_world_access_start": 37.6,
+      "hosted_world_access_end": 77.8,
+      "route_entry": 90.4,
+      "stream_preflight_auth_start": 90.5,
+      "stream_preflight_auth_end": 108.3,
+      "response_start": 118.4,
+      "client_disconnect": 4026.1,
+      "response_body_send_start": 4036.0,
+      "response_body_sent": 4036.0,
+      "request_exit": 4038.7
+    }
+  },
+  "committed_revision_receipt_id": "ed35882430e941708c334f48d77ea5c1",
+  "committed_revision_matches": 1,
+  "committed_revision": {
+    "offsets_ms": {
+      "hosted_principal_start": 0.3,
+      "hosted_principal_end": 37.3,
+      "hosted_world_selectors_start": 37.4,
+      "hosted_world_selectors_end": 37.5,
+      "hosted_world_access_start": 37.5,
+      "plan_revision_world_access_start": 37.5,
+      "plan_revision_world_access_end": 96.9,
+      "hosted_world_access_end": 97.3,
+      "plan_revision_read_start": 98.5,
+      "plan_revision_read_end": 141.0,
+      "plan_revision_binding_start": 141.0,
+      "plan_revision_binding_end": 155.2,
+      "plan_revision_response_start": 155.2,
+      "plan_revision_response_end": 155.3,
+      "handler_return": 155.3,
+      "response_start": 157.0,
+      "response_body_send_start": 157.6,
+      "response_body_sent": 157.6,
+      "request_exit": 158.4
+    },
+    "ingress_from_post_ms": -248.1,
+    "post_ingress_from_send_bounds_ms": [
+      251.8,
+      298.1
+    ]
+  },
+  "worker": {
+    "http_start_to_turn_trace_ms": 119.3,
+    "elapsed_ms": 34743,
+    "writer_timing": {
+      "completion_offset_ms": 34738.5,
+      "dispatch_offset_ms": 27604.8,
+      "ready_offset_ms": 26559.8,
+      "reply_captured_offset_ms": 32412.9,
+      "response_headers_offset_ms": 30297.4,
+      "sdk_result_offset_ms": 30420.3
+    },
+    "jev_transport": [
+      {
+        "dispatch_offset_ms": 2447.6,
+        "response_acknowledged_offset_ms": 4889.2,
+        "response_body_offset_ms": 4893.5,
+        "response_headers_offset_ms": 3169.6,
+        "sdk_result_offset_ms": 4899.1
+      },
+      {
+        "dispatch_offset_ms": 9439.5,
+        "response_acknowledged_offset_ms": 10580.2,
+        "response_body_offset_ms": 10581.2,
+        "response_headers_offset_ms": 9770.1,
+        "sdk_result_offset_ms": 10583.8
+      },
+      {
+        "dispatch_offset_ms": 19734.9,
+        "response_acknowledged_offset_ms": 21028.6,
+        "response_body_offset_ms": 21030.0,
+        "response_headers_offset_ms": 20413.9,
+        "sdk_result_offset_ms": 21032.9
+      }
+    ],
+    "capture_retained_counts": {
+      "spans": 70,
+      "app_storage": 41,
+      "retrieval_work": 56
+    },
+    "capture_sha256": "2c46f0c22a505b723213925238ca1849cb5df3224db47205c6efe7391583ba49"
+  },
+  "replay_model_calls": [
+    0
+  ],
+  "history": {
+    "adb9f3b281a34e20a6a9e4920ad01e62": {
+      "offsets_ms": {
+        "hosted_principal_start": 0.2,
+        "hosted_principal_end": 163.6,
+        "hosted_world_selectors_start": 164.2,
+        "hosted_world_selectors_end": 164.3,
+        "hosted_world_access_start": 164.3,
+        "hosted_world_access_end": 310.4,
+        "route_scope_start": 312.0,
+        "route_scope_end": 407.9,
+        "active_message_app_read_start": 407.9,
+        "active_message_app_read_end": 490.1,
+        "handler_return": 490.1,
+        "response_start": 502.7,
+        "response_body_send_start": 504.9,
+        "response_body_sent": 505.0,
+        "request_exit": 505.2
+      },
+      "app_storage": {
+        "route_scope": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 52.3
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 21.3
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 12.7
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 3.7
+          }
+        },
+        "active_message_app_read": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 51.5
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 26.9
+          },
+          "history_schema_readiness": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 28.8
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.8
+          },
+          "history_active_pointer": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 6.7
+          },
+          "history_message_fetch": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 11.4
+          },
+          "history_message_references": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 4.6
+          },
+          "history_retry_lineage": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 2.5
+          },
+          "history_message_projection": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          }
+        }
+      },
+      "ingress_from_post_ms": 9029.9,
+      "post_ingress_from_send_bounds_ms": [
+        245.8,
+        299.9
+      ]
+    },
+    "119b3001b18546ff82ae4b640c591b91": {
+      "offsets_ms": {
+        "hosted_principal_start": 0.3,
+        "hosted_principal_end": 40.9,
+        "hosted_world_selectors_start": 41.2,
+        "hosted_world_selectors_end": 41.2,
+        "hosted_world_access_start": 41.3,
+        "hosted_world_access_end": 93.7,
+        "route_scope_start": 102.0,
+        "route_scope_end": 165.4,
+        "active_message_app_read_start": 165.4,
+        "active_message_app_read_end": 336.5,
+        "handler_return": 336.5,
+        "response_start": 337.0,
+        "response_body_send_start": 338.0,
+        "response_body_sent": 338.0,
+        "request_exit": 338.2
+      },
+      "app_storage": {
+        "route_scope": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 50.5
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 10.8
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          }
+        },
+        "active_message_app_read": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 78.0
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 80.4
+          },
+          "history_schema_readiness": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 41.0
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 4.8
+          },
+          "history_active_pointer": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 12.1
+          },
+          "history_message_fetch": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 46.8
+          },
+          "history_message_references": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 11.0
+          },
+          "history_retry_lineage": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 9.1
+          },
+          "history_message_projection": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 2.7
+          }
+        }
+      },
+      "ingress_from_post_ms": 10091.3,
+      "post_ingress_from_send_bounds_ms": [
+        185.8,
+        298.6
+      ]
+    },
+    "b314083a10d54eedb3827c32001ec578": {
+      "offsets_ms": {
+        "hosted_principal_start": 0.3,
+        "hosted_principal_end": 249.8,
+        "hosted_world_selectors_start": 250.0,
+        "hosted_world_selectors_end": 250.1,
+        "hosted_world_access_start": 250.1,
+        "hosted_world_access_end": 307.9,
+        "route_scope_start": 312.9,
+        "route_scope_end": 422.7,
+        "history_snapshot_read_start": 422.7,
+        "history_snapshot_read_end": 643.1,
+        "history_projection_start": 643.1,
+        "history_projection_end": 678.4,
+        "handler_return": 678.4,
+        "response_start": 679.4,
+        "response_body_send_start": 680.1,
+        "response_body_sent": 680.2,
+        "request_exit": 681.0
+      },
+      "app_storage": {
+        "route_scope": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 58.4
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 23.7
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 12.9
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 12.2
+          }
+        },
+        "history_snapshot_read": {
+          "connection": {
+            "count": 8,
+            "failures": 0,
+            "elapsed_ms": 160.0
+          },
+          "sql_select": {
+            "count": 10,
+            "failures": 0,
+            "elapsed_ms": 20.9
+          },
+          "commit": {
+            "count": 4,
+            "failures": 0,
+            "elapsed_ms": 2.5
+          },
+          "history_pointer": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 103.5
+          },
+          "history_active_conversation": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 47.4
+          },
+          "turn_decode_validation": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 28.3
+          },
+          "history_full_turns": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 69.4
+          }
+        },
+        "history_projection": {
+          "history_source_names": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          }
+        }
+      },
+      "ingress_from_post_ms": 10478.2,
+      "post_ingress_from_send_bounds_ms": [
+        249.3,
+        298.1
+      ]
+    },
+    "430ccf520fce46729823e99ea229935b": {
+      "offsets_ms": {
+        "hosted_principal_start": 0.2,
+        "hosted_principal_end": 51.3,
+        "hosted_world_selectors_start": 51.5,
+        "hosted_world_selectors_end": 51.6,
+        "hosted_world_access_start": 51.6,
+        "hosted_world_access_end": 298.6,
+        "route_scope_start": 301.5,
+        "route_scope_end": 508.5,
+        "active_message_app_read_start": 508.5,
+        "active_message_app_read_end": 597.5,
+        "handler_return": 597.6,
+        "response_start": 601.2,
+        "response_body_send_start": 602.0,
+        "response_body_sent": 602.0,
+        "request_exit": 604.9
+      },
+      "app_storage": {
+        "route_scope": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 68.7
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 85.2
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 20.8
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 1.2
+          }
+        },
+        "active_message_app_read": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 42.5
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 43.2
+          },
+          "history_schema_readiness": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 22.8
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "history_active_pointer": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 3.5
+          },
+          "history_message_fetch": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 15.3
+          },
+          "history_message_references": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 3.5
+          },
+          "history_retry_lineage": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 19.9
+          },
+          "history_message_projection": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 1.0
+          }
+        }
+      },
+      "ingress_from_post_ms": 13036.2,
+      "post_ingress_from_send_bounds_ms": [
+        241.4,
+        298.5
+      ]
+    },
+    "b0abc54c7f7e4ebe85fd3932fa244a45": {
+      "offsets_ms": {
+        "hosted_principal_start": 0.3,
+        "hosted_principal_end": 142.8,
+        "hosted_world_selectors_start": 143.0,
+        "hosted_world_selectors_end": 143.1,
+        "hosted_world_access_start": 143.1,
+        "hosted_world_access_end": 167.7,
+        "route_scope_start": 168.5,
+        "route_scope_end": 203.7,
+        "history_snapshot_read_start": 203.7,
+        "history_snapshot_read_end": 367.1,
+        "history_projection_start": 367.1,
+        "history_projection_end": 396.6,
+        "handler_return": 396.6,
+        "response_start": 397.4,
+        "response_body_send_start": 398.4,
+        "response_body_sent": 398.4,
+        "request_exit": 399.4
+      },
+      "app_storage": {
+        "route_scope": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 27.3
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 5.5
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          }
+        },
+        "history_snapshot_read": {
+          "connection": {
+            "count": 8,
+            "failures": 0,
+            "elapsed_ms": 106.6
+          },
+          "sql_select": {
+            "count": 10,
+            "failures": 0,
+            "elapsed_ms": 19.7
+          },
+          "commit": {
+            "count": 4,
+            "failures": 0,
+            "elapsed_ms": 0.9
+          },
+          "history_pointer": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 63.3
+          },
+          "history_active_conversation": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 30.7
+          },
+          "turn_decode_validation": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 27.1
+          },
+          "history_full_turns": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 69.3
+          }
+        },
+        "history_projection": {
+          "history_source_names": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          }
+        }
+      },
+      "ingress_from_post_ms": 13699.0,
+      "post_ingress_from_send_bounds_ms": [
+        237.5,
+        298.4
+      ]
+    },
+    "16895f73ec8042e1b48d435aa7a21afd": {
+      "offsets_ms": {
+        "hosted_principal_start": 0.3,
+        "hosted_principal_end": 55.3,
+        "hosted_world_selectors_start": 55.5,
+        "hosted_world_selectors_end": 55.6,
+        "hosted_world_access_start": 55.6,
+        "hosted_world_access_end": 226.5,
+        "route_scope_start": 231.6,
+        "route_scope_end": 368.3,
+        "active_message_app_read_start": 368.3,
+        "active_message_app_read_end": 474.5,
+        "handler_return": 474.5,
+        "response_start": 475.0,
+        "response_body_send_start": 477.2,
+        "response_body_sent": 477.3,
+        "request_exit": 477.4
+      },
+      "app_storage": {
+        "route_scope": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 103.2
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 23.2
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.3
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.3
+          }
+        },
+        "active_message_app_read": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 72.8
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 28.6
+          },
+          "history_schema_readiness": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 56.0
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.3
+          },
+          "history_active_pointer": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 4.8
+          },
+          "history_message_fetch": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 9.2
+          },
+          "history_message_references": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 2.0
+          },
+          "history_retry_lineage": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 1.1
+          },
+          "history_message_projection": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.4
+          }
+        }
+      },
+      "ingress_from_post_ms": 19035.5,
+      "post_ingress_from_send_bounds_ms": [
+        242.1,
+        300.0
+      ]
+    },
+    "e551c7d846ab49e59cfd4e87abffbd80": {
+      "offsets_ms": {
+        "hosted_principal_start": 0.3,
+        "hosted_principal_end": 21.8,
+        "hosted_world_selectors_start": 22.0,
+        "hosted_world_selectors_end": 22.0,
+        "hosted_world_access_start": 22.0,
+        "hosted_world_access_end": 38.6,
+        "route_scope_start": 40.7,
+        "route_scope_end": 72.9,
+        "history_snapshot_read_start": 72.9,
+        "history_snapshot_read_end": 329.8,
+        "history_projection_start": 329.8,
+        "history_projection_end": 430.1,
+        "handler_return": 430.1,
+        "response_start": 433.8,
+        "response_body_send_start": 434.7,
+        "response_body_sent": 434.7,
+        "request_exit": 435.0
+      },
+      "app_storage": {
+        "route_scope": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 25.4
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 5.1
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          }
+        },
+        "history_snapshot_read": {
+          "connection": {
+            "count": 8,
+            "failures": 0,
+            "elapsed_ms": 97.9
+          },
+          "sql_select": {
+            "count": 10,
+            "failures": 0,
+            "elapsed_ms": 37.4
+          },
+          "commit": {
+            "count": 4,
+            "failures": 0,
+            "elapsed_ms": 0.9
+          },
+          "history_pointer": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 60.8
+          },
+          "history_active_conversation": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 33.5
+          },
+          "turn_decode_validation": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 90.8
+          },
+          "history_full_turns": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 162.4
+          }
+        },
+        "history_projection": {
+          "history_source_names": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          }
+        }
+      },
+      "ingress_from_post_ms": 19559.0,
+      "post_ingress_from_send_bounds_ms": [
+        252.1,
+        298.5
+      ]
+    },
+    "1849e8a1c14f4e8f8a18dd377b53c8d3": {
+      "offsets_ms": {
+        "hosted_principal_start": 0.3,
+        "hosted_principal_end": 17.0,
+        "hosted_world_selectors_start": 17.2,
+        "hosted_world_selectors_end": 17.3,
+        "hosted_world_access_start": 17.3,
+        "hosted_world_access_end": 40.0,
+        "route_scope_start": 41.1,
+        "route_scope_end": 79.7,
+        "active_message_app_read_start": 79.8,
+        "active_message_app_read_end": 131.9,
+        "handler_return": 131.9,
+        "response_start": 132.5,
+        "response_body_send_start": 133.0,
+        "response_body_sent": 133.0,
+        "request_exit": 133.1
+      },
+      "app_storage": {
+        "route_scope": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 30.2
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 6.3
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          }
+        },
+        "active_message_app_read": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 32.4
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 17.7
+          },
+          "history_schema_readiness": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 16.8
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "history_active_pointer": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 4.4
+          },
+          "history_message_fetch": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 9.2
+          },
+          "history_message_references": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 2.0
+          },
+          "history_retry_lineage": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 1.2
+          },
+          "history_message_projection": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          }
+        }
+      },
+      "ingress_from_post_ms": 31025.8,
+      "post_ingress_from_send_bounds_ms": [
+        251.8,
+        298.7
+      ]
+    },
+    "bb028197c61b49cf8090c3fce3b08728": {
+      "offsets_ms": {
+        "hosted_principal_start": 0.3,
+        "hosted_principal_end": 41.4,
+        "hosted_world_selectors_start": 41.6,
+        "hosted_world_selectors_end": 41.7,
+        "hosted_world_access_start": 41.7,
+        "hosted_world_access_end": 195.0,
+        "route_scope_start": 197.9,
+        "route_scope_end": 244.3,
+        "history_snapshot_read_start": 244.3,
+        "history_snapshot_read_end": 906.9,
+        "history_projection_start": 906.9,
+        "history_projection_end": 1232.3,
+        "handler_return": 1232.3,
+        "response_start": 1237.6,
+        "response_body_send_start": 1238.2,
+        "response_body_sent": 1238.3,
+        "request_exit": 1238.6
+      },
+      "app_storage": {
+        "route_scope": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 33.2
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 8.7
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          }
+        },
+        "history_snapshot_read": {
+          "connection": {
+            "count": 8,
+            "failures": 0,
+            "elapsed_ms": 240.5
+          },
+          "sql_select": {
+            "count": 10,
+            "failures": 0,
+            "elapsed_ms": 85.3
+          },
+          "commit": {
+            "count": 4,
+            "failures": 0,
+            "elapsed_ms": 61.7
+          },
+          "history_pointer": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 267.9
+          },
+          "history_active_conversation": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 110.0
+          },
+          "turn_decode_validation": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 172.1
+          },
+          "history_full_turns": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 284.5
+          }
+        },
+        "history_projection": {
+          "history_source_names": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          }
+        }
+      },
+      "ingress_from_post_ms": 31213.6,
+      "post_ingress_from_send_bounds_ms": [
+        244.0,
+        298.2
+      ]
+    },
+    "ca4de764e8e844ab81e5ed5d42be2d24": {
+      "offsets_ms": {
+        "hosted_principal_start": 0.3,
+        "hosted_principal_end": 17.6,
+        "hosted_world_selectors_start": 17.8,
+        "hosted_world_selectors_end": 17.9,
+        "hosted_world_access_start": 17.9,
+        "hosted_world_access_end": 38.1,
+        "route_scope_start": 39.1,
+        "route_scope_end": 67.6,
+        "active_message_app_read_start": 67.6,
+        "active_message_app_read_end": 113.8,
+        "handler_return": 113.8,
+        "response_start": 116.8,
+        "response_body_send_start": 117.7,
+        "response_body_sent": 117.7,
+        "request_exit": 117.9
+      },
+      "app_storage": {
+        "route_scope": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 20.3
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 5.9
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.3
+          }
+        },
+        "active_message_app_read": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 28.9
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 12.9
+          },
+          "history_schema_readiness": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 19.6
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          },
+          "history_active_pointer": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 2.3
+          },
+          "history_message_fetch": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 7.4
+          },
+          "history_message_references": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 1.6
+          },
+          "history_retry_lineage": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.9
+          },
+          "history_message_projection": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.9
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          }
+        }
+      },
+      "ingress_from_post_ms": 55025.4,
+      "post_ingress_from_send_bounds_ms": [
+        252.2,
+        298.8
+      ]
+    },
+    "f8e053650e2e4c57a138e6719ebf7519": {
+      "offsets_ms": {
+        "hosted_principal_start": 0.3,
+        "hosted_principal_end": 18.5,
+        "hosted_world_selectors_start": 18.7,
+        "hosted_world_selectors_end": 18.8,
+        "hosted_world_access_start": 18.8,
+        "hosted_world_access_end": 38.4,
+        "route_scope_start": 39.1,
+        "route_scope_end": 77.4,
+        "history_snapshot_read_start": 77.5,
+        "history_snapshot_read_end": 402.8,
+        "history_projection_start": 402.9,
+        "history_projection_end": 594.8,
+        "handler_return": 594.8,
+        "response_start": 599.9,
+        "response_body_send_start": 600.7,
+        "response_body_sent": 600.7,
+        "request_exit": 600.8
+      },
+      "app_storage": {
+        "route_scope": {
+          "connection": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 26.6
+          },
+          "sql_select": {
+            "count": 5,
+            "failures": 0,
+            "elapsed_ms": 8.2
+          },
+          "sql_other": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.3
+          },
+          "commit": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.2
+          }
+        },
+        "history_snapshot_read": {
+          "connection": {
+            "count": 8,
+            "failures": 0,
+            "elapsed_ms": 90.9
+          },
+          "sql_select": {
+            "count": 10,
+            "failures": 0,
+            "elapsed_ms": 42.1
+          },
+          "commit": {
+            "count": 4,
+            "failures": 0,
+            "elapsed_ms": 1.1
+          },
+          "history_pointer": {
+            "count": 2,
+            "failures": 0,
+            "elapsed_ms": 55.9
+          },
+          "history_active_conversation": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 29.2
+          },
+          "turn_decode_validation": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 168.0
+          },
+          "history_full_turns": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 240.2
+          }
+        },
+        "history_projection": {
+          "history_source_names": {
+            "count": 1,
+            "failures": 0,
+            "elapsed_ms": 0.1
+          }
+        }
+      },
+      "ingress_from_post_ms": 55190.7,
+      "post_ingress_from_send_bounds_ms": [
+        251.1,
+        298.6
+      ]
+    }
+  },
+  "history_receipt_match_counts": {
+    "adb9f3b281a34e20a6a9e4920ad01e62": 1,
+    "119b3001b18546ff82ae4b640c591b91": 1,
+    "b314083a10d54eedb3827c32001ec578": 1,
+    "430ccf520fce46729823e99ea229935b": 1,
+    "b0abc54c7f7e4ebe85fd3932fa244a45": 1,
+    "16895f73ec8042e1b48d435aa7a21afd": 1,
+    "e551c7d846ab49e59cfd4e87abffbd80": 1,
+    "1849e8a1c14f4e8f8a18dd377b53c8d3": 1,
+    "bb028197c61b49cf8090c3fce3b08728": 1,
+    "ca4de764e8e844ab81e5ed5d42be2d24": 1,
+    "f8e053650e2e4c57a138e6719ebf7519": 1
+  },
+  "worker_post_relative_ms": {
+    "first_jev": 2566.9,
+    "writer_ready": 26679.1,
+    "durable_completion": 34857.8
+  },
+  "clocks": {
+    "method": "Intersection of causal browser request and host ingress/header bounds, conditional on stable clock rates",
+    "post_ingress_from_browser_send_ms": [
+      252.2,
+      298.1
+    ],
+    "durable_completion_to_saved_dom_ms": [
+      20300.7,
+      20346.6
+    ],
+    "display_resolution_ms": 0.1
+  },
+  "durable_completion_to_publishing_get_ms": 20167.6,
+  "release": {
+    "implementation_pr": 5745,
+    "publication_run": 47117205160,
+    "deployment_run": 47117551724,
+    "registry_manifest_digest": "sha256:84dde6ae29fea226a83aaf86b65f0f5b548ec9f4f4a3e03604cfa7bf89fc1bc0"
+  },
+  "browser": {
+    "turn_id": "8daf71cf-8f7c-42ce-8d63-47969b98a421",
+    "page_exit_ms": 4269.4,
+    "request_dispatch_ms": 209.8,
+    "first_usable_reply_dom_ms": 55456.6,
+    "saved_reply_dom_ms": 55456.6,
+    "send_steps": [
+      [
+        "working-context",
+        0.2,
+        3.6,
+        null
+      ],
+      [
+        "committed-revision-request",
+        3.7,
+        207.0,
+        "ed35882430e941708c334f48d77ea5c1"
+      ],
+      [
+        "committed-revision-json",
+        207.0,
+        207.2,
+        null
+      ],
+      [
+        "committed-revision-verification",
+        207.2,
+        207.2,
+        null
+      ],
+      [
+        "authoring-capture",
+        207.2,
+        208.8,
+        null
+      ],
+      [
+        "recovery-envelope",
+        208.8,
+        208.9,
+        null
+      ]
+    ],
+    "history_reads": [
+      [
+        1,
+        "active_messages",
+        9275.7,
+        9832.5,
+        "adb9f3b281a34e20a6a9e4920ad01e62"
+      ],
+      [
+        1,
+        "full_history",
+        9833.6,
+        null,
+        null
+      ],
+      [
+        2,
+        "active_messages",
+        10277.1,
+        10726.9,
+        "119b3001b18546ff82ae4b640c591b91"
+      ],
+      [
+        2,
+        "full_history",
+        10727.5,
+        11455.7,
+        "b314083a10d54eedb3827c32001ec578"
+      ],
+      [
+        3,
+        "active_messages",
+        13277.6,
+        13935.9,
+        "430ccf520fce46729823e99ea229935b"
+      ],
+      [
+        3,
+        "full_history",
+        13936.5,
+        14394.8,
+        "b0abc54c7f7e4ebe85fd3932fa244a45"
+      ],
+      [
+        4,
+        "active_messages",
+        19277.6,
+        19810.5,
+        "16895f73ec8042e1b48d435aa7a21afd"
+      ],
+      [
+        4,
+        "full_history",
+        19811.1,
+        20291.3,
+        "e551c7d846ab49e59cfd4e87abffbd80"
+      ],
+      [
+        5,
+        "active_messages",
+        31277.6,
+        31457.0,
+        "1849e8a1c14f4e8f8a18dd377b53c8d3"
+      ],
+      [
+        5,
+        "full_history",
+        31457.6,
+        32749.4,
+        "bb028197c61b49cf8090c3fce3b08728"
+      ],
+      [
+        6,
+        "active_messages",
+        55277.6,
+        55441.0,
+        "ca4de764e8e844ab81e5ed5d42be2d24"
+      ],
+      [
+        6,
+        "full_history",
+        55441.8,
+        56089.2,
+        "f8e053650e2e4c57a138e6719ebf7519"
+      ]
+    ],
+    "publishing_refresh": 6,
+    "publication_queued_ms": 55441.4,
+    "publication_dom_commit_ms": 55444.0,
+    "same_turn_seen_running_before_reload": true,
+    "same_saved_turn_reopened_without_retry": true,
+    "citation_reopened": "Session 3 recap Introduction",
+    "retained_source_scope": "Recap introductory metadata and heading only",
+    "unobserved_phases": [
+      "context-ready",
+      "terminal-received",
+      "reply-validated",
+      "failure-render"
+    ]
+  },
+  "retained_allowlisted_host_input_sha256": "9244f2afb77f8e40d38a8c746de55fc2fece37efda9aed889479ab95929def2e"
+}
