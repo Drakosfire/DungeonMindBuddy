@@ -28,6 +28,7 @@ from llm.planner_pricing import usage_cost_usd
 SCHEMA = "dmb_agent_turn_trace_v1"
 LOGGER = logging.getLogger("dmb.agent.turn_trace")
 LOG_EVENT = "dmb_agent_turn_trace"
+APP_STORAGE_OVERFLOW_EVENT = "dmb_agent_turn_app_storage_overflow"
 MODEL_CALLS_TRUNCATED_WARNING = "model_calls_truncated"
 
 UsageStatus = Literal["reported", "partial", "unavailable"]
@@ -623,6 +624,7 @@ def trace_json_bytes(trace: Mapping[str, Any]) -> str:
 
 # Keep ordinary spans with App and provider rows in the rotating json-file sink.
 MAX_LOG_BYTES = 80_000
+MAX_APP_STORAGE_OVERFLOW_BYTES = 16_000
 _LOG_TOKEN = re.compile(r"^[A-Za-z0-9_.:/@+\-]{1,256}$")
 
 
@@ -724,7 +726,9 @@ def _retained_app_operation(row: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
+def retained_trace_payload(
+    trace: Mapping[str, Any], *, app_storage_overflow: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Log-only allowlist. The HTTP trace contract is unchanged."""
     out = _log_scalars(trace, (
         "schema", "trace_id", "agent_thread_id", "turn_id", "runtime", "backend",
@@ -800,9 +804,17 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
         encoded_bytes += 1  # The JSON literal false is one byte longer than true.
 
     # Keep the count when supplemental detail cannot fit alongside the existing timeline.
-    for row in reversed(out.get("app_storage", ())):
+    app_storage = out.get("app_storage", ())
+    for index in range(len(app_storage) - 1, -1, -1):
+        row = app_storage[index]
         if (detail := row.pop("storage_intervals", None)) is not None:
             encoded_bytes -= len(',"storage_intervals":') + len(trace_json_bytes(detail).encode("utf-8"))
+            if app_storage_overflow is not None:
+                app_storage_overflow.append(_log_scalars(row, _WORK_INTERVAL_KEYS) | {
+                    "app_storage_index": index,
+                    "storage_interval_count": row["storage_interval_count"],
+                    "storage_intervals": detail,
+                })
             if encoded_bytes <= MAX_LOG_BYTES:
                 return out
 
@@ -832,12 +844,42 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _encode_app_storage_overflow(primary: Mapping[str, Any], rows: Sequence[dict[str, Any]]) -> str:
+    """Fit a prefix of the displaced operations into one independently bounded log line."""
+    payload = {
+        "trace_id": primary["trace_id"],
+        "correlation": primary["correlation"],
+        "original_app_storage_operations": len(rows),
+        "original_storage_intervals": sum(row["storage_interval_count"] for row in rows),
+        "complete": False,
+        "app_storage": [],
+    }
+    retained = payload["app_storage"]
+    encoded_bytes = len((APP_STORAGE_OVERFLOW_EVENT + " " + trace_json_bytes(payload)).encode("utf-8"))
+    retained_intervals = 0
+    # The primary budget removes detail from latest to earliest.
+    for row in reversed(rows):
+        row_bytes = len(trace_json_bytes(row).encode("utf-8")) + bool(retained)
+        if encoded_bytes + row_bytes > MAX_APP_STORAGE_OVERFLOW_BYTES:
+            break
+        retained.append(row)
+        encoded_bytes += row_bytes
+        retained_intervals += sum(map(len, row["storage_intervals"].values()))
+    payload["complete"] = len(retained) == len(rows) and retained_intervals == payload["original_storage_intervals"]
+    return trace_json_bytes(payload)
+
+
 def emit_baseline_trace_log(trace: Mapping[str, Any]) -> None:
     trace_id = trace.get("trace_id")
     with trace_log_phase(trace_id, "log_encode"):
-        encoded = trace_json_bytes(retained_trace_payload(trace))
+        overflow = []
+        primary = retained_trace_payload(trace, app_storage_overflow=overflow)
+        encoded = trace_json_bytes(primary)
+        extra = _encode_app_storage_overflow(primary, overflow) if overflow and primary.get("trace_id") else None
     with trace_log_phase(trace_id, "log_emit"):
         LOGGER.info("%s %s", LOG_EVENT, encoded)
+        if extra is not None:
+            LOGGER.info("%s %s", APP_STORAGE_OVERFLOW_EVENT, extra)
 
 
 # Evaluator-only subscriber. Context propagation limits detailed observation
