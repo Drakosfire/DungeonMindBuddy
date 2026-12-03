@@ -1,0 +1,515 @@
+{
+  "trace_id": "agent-trace-74e850551ec9",
+  "serving_revision": "0e2732694503f3586b16cee3c1ed0901869259dd",
+  "durable_turn_id": "1c41d1d2-6f55-4f07-b8a6-441f729a64d4",
+  "retention": {
+    "complete": false,
+    "original_app_storage_operations": 53,
+    "original_jev_transport_attempts": 4,
+    "original_model_calls": 5,
+    "original_retrieval_work_intervals": 78,
+    "original_spans": 102,
+    "scope": "allowlisted_metadata"
+  },
+  "retained_counts": {
+    "spans": 102,
+    "retrieval_work": 78,
+    "app_storage": 53,
+    "jev_transport": 4,
+    "model_calls": 5
+  },
+  "retained_logs_sha256": {
+    "post": "7ef430baece293304ac5873e7204e77dd12edf55fc2b9156a3e7ff6b00ea6e06",
+    "primary": "0b43425489a0db15d5194d9713b34d05d8788223ce149df9e79edbd8d834fccd",
+    "app_companion": "d7dd2407286c62674ef5c5176403bc1e0305d06271c6f5d3ca34647ab165a202"
+  },
+  "allowlisted_input_sha256": "626968ffea984c3735b658b335f3d0bde7108e72e144498d90b81c112ebe8f24",
+  "closure": [
+    {
+      "app_index": 36,
+      "operation": "conclude_native_read_batch",
+      "failed": false,
+      "start_ms": 22077.305,
+      "end_ms": 23486.427,
+      "elapsed_ms": 1409.122,
+      "child_detail_missing": false,
+      "expected_app_children": 44,
+      "detail_declared_count": 44,
+      "retained_app_children": 44,
+      "intersecting_app_children": 44,
+      "retained_metrics": {
+        "commit": {
+          "count": 1,
+          "elapsed_ms": 19.2,
+          "failures": 0
+        },
+        "connection": {
+          "count": 4,
+          "elapsed_ms": 98.6,
+          "failures": 0
+        },
+        "execution_validation": {
+          "count": 2,
+          "elapsed_ms": 385.2,
+          "failures": 0
+        },
+        "locked_load": {
+          "count": 3,
+          "elapsed_ms": 204.8,
+          "failures": 0
+        },
+        "native_batch_access": {
+          "count": 2,
+          "elapsed_ms": 97.6,
+          "failures": 0
+        },
+        "native_batch_access_scope": {
+          "count": 1,
+          "elapsed_ms": 0.0,
+          "failures": 0
+        },
+        "native_batch_owner_binding": {
+          "count": 1,
+          "elapsed_ms": 243.6,
+          "failures": 0
+        },
+        "native_batch_read_proof": {
+          "count": 1,
+          "elapsed_ms": 28.1,
+          "failures": 0
+        },
+        "native_batch_rules_gate": {
+          "count": 1,
+          "elapsed_ms": 33.9,
+          "failures": 0
+        },
+        "sql_mutation": {
+          "count": 2,
+          "elapsed_ms": 23.8,
+          "failures": 0
+        },
+        "sql_select": {
+          "count": 24,
+          "elapsed_ms": 305.3,
+          "failures": 0
+        },
+        "turn_decode_validation": {
+          "count": 1,
+          "elapsed_ms": 242.5,
+          "failures": 0
+        },
+        "write_readback": {
+          "count": 1,
+          "elapsed_ms": 129.1,
+          "failures": 0
+        }
+      },
+      "partition_ms": {
+        "unassigned": 37.081,
+        "connection": 35.669,
+        "sql_select": 39.271,
+        "locked_load": 20.678,
+        "locked_load + sql_select": 97.151,
+        "turn_decode_validation": 242.477,
+        "execution_validation": 385.215,
+        "native_batch_access_scope": 0.017,
+        "native_batch_access": 0.867,
+        "connection + native_batch_access": 62.936,
+        "native_batch_access + sql_select": 33.787,
+        "native_batch_rules_gate": 1.166,
+        "native_batch_rules_gate + sql_select": 32.783,
+        "native_batch_owner_binding": 243.628,
+        "native_batch_read_proof": 28.065,
+        "write_readback": 1.569,
+        "sql_select + write_readback": 16.728,
+        "sql_mutation + write_readback": 23.798,
+        "locked_load + write_readback": 1.422,
+        "locked_load + sql_select + write_readback": 85.594,
+        "commit": 19.22
+      },
+      "covered_union_ms": 1372.041,
+      "unassigned_ms": 37.081,
+      "label_union_ms": {
+        "connection": 98.605,
+        "sql_select": 305.314,
+        "locked_load": 204.845,
+        "turn_decode_validation": 242.477,
+        "execution_validation": 385.215,
+        "native_batch_access_scope": 0.017,
+        "native_batch_access": 97.59,
+        "native_batch_rules_gate": 33.949,
+        "native_batch_owner_binding": 243.628,
+        "native_batch_read_proof": 28.065,
+        "write_readback": 129.111,
+        "sql_mutation": 23.798,
+        "commit": 19.22
+      },
+      "label_exclusive_ms": {
+        "connection": 35.669,
+        "sql_select": 39.271,
+        "locked_load": 20.678,
+        "turn_decode_validation": 242.477,
+        "execution_validation": 385.215,
+        "native_batch_access_scope": 0.017,
+        "native_batch_access": 0.867,
+        "native_batch_rules_gate": 1.166,
+        "native_batch_owner_binding": 243.628,
+        "native_batch_read_proof": 28.065,
+        "write_readback": 1.569,
+        "commit": 19.22
+      },
+      "label_overlap_ms": {
+        "locked_load": 184.167,
+        "sql_select": 266.043,
+        "connection": 62.936,
+        "native_batch_access": 96.723,
+        "native_batch_rules_gate": 32.783,
+        "write_readback": 127.542,
+        "sql_mutation": 23.798
+      },
+      "child_intervals": [
+        {
+          "operation": "commit",
+          "start_ms": 23461.655,
+          "end_ms": 23480.875,
+          "failed": false
+        },
+        {
+          "operation": "connection",
+          "start_ms": 22077.498,
+          "end_ms": 22092.888,
+          "failed": false
+        },
+        {
+          "operation": "connection",
+          "start_ms": 22094.478,
+          "end_ms": 22114.757,
+          "failed": false
+        },
+        {
+          "operation": "connection",
+          "start_ms": 22669.182,
+          "end_ms": 22712.971,
+          "failed": false
+        },
+        {
+          "operation": "connection",
+          "start_ms": 23064.34,
+          "end_ms": 23083.487,
+          "failed": false
+        },
+        {
+          "operation": "execution_validation",
+          "start_ms": 22468.675,
+          "end_ms": 22668.863,
+          "failed": false
+        },
+        {
+          "operation": "execution_validation",
+          "start_ms": 23106.516,
+          "end_ms": 23291.543,
+          "failed": false
+        },
+        {
+          "operation": "locked_load",
+          "start_ms": 22118.957,
+          "end_ms": 22197.721,
+          "failed": false
+        },
+        {
+          "operation": "locked_load",
+          "start_ms": 23293.297,
+          "end_ms": 23332.362,
+          "failed": false
+        },
+        {
+          "operation": "locked_load",
+          "start_ms": 23373.632,
+          "end_ms": 23460.648,
+          "failed": false
+        },
+        {
+          "operation": "native_batch_access",
+          "start_ms": 22668.918,
+          "end_ms": 22743.351,
+          "failed": false
+        },
+        {
+          "operation": "native_batch_access",
+          "start_ms": 23064.121,
+          "end_ms": 23087.278,
+          "failed": false
+        },
+        {
+          "operation": "native_batch_access_scope",
+          "start_ms": 22668.893,
+          "end_ms": 22668.91,
+          "failed": false
+        },
+        {
+          "operation": "native_batch_owner_binding",
+          "start_ms": 22790.189,
+          "end_ms": 23033.817,
+          "failed": false
+        },
+        {
+          "operation": "native_batch_read_proof",
+          "start_ms": 23033.881,
+          "end_ms": 23061.946,
+          "failed": false
+        },
+        {
+          "operation": "native_batch_rules_gate",
+          "start_ms": 22756.19,
+          "end_ms": 22790.139,
+          "failed": false
+        },
+        {
+          "operation": "sql_mutation",
+          "start_ms": 23334.441,
+          "end_ms": 23350.702,
+          "failed": false
+        },
+        {
+          "operation": "sql_mutation",
+          "start_ms": 23366.004,
+          "end_ms": 23373.541,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 22092.948,
+          "end_ms": 22094.311,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 22115.189,
+          "end_ms": 22117.416,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 22117.533,
+          "end_ms": 22118.714,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 22118.977,
+          "end_ms": 22122.506,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 22122.678,
+          "end_ms": 22177.649,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 22197.811,
+          "end_ms": 22216.055,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 22465.085,
+          "end_ms": 22467.102,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 22467.185,
+          "end_ms": 22468.643,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 22713.047,
+          "end_ms": 22743.229,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 22744.833,
+          "end_ms": 22756.127,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 22756.244,
+          "end_ms": 22789.027,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23083.541,
+          "end_ms": 23087.146,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23087.317,
+          "end_ms": 23087.674,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23291.62,
+          "end_ms": 23292.75,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23293.348,
+          "end_ms": 23310.73,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23310.846,
+          "end_ms": 23323.49,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23323.642,
+          "end_ms": 23332.267,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23332.41,
+          "end_ms": 23333.973,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23334.003,
+          "end_ms": 23334.222,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23351.728,
+          "end_ms": 23365.937,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23373.704,
+          "end_ms": 23404.324,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23404.42,
+          "end_ms": 23407.281,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23408.172,
+          "end_ms": 23460.285,
+          "failed": false
+        },
+        {
+          "operation": "sql_select",
+          "start_ms": 23460.683,
+          "end_ms": 23461.42,
+          "failed": false
+        },
+        {
+          "operation": "turn_decode_validation",
+          "start_ms": 22216.349,
+          "end_ms": 22458.826,
+          "failed": false
+        },
+        {
+          "operation": "write_readback",
+          "start_ms": 23332.386,
+          "end_ms": 23461.497,
+          "failed": false
+        }
+      ]
+    }
+  ],
+  "publication_run": 47123355813,
+  "deployment_run": 47123726562,
+  "image_config": "sha256:f582922a6f2f4205002f347d990f590e563d0567ce45d53df50626ab1b2a51f8",
+  "image_registry_digest": "sha256:75f6c995104d7a451d019408e7002cf46359bad2d76e8afeb5ba5c6a059809fc",
+  "surface": "build",
+  "browser_from_send_ms": {
+    "send": 0,
+    "dispatch": 6.2,
+    "context_ready_received": 31287.7,
+    "first_usable_reply_rendered": 39357.1,
+    "terminal_received": 47772.3,
+    "reply_validated": 47773.8,
+    "saved_reply_rendered": 48374.3,
+    "failure_rendered": null
+  },
+  "host_http_start_to_trace_ms": 114.8,
+  "host_post_asgi_marks_ms": {
+    "stream_terminal_frame_end": 47632.7,
+    "response_body_sent": 47633.8,
+    "request_exit": 47634.4
+  },
+  "host_trace_relative_writer_timing_ms": {
+    "completion_offset_ms": 46460.4,
+    "dispatch_offset_ms": 35343.8,
+    "first_preview_offset_ms": 39166.1,
+    "ready_offset_ms": 34369.9,
+    "reply_captured_offset_ms": 43160.5,
+    "response_headers_offset_ms": 36404.7,
+    "sdk_result_offset_ms": 41791.5
+  },
+  "host_trace_relative_jev_attempts_ms": [
+    {
+      "dispatch_offset_ms": 2144.9,
+      "response_acknowledged_offset_ms": 3536.2,
+      "response_body_offset_ms": 3537.7,
+      "response_headers_offset_ms": 3001.2,
+      "sdk_result_offset_ms": 3539.1
+    },
+    {
+      "dispatch_offset_ms": 4775.3,
+      "response_acknowledged_offset_ms": 5425.6,
+      "response_body_offset_ms": 5427.1,
+      "response_headers_offset_ms": 5028.1,
+      "sdk_result_offset_ms": 5428.1
+    },
+    {
+      "dispatch_offset_ms": 14117.5,
+      "response_acknowledged_offset_ms": 15025.2,
+      "response_body_offset_ms": 15026.6,
+      "response_headers_offset_ms": 14689.8,
+      "sdk_result_offset_ms": 15034.3
+    },
+    {
+      "dispatch_offset_ms": 26142.6,
+      "response_acknowledged_offset_ms": 27957.3,
+      "response_body_offset_ms": 27958.9,
+      "response_headers_offset_ms": 26540.2,
+      "sdk_result_offset_ms": 27959.9
+    }
+  ],
+  "host_trace_relative_pre_app_batch_proof": [
+    {
+      "operation": "native_batch_closure_proof",
+      "start_offset_ms": 21811.1,
+      "end_offset_ms": 21962.4,
+      "failed": false
+    }
+  ],
+  "browser_verification": {
+    "same_durable_turn_after_reload": true,
+    "article_reference_count": 4,
+    "reference_kind": "full_document",
+    "first_reference_reopened_before_and_after_reload": true,
+    "source_heading_matched": true,
+    "quoted_sentence_visible_in_source": true,
+    "independent_byte_digest_comparison": false
+  }
+}
