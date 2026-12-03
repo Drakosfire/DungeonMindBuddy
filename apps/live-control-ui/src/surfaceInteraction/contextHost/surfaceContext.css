@@ -1,5 +1,6 @@
 .surface-context-host {
   display: flex;
+  font-family: var(--ui-font-body, system-ui, sans-serif);
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 0.75rem;
