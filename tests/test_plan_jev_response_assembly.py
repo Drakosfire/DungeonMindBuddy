@@ -67,10 +67,24 @@ def staged(surface, *, requested='discuss', rules=False, current_plan=False, dia
 
 
 @pytest.mark.parametrize('surface', ['plan', 'plan_current', 'build', 'play'])
-def test_actual_ordinary_writer_uses_compiler_in_actual_sdk_bytes(surface):
+def test_actual_ordinary_writer_uses_compiler_in_actual_sdk_bytes(surface, monkeypatch):
+    from application_state.agent_conversation import native_writer
+
+    bind = native_writer._validate_writer_binding
+    bindings = []
+
+    def count_binding(receipt, execution):
+        pair = bind(receipt, execution)
+        bindings.append(pair)
+        return pair
+
+    monkeypatch.setattr(native_writer, '_validate_writer_binding', count_binding)
     writer, _ = staged(surface)
-    assert writer.instructions == compose_response_prompt().instructions
-    assert writer.prompt_components == compose_response_prompt().manifest()
+    assert len(bindings) == 1
+    prompt = (compose_response_prompt(task='build_discussion', build_source_status=True)
+              if surface == 'build' else compose_response_prompt())
+    assert writer.instructions == prompt.instructions
+    assert writer.prompt_components == prompt.manifest()
     sent = []
 
     async def run():
@@ -84,18 +98,31 @@ def test_actual_ordinary_writer_uses_compiler_in_actual_sdk_bytes(surface):
                 instructions=writer.instructions, text={'format': writer.output_format}, tools=[], stream=False)
     asyncio.run(run())
     assert len(sent) == 1
-    assert sent[0]['instructions'] == compose_response_prompt().instructions
+    assert sent[0]['instructions'] == prompt.instructions
     assert sent[0]['input'] == writer.messages
     assert sent[0]['text']['format'] == writer.output_format
     assert writer.output_format['type'] == 'json_schema'
     assert writer.output_format['strict'] is True
-    assert len(sent[0]['input']) == 3
+    if surface == 'plan_current':
+        assert len(sent[0]['input']) == 1
+        assert sent[0]['input'][0]['content'].startswith('# Plan evidence\n')
+    else:
+        assert len(sent[0]['input']) == 3
+        assert all(isinstance(json.loads(message['content']), dict) for message in sent[0]['input'])
     assert all(message['content'] != 'Return JSON.' for message in sent[0]['input'])
-    # Every remaining message is one intact owned frame, with no format-only tail.
-    assert all(isinstance(json.loads(message['content']), dict) for message in sent[0]['input'])
     assert sent[0]['tools'] == []
     assert 'instructions_sha256' not in json.dumps(sent[0])
     assert 'image_prompt' not in sent[0]['instructions']
+
+
+def test_shared_writer_composition_rebinds_a_changed_prefix():
+    writer, record = staged('build')
+    writer.adapter.fence.turn.graph_context_execution = record.model_copy(update={
+        'context_receipt_sha256': '0' * 64,
+    })
+
+    with pytest.raises(ValueError, match='policy differs from its frozen commitment'):
+        PlanJevWriter(writer.adapter, writer.proof, writer.rules)
 
 
 def test_rules_guidance_requires_actual_supplied_lookup():
@@ -369,7 +396,7 @@ def test_actual_anchored_writer_exposes_only_supplied_native_body_selector(monke
     from application_state.agent_conversation import native_writer
     from jsonschema import Draft202012Validator
 
-    original = native_writer.model_frame
+    original = native_writer._model_frame_from_validated_prefix
     def with_admitted_body(*args, **kwargs):
         frame = original(*args, **kwargs)
         frame['native_body_evidence']['excerpts'] = [{
@@ -379,7 +406,7 @@ def test_actual_anchored_writer_exposes_only_supplied_native_body_selector(monke
             'text': 'The supplied fixture supports this fact.',
         }]
         return frame
-    monkeypatch.setattr(native_writer, 'model_frame', with_admitted_body)
+    monkeypatch.setattr(native_writer, '_model_frame_from_validated_prefix', with_admitted_body)
     writer, _ = staged('build', anchored=True)
     sent = []
     class StopBeforeProvider(Exception): pass
