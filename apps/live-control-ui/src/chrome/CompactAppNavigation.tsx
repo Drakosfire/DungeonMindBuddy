@@ -20,6 +20,8 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
   const signOutDialog = useRef<HTMLDialogElement>(null);
+  const accountMenu = useRef<HTMLDetailsElement>(null);
+  const accountSummary = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     if (!signingOut && signOutDialog.current?.open) signOutDialog.current.close();
   }, [signingOut]);
@@ -122,14 +124,21 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
     {auth.status === "signed_out" && <a className="app-nav-sign-in" href={dungeonMindLoginHref("/")} onClick={(event) => {
       if ((guestBuildActive() || activeRoute === "graph" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") && !window.confirm("Your guest work won't be moved to your account. Copy anything you want to keep before signing in. Continue?")) event.preventDefault();
     }}>Sign in</a>}
-    {auth.status === "authenticated" && <details>
-      <summary aria-label={`Account: ${auth.displayName ?? auth.subject}`}>
+    {auth.status === "authenticated" && <details ref={accountMenu} className="app-nav-account" onKeyDown={(event) => {
+      if (event.key !== "Escape" || !accountMenu.current?.open) return;
+      event.preventDefault();
+      accountMenu.current.open = false;
+      accountSummary.current?.focus();
+    }}>
+      <summary ref={accountSummary} aria-label={`Account: ${auth.displayName ?? auth.subject}`}>
         {auth.displayName ?? auth.subject}
       </summary>
-      <button type="button" disabled={signingOut} onClick={() => void signOut()}>
-        {signingOut ? "Signing out…" : "Sign out"}
-      </button>
-      {signOutError && <p role="alert">Sign-out failed. Try again.</p>}
+      <div className="app-nav-account__menu">
+        <button type="button" disabled={signingOut} onClick={() => void signOut()}>
+          {signingOut ? "Signing out…" : "Sign out"}
+        </button>
+        {signOutError && <p role="alert">Sign-out failed. Try again.</p>}
+      </div>
     </details>}
     <dialog ref={signOutDialog} className="app-appearance" aria-label="Signing out" onCancel={(event) => event.preventDefault()}>
       <p role="status">Signing out…</p>
