@@ -65,3 +65,46 @@ def test_conversation_switch_is_rejected_before_acceptance_or_provider():
             submitted_intent=_submitted_turn_intent(req, world_id='world:one'), expected_conversation_id=expected)
     assert failure.value.code == 'conversation_changed'
     assert failure.value.provider_dispatched is False
+
+
+@pytest.mark.parametrize('outcome', ['present', 'absent', 'read_failure', 'binding_failure'])
+def test_policy_continuity_traces_single_read_and_conditional_binding(monkeypatch, outcome):
+    from apps.live_control_server.services import agent_turn_service, agent_turn_trace
+
+    logs, calls = [], []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda payload: logs.append(agent_turn_trace.retained_trace_payload(payload)))
+    trace = agent_turn_trace.AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+        runtime='test', backend='test', mode='graph')
+    cid = uuid4()
+    error = ValueError('synthetic failure')
+
+    def read(world):
+        calls.append(world)
+        if outcome == 'read_failure':
+            raise error
+        return None if outcome == 'absent' else SimpleNamespace(conversation_id=cid)
+
+    if outcome == 'binding_failure':
+        def fail_binding(*args, **kwargs):
+            raise error
+        monkeypatch.setattr(agent_turn_service, '_conversation_provenance', fail_binding)
+    if outcome.endswith('failure'):
+        with pytest.raises(ValueError) as raised:
+            _policy_continuity_segment(SimpleNamespace(get_active_conversation=read), request(),
+                world_id='world:one', work=work(), trace=trace)
+        assert raised.value is error
+    else:
+        result = _policy_continuity_segment(SimpleNamespace(get_active_conversation=read), request(),
+            world_id='world:one', work=work(), trace=trace)
+        assert (result is None) == (outcome == 'absent')
+        if result is not None:
+            assert result[0] == cid
+    trace.finalize_and_log(status='error' if outcome.endswith('failure') else 'ok')
+    assert calls == ['world:one']
+    row, = [row for row in logs[0]['app_storage'] if row['operation'] == 'policy_active_conversation_read']
+    assert row['failed'] is (outcome == 'read_failure')
+    spans = [span for span in logs[0]['spans'] if span['name'] == 'policy_continuity_binding']
+    assert len(spans) == int(outcome in ('present', 'binding_failure'))
+    if spans:
+        assert spans[0]['status'] == ('error' if outcome == 'binding_failure' else 'ok')

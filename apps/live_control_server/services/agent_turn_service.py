@@ -7155,6 +7155,7 @@ def _policy_continuity_segment(
     world_id: str, work: AgentTurnResolvedWork | None,
     playable_target: PlanPlayableTargetReceiptV1 | None = None,
     bootstrap: AgentPlanWorldGraphBootstrap | None = None,
+    trace: AgentTurnTraceBuilder | None = None,
 ) -> tuple[UUID, str] | None:
     """Resolve existing continuity before admission using the server's active World conversation.
 
@@ -7163,19 +7164,21 @@ def _policy_continuity_segment(
     as completion. Client thread IDs cannot select or carry another conversation.
     Reading an absent pointer does not create a conversation before admission.
     """
-    active = service.get_active_conversation(world_id)
+    with trace.measure_app_storage("policy_active_conversation_read") if trace is not None else nullcontext():
+        active = service.get_active_conversation(world_id)
     if active is None:
         return None
-    provenance = _conversation_provenance(
-        request, world_id=world_id, work=work, playable_target=playable_target,
-        **({"graph_scope": bootstrap.world_scope,
-            "graph_envelope": dict(bootstrap.graph_envelope,
-                managed_world_id=world_id, binding_version=bootstrap.binding_version)}
-            if (_governed_build_turn(request) or request.surface.surface_id == "play") and bootstrap is not None else {}),
-    )
-    return active.conversation_id, _provider_segment_thread_id(
-        provenance, conversation_id=active.conversation_id,
-    )
+    with trace.phase("policy_continuity_binding") if trace is not None else nullcontext():
+        provenance = _conversation_provenance(
+            request, world_id=world_id, work=work, playable_target=playable_target,
+            **({"graph_scope": bootstrap.world_scope,
+                "graph_envelope": dict(bootstrap.graph_envelope,
+                    managed_world_id=world_id, binding_version=bootstrap.binding_version)}
+                if (_governed_build_turn(request) or request.surface.surface_id == "play") and bootstrap is not None else {}),
+        )
+        return active.conversation_id, _provider_segment_thread_id(
+            provenance, conversation_id=active.conversation_id,
+        )
 
 
 def _active_or_create_conversation(
@@ -7360,30 +7363,36 @@ def _pending_build_startup_eligible(request, *, principal, durable_turn, authori
     return True
 
 
-def _prepare_pending_build_startup(request, *, world_id, principal, durable_turn, authorize_world):
+def _prepare_pending_build_startup(request, *, world_id, principal, durable_turn, authorize_world,
+                                   trace: AgentTurnTraceBuilder | None = None):
     """Observe only after owning work resolution, without acquiring source content."""
     if not _pending_build_startup_eligible(request, principal=principal,
             durable_turn=durable_turn, authorize_world=authorize_world):
         return None, None, None
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     pending_retained = uses_build_source_observation(getattr(durable_turn, 'graph_context_execution', None))
-    if authorize_world(world_id) is not None:
-        raise AgentTurnServiceError('Current World access does not authorize pending Build.',
-            code='native_source_access_denied', status_code=403, provider_dispatched=False)
+    measure = trace.measure_app_storage if trace is not None else lambda _: nullcontext()
+    with measure("pending_build_startup_world_access"):
+        if authorize_world(world_id) is not None:
+            raise AgentTurnServiceError('Current World access does not authorize pending Build.',
+                code='native_source_access_denied', status_code=403, provider_dispatched=False)
     if pending_retained:
-        from application_state.agent_conversation.build_source_free import build_observations
-        observed, conversation = build_observations(durable_turn.graph_context_receipt)
-        if observed.managed_world_id != world_id:
-            raise AgentTurnServiceError('The retained Build belongs to another World.',
-                code='turn_receipt_unverifiable', status_code=409, provider_dispatched=False)
+        with trace.phase("pending_build_retained_source_binding") if trace is not None else nullcontext():
+            from application_state.agent_conversation.build_source_free import build_observations
+            observed, conversation = build_observations(durable_turn.graph_context_receipt)
+            if observed.managed_world_id != world_id:
+                raise AgentTurnServiceError('The retained Build belongs to another World.',
+                    code='turn_receipt_unverifiable', status_code=409, provider_dispatched=False)
     else:
-        from ..integrations.dungeonmind.native_corpus_source import observe_build_source_pointer
-        observed = observe_build_source_pointer(managed_world_id=world_id, principal=principal,
-            revision_id=request.graph_request.revision_pin, defer_head=True)
+        with measure("pending_build_startup_source_binding"):
+            from ..integrations.dungeonmind.native_corpus_source import observe_build_source_pointer
+            observed = observe_build_source_pointer(managed_world_id=world_id, principal=principal,
+                revision_id=request.graph_request.revision_pin, defer_head=True)
         conversation = None
-    if authorize_world(world_id) is not None:
-        raise AgentTurnServiceError('Current World access changed during Build observation.',
-            code='native_source_access_denied', status_code=403, provider_dispatched=False)
+    with measure("pending_build_startup_world_access"):
+        if authorize_world(world_id) is not None:
+            raise AgentTurnServiceError('Current World access changed during Build observation.',
+                code='native_source_access_denied', status_code=403, provider_dispatched=False)
     return observed, conversation, _pending_build_app_access(world_id, authorize_world)
 
 
@@ -7965,7 +7974,7 @@ def execute_agent_turn(
     if pending_build:
         pending_build_observation, pending_build_conversation, pending_build_access = _prepare_pending_build_startup(
             request, world_id=canonical_world_id, principal=native_principal, durable_turn=durable_turn,
-            authorize_world=authorize_build_world)
+            authorize_world=authorize_build_world, trace=trace)
         from .build_pending_source import PendingBuildSourcePreparation
         from .plan_source_turn import prepare as prepare_pending_source
         def resolve_pending_query(turn, source_context):
@@ -8349,7 +8358,7 @@ def execute_agent_turn(
         elif _governed_graph_turn(request):
             continuity = _policy_continuity_segment(
                 conversation_service, request, world_id=canonical_world_id,
-                work=work, playable_target=playable_target_receipt, bootstrap=policy_bootstrap,
+                work=work, playable_target=playable_target_receipt, bootstrap=policy_bootstrap, trace=trace,
             )
             if continuity is not None:
                 policy_conversation_id, segment_thread_id = continuity
