@@ -1218,6 +1218,11 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert any(s['attributes']['selected_graph_record_family'] == 'assertion' for s in scopes)
         assert any(s['name'] == 'native_graph_assertion_lookup' and s['attributes']['count'] == 1
                    for s in logged['spans'])
+        graph_operations = {'authorize_native_read', 'observe_native_read'}
+        app = [row for row in logged['app_storage'] if row['operation'] in graph_operations]
+        assert {row['operation'] for row in app} == graph_operations
+        assert all(row['metrics']['native_graph_event']['count'] == 1
+                   and 'native_graph_access' not in row['metrics'] for row in app)
     if mode in {'work', 'automatic', 'rules'}:
         [logged] = [log for log in logs if log.get('jev_transport')]
         [client_setup] = [row['attributes'] for row in logged['spans']

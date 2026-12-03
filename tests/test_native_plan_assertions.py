@@ -1447,6 +1447,12 @@ def test_recorded_name_ambiguity_reaches_actual_ordinary_controller_and_keeps_ci
                    and row['start_offset_ms'] >= setup_end)
     assert request['end_offset_ms'] <= next(row['dispatch_offset_ms'] for row in logged['jev_transport']
                                            if row['dispatch_offset_ms'] >= setup_end)
+    graph_operations = {'authorize_native_read', 'observe_native_read'}
+    app = [row for row in logged['app_storage'] if row['operation'] in graph_operations]
+    # The admission fixture also exercises refused producers inside each timed operation.
+    producer_counts = [(row['operation'], row['metrics']['native_graph_event']['count']) for row in app]
+    assert producer_counts == [('authorize_native_read', 5), ('observe_native_read', 8)]
+    assert all('native_graph_access' not in row['metrics'] for row in app)
 
 
 @pytest.mark.parametrize('shape',['relationship','other-schema-json'])

@@ -4927,6 +4927,11 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     authorization = [row for row in app if row["operation"] == "authorize_pending_native_read"]
     observation = [row for row in app if row["operation"] == "observe_pending_native_read"]
     progress = [row for row in app if row["operation"] == "record_native_graph_progress"]
+    for row in authorization + observation:
+        assert row["metrics"]["native_graph_event"]["count"] == 1
+        assert row["metrics"]["native_graph_access"]["count"] == 2
+        assert row["metrics"]["native_graph_event"]["failures"] == 0
+        assert row["metrics"]["native_graph_access"]["failures"] == 0
     assert len(progress) == len(opened_grants) * 2
     assert all(row["metrics"]["commit"]["count"] == 1 for row in progress)
     for index, (grant_row, observation_row) in enumerate(zip(authorization, observation, strict=True)):
