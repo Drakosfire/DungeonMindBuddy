@@ -1417,6 +1417,17 @@ These bounds belong inside the named App totals above. The Build row brackets co
 
 The source-progress boundary now records claim-lock waits of at least **0.1 ms** and exact child intervals for the existing observation validation, schema readiness, stored trace decoding, updated trace validation and payload projection. These can overlap other measurements, including the driver round trip within schema readiness. Join the children by their App row and use their interval union. The same bounded App companion retains source-progress children when the primary record has insufficient space. A missing child or claim-wait mark must be interpreted with its retention and threshold. SQL statements, writes, and the durable capture limit use the same owners. [Collector](../../apps/live_control_server/services/agent_context_trace_collector.py) · [Append owner](../../src/application_state/agent_conversation/context_trace_store.py)
 
+##### Live source-progress capture
+
+An ordinary signed-in Build recap turn on `725b33c4902` saved at **55.570 s** on the browser Send clock. The same durable reply reopened after reload. Its first Full document citation reopened the recap and contained quoted support. Browser dispatch took **5.6 ms**, context-ready arrived at **37.633 s**, and the first usable reply rendered at **45.285 s**. On the server POST clock, verified writer-ready was **39.325 s** and final body handoff was **54.217 s**. The trace retained all **97 spans, 73 work intervals, 49 App rows, and four Jev attempts**. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47091584679) · [Joined live intake and source-progress evidence](evidence/live-build-source-progress-725b33c4902.json)
+
+| Source-progress append on POST clock | Wall time | Connection | SELECT | Commit | Other named exclusive work | Unassigned |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 23,804.894–24,184.245 ms | 379.351 ms | 100.278 ms | 117.884 ms | 147.829 ms | 2.417 ms | 10.943 ms |
+| 26,159.710–26,203.496 ms | 43.786 ms | 16.557 ms | 14.491 ms | 1.854 ms | 4.041 ms | 6.843 ms |
+
+Both appends retained all **11 child intervals** in the primary record. Each recorded one connection, four SELECTs, and one commit. Both schema readiness intervals include a SELECT. The table credits that overlap to SELECT and counts the remaining readiness time in other named work alongside observation validation, decode, append validation, and payload projection. No claim-lock wait met the 0.1 ms threshold. The driver scopes accounted for **398.893 ms** of **423.137 ms**. They do not separate network delay, database execution, and other driver work within the named scopes. The **17.786 ms** unassigned belongs to these two appends. The earlier **1,238.4 ms** bound belongs to a different turn without these child timings, so its cause and any between-revision latency effect remain unproven. [Per-operation counts and disjoint interval partitions](evidence/live-build-source-progress-725b33c4902.json)
+
 #### Observability gate status
 
 | Requirement | Verified evidence and limits |
