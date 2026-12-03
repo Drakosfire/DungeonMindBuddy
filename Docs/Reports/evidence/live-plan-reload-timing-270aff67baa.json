@@ -1,0 +1,113 @@
+{
+  "serving_revision": "270aff67baa9004ae2a88583f5ca2c554b30d03f",
+  "serving_image": "sha256:1219a7e3a2325c054be213e876704be2af29d90abe1ddb10437f72e2d8ce1328",
+  "durable_turn_id": "d51743e7-e0c7-4911-804f-4e336c4976a9",
+  "history_request_id": null,
+  "bounded_log_since_unix": 1796297546,
+  "matches": {
+    "worker_records": 2,
+    "original_post_worker_joins": 1,
+    "history": 0
+  },
+  "missing_or_ambiguous": [
+    "history"
+  ],
+  "original_trace_id": "agent-trace-6e4e05c77f07",
+  "original_post": {
+    "offsets_ms": {
+      "hosted_principal_start": 0.2,
+      "hosted_principal_end": 44.4,
+      "hosted_write_origin_start": 44.4,
+      "hosted_write_origin_end": 44.8,
+      "hosted_world_selectors_start": 44.8,
+      "hosted_world_selectors_end": 45.8,
+      "hosted_world_access_start": 45.8,
+      "hosted_world_access_end": 90.3,
+      "route_entry": 115.1,
+      "stream_preflight_auth_start": 115.1,
+      "stream_preflight_auth_end": 140.3,
+      "response_start": 148.5,
+      "client_disconnect": 3450.8,
+      "response_body_send_start": 3451.4,
+      "response_body_sent": 3451.4,
+      "request_exit": 3451.5
+    }
+  },
+  "worker": {
+    "http_start_to_turn_trace_ms": 149.9,
+    "elapsed_ms": 36730,
+    "writer_timing": {
+      "completion_offset_ms": 36725.1,
+      "dispatch_offset_ms": 28164.3,
+      "ready_offset_ms": 27366.2,
+      "reply_captured_offset_ms": 34685.6,
+      "response_headers_offset_ms": 32719.1,
+      "sdk_result_offset_ms": 32838.2
+    },
+    "jev_transport": [
+      {
+        "dispatch_offset_ms": 2074.6,
+        "response_acknowledged_offset_ms": 3324.6,
+        "response_body_offset_ms": 3329.5,
+        "response_headers_offset_ms": 2867.0,
+        "sdk_result_offset_ms": 3330.9
+      },
+      {
+        "dispatch_offset_ms": 5318.8,
+        "response_acknowledged_offset_ms": 7020.4,
+        "response_body_offset_ms": 7021.5,
+        "response_headers_offset_ms": 5737.7,
+        "sdk_result_offset_ms": 7026.0
+      },
+      {
+        "dispatch_offset_ms": 18727.9,
+        "response_acknowledged_offset_ms": 20312.2,
+        "response_body_offset_ms": 20313.8,
+        "response_headers_offset_ms": 19367.1,
+        "sdk_result_offset_ms": 20319.0
+      }
+    ],
+    "capture_retained_counts": {
+      "spans": 69,
+      "app_storage": 44,
+      "retrieval_work": 60
+    },
+    "capture_sha256": "9070302290ed9281a6973b3b4548b04e800c3b3e0198a02916e473ad6d1ffe76"
+  },
+  "replay_model_calls": [
+    0
+  ],
+  "history": null,
+  "release": {
+    "implementation_pr": 5733,
+    "publish_run": 47098413168,
+    "deploy_run": 47098695382,
+    "registry_manifest_digest": "sha256:5b6fbfd9ce11fb90619cc5e9b3cfe480c1328b5cead5f442659d359d96de17eb",
+    "browser_entry_asset": "index-BEPgPDsu.js",
+    "conversation_chunk": "WorldPlanAgentConversation-CLqoFWW_.js"
+  },
+  "browser": {
+    "source_required": true,
+    "admitted_before_reload": true,
+    "same_saved_durable_turn_after_reload": true,
+    "resend_clicked": false,
+    "first_full_document_citation_opened_to_quoted_support": true,
+    "trace_diagnostics_visible": true,
+    "browser_reply_timing_visible": false,
+    "send_to_saved_ms": null,
+    "recovery_history_receipt": null
+  },
+  "independent_browser_probe": {
+    "isolated_loopback_page": true,
+    "performance_navigation_type": "reload",
+    "navigation_activation_type": "reload",
+    "history_entry_key_available": true,
+    "same_history_entry_key_after_reload": true,
+    "original_document_time_origin_before_reload": true
+  },
+  "worker_on_post_clock_ms": {
+    "first_jev_dispatch": 2224.5,
+    "writer_ready": 27516.1,
+    "durable_completion": 36875.0
+  }
+}
