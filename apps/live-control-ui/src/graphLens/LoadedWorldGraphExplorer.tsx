@@ -47,7 +47,7 @@ function WorldGraphBrowser({ worldName, worldId, compact, entry }: {
       className={recaps ? "surface-context-action build-browse-recaps" : compact ? "app-world-graph-status__trigger" : undefined}
       data-testid={!recaps && compact ? "app-chrome-world-graph-status" : undefined}
       aria-expanded={open} aria-haspopup="dialog"
-      aria-label={!recaps && compact ? `Explore ${worldName} World graph` : undefined}
+      aria-label={!recaps && compact ? `Explore graph for ${worldName}` : undefined}
       title={recaps ? `Browse recaps in ${worldName}` : `Explore the published Graph for ${worldName}`}>
       {recaps ? "Browse recaps" : compact ? <><svg className="app-world-graph-status__glyph" viewBox="0 0 16 14" width="14" height="12" aria-hidden="true" focusable="false">
         <line className="app-world-graph-status__edge" x1="8" y1="3" x2="3" y2="11" />
@@ -58,7 +58,7 @@ function WorldGraphBrowser({ worldName, worldId, compact, entry }: {
         <circle className="app-world-graph-status__node" cx="13" cy="11" r="2" />
       </svg><span>Graph</span></> : "Explore graph"}
     </button>
-    <dialog ref={dialog} data-native-escape-owner className="loaded-graph-explorer" aria-label={`${worldName} World ${recaps ? "sources" : "graph"}`}
+    <dialog ref={dialog} data-native-escape-owner className="loaded-graph-explorer" aria-label={`${recaps ? "Sources" : "Graph"} for ${worldName}`}
       onCancel={close} onClose={close}>
       <header className="loaded-graph-explorer__header"><div>
         <span className="loaded-graph-explorer__eyebrow">World atlas</span>

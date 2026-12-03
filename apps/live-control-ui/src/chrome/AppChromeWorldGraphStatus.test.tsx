@@ -28,7 +28,7 @@ it.each(["graph", "plan", "build", "ingest"] as const)("offers the route-appropr
   render(<AgentInteractionProvider><AskPluginSlotProvider><SurfaceContextProvider><PeekRegionProvider><AppChrome activeRoute={route}><main>page</main></AppChrome></PeekRegionProvider></SurfaceContextProvider></AskPluginSlotProvider></AgentInteractionProvider>);
   const launcher = route === "graph"
     ? screen.getByRole("button", { name: "Focus Elderwyld graph canvas" })
-    : screen.getByRole("button", { name: "Explore Elderwyld World graph" });
+    : screen.getByRole("button", { name: "Explore graph for Elderwyld" });
   expect(launcher).toHaveTextContent("Graph");
   expect(launcher).not.toHaveTextContent(/Ready|0 nodes/);
   if (route === "graph") {
@@ -39,11 +39,17 @@ it.each(["graph", "plan", "build", "ingest"] as const)("offers the route-appropr
   expect(postWorldGraphProjection).not.toHaveBeenCalled();
 });
 
+it("names the graph naturally when the World name includes World", () => {
+  selected.world = { kind: "managed", worldId: "sizzek", name: "Sizzek World", documentId: null };
+  render(<AppChromeWorldGraphStatus />);
+  expect(screen.getByRole("button", { name: "Explore graph for Sizzek World" })).toBeInTheDocument();
+});
+
 it("opens the existing native inspector directly from chrome", async () => {
   render(<AppChromeWorldGraphStatus />);
-  fireEvent.click(screen.getByRole("button", { name: "Explore Elderwyld World graph" }));
+  fireEvent.click(screen.getByRole("button", { name: "Explore graph for Elderwyld" }));
   expect(await screen.findByText(/1 objects.*Complete for this view/)).toBeInTheDocument();
-  expect(screen.getByRole("dialog", { name: "Elderwyld World graph" })).toBeVisible();
+  expect(screen.getByRole("dialog", { name: "Graph for Elderwyld" })).toBeVisible();
   expect(getNativeGraphCatalog).toHaveBeenCalledWith({ managed_world_id: "elderwyld", scope_mode: "world", campaign_id: null }, expect.any(AbortSignal));
   expect(screen.queryByRole("group", { name: "Graph material" })).not.toBeInTheDocument();
   expect(postManagedWorldGraphProjection).not.toHaveBeenCalled();
@@ -65,7 +71,7 @@ it("targets the canvas on the Graph page without opening a separate graph dialog
 it("reports unavailable native authority without showing classic counts or falling back", async () => {
   vi.mocked(getNativeGraphCatalog).mockRejectedValue(new Error("Native authority unavailable"));
   render(<AppChromeWorldGraphStatus />);
-  fireEvent.click(screen.getByRole("button", { name: "Explore Elderwyld World graph" }));
+  fireEvent.click(screen.getByRole("button", { name: "Explore graph for Elderwyld" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Native authority unavailable");
   expect(screen.queryByText(/0 objects|0 nodes|Ready/)).not.toBeInTheDocument();
   expect(postManagedWorldGraphProjection).not.toHaveBeenCalled();
