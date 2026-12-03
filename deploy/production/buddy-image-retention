@@ -19,6 +19,8 @@ trusted() {
   read -r owner mode < <(stat -c '%u %a' -- "$1")
   [[ "$owner" == 0 ]] && (( (8#$mode & 8#022) == 0 )) || fail "untrusted deployment policy"
 }
+[[ -d "$config_dir" && -d "$config_dir/releases" && -f "$config_dir/serving" ]] || fail "invalid deployment policy layout"
+trusted /run/lock/buddy-production-deploy.lock
 for path in "$config_dir" "$config_dir/releases" "$config_dir/serving"; do
   [[ -e "$path" ]] || fail "missing deployment policy"
   trusted "$path"

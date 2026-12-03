@@ -63,19 +63,38 @@ The queue continues with the next request. Inspect each run for its own
    buddy-deploy ALL=(root) NOPASSWD: /usr/local/sbin/deploy-buddy-release
    ```
 
-   Replace the prior activation-only sudoers grant and forced command. Install the reviewed dispatcher and both helpers from the same revision.
-   From a trusted copy of the pinned deployment source, use:
+   Replace the prior activation-only sudoers grant and forced command. Install
+   the reviewed dispatcher, shared retention helper, and all callers from the
+   same pinned revision. Verify the source hashes against the review evidence
+   first. From that trusted checkout, install under the deployment lock:
 
    ```bash
-   sudo install -o root -g root -m 0755 deploy/production/activate-buddy-release /usr/local/sbin/activate-buddy-release
-   sudo install -o root -g root -m 0755 deploy/production/stage-buddy-release /usr/local/sbin/stage-buddy-release
-   sudo install -o root -g root -m 0755 deploy/production/deploy-buddy-release /usr/local/sbin/deploy-buddy-release
-   sha256sum deploy/production/{activate,stage,deploy}-buddy-release /usr/local/sbin/{activate,stage,deploy}-buddy-release
+   sudo bash <<'EOF'
+   set -euo pipefail
+   source_dir="$PWD/deploy/production"
+   tmp=
+   trap '[[ -z "$tmp" ]] || rm -f -- "$tmp"' EXIT
+   exec 9>/run/lock/buddy-production-deploy.lock
+   flock -n 9 || { echo 'Another Buddy deployment is active.' >&2; exit 1; }
+   for name in buddy-image-retention stage-buddy-release deploy-buddy-app-fence activate-buddy-release deploy-buddy-release; do
+     test -f "$source_dir/$name"
+   done
+   # Install the dependency first and the routine activator last among its
+   # callers. A failed or interrupted install can be retried under the lock.
+   for name in buddy-image-retention stage-buddy-release deploy-buddy-app-fence activate-buddy-release deploy-buddy-release; do
+     tmp=$(mktemp /usr/local/sbin/.buddy-install.XXXXXX)
+     install -o root -g root -m 0755 "$source_dir/$name" "$tmp"
+     cmp -s "$source_dir/$name" "$tmp"
+     mv -fT "$tmp" "/usr/local/sbin/$name"
+     tmp=
+     cmp -s "$source_dir/$name" "/usr/local/sbin/$name"
+   done
+   EOF
    ```
 
-   Verify the installed checksums and preserve the previous activator for host
-   recovery. Install during a coordinated maintenance window with no other
-   Buddy deployment running.
+   Verify installed hashes against the reviewed revision. Git history holds the
+   prior helpers for recovery. The lock prevents Buddy deployment helpers from
+   running during installation; it does not stop unrelated Docker operations.
 
 2. Create /etc/buddy-deploy and its releases subdirectory as root:root with
    mode 0700. Install compose.conf as root:root, mode 0600. This Bash file

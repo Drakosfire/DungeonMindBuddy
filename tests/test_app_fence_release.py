@@ -242,6 +242,46 @@ def test_shared_retention_uses_inherited_lock_and_packet_pins(helper, monkeypatc
                       {'check': True, 'env': helper.ENV, 'pass_fds': (9,)})]
 
 
+def test_host_bootstrap_installs_shared_helper_before_callers_under_lock():
+    runbook = (ROOT / 'Docs/Runbooks/RUNBOOK-buddy-actions-cutover.md').read_text()
+    assert 'flock -n 9' in runbook
+    order = 'buddy-image-retention stage-buddy-release deploy-buddy-app-fence activate-buddy-release deploy-buddy-release'
+    assert runbook.count('for name in ' + order) == 2
+    assert 'cmp -s "$source_dir/$name" "$tmp"' in runbook
+    assert 'mv -fT "$tmp" "/usr/local/sbin/$name"' in runbook
+
+
+@pytest.mark.parametrize('failure', [None, 'restore', 'auth', 'packet'])
+def test_v2_qualification_gates_shared_retention(helper, packet, monkeypatch, capsys, failure):
+    root, directory, manifest, seal = packet
+    args = seal()
+    manifest = dict(manifest, schema=helper.REUSABLE_SCHEMA)
+    monkeypatch.setattr(helper, 'CONFIG_ROOT', root)
+    monkeypatch.setattr(helper, 'require_lock', lambda: None)
+    identities = iter([f'{OLD} {OLD_IMAGE} healthy', f'{OLD} {OLD_IMAGE} healthy', f'{REV} {IMAGE} healthy'])
+    monkeypatch.setattr(helper, 'identity', lambda: next(identities))
+    monkeypatch.setattr(helper, 'load_packet', lambda values: (directory, manifest))
+    monkeypatch.setattr(helper, 'pull_backup_tool', lambda value: None)
+    monkeypatch.setattr(helper, 'pull_if_needed', lambda ref, image_id: None)
+    image = {'Id': IMAGE, 'Os': 'linux', 'Architecture': 'amd64', 'Config': {'Labels': {
+        'org.opencontainers.image.revision': REV, 'org.dungeonmindbuddy.serving-parent': OLD,
+        'org.dungeonmindbuddy.guest-build': manifest['guest_build']}}}
+    monkeypatch.setattr(helper, 'run', lambda argv: json.dumps(image) if 'inspect' in argv else '')
+    monkeypatch.setattr(helper.subprocess, 'run', lambda *args, **kwargs: None)
+    events = []
+    def qualify(_directory, _manifest):
+        events.append('qualify')
+        if failure:
+            raise ValueError(failure)
+    monkeypatch.setattr(helper, 'release_storage_cleanup', qualify)
+    monkeypatch.setattr(helper, 'run_shared_retention', lambda value: events.append('retain'))
+    helper.deploy(args)
+    output = capsys.readouterr().out
+    assert (root / 'serving').read_text() == f'BUDDY_LIVE {REV} {IMAGE}\n'
+    assert events == (['qualify', 'retain'] if failure is None else ['qualify'])
+    assert ('BUDDY_IMAGE_RETENTION skipped' in output) is (failure is not None)
+
+
 def test_dispatcher_accepts_only_fixed_fence_grammar(tmp_path):
     entry = tmp_path / 'entry'
     stub = tmp_path / 'fence'

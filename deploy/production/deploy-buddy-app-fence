@@ -497,6 +497,8 @@ def deploy(args, request=b''):
         except Exception as error:
             # Storage maintenance cannot change the outcome of a healthy cutover.
             print('BUDDY_APP_FENCE_CLEANUP incomplete ' + type(error).__name__, flush=True)
+            print('BUDDY_IMAGE_RETENTION skipped: App-fence cleanup qualification failed', flush=True)
+            return
     try:
         run_shared_retention(manifest)
     except Exception as error:
