@@ -1214,6 +1214,9 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     response=execute_agent_turn(request,**kwargs)
     if mode in {'work', 'automatic', 'rules'}:
         [logged] = [log for log in logs if log.get('jev_transport')]
+        [client_setup] = [row['attributes'] for row in logged['spans']
+                          if row['name'] == 'jev_client_setup' and row['status'] == 'ok']
+        assert round(client_setup['end_offset_ms'], 1) <= logged['jev_transport'][0]['dispatch_offset_ms']
         assert_controller_sdk_trace(logged['retrieval_work'])
         assert_writer_completion_trace(logged)
         assert_retrieval_driver_entry_trace(logged['retrieval_work'], next_operation='writer_packet_composition')

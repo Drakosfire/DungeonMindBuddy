@@ -1429,8 +1429,24 @@ def test_current_plan_authoring_keeps_actual_native_source_and_proposal_origin(l
 
 def test_recorded_name_ambiguity_reaches_actual_ordinary_controller_and_keeps_citations(
         lane,tmp_path,monkeypatch,native_read_admission_probes):
+    from apps.live_control_server.services import agent_turn_trace
+
+    logs = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda payload: logs.append(agent_turn_trace.retained_trace_payload(payload)))
     _ordinary_native_case(lane,tmp_path,monkeypatch,False,False,None,None,False,
         native_read_admission_probes,extra_name='Bee')
+    [logged] = [log for log in logs if log.get('jev_transport')]
+    [candidate] = [row['attributes'] for row in logged['spans']
+                   if row['name'] == 'plan_opening_candidate_preparation' and row['status'] == 'ok']
+    opening_client = next(row for row in logged['spans'] if row['name'] == 'jev_client_setup'
+                          and candidate['end_offset_ms'] <= row['attributes']['start_offset_ms'])
+    assert opening_client['status'] == 'ok'
+    setup_end = round(opening_client['attributes']['end_offset_ms'], 1)
+    request = next(row for row in logged['retrieval_work'] if row['operation'] == 'plan_jev_request_preparation'
+                   and row['start_offset_ms'] >= setup_end)
+    assert request['end_offset_ms'] <= next(row['dispatch_offset_ms'] for row in logged['jev_transport']
+                                           if row['dispatch_offset_ms'] >= setup_end)
 
 
 @pytest.mark.parametrize('shape',['relationship','other-schema-json'])

@@ -8,7 +8,6 @@ from generationengine import GenerationEngineError
 from time import perf_counter
 from uuid import UUID, uuid4
 
-from .agent_turn_trace import host_work_observer
 
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.jev_retrieval_contract import (
@@ -116,20 +115,23 @@ class _ObservedJevTransport(httpx2.AsyncBaseTransport):
 
 
 def decision_client(*, authorize, record, transport=None, api_key=None, select_context=None, trace=None, on_dispatch=None):
-    from generationengine import GenerationClient
-    from generationengine.decision_dispatch import DecisionDispatchGate
-    from generationengine.providers.typesafe_decision import TypeSafeDecisionProvider
-    if trace is not None or on_dispatch is not None:
-        transport = _ObservedJevTransport(transport or httpx2.AsyncHTTPTransport(retries=0), trace, on_dispatch)
+    with trace.phase("jev_client_setup") if trace is not None else nullcontext():
+        from generationengine import GenerationClient
+        from generationengine.decision_dispatch import DecisionDispatchGate
+        from generationengine.providers.typesafe_decision import TypeSafeDecisionProvider
 
-        async def observed_record(event):
-            return await transport.record(event, record)
-    else:
-        observed_record = record
+        if trace is not None or on_dispatch is not None:
+            transport = _ObservedJevTransport(transport or httpx2.AsyncHTTPTransport(retries=0), trace, on_dispatch)
 
-    options = {"dispatch_gate": DecisionDispatchGate(authorize, observed_record, select_context), "transport": transport}
-    if api_key is not None: options["api_key"] = api_key
-    return GenerationClient(decision_providers={PROVIDER: TypeSafeDecisionProvider(**options)})
+            async def observed_record(event):
+                return await transport.record(event, record)
+        else:
+            observed_record = record
+
+        options = {"dispatch_gate": DecisionDispatchGate(authorize, observed_record, select_context), "transport": transport}
+        if api_key is not None:
+            options["api_key"] = api_key
+        return GenerationClient(decision_providers={PROVIDER: TypeSafeDecisionProvider(**options)})
 
 
 def verify_initial_input(view, request, work, parent):
@@ -706,15 +708,13 @@ class PlanJevDispatch:
     async def run(self, *, transport=None, api_key=None, client=None):
         trace = getattr(self.adapter, "trace", None)
         measure = getattr(trace, "measure_host_work", nullcontext)
-        detailed = trace is not None and host_work_observer.get() is not None
         with trace.measure_host_work('controller_round') if trace is not None else nullcontext():
             async def authorize(prepared): return self.authorize(prepared)
             async def record(event): return self.record(event)
             owns_client = client is None
             if owns_client:
-                with trace.measure_host_work("plan_jev_client_setup") if detailed else nullcontext():
-                    client = decision_client(authorize=authorize, record=record, transport=transport,
-                        api_key=api_key, select_context=self.select_context, trace=trace)
+                client = decision_client(authorize=authorize, record=record, transport=transport,
+                    api_key=api_key, select_context=self.select_context, trace=trace)
             started = perf_counter()
             try:
                 with trace.measure_host_work("plan_jev_request_preparation") if trace is not None else nullcontext():

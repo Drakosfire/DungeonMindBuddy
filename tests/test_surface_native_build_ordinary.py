@@ -4899,6 +4899,12 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     assert set(opened_grants) == set(observed_grants)
     [trace] = [row for row in traced if row.get("writer_timing")
                and row["correlation"]["durable_turn_id"] == str(case.turn.turn_id)]
+    candidate = next(row for row in trace["retrieval_work"] if row["operation"] == "retrieval_candidate_preparation")
+    request = next(row for row in trace["retrieval_work"] if row["operation"] == "plan_jev_request_preparation")
+    [setup] = [span for span in trace["spans"] if span["name"] == "jev_client_setup"
+               and candidate["end_offset_ms"] <= round(span["attributes"]["start_offset_ms"], 1)
+               and round(span["attributes"]["end_offset_ms"], 1) <= request["start_offset_ms"]]
+    assert setup["status"] == "ok"
     phases = [s for s in trace["spans"] if s["name"].startswith("native_selected_graph_")]
     names = (
         "native_selected_graph_grant_lookup",
