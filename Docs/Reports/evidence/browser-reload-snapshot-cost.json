@@ -1,0 +1,137 @@
+{
+  "bundled_timing_source_sha256": "4045bd2fba67267729aca2f75afeae462dcea6a51dfe32c645330341030d5856",
+  "browser": "Headless Chromium 157.0.0.0",
+  "alternating_pairs": 30,
+  "iterations_per_arm": 2000,
+  "warmup_pairs": 4,
+  "synthetic_shape": "Seven Send intervals and one dispatch mark, stable tab with a genuine navigation entry key",
+  "measured_operation": "Snapshot serialization and tab-session setItem, after equal mark and Send interval setup",
+  "snapshot_bytes": 964,
+  "median_delta_us": 7.675,
+  "paired_range_us": [
+    6.4,
+    10.65
+  ],
+  "per_operation_batch_average_us": [
+    {
+      "on": 15.45,
+      "off": 6.75
+    },
+    {
+      "off": 6.9,
+      "on": 14.3
+    },
+    {
+      "on": 14.5,
+      "off": 7.15
+    },
+    {
+      "off": 6.9,
+      "on": 14.55
+    },
+    {
+      "on": 15.05,
+      "off": 6.65
+    },
+    {
+      "off": 7.2,
+      "on": 14.25
+    },
+    {
+      "on": 14.05,
+      "off": 7
+    },
+    {
+      "off": 6.6,
+      "on": 14.4
+    },
+    {
+      "on": 13.9,
+      "off": 7
+    },
+    {
+      "off": 6.75,
+      "on": 13.9
+    },
+    {
+      "on": 14.5,
+      "off": 6.75
+    },
+    {
+      "off": 7.25,
+      "on": 15.15
+    },
+    {
+      "on": 15.9,
+      "off": 7.4
+    },
+    {
+      "off": 6.6,
+      "on": 16.5
+    },
+    {
+      "on": 14.35,
+      "off": 6.7
+    },
+    {
+      "off": 7.55,
+      "on": 15.05
+    },
+    {
+      "on": 14.95,
+      "off": 6.9
+    },
+    {
+      "off": 7.3,
+      "on": 16.1
+    },
+    {
+      "on": 17.35,
+      "off": 6.7
+    },
+    {
+      "off": 6.65,
+      "on": 15.7
+    },
+    {
+      "on": 16.6,
+      "off": 6.6
+    },
+    {
+      "off": 6.65,
+      "on": 14.4
+    },
+    {
+      "on": 13.85,
+      "off": 7.25
+    },
+    {
+      "off": 6.65,
+      "on": 14.25
+    },
+    {
+      "on": 13.7,
+      "off": 6.65
+    },
+    {
+      "off": 7.25,
+      "on": 13.7
+    },
+    {
+      "on": 14.35,
+      "off": 6.65
+    },
+    {
+      "off": 7.35,
+      "on": 13.75
+    },
+    {
+      "on": 14.8,
+      "off": 6.9
+    },
+    {
+      "off": 6.7,
+      "on": 14.35
+    }
+  ]
+}

@@ -147,3 +147,66 @@ it.each(["build", "plan", "play"] as const)("joins %s recovery to the original S
     vi.unstubAllGlobals();
   }
 });
+
+it.each(["build", "plan", "play"] as const)("restores %s Send diagnostics retained at page exit", surface => {
+  sessionStorage.clear();
+  vi.stubGlobal("navigation", {currentEntry:{key:"entry"}, activation:{entry:{key:"entry"}}});
+  vi.spyOn(performance, "getEntriesByType").mockReturnValue([{type:"reload"} as PerformanceNavigationTiming]);
+  const origin = performance.timeOrigin;
+  const now = vi.spyOn(performance, "now").mockReturnValue(100);
+  try {
+    const original = new BrowserReplyTiming(surface, "scope", "client", 100);
+    const checkpoint = original.sendCheckpoint()!;
+    original.startSendWork("committed-revision-request")?.("a".repeat(32));
+    original.mark("request-dispatch", 120);
+    original.mark("first-reply-render", 140);
+    original.startSendWork("recovery-envelope");
+    now.mockReturnValue(150);
+    original.retainBeforePageHide();
+    const key = `dmb:reply-timing:v1:${surface}`;
+    const snapshot = sessionStorage.getItem(key);
+    expect(snapshot).not.toBeNull();
+    const documentOrigin = vi.spyOn(performance, "timeOrigin", "get").mockReturnValue(origin + 200);
+    now.mockReturnValue(50);
+    const resume = (scope = "scope", turnId = "client") => BrowserReplyTiming.resume(surface, scope,
+      [{checkpoint, turnId, conversationId:"conversation"}]);
+    const restored = resume()!;
+    expect(restored.priorPageExitMs).toBe(50);
+    expect(restored.elapsedFromSend()?.find(row => row.phase === "request-dispatch")?.elapsedMs).toBe(20);
+    expect(restored.sendIntervals()).toMatchObject([
+      {step:"committed-revision-request", serverRequestId:"a".repeat(32)},
+      {step:"recovery-envelope", endMs:null},
+    ]);
+    restored.mark("context-ready", 40);
+    restored.retainBeforePageHide();
+    documentOrigin.mockReturnValue(origin + 400);
+    const reloadedAgain = resume()!;
+    expect(reloadedAgain.priorPageExitMs).toBe(150);
+    expect(reloadedAgain.elapsedFromSend()?.find(row => row.phase === "request-dispatch")?.elapsedMs).toBe(20);
+    expect(reloadedAgain.elapsedFromSend()?.find(row => row.phase === "context-ready")?.elapsedMs).toBe(140);
+    reloadedAgain.idempotencyKey = "correlation";
+    reloadedAgain.mark("first-reply-render", 45, "saved");
+    reloadedAgain.mark("saved-reply-render", 50, "saved");
+    expect(reloadedAgain.elapsedFromSend()?.find(row => row.phase === "first-reply-render")?.elapsedMs).toBe(40);
+    expect(reloadedAgain.elapsedFromSend()?.find(row => row.phase === "saved-reply-render")?.elapsedMs).toBe(350);
+    const turn = {turn_id:"saved", idempotency_key:"correlation", provenance:{surface_id:surface}} as WorldAgentConversationHistoryTurn;
+    render(<TraceTabContext.Provider value="diagnostics"><BrowserReplyDiagnostics open timing={reloadedAgain} turn={turn} conversationId="conversation" /></TraceTabContext.Provider>);
+    expect(screen.getByRole("region", {name:"Browser reply timing"})).toHaveTextContent("Saved reply rendered");
+    expect(screen.getByRole("table", {name:"Browser Send preparation"})).toHaveTextContent("a".repeat(32));
+    expect(resume("other")?.priorPageExitMs).toBeNull();
+    expect(resume("scope", "other")?.priorPageExitMs).toBeNull();
+    sessionStorage.setItem(key, "{bad json");
+    expect(resume()?.priorPageExitMs).toBeNull();
+    const changed = JSON.parse(snapshot!);
+    changed.checkpoint[0] = "other-entry";
+    sessionStorage.setItem(key, JSON.stringify(changed));
+    expect(resume()?.priorPageExitMs).toBeNull();
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("unavailable"); });
+    expect(resume()).not.toBeNull();
+    expect(resume()?.priorPageExitMs).toBeNull();
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  }
+});
