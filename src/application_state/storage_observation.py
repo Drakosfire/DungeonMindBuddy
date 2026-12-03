@@ -25,6 +25,9 @@ STORAGE_METRIC_NAMES = frozenset({
     "context_trace_decode", "context_trace_replay_projection",
     "context_trace_observation_validation", "context_trace_append_schema_readiness",
     "context_trace_append_decode", "context_trace_append_validation", "context_trace_payload_projection",
+    "native_writer_execution_binding", "native_writer_rules_load", "native_writer_rules_prepare",
+    "native_writer_play_owner", "native_writer_packet_verification",
+    "native_writer_rules_persist", "native_writer_turn_persist",
 })
 
 @dataclass

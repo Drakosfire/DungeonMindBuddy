@@ -379,8 +379,19 @@ def run_writer(case, *, timeout=False):
 def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
     application_state_dsn, used
 ):
+    from application_state.storage_observation import StorageIntervals, observe_storage
+
     case = prepared_case(application_state_dsn, used=used)
-    run_writer(case)
+    intervals = StorageIntervals()
+    with observe_storage(intervals=intervals):
+        run_writer(case)
+    writer_phases = [(name, failed) for name, _, _, failed in intervals.rows
+                     if name.startswith("native_writer_")]
+    assert writer_phases == [(name, False) for name in (
+        "native_writer_execution_binding", "native_writer_rules_load",
+        "native_writer_rules_prepare", "native_writer_packet_verification",
+        "native_writer_rules_persist", "native_writer_turn_persist",
+    )]
     owner = open_rules(case)
     auths = [e for e in owner.execution.events if type(e) is RulesProviderAuthorizedV1]
     included = [e for e in owner.execution.events if type(e) is RulesProviderIncludedV1]
@@ -439,6 +450,8 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
 def test_shared_writer_failure_leaves_both_ledgers_unchanged(
     application_state_dsn, monkeypatch, mutation
 ):
+    from application_state.storage_observation import StorageIntervals, observe_storage
+
     case = prepared_case(application_state_dsn)
     body = json.loads(raw_request(case))
     if mutation == "native":
@@ -485,7 +498,8 @@ def test_shared_writer_failure_leaves_both_ledgers_unchanged(
 
         monkeypatch.setattr(repository, "update_graph_execution", lambda *a, **k: None)
     before = snapshot(case)
-    with pytest.raises(
+    intervals = StorageIntervals()
+    with observe_storage(intervals=intervals), pytest.raises(
         (ApplicationStateValidationError, ApplicationStateConflictError)
     ):
         if mutation == "generic":
@@ -500,6 +514,12 @@ def test_shared_writer_failure_leaves_both_ledgers_unchanged(
         else:
             admit(case, raw, auth, **options)
     assert snapshot(case) == before and not case.writer_calls
+    if mutation == "work_proof":
+        writer_phases = {name: failed for name, _, _, failed in intervals.rows
+                         if name.startswith("native_writer_")}
+        assert writer_phases["native_writer_packet_verification"] is True
+        assert "native_writer_rules_persist" not in writer_phases
+        assert "native_writer_turn_persist" not in writer_phases
 
 
 def test_uncertain_shared_writer_retains_input_and_cannot_be_reclaimed(

@@ -937,7 +937,7 @@ def test_app_interval_overflow_keeps_the_primary_trace_and_reported_joins(monkey
 
     rows = [{"operation": "writer_reply_capture", "metrics": {}}]
     operations = ("authorize_native_direct_sources", "observe_native_direct_sources",
-                  "authorize_native_direct_sources", "record_native_source_progress")
+                  "authorize_native_writer", "record_native_source_progress")
     for index, operation in enumerate(operations):
         start = 30_000 + 4500 * index
         rows.append({
