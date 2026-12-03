@@ -17,6 +17,8 @@ describe("PlanDocumentCreateControl", () => {
     const user = userEvent.setup();
     render(<PlanDocumentCreateControl {...baseProps} />);
 
+    expect(screen.getByTestId("plan-document-create-open")).toHaveAccessibleName("New Plan");
+    expect(screen.getByTestId("plan-document-create-open")).toHaveTextContent("New Plan");
     await user.click(screen.getByTestId("plan-document-create-open"));
 
     expect(screen.getByText("For session")).toBeInTheDocument();

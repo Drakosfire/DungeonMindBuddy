@@ -105,7 +105,7 @@ describe("PlanSurfaceContext", () => {
     await user.click(within(host).getByTestId("plan-document-create-open"));
 
     expect(screen.getByTestId("surface-context-popover")).toBeInTheDocument();
-    expect(screen.getByText("New Plan")).toBeInTheDocument();
+    expect(within(screen.getByTestId("surface-context-popover")).getByText("New Plan")).toBeInTheDocument();
     expect(screen.getByTestId("plan-document-create-form")).toBeInTheDocument();
   });
 
@@ -166,6 +166,7 @@ describe("WorldPlanSurfaceContext", () => {
     expect(within(host).getByRole("option", { name: "Of Conks Session 28" })).toBeInTheDocument();
     expect(within(host).queryByText(/S\d+/)).not.toBeInTheDocument();
     expect(within(host).getByRole("button", { name: "New Plan" })).toBeInTheDocument();
+    expect(within(host).getByRole("button", { name: "New Plan" })).toHaveTextContent("New Plan");
     expect(within(host).queryByText("PLAN", { exact: true })).not.toBeInTheDocument();
     expect(within(host).queryByText("Of Conks", { exact: true })).not.toBeInTheDocument();
     fireEvent.click(within(host).getByRole("button", { name: "New Plan" }));

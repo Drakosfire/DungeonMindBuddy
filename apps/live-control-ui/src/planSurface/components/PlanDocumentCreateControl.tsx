@@ -350,7 +350,7 @@ export function PlanDocumentCreateControl({
           placement="beside"
           className="surface-context-popover--wide"
           trigger={
-            <SurfaceNavbarIconButton icon="new" label="New Plan"
+            <SurfaceNavbarIconButton icon="new" label="New Plan" showLabel
               data-testid="plan-document-create-open"
               onClick={handleOpen}
               disabled={disabled || creating}
