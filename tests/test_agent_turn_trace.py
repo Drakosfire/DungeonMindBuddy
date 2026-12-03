@@ -958,6 +958,34 @@ def test_direct_source_app_child_intervals_are_bounded_and_yield_to_base_trace(m
     assert len((module.LOG_EVENT + " " + trace_json_bytes(trimmed)).encode()) == byte_limit
 
 
+def test_batch_closure_child_intervals_survive_retained_projection(monkeypatch):
+    from application_state.storage_observation import storage_phase
+    from apps.live_control_server.services import agent_turn_trace as module
+
+    logs = []
+    monkeypatch.setattr(module, 'emit_baseline_trace_log', logs.append)
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id='client',
+        runtime='test', backend='test', mode='graph')
+    names = ('native_batch_access_scope', 'native_batch_access', 'native_batch_rules_gate',
+             'native_batch_owner_binding', 'native_batch_read_proof')
+    with trace.measure_app_storage('conclude_native_read_batch'):
+        for name in names:
+            with storage_phase(name):
+                pass
+    trace.finalize_and_log(status='ok')
+    [raw] = logs
+    [row] = module.retained_trace_payload(raw)['app_storage']
+    assert row['operation'] == 'conclude_native_read_batch'
+    assert set(row['storage_intervals']) == set(names)
+    assert row['storage_interval_count'] == len(names)
+    assert all(row['metrics'][name]['count'] == 1 and row['metrics'][name]['failures'] == 0
+               for name in names)
+    intervals = [row['storage_intervals'][name][0] for name in names]
+    assert all(row['start_offset_ms'] <= start <= end <= row['end_offset_ms'] and not failed
+               for start, end, failed in intervals)
+    assert all(a[1] <= b[0] for a, b in zip(intervals, intervals[1:]))
+
+
 @pytest.mark.parametrize("pressure", ["inline", "overflow", "overflow_limit"])
 def test_app_interval_overflow_keeps_the_primary_trace_and_reported_joins(monkeypatch, pressure):
     from apps.live_control_server.services import agent_turn_trace as module

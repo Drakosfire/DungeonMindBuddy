@@ -4046,7 +4046,8 @@ class AgentConversationService:
                 or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending native IO requires its closed producer and current App owner')
         operation = _NativeReadOperation(producer, arguments)
-        family = operation.timing_family
+        closing_batch = producer is conclude_selected_batch
+        family = "batch" if closing_batch else operation.timing_family
         access_metric = f"native_{family}_access" if family else None
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
@@ -4056,15 +4057,17 @@ class AgentConversationService:
                     validated_receipt, validated_execution, _ = pending_native_owner(turn)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            pages = pending_writer_access_pages(turn)
+            with storage_phase("native_batch_access_scope") if closing_batch else nullcontext():
+                pages = pending_writer_access_pages(turn)
             with storage_phase(access_metric) if access_metric else nullcontext():
                 if authorize_current_access(conn, turn, pages) is not True:
                     raise ApplicationStateConflictError('Current App access does not authorize pending native IO')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired before materialization')
-            if producer is conclude_selected_batch:
+            if closing_batch:
                 try:
-                    self._require_pending_native_rules_closed(conn, turn)
+                    with storage_phase("native_batch_rules_gate"):
+                        self._require_pending_native_rules_closed(conn, turn)
                 except ValueError as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
             produced = operation(conn, turn)

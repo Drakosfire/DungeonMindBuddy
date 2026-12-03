@@ -52,6 +52,7 @@ CLAIM_LOCK_WAIT_RESOLUTION_SECONDS = 0.0001
 _APP_STORAGE_INTERVAL_OPERATIONS = frozenset({
     "authorize_native_direct_sources",
     "observe_native_direct_sources",
+    "conclude_native_read_batch",
     "record_native_source_progress",
     "authorize_native_writer",
     "authorize_pending_build_writer",

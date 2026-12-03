@@ -6008,8 +6008,25 @@ def test_pending_native_finish_requires_real_owned_rules_ledger_closure(monkeypa
             'budget_use': ledger.budget_use.model_copy(update={'calls': 1, 'distinct_questions': 1})}).model_dump(mode='python', by_alias=True))
         state.rules_payload = ledger.model_dump(mode='json', by_alias=True)
         expected_error = 'no proven prospective completion' if settled else 'unresolved Rules read'
-        with pytest.raises(ApplicationStateError, match=expected_error):
+        from application_state.storage_observation import observe_storage, StorageIntervals
+        intervals = StorageIntervals()
+        with observe_storage(intervals=intervals), pytest.raises(ApplicationStateError, match=expected_error):
             call('conclude_native_read_batch', event_id=uuid4(), selection_event_id=selected.event_id)
+        phases = {name: (start, end, failed) for name, start, end, failed in intervals.rows
+                  if name.startswith('native_batch_')}
+        names = ['native_batch_access_scope', 'native_batch_access', 'native_batch_rules_gate']
+        if settled:
+            names += ['native_batch_owner_binding', 'native_batch_read_proof']
+        assert set(phases) == set(names)
+        assert all(phases[a][1] <= phases[b][0] for a, b in zip(names, names[1:]))
+        assert [name for name in names if phases[name][2]] == [names[-1]]
+        state.denied = True
+        denied = StorageIntervals()
+        with observe_storage(intervals=denied), pytest.raises(ApplicationStateError, match='Current App access'):
+            call('conclude_native_read_batch', event_id=uuid4(), selection_event_id=selected.event_id)
+        assert [(name, failed) for name, _, _, failed in denied.rows if name.startswith('native_batch_')] == [
+            ('native_batch_access_scope', False), ('native_batch_access', True)]
+        state.denied = False
         class Transport(httpx2.AsyncBaseTransport):
             async def handle_async_request(self, request):
                 body = json.loads(request.content)
