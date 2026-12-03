@@ -338,7 +338,7 @@ def _locked_pending_append_input(turn, authorize_current_access):
 
 
 @dataclass
-class NativeBallotHandoff:
+class NativeCheckpointHandoff:
     """One committed retrieval checkpoint private to the moving claim."""
 
     committed: tuple[Turn, repo.RetrievalCheckpointImage] | None = None
@@ -2991,11 +2991,12 @@ class AgentConversationService:
             event=inclusion, duplicate_key="event_id")
 
     def _append_native_read_operation(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, producer, authorize_current_access=None, **arguments):
+            expected_revision, expected_attempt, producer, authorize_current_access=None,
+            checkpoint_handoff=None, **arguments):
         if authorize_current_access is not None:
             return self._pending_native_read_operation(world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, producer=producer,
-                authorize_current_access=authorize_current_access, **arguments)
+                authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff, **arguments)
         from .native_reads import _NativeReadOperation
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
@@ -3019,7 +3020,7 @@ class AgentConversationService:
 
     def authorize_pending_build_writer(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, expected_rules_revision, authorization,
-            prepared_request_json, work_proof, authorize_current_access, ballot_handoff=None):
+            prepared_request_json, work_proof, authorize_current_access, checkpoint_handoff=None):
         """Atomically admit pending writer input and its existing Rules proof."""
         from .native_execution import NativeBuildWriterAuthorizedV2
         from .rules_authority_store import admit_native_writer_input_locked
@@ -3036,10 +3037,10 @@ class AgentConversationService:
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
         guarded_prefix = None
-        if type(ballot_handoff) is NativeBallotHandoff:
+        if type(checkpoint_handoff) is NativeCheckpointHandoff:
             from .types import BuildWriterEvidenceSelectionV2
 
-            owned = ballot_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt,
+            owned = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt,
                 final_event_type=BuildWriterEvidenceSelectionV2)
             if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
                 guarded_prefix = owned
@@ -3163,7 +3164,7 @@ class AgentConversationService:
 
     def record_pending_build_writer_selection(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, selection, producer_proof, authorize_current_access,
-            ballot_handoff=None):
+            checkpoint_handoff=None):
         """Close actual pending evidence against its prepared producer and trace."""
         from . import types as t
         from .writer_evidence_selection import validate_selection_proof, native_work_terminal
@@ -3177,9 +3178,9 @@ class AgentConversationService:
         from .build_pending_app_coverage import pending_writer_access_pages
         from .native_execution import SurfaceNativeExecutionV1
 
-        owns_handoff = type(ballot_handoff) is NativeBallotHandoff
+        owns_handoff = type(checkpoint_handoff) is NativeCheckpointHandoff
         if owns_handoff:
-            ballot_handoff.committed = None
+            checkpoint_handoff.committed = None
         world_id = _world_id(world_id)
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
@@ -3206,7 +3207,7 @@ class AgentConversationService:
             updated, fresh, committed = self._append_pending_retrieval_suffix(
                 conn, turn, (selection,), retain_checkpoint=True,
             )
-        ballot_handoff.committed = committed
+        checkpoint_handoff.committed = committed
         return updated, fresh
 
     def _append_pending_writer_selection(self, conn, turn, event, expected_revision, *,
@@ -3327,11 +3328,11 @@ class AgentConversationService:
             reference_index=reference_index, materialize=materialize)
 
     def authorize_native_direct_sources(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, grants, authorize_current_access=None):
+            expected_revision, expected_attempt, grants, authorize_current_access=None, checkpoint_handoff=None):
         from .native_reads import authorize_direct_sources_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            authorize_current_access=authorize_current_access,
+            authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
             producer=authorize_direct_sources_locked, grants=grants)
 
     def observe_native_direct_source(self, world_id, conversation_id, turn_id, *,
@@ -3343,11 +3344,11 @@ class AgentConversationService:
             authorization_event_id=authorization_event_id, read=read)
 
     def observe_native_direct_sources(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, reads, authorize_current_access=None):
+            expected_revision, expected_attempt, reads, authorize_current_access=None, checkpoint_handoff=None):
         from .native_reads import observe_direct_sources_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            authorize_current_access=authorize_current_access,
+            authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
             producer=observe_direct_sources_locked, reads=reads)
 
     def conclude_native_read_batch(self, world_id, conversation_id, turn_id, *,
@@ -4076,7 +4077,7 @@ class AgentConversationService:
 
     def _pending_native_read_operation(self, world_id, conversation_id, turn_id, *,
                                        expected_revision, expected_attempt, producer,
-                                       authorize_current_access, **arguments):
+                                       authorize_current_access, checkpoint_handoff=None, **arguments):
         """Guard a closed native producer with current pending App ownership.
 
         Core callbacks receive only their detached selected grants and retain
@@ -4086,8 +4087,11 @@ class AgentConversationService:
             observe_selected_read_locked, authorize_direct_sources_locked, observe_direct_sources_locked,
             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked)
         from .native_batch_completion import conclude_selected_batch, _conclude_owned_selected_batch
+        from .build_app_access import PendingBuildWorldAccess
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
+        from .native_corpus import NativeDirectSourceAuthorizedV1
+        from .native_execution import SurfaceNativeExecutionV1
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
                              authorize_direct_sources_locked, observe_direct_sources_locked,
@@ -4101,12 +4105,23 @@ class AgentConversationService:
         closing_batch = producer is conclude_selected_batch
         family = "batch" if closing_batch else operation.timing_family
         access_metric = f"native_{family}_access" if family else None
+        closed_access = type(authorize_current_access) is PendingBuildWorldAccess
+        closed_observation = producer is observe_direct_sources_locked and closed_access
+        guarded_prefix = None
+        if type(checkpoint_handoff) is NativeCheckpointHandoff:
+            if closed_observation:
+                guarded_prefix = checkpoint_handoff.take(world_id, conversation_id, turn_id,
+                    expected_revision, expected_attempt, final_event_type=NativeDirectSourceAuthorizedV1)
+            else:
+                checkpoint_handoff.committed = None
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt,
+                guarded_prefix=guarded_prefix)
             try:
                 with storage_phase("execution_validation"):
-                    validated_receipt, validated_execution, _ = pending_native_owner(turn)
+                    owner = pending_native_owner(turn, reuse_locked_turn=closed_observation)
+                    validated_receipt, validated_execution, _ = owner
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             with storage_phase("native_batch_access_scope") if closing_batch else nullcontext():
@@ -4127,6 +4142,8 @@ class AgentConversationService:
                 except (ValueError, TypeError, KeyError, AttributeError) as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
             else:
+                if closed_observation:
+                    operation = _NativeReadOperation(producer, arguments | {"_admitted_pending_owner": owner})
                 produced = operation(conn, turn)
             events = produced if type(produced) is tuple else (produced,)
             if not events:
@@ -4145,7 +4162,16 @@ class AgentConversationService:
                 if not all(known) or any(old != new for old, new in zip(known, events)):
                     raise ApplicationStateConflictError('Pending native producer repeated a partial or changed batch')
                 return turn, False
-            return self._append_pending_retrieval_suffix(conn, turn, events)
+            if (type(checkpoint_handoff) is NativeCheckpointHandoff and producer is authorize_direct_sources_locked
+                    and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
+                    and closed_access):
+                updated, fresh, committed = self._append_pending_retrieval_suffix(conn, turn, events,
+                    retain_checkpoint=True)
+            else:
+                return self._append_pending_retrieval_suffix(conn, turn, events,
+                    guarded_image=guarded_prefix[1] if guarded_prefix is not None else None)
+        checkpoint_handoff.committed = committed
+        return updated, fresh
 
     def _append_pending_retrieval_suffix(self, conn, turn, events, *, guarded_image=None, retain_checkpoint=False):
         """Advance the shared checkpoint from a locked, verified Build prefix."""
@@ -4236,7 +4262,7 @@ class AgentConversationService:
 
     def record_pending_native_selection(self, world_id, conversation_id, turn_id, *,
                                         expected_revision, expected_attempt, selection,
-                                        producer_proof, authorize_current_access, ballot_handoff=None):
+                                        producer_proof, authorize_current_access, checkpoint_handoff=None):
         """Join native choices to their protected actual SDK request/response."""
         from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, verify_selection
         from .build_pending_app_coverage import pending_writer_access_pages
@@ -4251,8 +4277,8 @@ class AgentConversationService:
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
         guarded_prefix = None
-        if type(ballot_handoff) is NativeBallotHandoff:
-            owned = ballot_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt,
+        if type(checkpoint_handoff) is NativeCheckpointHandoff:
+            owned = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt,
                 final_event_type=ProviderOutcomeEventV1)
             if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
                 guarded_prefix = owned
@@ -4436,13 +4462,13 @@ class AgentConversationService:
 
     def record_pending_app_controller_outcome(self, world_id, conversation_id, turn_id, *,
                                               expected_revision, expected_attempt, outcome,
-                                              authorize_current_access, ballot_handoff=None):
+                                              authorize_current_access, checkpoint_handoff=None):
         """Record the actual resolved/unknown observation; never grant SDK entry."""
         from .native_execution import BuildAppPageSelectionAuthorizedV1, BuildSourceScopeAuthorizedV1
         from .types import ProviderAttemptAuthorizedEventV5
         from .build_source_free import BuildAppPageCatalogObservedV1
-        if type(ballot_handoff) is NativeBallotHandoff:
-            ballot_handoff.committed = None
+        if type(checkpoint_handoff) is NativeCheckpointHandoff:
+            checkpoint_handoff.committed = None
         world_id = _world_id(world_id)
         if (type(outcome) is not ProviderOutcomeEventV1 or outcome.outcome == 'sdk_entered'
                 or type(expected_revision) is not int or expected_revision < 1
@@ -4486,14 +4512,14 @@ class AgentConversationService:
                 return self._append_pending_checked(conn, turn, outcome, expected_revision,
                     authorize_current_access=authorize_current_access)
             from .native_execution import SurfaceNativeExecutionV1
-            if (outcome.outcome != 'response_received' or type(ballot_handoff) is not NativeBallotHandoff
+            if (outcome.outcome != 'response_received' or type(checkpoint_handoff) is not NativeCheckpointHandoff
                     or type(turn.graph_context_execution) is not SurfaceNativeExecutionV1
                     or _locked_pending_append_input(turn, authorize_current_access) is None):
                 return self._append_pending_retrieval_suffix(conn, turn, (outcome,))
             updated, fresh, committed = self._append_pending_retrieval_suffix(
                 conn, turn, (outcome,), retain_checkpoint=True,
             )
-        ballot_handoff.committed = committed
+        checkpoint_handoff.committed = committed
         return updated, fresh
 
     def record_pending_app_page_selection(self, world_id, conversation_id, turn_id, *,

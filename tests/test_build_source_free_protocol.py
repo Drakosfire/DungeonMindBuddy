@@ -5118,14 +5118,14 @@ def test_pending_native_ballot_refuses_schema_mismatch_before_lock(monkeypatch, 
         assert state.locks == [] and state.persisted == persisted
 
 
-def test_native_ballot_handoff_is_consumed_and_discards_changed_claim(monkeypatch):
+def test_native_checkpoint_handoff_is_consumed_and_discards_changed_claim(monkeypatch):
     from application_state.agent_conversation.repository import RetrievalCheckpointImage
-    from application_state.agent_conversation.service import NativeBallotHandoff
+    from application_state.agent_conversation.service import NativeCheckpointHandoff
 
     with pending_native_dispatch_case(monkeypatch) as (state, *_):
         turn = state.turn
         prefix = (turn, RetrievalCheckpointImage((), 0))
-        handoff = NativeBallotHandoff(prefix)
+        handoff = NativeCheckpointHandoff(prefix)
         owner = (turn.world_id, turn.conversation_id, turn.turn_id)
         assert handoff.take(*owner, turn.revision, turn.attempt) is prefix
         assert handoff.take(*owner, turn.revision, turn.attempt) is None
