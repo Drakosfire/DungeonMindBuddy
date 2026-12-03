@@ -1,0 +1,5 @@
+# ONBOARD: Make the Plan-to-Play action visible
+
+Status: ACTIVE under the navigation-readiness goal, serial slice based on fetched `origin/main` at `1d9d81d46f7` on `codex/onboard-plan-start-label`. Open Plan/navigation PRs were checked; no overlapping toolbar lane was found. No production runtime or data is leased.
+
+On live Plan, a green triangle with no visible text opens preparation for a new Play session; its accessible name and hover explain this, but a sighted creator must infer the action. Show **Start Play** alongside the icon, preserving the existing longer accessible name, saving and identity guards, status, and preparation flow. The visible text is included in the accessible name. Own the shared icon control, Plan call site, focused tests, this handoff and navigation report. Check ready, verifying and disabled states and existing session-start guards, obtain independent exact-head review, and inspect desktop and narrow live layouts. No session should be started during the smoke check.
