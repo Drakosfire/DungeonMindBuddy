@@ -102,6 +102,7 @@ def _editor_table_lines(markdown: str) -> set[int]:
 _MEDIA_DESTINATION = re.compile(
     r"^dmb-media:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
 )
+BUNDLED_STARTER_ILLUSTRATION = "dmb-illustration:mill-at-dusk"
 
 
 def _valid_image_presentation(title: str | None) -> bool:
@@ -175,9 +176,19 @@ def _editor_image_lines(markdown: str) -> set[int]:
                 images
                 and not any(child.type == "html_inline" for child in token.children)
                 and all(
-                    _MEDIA_DESTINATION.fullmatch(child.attrGet("src") or "")
-                    and child.content.strip()
-                    and _valid_image_presentation(child.attrGet("title"))
+                    child.content.strip()
+                    and (
+                        (
+                            _MEDIA_DESTINATION.fullmatch(child.attrGet("src") or "")
+                            and _valid_image_presentation(child.attrGet("title"))
+                        )
+                        or (
+                            child.attrGet("src") == BUNDLED_STARTER_ILLUSTRATION
+                            and not child.attrGet("title")
+                            and "\n" not in child.content
+                            and "\r" not in child.content
+                        )
+                    )
                     for child in images
                 )
             ):
