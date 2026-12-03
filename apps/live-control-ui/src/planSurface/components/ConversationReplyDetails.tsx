@@ -63,6 +63,7 @@ export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: 
   const sendIntervals = timing.sendIntervals();
   const hasSendReceipt = sendIntervals.some(interval => interval.serverRequestId !== undefined);
   const delivery = timing.historyDelivery();
+  const recoveryStartup = timing.recoveryStartup();
   return <section aria-label="Browser reply timing">
     <h4>Browser reply timing</h4>
     <p>{timing.recovered
@@ -73,6 +74,12 @@ export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: 
       <dt>{browserPhaseLabels[phase]}</dt>
       <dd>{elapsedMs === null ? 'Unobserved' : `${elapsedMs.toFixed(1)} ms`}</dd>
     </div>)}</dl>
+    {recoveryStartup && <table aria-label="Browser recovery startup">
+      <thead><tr><th>Milestone</th><th>From original Send</th></tr></thead>
+      <tbody>{recoveryStartup.map(([label, elapsedMs]) => <tr key={label}>
+        <th scope="row">{label}</th><td>{elapsedMs.toFixed(1)} ms</td>
+      </tr>)}</tbody>
+    </table>}
     {sendIntervals.length > 0 && <table aria-label="Browser Send preparation">
       <thead><tr><th>Work</th><th>Start from Send</th><th>End from Send</th><th>Elapsed</th>
         {hasSendReceipt && <th>Server receipt</th>}</tr></thead>

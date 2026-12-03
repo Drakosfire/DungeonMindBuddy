@@ -1,5 +1,6 @@
 import { invalidateHostedGraphAccess } from "../api/liveApi";
 import { AppNavigationLinks } from "../chrome/AppNavigationLinks";
+import { markRecoveryStartup } from "../agentInteraction/recoveryStartupTiming";
 import "../chrome/CompactAppNavigation.css";
 import "./signedOutNavigation.css";
 
@@ -67,9 +68,13 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
     const sequence = ++requestSequence.current;
     const accept = (nextStatus: HostedAuthStatus, nextSubject: string | null = null, nextDisplayName: string | null = null) => {
       invalidateHostedGraphAccess(nextSubject);
+      if (nextStatus === "authenticated" || nextStatus === "local_operator") {
+        markRecoveryStartup("Hosted session accepted");
+      }
       setSession({ status: nextStatus, subject: nextSubject, displayName: nextDisplayName });
     };
     try {
+      markRecoveryStartup("First hosted session check started");
       const response = await fetch(SESSION_PATH, {
         method: "GET",
         credentials: "same-origin",

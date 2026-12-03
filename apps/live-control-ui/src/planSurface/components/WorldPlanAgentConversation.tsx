@@ -1,4 +1,5 @@
 import { BrowserReplyTiming, type HistoryPublicationTiming, type ObserveHistoryStep, type ReplyRecoveryCandidate, type ReplySendCheckpoint } from "../../agentInteraction/browserReplyTiming";
+import { markRecoveryStartup } from "../../agentInteraction/recoveryStartupTiming";
 import { AppearanceControl } from "../../ui/AppearanceControl";
 import { appearanceAccentRequest, type AppearanceAccent } from "../../ui/appearanceSettings";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../../auth/HostedAuthGate";
@@ -3050,6 +3051,12 @@ export function WorldPlanAgentConversation({
     window.addEventListener("pagehide", retainTiming);
     return () => window.removeEventListener("pagehide", retainTiming);
   }, []);
+  useLayoutEffect(() => markRecoveryStartup("First conversation controller committed"), []);
+  useLayoutEffect(() => {
+    if (visible && agent.paneState.isOpen && replyTiming.current?.scopeKey === scopeKey) {
+      replyTiming.current.observeRecoveryPaneOpen();
+    }
+  }, [visible, agent.paneState.isOpen, scopeKey]);
   const historyPublications = useRef<WeakMap<object, HistoryPublicationTiming> | null>(null);
   const observedBuildConversationId = history?.conversation_id;
   useLayoutEffect(() => {
@@ -3068,15 +3075,17 @@ export function WorldPlanAgentConversation({
         && observedBuildConversationId !== timing.conversationId))) replyTiming.current = null;
   }, [scopeKey, retrievalSurface, observedBuildConversationId]);
 
-  function resumeReplyTiming(surface: typeof retrievalSurface, world: string, candidates: readonly ReplyRecoveryCandidate[]) {
+  function resumeReplyTiming(surface: typeof retrievalSurface, world: string, candidates: readonly ReplyRecoveryCandidate[],
+    pendingReadStartedAt: number) {
     if (replyTiming.current || surface !== retrievalSurface) return;
-    const timing = BrowserReplyTiming.resume(surface, scopeKey, candidates);
+    const timing = BrowserReplyTiming.resume(surface, scopeKey, candidates, pendingReadStartedAt);
     if (!timing) return;
     timing.correlation = worldTurnIdempotencyKey(world, timing.turnId).then(key => {
       timing.idempotencyKey = key;
       return key;
     });
     replyTiming.current = timing;
+    if (visible && agent.paneState.isOpen) timing.observeRecoveryPaneOpen();
   }
 
   function observeSavedReply(node: HTMLElement | null, turn: WorldAgentConversationHistoryTurn, snapshot?: object | null) {
@@ -3562,13 +3571,14 @@ export function WorldPlanAgentConversation({
       return;
     }
     try {
+      const pendingReadStartedAt = performance.now();
       const pending = readPendingAsks(verifiedWorldId, documentId);
       resumeReplyTiming("plan", verifiedWorldId, pending.flatMap(item => {
         const envelope = item.envelope;
         return envelope?.replySend && !isPendingAskFailureConfirmed(item)
           ? [{turnId: envelope.request.turn_id, checkpoint: envelope.replySend, conversationId: envelope.origin.conversationId}]
           : [];
-      }));
+      }), pendingReadStartedAt);
       setPendingAsks(pending);
       setPendingAskLoadError(null);
     } catch (reason) {
@@ -3582,6 +3592,7 @@ export function WorldPlanAgentConversation({
     if (!verifiedWorldId) return;
     let active=true;
     void (async()=>{try {
+      const pendingReadStartedAt = performance.now();
       let stored = readPendingPlayTurn(verifiedWorldId);
       setPendingPlayTurn(stored);
       if(stored&&stored.request.surface.surface_id==='build'){
@@ -3601,7 +3612,7 @@ export function WorldPlanAgentConversation({
       if (stored?.replySend) resumeReplyTiming(stored.request.surface.surface_id, verifiedWorldId, [{
         turnId: stored.request.turn_id, checkpoint: stored.replySend,
         conversationId: "build_draft_context" in stored.request ? stored.request.build_draft_context?.conversation_id ?? null : null,
-      }]);
+      }], pendingReadStartedAt);
       if (stored) sharedConversation?.setPendingTurn((current) => current ?? { surface: stored.request.surface.surface_id, turnId: stored.request.turn_id });
     } catch (reason) {
       if(active){
