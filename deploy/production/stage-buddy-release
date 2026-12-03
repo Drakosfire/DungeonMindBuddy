@@ -167,7 +167,7 @@ identity='{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
 [[ "$(docker image inspect --format "$identity" "$rollback_tag")" == "$rollback_id $rollback_revision" ]] ||
   fail "rollback image does not match the approved identity"
 installed_id=$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)
-if [[ "$installed_id" != "$candidate_id" ]]; then
+if [[ "$installed_id" != "$candidate_id" || ! -e "$record" ]]; then
   docker_root=$(docker info --format '{{.DockerRootDir}}') || fail "cannot inspect Docker storage root"
   [[ "$docker_root" == /* && -d "$docker_root" ]] || fail "invalid Docker storage root"
   check_capacity() {
@@ -178,8 +178,10 @@ if [[ "$installed_id" != "$candidate_id" ]]; then
     (( available >= 8 * 1024 * 1024 * 1024 )) || fail "Docker storage has less than 8 GiB free; inspect and reclaim storage before retrying"
   }
   check_capacity
-  docker pull --platform linux/amd64 "$ref" || fail "image pull failed; inspect Docker storage and reclaim space before retrying"
-  check_capacity
+  if [[ "$installed_id" != "$candidate_id" ]]; then
+    docker pull --platform linux/amd64 "$ref" || fail "image pull failed; inspect Docker storage and reclaim space before retrying"
+    check_capacity
+  fi
 fi
 candidate_identity="$identity {{.Os}}/{{.Architecture}} {{index .Config.Labels \"org.dungeonmindbuddy.guest-build\"}}"
 expected_identity="$candidate_id $revision linux/amd64 $guest_config"

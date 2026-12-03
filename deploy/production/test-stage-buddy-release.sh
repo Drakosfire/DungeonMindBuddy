@@ -85,12 +85,16 @@ refuse() {
 TEST_DOCKER_AVAILABLE=8589934591 refuse 'Docker storage has less than 8 GiB free'
 ! grep -q '^pull ' "$scratch/docker"
 [[ ! -e "$record" ]]
+TEST_DOCKER_AVAILABLE=1 TEST_INSTALLED_CANDIDATE=1 refuse 'Docker storage has less than 8 GiB free'
+run >"$scratch/stdout"
+: > "$scratch/docker"
 TEST_DOCKER_AVAILABLE=1 TEST_INSTALLED_CANDIDATE=1 run >"$scratch/stdout"
 ! grep -q '^pull ' "$scratch/docker"
 rm "$record" "$scratch/tag"
 : > "$scratch/docker"
 TEST_AFTER_PULL_LOW=1 refuse 'Docker storage has less than 8 GiB free'
 [[ -e "$scratch/pulled" && ! -e "$record" && ! -e "$scratch/tag" ]]
+TEST_AFTER_PULL_LOW=1 TEST_INSTALLED_CANDIDATE=1 refuse 'Docker storage has less than 8 GiB free'
 rm "$scratch/pulled"
 : > "$scratch/docker"
 TEST_GUEST_BUILD= refuse 'registry image does not match'

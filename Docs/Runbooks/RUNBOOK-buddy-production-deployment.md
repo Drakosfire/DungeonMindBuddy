@@ -8,7 +8,8 @@ Record release-host and public validation outcomes using the [release rehearsal 
 
 Routine image staging and App-fence image pulls refuse to start when the Docker
 storage filesystem has less than 8 GiB available, and check again after a pull.
-An already-present exact image remains usable for a recovery retry. Inspect `docker info` and
+Routine retries can reuse an already-staged exact image even below the floor;
+App-fence requests still require the floor. Inspect `docker info` and
 `df -h` on that filesystem, then reclaim verified obsolete storage before
 retrying. This is a pre-pull floor, not a reservation or a guarantee that a
 large pull cannot exhaust the filesystem. Do not remove volumes or images

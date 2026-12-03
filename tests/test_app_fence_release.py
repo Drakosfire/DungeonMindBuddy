@@ -514,30 +514,47 @@ def test_low_capacity_refuses_fence_image_pull(helper, packet, monkeypatch, tmp_
     assert commands and all('pull' not in command for command in commands)
 
 
-def test_existing_fence_image_skips_pull_at_low_capacity(helper, monkeypatch):
+def test_existing_fence_image_still_checks_capacity(helper, monkeypatch):
     commands = []
     def run(argv):
         commands.append(argv)
         return IMAGE
     monkeypatch.setattr(helper, 'run', run)
-    monkeypatch.setattr(helper, 'require_pull_capacity', lambda: pytest.fail('capacity checked for already present image'))
-    helper.pull_if_needed('ghcr.io/drakosfire/dungeonmindbuddy@' + REGISTRY, IMAGE)
+    def refuse():
+        raise helper.CapacityError('Docker storage has less than 8 GiB free')
+    monkeypatch.setattr(helper, 'require_pull_capacity', refuse)
+    with pytest.raises(helper.CapacityError, match='less than 8 GiB'):
+        helper.pull_if_needed('ghcr.io/drakosfire/dungeonmindbuddy@' + REGISTRY, IMAGE)
     assert len(commands) == 1 and 'inspect' in commands[0]
 
 
 def test_fence_reports_capacity_drop_after_pull(helper, monkeypatch, tmp_path):
-    capacities = iter([8 * 1024 ** 3, 1])
+    capacities = iter([8 * 1024 ** 3, 1, 1])
     monkeypatch.setattr(helper.os, 'statvfs', lambda path: type('Capacity', (), {'f_bavail': next(capacities), 'f_frsize': 1})())
     commands = []
     def run(argv):
         commands.append(argv)
         if 'info' in argv:
             return str(tmp_path)
+        if 'inspect' in argv and any('pull' in command for command in commands):
+            return IMAGE
         return ''
     monkeypatch.setattr(helper, 'run', run)
     with pytest.raises(ValueError, match='less than 8 GiB'):
         helper.pull_if_needed('ghcr.io/drakosfire/dungeonmindbuddy@' + REGISTRY, IMAGE)
+    with pytest.raises(ValueError, match='less than 8 GiB'):
+        helper.pull_if_needed('ghcr.io/drakosfire/dungeonmindbuddy@' + REGISTRY, IMAGE)
     assert sum('pull' in command for command in commands) == 1
+
+
+def test_capacity_error_is_actionable_at_entrypoint():
+    source = HELPER.read_text().replace(
+        "deploy(sys.argv[1:], read_request(sys.stdin.buffer))",
+        "raise CapacityError('Docker storage has less than 8 GiB free; inspect and reclaim storage before retrying')",
+    )
+    result = subprocess.run([os.sys.executable, '-c', source], capture_output=True, text=True)
+    assert result.returncode == 1
+    assert 'less than 8 GiB free; inspect and reclaim storage' in result.stderr
 
 
 @pytest.mark.parametrize("source,target", [
