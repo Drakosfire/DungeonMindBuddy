@@ -45,23 +45,22 @@ separate. If Buddy says the first Plan creation response was lost, choose
 **Refresh Saved Plans**. Open the candidate and explicitly choose **Restore
 recovered draft into this Plan** after checking it is the intended Plan.
 
-## Give the GM a runnable copy
+## Run the opening and pick up where you left off
 
-Choose **Download Plan** on the saved Plan and give the Markdown file to the
-GM through your agreed channel. The GM creates a new Plan in a World they own
-and pastes the file contents into **Markdown**. After it saves, they choose
-**Start Play** and **Start session from Plan**, then reopen the resulting
-session from Play. Check media and links pointing into the writer’s World
-before relying on them at the table.
+Stay in the World where you wrote and planned the adventure. In Play, read
+the opening scene and decide what the party does. Open **Notes** for the
+scene, record the party’s choice, and wait for the note to save. Reopen the
+same session in Play to pick up with the clue and the saved decision.
 
-On December 3, 2026, the signed-out desktop walkthrough recovered an
-expired guest session, followed **Sizzek owns Sizzek’s Carnival** in Graph,
-opened the Apprentice source in Build, and started and reopened **The
-contract** from Play. After signing back in, the original Build passage
-and the same clue and decision in the authored session were still visible.
+The desktop onboarding acceptance path stays in this World from Build through
+Play. Export, import, and cross-account handoff are outside its scope.
+
+On December 3, 2026, one desktop walkthrough followed **Sizzek owns
+Sizzek’s Carnival** in Graph, opened the Apprentice source in Build, and
+opened **The contract** in guest Play. **Sign in to create a World** then
+opened the form for **The Lantern Below**, a separate test World. The
+original Build page saved and reopened. Its blue-salt clue and player
+choice carried into the saved opening scene in Plan and Play. After
+recording the choice to open the north sluice, the Build page was still
+intact and the reopened Play session retained the scene note.
 [Desktop walkthrough release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47138241997)
-
-Earlier checks exercised signed-in World creation, Build-to-Plan copy, and
-the writer’s **Download Plan** action. The recipient’s paste, launch, and
-reopen from a separate GM account still need verification.
-[Authoring release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47126734257)
