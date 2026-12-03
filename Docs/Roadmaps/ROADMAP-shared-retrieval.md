@@ -29,6 +29,8 @@ For each unresolved interval, identify the owning call and the smallest measurem
 
 ## 2. Remove one measured bottleneck per PR
 
+Use the [ordinary retrieval decision table](../Design/DECISION-action-and-retrieval.md#ordinary-retrieval-decision-table) to follow the anchored and source-required routes, find the measured owner of each step, and identify what still needs a matched check. The table links the surviving production wins and the open writer-off cohort and second-hop gates.
+
 Start with the [locked selected-source batch closure](../Design/DECISION-action-and-retrieval.md#locked-selected-source-batch-closure). Pick subsequent slices by measured foreground wait, frequency and removable complexity. Hold selected work fixed and count reads, scans, validations, SQL statements, writes, commits, acknowledgements, and model calls. Preserve exact packet and citation output. Have an independent Codex subagent challenge both what the slice removes and what it retains. Record the challenge and disposition in the PR.
 
 Delete unearned work. Reuse still-valid proofs and relevant evidence. Batch or overlap necessary work. Use warming, client staging, or background execution when the comparison shows lower user wait and preserves access, freshness, and recovery. Measure misses, invalidation, and contention for background work. Keep anchored turns free of fresh acquisition and keep source preparation shared across all three surfaces. Record the measured win, preserved invariants, and regression check in the [retrieval audit](../Reports/REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins).
