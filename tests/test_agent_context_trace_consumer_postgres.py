@@ -9,6 +9,7 @@ from application_state.agent_conversation.context_trace import MAX_CONTEXT_TRACE
 from application_state.agent_conversation.types import (
     SubmittedTurnIntentV2, TurnFailure, TurnSubmission,
 )
+from application_state.storage_observation import observe_storage
 from apps.live_control_server.services.agent_context_compaction_report import compaction_report
 from apps.live_control_server.services.agent_context_trace_collector import ContextTraceCollector
 from apps.live_control_server.services.agent_conversation_context import compact_conversation_context
@@ -18,7 +19,15 @@ from tests.application_state.test_agent_conversation_historical_trace_postgres i
 
 def test_restoration_consumer_persists_exact_historical_before_and_route_only_after(historical_pair):
     service, conversation, original, current, _, ref, passage = historical_pair
-    original_trace = service.list_context_trace_attempts(world_id=current.world_id, turn_id=original.turn_id)
+    with observe_storage() as trace_read:
+        original_trace = service.list_context_trace_attempts(world_id=current.world_id, turn_id=original.turn_id)
+    for phase in (
+        "context_trace_schema_readiness", "context_trace_execution_read", "context_trace_attempts_read",
+        "context_trace_decode", "context_trace_replay_projection",
+    ):
+        assert trace_read[phase].count == 1 and trace_read[phase].failures == 0
+    assert trace_read["sql_select"].count >= 2
+    assert "sql_mutation" not in trace_read
     messages = [{"role": "user", "content": "Tell me all about Mirathorn."},
         {"role": "tool", "content": json.dumps({"schema": "dmb_world_graph_source_anchor_read_v1",
             "outcome": passage.outcome, "anchorId": passage.anchor_id, "evidenceRefId": passage.evidence_ref_id,

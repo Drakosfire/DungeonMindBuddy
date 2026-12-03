@@ -21,6 +21,8 @@ STORAGE_METRIC_NAMES = frozenset({
     "history_retry_lineage", "history_message_projection",
     "history_pointer", "history_active_conversation", "history_full_turns",
     "history_source_names", "history_build_draft_metadata", "history_retry_context_projection",
+    "context_trace_schema_readiness", "context_trace_execution_read", "context_trace_attempts_read",
+    "context_trace_decode", "context_trace_replay_projection",
 })
 
 @dataclass

@@ -10,6 +10,7 @@ from application_state.storage_observation import observe_storage
 
 HISTORY_REQUEST_HEADER = b"x-buddy-history-request"
 PLAN_REVISION_REQUEST_HEADER = b"x-buddy-plan-revision-request"
+CONTEXT_TRACE_REQUEST_HEADER = b"x-buddy-context-trace-request"
 
 
 @dataclass(slots=True)
@@ -46,7 +47,8 @@ class AgentTurnHttpTiming:
                     }
 
     def log_record(self) -> dict:
-        record = {"trace_id": self.trace_id, "offsets_ms": self.offsets_ms.copy()}
+        record = {"trace_id": self.trace_id, "offsets_ms": self.offsets_ms.copy(),
+                  "request_start_monotonic_ms": round(self.started_monotonic * 1000, 1)}
         if self.storage:
             record["app_storage"] = self.storage.copy()
         return record
@@ -60,10 +62,14 @@ class AgentReadHttpTiming(AgentTurnHttpTiming):
     rows: int | None = None
     body_bytes: int = 0
     warmup: str = "not_scheduled"
+    durable_turn_id: str | None = None
 
     def log_record(self) -> dict:
-        return {**AgentTurnHttpTiming.log_record(self), "rows": self.rows,
-                "body_bytes": self.body_bytes, "warmup": self.warmup, "app_storage": self.storage}
+        record = {**AgentTurnHttpTiming.log_record(self), "rows": self.rows,
+                  "body_bytes": self.body_bytes, "warmup": self.warmup, "app_storage": self.storage}
+        if self.durable_turn_id is not None:
+            record["durable_turn_id"] = self.durable_turn_id
+        return record
 
 
 # Only the owned turn worker binds this. A completed live turn can also

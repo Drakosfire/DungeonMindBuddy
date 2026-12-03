@@ -2221,20 +2221,30 @@ def get_world_turn_context_trace(world_id: str, turn_id: UUID, request: Request)
     """Explicit authenticated read; normal history never includes passage bytes."""
     from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
 
-    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
-    verified_world_id = _verified_world_id(world_id)
+    timing = getattr(request.state, "agent_read_http_timing", None)
+    measure = timing.measure_storage if timing is not None else nullcontext
+    with measure("context_trace_route_scope"):
+        require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+        verified_world_id = _verified_world_id(world_id)
     if request.query_params:
         raise HTTPException(status_code=422, detail="context trace read does not accept query selectors")
     try:
-        attempts = _conversation_service(request).list_context_trace_attempts(
-            world_id=verified_world_id, turn_id=turn_id,
-        )
-        return AgentTurnContextTraceResponseV1(world_id=verified_world_id, turn_id=turn_id, attempts=attempts)
+        with measure("context_trace_snapshot"):
+            attempts = _conversation_service(request).list_context_trace_attempts(
+                world_id=verified_world_id, turn_id=turn_id,
+            )
+        with measure("context_trace_response"):
+            response = AgentTurnContextTraceResponseV1(world_id=verified_world_id, turn_id=turn_id, attempts=attempts)
     except ApplicationStateError as exc:
         raise HTTPException(status_code=exc.status_code,
                             detail={"code": "context_trace_unavailable", "message": str(exc)}) from exc
     except ValidationError as exc:
         raise HTTPException(status_code=409, detail={"code": "context_trace_binding_invalid"}) from exc
+    if timing is not None:
+        timing.durable_turn_id = str(turn_id)
+        timing.rows = len(response.attempts)
+        timing.mark("handler_return")
+    return response
 
 
 @router.get("/worlds/{world_id}/conversation/turns/{turn_id}/context-trace/{trace_id}/identities")
