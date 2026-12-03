@@ -111,12 +111,15 @@ case "$1 $2" in
       *) exit 92 ;;
     esac ;;
   'image ls')
-    if [[ "$3" == --digests ]]; then
+    if [[ "$3" == --all && "$4" == --digests ]]; then
       [[ -e "$TEST_ROOT/tag-deleted" ]] || printf 'dungeonmindbuddy %s <none> %s\n' "$obsolete" "$obsolete_id"
       [[ -e "$TEST_ROOT/digest-deleted" ]] || printf 'ghcr.io/drakosfire/dungeonmindbuddy <none> %s %s\n' "$obsolete_digest" "$obsolete_id"
       if [[ ${TEST_EXTRA_ALIASES:-0} == 1 ]]; then
         [[ -e "$TEST_ROOT/extra-tag-deleted" ]] || printf 'dungeonmindbuddy %s <none> %s\n' "$extra_tag" "$obsolete_id"
         [[ -e "$TEST_ROOT/extra-digest-deleted" ]] || printf 'ghcr.io/drakosfire/dungeonmindbuddy <none> %s %s\n' "$extra_digest" "$obsolete_id"
+      fi
+      if [[ ${TEST_DANGLING:-0} == 1 && -e "$TEST_ROOT/digest-deleted" ]]; then
+        printf '<none> <none> <none> %s\n' "$obsolete_id"
       fi
     elif [[ "$3" == --no-trunc ]]; then
       if [[ ${TEST_AUTO_RETENTION:-0} == 1 ]]; then
@@ -343,6 +346,10 @@ printf '{"schema":"buddy_app_fence_packet_v2","candidate_id":"%s","rollback_id":
   "$obsolete_id" "$rollback_id" "$staged_id" > "$scratch/app-fence-packets/packet/manifest.json"
 if TEST_COMPLETED_RETENTION=1 run; then echo 'Malformed v2 packet accepted' >&2; exit 1; fi
 [[ -f "$scratch/releases/$obsolete.conf" && ! -e "$scratch/removals" ]]
+printf '{"schema":"buddy_app_fence_packet_v1","candidate_id":"%s","rollback_id":"%s","recovery_id":"%s","backup_id":null}\n' \
+  "$obsolete_id" "$rollback_id" "$staged_id" > "$scratch/app-fence-packets/packet/manifest.json"
+if TEST_COMPLETED_RETENTION=1 run; then echo 'Null backup pin accepted' >&2; exit 1; fi
+[[ -f "$scratch/releases/$obsolete.conf" && ! -e "$scratch/removals" ]]
 printf '{"schema":"buddy_app_fence_packet_v1","candidate_id":"%s","rollback_id":"%s","recovery_id":"%s"}\n' \
   "$obsolete_id" "$rollback_id" "$staged_id" > "$scratch/app-fence-packets/packet/manifest.json"
 TEST_COMPLETED_RETENTION=1 run
@@ -360,6 +367,8 @@ grep -Fx "BUDDY_COMPLETED_ELIGIBLE dungeonmindbuddy:$obsolete $obsolete_id" "$sc
 [[ -f "$scratch/releases/$obsolete.conf" && ! -e "$scratch/removals" ]]
 if FAIL_DIGEST=1 TEST_EXTRA_ALIASES=1 TEST_COMPLETED_RETENTION=1 run; then echo 'Interrupted cleanup accepted' >&2; exit 1; fi
 [[ -e "$scratch/tag-deleted" && ! -e "$scratch/digest-deleted" && -f "$scratch/releases/$obsolete.conf" && -f "$scratch/completed/$obsolete" ]]
+TEST_DANGLING=1 TEST_EXTRA_ALIASES=1 TEST_COMPLETED_RETENTION=1 bash "$scratch/activate" "$candidate" --prune-images > "$scratch/stdout"
+[[ -f "$scratch/releases/$obsolete.conf" && -f "$scratch/completed/$obsolete" ]]
 TEST_EXTRA_ALIASES=1 TEST_COMPLETED_RETENTION=1 bash "$scratch/activate" "$candidate" --prune-images > "$scratch/stdout"
 grep -Fx "BUDDY_APPROVAL_RETIRED dungeonmindbuddy:$obsolete $obsolete_id" "$scratch/stdout"
 [[ ! -e "$scratch/releases/$obsolete.conf" && ! -e "$scratch/completed/$obsolete" ]]

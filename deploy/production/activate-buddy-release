@@ -383,7 +383,7 @@ if obj.get('schema') not in ('buddy_app_fence_packet_v1', 'buddy_app_fence_packe
     raise SystemExit('unknown App-fence schema')
 for key in ('candidate_id', 'rollback_id', 'recovery_id', 'backup_id'):
     value = obj.get(key)
-    if value is None and key == 'backup_id' and obj['schema'] == 'buddy_app_fence_packet_v1':
+    if key not in obj and key == 'backup_id' and obj['schema'] == 'buddy_app_fence_packet_v1':
         continue
     if not isinstance(value, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', value):
         raise SystemExit('invalid App-fence image pin')
@@ -413,7 +413,7 @@ PY
       printf 'BUDDY_COMPLETED_ELIGIBLE %s %s\n' "$tag" "$id"
       continue
     fi
-    inventory=$(docker image ls --digests --no-trunc --format '{{.Repository}} {{.Tag}} {{.Digest}} {{.ID}}') || return 1
+    inventory=$(docker image ls --all --digests --no-trunc --format '{{.Repository}} {{.Tag}} {{.Digest}} {{.ID}}') || return 1
     image_refs=("$tag" "ghcr.io/drakosfire/dungeonmindbuddy@${completed_digests[i]}")
     seen_ref=()
     # Docker may associate several source tags or registry digests with one ID.
@@ -431,7 +431,10 @@ PY
     for reference in "${image_refs[@]}"; do
       if [[ "${protected_tags[$reference]+yes}" ]]; then protected["$id"]=1; fi
     done
-    [[ ! "${protected[$id]+yes}" ]] || continue
+    if [[ "${protected[$id]+yes}" ]]; then
+      printf 'BUDDY_IMAGE_RETAINED %s %s reason=protected_alias\n' "$tag" "$id"
+      continue
+    fi
     for reference in "${image_refs[@]}"; do
       [[ ! "${seen_ref[$reference]+yes}" ]] || continue
       seen_ref["$reference"]=1
@@ -444,7 +447,7 @@ PY
       fi
       # A missing reference is acceptable only when Docker's inventory itself
       # succeeds. Docker may remove a digest when its last tag is removed.
-      inventory=$(docker image ls --digests --no-trunc --format '{{.Repository}} {{.Tag}} {{.Digest}} {{.ID}}') || return 1
+      inventory=$(docker image ls --all --digests --no-trunc --format '{{.Repository}} {{.Tag}} {{.Digest}} {{.ID}}') || return 1
       identity=$(docker image inspect --format '{{.Id}}' "$reference" 2>/dev/null) || {
         if [[ "$reference" == "$tag" ]]; then
           [[ "$inventory" != *"${tag/:/ } "* ]] || return 1
@@ -460,11 +463,14 @@ PY
     [[ ! "${protected[$id]+yes}" ]] || continue
     # Do not discard the durable receipt while any alias (or dangling image)
     # still resolves to this ID, including aliases created outside the lock.
-    inventory=$(docker image ls --digests --no-trunc --format '{{.Repository}} {{.Tag}} {{.Digest}} {{.ID}}') || return 1
+    inventory=$(docker image ls --all --digests --no-trunc --format '{{.Repository}} {{.Tag}} {{.Digest}} {{.ID}}') || return 1
     while read -r repo row_tag row_digest row_id; do
       if [[ "$row_id" == "$id" ]]; then protected["$id"]=1; fi
     done <<< "$inventory"
-    [[ ! "${protected[$id]+yes}" ]] || continue
+    if [[ "${protected[$id]+yes}" ]]; then
+      printf 'BUDDY_IMAGE_RETAINED %s %s reason=remaining_reference\n' "$tag" "$id"
+      continue
+    fi
     rm -- "$file" || return 1
     sync -f -- "$config_dir/releases" || return 1
     rm -- "$marker" || return 1
