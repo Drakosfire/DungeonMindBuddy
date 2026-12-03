@@ -1,0 +1,987 @@
+{
+  "fixed_fixture_notes": "One owned App clone reset between arms and cleaned up. Fixed Jev and actual local SDK boundary, no writer I/O. Core in-memory three-source fixture. Ordered pair supplies exact parity and work-count data. Its wall time cannot isolate the production gain.",
+  "fixed_ordinary_writer_off": {
+    "anchored": {
+      "candidate": {
+        "bytes": 4990,
+        "catalogs": [],
+        "commits": 23,
+        "first_jev_ms": 220.703425,
+        "jev_calls": 1,
+        "materialize_ms": [],
+        "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+        "selects": 227,
+        "source_batches": 0,
+        "writer_ready_ms": 388.71375
+      },
+      "exact_jev_and_writer_request_bytes": true,
+      "parent": {
+        "bytes": 4990,
+        "catalogs": [],
+        "commits": 23,
+        "first_jev_ms": 225.422483,
+        "jev_calls": 1,
+        "materialize_ms": [],
+        "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+        "selects": 227,
+        "source_batches": 0,
+        "writer_ready_ms": 400.329337
+      }
+    },
+    "lexical": {
+      "candidate": {
+        "bytes": 89836,
+        "catalogs": [
+          {
+            "entries": 3,
+            "ms": 0.4207660676911473
+          },
+          {
+            "entries": 3,
+            "ms": 0.39398600347340107
+          },
+          {
+            "entries": 3,
+            "ms": 0.286524067632854
+          },
+          {
+            "entries": 3,
+            "ms": 0.26948400773108006
+          },
+          {
+            "entries": 3,
+            "ms": 0.3189040580764413
+          },
+          {
+            "entries": 3,
+            "ms": 0.3240550868213177
+          }
+        ],
+        "commits": 90,
+        "first_jev_ms": 226.039891,
+        "jev_calls": 7,
+        "materialize_ms": [
+          1.0,
+          1.5,
+          2.1000000000000227,
+          0.8999999999999773
+        ],
+        "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+        "selects": 948,
+        "source_batches": 2,
+        "writer_ready_ms": 1119.079227
+      },
+      "exact_jev_and_writer_request_bytes": true,
+      "parent": {
+        "bytes": 89836,
+        "catalogs": [
+          {
+            "entries": 3,
+            "ms": 0.40944607462733984
+          },
+          {
+            "entries": 3,
+            "ms": 0.3023340832442045
+          },
+          {
+            "entries": 3,
+            "ms": 0.5331379361450672
+          },
+          {
+            "entries": 3,
+            "ms": 0.39439601823687553
+          },
+          {
+            "entries": 3,
+            "ms": 0.28329400811344385
+          },
+          {
+            "entries": 3,
+            "ms": 0.37301506381481886
+          },
+          {
+            "entries": 3,
+            "ms": 0.28908392414450645
+          }
+        ],
+        "commits": 90,
+        "first_jev_ms": 236.031915,
+        "jev_calls": 7,
+        "materialize_ms": [
+          1.400000000000091,
+          1.7000000000000455,
+          1.8999999999999773,
+          0.7999999999999545
+        ],
+        "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+        "selects": 948,
+        "source_batches": 2,
+        "writer_ready_ms": 1209.038873
+      }
+    }
+  },
+  "ordinary_signed_in": {
+    "build": {
+      "browser_ms_from_send": {
+        "context_ready_received": 57282.8,
+        "dispatch": 13.7,
+        "first_usable_reply": 64817.3,
+        "saved_render": 77650.3,
+        "terminal_response": 75846.9
+      },
+      "browser_send_utc_approx": "2026-12-03T23:43:09.810Z",
+      "citations": {
+        "exact_reopen": 6,
+        "fresh_page_load": true,
+        "scope": "full document",
+        "unique_opened_document_count": 1,
+        "visible": 6
+      },
+      "full_app_operation_count_verified": false,
+      "full_trace_valid_json": false,
+      "host_join": "identical primary-trace nanosecond timestamp across interleaved fragments, plus exact trace ID in writer fragment and POST",
+      "jev_trace_clock_ms": [
+        [
+          2081.9,
+          3359.4
+        ],
+        [
+          4551.5,
+          4975.2
+        ],
+        [
+          19252.5,
+          21307.8
+        ],
+        [
+          41852.2,
+          43128.6
+        ],
+        [
+          47153.6,
+          48386.9
+        ]
+      ],
+      "post_ms": {
+        "durable_completion": 74073.2,
+        "first_jev": 2570.3,
+        "terminal_delivery": 75671.0,
+        "writer_dispatch": 61321.4,
+        "writer_ready": 59637.7
+      },
+      "provider_usage": [
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 1056,
+            "output_tokens": 149,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 1205
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 610,
+            "output_tokens": 44,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 654
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 10085,
+            "output_tokens": 2804,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 12889
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 8209,
+            "output_tokens": 2122,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 10331
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 2879,
+            "output_tokens": 55,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 2934
+          }
+        },
+        {
+          "cost": {},
+          "provider": "openai",
+          "requested_model": "gpt-6-luna",
+          "response_model": "gpt-6-luna",
+          "usage": {
+            "cached_input_tokens": 6829,
+            "input_tokens": 6832,
+            "output_tokens": 994,
+            "reasoning_tokens": 384,
+            "status": "reported",
+            "total_tokens": 7826,
+            "uncached_input_tokens": 3
+          }
+        }
+      ],
+      "raw_original_log_sha256": "11fd32e05c095a4e191eb9e4767152b263e0ef01890cf04aba6c400ac58f64fc",
+      "source_materialization_trace_clock_ms": [
+        [
+          29414.3,
+          30422.6
+        ],
+        [
+          33390.0,
+          35256.7
+        ]
+      ],
+      "trace_id": "agent-trace-52285a6dc05a"
+    },
+    "plan": {
+      "app_counts": {
+        "commit": 58,
+        "sql_mutation": 48,
+        "sql_select": 376
+      },
+      "batch_closures": 1,
+      "browser_ms_from_send": {
+        "context_ready_received": null,
+        "dispatch": 920.7,
+        "first_usable_reply": 59702.0,
+        "saved_render": 59702.0,
+        "terminal_response": 58505.4
+      },
+      "browser_send_utc_approx": "2026-12-03T23:47:56.440Z",
+      "citations": {
+        "exact_reopen": 6,
+        "fresh_page_load": true,
+        "scope": "full document",
+        "unique_opened_document_count": 1,
+        "visible": 6
+      },
+      "cost": {
+        "priced_call_count": 0,
+        "status": "unavailable",
+        "unpriced_call_count": 4,
+        "usd": null
+      },
+      "hashes": {
+        "app_companion": null,
+        "post": "893752f3ccbc490343ddc77bf30312f148f35702ca6925905cab14df1b64a927",
+        "trace": "c1a0a18e7b9d795cb7523fba335608353300b013eeac98696f4ca17882a05822"
+      },
+      "interval_evidence": {
+        "app": [
+          [
+            "policy_active_conversation_read",
+            193.9,
+            231.1
+          ],
+          [
+            "turn_opening_conversation_history",
+            234.3,
+            272.3
+          ],
+          [
+            "durable_turn_accept",
+            369.7,
+            930.4
+          ],
+          [
+            "durable_turn_claim",
+            931.0,
+            1777.2
+          ],
+          [
+            "authorize_plan_jev_provider",
+            1936.9,
+            2444.6
+          ],
+          [
+            "capture_prepared_prompt",
+            2444.8,
+            3099.4
+          ],
+          [
+            "record_provider_outcome",
+            3099.9,
+            4197.8
+          ],
+          [
+            "record_provider_outcome",
+            4750.7,
+            6134.4
+          ],
+          [
+            "controller_response_capture",
+            6423.3,
+            6506.0
+          ],
+          [
+            "record_plan_author_scope_observation",
+            6507.3,
+            7669.6
+          ],
+          [
+            "_authorize_plan_graph_need",
+            7978.5,
+            9173.4
+          ],
+          [
+            "capture_prepared_prompt",
+            9173.6,
+            9876.3
+          ],
+          [
+            "record_provider_outcome",
+            9879.2,
+            10736.5
+          ],
+          [
+            "record_provider_outcome",
+            11126.9,
+            11981.7
+          ],
+          [
+            "_record_plan_graph_need_result",
+            12030.4,
+            12530.6
+          ],
+          [
+            "_transition_plan_graph_need",
+            12891.5,
+            13674.3
+          ],
+          [
+            "_transition_plan_graph_need",
+            13674.5,
+            14310.5
+          ],
+          [
+            "_transition_plan_graph_need",
+            18083.6,
+            19340.5
+          ],
+          [
+            "record_plan_page_catalog",
+            19445.0,
+            21295.6
+          ],
+          [
+            "authorize_native_plan_request_search",
+            21300.7,
+            22372.0
+          ],
+          [
+            "observe_native_body_search",
+            23380.6,
+            24912.6
+          ],
+          [
+            "authorize_plan_jev_provider",
+            26031.0,
+            27855.9
+          ],
+          [
+            "capture_prepared_prompt",
+            27856.1,
+            28006.2
+          ],
+          [
+            "record_provider_outcome",
+            28024.8,
+            29174.0
+          ],
+          [
+            "record_provider_outcome",
+            29729.1,
+            31500.1
+          ],
+          [
+            "controller_response_capture",
+            31689.9,
+            31951.6
+          ],
+          [
+            "turn_claim_renewal_lock_hold",
+            32007.2,
+            32812.5
+          ],
+          [
+            "record_plan_requested_work_selection",
+            32944.8,
+            35775.7
+          ],
+          [
+            "authorize_native_direct_sources",
+            35990.963,
+            36821.568
+          ],
+          [
+            "record_native_source_progress",
+            36891.357,
+            37083.318
+          ],
+          [
+            "observe_native_direct_sources",
+            38042.145,
+            38156.98
+          ],
+          [
+            "record_native_source_progress",
+            38161.011,
+            38297.458
+          ],
+          [
+            "authorize_native_body_reads",
+            38445.5,
+            38816.3
+          ],
+          [
+            "record_native_source_progress",
+            38820.757,
+            39077.918
+          ],
+          [
+            "observe_native_body_reads",
+            39309.0,
+            39425.6
+          ],
+          [
+            "record_native_source_progress",
+            39431.047,
+            39579.942
+          ],
+          [
+            "conclude_native_read_batch",
+            39851.865,
+            40422.131
+          ],
+          [
+            "authorize_native_writer",
+            41401.442,
+            42767.329
+          ],
+          [
+            "writer_rules_authorization",
+            42788.2,
+            42898.5
+          ],
+          [
+            "capture_prepared_prompt",
+            42898.6,
+            43489.7
+          ],
+          [
+            "record_provider_outcome",
+            43490.2,
+            44832.5
+          ],
+          [
+            "writer_reply_capture",
+            49728.4,
+            52692.4
+          ],
+          [
+            "writer_draft_capture",
+            52692.6,
+            52840.7
+          ],
+          [
+            "writer_usage_capture",
+            52840.8,
+            52877.6
+          ],
+          [
+            "writer_completion",
+            52878.4,
+            56893.3
+          ]
+        ],
+        "jev": [
+          [
+            4198.4,
+            6423.0
+          ],
+          [
+            10737.2,
+            12030.3
+          ],
+          [
+            29179.4,
+            31689.3
+          ]
+        ],
+        "other_retrieval_work": [
+          [
+            "turn_admission_receipt_preparation",
+            273.0,
+            369.5
+          ],
+          [
+            "plan_jev_request_preparation",
+            1934.3,
+            1934.5
+          ],
+          [
+            "controller_context_mode_selection",
+            1935.4,
+            1935.5
+          ],
+          [
+            "controller_sdk_preparation",
+            1934.5,
+            1935.7
+          ],
+          [
+            "controller_wire_validation",
+            1935.8,
+            1936.0
+          ],
+          [
+            "controller_input_size_estimate",
+            1936.3,
+            1936.3
+          ],
+          [
+            "controller_pre_app_authorization",
+            1935.7,
+            1936.8
+          ],
+          [
+            "controller_response_serialization",
+            6423.2,
+            6423.2
+          ],
+          [
+            "controller_selection_preparation",
+            6506.2,
+            6507.0
+          ],
+          [
+            "controller_usage_capture",
+            7670.0,
+            7879.4
+          ],
+          [
+            "controller_owned_client_close",
+            7879.4,
+            7882.7
+          ],
+          [
+            "plan_graph_need_usage_capture",
+            12530.8,
+            12819.3
+          ],
+          [
+            "plan_graph_need_client_close",
+            12819.3,
+            12833.0
+          ],
+          [
+            "plan_graph_need_settlement_state",
+            12891.4,
+            12891.4
+          ],
+          [
+            "retrieval_driver_initialization",
+            21296.1,
+            21300.3
+          ],
+          [
+            "native_source_materialization",
+            22372.2,
+            23380.3
+          ],
+          [
+            "plan_jev_request_preparation",
+            25771.7,
+            25812.6
+          ],
+          [
+            "controller_context_mode_selection",
+            25836.3,
+            25836.4
+          ],
+          [
+            "controller_sdk_preparation",
+            25812.7,
+            25836.7
+          ],
+          [
+            "controller_wire_validation",
+            25836.8,
+            25916.5
+          ],
+          [
+            "controller_input_size_estimate",
+            26016.2,
+            26018.0
+          ],
+          [
+            "controller_pre_app_authorization",
+            25836.7,
+            26030.9
+          ],
+          [
+            "controller_response_serialization",
+            31689.4,
+            31689.8
+          ],
+          [
+            "controller_selection_preparation",
+            31951.7,
+            32944.6
+          ],
+          [
+            "controller_selection_post_append",
+            35785.0,
+            35785.0
+          ],
+          [
+            "controller_usage_capture",
+            35785.2,
+            35817.3
+          ],
+          [
+            "controller_owned_client_close",
+            35817.3,
+            35817.7
+          ],
+          [
+            "plan_opening_selection_check",
+            35925.2,
+            35926.2
+          ],
+          [
+            "plan_opening_related_catalog",
+            35926.2,
+            35926.4
+          ],
+          [
+            "plan_admitted_selection_check",
+            35926.4,
+            35929.2
+          ],
+          [
+            "native_source_selection_validation",
+            35929.5,
+            35979.0
+          ],
+          [
+            "native_source_grant_group",
+            35981.2,
+            36821.8
+          ],
+          [
+            "native_source_materialization",
+            37083.4,
+            37990.3
+          ],
+          [
+            "native_source_grant_group",
+            38297.6,
+            38299.2
+          ],
+          [
+            "native_source_grant_group",
+            38299.3,
+            38299.7
+          ],
+          [
+            "native_source_grant_group",
+            38299.7,
+            38820.6
+          ],
+          [
+            "native_source_materialization",
+            39078.1,
+            39251.6
+          ],
+          [
+            "native_source_selection",
+            35929.4,
+            39584.2
+          ],
+          [
+            "native_batch_closure_snapshot",
+            39584.4,
+            39850.4
+          ],
+          [
+            "native_batch_closure_proof",
+            39850.4,
+            39851.8
+          ],
+          [
+            "retrieval_run_preflight",
+            40429.8,
+            40429.8
+          ],
+          [
+            "writer_evidence_frame",
+            41137.1,
+            41324.5
+          ],
+          [
+            "writer_work_frame",
+            41324.6,
+            41346.0
+          ],
+          [
+            "writer_output_schema",
+            41346.4,
+            41346.8
+          ],
+          [
+            "writer_packet_composition",
+            40430.4,
+            41350.9
+          ],
+          [
+            "writer_client_setup",
+            41351.4,
+            41370.8
+          ],
+          [
+            "writer_sdk_preparation",
+            41372.0,
+            41399.6
+          ],
+          [
+            "writer_wire_validation",
+            41399.7,
+            41400.0
+          ],
+          [
+            "writer_input_accounting",
+            41400.4,
+            41400.5
+          ],
+          [
+            "writer_pre_app_authorization",
+            41400.1,
+            41401.3
+          ],
+          [
+            "writer_rules_claim_lock_wait",
+            42788.3,
+            42788.4
+          ],
+          [
+            "writer_rules_owner_binding",
+            42788.5,
+            42789.3
+          ],
+          [
+            "writer_rules_ledger_reload",
+            42789.4,
+            42898.4
+          ],
+          [
+            "writer_post_app_authorization",
+            42788.2,
+            42898.5
+          ],
+          [
+            "writer_client_close",
+            52877.6,
+            52878.3
+          ],
+          [
+            "writer_claim_shutdown",
+            52878.4,
+            52878.8
+          ],
+          [
+            "writer_output_normalization",
+            52879.4,
+            53531.2
+          ],
+          [
+            "writer_answer_context",
+            53531.3,
+            54063.6
+          ],
+          [
+            "writer_result_acceptance",
+            54064.5,
+            56893.0
+          ],
+          [
+            "writer_rules_completion",
+            52878.9,
+            56893.3
+          ]
+        ],
+        "trace_origin_offset_ms": 121.3
+      },
+      "jev_attempts": 3,
+      "jev_dispatch_to_sdk_result_ms": 6027.6,
+      "post_ms": {
+        "durable_completion": 57014.7,
+        "first_jev": 4319.7,
+        "terminal_delivery": 57422.6,
+        "writer_dispatch": 44966.5,
+        "writer_ready": 43611.1
+      },
+      "provider_usage": [
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 689,
+            "output_tokens": 111,
+            "status": "reported",
+            "total_tokens": 800
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 748,
+            "output_tokens": 44,
+            "status": "reported",
+            "total_tokens": 792
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 19994,
+            "output_tokens": 3808,
+            "status": "reported",
+            "total_tokens": 23802
+          }
+        },
+        {
+          "cost": {},
+          "provider": "openai",
+          "requested_model": "gpt-6-luna",
+          "response_model": "gpt-6-luna",
+          "usage": {
+            "cached_input_tokens": 3352,
+            "input_tokens": 3355,
+            "output_tokens": 689,
+            "reasoning_tokens": 0,
+            "status": "reported",
+            "total_tokens": 4044,
+            "uncached_input_tokens": 3
+          }
+        }
+      ],
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 45,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 60,
+        "original_spans": 69,
+        "scope": "allowlisted_metadata"
+      },
+      "source_materializations": 3,
+      "trace_id": "agent-trace-da8ff2a9ce29",
+      "usage": {
+        "available": true,
+        "cache_write_input_tokens": null,
+        "cached_input_tokens": null,
+        "input_tokens": 24786,
+        "model_call_count": 4,
+        "output_tokens": 4652,
+        "reasoning_tokens": null,
+        "status": "reported",
+        "total_tokens": 29438,
+        "uncached_input_tokens": null,
+        "usage_reported_call_count": 4
+      }
+    },
+    "play": {
+      "browser_send_utc_approx": "2026-12-03T23:50:25.006Z",
+      "citations": {
+        "exact_reopen": 3,
+        "fresh_page_load": true,
+        "scope": "full document",
+        "unique_opened_document_count": 1,
+        "visible": 3
+      },
+      "cost": null,
+      "limits": [
+        "The original container was replaced. Server POST and original browser timing panel were unavailable.",
+        "These timeline points are saved UI labels rounded to 0.1 s. Do not use them as POST or browser timing.",
+        "The first exact citation request briefly reported unavailable and succeeded on retry. No model request was repeated."
+      ],
+      "post_ms": null,
+      "provider_usage": null,
+      "recovery_deployment": 47230950845,
+      "recovery_revision": "321ba9d6734f774165f8032c5bc3e5604387ddb4",
+      "saved_execution_timeline_s": {
+        "jev_preparation": [
+          1.1,
+          14.3,
+          26.6
+        ],
+        "jev_response_received": [
+          2.1,
+          16.4,
+          28.9
+        ],
+        "trace_window": 43.8,
+        "validated_reply": 43.8,
+        "writer_preparation": 38.2,
+        "writer_response_received": 43.4
+      }
+    }
+  },
+  "release": {
+    "deploy_run": 47229650581,
+    "deployed": "7241378f29fc613d20cc35d16012ac8bbd0251b0",
+    "deployed_utc": "2026-12-03T23:42:40.1436735Z",
+    "image_config_id": "sha256:b654c2a55a95d8686b202408b548e1309ab2d8bcb89c30ff410eb6f35b2d9305",
+    "publication_run": 47229342974,
+    "pull_request": 5828,
+    "registry_digest": "sha256:c6bb24d0d4fee9921bde0a7998881137f40a60362a772d51c72c60ef033dad48",
+    "reviewed": "04536a3c3d571da81131674215703f316a883146",
+    "reviewed_and_merged_patch_id": "c54c722466fd652e1175179148f5c4de887c5d31",
+    "serving_parent": "22583d4795d98c3af1c95497645a2384c2b7cc07"
+  }
+}
