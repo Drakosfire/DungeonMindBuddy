@@ -1,5 +1,7 @@
 """Project native Graph object offers and observations across Buddy surfaces."""
 
+from contextlib import nullcontext
+
 def object_read_state(execution):
     from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1
     from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1
@@ -74,8 +76,10 @@ def authorize_graph_read(adapter, record_kind, identities):
             event_id=event_id, authorize_current_access=adapter.pending_build_access, **fields)
     else:
         result = adapter.fence.append("authorize_native_read", "event_id", event_id, **fields)
-    adapter.turn = _require_fresh_execution_append(result)
-    return next(event for event in adapter.fence.turn.graph_context_execution.events if event.event_id == event_id)
+    phase = getattr(getattr(adapter, "trace", None), "phase", nullcontext)
+    with phase("native_selected_graph_grant_lookup"):
+        adapter.turn = _require_fresh_execution_append(result)
+        return next(event for event in adapter.fence.turn.graph_context_execution.events if event.event_id == event_id)
 
 
 def observe_graph_read(adapter, query, record_kind, grant):
@@ -86,16 +90,19 @@ def observe_graph_read(adapter, query, record_kind, grant):
     from .native_graph_reads import read_selected
     from .native_retrieval_activity import observe_native_retrieval
 
-    context = adapter.native_query_context
-    if context is None or context.query != query:
-        raise ValueError("Native Graph reads require the original public query context")
-
-    event_id = uuid4()
-    target = f"native-{record_kind}-read:{grant.event_id}"
+    phase = getattr(getattr(adapter, "trace", None), "phase", nullcontext)
+    with phase("native_selected_graph_read_preparation"):
+        context = adapter.native_query_context
+        if context is None or context.query != query:
+            raise ValueError("Native Graph reads require the original public query context")
+        event_id = uuid4()
+        target = f"native-{record_kind}-read:{grant.event_id}"
     observe_native_retrieval(adapter, record_kind + "_read", target)
-    reads, unavailable = read_selected(context, grant, context.principal)
-    fields = dict(authorization_event_id=grant.event_id, reads=reads, unavailable_ids=unavailable)
-    if uses_build_source_observation(adapter.fence.turn.graph_context_execution):
+    reads, unavailable = read_selected(context, grant, context.principal, measure_work=phase)
+    with phase("native_selected_graph_observation_preparation"):
+        fields = dict(authorization_event_id=grant.event_id, reads=reads, unavailable_ids=unavailable)
+        pending_build = uses_build_source_observation(adapter.fence.turn.graph_context_execution)
+    if pending_build:
         result = adapter.fence.commit("observe_pending_native_read",
             event_id=event_id, authorize_current_access=adapter.pending_build_access, **fields)
     else:

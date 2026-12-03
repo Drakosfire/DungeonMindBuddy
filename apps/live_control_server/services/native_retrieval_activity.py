@@ -23,7 +23,12 @@ def observe_native_retrieval(adapter, operation, target, *, completed=False, una
     if capture is None:
         return
     measure = getattr(getattr(adapter, 'trace', None), 'measure_app_storage', nullcontext)
-    with measure('record_native_source_progress') if source_action else nullcontext():
+    storage_operation = None
+    if source_action:
+        storage_operation = 'record_native_source_progress'
+    elif operation in ('assertion_read', 'statement_read'):
+        storage_operation = 'record_native_graph_progress'
+    with measure(storage_operation) if storage_operation else nullcontext():
         capture.observe(_progress(operation, target, label, completed=completed, unavailable=unavailable))
 
 

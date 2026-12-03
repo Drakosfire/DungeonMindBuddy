@@ -4844,12 +4844,15 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     import psycopg
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_retrieval import current_selection
-    from apps.live_control_server.services import native_graph_reads, native_object_navigation, plan_source_turn
+    from apps.live_control_server.services import agent_turn_trace, native_graph_reads, native_object_navigation, plan_source_turn
     from apps.live_control_server.services.native_object_navigation import read_selected_objects
 
     adapters, opened_grants = [], []
     projected_queries = []
     read_selected = native_graph_reads.read_selected
+    traced = []
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
+        lambda trace: traced.append(agent_turn_trace.retained_trace_payload(trace)))
 
     def read_with_pass_projection(adapter, query, selected_handles, *, catalog):
         assert catalog.query_sha256 == query.sha256
@@ -4858,7 +4861,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
 
     monkeypatch.setattr(native_object_navigation, "read_selected_objects", read_with_pass_projection)
 
-    def read_without_app_lock(context, grant, principal):
+    def read_without_app_lock(context, grant, principal, *, measure_work=None):
         claim = adapters[-1].fence.renewer._claim
         with psycopg.connect(application_state_dsn) as conn:
             assert conn.execute(
@@ -4869,11 +4872,11 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
             assert stored.graph_context_execution.events[-1] == grant
         with monkeypatch.context() as resumed:
             resumed.setattr(native_graph_reads, "read_selected",
-                lambda *_args: pytest.fail("An unresolved grant reopened Core"))
+                lambda *_args, **_kwargs: pytest.fail("An unresolved grant reopened Core"))
             with pytest.raises(ValueError, match="Graph read has an unresolved result"):
                 read_selected_objects(adapters[-1], context.query, current_selection(stored).selected_handles)
         opened_grants.append(grant.event_id)
-        return read_selected(context, grant, principal)
+        return read_selected(context, grant, principal, measure_work=measure_work)
 
     monkeypatch.setattr(native_graph_reads, "read_selected", read_without_app_lock)
 
@@ -4894,6 +4897,37 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     assert opened_grants and len(opened_grants) == len(set(opened_grants))
     observed_grants = [event.authorization_event_id for event in events if event.event_id in conclusion.read_event_ids]
     assert set(opened_grants) == set(observed_grants)
+    [trace] = [row for row in traced if row.get("writer_timing")
+               and row["correlation"]["durable_turn_id"] == str(case.turn.turn_id)]
+    phases = [s for s in trace["spans"] if s["name"].startswith("native_selected_graph_")]
+    names = (
+        "native_selected_graph_grant_lookup",
+        "native_selected_graph_read_preparation",
+        "native_selected_graph_authority_check",
+        "native_selected_graph_materialization",
+        "native_selected_graph_authority_recheck",
+        "native_selected_graph_observation_preparation",
+    )
+    assert [s["name"] for s in phases] == list(names) * len(opened_grants)
+    assert all(s["status"] == "ok" for s in phases)
+    app = trace["app_storage"]
+    authorization = [row for row in app if row["operation"] == "authorize_pending_native_read"]
+    observation = [row for row in app if row["operation"] == "observe_pending_native_read"]
+    progress = [row for row in app if row["operation"] == "record_native_graph_progress"]
+    assert len(progress) == len(opened_grants) * 2
+    assert all(row["metrics"]["commit"]["count"] == 1 for row in progress)
+    for index, (grant_row, observation_row) in enumerate(zip(authorization, observation, strict=True)):
+        start, finish = progress[2 * index:2 * index + 2]
+        grant_lookup, _, check, materialization, _, prepare_observation = (
+            s["attributes"] for s in phases[6 * index:6 * (index + 1)]
+        )
+        ordered = (grant_row["end_offset_ms"], grant_lookup["start_offset_ms"],
+                   start["start_offset_ms"], start["end_offset_ms"],
+                   check["start_offset_ms"], materialization["start_offset_ms"],
+                   materialization["end_offset_ms"], prepare_observation["end_offset_ms"],
+                   observation_row["start_offset_ms"], observation_row["end_offset_ms"],
+                   finish["start_offset_ms"])
+        assert all(a <= b + 0.1 for a, b in zip(ordered, ordered[1:]))
     citations = case.turn.completion.native_assertion_citations
     assert citations and {citation.read_event_id for citation in citations} <= set(conclusion.read_event_ids)
     citation = citations[0]

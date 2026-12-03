@@ -128,7 +128,7 @@ def test_ordinary_graph_read_progress_brackets_native_owner(lane, tmp_path, monk
     monkeypatch.setattr(ContextTraceCollector, 'observe', observe)
     before_io = []
     original_read = native_graph_reads.read_selected
-    def read(context, grant, principal):
+    def read(context, grant, principal, **timing):
         capture = captures[-1]
         turn = capture.fence.renewer._turn
         rows = capture.fence.service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)[-1].observations
@@ -139,7 +139,7 @@ def test_ordinary_graph_read_progress_brackets_native_owner(lane, tmp_path, monk
         else:
             assert progress[-1].action == 'expanded'
             before_io.append(grant.event_id)
-        return original_read(context, grant, principal)
+        return original_read(context, grant, principal, **timing)
     monkeypatch.setattr(native_graph_reads, 'read_selected', read)
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, unavailable, None, None, False, native_read_admission_probes)
     assert len(before_io) == 1  # The fixture also verifies replay does not dispatch again.

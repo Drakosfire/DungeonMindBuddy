@@ -624,35 +624,40 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     return QueryContext(query, bound, pinned, repo, principal, resolve), query
 
 
-def read_selected(context, authorization, principal):
+def read_selected(context, authorization, principal, *, measure_work=None):
     """Open support only for records in an exact APP-authorized query selection."""
-    _require_gm(principal)
-    from apps.live_control_server.services.hosted_native_graph_access import require_guest_read_access
-    require_guest_read_access(principal, context.query.authority.managed_world_id)
-    query = context.query
-    if (not isinstance(query, NativePlanQueryV1)
-            or not isinstance(authorization, (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1))
-            or authorization.query_sha256 != query.sha256):
-        raise ValueError('Selected read requires its exact native query authorization')
-    if isinstance(authorization, NativePlanAssertionReadAuthorizedV1):
-        if not isinstance(query, NativePlanQueryV2):
-            raise ValueError('Selected assertions require an assertion-capable native query')
-        identities = authorization.assertion_ids
-        discovered = {m.assertion_id for m in query.assertion_matches}
-        reader = _read_assertions
-    else:
-        identities = authorization.statement_ids
-        discovered = {m.statement_id for m in query.matches}
-        reader = _read_statements
-    if len(identities) != len(set(identities)) or not set(identities) <= discovered:
-        raise ValueError('Selected record was not discovered by this query')
-    authority = query.authority
-    if context.resolve_binding(authority.managed_world_id) != context.binding:
-        raise ValueError('Native query binding changed before selected read')
-    result = reader(context, identities)
-    if context.resolve_binding(authority.managed_world_id) != context.binding:
-        raise ValueError('Native query binding changed during selected read')
-    require_guest_read_access(principal, authority.managed_world_id)
+    measure = measure_work or nullcontext
+    with measure("native_selected_graph_authority_check"):
+        _require_gm(principal)
+        from apps.live_control_server.services.hosted_native_graph_access import require_guest_read_access
+
+        require_guest_read_access(principal, context.query.authority.managed_world_id)
+        query = context.query
+        if (not isinstance(query, NativePlanQueryV1)
+                or not isinstance(authorization, (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1))
+                or authorization.query_sha256 != query.sha256):
+            raise ValueError('Selected read requires its exact native query authorization')
+        if isinstance(authorization, NativePlanAssertionReadAuthorizedV1):
+            if not isinstance(query, NativePlanQueryV2):
+                raise ValueError('Selected assertions require an assertion-capable native query')
+            identities = authorization.assertion_ids
+            discovered = {m.assertion_id for m in query.assertion_matches}
+            reader = _read_assertions
+        else:
+            identities = authorization.statement_ids
+            discovered = {m.statement_id for m in query.matches}
+            reader = _read_statements
+        if len(identities) != len(set(identities)) or not set(identities) <= discovered:
+            raise ValueError('Selected record was not discovered by this query')
+        authority = query.authority
+        if context.resolve_binding(authority.managed_world_id) != context.binding:
+            raise ValueError('Native query binding changed before selected read')
+    with measure("native_selected_graph_materialization"):
+        result = reader(context, identities)
+    with measure("native_selected_graph_authority_recheck"):
+        if context.resolve_binding(authority.managed_world_id) != context.binding:
+            raise ValueError('Native query binding changed during selected read')
+        require_guest_read_access(principal, authority.managed_world_id)
     return result
 
 
