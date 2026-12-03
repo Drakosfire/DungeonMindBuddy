@@ -65,7 +65,9 @@ export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: 
   const delivery = timing.historyDelivery();
   return <section aria-label="Browser reply timing">
     <h4>Browser reply timing</h4>
-    <p>Elapsed from the Send handler on this browser. Render marks observe the reply DOM before paint.</p>
+    <p>{timing.recovered
+      ? "Elapsed from the original Send across this reload. Intermediate marks from before reload are unobserved."
+      : "Elapsed from the Send handler on this browser."} Render marks observe the reply DOM before paint.</p>
     <dl>{elapsed.map(({phase, elapsedMs}) => <div key={phase}>
       <dt>{browserPhaseLabels[phase]}</dt>
       <dd>{elapsedMs === null ? 'Unobserved' : `${elapsedMs.toFixed(1)} ms`}</dd>

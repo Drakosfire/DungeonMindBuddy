@@ -12,6 +12,7 @@ export type BrowserHistoryStep = "active-message-request" | "active-message-json
   | "history-verification" | "history-reconciliation";
 export type ObserveHistoryStep = (step: BrowserHistoryStep) => ((serverRequestId?: string) => void) | undefined;
 export type ObservePlanRevisionStep = (step: PlanRevisionReadStep) => ((serverRequestId?: string) => void) | undefined;
+export type ReplySendCheckpoint = readonly [timeOrigin: number, sendAt: number];
 
 type BrowserInterval<Step> = {
   step: Step;
@@ -61,10 +62,25 @@ export class BrowserReplyTiming {
   correlation: Promise<string | null> | null = null;
   failure: string | null = null;
 
-  constructor(readonly surface: Surface, readonly scopeKey: string, readonly turnId: string, private readonly sendAt: number) {
+  constructor(readonly surface: Surface, readonly scopeKey: string, readonly turnId: string,
+    private readonly sendAt: number, readonly recovered = false) {
     current.set(surface, this.owner);
     for (const phase of phases) performance.clearMarks(this.name(phase));
-    this.mark("send", sendAt);
+    if (!recovered) this.mark("send", sendAt);
+  }
+
+  sendCheckpoint(): ReplySendCheckpoint {
+    return [performance.timeOrigin, this.sendAt];
+  }
+
+  static resume(surface: Surface, scopeKey: string, turnId: string, checkpoint: unknown) {
+    if (!Array.isArray(checkpoint) || checkpoint.length !== 2) return null;
+    const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    if (navigation?.type !== "reload") return null;
+    const [timeOrigin, sendAt] = checkpoint;
+    if (!Number.isFinite(timeOrigin) || timeOrigin <= 0 || !Number.isFinite(sendAt) || sendAt < 0
+      || timeOrigin + sendAt >= performance.timeOrigin) return null;
+    return new BrowserReplyTiming(surface, scopeKey, turnId, (timeOrigin - performance.timeOrigin) + sendAt, true);
   }
 
   startSendWork(step: BrowserSendStep) {
@@ -158,14 +174,20 @@ export class BrowserReplyTiming {
       .map(entry => entry as PerformanceMark)
       .find(entry => entry.detail?.turnId === this.turnId);
     const send = ownMark("send");
-    if (!send) return null;
+    if (!send && !this.recovered) return null;
+    const sendAt = send?.startTime ?? this.sendAt;
     return phases.map(phase => {
       const mark = phase === "send" ? send : ownMark(phase);
-      return { phase, elapsedMs: mark ? mark.startTime - send.startTime : null };
+      return { phase, elapsedMs: phase === "send" ? 0 : mark ? mark.startTime - sendAt : null };
     });
   }
 
   matchesSaved(turn: WorldAgentConversationHistoryTurn, conversationId: string | null) {
+    if (this.recovered) {
+      return Boolean(conversationId && (this.conversationId === null || conversationId === this.conversationId)
+        && turn.provenance.surface_id === this.surface && this.idempotencyKey
+        && "idempotency_key" in turn && turn.idempotency_key === this.idempotencyKey);
+    }
     return Boolean(conversationId && conversationId === this.conversationId
       && turn.provenance.surface_id === this.surface
       && ("idempotency_key" in turn
