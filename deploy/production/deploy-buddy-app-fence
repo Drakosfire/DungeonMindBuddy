@@ -315,7 +315,15 @@ def retire_backup_download(manifest, other_pins):
     if backup in other_pins:
         return 'protected_by_another_packet'
     ref = 'ghcr.io/drakosfire/dungeonmindbuddy@' + manifest['backup_registry_digest']
-    image = object_json(docker('image', 'inspect', '--format', '{{json .}}', ref).encode())
+    try:
+        image = object_json(docker('image', 'inspect', '--format', '{{json .}}', ref).encode())
+    except subprocess.CalledProcessError:
+        # A prior successful retirement may have removed the digest. Confirm
+        # absence through a successful daemon inventory before accepting it.
+        inventory = docker('image', 'ls', '--all', '--digests', '--no-trunc',
+                           '--format', '{{.Repository}}@{{.Digest}}').splitlines()
+        require(ref not in inventory, 'backup reference exists but cannot be inspected')
+        return 'already_absent'
     labels = image.get('Config', {}).get('Labels', {})
     require(image.get('Id') == backup
             and labels.get('org.dungeonmindbuddy.image-purpose') == 'app-fence-backup'
@@ -375,7 +383,7 @@ def retire_superseded_recovery(directory, manifest, protected_ids):
     print('BUDDY_APP_FENCE_RECOVERY_CONTAINER_RETIRED', identifier, flush=True)
 
 
-def release_storage_cleanup(directory, manifest):
+def qualify_retention(directory, manifest):
     require_lock()
     expected = f"{manifest['candidate_revision']} {manifest['candidate_id']} healthy"
     require(identity() == expected, 'storage cleanup requires healthy serving candidate')
@@ -388,6 +396,12 @@ def release_storage_cleanup(directory, manifest):
     journal = verified_success(directory, manifest['candidate_id'])
     require(journal['fresh_restore']['head'] == manifest['target_schema'],
             'restore receipt does not match deployed App schema')
+    return journal
+
+
+def release_storage_cleanup(directory, manifest):
+    journal = qualify_retention(directory, manifest)
+    expected = f"{manifest['candidate_revision']} {manifest['candidate_id']} healthy"
     current_plan = object_json(read_bytes(directory / 'plan.json'))
     protected_ids = {journal['new_id'], current_plan['old_id'],
                      *(item['id'] for item in current_plan['prepared'].values())}
@@ -428,6 +442,24 @@ def release_storage_cleanup(directory, manifest):
     finally:
         report_disk('after')
     print('BUDDY_APP_FENCE_CLEANUP complete', flush=True)
+
+
+def run_shared_retention(manifest):
+    helper = Path('/usr/local/sbin/buddy-image-retention')
+    trusted(helper)
+    subprocess.run([str(helper), manifest['candidate_revision'], manifest['candidate_id'],
+                    manifest['rollback_id'], '--prune-images'], check=True, env=ENV, pass_fds=(9,))
+
+
+def retry_shared_retention(args):
+    require_lock()
+    directory, manifest = load_packet(args)
+    require(identity() == f"{manifest['candidate_revision']} {manifest['candidate_id']} healthy",
+            'retry requires the exact healthy serving candidate')
+    if manifest['schema'] == REUSABLE_SCHEMA:
+        release_storage_cleanup(directory, manifest)
+    run_shared_retention(manifest)
+    print('BUDDY_IMAGE_RETENTION_RETRIED', manifest['candidate_revision'], manifest['candidate_id'], flush=True)
 
 
 def deploy(args, request=b''):
@@ -490,6 +522,13 @@ def deploy(args, request=b''):
         except Exception as error:
             # Storage maintenance cannot change the outcome of a healthy cutover.
             print('BUDDY_APP_FENCE_CLEANUP incomplete ' + type(error).__name__, flush=True)
+            print('BUDDY_IMAGE_RETENTION skipped: App-fence cleanup qualification failed', flush=True)
+            return
+    try:
+        run_shared_retention(manifest)
+    except Exception as error:
+        # The candidate remains live; make maintenance failure explicit.
+        print('BUDDY_IMAGE_RETENTION incomplete ' + type(error).__name__, flush=True)
 
 
 def read_request(stream):
@@ -507,7 +546,10 @@ def read_request(stream):
 
 if __name__ == '__main__':
     try:
-        deploy(sys.argv[1:], read_request(sys.stdin.buffer))
+        if len(sys.argv) > 1 and sys.argv[1] == '--retry-retention':
+            retry_shared_retention(sys.argv[2:])
+        else:
+            deploy(sys.argv[1:], read_request(sys.stdin.buffer))
     except CapacityError as error:
         print('Buddy App-fence STOP: ' + str(error) + '; no success receipt', file=sys.stderr)
         sys.exit(1)

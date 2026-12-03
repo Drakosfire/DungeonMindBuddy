@@ -659,8 +659,9 @@ release evidence.
 
 ### Retire superseded release images
 
-The production activator retires completed routine release approvals and their
-Buddy tag and GHCR digest references under the deployment lock. It preserves
+The shared production retention helper retires completed routine release
+approvals and their Buddy tag and GHCR digest references under the deployment
+lock after routine activation and qualified App-fence cutover. It preserves
 the live image, rollback, pending or unknown approvals, App-fence packet pins,
 and every image referenced by a container. It does not remove volumes or
 containers. Only records with matching durable completion receipts are eligible;

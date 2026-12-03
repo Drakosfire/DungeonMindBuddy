@@ -43,6 +43,38 @@ its owner must also rebuild and publish against the new serving parent.
 The queue continues with the next request. Inspect each run for its own
 `BUDDY_STAGED`, `BUDDY_LIVE`, and public readiness results.
 
+If an App-fence run reports a live candidate but image retention is incomplete,
+do not repeat the migration. An operator can retry only retention while that
+exact candidate is still healthy and serving. Use the same six pinned values
+from the original reviewed request, in this order: revision, registry digest,
+candidate image ID, prior revision, prior image ID, packet digest.
+
+```bash
+read -r -a fence_pins -p 'Six original App-fence pins: '
+[[ ${#fence_pins[@]} == 6 ]]
+sudo python3 - "${fence_pins[@]}" <<'EOF'
+import fcntl, os, stat, sys
+path = '/run/lock/buddy-production-deploy.lock'
+fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+opened, named = os.fstat(fd), os.lstat(path)
+if (not stat.S_ISREG(opened.st_mode) or opened.st_uid != 0
+        or opened.st_mode & 0o022
+        or (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)):
+    raise SystemExit('Untrusted Buddy deployment lock')
+fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+os.dup2(fd, 9)
+os.set_inheritable(9, True)
+env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root',
+       'BUDDY_DEPLOY_LOCK_HELD': '1'}
+program = '/usr/local/sbin/deploy-buddy-app-fence'
+os.execve(program, [program, '--retry-retention', *sys.argv[1:]], env)
+EOF
+```
+
+The retry revalidates the sealed packet, serving identity and v2 restore
+qualification, then retries the v2 artifact cleanup and shared image retention.
+It does not rerun migration or activation.
+
 ## One-time production setup
 
 1. An operator installs the reviewed deploy/production/deploy-buddy-release as
@@ -63,19 +95,34 @@ The queue continues with the next request. Inspect each run for its own
    buddy-deploy ALL=(root) NOPASSWD: /usr/local/sbin/deploy-buddy-release
    ```
 
-   Replace the prior activation-only sudoers grant and forced command. Install the reviewed dispatcher and both helpers from the same revision.
-   From a trusted copy of the pinned deployment source, use:
+   Replace the prior activation-only sudoers grant and forced command. Install
+   the reviewed dispatcher, shared retention helper, and all callers from the
+   same pinned revision. Obtain the reviewed installer hash and the five new
+   and current installed hashes from the release handoff. Use `missing` for an
+   absent helper. Enter each five-hash list in this fixed order: `buddy-image-retention`,
+   `stage-buddy-release`, `deploy-buddy-app-fence`, `activate-buddy-release`,
+   `deploy-buddy-release`. From the pinned checkout, run:
 
    ```bash
-   sudo install -o root -g root -m 0755 deploy/production/activate-buddy-release /usr/local/sbin/activate-buddy-release
-   sudo install -o root -g root -m 0755 deploy/production/stage-buddy-release /usr/local/sbin/stage-buddy-release
-   sudo install -o root -g root -m 0755 deploy/production/deploy-buddy-release /usr/local/sbin/deploy-buddy-release
-   sha256sum deploy/production/{activate,stage,deploy}-buddy-release /usr/local/sbin/{activate,stage,deploy}-buddy-release
+   read -r -p 'Reviewed installer SHA-256: ' installer_sha
+   read -r -a new_hashes -p 'Five reviewed new hashes: '
+   read -r -a old_hashes -p 'Five current installed hashes (or missing): '
+   [[ ${#new_hashes[@]} == 5 && ${#old_hashes[@]} == 5 ]]
+   sudo bash -s -- "$PWD/deploy/production" "$installer_sha" "${new_hashes[@]}" "${old_hashes[@]}" <<'EOF'
+   set -euo pipefail
+   source_dir=$1; installer_sha=$2; shift 2
+   [[ "$installer_sha" =~ ^[0-9a-f]{64}$ ]]
+   tmp=$(mktemp /usr/local/sbin/.buddy-bootstrap.XXXXXX)
+   trap 'rm -f -- "$tmp"' EXIT
+   install -o root -g root -m 0755 "$source_dir/install-buddy-helpers" "$tmp"
+   [[ "$(sha256sum "$tmp" | cut -d' ' -f1)" == "$installer_sha" ]]
+   "$tmp" "$source_dir" "$@"
+   EOF
    ```
 
-   Verify the installed checksums and preserve the previous activator for host
-   recovery. Install during a coordinated maintenance window with no other
-   Buddy deployment running.
+   Verify installed hashes against the reviewed revision. Git history holds the
+   prior helpers for recovery. The lock prevents Buddy deployment helpers from
+   running during installation; it does not stop unrelated Docker operations.
 
 2. Create /etc/buddy-deploy and its releases subdirectory as root:root with
    mode 0700. Install compose.conf as root:root, mode 0600. This Bash file

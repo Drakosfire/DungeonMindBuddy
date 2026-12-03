@@ -170,7 +170,7 @@ else:
     assert result.stdout.strip() == ('held' if mode == 'valid' else 'refused')
 
 
-@pytest.mark.parametrize('failure', [None, 'stale', 'bad_image', 'prepare', 'apply', 'tamper_prepare', 'tamper_apply', 'wrong_live'])
+@pytest.mark.parametrize('failure', [None, 'retention', 'stale', 'bad_image', 'prepare', 'apply', 'tamper_prepare', 'tamper_apply', 'wrong_live'])
 def test_deploy_receipts_follow_real_phase_results(helper, packet, monkeypatch, capsys, failure):
     root, directory, manifest, seal = packet
     args = seal()
@@ -179,6 +179,12 @@ def test_deploy_receipts_follow_real_phase_results(helper, packet, monkeypatch, 
     monkeypatch.setattr(helper, 'load_packet', lambda values: real_load(values, root=root, uid=os.getuid()))
     monkeypatch.setattr(helper, 'require_lock', lambda: None)
     monkeypatch.setattr(helper, 'require_pull_capacity', lambda: None)
+    retained = []
+    def retention(value):
+        retained.append(value['candidate_id'])
+        if failure == 'retention':
+            raise RuntimeError('cleanup failed')
+    monkeypatch.setattr(helper, 'run_shared_retention', retention)
     identities = iter([f'{OLD} {OLD_IMAGE} healthy', f'{OLD} {OLD_IMAGE} healthy',
                        f'{REV} {IMAGE} healthy' if failure != 'wrong_live' else f'{OLD} {OLD_IMAGE} healthy'])
     monkeypatch.setattr(helper, 'identity', lambda: 'stale' if failure == 'stale' else next(identities))
@@ -201,14 +207,14 @@ def test_deploy_receipts_follow_real_phase_results(helper, packet, monkeypatch, 
         if argv[-1] == failure:
             raise subprocess.CalledProcessError(1, argv)
     monkeypatch.setattr(helper.subprocess, 'run', operator)
-    if failure:
+    if failure not in (None, 'retention'):
         with pytest.raises((ValueError, subprocess.CalledProcessError)):
             helper.deploy(args)
     else:
         helper.deploy(args)
     output = capsys.readouterr().out
-    assert ('BUDDY_LIVE' in output) is (failure is None)
-    assert (root / 'serving').exists() is (failure is None)
+    assert ('BUDDY_LIVE' in output) is (failure in (None, 'retention'))
+    assert (root / 'serving').exists() is (failure in (None, 'retention'))
     assert ('BUDDY_STAGED' in output) is (failure not in {'stale', 'bad_image', 'prepare', 'tamper_prepare'})
     if failure == 'stale':
         assert not calls and not phases
@@ -216,9 +222,147 @@ def test_deploy_receipts_follow_real_phase_results(helper, packet, monkeypatch, 
         assert calls and not phases
     else:
         assert phases == (['prepare'] if failure in {'prepare', 'tamper_prepare'} else ['prepare', 'apply'])
-    if failure is None:
+    if failure in (None, 'retention'):
         assert f'BUDDY_STAGED {REV} {IMAGE} {REGISTRY}' in output
         assert (root / 'serving').read_text() == f'BUDDY_LIVE {REV} {IMAGE}\n'
+        assert retained == [IMAGE]
+        assert ('BUDDY_IMAGE_RETENTION incomplete RuntimeError' in output) is (failure == 'retention')
+    else:
+        assert retained == []
+
+
+def test_shared_retention_uses_inherited_lock_and_packet_pins(helper, monkeypatch):
+    trusted = []
+    calls = []
+    monkeypatch.setattr(helper, 'trusted', lambda path: trusted.append(path))
+    monkeypatch.setattr(helper.subprocess, 'run', lambda argv, **kw: calls.append((argv, kw)))
+    helper.run_shared_retention({'candidate_revision': REV, 'candidate_id': IMAGE, 'rollback_id': OLD_IMAGE})
+    assert trusted == [Path('/usr/local/sbin/buddy-image-retention')]
+    assert calls == [(['/usr/local/sbin/buddy-image-retention', REV, IMAGE, OLD_IMAGE, '--prune-images'],
+                      {'check': True, 'env': helper.ENV, 'pass_fds': (9,)})]
+
+
+def test_pinned_helper_installer_refuses_bad_bundle_and_recovers_partial_install(tmp_path):
+    source = tmp_path / 'source'
+    dest = tmp_path / 'sbin'
+    binary = tmp_path / 'bin'
+    source.mkdir(); dest.mkdir(); binary.mkdir()
+    names = ('buddy-image-retention', 'stage-buddy-release', 'deploy-buddy-app-fence',
+             'activate-buddy-release', 'deploy-buddy-release')
+    for name in names:
+        (source / name).write_text('new ' + name)
+        (dest / name).write_text('old ' + name)
+        (dest / name).chmod(0o644)
+    new = [hashlib.sha256((source / name).read_bytes()).hexdigest() for name in names]
+    old = [hashlib.sha256((dest / name).read_bytes()).hexdigest() for name in names]
+    installer = (ROOT / 'deploy/production/install-buddy-helpers').read_text()
+    installer = installer.replace('/usr/local/sbin', str(dest)).replace(
+        '/run/lock/buddy-production-deploy.lock', str(tmp_path / 'lock')).replace(
+        '$EUID == 0', '1 == 1').replace('"$owner" == 0', '"$owner" == "$(id -u)"').replace(
+        '"$lock_owner" == 0', '"$lock_owner" == "$(id -u)"').replace(
+        'opened.st_uid != 0', 'opened.st_uid != os.getuid()').replace(
+        'install -o root -g root -m 0755', 'install -m 0755').replace(
+        'export PATH=/usr/sbin:/usr/bin:/sbin:/bin', 'export PATH="$TEST_BIN:$PATH"')
+    script = tmp_path / 'installer'
+    script.write_text(installer)
+    mv = binary / 'mv'
+    mv.write_text('#!/bin/bash\nif [[ ${FAIL_ONCE:-0} == 1 && "$*" == *stage-buddy-release* && ! -e "$FAIL_MARKER" ]]; then touch "$FAIL_MARKER"; exit 1; fi\nexec /usr/bin/mv "$@"\n')
+    mv.chmod(0o755)
+    env = dict(os.environ, TEST_BIN=str(binary), FAIL_MARKER=str(tmp_path / 'failed'))
+    protected = tmp_path / 'protected'
+    protected.write_text('do not truncate')
+    (tmp_path / 'lock').symlink_to(protected)
+    result = subprocess.run(['bash', str(script), str(source), *new, *old], env=env, capture_output=True, text=True)
+    assert result.returncode != 0 and protected.read_text() == 'do not truncate'
+    assert [hashlib.sha256((dest / name).read_bytes()).hexdigest() for name in names] == old
+    (tmp_path / 'lock').unlink()
+    foreign = tmp_path / 'foreign-installer'
+    foreign.write_text(installer.replace('opened.st_uid != os.getuid()', 'opened.st_uid != os.getuid() + 1'))
+    result = subprocess.run(['bash', str(foreign), str(source), *new, *old], env=env, capture_output=True, text=True)
+    assert result.returncode != 0 and 'untrusted deployment lock' in result.stderr
+    assert [hashlib.sha256((dest / name).read_bytes()).hexdigest() for name in names] == old
+    bad = new.copy(); bad[2] = '0' * 64
+    result = subprocess.run(['bash', str(script), str(source), *bad, *old], env=env, capture_output=True, text=True)
+    assert result.returncode != 0 and 'new hash mismatch' in result.stderr
+    assert [hashlib.sha256((dest / name).read_bytes()).hexdigest() for name in names] == old
+    result = subprocess.run(['bash', str(script), str(source), *new, *old], env=env | {'FAIL_ONCE': '1'}, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert hashlib.sha256((dest / names[0]).read_bytes()).hexdigest() == new[0]
+    result = subprocess.run(['bash', str(script), str(source), *new, *old], env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert [hashlib.sha256((dest / name).read_bytes()).hexdigest() for name in names] == new
+
+
+def test_documented_retry_refuses_symlink_and_foreign_lock(tmp_path):
+    runbook = (ROOT / 'Docs/Runbooks/RUNBOOK-buddy-actions-cutover.md').read_text()
+    source = runbook.split('sudo python3 - "${fence_pins[@]}" <<\'EOF\'\n', 1)[1].split('\nEOF', 1)[0]
+    lock = tmp_path / 'lock'
+    source = source.replace('/run/lock/buddy-production-deploy.lock', str(lock))
+    protected = tmp_path / 'protected'
+    protected.write_text('do not truncate')
+    lock.symlink_to(protected)
+    result = subprocess.run([os.sys.executable, '-c', source], capture_output=True, text=True)
+    assert result.returncode != 0 and protected.read_text() == 'do not truncate'
+    lock.unlink()
+    source = source.replace('opened.st_uid != 0', 'opened.st_uid != os.getuid() + 1')
+    result = subprocess.run([os.sys.executable, '-c', source], capture_output=True, text=True)
+    assert result.returncode != 0 and 'Untrusted Buddy deployment lock' in result.stderr
+
+
+@pytest.mark.parametrize('failure', [None, 'restore', 'auth', 'packet'])
+def test_v2_qualification_gates_shared_retention(helper, packet, monkeypatch, capsys, failure):
+    root, directory, manifest, seal = packet
+    args = seal()
+    manifest = dict(manifest, schema=helper.REUSABLE_SCHEMA)
+    monkeypatch.setattr(helper, 'CONFIG_ROOT', root)
+    monkeypatch.setattr(helper, 'require_lock', lambda: None)
+    identities = iter([f'{OLD} {OLD_IMAGE} healthy', f'{OLD} {OLD_IMAGE} healthy', f'{REV} {IMAGE} healthy'])
+    monkeypatch.setattr(helper, 'identity', lambda: next(identities))
+    monkeypatch.setattr(helper, 'load_packet', lambda values: (directory, manifest))
+    monkeypatch.setattr(helper, 'pull_backup_tool', lambda value: None)
+    monkeypatch.setattr(helper, 'pull_if_needed', lambda ref, image_id: None)
+    image = {'Id': IMAGE, 'Os': 'linux', 'Architecture': 'amd64', 'Config': {'Labels': {
+        'org.opencontainers.image.revision': REV, 'org.dungeonmindbuddy.serving-parent': OLD,
+        'org.dungeonmindbuddy.guest-build': manifest['guest_build']}}}
+    monkeypatch.setattr(helper, 'run', lambda argv: json.dumps(image) if 'inspect' in argv else '')
+    monkeypatch.setattr(helper.subprocess, 'run', lambda *args, **kwargs: None)
+    events = []
+    def qualify(_directory, _manifest):
+        events.append('qualify')
+        if failure:
+            raise ValueError(failure)
+    monkeypatch.setattr(helper, 'release_storage_cleanup', qualify)
+    monkeypatch.setattr(helper, 'run_shared_retention', lambda value: events.append('retain'))
+    helper.deploy(args)
+    output = capsys.readouterr().out
+    assert (root / 'serving').read_text() == f'BUDDY_LIVE {REV} {IMAGE}\n'
+    assert events == (['qualify', 'retain'] if failure is None else ['qualify'])
+    assert ('BUDDY_IMAGE_RETENTION skipped' in output) is (failure is not None)
+
+
+@pytest.mark.parametrize('failure', [None, 'identity', 'qualification'])
+def test_retry_shared_retention_rechecks_sealed_candidate_and_qualification(helper, packet, monkeypatch, capsys, failure):
+    _, directory, manifest, seal = packet
+    args = seal()
+    manifest = dict(manifest, schema=helper.REUSABLE_SCHEMA)
+    events = []
+    monkeypatch.setattr(helper, 'require_lock', lambda: events.append('lock'))
+    monkeypatch.setattr(helper, 'load_packet', lambda values: (directory, manifest))
+    monkeypatch.setattr(helper, 'identity', lambda: 'stale' if failure == 'identity' else f'{REV} {IMAGE} healthy')
+    def cleanup(_directory, _manifest):
+        events.append('cleanup')
+        if failure == 'qualification':
+            raise ValueError('unqualified')
+    monkeypatch.setattr(helper, 'release_storage_cleanup', cleanup)
+    monkeypatch.setattr(helper, 'run_shared_retention', lambda value: events.append('retain'))
+    if failure:
+        with pytest.raises(ValueError):
+            helper.retry_shared_retention(args)
+        assert 'retain' not in events
+    else:
+        helper.retry_shared_retention(args)
+        assert events == ['lock', 'cleanup', 'retain']
+        assert f'BUDDY_IMAGE_RETENTION_RETRIED {REV} {IMAGE}' in capsys.readouterr().out
 
 
 def test_dispatcher_accepts_only_fixed_fence_grammar(tmp_path):
@@ -257,6 +401,8 @@ def test_workflow_uses_same_queue_and_pinned_receipts():
     assert '${{ inputs.' not in run and 'StrictHostKeyChecking=yes' in run
     assert 'BUDDY_STAGED $REVISION $CANDIDATE_ID $REGISTRY_DIGEST' in run
     assert 'BUDDY_LIVE $REVISION $CANDIDATE_ID' in run
+    assert 'BUDDY_IMAGE_RETENTION_COMPLETE $REVISION $CANDIDATE_ID' in run
+    assert 'Buddy is live, but image retention did not complete' in run
     assert 'status" == 401' in job['steps'][2]['run']
 
 
@@ -642,7 +788,7 @@ def test_live_recovery_requires_pre_migration_row_parity(tmp_path, monkeypatch, 
             operator.require_preserved_rows("unused", "isolated", expected)
 
 
-@pytest.mark.parametrize('reference', ['none', 'packet', 'container', 'tag', 'wrong_image'])
+@pytest.mark.parametrize('reference', ['none', 'packet', 'container', 'tag', 'wrong_image', 'absent', 'uninspectable'])
 def test_app_fence_cleanup_removes_only_unreferenced_exact_backup_download(helper, monkeypatch, reference):
     backup = 'sha256:' + 'f' * 64
     ref = 'ghcr.io/drakosfire/dungeonmindbuddy@sha256:' + '0' * 64
@@ -653,12 +799,16 @@ def test_app_fence_cleanup_removes_only_unreferenced_exact_backup_download(helpe
     def docker(*args):
         calls.append(args)
         if args[:2] == ('image', 'inspect'):
+            if reference in ('absent', 'uninspectable'):
+                raise subprocess.CalledProcessError(1, args)
             return json.dumps(dict(
                 Id=OLD_IMAGE if reference == 'wrong_image' else backup,
                 Config={'Labels': {'org.dungeonmindbuddy.image-purpose': 'app-fence-backup',
                                    'org.opencontainers.image.revision': OLD,
                                    'org.dungeonmindbuddy.backup-parent-id': OLD_IMAGE}},
                 RepoDigests=[ref], RepoTags=['keep:latest'] if reference == 'tag' else []))
+        if args[:2] == ('image', 'ls'):
+            return ref if reference == 'uninspectable' else ''
         if args[:2] == ('container', 'ls'):
             return 'a' * 64 if reference == 'container' else ''
         if args[:2] == ('container', 'inspect'):
@@ -668,8 +818,8 @@ def test_app_fence_cleanup_removes_only_unreferenced_exact_backup_download(helpe
 
     monkeypatch.setattr(helper, 'docker', docker)
     pins = {backup} if reference == 'packet' else set()
-    if reference == 'wrong_image':
-        with pytest.raises(ValueError, match='exact release-owned image'):
+    if reference in ('wrong_image', 'uninspectable'):
+        with pytest.raises(ValueError):
             helper.retire_backup_download(manifest, pins)
     else:
         result = helper.retire_backup_download(manifest, pins)
