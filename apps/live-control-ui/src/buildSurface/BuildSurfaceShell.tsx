@@ -5,9 +5,9 @@ import { saveBuildProposal } from './saveBuildProposal';
 import { mediaMarkdown } from "../media/mediaReferences";
 import { DeferredMediaImageWizard } from "../media/DeferredMediaImageWizard";
 import { createBuildComposeBridge, type BuildComposeBridge, type BuildComposeEditorState } from "./buildComposeBridge";
-import { BUILD_STARTER_CONTENT, BUILD_STUDIO_ACTION, buildDraftScope, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterKey, buildStarterTransferKey, readStoredBuildStarter, requestBuildStudioAction } from "./buildStudioActions";
+import { BUILD_STUDIO_ACTION, buildDraftScope, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterKey, buildStarterTransferKey, readStoredBuildStarter, requestBuildStudioAction } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
-import type { Editor, JSONContent } from "@tiptap/core";
+import type { JSONContent } from "@tiptap/core";
 import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -32,7 +32,7 @@ import { buildSaveStateFor, useBuildAutosave } from "./useBuildAutosave";
 import "./buildAutosave.css";
 import { useBuildMarkdownCanvasSlots } from "./buildMarkdownCanvasAdapter";
 import { BUILD_SURFACE_LABEL } from "./buildSurfaceConfig";
-import { BuildStarterExamples } from "./BuildStarterExamples";
+import { buildStarterContent } from "./buildStarterContent";
 import {
   BuildSourceReader,
   type BuildSourceNavigationTarget,
@@ -105,7 +105,7 @@ function BuildPresentableSourceView({
           appliedStarter.current = key;
           if (editor.isEmpty) clearDraftTransfer(draft);
         } else {
-          editor.commands.insertContent(BUILD_STARTER_CONTENT);
+          editor.commands.insertContent(buildStarterContent.content ?? []);
         }
         session.handleEditorUpdate(editor.getJSON(), editor, { programmatic: false });
       }
@@ -210,14 +210,13 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
     } catch {
       // Typing remains available if browser storage is restricted.
     }
-    return { title: "", content: { type: "doc", content: [{ type: "paragraph" }] }, storageKey };
+    return { title: "", content: buildStarterContent, storageKey };
   });
   const draftRef = useRef(draft);
-  const [editor, setEditor] = useState<Editor | null>(null);
-  const auth = useHostedAuthStatus();
   const [browserStorageUnavailable, setBrowserStorageUnavailable] = useState(false);
   const hasBody = Boolean(draft.content.content?.some(node => node.type !== "paragraph" || node.content?.length));
-  const changed = Boolean(hasBody || draft.title.trim());
+  const canSave = Boolean(hasBody || draft.title.trim());
+  const changed = draft.content !== buildStarterContent || Boolean(draft.title.trim());
 
   function updateDraft(change: Partial<Pick<BuildStarterDraft, "title" | "content">>) {
     const next = { ...draftRef.current, ...change };
@@ -239,32 +238,29 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
         {isLoading && <p role="status">Opening page…</p>}
         <form className="build-starter-form" onSubmit={event => {
           event.preventDefault();
-          if (changed && !isLoading && !saving) requestBuildStudioAction({ kind: "save-draft", draft: draftRef.current, worldId });
+          if (canSave && !isLoading && !saving) requestBuildStudioAction({ kind: "save-draft", draft: draftRef.current, worldId });
         }}>
           <input type="text" aria-label="Page title" className="build-starter-title"
             placeholder="Untitled page" value={draft.title} disabled={isLoading || saving}
             onChange={event => updateDraft({ title: event.target.value })} />
-          <div className="build-starter-body" data-empty={!hasBody}>
-            {!hasBody && <span aria-hidden="true">Start with a spark. What does the party notice first?</span>}
-            <MarkdownEditorCore content={draft.content} editable={!isLoading && !saving}
-              className="build-surface-editor tiptap-spike-editor" dataTestId="build-starter-editor"
-              ariaLabel="Page text"
-              onEditorChange={setEditor}
-              onUpdate={(content: JSONContent, _editor, meta) => {
-                if (!meta.programmatic) updateDraft({ content });
-              }} />
-          </div>
-          <footer className="build-starter-footer">
-            <button type="submit" className="build-studio-start" disabled={!changed || isLoading || saving}>
+          <footer className="build-starter-actions">
+            <button type="submit" className="build-studio-start" disabled={!canSave || isLoading || saving}>
               {saving ? "Creating page…" : "Save page"}
             </button>
             <button type="button" onClick={() => requestBuildStudioAction("open")} disabled={saving}>Open a saved page</button>
             <button type="button" onClick={() => requestBuildStudioAction("import")} disabled={saving}>Bring existing notes</button>
             {changed && <span role="status">{browserStorageUnavailable ? "Unsaved. Browser draft recovery is unavailable." : "Draft on this device"}</span>}
           </footer>
+          <div className="build-starter-body" data-empty={!hasBody}>
+            {!hasBody && <span aria-hidden="true">Start with a spark. What does the party notice first?</span>}
+            <MarkdownEditorCore content={draft.content} editable={!isLoading && !saving}
+              className="build-surface-editor tiptap-spike-editor" dataTestId="build-starter-editor"
+              ariaLabel="Page text"
+              onUpdate={(content: JSONContent, _editor, meta) => {
+                if (!meta.programmatic) updateDraft({ content });
+              }} />
+          </div>
         </form>
-        <BuildStarterExamples editor={editor} disabled={isLoading || saving}
-          imageAvailable={Boolean(worldId) && (auth.status !== "signed_out" || import.meta.env.VITE_HOSTED_GUEST_MEDIA === "1")} />
       </main>
     </div>
   );

@@ -1,5 +1,6 @@
 /* Build workspace composition: TipTap + graph-reference visual grammar. */
 @import "../tiptap/tiptapSpike.css";
+@import "../tiptap/prepMarkdownThemes.css";
 @import "../graphReference/graphReference.css";
 
 .build-starter-form { display: grid; gap: .75rem; }
@@ -21,23 +22,22 @@
   opacity: .75;
   pointer-events: none;
 }
-.build-starter-footer {
+.build-starter-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: .75rem;
-  padding-top: .75rem;
-  border-top: 1px solid var(--ui-border-paper, #c8b78f);
+  padding-bottom: .35rem;
   font: .86rem/1.4 var(--ui-font-interface, sans-serif);
 }
-.build-starter-footer > button:not(.build-studio-start) {
+.build-starter-actions > button:not(.build-studio-start) {
   color: inherit;
   background: transparent;
   border: 0;
   text-decoration: underline;
   cursor: pointer;
 }
-.build-starter-footer > [role="status"] { margin-left: auto; }
+.build-starter-actions > [role="status"] { margin-left: auto; }
 
 .build-surface-context__row {
   min-width: 0;
@@ -761,5 +761,18 @@ body:has([data-document-surface="build"])
   font-family: var(--dossier-readout);
 }
 
-.build-starter-body .build-surface-editor,
-.build-starter-body .build-surface-editor .tiptap { min-height: clamp(10rem, 30vh, 20rem); }
+/* Build uses the shared Markdown block layout with readable accents on paper. */
+.build-surface-editor .md-callout-read-aloud { --md-callout-border: #526a88; }
+.build-surface-editor .md-callout-gm-note { --md-callout-border: #755d88; }
+.build-surface-editor .md-callout-rules { --md-callout-border: #487178; }
+.build-surface-editor .md-callout-warning { --md-callout-border: #a05b30; }
+
+.build-surface-editor .md-dc-pane-decision { --md-dc-pane-border: #4f7a68; }
+.build-surface-editor .md-dc-pane-consequence { --md-dc-pane-border: #976436; }
+
+.build-surface-editor .md-callout {
+  --md-callout-bg: color-mix(in srgb, var(--md-callout-border, var(--border)) 12%, transparent);
+}
+.build-surface-editor .md-dc-pane {
+  --md-dc-pane-bg: color-mix(in srgb, var(--md-dc-pane-border, var(--border)) 12%, transparent);
+}

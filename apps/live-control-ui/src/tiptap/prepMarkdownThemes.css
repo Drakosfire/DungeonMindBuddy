@@ -93,7 +93,7 @@
   background: var(--md-surface, var(--bg-input));
 }
 
-.md-content[data-md-theme] .md-callout {
+:is(.md-content[data-md-theme], .build-surface-editor) .md-callout {
   margin: 0.85rem 0;
   padding: 0.75rem 0.9rem;
   border: 1px solid var(--md-callout-border, var(--md-border, var(--border)));
@@ -102,7 +102,7 @@
   background: var(--md-callout-bg, var(--md-surface, var(--bg-input)));
 }
 
-.md-content[data-md-theme] .md-callout-label {
+:is(.md-content[data-md-theme], .build-surface-editor) .md-callout-label {
   margin-bottom: 0.35rem;
   font-size: 0.78rem;
   font-weight: 700;
@@ -110,16 +110,16 @@
   text-transform: uppercase;
 }
 
-.md-content[data-md-theme] .md-callout-body > :first-child {
+:is(.md-content[data-md-theme], .build-surface-editor) .md-callout-body > :first-child {
   margin-top: 0;
 }
 
-.md-content[data-md-theme] .md-callout-body > :last-child {
+:is(.md-content[data-md-theme], .build-surface-editor) .md-callout-body > :last-child {
   margin-bottom: 0;
 }
 
 /* Paired Decision / Consequence prep block */
-.md-content[data-md-theme] .md-decision-consequence {
+:is(.md-content[data-md-theme], .build-surface-editor) .md-decision-consequence {
   display: grid;
   grid-template-columns: 1fr;
   gap: 0.55rem;
@@ -130,7 +130,7 @@
   background: color-mix(in srgb, var(--md-surface, var(--bg-input)) 88%, transparent);
 }
 
-.md-content[data-md-theme] .md-dc-pane {
+:is(.md-content[data-md-theme], .build-surface-editor) .md-dc-pane {
   margin: 0;
   padding: 0.7rem 0.85rem;
   border: 1px solid var(--md-dc-pane-border, var(--md-border, var(--border)));
@@ -139,7 +139,7 @@
   background: var(--md-dc-pane-bg, var(--md-surface, var(--bg-input)));
 }
 
-.md-content[data-md-theme] .md-dc-pane-label {
+:is(.md-content[data-md-theme], .build-surface-editor) .md-dc-pane-label {
   margin-bottom: 0.35rem;
   font-size: 0.78rem;
   font-weight: 700;
@@ -148,11 +148,11 @@
   color: var(--md-dc-pane-label, var(--md-fg, var(--fg)));
 }
 
-.md-content[data-md-theme] .md-dc-pane-body > :first-child {
+:is(.md-content[data-md-theme], .build-surface-editor) .md-dc-pane-body > :first-child {
   margin-top: 0;
 }
 
-.md-content[data-md-theme] .md-dc-pane-body > :last-child {
+:is(.md-content[data-md-theme], .build-surface-editor) .md-dc-pane-body > :last-child {
   margin-bottom: 0;
 }
 
@@ -169,7 +169,7 @@
 }
 
 @media (min-width: 720px) {
-  .md-content[data-md-theme] .md-decision-consequence {
+  :is(.md-content[data-md-theme], .build-surface-editor) .md-decision-consequence {
     grid-template-columns: 1fr 1fr;
     align-items: stretch;
   }

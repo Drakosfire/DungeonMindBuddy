@@ -411,7 +411,7 @@ export function BuildDocumentCreateControl({
           >
             Cancel
           </button>
-          {!starterDraft && <label className="build-starter-choice"><input type="checkbox" checked={starter} onChange={event => setStarter(event.target.checked)} /> Start with worldbuilding prompts</label>}
+          {!starterDraft && <label className="build-starter-choice"><input type="checkbox" checked={starter} onChange={event => setStarter(event.target.checked)} /> Include editable examples</label>}
           <button type="submit" data-testid="build-document-create-submit" disabled={!canCreateSubmit}>
             {creating ? "Creating…" : starterDraft ? "Save page" : "Create source"}
           </button>

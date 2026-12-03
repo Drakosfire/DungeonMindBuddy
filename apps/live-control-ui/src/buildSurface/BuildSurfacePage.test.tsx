@@ -286,7 +286,7 @@ describe("BuildSurfacePage", () => {
     expect(landing.closest(".build-surface-shell")).toBe(landing);
     expect(landing.closest('[data-document-surface="build"]')).not.toBeNull();
     expect(await within(landing).findByRole("textbox", { name: "Page text" })).toHaveAttribute("contenteditable", "true");
-    expect(within(landing).getByRole("button", { name: "Save page" })).toBeDisabled();
+    expect(within(landing).getByRole("button", { name: "Save page" })).toBeEnabled();
     expect(within(landing).getByRole("button", { name: "Open a saved page" })).toBeInTheDocument();
     expect(within(landing).getByRole("button", { name: "Bring existing notes" })).toBeInTheDocument();
     expect(container.querySelector(".plan-conversation-dock")).toBeInTheDocument();
@@ -369,7 +369,7 @@ describe("BuildSurfacePage", () => {
       authority_state: "draft",
       visibility_state: "internal",
     });
-    await waitFor(() => expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("Start with a spark"));
+    await waitFor(() => expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("The mill at dusk"));
     expect(screen.getByTestId("build-navbar-save")).toBeEnabled();
     expect(liveApi.prepareTiptapMarkdownWrite).not.toHaveBeenCalled();
     // New starter drafts remain immediately editable.
@@ -402,31 +402,45 @@ describe("BuildSurfacePage", () => {
     expect(liveApi.createWorkspaceDocument).toHaveBeenCalledTimes(1);
   });
 
-  it("inserts editable table and !Block examples without replacing starter prose", async () => {
-    const user = userEvent.setup();
+  it("opens with native image, table and !Blocks in the starter and keeps edits and removals", async () => {
     mockUntitledDraftCreate();
-    renderBuildPage();
+    const { unmount } = renderBuildPage();
     const editable = await screen.findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
-    const examples = screen.getByRole("region", { name: "Add to your page" });
-    expect(within(examples).getByRole("img", { name: /mill at dusk/ })).toBeInTheDocument();
-    expect(within(examples).getByRole("button", { name: "Add image" })).toBeDisabled();
-    expect(editable.editor.isEmpty).toBe(true);
 
-    act(() => { editable.editor.commands.insertContent("My opening clue.", { updateSelection: false }); });
-    for (const name of ["Insert table", "Read aloud", "GM note", "Rules", "Warning", "Decision / Consequence"]) {
-      await user.click(within(examples).getByRole("button", { name, exact: true }));
-    }
+    expect(within(editable).getByRole("img", { name: "The old mill at dusk" })).toBeInTheDocument();
+    expect(within(editable).getByRole("table")).toBeInTheDocument();
+    expect(editable.querySelectorAll("details[data-md-callout][open]")).toHaveLength(4);
+    expect(editable.querySelectorAll("aside[data-md-decision-consequence] .md-dc-pane")).toHaveLength(2);
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+
     const markdown = tiptapJsonToSemanticMarkdown(editable.editor.getJSON());
-    expect(markdown).toContain("My opening clue.");
+    expect(markdown).toContain("![The old mill at dusk](dmb-illustration:mill-at-dusk)");
     expect(markdown).toContain("| Clue | Where to find it |");
     for (const marker of ["READ-ALOUD", "GM-NOTE", "RULES", "WARNING", "DECISION-CONSEQUENCE"]) {
       expect(markdown).toContain(`> [!${marker}]`);
     }
     const reopened = markdownToTiptapDoc(markdown);
     expect(reopened.diagnostics).toEqual([]);
-    expect(reopened.doc.content?.filter(node => node.type !== "paragraph").map(node => node.type))
-      .toEqual(["table", "callout", "callout", "callout", "callout", "decisionConsequence"]);
+    expect(tiptapJsonToSemanticMarkdown(reopened.doc)).toBe(markdown);
+    expect(markdownToTiptapDoc("![Unapproved](dmb-illustration:other)").diagnostics).not.toEqual([]);
+    expect(markdownToTiptapDoc("![Unapproved](https://example.com/mill.webp)").diagnostics).not.toEqual([]);
+
+    const doc = editable.editor.state.doc;
+    let imagePosition = 0;
+    doc.descendants((node, pos) => {
+      if (node.type.name === "starterIllustration") imagePosition = pos;
+    });
+    act(() => {
+      editable.editor.chain().setNodeSelection(imagePosition).deleteSelection()
+        .insertContentAt(1, "The party arrives. ").run();
+    });
+    expect(within(editable).queryByRole("img")).not.toBeInTheDocument();
+    unmount();
+    renderBuildPage();
+    const recovered = await screen.findByRole("textbox", { name: "Page text" });
+    expect(recovered).toHaveTextContent("The party arrives.");
+    expect(within(recovered).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(recovered).getByRole("table")).toBeInTheDocument();
   });
 
   it("keeps the starter editable if browser storage blocks creation", async () => {
@@ -486,7 +500,7 @@ describe("BuildSurfacePage", () => {
     await user.click(screen.getByTestId("build-document-create-open"));
     await user.selectOptions(screen.getByTestId("build-document-create-destination"), "campaign:longmont-c2");
     await user.type(screen.getByTestId("build-document-create-title"), "First notes");
-    await user.click(screen.getByRole("checkbox",{name:"Start with worldbuilding prompts"}));
+    await user.click(screen.getByRole("checkbox",{name:"Include editable examples"}));
     await user.click(screen.getByTestId("build-document-create-submit"));
 
     await screen.findByTestId("build-markdown-editor");
