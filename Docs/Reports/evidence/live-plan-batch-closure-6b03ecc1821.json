@@ -1,0 +1,85 @@
+{
+  "trace_id": "agent-trace-bc9e6eff9204",
+  "serving_revision": "6b03ecc182174ca5906695a9d0a2d6b2e877dc6d",
+  "durable_turn_id": "54ed4a07-e59e-47a2-9fb6-e076683ef644",
+  "retention": {
+    "complete": true,
+    "original_app_storage_operations": 44,
+    "original_jev_transport_attempts": 3,
+    "original_model_calls": 4,
+    "original_retrieval_work_intervals": 62,
+    "original_spans": 80,
+    "scope": "allowlisted_metadata"
+  },
+  "retained_logs_sha256": {
+    "post": "615c1cf41e9de6fca273358b45ea07803dbc1f945e809eac9f83922cb39cd0cf",
+    "primary": "c9c74f724910b37db96ff4fa4370a66112f08d0979ace413a7c196d6e272498e",
+    "app_companion": null
+  },
+  "input_metadata_sha256": "1afe093de0a0ae7ee2bf8c512beebda292ad49185d66eac920419bce9b37f363",
+  "closure_handoffs": [
+    {
+      "source_end_ms": 21303.8,
+      "snapshot": {
+        "operation": "native_batch_closure_snapshot",
+        "start": 21303.9,
+        "end": 21370.0,
+        "failed": false
+      },
+      "proof": {
+        "operation": "native_batch_closure_proof",
+        "start": 21370.0,
+        "end": 21392.8,
+        "failed": false
+      },
+      "claim_waits": [],
+      "app_closure": {
+        "operation": "conclude_native_read_batch",
+        "start": 21393.0,
+        "end": 21597.9,
+        "failed": false
+      },
+      "elapsed_ms": 89.2,
+      "unassigned_ms": 0.3
+    }
+  ],
+  "retained_capability_rows": [
+    {
+      "operation": "native_batch_closure_snapshot",
+      "start": 21303.9,
+      "end": 21370.0,
+      "failed": false
+    },
+    {
+      "operation": "native_batch_closure_proof",
+      "start": 21370.0,
+      "end": 21392.8,
+      "failed": false
+    }
+  ],
+  "post_final_body_ms": 42126.9,
+  "writer_milestones_ms": {
+    "completion_offset_ms": 41244.3,
+    "dispatch_offset_ms": 32960.1,
+    "ready_offset_ms": 27919.5,
+    "reply_captured_offset_ms": 36596.6,
+    "response_headers_offset_ms": 34616.4,
+    "sdk_result_offset_ms": 34771.5
+  },
+  "release": {
+    "publication": 47087639864,
+    "deployment": 47087998152,
+    "registry_digest": "sha256:498aec9fd046a353717658dd036beda58b751c54f4610d103cc659c8451b0710",
+    "image_id": "sha256:4fb7d0a0a20457b76ca81015c255fa6fa05a5f227db213f8a629c769d63609aa"
+  },
+  "browser_from_send_ms": {
+    "dispatch": 221.9,
+    "context_ready": null,
+    "terminal_received": 42463.0,
+    "reply_validated": 42465.1,
+    "first_usable_dom": 42829.2,
+    "saved_dom": 42829.2
+  },
+  "saved_reply_and_exact_supporting_quote_reopened_after_reload": true,
+  "answer_reported_partial_retrieval": true
+}
