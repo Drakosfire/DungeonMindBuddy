@@ -217,7 +217,7 @@ class PlanJevHarness:
                 acquire(adapter)
                 driver = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, retained_navigation=retained_navigation)
                 driver.native_sources.discover_initial()
-                with measure("plan_opening_candidate_preparation"):
+                with trace.phase("plan_opening_candidate_preparation") if trace is not None else nullcontext():
                     semantic = PlanJevDispatch.requested_work(adapter, page_title=page_title,
                         author_scope=author_scope, **driver.decision_arguments())
                     from application_state.agent_conversation.native_plan_opening import NativePlanOpeningInputV1

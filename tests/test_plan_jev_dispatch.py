@@ -87,10 +87,15 @@ def test_shared_jev_transport_joins_actual_wire_and_response_to_the_admitted_att
     public = trace.finalize_and_log(status='ok' if case == 'success' else 'error')
     assert 'jev_transport' not in public
     assert 'private-sentinel' not in json.dumps(captured)
+    setup, = [row for row in captured[0]['spans'] if row['name'] == 'jev_client_setup']
+    assert setup['kind'] == 'phase' and setup['status'] == 'ok'
+    setup_offsets = setup['attributes']
+    assert 0 <= setup_offsets['start_offset_ms'] <= setup_offsets['end_offset_ms']
     if case == 'sending_veto':
         assert not wire_requests and 'jev_transport' not in captured[0]
         return
     transports = captured[0]['jev_transport']
+    assert round(setup_offsets['end_offset_ms'], 1) <= transports[0]['dispatch_offset_ms']
     assert len(wire_requests) == len(transports) == len(authorized)
     assert [row['provider_attempt_id'] for row in transports] == authorized
     expected = {
@@ -103,6 +108,28 @@ def test_shared_jev_transport_joins_actual_wire_and_response_to_the_admitted_att
         offsets = [row[f'{milestone}_offset_ms'] for milestone in expected]
         assert len(row) == len(offsets) + 1
         assert offsets == sorted(offsets)
+
+
+def test_jev_client_setup_retains_constructor_failure_without_dispatched_attempt(monkeypatch):
+    import generationengine
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None, runtime='test',
+                                  backend='generationengine', mode='graph')
+    failure = RuntimeError('synthetic Jev client setup failure')
+
+    def fail(**kwargs):
+        raise failure
+
+    monkeypatch.setattr(generationengine, 'GenerationClient', fail)
+    with pytest.raises(RuntimeError) as raised:
+        decision_client(authorize=None, record=None, trace=trace,
+                        transport=httpx2.MockTransport(lambda _: pytest.fail('Unexpected provider request')),
+                        api_key='synthetic-not-secret')
+
+    assert raised.value is failure and not trace._jev_transport
+    setup, = trace.spans
+    assert setup['name'] == 'jev_client_setup' and setup['status'] == 'error'
 
 
 @pytest.fixture
