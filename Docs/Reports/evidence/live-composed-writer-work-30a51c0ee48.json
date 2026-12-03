@@ -1,0 +1,719 @@
+{
+  "clocks": {
+    "browser_ms": "Elapsed from the browser Send handler.",
+    "commitment": "Writer work frame is nested in packet composition. Writer work commitment precedes App admission. Local model_work_frame counts distinguish the compose, host authorization, separate authoring, and App verification callers.",
+    "partition": "Adjacent nonoverlapping intervals on POST through verified writer-ready. Host work nested in composition is not counted again.",
+    "post_ms": "Elapsed from server POST ingress.",
+    "trace_ms": "Host trace origin. Add trace_ingress_offset_ms for POST position."
+  },
+  "fixed_ordinary_build": {
+    "anchored": {
+      "arms": {
+        "candidate": {
+          "bytes": 4990,
+          "commits": 23,
+          "first_jev_ms": 205.94545,
+          "jev_calls": 1,
+          "local_transport_ms": 445.094817,
+          "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+          "source_batch_closes": 0,
+          "work_frame_calls": {
+            "_compose_packet": 1,
+            "_verify_bound_input_records": 1
+          },
+          "work_scope_offsets_ms": {
+            "writer_client_setup": [
+              [
+                279.50666,
+                279.627282
+              ]
+            ],
+            "writer_work_commitment": [
+              [
+                283.378138,
+                283.383768
+              ]
+            ],
+            "writer_work_frame": [
+              [
+                276.934262,
+                278.277042
+              ]
+            ]
+          },
+          "work_scopes_ms": {
+            "writer_client_setup": 0.120622,
+            "writer_work_commitment": 0.00563,
+            "writer_work_frame": 1.34278
+          },
+          "writer_admission_tags": [
+            {
+              "commit": 1,
+              "sql_mutation": 3,
+              "sql_select": 23
+            }
+          ],
+          "writer_ready_ms": 378.725174
+        },
+        "parent": {
+          "bytes": 4990,
+          "commits": 23,
+          "first_jev_ms": 218.782032,
+          "jev_calls": 1,
+          "local_transport_ms": 459.642775,
+          "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+          "source_batch_closes": 0,
+          "work_frame_calls": {
+            "_compose_packet": 1,
+            "_verify_bound_input_records": 1,
+            "authorize_native_writer": 1
+          },
+          "work_scope_offsets_ms": {
+            "writer_client_setup": [
+              [
+                295.52108,
+                295.638332
+              ]
+            ],
+            "writer_work_commitment": [
+              [
+                299.388408,
+                300.88425
+              ]
+            ],
+            "writer_work_frame": [
+              [
+                292.82276,
+                294.232081
+              ]
+            ]
+          },
+          "work_scopes_ms": {
+            "writer_client_setup": 0.117252,
+            "writer_work_commitment": 1.495842,
+            "writer_work_frame": 1.409321
+          },
+          "writer_admission_tags": [
+            {
+              "commit": 1,
+              "sql_mutation": 3,
+              "sql_select": 23
+            }
+          ],
+          "writer_ready_ms": 395.951392
+        }
+      },
+      "exact_provider_parity": true
+    },
+    "large": {
+      "arms": {
+        "candidate": {
+          "bytes": 89836,
+          "commits": 69,
+          "first_jev_ms": 212.542029,
+          "jev_calls": 5,
+          "local_transport_ms": 948.281043,
+          "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+          "source_batch_closes": 1,
+          "work_frame_calls": {
+            "_compose_packet": 1,
+            "_verify_bound_input_records": 1
+          },
+          "work_scope_offsets_ms": {
+            "writer_client_setup": [
+              [
+                768.598185,
+                768.718687
+              ]
+            ],
+            "writer_work_commitment": [
+              [
+                772.773468,
+                772.780958
+              ]
+            ],
+            "writer_work_frame": [
+              [
+                762.371443,
+                766.761758
+              ]
+            ]
+          },
+          "work_scopes_ms": {
+            "writer_client_setup": 0.120502,
+            "writer_work_commitment": 0.00749,
+            "writer_work_frame": 4.390315
+          },
+          "writer_admission_tags": [
+            {
+              "commit": 1,
+              "sql_mutation": 3,
+              "sql_select": 23
+            }
+          ],
+          "writer_ready_ms": 876.56318
+        },
+        "parent": {
+          "bytes": 89836,
+          "commits": 69,
+          "first_jev_ms": 208.068772,
+          "jev_calls": 5,
+          "local_transport_ms": 961.886076,
+          "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+          "source_batch_closes": 1,
+          "work_frame_calls": {
+            "_compose_packet": 1,
+            "_verify_bound_input_records": 1,
+            "authorize_native_writer": 1
+          },
+          "work_scope_offsets_ms": {
+            "writer_client_setup": [
+              [
+                772.416482,
+                772.534054
+              ]
+            ],
+            "writer_work_commitment": [
+              [
+                776.787868,
+                781.074412
+              ]
+            ],
+            "writer_work_frame": [
+              [
+                766.372692,
+                770.528694
+              ]
+            ]
+          },
+          "work_scopes_ms": {
+            "writer_client_setup": 0.117572,
+            "writer_work_commitment": 4.286544,
+            "writer_work_frame": 4.156002
+          },
+          "writer_admission_tags": [
+            {
+              "commit": 1,
+              "sql_mutation": 3,
+              "sql_select": 23
+            }
+          ],
+          "writer_ready_ms": 895.325911
+        }
+      },
+      "exact_provider_parity": true
+    },
+    "large-reverse": {
+      "arms": {
+        "candidate": {
+          "bytes": 89836,
+          "commits": 69,
+          "first_jev_ms": 228.330662,
+          "jev_calls": 5,
+          "local_transport_ms": 1219.155179,
+          "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+          "source_batch_closes": 1,
+          "work_frame_calls": {
+            "_compose_packet": 1,
+            "_verify_bound_input_records": 1
+          },
+          "work_scope_offsets_ms": {
+            "writer_client_setup": [
+              [
+                772.969021,
+                1039.581255
+              ]
+            ],
+            "writer_work_commitment": [
+              [
+                1048.425667,
+                1048.436717
+              ]
+            ],
+            "writer_work_frame": [
+              [
+                765.740493,
+                770.117048
+              ]
+            ]
+          },
+          "work_scopes_ms": {
+            "writer_client_setup": 266.612234,
+            "writer_work_commitment": 0.01105,
+            "writer_work_frame": 4.376555
+          },
+          "writer_admission_tags": [
+            {
+              "commit": 1,
+              "sql_mutation": 3,
+              "sql_select": 23
+            }
+          ],
+          "writer_ready_ms": 1153.511347
+        },
+        "parent": {
+          "bytes": 89836,
+          "commits": 69,
+          "first_jev_ms": 204.164651,
+          "jev_calls": 5,
+          "local_transport_ms": 918.476745,
+          "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+          "source_batch_closes": 1,
+          "work_frame_calls": {
+            "_compose_packet": 1,
+            "_verify_bound_input_records": 1,
+            "authorize_native_writer": 1
+          },
+          "work_scope_offsets_ms": {
+            "writer_client_setup": [
+              [
+                734.243952,
+                734.375444
+              ]
+            ],
+            "writer_work_commitment": [
+              [
+                738.538776,
+                742.79702
+              ]
+            ],
+            "writer_work_frame": [
+              [
+                728.272013,
+                732.375184
+              ]
+            ]
+          },
+          "work_scopes_ms": {
+            "writer_client_setup": 0.131492,
+            "writer_work_commitment": 4.258244,
+            "writer_work_frame": 4.103171
+          },
+          "writer_admission_tags": [
+            {
+              "commit": 1,
+              "sql_mutation": 3,
+              "sql_select": 23
+            }
+          ],
+          "writer_ready_ms": 849.591495
+        }
+      },
+      "exact_provider_parity": true
+    },
+    "reopen": {
+      "arms": {
+        "candidate": {
+          "commits": 111,
+          "reopened_excerpt_sha256": "e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d",
+          "work_frame_calls": {
+            "_compose_packet": 1,
+            "_verify_bound_input_records": 5,
+            "authoring_input": 2,
+            "authorize_native_writer": 1
+          },
+          "writer_admission_tags": [
+            {
+              "commit": 1,
+              "sql_mutation": 3,
+              "sql_select": 23
+            },
+            {
+              "commit": 1,
+              "sql_mutation": 3,
+              "sql_select": 23
+            }
+          ]
+        },
+        "parent": {
+          "commits": 111,
+          "reopened_excerpt_sha256": "e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d",
+          "work_frame_calls": {
+            "_compose_packet": 1,
+            "_verify_bound_input_records": 5,
+            "authoring_input": 2,
+            "authorize_native_writer": 2
+          },
+          "writer_admission_tags": [
+            {
+              "commit": 1,
+              "sql_mutation": 3,
+              "sql_select": 23
+            },
+            {
+              "commit": 1,
+              "sql_mutation": 3,
+              "sql_select": 23
+            }
+          ]
+        }
+      },
+      "exact_provider_parity": true
+    },
+    "writer-off": {
+      "arms": {
+        "candidate": {
+          "bytes": 6746,
+          "commits": 68,
+          "first_jev_ms": 212.897685,
+          "jev_calls": 5,
+          "local_transport_ms": 1073.986724,
+          "packet_sha256": "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c",
+          "source_batch_closes": 1,
+          "work_frame_calls": {
+            "_compose_packet": 1,
+            "_verify_bound_input_records": 1
+          },
+          "work_scope_offsets_ms": {
+            "writer_client_setup": [
+              [
+                904.505559,
+                904.635111
+              ]
+            ],
+            "writer_work_commitment": [
+              [
+                908.466978,
+                908.474048
+              ]
+            ],
+            "writer_work_frame": [
+              [
+                899.776798,
+                903.021317
+              ]
+            ]
+          },
+          "work_scopes_ms": {
+            "writer_client_setup": 0.129552,
+            "writer_work_commitment": 0.00707,
+            "writer_work_frame": 3.244519
+          },
+          "writer_admission_tags": [
+            {
+              "commit": 1,
+              "sql_mutation": 3,
+              "sql_select": 23
+            }
+          ],
+          "writer_ready_ms": 1006.773989
+        },
+        "parent": {
+          "bytes": 6746,
+          "commits": 68,
+          "first_jev_ms": 235.119987,
+          "jev_calls": 5,
+          "local_transport_ms": 1062.355111,
+          "packet_sha256": "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c",
+          "source_batch_closes": 1,
+          "work_frame_calls": {
+            "_compose_packet": 1,
+            "_verify_bound_input_records": 1,
+            "authorize_native_writer": 1
+          },
+          "work_scope_offsets_ms": {
+            "writer_client_setup": [
+              [
+                794.816179,
+                881.13021
+              ]
+            ],
+            "writer_work_commitment": [
+              [
+                888.864756,
+                892.789945
+              ]
+            ],
+            "writer_work_frame": [
+              [
+                788.420123,
+                791.584441
+              ]
+            ]
+          },
+          "work_scopes_ms": {
+            "writer_client_setup": 86.314031,
+            "writer_work_commitment": 3.925189,
+            "writer_work_frame": 3.164318
+          },
+          "writer_admission_tags": [
+            {
+              "commit": 1,
+              "sql_mutation": 3,
+              "sql_select": 23
+            }
+          ],
+          "writer_ready_ms": 997.641243
+        }
+      },
+      "exact_provider_parity": true
+    }
+  },
+  "live_source_post_partition_ms": {
+    "candidate_30a51c0ee48": {
+      "app_admission": 2029.966,
+      "app_admission_to_ready": 881.714,
+      "client_setup": 4777.6,
+      "commitment_to_app": 1.12,
+      "composition": 1057.6,
+      "composition_to_setup": 3.0,
+      "post_to_composition": 40546.9,
+      "setup_to_work_commitment": 36.6,
+      "work_commitment": 0.1
+    },
+    "parent_bfac9acea46": {
+      "app_admission": 3663.142,
+      "app_admission_to_ready": 534.484,
+      "client_setup": 1306.8,
+      "commitment_to_app": 1.574,
+      "composition": 1143.9,
+      "composition_to_setup": 0.4,
+      "post_to_composition": 33025.6,
+      "setup_to_work_commitment": 82.4,
+      "work_commitment": 580.8
+    }
+  },
+  "ordinary_signed_in": {
+    "anchored": {
+      "browser_ms": {
+        "context_ready": 4073.2,
+        "dispatch": 5.1,
+        "first_usable": 6362.3,
+        "saved_dom": 8162.3,
+        "terminal": 7759.7
+      },
+      "cost": {
+        "priced_call_count": 0,
+        "status": "unavailable",
+        "unpriced_call_count": 3,
+        "usd": null
+      },
+      "jev_calls": 2,
+      "last_app_operation_before_writer_admission": [
+        "record_pending_build_writer_selection",
+        3765.6,
+        3868.8
+      ],
+      "post_ms": {
+        "durable_completion": 7619.7,
+        "first_jev": 1564.6,
+        "terminal_delivery": 7658.8,
+        "writer_dispatch": 4994.7,
+        "writer_ready": 4609.1
+      },
+      "record_digests": {
+        "app_companion": null,
+        "post": "7bb23d52245c28a4de00a84c25635dcfcb61ab68a1390c2808e9c6ecd462c5af",
+        "trace": "5e2afd9f1957b69d77d05b4526e33b604bbad21fa05d4bed33b1b5e7aacb4e8f"
+      },
+      "reopened_support": {
+        "method": "saved-page title",
+        "presented": 0,
+        "verified_after_reload": 0
+      },
+      "retained_app_tags": {
+        "commit": 37,
+        "sql_mutation": 40,
+        "sql_select": 387
+      },
+      "retained_preparation_and_read_marks": {},
+      "status": "ok",
+      "trace_id": "agent-trace-6185c5ee1667",
+      "trace_ingress_offset_ms": 109.8,
+      "trace_shapes": {
+        "reported": {
+          "complete": true,
+          "original_app_storage_operations": 30,
+          "original_jev_transport_attempts": 2,
+          "original_model_calls": 3,
+          "original_retrieval_work_intervals": 30,
+          "original_spans": 52,
+          "scope": "allowlisted_metadata"
+        },
+        "retained": {
+          "app_storage": 30,
+          "jev_transport": 2,
+          "retrieval_work": 30,
+          "spans": 52
+        }
+      },
+      "turn_id": "4573a625-fbe7-4dd6-9c89-fae78bc8ca81",
+      "usage": {
+        "available": true,
+        "cache_write_input_tokens": null,
+        "cached_input_tokens": null,
+        "input_tokens": 2709,
+        "model_call_count": 3,
+        "output_tokens": 398,
+        "reasoning_tokens": null,
+        "status": "reported",
+        "total_tokens": 3107,
+        "uncached_input_tokens": null,
+        "usage_reported_call_count": 3
+      },
+      "writer_admission": {
+        "decode_intervals_ms": [
+          [
+            3963.205,
+            3968.513
+          ]
+        ],
+        "end_offset_ms": 4308.652,
+        "operation": "authorize_pending_build_writer",
+        "overlapping_driver_intervals": [],
+        "packet_verification_ms": 17.45,
+        "packet_verification_offsets_ms": [
+          3998.5,
+          4015.95
+        ],
+        "retained_child_intervals": 45,
+        "start_offset_ms": 3917.53
+      },
+      "writer_host_trace_intervals_ms": {
+        "writer_client_setup": [
+          3888.2,
+          3900.6
+        ],
+        "writer_packet_composition": [
+          3869.8,
+          3887.0
+        ],
+        "writer_work_commitment": [
+          3917.0,
+          3917.1
+        ],
+        "writer_work_frame": [
+          3875.4,
+          3883.0
+        ]
+      }
+    },
+    "source": {
+      "browser_ms": {
+        "context_ready": 46454.4,
+        "dispatch": 7.3,
+        "first_usable": 54515.6,
+        "saved_dom": 65601.0,
+        "terminal": 64949.7
+      },
+      "cost": {
+        "priced_call_count": 0,
+        "status": "unavailable",
+        "unpriced_call_count": 6,
+        "usd": null
+      },
+      "jev_calls": 5,
+      "last_app_operation_before_writer_admission": [
+        "record_pending_build_writer_selection",
+        39469.1,
+        40371.9
+      ],
+      "post_ms": {
+        "durable_completion": 63815.7,
+        "first_jev": 2178.7,
+        "terminal_delivery": 64795.6,
+        "writer_dispatch": 51165.9,
+        "writer_ready": 49334.6
+      },
+      "record_digests": {
+        "app_companion": "12cdce82a59740fef00008ead0f139942b2ac05bb1d61e15d1fcf4f68fbb9cb0",
+        "post": "2ab60c101332f23c73c276baafa2328cb63ed3efbbdfde749bf45bde8deaeeec",
+        "trace": "d6f0de3155d046000d956fb8ef06fd41b9a5a664cadaa7ed800be2e5de073046"
+      },
+      "reopened_support": {
+        "method": "original document and supporting words",
+        "presented": 4,
+        "verified_after_reload": 4
+      },
+      "retained_app_tags": {
+        "commit": 91,
+        "sql_mutation": 87,
+        "sql_select": 988
+      },
+      "retained_preparation_and_read_marks": {
+        "conclude_native_read_batch": 1,
+        "native_source_grant_group": 2,
+        "native_source_materialization": 2,
+        "settle_pending_build_source": 1
+      },
+      "status": "ok",
+      "trace_id": "agent-trace-8c0bcfdbef43",
+      "trace_ingress_offset_ms": 165.1,
+      "trace_shapes": {
+        "reported": {
+          "complete": false,
+          "original_app_storage_operations": 67,
+          "original_jev_transport_attempts": 5,
+          "original_model_calls": 6,
+          "original_retrieval_work_intervals": 101,
+          "original_spans": 108,
+          "scope": "allowlisted_metadata"
+        },
+        "retained": {
+          "app_storage": 67,
+          "jev_transport": 5,
+          "retrieval_work": 89,
+          "spans": 85
+        }
+      },
+      "turn_id": "97324eb8-4fad-4356-9c67-e504655c4cc5",
+      "usage": {
+        "available": true,
+        "cache_write_input_tokens": null,
+        "cached_input_tokens": null,
+        "input_tokens": 29725,
+        "model_call_count": 6,
+        "output_tokens": 6025,
+        "reasoning_tokens": null,
+        "status": "reported",
+        "total_tokens": 35750,
+        "uncached_input_tokens": null,
+        "usage_reported_call_count": 6
+      },
+      "writer_admission": {
+        "decode_intervals_ms": [
+          [
+            46404.483,
+            46612.911
+          ]
+        ],
+        "end_offset_ms": 48287.786,
+        "operation": "authorize_pending_build_writer",
+        "overlapping_driver_intervals": [],
+        "packet_verification_ms": 710.548,
+        "packet_verification_offsets_ms": [
+          46881.619,
+          47592.167
+        ],
+        "retained_child_intervals": 45,
+        "start_offset_ms": 46257.82
+      },
+      "writer_host_trace_intervals_ms": {
+        "writer_client_setup": [
+          41442.4,
+          46220.0
+        ],
+        "writer_packet_composition": [
+          40381.8,
+          41439.4
+        ],
+        "writer_work_commitment": [
+          46256.6,
+          46256.7
+        ],
+        "writer_work_frame": [
+          40594.4,
+          41098.7
+        ]
+      }
+    }
+  },
+  "release": {
+    "activate_run": 47192435100,
+    "image_config": "sha256:a35ee6380d9d5e44a06b5fa6993b3b8437e26265c1f907c249e5af52c71cd7a1",
+    "publish_run": 47192072421,
+    "registry_manifest": "sha256:7078198d7d0fd110df780e8e9c520907e56930884b321a60fa40c096a02bbece",
+    "revision": "30a51c0ee4887a8f67dacd67bb09eef848d7c05e",
+    "runtime_pr": 5804
+  }
+}
