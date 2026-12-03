@@ -3789,7 +3789,8 @@ describe("World Plan conversation consumer", () => {
     expect(postAsk).toHaveBeenCalledTimes(1);
   });
 
-  it("reconciles a lost Graph Ask from its exact completed history after remount without using the new card selection", async () => {
+  it.each([true, false])("reconciles a lost Graph Ask from exact history after remount with timing available %s", async (timingAvailable) => {
+    vi.stubGlobal("navigation", {currentEntry:{key:"same-entry"}});
     const cardA = { kind: "scene" as const, id: "scene:opening" };
     const cardB = { kind: "scene" as const, id: "scene:ending" };
     const { api, mounted, postAsk, request } = await leavePendingGraphAsk(cardA, history("conversation-a", 10, []), 3);
@@ -3797,12 +3798,13 @@ describe("World Plan conversation consumer", () => {
     const originalEnvelope = localStorage.getItem(storageKey);
     mounted.unmount();
     const pending = JSON.parse(originalEnvelope!);
-    expect(pending.replySend).toEqual([performance.timeOrigin, expect.any(Number)]);
-    pending.replySend = [performance.timeOrigin - 1000, 10];
+    expect(pending.replySend).toEqual(["same-entry", performance.timeOrigin, expect.any(Number)]);
+    pending.replySend = ["same-entry", performance.timeOrigin - 1000, 10];
     localStorage.setItem(storageKey, JSON.stringify(pending));
     const navigation = vi.spyOn(performance, "getEntriesByType").mockReturnValue([
       {type:"reload"} as PerformanceNavigationTiming,
     ]);
+    if (!timingAvailable) navigation.mockImplementation(() => { throw new Error("Timing API unavailable"); });
     const resume = vi.spyOn(BrowserReplyTiming, "resume");
     try {
       const context = await planGraphContext("graph_grounded", { request, execution: null });
@@ -3830,13 +3832,19 @@ describe("World Plan conversation consumer", () => {
       expect(JSON.parse(originalEnvelope ?? "{}").request.playable_target.id).toBe(cardA.id);
       expect(postAsk).toHaveBeenCalledTimes(1);
       const timing = resume.mock.results.find(row => row.type === "return" && row.value?.recovered)?.value;
-      expect(timing?.turnId).toBe(request.turn_id);
-      await waitFor(() => expect(timing?.elapsedFromSend()?.find(row => row.phase === "saved-reply-render")
-        ?.elapsedMs).toBeGreaterThan(990));
-      expect(timing?.historyDelivery()?.saved?.source).toBe("active-messages");
+      if (timingAvailable) {
+        expect(timing?.turnId).toBe(request.turn_id);
+        await waitFor(() => expect(timing?.elapsedFromSend()?.find(row => row.phase === "saved-reply-render")
+          ?.elapsedMs).toBeGreaterThan(990));
+        expect(timing?.historyDelivery()?.saved?.source).toBe("active-messages");
+      } else {
+        expect(resume).toHaveReturnedWith(null);
+        expect(timing).toBeUndefined();
+      }
     } finally {
       navigation.mockRestore();
       resume.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 

@@ -105,14 +105,16 @@ it("bounds repeated refresh observations and does not complete an aborted read",
 });
 
 it.each(["build", "plan", "play"] as const)("joins %s recovery to the original Send only on the exact saved reply", surface => {
+  vi.stubGlobal("navigation", {currentEntry:{key:"same-entry"}});
   const navigation = vi.spyOn(performance, "getEntriesByType").mockReturnValue([
     { type: "reload" } as PerformanceNavigationTiming,
   ]);
   try {
     const timeOrigin = performance.timeOrigin;
-    expect(BrowserReplyTiming.resume(surface, "scope", "client", [timeOrigin, 0])).toBeNull();
-    expect(BrowserReplyTiming.resume(surface, "scope", "client", [timeOrigin - 400, Number.NaN])).toBeNull();
-    const timing = BrowserReplyTiming.resume(surface, "scope", "client", [timeOrigin - 400, 200])!;
+    expect(BrowserReplyTiming.resume(surface, "scope", "client", ["same-entry", timeOrigin, 0])).toBeNull();
+    expect(BrowserReplyTiming.resume(surface, "scope", "client", ["same-entry", timeOrigin - 400, Number.NaN])).toBeNull();
+    expect(BrowserReplyTiming.resume(surface, "scope", "client", ["other-entry", timeOrigin - 400, 200])).toBeNull();
+    const timing = BrowserReplyTiming.resume(surface, "scope", "client", ["same-entry", timeOrigin - 400, 200])!;
     timing.idempotencyKey = "accepted-correlation";
     timing.conversationId = "conversation";
     const refresh = timing.startHistoryRefresh()!;
@@ -139,5 +141,6 @@ it.each(["build", "plan", "play"] as const)("joins %s recovery to the original S
     expect(screen.getByRole("table", {name:"Browser history refreshes"})).toHaveTextContent(receipt);
   } finally {
     navigation.mockRestore();
+    vi.unstubAllGlobals();
   }
 });

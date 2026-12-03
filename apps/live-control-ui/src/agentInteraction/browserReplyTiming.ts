@@ -12,7 +12,7 @@ export type BrowserHistoryStep = "active-message-request" | "active-message-json
   | "history-verification" | "history-reconciliation";
 export type ObserveHistoryStep = (step: BrowserHistoryStep) => ((serverRequestId?: string) => void) | undefined;
 export type ObservePlanRevisionStep = (step: PlanRevisionReadStep) => ((serverRequestId?: string) => void) | undefined;
-export type ReplySendCheckpoint = readonly [timeOrigin: number, sendAt: number];
+export type ReplySendCheckpoint = readonly [entryKey: string, timeOrigin: number, sendAt: number];
 
 type BrowserInterval<Step> = {
   step: Step;
@@ -48,6 +48,11 @@ function isReadReceiptId(value: string | undefined): value is string {
   return value !== undefined && /^[a-f0-9]{32}$/.test(value);
 }
 
+function navigationEntryKey(): string | undefined {
+  return (window as Window & { navigation?: { currentEntry?: { key: string } | null } })
+    .navigation?.currentEntry?.key;
+}
+
 /** One local timing record per surface. Marks contain identity and elapsed time only. */
 export class BrowserReplyTiming {
   private readonly owner = Symbol();
@@ -69,18 +74,27 @@ export class BrowserReplyTiming {
     if (!recovered) this.mark("send", sendAt);
   }
 
-  sendCheckpoint(): ReplySendCheckpoint {
-    return [performance.timeOrigin, this.sendAt];
+  sendCheckpoint(): ReplySendCheckpoint | undefined {
+    try {
+      const key = navigationEntryKey();
+      if (key) return [key, performance.timeOrigin, this.sendAt];
+    } catch {
+      // The browser timing checkpoint is optional metadata on the product envelope.
+    }
   }
 
   static resume(surface: Surface, scopeKey: string, turnId: string, checkpoint: unknown) {
-    if (!Array.isArray(checkpoint) || checkpoint.length !== 2) return null;
-    const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-    if (navigation?.type !== "reload") return null;
-    const [timeOrigin, sendAt] = checkpoint;
-    if (!Number.isFinite(timeOrigin) || timeOrigin <= 0 || !Number.isFinite(sendAt) || sendAt < 0
-      || timeOrigin + sendAt >= performance.timeOrigin) return null;
-    return new BrowserReplyTiming(surface, scopeKey, turnId, (timeOrigin - performance.timeOrigin) + sendAt, true);
+    if (!Array.isArray(checkpoint) || checkpoint.length !== 3) return null;
+    try {
+      const [entryKey, timeOrigin, sendAt] = checkpoint;
+      const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+      if (navigation?.type !== "reload" || !entryKey || navigationEntryKey() !== entryKey
+        || !Number.isFinite(timeOrigin) || timeOrigin <= 0 || !Number.isFinite(sendAt) || sendAt < 0
+        || timeOrigin + sendAt >= performance.timeOrigin) return null;
+      return new BrowserReplyTiming(surface, scopeKey, turnId, (timeOrigin - performance.timeOrigin) + sendAt, true);
+    } catch {
+      return null;
+    }
   }
 
   startSendWork(step: BrowserSendStep) {
