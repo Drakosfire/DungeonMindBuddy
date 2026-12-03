@@ -5330,7 +5330,9 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
             assert callbacks == [grant]
         else:
             match = 'changed its validated prefix' if failure == 'prefix_changed' else None
-            with pytest.raises(ApplicationStateError, match=match):
+            from application_state.storage_observation import observe_storage
+
+            with observe_storage() as metrics, pytest.raises(ApplicationStateError, match=match):
                 if failure == 'generic':
                     from application_state.agent_conversation import service as service_module
                     monkeypatch.setattr(service_module, '_execution_append_transaction',
@@ -5346,6 +5348,12 @@ def test_pending_native_materialization_checks_live_owner_and_never_reopens_repl
                 elif failure == 'producer':
                     call('_pending_native_read_operation', producer=lambda *args: pytest.fail('generic producer invoked'))
                 else: observe()
+            if record_kind != 'direct' and failure == 'access':
+                assert metrics['native_graph_access'].count == metrics['native_graph_access'].failures == 1
+                assert 'native_graph_event' not in metrics
+            if record_kind != 'direct' and failure == 'grant':
+                assert metrics['native_graph_event'].count == metrics['native_graph_event'].failures == 1
+                assert metrics['native_graph_access'].count == 1 and metrics['native_graph_access'].failures == 0
             assert state.persisted == before
             assert len(callbacks) == int(failure in {'access_after', 'prefix_changed', 'expiry_after', 'cas'})
         assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens

@@ -4041,6 +4041,7 @@ class AgentConversationService:
                 or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending native IO requires its closed producer and current App owner')
         operation = _NativeReadOperation(producer, arguments)
+        access_phase = storage_phase if operation.selected_graph_read else nullcontext
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
@@ -4050,8 +4051,9 @@ class AgentConversationService:
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             pages = pending_writer_access_pages(turn)
-            if authorize_current_access(conn, turn, pages) is not True:
-                raise ApplicationStateConflictError('Current App access does not authorize pending native IO')
+            with access_phase("native_graph_access"):
+                if authorize_current_access(conn, turn, pages) is not True:
+                    raise ApplicationStateConflictError('Current App access does not authorize pending native IO')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired before materialization')
             if producer is conclude_selected_batch:
@@ -4063,8 +4065,9 @@ class AgentConversationService:
             events = produced if type(produced) is tuple else (produced,)
             if not events:
                 raise ApplicationStateValidationError('Pending native producer returned no records')
-            if authorize_current_access(conn, turn, pages) is not True:
-                raise ApplicationStateConflictError('Current App access changed during pending native IO')
+            with access_phase("native_graph_access"):
+                if authorize_current_access(conn, turn, pages) is not True:
+                    raise ApplicationStateConflictError('Current App access changed during pending native IO')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending native IO claim expired during materialization')
             if (turn.graph_context_receipt != validated_receipt

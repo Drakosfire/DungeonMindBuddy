@@ -5,10 +5,13 @@ remain owned there. Record-family and corpus-body materializers share one strict
 Turn admission boundary, without a new receipt, event family or provenance ledger.
 Core continues to own source admission and current native source access.
 """
+from contextlib import nullcontext
 from copy import deepcopy
 from uuid import UUID
 from dataclasses import dataclass
 from hashlib import sha256
+
+from application_state.storage_observation import storage_phase
 
 from .native_corpus import (
     NativeCorpusAuthorityV1, NativeCorpusCapture, NativeCorpusMemberV1, NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1,
@@ -54,10 +57,15 @@ class _NativeReadOperation:
         }:
             raise ValueError('Native read requires its existing closed producer')
 
+    @property
+    def selected_graph_read(self):
+        return self.producer in (authorize_read, observe_read, observe_selected_read_locked)
+
     def __call__(self, conn, turn):
         from application_state.errors import ApplicationStateValidationError
         try:
-            return self.producer(turn, **self.arguments)
+            with storage_phase("native_graph_event") if self.selected_graph_read else nullcontext():
+                return self.producer(turn, **self.arguments)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
 
