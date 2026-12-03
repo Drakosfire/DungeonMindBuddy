@@ -1,0 +1,212 @@
+{
+  "serving_revision": "74592964f94f8b34983f778868aa4b3f0c01ed7c",
+  "durable_turn_id": "1429e99e-bcee-400a-b266-ae572f9bf406",
+  "trace_id": "agent-trace-1f1766cd466d",
+  "retained_original_sha256": {
+    "post": "91ac84dd9b937f987b04eb963fb228653ed2d69622764ab558516d7d24f860fd",
+    "primary": "0bd5603d50d7ce4a78e7a2ab2a4c109ded0a719421a20c8bc398e4e22b0c45fd",
+    "app_companion": null
+  },
+  "original_retention": {
+    "complete": true,
+    "original_app_storage_operations": 53,
+    "original_jev_transport_attempts": 4,
+    "original_model_calls": 5,
+    "original_retrieval_work_intervals": 77,
+    "original_spans": 102,
+    "scope": "allowlisted_metadata"
+  },
+  "retained_counts": {
+    "spans": 102,
+    "retrieval_work": 77,
+    "app_storage": 53,
+    "jev_transport": 4,
+    "model_calls": 5
+  },
+  "post_relative_boundary_ms": [
+    8503.6,
+    8656.3
+  ],
+  "intervening_post_relative_windows": [
+    {
+      "group": "host",
+      "name": "pending_build_source_handoff",
+      "start_ms": 8503.8,
+      "end_ms": 8577.6,
+      "failed": false
+    },
+    {
+      "group": "host",
+      "name": "pending_build_discovery_publication",
+      "start_ms": 8577.8,
+      "end_ms": 8580.9,
+      "failed": false
+    },
+    {
+      "group": "host",
+      "name": "build_retrieval_setup",
+      "start_ms": 8581.2,
+      "end_ms": 8581.5,
+      "failed": false
+    },
+    {
+      "group": "host",
+      "name": "build_retrieval_terminal",
+      "start_ms": 8581.6,
+      "end_ms": 8656.0,
+      "failed": false
+    }
+  ],
+  "partition_relative_to_settlement_end_ms": {
+    "cutoff_ms": 152.7,
+    "covered_ms": 151.6,
+    "uncovered_ms": 1.1,
+    "covered_percent": 99.2796,
+    "overlap_ms": {
+      "host": 151.6
+    },
+    "gaps": [
+      {
+        "start_ms": 77.3,
+        "end_ms": 77.6,
+        "duration_ms": 0.3,
+        "after": [
+          "pending_build_discovery_publication"
+        ],
+        "before": [
+          "build_retrieval_setup"
+        ]
+      },
+      {
+        "start_ms": 152.4,
+        "end_ms": 152.7,
+        "duration_ms": 0.3,
+        "after": [
+          "build_retrieval_terminal"
+        ],
+        "before": []
+      },
+      {
+        "start_ms": 0.0,
+        "end_ms": 0.2,
+        "duration_ms": 0.2,
+        "after": [],
+        "before": [
+          "pending_build_source_handoff"
+        ]
+      },
+      {
+        "start_ms": 74.0,
+        "end_ms": 74.2,
+        "duration_ms": 0.2,
+        "after": [
+          "pending_build_source_handoff"
+        ],
+        "before": [
+          "pending_build_discovery_publication"
+        ]
+      },
+      {
+        "start_ms": 77.9,
+        "end_ms": 78.0,
+        "duration_ms": 0.1,
+        "after": [
+          "build_retrieval_setup"
+        ],
+        "before": [
+          "build_retrieval_terminal"
+        ]
+      }
+    ]
+  },
+  "full_post_coverage": {
+    "cutoff_ms": 41966.8,
+    "covered_ms": 41749.447,
+    "uncovered_ms": 217.353,
+    "covered_percent": 99.4821,
+    "overlap_ms": {
+      "app": 10975.647,
+      "app + host": 11086.489,
+      "app + jev": 2015.3,
+      "app + phase": 1309.4,
+      "asgi": 897.0,
+      "host": 6267.911,
+      "host + phase": 210.8,
+      "jev": 1962.1,
+      "phase": 431.5,
+      "writer": 6593.3
+    },
+    "largest_gaps": [
+      {
+        "start_ms": 28799.3,
+        "end_ms": 28840.2,
+        "duration_ms": 40.9,
+        "after": [
+          "capture_prepared_prompt"
+        ],
+        "before": [
+          "record_pending_build_writer_lifecycle"
+        ]
+      },
+      {
+        "start_ms": 3411.4,
+        "end_ms": 3435.6,
+        "duration_ms": 24.2,
+        "after": [
+          "jev_client_setup"
+        ],
+        "before": [
+          "authorize_pending_build_source_scope"
+        ]
+      },
+      {
+        "start_ms": 10455.4,
+        "end_ms": 10475.3,
+        "duration_ms": 19.9,
+        "after": [
+          "controller_sdk_preparation"
+        ],
+        "before": [
+          "controller_pre_app_authorization"
+        ]
+      }
+    ]
+  },
+  "first_jev_post_ms": 1924.7,
+  "writer_ready_post_ms": 28803.9,
+  "deployment": {
+    "publication_run": 47108849229,
+    "deployment_run": 47109138172,
+    "image_config_digest": "sha256:ecc73eeaffda4fd4d83bebba0212a9f8d51729dd5fe4de9ca42929ba26c910b9",
+    "registry_digest": "sha256:cc85989fa683b3e28e839ed589a6f4e0cefad9ebce24de0d8b7be2163550e7fc"
+  },
+  "browser_send_relative_ms": {
+    "dispatch": 4.6,
+    "context_ready": 26184.0,
+    "first_usable_reply": 33884.6,
+    "terminal": 42105.5,
+    "saved_dom": 43235.1
+  },
+  "ordinary_verification": {
+    "same_saved_turn_after_reload": true,
+    "first_full_document_citation_reopened_before_and_after_reload": true
+  },
+  "earlier_failed_attempt": {
+    "trace_id": "agent-trace-c5e4a91ce744",
+    "post_sha256": "a32c65f57f098f8c0d89191a18f981081325444106c34ebb3c6dcd973e90a4f5",
+    "final_body_post_ms": 1964.0,
+    "primary_sha256": "64bddfecdce2e336d7c55c61729bf4d58e008156095bbcd7b829550360a6977f",
+    "status": "error",
+    "durable_turn_id": null,
+    "retained_model_calls": 0,
+    "failed_phases": [
+      "build_first_jev_driver_creation",
+      "runtime_dispatch",
+      "runtime_to_admission"
+    ],
+    "code": "build_editor_context_changed",
+    "provider_dispatched": false,
+    "caller": "build_jev_driver.freeze_interaction",
+    "requested_before_new_conversation_settled": true
+  }
+}
