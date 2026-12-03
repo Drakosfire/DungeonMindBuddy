@@ -1,0 +1,92 @@
+{
+  "trace_id": "agent-trace-d5fdd0bda49f",
+  "serving_revision": "ba360d4f6ace421a21e41ae05796ee8d9b390390",
+  "durable_turn_id": "5791f196-808e-4d19-8059-c605cb633189",
+  "retention": {
+    "complete": true,
+    "original_app_storage_operations": 44,
+    "original_jev_transport_attempts": 3,
+    "original_model_calls": 4,
+    "original_retrieval_work_intervals": 60,
+    "original_spans": 80,
+    "scope": "allowlisted_metadata"
+  },
+  "retained_counts": {
+    "spans": 80,
+    "retrieval_work": 60,
+    "app_storage": 44,
+    "jev_transport": 3,
+    "model_calls": 4
+  },
+  "retained_logs_sha256": {
+    "post": "fe495b03ffb112807b0b48634f95fabfaf9d8210eb8b54b2c758c629540afa27",
+    "primary": "9e8951ca872eedaada8a4edeeeb76091a2ea0387039d3ad01cbd37d904556ab0",
+    "app_companion": null
+  },
+  "allowlisted_capture_sha256": "1e6e4ea22c2715380ddb8cf479846fcf983174d6ea99d0a30ad548585736c1cc",
+  "jev_attempt_from_post_ingress_ms": {
+    "dispatch_offset_ms": 5653.8,
+    "response_acknowledged_offset_ms": 6768.0,
+    "response_body_offset_ms": 6772.3,
+    "response_headers_offset_ms": 6084.4,
+    "sdk_result_offset_ms": 6777.5
+  },
+  "graph_need_result_append_from_ingress_ms": {
+    "operation": "_record_plan_graph_need_result",
+    "start": 6777.7,
+    "end": 7300.8,
+    "failed": false
+  },
+  "handoff_from_ingress_ms": [
+    {
+      "operation": "plan_graph_need_usage_capture",
+      "start": 7301.1,
+      "end": 7451.1,
+      "failed": false
+    },
+    {
+      "operation": "plan_graph_need_client_close",
+      "start": 7451.1,
+      "end": 7451.8,
+      "failed": false
+    },
+    {
+      "operation": "plan_graph_need_settlement_state",
+      "start": 7460.7,
+      "end": 7460.7,
+      "failed": false
+    }
+  ],
+  "next_transition_from_ingress_ms": {
+    "operation": "_transition_plan_graph_need",
+    "start": 7460.8,
+    "end": 8048.1,
+    "failed": false
+  },
+  "handoff_elapsed_ms": 160.0,
+  "handoff_unassigned_ms": 9.3,
+  "release": {
+    "publication_run": 47083857763,
+    "deployment_run": 47084212160,
+    "registry_digest": "sha256:d6977e8a90955dca2ed68edc11b60b99aeafa645456c1a70918cb9f24a2d1570",
+    "image_id": "sha256:4c5edd47f60198df110f16062c309b504643c81006dc7bb14d6319e27fe854e0"
+  },
+  "browser_from_send_ms": {
+    "dispatch": 209.1,
+    "context_ready": null,
+    "terminal_received": 41847.0,
+    "reply_validated": 41849.0,
+    "first_usable_dom": 42252.7,
+    "saved_dom": 42252.7
+  },
+  "same_saved_reply_and_passage_verified_after_reload": true,
+  "post_final_body_ms": 41544.8,
+  "writer_milestones_from_post_ingress_ms": {
+    "completion_offset_ms": 41108.7,
+    "dispatch_offset_ms": 33719.8,
+    "ready_offset_ms": 30962.2,
+    "reply_captured_offset_ms": 37479.2,
+    "response_headers_offset_ms": 35839.1,
+    "sdk_result_offset_ms": 35997.9
+  }
+}
