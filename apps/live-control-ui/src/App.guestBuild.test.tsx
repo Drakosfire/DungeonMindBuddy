@@ -140,4 +140,16 @@ it("keeps the header while a signed-out visitor enters and leaves the guest work
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Page title" })).not.toBeInTheDocument());
   expect(screen.getByTestId("app-chrome-header")).toBe(header);
   expect(within(header).getByRole("link", { name: "Build", exact: true })).toBe(buildLink);
+  for (const [link, heading] of [
+    ["Ingest", "Start with your notes"],
+    ["Combat Tracker", "Prepare an encounter"],
+  ]) {
+    await user.click(within(header).getByRole("link", { name: link, exact: true }));
+    expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
+    expect(screen.getByTestId("app-chrome-header")).toBe(header);
+    expect(within(header).getByRole("link", { name: "Build", exact: true })).toBe(buildLink);
+  }
+  expect(fetchMock.mock.calls.every(([path]) => String(path) === "/api/auth/session"
+    || String(path).startsWith("/api/live/index-graph/")
+    || String(path).startsWith("/api/live/workspace-documents/pages/inventory"))).toBe(true);
 });

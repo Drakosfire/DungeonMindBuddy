@@ -99,7 +99,7 @@ describe("compact command-board navigation", () => {
     expect(screen.getByRole("button", { name: "Close navigation" })).toHaveAttribute("aria-expanded", "true");
     history.mockRestore();
   });
-  it("keeps the header and primary navigation in place while swapping the routed surface", () => {
+  it("keeps the header and primary navigation in place while swapping the routed surface", async () => {
     const view = render(
       <AgentInteractionProvider><PeekRegionProvider>
         <WorkspacePrimaryNavigation route="build">
@@ -111,6 +111,8 @@ describe("compact command-board navigation", () => {
     const header = screen.getByTestId("app-chrome-header");
     expect(header).toContainElement(nav);
     const controls = within(nav).getAllByRole("button");
+    await userEvent.setup().tab();
+    expect(screen.getByRole("link", { name: "Skip to content" })).toHaveFocus();
     view.rerender(
       <AgentInteractionProvider><PeekRegionProvider>
         <WorkspacePrimaryNavigation route="plan">

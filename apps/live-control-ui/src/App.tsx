@@ -63,6 +63,12 @@ function isCanonicalLocalGuestEntry(locationSnapshot: string): boolean {
   }
 }
 
+function signedOutWorkspaceStart(locationSnapshot: string) {
+  const route = appRouteFromLocationSnapshot(locationSnapshot);
+  return isWorkspaceStartRoute(route) && locationSnapshot === `/${route}`
+    && !isCanonicalLocalGuestEntry(locationSnapshot) ? route : undefined;
+}
+
 function HomeOrWorld({ locationSnapshot }: { locationSnapshot: string }) {
   const auth = useHostedAuthStatus();
   const publicId = guestHomeId();
@@ -78,7 +84,8 @@ function HomeOrWorld({ locationSnapshot }: { locationSnapshot: string }) {
       import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && new URL(locationSnapshot, "http://localhost").pathname === "/plan" ||
       import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && import.meta.env.VITE_HOSTED_GUEST_PLAY === "1" && new URL(locationSnapshot, "http://localhost").pathname === "/play");
   return <SelectedWorldProvider locationSnapshot={locationSnapshot} guestBuild={isGuestBuild}>
-    <SharedBuddyApp locationSnapshot={locationSnapshot} />
+    <SharedBuddyApp locationSnapshot={locationSnapshot} guestBuild={isGuestBuild}
+      signedOutStart={auth.status === "signed_out" ? signedOutWorkspaceStart(locationSnapshot) : undefined} />
   </SelectedWorldProvider>;
 }
 
@@ -90,12 +97,10 @@ export function App() {
   );
   const guestId = guestReleaseId(locationSnapshot);
   if (guestId && import.meta.env.VITE_GUEST_RELEASE_PAGE === "1") return <GuestReleasePage publicId={guestId} />;
-  const route = appRouteFromLocationSnapshot(locationSnapshot);
   return (
     <HostedAuthGate
       enabled={import.meta.env.PROD}
-      allowSignedOutChildren={import.meta.env.PROD && isCanonicalLocalGuestEntry(locationSnapshot)}
-      signedOutWorkspace={isWorkspaceStartRoute(route) && locationSnapshot === `/${route}` ? route : undefined}
+      allowSignedOutChildren={import.meta.env.PROD && (isCanonicalLocalGuestEntry(locationSnapshot) || !!signedOutWorkspaceStart(locationSnapshot))}
     >
       <HomeOrWorld locationSnapshot={locationSnapshot} />
     </HostedAuthGate>

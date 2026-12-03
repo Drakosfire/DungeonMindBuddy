@@ -307,12 +307,18 @@ code {
   min-height: 100%;
   height: 100%;
 }
-.workspace-frame > .app-shell {
+.workspace-frame__content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.workspace-frame__content > .app-shell {
   flex: 1 0 auto;
   height: auto;
   min-height: 0;
 }
-.workspace-frame > .app-shell:has(.app-wrap[data-workspace-layout="bounded"]) {
+.workspace-frame__content > .app-shell:has(.app-wrap[data-workspace-layout="bounded"]) {
   flex: 1 1 0;
 }
 

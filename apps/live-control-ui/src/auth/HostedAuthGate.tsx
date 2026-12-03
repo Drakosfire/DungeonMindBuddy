@@ -3,7 +3,6 @@ import { AppNavigationLinks } from "../chrome/AppNavigationLinks";
 import { markRecoveryStartup } from "../agentInteraction/recoveryStartupTiming";
 import "../chrome/CompactAppNavigation.css";
 import "./signedOutNavigation.css";
-import { WorkspaceStart, type WorkspaceStartRoute } from "../ui/WorkspaceStart";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -40,7 +39,6 @@ type HostedAuthGateProps = {
   enabled: boolean;
   /** Permit only the canonical index to render its distinct signed-out playground. */
   allowSignedOutChildren?: boolean;
-  signedOutWorkspace?: WorkspaceStartRoute;
 };
 
 const SESSION_PATH = "/api/auth/session";
@@ -58,7 +56,7 @@ export function dungeonMindLoginHref(locationHref: string): string {
   return `${LOGIN_PATH}?return_to=${encodeURIComponent(returnTo)}`;
 }
 
-export function HostedAuthGate({ children, enabled, allowSignedOutChildren = false, signedOutWorkspace }: HostedAuthGateProps) {
+export function HostedAuthGate({ children, enabled, allowSignedOutChildren = false }: HostedAuthGateProps) {
   const [session, setSession] = useState<{ status: HostedAuthStatus; subject: string | null; displayName: string | null }>({
     status: enabled ? "checking" : "local_operator", subject: null, displayName: null,
   });
@@ -158,13 +156,6 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
       ? "Sign-in did not complete. Please try again."
       : "Sign in with your DungeonMind account to continue.";
   const loginHref = dungeonMindLoginHref(currentLocation.href);
-
-  if (signedOutWorkspace) {
-    return <><SignedOutNavigation /><WorkspaceStart route={signedOutWorkspace}
-      focusTarget="hosted-auth-content" status="Sign in to work in your own World.">
-      <a href={loginHref}>Sign in with DungeonMind</a>
-    </WorkspaceStart></>;
-  }
 
   return (
     <><SignedOutNavigation /><main id="hosted-auth-content" tabIndex={-1} className="hosted-auth-state" aria-labelledby="hosted-auth-title">

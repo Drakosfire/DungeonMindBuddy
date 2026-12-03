@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { CompactAppNavigation } from "./CompactAppNavigation";
 import type { AppRouteKey } from "./appChromeConfig";
 
@@ -12,6 +12,20 @@ const WorkspaceNavigationContext = createContext<WorkspaceChrome | null>(null);
 
 export function useWorkspacePrimaryNavigation() {
   return useContext(WorkspaceNavigationContext);
+}
+
+export function ChromeSkipLink({ contentId, contentRef }: {
+  contentId: string;
+  contentRef: RefObject<HTMLElement | null>;
+}) {
+  return <a className="app-skip-link" href={`#${contentId}`} onClick={event => {
+    const content = contentRef.current;
+    if (!content) return;
+    const target = content.querySelector<HTMLElement>("main, [role='main']") ?? content;
+    event.preventDefault();
+    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+    target.focus();
+  }}>Skip to content</a>;
 }
 
 /** Align fixed drawers with the owner of the visible header. */
@@ -47,6 +61,8 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, children 
   children: ReactNode;
 }) {
   const header = useRef<HTMLElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const contentId = useId();
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const [primaryActionsRef, setPrimaryActionsRef] = useState<PrimaryActionsRef | undefined>();
   const registerPrimaryActions = useCallback((actionsRef: PrimaryActionsRef) => {
@@ -58,11 +74,12 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, children 
   return (
     <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost }}>
       <div className="workspace-frame">
+        <ChromeSkipLink contentId={contentId} contentRef={content} />
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
           <CompactAppNavigation activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef} />
           <div ref={setToolbarHost} style={{ display: "contents" }} />
         </header>
-        {children}
+        <div id={contentId} ref={content} className="workspace-frame__content">{children}</div>
       </div>
     </WorkspaceNavigationContext.Provider>
   );

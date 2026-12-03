@@ -205,15 +205,20 @@ function BuddyGraphPage({
   );
 }
 
-export function BuddyApp({ locationSnapshot }: { locationSnapshot: string }) {
+export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart }: {
+  locationSnapshot: string;
+  guestBuild?: boolean;
+  signedOutStart?: WorkspaceStartRoute;
+}) {
   const auth = useHostedAuthStatus();
   const route = appRouteFromLocationSnapshot(locationSnapshot);
-  const guestBuild = auth.status === "signed_out" && import.meta.env.VITE_HOSTED_GUEST_BUILD === "1" &&
-    (route === "build" || route === "plan" && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" ||
-      route === "play" && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && import.meta.env.VITE_HOSTED_GUEST_PLAY === "1");
   return (
-    <WorkspacePrimaryNavigation route={route} localOnly={guestBuild || (route === "index" && auth.status === "signed_out")}>
-      <BuddySurface route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />
+    <WorkspacePrimaryNavigation route={route} localOnly={guestBuild || !!signedOutStart || (route === "index" && auth.status === "signed_out")}>
+      {signedOutStart ? (
+        <WorkspaceStart route={signedOutStart} status="Sign in to work in your own World.">
+          <a href={dungeonMindLoginHref(locationSnapshot)}>Sign in with DungeonMind</a>
+        </WorkspaceStart>
+      ) : <BuddySurface route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />}
     </WorkspacePrimaryNavigation>
   );
 }

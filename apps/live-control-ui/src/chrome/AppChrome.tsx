@@ -17,7 +17,7 @@ import {
 import { PeekRegionSlot, usePeekRegionState } from "../surfaceInteraction/peekHost";
 import type { AppRouteKey } from "./appChromeConfig";
 import { CompactAppNavigation } from "./CompactAppNavigation";
-import { useChromeOffset, useWorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
+import { ChromeSkipLink, useChromeOffset, useWorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
 
 const callbackIdentityKeys = new WeakMap<() => void, number>();
 let nextCallbackIdentityKey = 1;
@@ -354,13 +354,7 @@ export function AppChrome({
   return (
     <div className={shellClassName}>
       <div className="app-shell-layout">
-        <a className="app-skip-link" href={`#${contentId}`} onClick={(event) => {
-          const target = contentRef.current?.querySelector<HTMLElement>("main, [role='main']") ?? contentRef.current;
-          if (!target) return;
-          event.preventDefault();
-          if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
-          target.focus();
-        }}>Skip to content</a>
+        {!workspaceChrome && <ChromeSkipLink contentId={contentId} contentRef={contentRef} />}
         {editToolboxLayout === "dock" ? editHost : null}
         {workspaceChrome ? (
           workspaceChrome.toolbarHost && createPortal(contextualControls, workspaceChrome.toolbarHost)
