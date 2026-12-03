@@ -67,16 +67,16 @@ The friend opens Buddy on desktop while signed out. In *Sizzek’s Apprentice*, 
 
 They write a scene in which a ferryman offers the party a crossing if they return a stolen bell. After saving, they reopen the page and recognize their wording. They can keep writing, explore a connection in Graph, or prepare this passage for play. Graph review and Buddy suggestions are optional here.
 
-### From the writer’s page to the GM’s table
+### From the writer’s page to a playable scene
 
 | Moment | What the desktop experience should make clear |
 | --- | --- |
 | Leave Build with a saved page | Identify the page and its World. Give the writer a discoverable next action or nearby guide for preparing this material in Plan. |
 | Choose a Plan | Show how to create or open a Plan in that World and bring the selected passage into it. Explain the actual behavior: if the writer copies text manually, show both endpoints and the steps to return to the source. If a supported action copies or links material, explain what a later source edit will affect. Verify the behavior before naming the control in a tutorial. |
 | Prepare the opening | Keep the ferryman’s offer visible as the author shapes it into an opening scene with a decision. Explain any required structure at the point of preparation. Let the author save, reopen the Plan and check that the Build page still contains their original prose. |
-| Hand the scene to Alan | Use a verified access path with the intended GM permissions. Alan can identify the World and Plan, choose Start Play, find the ferryman’s offer, run the decision and reopen the same session. If the receiving GM cannot open the writer’s Plan, record the failed handoff explicitly. |
+| Run the scene in Play | In the same World, start the saved Plan, run the decision and record the party’s choice in the scene notes. Reopen the session and check that the choice persisted. |
 
-The [trial opening scene](../Plans/HANDOFF-ONBOARD-opening-scene.md) demonstrated preparation and session reopen for a document already in Plan. The Build transfer and recipient access above are design requirements to verify. The ferryman example is original teaching material for the writer’s World.
+The [desktop guide](../Guides/GUIDE-desktop-one-shot.md) records the production walkthrough from Build through Play in one World. The ferryman example is original teaching material for the writer’s World.
 
 ### Learn from Sizzek, then create something original
 
@@ -95,7 +95,7 @@ The first experience is a real adventure to explore, followed by the creator's o
 ### Interaction and trust checks
 
 - Make the primary action obvious at desktop and narrow widths, with readable contrast, visible focus and keyboard access. Keep secondary options available without competing for attention.
-- Keep demo content and the creator's World visibly distinct. Explain what is saved, what is only a suggestion, and what is or is not shared; verify the actual handoff before promising a link, export or public access.
+- Keep demo content and the creator's World visibly distinct. Explain what Buddy saves, what is a suggestion and what guests can see.
 - The requested keyboard help mode explains visible controls without covering them or overlapping other explanations. If simultaneous labels cannot fit, provide an associated, keyboard-navigable fallback. Written guides and videos remain discoverable without the shortcut.
 - Never force a tour, ask unnecessary questions before the user can begin, or equate guidance with a functioning product. Avoid friction by removing unnecessary steps, not by removing source review, authentication or meaningful user choice.
 - Treat “zero friction” as the design ambition to test, not a measured result. Observe the commissioned creator completing the actual agreed work, including what they do outside Buddy, where they need help and whether the result is useful to the recipient.
@@ -133,7 +133,7 @@ Create a searchable, persistent Help entry and link the relevant guide from the 
 | Turn a source into a graph | Start extraction, inspect source evidence and relationship endpoints, reject/correct errors, confirm and find the results. | Saved page through review and graph; include an incorrect suggestion being rejected. |
 | Explore and grow your graph | Find and open objects, follow links and source evidence, add or revise supported content and reopen it. | Follow a relationship and make a verified change. Record direct editing only after it exists. |
 | Create and ask with Buddy | Example creative prompt, proposal review, save/reopen, multi-source question, citation and uncertainty checks. | Review and save a suggestion; a separate short demonstration shows the cited answer. |
-| Turn your page into a playable scene (first release) | Reopen the Build page, bring its passage into a Plan, prepare and save the opening, give the GM access, start Play and reopen the session. | Follow the same passage from the writer’s desktop to the GM’s opening decision. Show any manual transfer. |
+| Turn your page into a playable scene (first release) | Reopen the Build page, bring its passage into a Plan, prepare and save the opening, start Play and reopen the session. | Follow the same passage from the Build page to the opening decision in Play in the same World. |
 
 Every guide states the starting point, numbered actions, expected result and an actionable recovery path. Each video covers one task using the actual shipped interface, has captions and an equivalent written procedure, and shows the beginning and successful end. Keep clips concise; do not promise a fixed duration or record a changing flow as final. Give each guide/video a named owner, a verified product version or date, and a review trigger for changes to controls, behavior or safety boundaries. Never imply that a mock or prepared answer is a live provider result.
 
@@ -143,7 +143,17 @@ A discoverable keyboard shortcut toggles explanations for visible buttons and ot
 
 Do not intercept shortcuts while a user is typing, override browser or assistive-technology commands, trap focus, or make essential information available only on hover or by color. Escape closes help and focus remains predictable. Descriptions must be available to assistive technology and tested at representative widths and zoom levels. The shortcut, control inventory and exact layout are design decisions to validate; this design does not assert they are implemented.
 
-The existing unfinished tour is to be removed from active use and reconsidered separately. Written guides, videos and the contextual help layer do not depend on automatically starting a replacement tour.
+The existing unfinished tour is to be removed from active use. The interactive tutorial below is an optional lesson that users can start when they want to learn a task.
+
+## Interactive tutorial with a demo cursor
+
+**Watch Buddy do it** starts a short lesson in the existing workspace. A clearly labeled demo cursor moves to the actual control, and Buddy pans or scrolls its own view to keep the action visible. The cursor shows where the action happens. Buddy uses the same application action a person would use, and the lesson waits for the resulting UI state before going on. The learner’s pointer stays free.
+
+For the first lesson, start in the signed-out Sizzek Graph. Buddy opens **Find**, selects Sizzek and shows **owns → Sizzek’s Carnival** in the details panel. Then the cursor disappears and Buddy asks the learner to open the Carnival and find **Eldham** through its **near** relationship. The lesson completes when the learner opens Eldham from that connection. Verify the available relationship direction and navigation in the guest graph before scripting the task. Offer a replay or a small hint if the learner gets stuck.
+
+Keep **Pause**, **Replay** and **Exit** reachable throughout playback. Escape exits the lesson and returns focus to a sensible control. Show a static callout and an equivalent keyboard path when reduced motion is enabled. If the expected target or result is unavailable, stop at that step and offer the corresponding written help. Navigation and selection can run in the guest example. Future lessons that demonstrate edits use a resettable practice copy, and the creator chooses when to make changes in their own World.
+
+In Mobbin, Fey shows a search tooltip beside the control and a keyboard cue during onboarding. Arcade’s editor shows a hotspot and a callout anchored to a search field. ClassDojo pairs a pointer illustration with a keyboard instruction. These are references for pointing out one action at a time. The captures do not establish live view control or automatic actions. [Fey](https://mobbin.com/screens/ace18208-9dad-458e-bb1d-fda35761d37a) · [Arcade](https://mobbin.com/screens/155798ab-23e8-4662-9854-32fe21adc33d) · [ClassDojo](https://mobbin.com/screens/51fd6c87-6cb6-49ed-97eb-8f43abeac886)
 
 ## Product and UI requirements
 
