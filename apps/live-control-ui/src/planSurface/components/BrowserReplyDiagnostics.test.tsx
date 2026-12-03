@@ -1,8 +1,49 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { BrowserReplyTiming } from "../../agentInteraction/browserReplyTiming";
 import type { WorldAgentConversationHistoryTurn } from "../../api/types";
 import { BrowserReplyDiagnostics, TraceTabContext } from "./ConversationReplyDetails";
+
+it.each([true, false])("freezes recovery startup at the first Active messages request (pane open: %s)", paneOpen => {
+  vi.stubGlobal("navigation", {activation:{entry:{key:"entry"}}});
+  const navigation = {type:"reload", startTime:0, requestStart:10, responseStart:20, responseEnd:30,
+    domInteractive:40, domContentLoadedEventEnd:80, loadEventEnd:100} as PerformanceNavigationTiming;
+  vi.spyOn(performance, "getEntriesByType").mockReturnValue([navigation]);
+  const now = vi.spyOn(performance, "now").mockReturnValue(50);
+  const origin = performance.timeOrigin;
+  try {
+    const timing = BrowserReplyTiming.resume("plan", "scope", [{turnId:"client", conversationId:"conversation",
+      checkpoint:["entry", origin - 400, 200]}], 45)!;
+    expect(timing.recoveryStartup()).toBeNull();
+    if (paneOpen) { now.mockReturnValue(55); timing.observeRecoveryPaneOpen(); }
+    const refresh = timing.startHistoryRefresh()!;
+    now.mockReturnValue(60);
+    refresh.start("active-message-request");
+    expect(timing.recoveryStartup()).toEqual(expect.arrayContaining([
+      ["Reload navigation started", 200], ["Navigation request started", 210],
+      ["Document response started", 220], ["Document response ended", 230],
+      ["Document interactive", 240], ["Pending Send storage read started", 245],
+      ["Pending Send qualified for recovery", 250], ["First active-message request observed", 260],
+    ]));
+    const frozen = timing.recoveryStartup();
+    now.mockReturnValue(120);
+    timing.observeRecoveryPaneOpen();
+    refresh.start("active-message-request");
+    expect(timing.recoveryStartup()).toEqual(frozen);
+    timing.idempotencyKey = "correlation";
+    timing.mark("saved-reply-render", 125, "saved");
+    const turn = {turn_id:"saved", idempotency_key:"correlation", provenance:{surface_id:"plan"}} as WorldAgentConversationHistoryTurn;
+    render(<TraceTabContext.Provider value="diagnostics"><BrowserReplyDiagnostics open timing={timing} turn={turn} conversationId="conversation" /></TraceTabContext.Provider>);
+    const table = screen.getByRole("table", {name:"Browser recovery startup"});
+    expect(within(table).getByRole("row", {name:/First active-message request observed/})).toHaveTextContent("260.0 ms");
+    expect(Boolean(within(table).queryByRole("row", {name:/Buddy pane observed open/}))).toBe(paneOpen);
+    expect(table).not.toHaveTextContent("DOMContentLoaded handlers finished");
+    expect(table).not.toHaveTextContent("Window load handlers finished");
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("reads local marks only for the matching current turn with Diagnostics open", () => {
   const timing = new BrowserReplyTiming("build", "scope", "client", performance.now());

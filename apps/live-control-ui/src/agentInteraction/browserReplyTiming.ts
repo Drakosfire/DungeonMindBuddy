@@ -1,4 +1,5 @@
 import type { WorldAgentConversationHistoryTurn } from "../api/types";
+import { recoveryDocumentPoints } from "./recoveryStartupTiming";
 
 type Surface = "build" | "plan" | "play";
 export type BrowserReplyPhase = "send" | "request-dispatch" | "context-ready" | "first-reply-render"
@@ -81,6 +82,9 @@ export class BrowserReplyTiming {
   private activeMessageRequests = 0;
   private savedPublication: (Omit<HistoryPublicationTiming, "owner"> & { committedMs: number }) | null = null;
   private reloadCheckpoint?: ReplySendCheckpoint;
+  private recoveryNavigation?: PerformanceNavigationTiming;
+  private readonly recoveryPoints: [string, number][] = [];
+  private recoveryStartupTimeline: [string, number][] | null = null;
   priorPageExitMs: number | null = null;
   conversationId: string | null = null;
   idempotencyKey: string | null = null;
@@ -159,7 +163,8 @@ export class BrowserReplyTiming {
     }
   }
 
-  static resume(surface: Surface, scopeKey: string, candidates: readonly ReplyRecoveryCandidate[]) {
+  static resume(surface: Surface, scopeKey: string, candidates: readonly ReplyRecoveryCandidate[],
+    pendingReadStartedAt?: number) {
     if (!candidates.length) return null;
     try {
       const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
@@ -181,6 +186,9 @@ export class BrowserReplyTiming {
       timing.conversationId = match.candidate.conversationId;
       timing.reloadCheckpoint = match.checkpoint;
       timing.restorePriorPage(match.checkpoint);
+      timing.recoveryNavigation = navigation;
+      if (pendingReadStartedAt !== undefined) timing.recoveryPoints.push(["Pending Send storage read started", pendingReadStartedAt]);
+      timing.recoveryPoints.push(["Pending Send qualified for recovery", performance.now()]);
       return timing;
     } catch {
       return null;
@@ -205,6 +213,17 @@ export class BrowserReplyTiming {
     return current.get(this.surface) === this.owner ? [...this.sendWork.values()] : [];
   }
 
+  observeRecoveryPaneOpen() {
+    if (this.recoveryNavigation && !this.recoveryStartupTimeline
+      && !this.recoveryPoints.some(([label]) => label === "Buddy pane observed open")) {
+      this.recoveryPoints.push(["Buddy pane observed open", performance.now()]);
+    }
+  }
+
+  recoveryStartup() {
+    return current.get(this.surface) === this.owner ? this.recoveryStartupTimeline : null;
+  }
+
   startHistoryRefresh() {
     if (!this.needs("saved-reply-render") || !this.needs("failure-render")) return undefined;
     const refresh: HistoryRefresh = {number: ++this.historyRefreshCount, startMs: performance.now() - this.sendAt,
@@ -220,6 +239,13 @@ export class BrowserReplyTiming {
       }
       const interval: BrowserInterval<BrowserHistoryStep> = {step, startMs: performance.now() - this.sendAt, endMs: null};
       refresh.work.push(interval);
+      if (step === "active-message-request" && this.recoveryNavigation && !this.recoveryStartupTimeline) {
+        const requestAt = interval.startMs + this.sendAt;
+        const points = recoveryDocumentPoints(this.recoveryNavigation, requestAt);
+        points.push(...this.recoveryPoints, ["First active-message request observed", requestAt]);
+        this.recoveryStartupTimeline = points.sort((left, right) => left[1] - right[1])
+          .map(([label, value]) => [label, value - this.sendAt]);
+      }
       return serverRequestId => {
         if (refresh.outcome || interval.endMs !== null) return;
         interval.endMs = performance.now() - this.sendAt;
