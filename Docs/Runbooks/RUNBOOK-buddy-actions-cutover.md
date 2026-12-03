@@ -52,17 +52,28 @@ candidate image ID, prior revision, prior image ID, packet digest.
 ```bash
 read -r -a fence_pins -p 'Six original App-fence pins: '
 [[ ${#fence_pins[@]} == 6 ]]
-sudo bash -s -- "${fence_pins[@]}" <<'EOF'
-set -euo pipefail
-exec 9>/run/lock/buddy-production-deploy.lock
-flock -n 9 || { echo 'Another Buddy deployment is active.' >&2; exit 1; }
-export BUDDY_DEPLOY_LOCK_HELD=1
-exec /usr/local/sbin/deploy-buddy-app-fence --retry-retention "$@"
+sudo python3 - "${fence_pins[@]}" <<'EOF'
+import fcntl, os, stat, sys
+path = '/run/lock/buddy-production-deploy.lock'
+fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+opened, named = os.fstat(fd), os.lstat(path)
+if (not stat.S_ISREG(opened.st_mode) or opened.st_uid != 0
+        or opened.st_mode & 0o022
+        or (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)):
+    raise SystemExit('Untrusted Buddy deployment lock')
+fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+os.dup2(fd, 9)
+os.set_inheritable(9, True)
+env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root',
+       'BUDDY_DEPLOY_LOCK_HELD': '1'}
+program = '/usr/local/sbin/deploy-buddy-app-fence'
+os.execve(program, [program, '--retry-retention', *sys.argv[1:]], env)
 EOF
 ```
 
 The retry revalidates the sealed packet, serving identity and v2 restore
-qualification. It does not rerun migration or activation.
+qualification, then retries the v2 artifact cleanup and shared image retention.
+It does not rerun migration or activation.
 
 ## One-time production setup
 

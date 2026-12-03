@@ -259,6 +259,8 @@ def test_pinned_helper_installer_refuses_bad_bundle_and_recovers_partial_install
     installer = installer.replace('/usr/local/sbin', str(dest)).replace(
         '/run/lock/buddy-production-deploy.lock', str(tmp_path / 'lock')).replace(
         '$EUID == 0', '1 == 1').replace('"$owner" == 0', '"$owner" == "$(id -u)"').replace(
+        '"$lock_owner" == 0', '"$lock_owner" == "$(id -u)"').replace(
+        'opened.st_uid != 0', 'opened.st_uid != os.getuid()').replace(
         'install -o root -g root -m 0755', 'install -m 0755').replace(
         'export PATH=/usr/sbin:/usr/bin:/sbin:/bin', 'export PATH="$TEST_BIN:$PATH"')
     script = tmp_path / 'installer'
@@ -267,6 +269,18 @@ def test_pinned_helper_installer_refuses_bad_bundle_and_recovers_partial_install
     mv.write_text('#!/bin/bash\nif [[ ${FAIL_ONCE:-0} == 1 && "$*" == *stage-buddy-release* && ! -e "$FAIL_MARKER" ]]; then touch "$FAIL_MARKER"; exit 1; fi\nexec /usr/bin/mv "$@"\n')
     mv.chmod(0o755)
     env = dict(os.environ, TEST_BIN=str(binary), FAIL_MARKER=str(tmp_path / 'failed'))
+    protected = tmp_path / 'protected'
+    protected.write_text('do not truncate')
+    (tmp_path / 'lock').symlink_to(protected)
+    result = subprocess.run(['bash', str(script), str(source), *new, *old], env=env, capture_output=True, text=True)
+    assert result.returncode != 0 and protected.read_text() == 'do not truncate'
+    assert [hashlib.sha256((dest / name).read_bytes()).hexdigest() for name in names] == old
+    (tmp_path / 'lock').unlink()
+    foreign = tmp_path / 'foreign-installer'
+    foreign.write_text(installer.replace('opened.st_uid != os.getuid()', 'opened.st_uid != os.getuid() + 1'))
+    result = subprocess.run(['bash', str(foreign), str(source), *new, *old], env=env, capture_output=True, text=True)
+    assert result.returncode != 0 and 'untrusted deployment lock' in result.stderr
+    assert [hashlib.sha256((dest / name).read_bytes()).hexdigest() for name in names] == old
     bad = new.copy(); bad[2] = '0' * 64
     result = subprocess.run(['bash', str(script), str(source), *bad, *old], env=env, capture_output=True, text=True)
     assert result.returncode != 0 and 'new hash mismatch' in result.stderr
@@ -277,6 +291,22 @@ def test_pinned_helper_installer_refuses_bad_bundle_and_recovers_partial_install
     result = subprocess.run(['bash', str(script), str(source), *new, *old], env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert [hashlib.sha256((dest / name).read_bytes()).hexdigest() for name in names] == new
+
+
+def test_documented_retry_refuses_symlink_and_foreign_lock(tmp_path):
+    runbook = (ROOT / 'Docs/Runbooks/RUNBOOK-buddy-actions-cutover.md').read_text()
+    source = runbook.split('sudo python3 - "${fence_pins[@]}" <<\'EOF\'\n', 1)[1].split('\nEOF', 1)[0]
+    lock = tmp_path / 'lock'
+    source = source.replace('/run/lock/buddy-production-deploy.lock', str(lock))
+    protected = tmp_path / 'protected'
+    protected.write_text('do not truncate')
+    lock.symlink_to(protected)
+    result = subprocess.run([os.sys.executable, '-c', source], capture_output=True, text=True)
+    assert result.returncode != 0 and protected.read_text() == 'do not truncate'
+    lock.unlink()
+    source = source.replace('opened.st_uid != 0', 'opened.st_uid != os.getuid() + 1')
+    result = subprocess.run([os.sys.executable, '-c', source], capture_output=True, text=True)
+    assert result.returncode != 0 and 'Untrusted Buddy deployment lock' in result.stderr
 
 
 @pytest.mark.parametrize('failure', [None, 'restore', 'auth', 'packet'])
@@ -319,11 +349,11 @@ def test_retry_shared_retention_rechecks_sealed_candidate_and_qualification(help
     monkeypatch.setattr(helper, 'require_lock', lambda: events.append('lock'))
     monkeypatch.setattr(helper, 'load_packet', lambda values: (directory, manifest))
     monkeypatch.setattr(helper, 'identity', lambda: 'stale' if failure == 'identity' else f'{REV} {IMAGE} healthy')
-    def qualify(_directory, _manifest):
-        events.append('qualify')
+    def cleanup(_directory, _manifest):
+        events.append('cleanup')
         if failure == 'qualification':
             raise ValueError('unqualified')
-    monkeypatch.setattr(helper, 'qualify_retention', qualify)
+    monkeypatch.setattr(helper, 'release_storage_cleanup', cleanup)
     monkeypatch.setattr(helper, 'run_shared_retention', lambda value: events.append('retain'))
     if failure:
         with pytest.raises(ValueError):
@@ -331,7 +361,7 @@ def test_retry_shared_retention_rechecks_sealed_candidate_and_qualification(help
         assert 'retain' not in events
     else:
         helper.retry_shared_retention(args)
-        assert events == ['lock', 'qualify', 'retain']
+        assert events == ['lock', 'cleanup', 'retain']
         assert f'BUDDY_IMAGE_RETENTION_RETRIED {REV} {IMAGE}' in capsys.readouterr().out
 
 
@@ -758,7 +788,7 @@ def test_live_recovery_requires_pre_migration_row_parity(tmp_path, monkeypatch, 
             operator.require_preserved_rows("unused", "isolated", expected)
 
 
-@pytest.mark.parametrize('reference', ['none', 'packet', 'container', 'tag', 'wrong_image'])
+@pytest.mark.parametrize('reference', ['none', 'packet', 'container', 'tag', 'wrong_image', 'absent', 'uninspectable'])
 def test_app_fence_cleanup_removes_only_unreferenced_exact_backup_download(helper, monkeypatch, reference):
     backup = 'sha256:' + 'f' * 64
     ref = 'ghcr.io/drakosfire/dungeonmindbuddy@sha256:' + '0' * 64
@@ -769,12 +799,16 @@ def test_app_fence_cleanup_removes_only_unreferenced_exact_backup_download(helpe
     def docker(*args):
         calls.append(args)
         if args[:2] == ('image', 'inspect'):
+            if reference in ('absent', 'uninspectable'):
+                raise subprocess.CalledProcessError(1, args)
             return json.dumps(dict(
                 Id=OLD_IMAGE if reference == 'wrong_image' else backup,
                 Config={'Labels': {'org.dungeonmindbuddy.image-purpose': 'app-fence-backup',
                                    'org.opencontainers.image.revision': OLD,
                                    'org.dungeonmindbuddy.backup-parent-id': OLD_IMAGE}},
                 RepoDigests=[ref], RepoTags=['keep:latest'] if reference == 'tag' else []))
+        if args[:2] == ('image', 'ls'):
+            return ref if reference == 'uninspectable' else ''
         if args[:2] == ('container', 'ls'):
             return 'a' * 64 if reference == 'container' else ''
         if args[:2] == ('container', 'inspect'):
@@ -784,8 +818,8 @@ def test_app_fence_cleanup_removes_only_unreferenced_exact_backup_download(helpe
 
     monkeypatch.setattr(helper, 'docker', docker)
     pins = {backup} if reference == 'packet' else set()
-    if reference == 'wrong_image':
-        with pytest.raises(ValueError, match='exact release-owned image'):
+    if reference in ('wrong_image', 'uninspectable'):
+        with pytest.raises(ValueError):
             helper.retire_backup_download(manifest, pins)
     else:
         result = helper.retire_backup_download(manifest, pins)

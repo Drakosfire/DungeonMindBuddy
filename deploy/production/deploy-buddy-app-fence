@@ -315,7 +315,15 @@ def retire_backup_download(manifest, other_pins):
     if backup in other_pins:
         return 'protected_by_another_packet'
     ref = 'ghcr.io/drakosfire/dungeonmindbuddy@' + manifest['backup_registry_digest']
-    image = object_json(docker('image', 'inspect', '--format', '{{json .}}', ref).encode())
+    try:
+        image = object_json(docker('image', 'inspect', '--format', '{{json .}}', ref).encode())
+    except subprocess.CalledProcessError:
+        # A prior successful retirement may have removed the digest. Confirm
+        # absence through a successful daemon inventory before accepting it.
+        inventory = docker('image', 'ls', '--all', '--digests', '--no-trunc',
+                           '--format', '{{.Repository}}@{{.Digest}}').splitlines()
+        require(ref not in inventory, 'backup reference exists but cannot be inspected')
+        return 'already_absent'
     labels = image.get('Config', {}).get('Labels', {})
     require(image.get('Id') == backup
             and labels.get('org.dungeonmindbuddy.image-purpose') == 'app-fence-backup'
@@ -449,7 +457,7 @@ def retry_shared_retention(args):
     require(identity() == f"{manifest['candidate_revision']} {manifest['candidate_id']} healthy",
             'retry requires the exact healthy serving candidate')
     if manifest['schema'] == REUSABLE_SCHEMA:
-        qualify_retention(directory, manifest)
+        release_storage_cleanup(directory, manifest)
     run_shared_retention(manifest)
     print('BUDDY_IMAGE_RETENTION_RETRIED', manifest['candidate_revision'], manifest['candidate_id'], flush=True)
 
