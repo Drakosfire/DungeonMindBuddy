@@ -1895,6 +1895,22 @@ Build's direct-source **grant** still took **1,882.455 ms**, including nested ow
 
 The first two deployment attempts ran out of disk during image unpack. Evicting **114 MiB** of regenerable APT index cache lifted free space from 445 to 559 MiB and let the unchanged image activate on attempt three. After verification, the shared filesystem had **185 MiB** free. The next release needs a capacity recovery. [Release capacity record](https://github.com/Drakosfire/DungeonMindBuddy/issues/3560#issuecomment-7392382122)
 
+###### After binding the direct-source grant once
+
+[#5812](https://github.com/Drakosfire/DungeonMindBuddy/pull/5812) removed three full JSON owner passes at the Build grant. The first image activated at `8e544aeb8b8`. The three signed-in witnesses ran on its successor `68ddebf7099`. The intervening change touched only the Build draft title prompt and its UI test. The source producer and App admission code were identical. [First activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47209561110) · [Witness activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47210247660) · [Signed-in and fixed evidence](evidence/live-direct-source-owner-68ddebf7099.json)
+
+| Signed-in recap | POST → first Jev / verified writer-ready | Send → first usable / saved DOM | Source grant / observation | App SELECT / commit tags |
+| --- | ---: | ---: | ---: | ---: |
+| Build | 1.611 / 34.520 s | 39.625 / 50.374 s | 405.213 / 531.369 ms | 909 / 86 |
+| Plan | 2.401 / 20.240 s | 29.423 / 29.423 s | 86.635 / 73.363 ms | 372 / 57 |
+| Play | 2.010 / 13.730 s | Unobserved | 272.705 / 272.073 ms | 492 / 56 |
+
+The ordinary replies reopened **3 Build, 3 Plan and 4 Play** recap citations. Every direct grant and observation kept one commit. Build grant and observation used 23 and 21 SELECTs, Plan 15 and 15, and Play 17 and 18. Build granted with one full storage decode, and observation used the guarded prefix. Plan kept the guarded session and Play kept the ordinary locked append. All source-operation child intervals survived. Play browser reply timing was unavailable, while the saved reply and all four citation reopens were verified.
+
+Build's live grant owner, selection and authority child scopes went from about **784 ms to 0.1 ms** in the respective live samples. The pre-producer execution validation went from **155.9 to 0.03 ms**. These scopes nest under the grant, which went from **1,882.455 to 405.213 ms**. The remaining grant scope includes stored Turn admission, access checks and the durable append. The whole live Build turn reached writer-ready **12.822 s earlier** with different model inputs and upstream intervals. Treat the isolated work removal as the attributable result.
+
+The fixed large writer-off pairs preserved the exact **89,836-byte** packet, five Jev requests, ordered reads, one closure and 69 commit tags. The grant fell from **15.279 to 13.087 ms** and from **16.324 to 11.907 ms**. Smaller and anchored totals varied in both directions. The matched pairs hold SELECT counts, durable writes and the existing renewal fallback fixed. The next historical check is whether ordinary checkpoint appends have reintroduced the redundant locked loads removed by #5285. [Historical work-removal ledger](REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins)
+
 ##### Writer admission timing
 
 Writer admission now retains exact App child intervals for native execution binding, Rules ledger load and preparation, Play owner verification, packet proof verification, Rules persistence, and Turn persistence. The shared and pending Build App operation rows use the existing bounded interval export. Plan's session calls the shared admission owner. A rejected packet retains the failed verification phase and skips both persistence phases. SELECTs and mutations can nest within the owner intervals, and the commit remains its own scope. Use the interval union for coverage and keep unassigned time explicit. [App admission owner](../../src/application_state/agent_conversation/service.py) · [Rules proof owner](../../src/application_state/agent_conversation/rules_authority_store.py)
