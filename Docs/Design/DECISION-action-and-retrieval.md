@@ -201,6 +201,8 @@ append path. A fallback for historical records or interrupted turns needs a
 named trigger and a targeted test. A fresh ordinary turn must demonstrate that
 it does not take that fallback.
 
+Carry the validated live retrieval state through Jev decisions, source reads and writer preparation while the active owner can prove that state is current. Persist the events that establish recovery and the final result. At each handoff that reloads or materializes accumulated state, name the guarantee requiring it and measure the load, decode, validation, write and commit separately. The original Plan session reused admitted state and its durable checkpoints stored the suffix. Build later detached before writer preparation, reconstructed the frontier and transferred a median 1.53 MB outbound. The Plan checkpoint change was 109 ms slower at the paired median, so each surface needs ordinary-route latency and recovery evidence. [Original session and checkpoint qualification](../Reports/REPORT-retrieval-rebuilds.md#reconstruction) · [Build transfer and paired measurements](../Reports/REPORT-retrieval-rebuilds.md#measurements-and-evidence-inventory)
+
 - **Delete redundant history work.** Reuse the validated prefix while its
   transaction or guarded session proves current storage equality. Decode and
   validate the new suffix strictly. Run checks that depend on history against
