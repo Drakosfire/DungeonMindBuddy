@@ -34,8 +34,17 @@ export buddy_cache=kawf9lmjnqr7xnpceypatjkyx
 mkdir -p "$scratch/releases" "$scratch/bin"
 sed -e "s|/etc/buddy-deploy|$scratch|" \
     -e "s|/run/lock/buddy-production-deploy.lock|$scratch/lock|" \
+    -e "s|/usr/local/sbin/buddy-image-retention|$scratch/retention|" \
     -e 's|\$config_dir/serving"|$config_dir/receipt"|' \
     "$source_dir/activate-buddy-release" > "$scratch/activate"
+sed -e "s|/etc/buddy-deploy|$scratch|" \
+    -e "s|/run/lock/buddy-production-deploy.lock|$scratch/lock|" \
+    -e '/^export PATH=/d' \
+    -e 's/\$EUID == 0/1 == 1/' \
+    -e 's/docker --context default inspect/docker inspect/' \
+    -e 's|\$config_dir/serving"|$config_dir/receipt"|' \
+    "$source_dir/buddy-image-retention" > "$scratch/retention"
+chmod +x "$scratch/retention"
 cat > "$scratch/compose.conf" <<'POLICY'
 compose=(docker compose)
 upstream=http://127.0.0.1:8000
@@ -69,6 +78,7 @@ if [[ ${*: -1} == https://buddy.dungeonmind.net/health/ready ]]; then
     printf '200'
   fi
 fi
+if [[ ${*: -1} == https://buddy.dungeonmind.net/api/auth/current-user ]]; then printf '%s' "${TEST_PUBLIC_AUTH_STATUS:-401}"; fi
 if [[ ${FAIL_READY:-0} == 1 && ${*: -1} == */health/ready ]]; then
   [[ $(cat "$TEST_ROOT/serving") != "$candidate_id" ]] || exit 22
 fi
@@ -169,7 +179,9 @@ case "$1 $2" in
   'compose ps') printf 'buddy-container\n' ;;
   'compose port') printf '127.0.0.1:8000\n' ;;
   'inspect --format')
-    if [[ "$3" == *'.State.Status'* ]]; then
+    if [[ "$3" == *'org.opencontainers.image.revision'* && "${*: -1}" == buddy-buddy-1 ]]; then
+      printf '%s %s healthy\n' "$candidate" "$(cat "$TEST_ROOT/serving")"
+    elif [[ "$3" == *'.State.Status'* ]]; then
       case "${*: -1}" in
         buddy-buddy-1) printf '%s /buddy-buddy-1 %s running no False 1\n' "$live_container" "$(cat "$TEST_ROOT/serving")" ;;
         "$drained_container")
@@ -253,6 +265,19 @@ reset "$candidate_id"
 if run; then echo 'Conflicting completion marker accepted' >&2; exit 1; fi
 grep -Fx "BUDDY_COMPLETED $candidate $rollback_id" "$scratch/completed/$candidate"
 printf 'BUDDY_COMPLETED %s %s\n' "$candidate" "$candidate_id" > "$scratch/completed/$candidate"
+
+# The shared entry point refuses missing locks, mismatched receipts and public
+# authentication failures before any image deletion.
+if BUDDY_DEPLOY_LOCK_HELD=1 "$scratch/retention" "$candidate" "$candidate_id" "$rollback_id" --prune-images >"$scratch/stdout" 2>"$scratch/stderr"; then exit 1; fi
+grep -F 'missing inherited deployment lock' "$scratch/stderr"
+(
+  flock -n 9
+  if BUDDY_DEPLOY_LOCK_HELD=1 TEST_PUBLIC_AUTH_STATUS=200 "$scratch/retention" "$candidate" "$candidate_id" "$rollback_id" --prune-images >"$scratch/stdout" 2>"$scratch/stderr"; then exit 1; fi
+  grep -F 'public auth check failed' "$scratch/stderr"
+  if BUDDY_DEPLOY_LOCK_HELD=1 "$scratch/retention" "$candidate" "$rollback_id" "$rollback_id" --prune-images >"$scratch/stdout" 2>"$scratch/stderr"; then exit 1; fi
+  grep -F 'serving receipt changed' "$scratch/stderr"
+  [[ ! -e "$scratch/removals" ]]
+) 9>"$scratch/lock"
 
 reset "$rollback_id"
 for unsafe in DRAINED_STATUS=running RECOVERY_NAME=/unknown EXTRA_MOUNT=1 EXTRA_FS_DATA=1; do

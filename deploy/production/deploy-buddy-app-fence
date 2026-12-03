@@ -430,6 +430,13 @@ def release_storage_cleanup(directory, manifest):
     print('BUDDY_APP_FENCE_CLEANUP complete', flush=True)
 
 
+def run_shared_retention(manifest):
+    helper = Path('/usr/local/sbin/buddy-image-retention')
+    trusted(helper)
+    subprocess.run([str(helper), manifest['candidate_revision'], manifest['candidate_id'],
+                    manifest['rollback_id'], '--prune-images'], check=True, env=ENV, pass_fds=(9,))
+
+
 def deploy(args, request=b''):
     require_lock()
     validate_pins(args)
@@ -490,6 +497,11 @@ def deploy(args, request=b''):
         except Exception as error:
             # Storage maintenance cannot change the outcome of a healthy cutover.
             print('BUDDY_APP_FENCE_CLEANUP incomplete ' + type(error).__name__, flush=True)
+    try:
+        run_shared_retention(manifest)
+    except Exception as error:
+        # The candidate remains live; make maintenance failure explicit.
+        print('BUDDY_IMAGE_RETENTION incomplete ' + type(error).__name__, flush=True)
 
 
 def read_request(stream):

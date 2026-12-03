@@ -170,7 +170,7 @@ else:
     assert result.stdout.strip() == ('held' if mode == 'valid' else 'refused')
 
 
-@pytest.mark.parametrize('failure', [None, 'stale', 'bad_image', 'prepare', 'apply', 'tamper_prepare', 'tamper_apply', 'wrong_live'])
+@pytest.mark.parametrize('failure', [None, 'retention', 'stale', 'bad_image', 'prepare', 'apply', 'tamper_prepare', 'tamper_apply', 'wrong_live'])
 def test_deploy_receipts_follow_real_phase_results(helper, packet, monkeypatch, capsys, failure):
     root, directory, manifest, seal = packet
     args = seal()
@@ -179,6 +179,12 @@ def test_deploy_receipts_follow_real_phase_results(helper, packet, monkeypatch, 
     monkeypatch.setattr(helper, 'load_packet', lambda values: real_load(values, root=root, uid=os.getuid()))
     monkeypatch.setattr(helper, 'require_lock', lambda: None)
     monkeypatch.setattr(helper, 'require_pull_capacity', lambda: None)
+    retained = []
+    def retention(value):
+        retained.append(value['candidate_id'])
+        if failure == 'retention':
+            raise RuntimeError('cleanup failed')
+    monkeypatch.setattr(helper, 'run_shared_retention', retention)
     identities = iter([f'{OLD} {OLD_IMAGE} healthy', f'{OLD} {OLD_IMAGE} healthy',
                        f'{REV} {IMAGE} healthy' if failure != 'wrong_live' else f'{OLD} {OLD_IMAGE} healthy'])
     monkeypatch.setattr(helper, 'identity', lambda: 'stale' if failure == 'stale' else next(identities))
@@ -201,14 +207,14 @@ def test_deploy_receipts_follow_real_phase_results(helper, packet, monkeypatch, 
         if argv[-1] == failure:
             raise subprocess.CalledProcessError(1, argv)
     monkeypatch.setattr(helper.subprocess, 'run', operator)
-    if failure:
+    if failure not in (None, 'retention'):
         with pytest.raises((ValueError, subprocess.CalledProcessError)):
             helper.deploy(args)
     else:
         helper.deploy(args)
     output = capsys.readouterr().out
-    assert ('BUDDY_LIVE' in output) is (failure is None)
-    assert (root / 'serving').exists() is (failure is None)
+    assert ('BUDDY_LIVE' in output) is (failure in (None, 'retention'))
+    assert (root / 'serving').exists() is (failure in (None, 'retention'))
     assert ('BUDDY_STAGED' in output) is (failure not in {'stale', 'bad_image', 'prepare', 'tamper_prepare'})
     if failure == 'stale':
         assert not calls and not phases
@@ -216,9 +222,24 @@ def test_deploy_receipts_follow_real_phase_results(helper, packet, monkeypatch, 
         assert calls and not phases
     else:
         assert phases == (['prepare'] if failure in {'prepare', 'tamper_prepare'} else ['prepare', 'apply'])
-    if failure is None:
+    if failure in (None, 'retention'):
         assert f'BUDDY_STAGED {REV} {IMAGE} {REGISTRY}' in output
         assert (root / 'serving').read_text() == f'BUDDY_LIVE {REV} {IMAGE}\n'
+        assert retained == [IMAGE]
+        assert ('BUDDY_IMAGE_RETENTION incomplete RuntimeError' in output) is (failure == 'retention')
+    else:
+        assert retained == []
+
+
+def test_shared_retention_uses_inherited_lock_and_packet_pins(helper, monkeypatch):
+    trusted = []
+    calls = []
+    monkeypatch.setattr(helper, 'trusted', lambda path: trusted.append(path))
+    monkeypatch.setattr(helper.subprocess, 'run', lambda argv, **kw: calls.append((argv, kw)))
+    helper.run_shared_retention({'candidate_revision': REV, 'candidate_id': IMAGE, 'rollback_id': OLD_IMAGE})
+    assert trusted == [Path('/usr/local/sbin/buddy-image-retention')]
+    assert calls == [(['/usr/local/sbin/buddy-image-retention', REV, IMAGE, OLD_IMAGE, '--prune-images'],
+                      {'check': True, 'env': helper.ENV, 'pass_fds': (9,)})]
 
 
 def test_dispatcher_accepts_only_fixed_fence_grammar(tmp_path):
