@@ -131,6 +131,25 @@
 
 .app-site-nav--compact .app-site-nav__routes a:focus-visible { outline: 2px solid var(--ui-accent-action); outline-offset: 2px; }
 
+.app-nav-account { position: relative; flex: 0 1 auto; min-width: 0; margin-left: auto; }
+.app-nav-account > summary {
+  box-sizing: border-box; min-height: 32px; max-width: min(14rem, calc(100vw - 32px));
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+  padding: .35rem .55rem; border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-primary); background: var(--ui-background-chrome); font: inherit; font-size: .8rem; line-height: 1.2;
+}
+.app-nav-account > summary:focus-visible { outline: 2px solid var(--ui-accent-action); outline-offset: 2px; }
+.app-nav-account__menu {
+  position: absolute; z-index: 40; top: calc(100% + .4rem); right: 0;
+  box-sizing: border-box; min-width: 10rem; max-width: calc(100vw - 32px); padding: .5rem;
+  border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-primary); background: var(--ui-background-ops); box-shadow: 0 12px 30px #0006;
+}
+.app-nav-account__menu button { width: 100%; font: inherit; font-size: .8rem; text-align: left; }
+.app-nav-account__menu button:focus-visible { outline: 2px solid var(--ui-accent-action); outline-offset: 2px; }
+.app-nav-account__menu p { margin: .5rem 0 0; font-size: .8rem; }
+.app-site-nav:has(.app-nav-account[open]) { position: relative; z-index: 1; }
+
 .app-nav-world-context .app-world-selector { display: flex; align-items: center; gap: 6px; }
 .app-nav-world-context .app-world-selector > .app-world-selector__create {
   flex: 0 0 auto; color: var(--ui-text-primary); border-color: var(--ui-accent-action);

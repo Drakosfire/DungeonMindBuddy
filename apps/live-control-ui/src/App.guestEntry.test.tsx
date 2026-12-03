@@ -949,7 +949,16 @@ describe("canonical local guest entry", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
     const user = userEvent.setup();
-    await user.click(await screen.findByLabelText("Account: Aster Example"));
+    const account = await screen.findByLabelText("Account: Aster Example");
+    await user.click(account);
+    const menu = account.closest("details")!;
+    expect(menu).toHaveAttribute("open");
+    screen.getByRole("button", { name: "Sign out" }).focus();
+    await user.keyboard("{Escape}");
+    expect(menu).not.toHaveAttribute("open");
+    expect(account).toHaveFocus();
+    expect(fetchMock).not.toHaveBeenCalledWith("/api/auth/logout", expect.anything());
+    await user.click(account);
     const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="Signing out"]')!;
     Object.defineProperty(dialog, "showModal", { value() { dialog.setAttribute("open", ""); } });
     Object.defineProperty(dialog, "close", { value() { dialog.removeAttribute("open"); } });
