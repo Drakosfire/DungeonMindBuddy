@@ -433,16 +433,17 @@ def test_truncated_complete_calls_mark_usage_and_cost_partial() -> None:
 
 def test_retained_trace_allowlist_size_and_unknown_accounting():
     from apps.live_control_server.services.agent_turn_trace import MAX_LOG_BYTES, retained_trace_payload
+    span_count = 2_000
     trace = AgentTurnTraceBuilder(agent_thread_id='thread', turn_id='client', runtime='test', backend='test', mode='test').finalize(status='error')
     trace['unexpected'] = {'secret': PRIVACY_SENTINEL}
-    trace['spans'] = [{'name': 'work', 'duration_ms': 12, 'attributes': {'unexpected': PRIVACY_SENTINEL, 'count': 2}}] * 1000
+    trace['spans'] = [{'name': 'work', 'duration_ms': 12, 'attributes': {'unexpected': PRIVACY_SENTINEL, 'count': 2}}] * span_count
     trace['context_summary'] = {'unexpected': PRIVACY_SENTINEL, 'count': 3}
     saved = retained_trace_payload(trace)
     blob = 'dmb_agent_turn_trace ' + trace_json_bytes(saved)
     assert PRIVACY_SENTINEL not in blob
     assert len(blob.encode('utf-8')) <= MAX_LOG_BYTES
     assert saved['retention']['complete'] is False
-    assert saved['retention']['original_spans'] == 1000
+    assert saved['retention']['original_spans'] == span_count
     assert saved['usage']['model_call_count'] is None
     assert saved['retention']['provider_accounting'] == 'unknown'
     assert saved['spans'][0]['attributes'] == {'count': 2}
@@ -478,8 +479,8 @@ def test_retained_trace_drops_rows_at_exact_byte_limit_without_reencoding_payloa
     assert whole_payload_encodes == 1
 
 
-@pytest.mark.parametrize("work_count", [18, 68])
-def test_retained_source_turn_keeps_spans_and_app_storage_together(work_count):
+@pytest.mark.parametrize(("work_count", "span_count", "app_count"), [(18, 41, 39), (68, 41, 39), (87, 77, 66)])
+def test_retained_source_turn_keeps_spans_and_app_storage_together(work_count, span_count, app_count):
     from apps.live_control_server.services.agent_turn_trace import MAX_LOG_BYTES, retained_trace_payload
 
     builder = AgentTurnTraceBuilder(
@@ -493,8 +494,7 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together(work_count):
         with builder.measure_host_work(operation):
             pass
     trace = builder.finalize(status="ok")
-    # #5508's live Build lookup retained 33 spans, 39 App operations and six model
-    # calls. Allow for the new cumulative labels and per-occurrence details.
+    # Include the pressure from the live Build case that lost all 77 spans.
     trace["spans"] = [
         {
             "span_id": f"span-source-{index:04d}",
@@ -508,7 +508,7 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together(work_count):
             "attributes": {"count": 1, "result_count": 3, "start_offset_ms": index * 1000,
                            "end_offset_ms": index * 1000 + 333.333},
         }
-        for index in range(41)
+        for index in range(span_count)
     ]
     trace["model_calls"] = [
         {"call_id": f"call-{index}", "provider_attempt_id": f"attempt-{index}", "status": "ok",
@@ -529,7 +529,7 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together(work_count):
                 )
             },
         }
-        for index in range(39)
+        for index in range(app_count)
     ]
     trace["app_storage_operation_count"] = len(trace["app_storage"])
     trace["jev_transport"] = [
@@ -544,14 +544,10 @@ def test_retained_source_turn_keeps_spans_and_app_storage_together(work_count):
 
     saved = retained_trace_payload(trace)
     size = len(("dmb_agent_turn_trace " + trace_json_bytes(saved)).encode("utf-8"))
-    assert 24_000 < size <= MAX_LOG_BYTES
-    assert saved["retention"]["original_spans"] == 41
-    assert saved["retention"]["complete"] == (len(saved["spans"]) == 41)
-    if work_count == 18:
-        assert len(saved["spans"]) == 41
-    else:
-        assert saved["spans"]
-    assert len(saved["app_storage"]) == 39
+    assert (48_000 if span_count == 77 else 24_000) < size <= MAX_LOG_BYTES
+    assert saved["retention"]["original_spans"] == len(saved["spans"]) == span_count
+    assert saved["retention"]["complete"] is True
+    assert len(saved["app_storage"]) == app_count
     assert len(saved["model_calls"]) == 6
     assert len(saved["jev_transport"]) == 5
     assert saved["writer_timing"]["ready_offset_ms"] == 40_000.0
