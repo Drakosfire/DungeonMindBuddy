@@ -3166,7 +3166,7 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
     import psycopg
-    from application_state.agent_conversation import repository
+    from application_state.agent_conversation import build_pending_native, repository
     from application_state.agent_conversation.native_corpus import acquired_body_reads
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services import agent_turn_trace, plan_source_turn
@@ -3176,6 +3176,19 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     logs = []
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
                         lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
+    locked_ballot_bindings = []
+    native_owner = build_pending_native.pending_native_owner
+
+    def compare_locked_ballot_binding(turn, *, reuse_locked_turn=False):
+        binding = native_owner(turn, reuse_locked_turn=reuse_locked_turn)
+        if reuse_locked_turn:
+            assert binding[0] is turn.graph_context_receipt
+            assert binding[1] is turn.graph_context_execution
+            assert binding == native_owner(turn)
+            locked_ballot_bindings.append(turn.revision)
+        return binding
+
+    monkeypatch.setattr(build_pending_native, 'pending_native_owner', compare_locked_ballot_binding)
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
     adapters, physical_reads = [], []
@@ -3355,6 +3368,9 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert case.response.status_code == 200, case.response.text
     trace, = [row for row in logs if row.get('jev_transport')]
     assert_direct_source_app_timing(trace, pending_build=True)
+    ballot_operations = {'authorize_pending_native_retrieval', 'record_pending_native_selection'}
+    assert len(locked_ballot_bindings) == sum(row['operation'] in ballot_operations for row in trace['app_storage'])
+    assert locked_ballot_bindings
     rows = trace['retrieval_work']
     selections = [row for row in trace['app_storage'] if row['operation'] == 'record_pending_native_selection']
     post_append = [row for row in rows if row['operation'] == 'controller_selection_post_append']

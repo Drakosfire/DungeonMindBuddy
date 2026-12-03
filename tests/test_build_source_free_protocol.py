@@ -5029,8 +5029,9 @@ def test_pending_native_dispatch_selection_join_exact_bytes_capture_and_one_shot
         owner_checks = []
         original_owner = build_pending_native.pending_native_owner
 
-        def record_owner(turn):
+        def record_owner(turn, *, reuse_locked_turn=False):
             owner_checks.append(turn.revision)
+            assert reuse_locked_turn is False
             return original_owner(turn)
 
         monkeypatch.setattr(build_pending_native, 'pending_native_owner', record_owner)
@@ -5056,7 +5057,8 @@ def test_pending_native_dispatch_selection_join_exact_bytes_capture_and_one_shot
 
 
 @pytest.mark.parametrize('failure', [
-    'wire', 'parent', 'scope', 'source_pin', 'pointer', 'access', 'expired', 'successor', 'cas', 'access_changed',
+    'wire', 'parent', 'scope', 'source_pin', 'pointer', 'access', 'expired', 'successor', 'cas',
+    'access_changed', 'mutable_access_callback',
 ])
 def test_pending_native_authorization_refuses_bad_proof_or_lost_current_fence(monkeypatch, failure):
     from datetime import timedelta
@@ -5086,6 +5088,12 @@ def test_pending_native_authorization_refuses_bad_proof_or_lost_current_fence(mo
                 calls.append(1)
                 return original(conn, turn, pages) and len(calls) == 1
             state.authorize = changed
+        elif failure == 'mutable_access_callback':
+            def mutate(_conn, turn, _pages):
+                events = turn.graph_context_execution.events
+                events[0] = events[0].model_copy(update={'sequence': len(events) + 1})
+                return True
+            state.authorize = mutate
         with pytest.raises((ApplicationStateConflictError, ApplicationStateValidationError)):
             call('authorize_pending_native_retrieval', authorization=auth, prepared_input_proof=proof)
         assert state.persisted == before
