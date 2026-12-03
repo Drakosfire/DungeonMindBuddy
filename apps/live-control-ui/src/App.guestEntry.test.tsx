@@ -10,6 +10,8 @@ import { Blob as NodeBlob } from "node:buffer";
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("./buildSurface/BuildPdfPreview", () => ({ BuildPdfPreview: () => null }));
+
 const localRepositoryHarness = vi.hoisted(() => ({
   repository: null as InMemoryLocalWorldRepository | null,
 }));
@@ -1088,7 +1090,7 @@ describe("canonical local guest entry", () => {
     vi.stubGlobal("fetch", managedServerFetch({ authStatus: "authenticated" }));
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: /Start with a spark/i })).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "Page text" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Open document/i })).toBeInTheDocument();
   });
 

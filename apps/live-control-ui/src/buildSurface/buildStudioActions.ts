@@ -1,10 +1,31 @@
+import type { JSONContent } from "@tiptap/core";
+
 /** Build-local intents; they confer no document or Graph write authority. */
 export const BUILD_STUDIO_ACTION = "dmb:build-studio-action";
-export type BuildStudioAction = "new" | "import" | "open" | "image";
+export interface BuildStarterDraft {
+  title: string;
+  content: JSONContent;
+  storageKey: string;
+}
+export type BuildStudioAction = "new" | "import" | "open" | "image"
+  | { kind: "save-draft"; draft: BuildStarterDraft; worldId: string | null };
 export function requestBuildStudioAction(action: BuildStudioAction) {
   window.dispatchEvent(new CustomEvent(BUILD_STUDIO_ACTION, { detail: action }));
 }
 export const buildStarterKey = (documentId: string) => `dmb.build.starter.${documentId}`;
+export const buildUnsavedStarterPrefix = "dmb.build.unsaved.";
+
+export function readStoredBuildStarter(raw: string | null): BuildStarterDraft | null {
+  if (!raw) return null;
+  try {
+    const draft: BuildStarterDraft = JSON.parse(raw);
+    return draft?.content?.type === "doc" && typeof draft.title === "string"
+      && typeof draft.storageKey === "string" && draft.storageKey.startsWith(buildUnsavedStarterPrefix)
+      ? draft : null;
+  } catch {
+    return null;
+  }
+}
 export const BUILD_STARTER_CONTENT = [
   { type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: "Start with a spark" }] },
   { type: "paragraph", content: [{ type: "text", text: "A place, a person, a strange rumor. What makes this corner of your world worth exploring?" }] },

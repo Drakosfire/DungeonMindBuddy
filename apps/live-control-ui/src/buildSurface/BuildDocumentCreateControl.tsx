@@ -2,7 +2,7 @@ import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { BuildPdfPreview } from "./BuildPdfPreview";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { BUILD_STUDIO_ACTION, type BuildStudioAction } from "./buildStudioActions";
+import { BUILD_STUDIO_ACTION, type BuildStarterDraft, type BuildStudioAction } from "./buildStudioActions";
 
 import {
   SurfaceContextPopover,
@@ -37,6 +37,7 @@ export type BuildSourceDestinationOption =
 
 export interface BuildDocumentCreateSubmitPayload {
   starter?: boolean;
+  starterDraft?: BuildStarterDraft;
   title: string;
   destination: BuildSourceDestinationIntent;
 }
@@ -130,16 +131,32 @@ export function BuildDocumentCreateControl({
   }, [creating, disabled, destinationOptions, suggestedDestinationValue]);
   const [createOpen, setCreateOpen] = useState(false);
   const [starter, setStarter] = useState(true);
+  const [starterDraft, setStarterDraft] = useState<BuildStarterDraft | null>(null);
   useEffect(() => {
     const open = (event: Event) => {
       if (disabled || creating) return;
       const action = (event as CustomEvent<BuildStudioAction>).detail;
-      if (action === "new") setCreateOpen(true);
+      if (action === "new") {
+        setStarterDraft(null);
+        setCreateOpen(true);
+      }
       if (action === "import") openImport();
+      if (typeof action === "object" && action.kind === "save-draft") {
+        const { draft, worldId } = action;
+        const draftTitle = draft.title.trim() || "Untitled page";
+        setStarterDraft(draft);
+        setTitle(draftTitle);
+        if (worldId) {
+          setDestinationSelection({ value: `world:${worldId}`, provenance: "derived" });
+          onSubmit({ title: draftTitle, destination: { kind: "world", worldId }, starterDraft: draft });
+        } else {
+          setCreateOpen(true);
+        }
+      }
     };
     window.addEventListener(BUILD_STUDIO_ACTION, open);
     return () => window.removeEventListener(BUILD_STUDIO_ACTION, open);
-  }, [disabled, creating]);
+  }, [disabled, creating, onSubmit]);
   const [importOpen, setImportOpen] = useState(false);
   const importDialog = useRef<HTMLDialogElement>(null);
   const importOpener = useRef<HTMLElement | null>(null);
@@ -209,6 +226,7 @@ export function BuildDocumentCreateControl({
     wasCreatingRef.current = creating;
     if (!finishedCreating || createError || activationError || importError) return;
     setTitle("");
+    setStarterDraft(null);
     setImportMarkdown("");
     setWorldName("");
     setDestinationSelection({
@@ -238,7 +256,9 @@ export function BuildDocumentCreateControl({
     if (disabled || creating || !resolvedDestination) return;
     const trimmed = title.trim();
     if (!trimmed) return;
-    onSubmit({ title: trimmed, destination: resolvedDestination, starter });
+    onSubmit(starterDraft
+      ? { title: trimmed, destination: resolvedDestination, starterDraft }
+      : { title: trimmed, destination: resolvedDestination, starter });
   };
 
   const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -391,9 +411,9 @@ export function BuildDocumentCreateControl({
           >
             Cancel
           </button>
-          <label className="build-starter-choice"><input type="checkbox" checked={starter} onChange={event => setStarter(event.target.checked)} /> Start with worldbuilding prompts</label>
+          {!starterDraft && <label className="build-starter-choice"><input type="checkbox" checked={starter} onChange={event => setStarter(event.target.checked)} /> Start with worldbuilding prompts</label>}
           <button type="submit" data-testid="build-document-create-submit" disabled={!canCreateSubmit}>
-            {creating ? "Creating…" : "Create source"}
+            {creating ? "Creating…" : starterDraft ? "Save page" : "Create source"}
           </button>
           {activationError && onRetryOpen ? (
             <button
@@ -541,7 +561,10 @@ export function BuildDocumentCreateControl({
         trigger={
           <SurfaceNavbarIconButton icon="new" label="New page" showLabel
             data-testid="build-document-create-open"
-            onClick={() => setCreateOpen(true)}
+            onClick={() => {
+              setStarterDraft(null);
+              setCreateOpen(true);
+            }}
             disabled={disabled || creating}
           />
         }

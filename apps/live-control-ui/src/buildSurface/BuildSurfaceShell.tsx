@@ -5,7 +5,10 @@ import { saveBuildProposal } from './saveBuildProposal';
 import { mediaMarkdown } from "../media/mediaReferences";
 import { DeferredMediaImageWizard } from "../media/DeferredMediaImageWizard";
 import { createBuildComposeBridge, type BuildComposeBridge, type BuildComposeEditorState } from "./buildComposeBridge";
-import { BUILD_STARTER_CONTENT, BUILD_STUDIO_ACTION, type BuildStudioAction, buildStarterKey, requestBuildStudioAction } from "./buildStudioActions";
+import { BUILD_STARTER_CONTENT, BUILD_STUDIO_ACTION, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterKey, readStoredBuildStarter, requestBuildStudioAction } from "./buildStudioActions";
+import type { Editor, JSONContent } from "@tiptap/core";
+import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
+import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { DocumentConversationDock, type PlanConversationPresentationHosts } from "../planSurface/components/PlanConversationDockAdapter";
@@ -24,7 +27,7 @@ import { parseBuildSourceNavigationQuery } from "../sourceNavigation/sourceNavig
 import { getWorldIdForCampaign } from "../worldGraph/worldGraphSurfaceContext";
 import { BuildGraphObjectContext, parseBuildGraphPointerFromLocation } from "./BuildGraphObjectContext";
 import { BUILD_DOCUMENT_SAVE_COMMAND_ID } from "./buildDocumentCommands";
-import { useBuildAutosave } from "./useBuildAutosave";
+import { buildSaveStateFor, useBuildAutosave } from "./useBuildAutosave";
 import "./buildAutosave.css";
 import { useBuildMarkdownCanvasSlots } from "./buildMarkdownCanvasAdapter";
 import { BUILD_SURFACE_LABEL } from "./buildSurfaceConfig";
@@ -56,6 +59,7 @@ function BuildPresentableSourceView({
   onEditorTools?: (tools: AppChromeToolsGeneration | null) => void;
 }) {
   useBuildAutosave(session);
+  const appliedStarter = useRef<string | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [mediaError,setMediaError]=useState('');
   const mediaCapture=useRef<Awaited<ReturnType<BuildComposeBridge['capture']>>|null>(null);
@@ -68,16 +72,36 @@ function BuildPresentableSourceView({
     const record = session.record;
     if (!editor || !record || navigationTarget.status !== "none") return;
     const key = buildStarterKey(record.document_id);
-    if (sessionStorage.getItem(key) !== "worldbuilding") return;
+    let stored: string | null;
+    try { stored = sessionStorage.getItem(key); } catch { return; }
+    const draft = readStoredBuildStarter(stored);
+    if (!draft && stored !== "worldbuilding") return;
+    function clearDraftTransfer(loaded: BuildStarterDraft) {
+      if (sessionStorage.getItem(loaded.storageKey) === stored) sessionStorage.removeItem(loaded.storageKey);
+      sessionStorage.removeItem(key);
+    }
+    if (draft && buildSaveStateFor(session) === "saved" && (
+      appliedStarter.current === key || session.snapshot?.committed_markdown === tiptapJsonToSemanticMarkdown(draft.content)
+    )) {
+      clearDraftTransfer(draft);
+      return;
+    }
+    if (draft && appliedStarter.current === key) return;
     // Wait for the editor's document-key hydration to settle before consuming
     // the explicit create intent. It must never target a replaced editor.
     const timer = window.setTimeout(() => {
       if (editor.isDestroyed) return;
       if (editor.isEmpty && !session.snapshot?.markdown.trim() && !session.dirty) {
-        editor.commands.insertContent(BUILD_STARTER_CONTENT);
+        if (draft) {
+          if (!editor.commands.setContent(draft.content, false)) return;
+          appliedStarter.current = key;
+          if (editor.isEmpty) clearDraftTransfer(draft);
+        } else {
+          editor.commands.insertContent(BUILD_STARTER_CONTENT);
+        }
         session.handleEditorUpdate(editor.getJSON(), editor, { programmatic: false });
       }
-      sessionStorage.removeItem(key);
+      if (!draft) sessionStorage.removeItem(key);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [session.editor, session.documentKey, session.record, session.snapshot, session.dirty, session.handleEditorUpdate, navigationTarget.status]);
@@ -162,113 +186,78 @@ function BuildConversationBinding({ source, hosts, composeBridge }: { source: Sa
   return <BuildTourObservations source={source} session={session}/>;
 }
 
-/** Build's no-document landing is still a framed projection with the same conversation dock. */
-export function BuildEmptyLanding({ loadStatus }: { loadStatus: "idle" | "loading" | "ready" | "empty" | "error" }) {
+/** An editable local draft until the creator chooses to save it in a World. */
+export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
+  loadStatus: "idle" | "loading" | "ready" | "empty" | "error";
+  saving: boolean;
+  worldId: string | null;
+  draftScope: string;
+}) {
   const isLoading = loadStatus === "idle" || loadStatus === "loading";
-  const hasError = loadStatus === "error";
+  const storageKey = buildUnsavedStarterPrefix + draftScope;
+  const [draft, setDraft] = useState<BuildStarterDraft>(() => {
+    try {
+      const recovered = readStoredBuildStarter(sessionStorage.getItem(storageKey));
+      if (recovered?.storageKey === storageKey) return recovered;
+    } catch {
+      // Typing remains available if browser storage is restricted.
+    }
+    return { title: "", content: { type: "doc", content: [{ type: "paragraph" }] }, storageKey };
+  });
+  const draftRef = useRef(draft);
+  const [browserStorageUnavailable, setBrowserStorageUnavailable] = useState(false);
+  const hasBody = Boolean(draft.content.content?.some(node => node.type !== "paragraph" || node.content?.length));
+  const changed = Boolean(hasBody || draft.title.trim());
+
+  function updateDraft(change: Partial<Pick<BuildStarterDraft, "title" | "content">>) {
+    const next = { ...draftRef.current, ...change };
+    draftRef.current = next;
+    setDraft(next);
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(next));
+      setBrowserStorageUnavailable(false);
+    } catch {
+      setBrowserStorageUnavailable(true);
+    }
+  }
+
+  const labelEditor = useCallback((editor: Editor | null) => {
+    editor?.view.dom.setAttribute("aria-label", "Page text");
+    editor?.view.dom.setAttribute("role", "textbox");
+    editor?.view.dom.setAttribute("aria-multiline", "true");
+  }, []);
+
   const reader = (
     <div className="build-surface-with-graph-context document-projection" data-document-surface="build">
-      <main
-        className={`build-surface-shell build-empty-landing${hasError ? " build-empty-landing--error" : ""}`}
-        data-testid="build-surface-empty"
-        aria-busy={isLoading}
-        aria-labelledby="build-empty-landing-title"
-      >
-        <div className="build-empty-landing__welcome">
-          <div className="build-empty-landing__hero">
-            <p className="build-empty-landing__eyebrow">YOUR WORLDBUILDING STUDIO</p>
-            <h1 id="build-empty-landing-title">
-              {hasError ? (
-                "That page took a wrong turn."
-              ) : (
-                <>
-                  Start with a spark.<br />
-                  <em>Build a world around it.</em>
-                </>
-              )}
-            </h1>
-            <p className="build-empty-landing__intro">
-              {hasError
-                ? "Choose another page from the Build bar, or start fresh from Source actions."
-                : "A place, a person, a strange rumor—give one idea a page, then let the rest of the world grow around it."}
-            </p>
+      <main className="build-surface-shell build-empty-landing" data-testid="build-surface-empty"
+        aria-label="New Build page" aria-busy={isLoading || saving}>
+        {loadStatus === "error" && <p role="alert">The requested page couldn’t open. You can write a new page or open a saved one.</p>}
+        {isLoading && <p role="status">Opening page…</p>}
+        <form className="build-starter-form" onSubmit={event => {
+          event.preventDefault();
+          if (changed && !isLoading && !saving) requestBuildStudioAction({ kind: "save-draft", draft: draftRef.current, worldId });
+        }}>
+          <input type="text" aria-label="Page title" className="build-starter-title"
+            placeholder="Untitled page" value={draft.title} disabled={isLoading || saving}
+            onChange={event => updateDraft({ title: event.target.value })} />
+          <div className="build-starter-body" data-empty={!hasBody}>
+            {!hasBody && <span aria-hidden="true">Start with a spark. What does the party notice first?</span>}
+            <MarkdownEditorCore content={draft.content} editable={!isLoading && !saving}
+              className="build-surface-editor tiptap-spike-editor" dataTestId="build-starter-editor"
+              onEditorChange={labelEditor}
+              onUpdate={(content: JSONContent, _editor, meta) => {
+                if (!meta.programmatic) updateDraft({ content });
+              }} />
           </div>
-          <div className="build-empty-landing__illustration" aria-hidden="true">
-            <svg viewBox="0 0 420 240" role="presentation" aria-hidden="true" focusable="false">
-              <path
-                className="build-empty-landing__contour"
-                d="M31 178c43-58 85-59 120-32s57 32 87-2 75-43 151 3M22 202c51-41 94-41 129-16s59 24 92-5 78-39 150-2M70 145c30-39 57-40 83-20s45 23 66 0 52-31 96-10"
-              />
-              <path
-                className="build-empty-landing__route"
-                d="M75 106c47 0 49 52 100 52s54-74 107-74 53 50 88 50"
-              />
-              <circle className="build-empty-landing__node" cx="75" cy="106" r="7" />
-              <circle className="build-empty-landing__node" cx="175" cy="158" r="7" />
-              <circle className="build-empty-landing__node" cx="282" cy="84" r="7" />
-              <circle className="build-empty-landing__node" cx="370" cy="134" r="7" />
-              <g className="build-empty-landing__page" transform="translate(177 48) rotate(-5 34 43)">
-                <path d="M8 3h47l14 14v66H8z" />
-                <path d="M55 3v15h14M19 34h38M19 44h31M19 54h35M19 64h25" />
-                <path
-                  className="build-empty-landing__page-star"
-                  d="m18 20 2.2 4.5 4.8.7-3.5 3.4.8 4.8-4.3-2.3-4.3 2.3.8-4.8-3.5-3.4 4.8-.7z"
-                />
-              </g>
-              <path
-                className="build-empty-landing__spark"
-                d="m328 37 3 7 7 3-7 3-3 7-3-7-7-3 7-3zM112 46l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"
-              />
-            </svg>
-            <div className="build-empty-landing__illustration-caption">
-              <span>PLACES</span><i /> <span>PEOPLE</span><i /> <span>WHAT-IFS</span>
-            </div>
-          </div>
-        </div>
-        {!isLoading && !hasError ? <button type="button" className="build-studio-start" onClick={() => requestBuildStudioAction("new")}>Make this page yours →</button> : null}
-        {isLoading ? (
-          <p className="build-empty-landing__status" role="status">Finding your worldbuilding sources…</p>
-        ) : hasError ? (
-          <p className="build-empty-landing__status" role="alert">The requested source is unavailable. You can choose another from the Build bar.</p>
-        ) : (
-          <section className="build-empty-landing__begin" aria-labelledby="build-empty-landing-steps">
-            <p className="build-empty-landing__eyebrow" id="build-empty-landing-steps">CHOOSE YOUR FIRST STEP</p>
-            <div className="build-empty-landing__paths" aria-label="Ways to begin">
-              <button type="button" onClick={() => requestBuildStudioAction("open")}>
-                <span className="build-empty-landing__step">01</span>
-                <div>
-                  <p className="build-empty-landing__path-label">PICK UP WHERE YOU LEFT OFF</p>
-                  <h2>Open a page</h2>
-                  <p>Choose a saved worldbuilding source in the Build bar above.</p>
-                </div>
-              </button>
-              <button type="button" onClick={() => requestBuildStudioAction("new")}>
-                <span className="build-empty-landing__step">02</span>
-                <div>
-                  <p className="build-empty-landing__path-label">BEGIN WITH A CLEAN PAGE</p>
-                  <h2>Start something new</h2>
-                  <p>
-                    Give this starter a title, then make it your own.
-                  </p>
-                </div>
-              </button>
-              <button type="button" onClick={() => requestBuildStudioAction("import")}>
-                <span className="build-empty-landing__step">03</span>
-                <div>
-                  <p className="build-empty-landing__path-label">ALREADY HAVE NOTES?</p>
-                  <h2>Bring your lore</h2>
-                  <p>
-                    Continue from your existing Markdown notes.
-                  </p>
-                </div>
-              </button>
-            </div>
-          </section>
-        )}
-        <p className="build-empty-landing__footnote">
-          <span aria-hidden="true">✦</span>
-          Nothing is created until you choose to begin. Your page and its world tools share this workspace.
-        </p>
+          <footer className="build-starter-footer">
+            <button type="submit" className="build-studio-start" disabled={!changed || isLoading || saving}>
+              {saving ? "Creating page…" : "Save page"}
+            </button>
+            <button type="button" onClick={() => requestBuildStudioAction("open")} disabled={saving}>Open a saved page</button>
+            <button type="button" onClick={() => requestBuildStudioAction("import")} disabled={saving}>Bring existing notes</button>
+            {changed && <span role="status">{browserStorageUnavailable ? "Unsaved. Browser draft recovery is unavailable." : "Draft on this device"}</span>}
+          </footer>
+        </form>
       </main>
     </div>
   );

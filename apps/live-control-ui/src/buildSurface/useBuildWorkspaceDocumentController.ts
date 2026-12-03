@@ -41,6 +41,7 @@ import {
   writeBuildLastCampaignId,
 } from "./buildBareEntryCampaign";
 import type {
+  BuildDocumentCreateSubmitPayload,
   BuildSourceDestinationIntent,
   BuildSourceDestinationOption,
 } from "./BuildDocumentCreateControl";
@@ -280,11 +281,7 @@ export interface BuildWorkspaceDocumentController {
   activationError: string | null;
   importError: string | null;
   selectDocument: (documentId: string, isCurrent?:()=>boolean, expected?:{worldId:string;revision:number;digest:string}) => Promise<boolean>;
-  createDocument: (payload: {
-    starter?: boolean;
-    title: string;
-    destination: BuildSourceDestinationIntent;
-  }) => void;
+  createDocument: (payload: BuildDocumentCreateSubmitPayload) => void;
   importSourceDocument: (payload: {
     title: string;
     destination: BuildSourceDestinationIntent;
@@ -784,11 +781,8 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       title,
       destination,
       starter = false,
-    }: {
-      starter?: boolean;
-      title: string;
-      destination: BuildSourceDestinationIntent;
-    }) => {
+      starterDraft,
+    }: BuildDocumentCreateSubmitPayload) => {
       setCreating(true);
       setCreateError(null);
       setActivationError(null);
@@ -807,8 +801,20 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         if (!created.intentCurrent) {
           return;
         }
+        if (starterDraft) {
+          if (!isPendingImportableDraft(created.record, scope.campaignId, scope.worldId) || created.record.title !== title) {
+            setCreateError("The created page could not be verified. Your starter draft is still on this device.");
+            return;
+          }
+          try {
+            sessionStorage.setItem(buildStarterKey(created.record.document_id), JSON.stringify(starterDraft));
+          } catch {
+            setCreateError("The browser couldn’t transfer your draft. Your text is still on the starting page.");
+            return;
+          }
+        }
         try {
-          if (starter) sessionStorage.setItem(buildStarterKey(created.record.document_id), "worldbuilding");
+          if (starter && !starterDraft) sessionStorage.setItem(buildStarterKey(created.record.document_id), "worldbuilding");
           await activateCreatedRecord(created.record);
         } catch (error) {
           const message =

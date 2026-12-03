@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import type { Editor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -45,9 +46,17 @@ it.each([false, true])("opens the existing Build workspace with expired cookie: 
   expect(fetchMock.mock.calls.filter(([path]) => String(path).includes("restart_expired"))).toHaveLength(expired ? 1 : 0);
   expect(fetchMock.mock.calls.some(([path]) => String(path) === "/api/live/world-containers")).toBe(false);
   const user = userEvent.setup();
-  await user.click(await screen.findByTestId("build-document-create-open"));
-  await user.type(screen.getByTestId("build-document-create-title"), "Guest note");
-  await user.click(screen.getByTestId("build-document-create-submit"));
+  if (expired) {
+    await user.type(await screen.findByRole("textbox", { name: "Page title" }), "Guest note");
+    const editable = await screen.findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
+    act(() => { editable.editor.commands.insertContent("A note in the fresh guest World.", { updateSelection: false }); });
+    expect(fetchMock.mock.calls.some(([path]) => String(path) === "/api/live/workspace-documents")).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Save page", exact: true }));
+  } else {
+    await user.click(await screen.findByTestId("build-document-create-open"));
+    await user.type(screen.getByTestId("build-document-create-title"), "Guest note");
+    await user.click(screen.getByTestId("build-document-create-submit"));
+  }
   await waitFor(() => expect(fetchMock.mock.calls.some(([path, init]) => String(path) === "/api/live/workspace-documents" && init?.method === "POST")).toBe(true));
   const call = fetchMock.mock.calls.find(([path, init]) => String(path) === "/api/live/workspace-documents" && init?.method === "POST")!;
   expect(new Headers(call[1]?.headers).get("X-DMB-Index-Graph-CSRF")).toBe("guest-csrf");

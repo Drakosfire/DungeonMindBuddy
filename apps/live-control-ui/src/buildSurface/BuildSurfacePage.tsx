@@ -5,7 +5,7 @@ import { listRetainedPdfDocuments, readRetainedPdfDocuments, type RetainedPdf } 
 import { BuildGraphObjectContext, parseBuildGraphPointerFromLocation } from "./BuildGraphObjectContext";
 import { SavedStatblockFullView } from "../statblocks/StatblockPage";
 import { readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type DragEvent } from "react";
 
 import { AppChrome, type AppChromeToolsGeneration } from "../chrome/AppChrome";
 import { announceSelectedWorldLocationChange, useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
@@ -22,9 +22,11 @@ import { useBuildWorkspaceDocumentController } from "./useBuildWorkspaceDocument
 import "./buildSurface.css";
 
 export function BuildSurfacePage() {
-  const hosted = useHostedAuthStatus().status === "authenticated" || guestBuildActive();
+  const auth = useHostedAuthStatus();
+  const hosted = auth.status === "authenticated" || guestBuildActive();
   const selectedWorld = useSelectedWorld();
   const worldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
+  const draftScope = JSON.stringify([auth.status, auth.subject, worldId]);
   const [droppedPdf, setDroppedPdf] = useState<{ file: File; worldId: string; version: number }>();
   const [editorTools, setEditorTools] = useState<AppChromeToolsGeneration | null>(null);
   const controller = useBuildWorkspaceDocumentController();
@@ -80,22 +82,29 @@ export function BuildSurfacePage() {
     ? params.get("pdfReview")
     : null;
 
+  function handlePdfDrop(event: DragEvent<HTMLDivElement>): boolean {
+    if (pdfReviewId || statblock || event.defaultPrevented) return false;
+    const files = Array.from(event.dataTransfer.files);
+    const file = files.length === 1 ? files[0] : undefined;
+    if (!file || !(file.type === "application/pdf" || (!file.type && /\.pdf$/i.test(file.name)))) return false;
+    event.preventDefault();
+    if (worldId) {
+      setDroppedPdf(previous => ({ file, worldId, version: (previous?.version ?? 0) + 1 }));
+    } else {
+      window.dispatchEvent(new CustomEvent("dmb:build-pdf-drop", { detail: file }));
+    }
+    return true;
+  }
+
   return (
     <AppChrome primaryActionsRef={setPrimaryActions} contextToolbarRef={pdfReviewId ? setReviewToolbar : undefined} activeRoute="build" editorTools={editorTools} editToolboxLayout="dock" workspaceLayout="bounded">
       <div style={{display: "contents"}} onDragOver={event => {
         if (!pdfReviewId && !statblock && event.dataTransfer.types.includes("Files")) event.preventDefault();
-      }} onDrop={event => {
-        if (pdfReviewId || statblock || event.defaultPrevented) return;
-        const files = Array.from(event.dataTransfer.files);
-        const file = files.length === 1 ? files[0] : undefined;
-        if (!file || !(file.type === "application/pdf" || (!file.type && /\.pdf$/i.test(file.name)))) return;
-        event.preventDefault();
-        if (worldId) {
-          setDroppedPdf(previous => ({ file, worldId, version: (previous?.version ?? 0) + 1 }));
-        } else {
-          window.dispatchEvent(new CustomEvent("dmb:build-pdf-drop", {detail: file}));
+      }} onDropCapture={event => {
+        if (event.target instanceof Element && event.target.closest(".build-starter-body") && handlePdfDrop(event)) {
+          event.stopPropagation();
         }
-      }}>
+      }} onDrop={handlePdfDrop}>
       {pdfReviewId && reviewWorldId ? (
         <BuildPdfStatblockReview key={`${reviewWorldId}:${pdfReviewId}`} worldId={reviewWorldId} reviewId={pdfReviewId} toolbarHost={reviewToolbar} />
       ) : statblock && statblock.worldId === worldId ? (
@@ -141,7 +150,8 @@ export function BuildSurfacePage() {
       ) : (
         <>
           <BuildSurfaceContext {...controller} />
-          <BuildEmptyLanding loadStatus={controller.loadStatus} />
+          <BuildEmptyLanding key={draftScope} draftScope={draftScope} worldId={worldId}
+            loadStatus={controller.loadStatus} saving={controller.creating || controller.switching} />
           <BuildReferenceCapability documentId={null} />
         </>
       )}
