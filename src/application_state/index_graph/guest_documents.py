@@ -9,7 +9,14 @@ from pathlib import Path
 from uuid import uuid4
 
 from application_state.content import pages
+from application_state.content import repository as content_repo
 from application_state.content import service as content
+from application_state.content.types import WorkObject
+from application_state.index_graph.sizzek_guest_plan import (
+    SIZZEK_PLAN_MARKDOWN,
+    SIZZEK_SOURCE_SHA256,
+    SIZZEK_SOURCE_TITLE,
+)
 from application_state.errors import ApplicationStateUnavailableError
 
 _MARKER = 'guest_document_seed'
@@ -38,6 +45,39 @@ def _matches_snapshot(bundle: dict, snapshot: dict) -> bool:
         bundle.get('graph_space') == snapshot['space_id']
         and bundle.get('graph_revision') == snapshot['revision_id']
     )
+
+
+def _seed_released_plan(conn, *, world_id: str, documents: list[dict]) -> str | None:
+    if os.environ.get("DMB_HOSTED_GUEST_PLAN_ENABLED") != "1":
+        return None
+    if not any(
+        doc["title"] == SIZZEK_SOURCE_TITLE
+        and hashlib.sha256(doc["markdown"].encode("utf-8")).hexdigest() == SIZZEK_SOURCE_SHA256
+        for doc in documents
+    ):
+        return None
+
+    plan_id = uuid4()
+    now = content_repo.now_utc()
+    content_repo.insert_work_object(conn, WorkObject(
+        work_object_id=plan_id,
+        kind="plan",
+        title=SIZZEK_SOURCE_TITLE,
+        world_id=world_id,
+        campaign_id=None,
+        target_session=None,
+        target_relpath=f"out/workspace/plan/{plan_id}.md",
+        status="active",
+        current_revision_id=None,
+        object_revision=1,
+        created_at=now,
+        updated_at=now,
+    ))
+    content._commit_in_connection(
+        conn, str(plan_id), SIZZEK_PLAN_MARKDOWN,
+        kind="plan", expected_world_id=world_id, expected_revision=1,
+    )
+    return str(plan_id)
 
 
 def seed_guest_documents(conn, *, session_id: str, world_id: str) -> None:
@@ -108,8 +148,11 @@ def seed_guest_documents(conn, *, session_id: str, world_id: str) -> None:
         content._commit_in_connection(conn, str(ident), doc['markdown'],
                                       kind='worldbuilding_source', expected_revision=1)
         entries.append({'ordinal': ordinal, 'document_id': str(ident)})
-    receipt = json.dumps({'version': 1, 'bundle_sha256': expected_digest, 'entries': entries},
-                         sort_keys=True, separators=(',', ':'))
+    receipt_fields = {'version': 1, 'bundle_sha256': expected_digest, 'entries': entries}
+    prepared_plan_id = _seed_released_plan(conn, world_id=world_id, documents=documents)
+    if prepared_plan_id is not None:
+        receipt_fields['prepared_plan_id'] = prepared_plan_id
+    receipt = json.dumps(receipt_fields, sort_keys=True, separators=(',', ':'))
     conn.execute(
         'INSERT INTO application_state.index_graph_bindings(session_id, key, value) VALUES (%s::uuid, %s, %s)',
         (session_id, _MARKER, receipt),
