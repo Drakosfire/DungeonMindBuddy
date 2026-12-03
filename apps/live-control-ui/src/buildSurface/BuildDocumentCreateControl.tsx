@@ -156,6 +156,9 @@ export function BuildDocumentCreateControl({
   const [openPdfPreviewKey, setOpenPdfPreviewKey] = useState<string>();
   function closeImport() {
     if (importDialog.current?.open && importDialog.current.close) importDialog.current.close();
+    ++importFileRead.current;
+    setReadingImportFile(false);
+    setImportFileError(null);
     setImportOpen(false);
     setDroppedPdf(undefined);
     setOpenPdfPreviewKey(undefined);
@@ -470,12 +473,7 @@ export function BuildDocumentCreateControl({
           <button
             type="button"
             data-testid="build-document-import-cancel"
-            onClick={() => {
-              ++importFileRead.current;
-              setReadingImportFile(false);
-              setImportFileError(null);
-              closeImport();
-            }}
+            onClick={closeImport}
             disabled={disabled || creating}
           >
             Cancel
@@ -557,14 +555,14 @@ export function BuildDocumentCreateControl({
         onCancel={event => {
           if (event.target !== event.currentTarget) return;
           event.preventDefault();
-          if (!creating) {
+          if (!creating && !pdfWorkspaceOpen) {
             closeImport();
             importOpener.current?.focus();
           }
         }}>
         <header className="build-document-picker__toolbar">
           <h2>Import source</h2>
-          <button type="button" aria-label="Close import source" disabled={creating} onClick={() => {
+          <button type="button" aria-label="Close import source" disabled={creating || pdfWorkspaceOpen} onClick={() => {
             closeImport();
             importOpener.current?.focus();
           }}>×</button>
