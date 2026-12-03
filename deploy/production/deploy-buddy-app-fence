@@ -252,9 +252,37 @@ def identity():
     return raw
 
 
+class CapacityError(ValueError):
+    pass
+
+
+def require_pull_capacity():
+    root = run(['/usr/bin/docker', '--context', 'default', 'info', '--format', '{{.DockerRootDir}}'])
+    if not root.startswith('/') or not os.path.isdir(root):
+        raise CapacityError('cannot inspect Docker storage root; inspect the host before retrying')
+    capacity = os.statvfs(root)
+    if capacity.f_bavail * capacity.f_frsize < 8 * 1024 ** 3:
+        raise CapacityError('Docker storage has less than 8 GiB free; inspect and reclaim storage before retrying')
+
+
+def pull_if_needed(ref, image_id):
+    try:
+        present = run(['/usr/bin/docker', '--context', 'default', 'image', 'inspect',
+                       '--format', '{{.Id}}', ref])
+    except subprocess.CalledProcessError:
+        present = ''
+    require_pull_capacity()
+    if present != image_id:
+        try:
+            run(['/usr/bin/docker', '--context', 'default', 'pull', '--platform', 'linux/amd64', ref])
+        except subprocess.CalledProcessError as error:
+            raise CapacityError('image pull failed; inspect Docker storage before retrying') from error
+        require_pull_capacity()
+
+
 def pull_backup_tool(manifest):
     ref = 'ghcr.io/drakosfire/dungeonmindbuddy@' + manifest['backup_registry_digest']
-    run(['/usr/bin/docker', '--context', 'default', 'pull', '--platform', 'linux/amd64', ref])
+    pull_if_needed(ref, manifest['backup_id'])
     image = object_json(run(['/usr/bin/docker', '--context', 'default', 'image', 'inspect',
                              '--format', '{{json .}}', ref]).encode())
     labels = image.get('Config', {}).get('Labels', {})
@@ -413,7 +441,7 @@ def deploy(args, request=b''):
     if manifest['schema'] == REUSABLE_SCHEMA:
         pull_backup_tool(manifest)
     ref = 'ghcr.io/drakosfire/dungeonmindbuddy@' + manifest['registry_digest']
-    run(['/usr/bin/docker', '--context', 'default', 'pull', '--platform', 'linux/amd64', ref])
+    pull_if_needed(ref, manifest['candidate_id'])
     image = object_json(run(['/usr/bin/docker', '--context', 'default', 'image', 'inspect',
                              '--format', '{{json .}}', ref]).encode())
     labels = image.get('Config', {}).get('Labels', {})
@@ -480,6 +508,9 @@ def read_request(stream):
 if __name__ == '__main__':
     try:
         deploy(sys.argv[1:], read_request(sys.stdin.buffer))
+    except CapacityError as error:
+        print('Buddy App-fence STOP: ' + str(error) + '; no success receipt', file=sys.stderr)
+        sys.exit(1)
     except Exception as error:
         # Operator output/journal owns detailed recovery evidence; avoid dumping
         # commands or credential-bearing environment/configuration here.

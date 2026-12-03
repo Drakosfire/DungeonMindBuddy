@@ -6,6 +6,15 @@ Record release-host and public validation outcomes using the [release rehearsal 
 
 ## 1. Prepare the release record
 
+Routine image staging and App-fence image pulls refuse to start when the Docker
+storage filesystem has less than 8 GiB available, and check again after a pull.
+Routine retries can reuse an already-staged exact image even below the floor;
+App-fence requests still require the floor. Inspect `docker info` and
+`df -h` on that filesystem, then reclaim verified obsolete storage before
+retrying. This is a pre-pull floor, not a reservation or a guarantee that a
+large pull cannot exhaust the filesystem. Do not remove volumes or images
+needed by containers, pending releases, the live release, or its rollback.
+
 Record the host and SSH alias, release commit, image ID or registry digest, Compose project, host bind port, approved absolute persistent root, Nginx virtual host, DNS records, certificate owner, and rollback owner. Record the approved DMS test account and expected World, both database owners and migration heads, and the backup and restore evidence. Keep credentials and session cookies in their designated stores.
 
 Run the [host inventory](../Plans/RUNBOOK-HOSTED-read-only-host-inventory.md).

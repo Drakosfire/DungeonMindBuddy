@@ -178,6 +178,7 @@ def test_deploy_receipts_follow_real_phase_results(helper, packet, monkeypatch, 
     monkeypatch.setattr(helper, 'CONFIG_ROOT', root)
     monkeypatch.setattr(helper, 'load_packet', lambda values: real_load(values, root=root, uid=os.getuid()))
     monkeypatch.setattr(helper, 'require_lock', lambda: None)
+    monkeypatch.setattr(helper, 'require_pull_capacity', lambda: None)
     identities = iter([f'{OLD} {OLD_IMAGE} healthy', f'{OLD} {OLD_IMAGE} healthy',
                        f'{REV} {IMAGE} healthy' if failure != 'wrong_live' else f'{OLD} {OLD_IMAGE} healthy'])
     monkeypatch.setattr(helper, 'identity', lambda: 'stale' if failure == 'stale' else next(identities))
@@ -453,6 +454,7 @@ def test_reusable_staging_binds_release_pins_to_the_fixed_operator(helper, packe
 
 @pytest.mark.parametrize("bad_pin", [None, "id", "purpose", "predecessor"])
 def test_reusable_backup_is_pulled_only_by_digest_and_joined_to_exact_predecessor(helper, monkeypatch, bad_pin):
+    monkeypatch.setattr(helper, 'require_pull_capacity', lambda: None)
     manifest = dict(backup_registry_digest=REGISTRY, backup_id=IMAGE, rollback_revision=OLD, rollback_id=OLD_IMAGE)
     image = {"Id": IMAGE, "Os": "linux", "Architecture": "amd64", "Config": {"Labels": {
         "org.dungeonmindbuddy.image-purpose": "app-fence-backup",
@@ -477,8 +479,82 @@ def test_reusable_backup_is_pulled_only_by_digest_and_joined_to_exact_predecesso
             helper.pull_backup_tool(manifest)
     else:
         helper.pull_backup_tool(manifest)
-    assert len(commands) == 2
+    assert len(commands) == 3
     assert all(command[-1] == "ghcr.io/drakosfire/dungeonmindbuddy@" + REGISTRY for command in commands)
+
+
+@pytest.mark.parametrize('free,allowed', [(8 * 1024 ** 3 - 1, False), (8 * 1024 ** 3, True)])
+def test_pull_capacity_checks_docker_storage_root(helper, monkeypatch, tmp_path, free, allowed):
+    monkeypatch.setattr(helper, 'run', lambda argv: str(tmp_path))
+    monkeypatch.setattr(helper.os, 'statvfs', lambda path: type('Capacity', (), {'f_bavail': free, 'f_frsize': 1})())
+    if allowed:
+        helper.require_pull_capacity()
+    else:
+        with pytest.raises(ValueError, match='less than 8 GiB'):
+            helper.require_pull_capacity()
+
+
+@pytest.mark.parametrize('backup', [False, True])
+def test_low_capacity_refuses_fence_image_pull(helper, packet, monkeypatch, tmp_path, backup):
+    root, directory, manifest, seal = packet
+    args = seal()
+    if backup:
+        manifest = dict(manifest, schema=helper.REUSABLE_SCHEMA, backup_registry_digest=REGISTRY, backup_id=IMAGE)
+    monkeypatch.setattr(helper, 'require_lock', lambda: None)
+    monkeypatch.setattr(helper, 'identity', lambda: f'{OLD} {OLD_IMAGE} healthy')
+    monkeypatch.setattr(helper, 'load_packet', lambda values: (directory, manifest))
+    monkeypatch.setattr(helper.os, 'statvfs', lambda path: type('Capacity', (), {'f_bavail': 1, 'f_frsize': 1})())
+    commands = []
+    def run(argv):
+        commands.append(argv)
+        return str(tmp_path)
+    monkeypatch.setattr(helper, 'run', run)
+    with pytest.raises(ValueError, match='less than 8 GiB'):
+        helper.deploy(args)
+    assert commands and all('pull' not in command for command in commands)
+
+
+def test_existing_fence_image_still_checks_capacity(helper, monkeypatch):
+    commands = []
+    def run(argv):
+        commands.append(argv)
+        return IMAGE
+    monkeypatch.setattr(helper, 'run', run)
+    def refuse():
+        raise helper.CapacityError('Docker storage has less than 8 GiB free')
+    monkeypatch.setattr(helper, 'require_pull_capacity', refuse)
+    with pytest.raises(helper.CapacityError, match='less than 8 GiB'):
+        helper.pull_if_needed('ghcr.io/drakosfire/dungeonmindbuddy@' + REGISTRY, IMAGE)
+    assert len(commands) == 1 and 'inspect' in commands[0]
+
+
+def test_fence_reports_capacity_drop_after_pull(helper, monkeypatch, tmp_path):
+    capacities = iter([8 * 1024 ** 3, 1, 1])
+    monkeypatch.setattr(helper.os, 'statvfs', lambda path: type('Capacity', (), {'f_bavail': next(capacities), 'f_frsize': 1})())
+    commands = []
+    def run(argv):
+        commands.append(argv)
+        if 'info' in argv:
+            return str(tmp_path)
+        if 'inspect' in argv and any('pull' in command for command in commands):
+            return IMAGE
+        return ''
+    monkeypatch.setattr(helper, 'run', run)
+    with pytest.raises(ValueError, match='less than 8 GiB'):
+        helper.pull_if_needed('ghcr.io/drakosfire/dungeonmindbuddy@' + REGISTRY, IMAGE)
+    with pytest.raises(ValueError, match='less than 8 GiB'):
+        helper.pull_if_needed('ghcr.io/drakosfire/dungeonmindbuddy@' + REGISTRY, IMAGE)
+    assert sum('pull' in command for command in commands) == 1
+
+
+def test_capacity_error_is_actionable_at_entrypoint():
+    source = HELPER.read_text().replace(
+        "deploy(sys.argv[1:], read_request(sys.stdin.buffer))",
+        "raise CapacityError('Docker storage has less than 8 GiB free; inspect and reclaim storage before retrying')",
+    )
+    result = subprocess.run([os.sys.executable, '-c', source], capture_output=True, text=True)
+    assert result.returncode == 1
+    assert 'less than 8 GiB free; inspect and reclaim storage' in result.stderr
 
 
 @pytest.mark.parametrize("source,target", [
