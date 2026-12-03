@@ -29,6 +29,8 @@
 
 ## Evidence and limits
 
+The later [production image publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47015098362) for [deployment `1cc1d2b`](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47015426959) also recorded `GUEST_GRAPH=0` and `GUEST_BUILD=0`. This is current evidence for that release's build configuration, not a new signed-out browser walkthrough or proof of the backend's configuration. The navigation audit therefore still cannot claim a working signed-out Sizzek Graph or Build experience.
+
 Focused tests for the chooser-order change passed 35 cases; the primary-emphasis change passed 16 compact navigation cases. Local desktop and narrow browser checks covered the default and Deep Teal appearance. Live checks covered signed-in no-World, Sizzek, a long World name, and a newly created World. On an earlier checked release, signed-out Home retained the navigation and Graph led to the sign-in prompt; a later sign-in returned to Graph. The browser accessibility tree named the account's Sign out action, and keyboard checks observed visible focus and chooser focus return. The mobile menu was checked live at 320 × 700 on the earlier menu release; readiness and signed-out authentication passed in the latest deployment workflow. The sign-out failure handling was exercised locally against an isolated delayed mock; a real dirty PDF sign-out was not exercised.
 
 For the default theme on Home, the observed route text colors against the rendered dark background give approximate contrast ratios of 15.3:1 for primary routes, 10.1:1 for secondary routes, and 11.4:1 for active Home. This is a calculation from rendered colors, not an audit of every theme, state, control, zoom level, or assistive technology.
