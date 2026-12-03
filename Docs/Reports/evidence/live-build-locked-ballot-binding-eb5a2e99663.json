@@ -1,0 +1,461 @@
+{
+  "anchored": {
+    "app_counts": {
+      "commit": 37,
+      "sql_mutation": 40,
+      "sql_select": 387
+    },
+    "ballot_admissions": [],
+    "batch_closures": 0,
+    "browser": {
+      "answer_limit": "Recognized the visible draft heading. Could not confirm the title of the saved page from admitted evidence.",
+      "cited_material": 0,
+      "send_time_utc": "2026-12-03T18:09:35.612Z",
+      "since_send_ms": {
+        "context_ready_received": 4346.2,
+        "first_usable_reply": 8752.7,
+        "reply_validated": 10669.4,
+        "request_dispatch": 4.9,
+        "saved_render": 11119.6,
+        "terminal_received": 10668.5
+      }
+    },
+    "conversation_id": "4c55d2f0-83b8-4cb4-9978-7f8a1ef49059",
+    "cost": {
+      "priced_call_count": 0,
+      "status": "unavailable",
+      "unpriced_call_count": 3,
+      "usd": null
+    },
+    "hashes": {
+      "post": "edffeedc30ed0f7e2b962473ee47120e1a9ae0ede9d2915638a4c8e1ad2b3738",
+      "trace": "7c03b8de3d627ab2f672d5906d7eb30a57bd43dfb8bf001f647bdd655ce5c0fd"
+    },
+    "jev_attempts": 2,
+    "jev_dispatch_to_sdk_result_ms": 1090.1,
+    "post_ms": {
+      "durable_completion": 10536.4,
+      "first_jev": 1788.5,
+      "terminal_delivery": 10572.4,
+      "writer_dispatch": 5409.0,
+      "writer_ready": 5044.3
+    },
+    "provider_usage": [
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 1058,
+          "output_tokens": 149,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 1207
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 612,
+          "output_tokens": 44,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 656
+        }
+      },
+      {
+        "cost": {},
+        "provider": "openai",
+        "requested_model": "gpt-6-luna",
+        "response_model": "gpt-6-luna",
+        "usage": {
+          "cached_input_tokens": 0,
+          "input_tokens": 1039,
+          "output_tokens": 391,
+          "reasoning_tokens": 294,
+          "status": "reported",
+          "total_tokens": 1430,
+          "uncached_input_tokens": 1039
+        }
+      }
+    ],
+    "retained_counts": {
+      "app_storage": 30,
+      "jev_transport": 2,
+      "retrieval_work": 30,
+      "spans": 52
+    },
+    "retention": {
+      "complete": true,
+      "original_app_storage_operations": 30,
+      "original_jev_transport_attempts": 2,
+      "original_model_calls": 3,
+      "original_retrieval_work_intervals": 30,
+      "original_spans": 52,
+      "scope": "allowlisted_metadata"
+    },
+    "source_materializations": 0,
+    "source_preparations": 0,
+    "status": "ok",
+    "trace_id": "agent-trace-fcd34836f931",
+    "turn_id": "404319b0-db2f-489d-8240-7b8ad1d7cef9",
+    "usage": {
+      "available": true,
+      "cache_write_input_tokens": null,
+      "cached_input_tokens": null,
+      "input_tokens": 2709,
+      "model_call_count": 3,
+      "output_tokens": 584,
+      "reasoning_tokens": null,
+      "status": "reported",
+      "total_tokens": 3293,
+      "uncached_input_tokens": null,
+      "usage_reported_call_count": 3
+    }
+  },
+  "deployment_run": 47169779621,
+  "image_publication_run": 47169404467,
+  "limits": [
+    "Production had the real writer and independent provider outputs. The local PR pair isolates ballot-binding work with fixed replies and a guarded writer.",
+    "Both traces retain all App operations. The source trace dropped 7 of 95 work rows and 3 of 102 ordinary spans.",
+    "The first citation click after reload raced browser hydration. Once the durable reply was present all four source controls opened the same original recap.",
+    "Provider usage is retained as reported. Costs were unavailable. Browser and POST clocks are independent."
+  ],
+  "predecessor_revision": "aa42d50f90b15db83a207c085b54e848533a8323",
+  "registry_digest": "sha256:1c37db3ad70f5c2f602882138ab4500a468cae8d65b753069831c91452931226",
+  "release_image_id": "sha256:9525edc113480d0b6bc2647b54614ff088a574d4512710e06e797a5ccb50eb7f",
+  "reviewed_head": "6250e2eaba4cdb62820f48f8c61b487e8003dd15",
+  "runtime_pr": 5792,
+  "serving_revision": "eb5a2e996634adc0f225302aa73d4495d1c1ad0f",
+  "source": {
+    "app_counts": {
+      "commit": 86,
+      "sql_mutation": 81,
+      "sql_select": 915
+    },
+    "ballot_admissions": [
+      {
+        "from_ms": 11761.5,
+        "operation": "authorize_pending_native_retrieval",
+        "timing": {
+          "commit": [
+            1,
+            72.5
+          ],
+          "connection": [
+            4,
+            46.9
+          ],
+          "execution_validation": [
+            1,
+            49.7
+          ],
+          "locked_load": [
+            3,
+            84.8
+          ],
+          "sql_mutation": [
+            2,
+            3.4
+          ],
+          "sql_select": [
+            22,
+            94.4
+          ],
+          "turn_decode_validation": [
+            1,
+            76.7
+          ],
+          "write_readback": [
+            1,
+            11.5
+          ]
+        },
+        "to_ms": 12133.5
+      },
+      {
+        "from_ms": 13764.1,
+        "operation": "record_pending_native_selection",
+        "timing": {
+          "commit": [
+            1,
+            2.1
+          ],
+          "connection": [
+            4,
+            206.9
+          ],
+          "execution_validation": [
+            1,
+            66.9
+          ],
+          "locked_load": [
+            3,
+            132.5
+          ],
+          "sql_mutation": [
+            2,
+            2.1
+          ],
+          "sql_select": [
+            23,
+            224.4
+          ],
+          "turn_decode_validation": [
+            1,
+            195.5
+          ],
+          "write_readback": [
+            1,
+            9.5
+          ]
+        },
+        "to_ms": 14512.6
+      },
+      {
+        "from_ms": 26595.8,
+        "operation": "authorize_pending_native_retrieval",
+        "timing": {
+          "commit": [
+            1,
+            13.3
+          ],
+          "connection": [
+            4,
+            54.8
+          ],
+          "execution_validation": [
+            1,
+            75.4
+          ],
+          "locked_load": [
+            3,
+            83.9
+          ],
+          "sql_mutation": [
+            2,
+            2.6
+          ],
+          "sql_select": [
+            22,
+            90.2
+          ],
+          "turn_decode_validation": [
+            1,
+            130.2
+          ],
+          "write_readback": [
+            1,
+            8.2
+          ]
+        },
+        "to_ms": 26990.1
+      },
+      {
+        "from_ms": 29542.5,
+        "operation": "record_pending_native_selection",
+        "timing": {
+          "commit": [
+            1,
+            56.4
+          ],
+          "connection": [
+            4,
+            76.5
+          ],
+          "execution_validation": [
+            1,
+            90.5
+          ],
+          "locked_load": [
+            3,
+            89.5
+          ],
+          "sql_mutation": [
+            2,
+            2.0
+          ],
+          "sql_select": [
+            24,
+            102.6
+          ],
+          "turn_decode_validation": [
+            1,
+            160.7
+          ],
+          "write_readback": [
+            1,
+            7.2
+          ]
+        },
+        "to_ms": 30070.6
+      }
+    ],
+    "batch_closures": 0,
+    "browser": {
+      "citation_identity": "Longmont C2 Session 3 recap, Full document",
+      "citations_shown": 4,
+      "original_recap_sections_reopened_after_reload": 4,
+      "same_source_request_as_prior_capture": true,
+      "send_time_utc": "2026-12-03T18:07:14.026Z",
+      "since_send_ms": {
+        "context_ready_received": 37848.0,
+        "first_usable_reply": 46623.2,
+        "reply_validated": 57679.9,
+        "request_dispatch": 6.6,
+        "saved_render": 57692.4,
+        "terminal_received": 57678.1
+      }
+    },
+    "conversation_id": "4eb746fc-a1cf-4975-9936-6b1520b24a99",
+    "cost": {
+      "priced_call_count": 0,
+      "status": "unavailable",
+      "unpriced_call_count": 6,
+      "usd": null
+    },
+    "hashes": {
+      "post": "a22a7f61d9cb1e4d5cc0312e9569b3fb92e74041c84bb31edce2e3f2fe845d37",
+      "trace": "66510d4658cbe822ef5668f5ba79e3b578d25dee5d61c698662cbc2119346f63"
+    },
+    "jev_attempts": 5,
+    "jev_dispatch_to_sdk_result_ms": 5364.5,
+    "post_ms": {
+      "durable_completion": 56536.1,
+      "first_jev": 3593.4,
+      "terminal_delivery": 57524.0,
+      "writer_dispatch": 42680.1,
+      "writer_ready": 41668.4
+    },
+    "provider_usage": [
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 1056,
+          "output_tokens": 149,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 1205
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 610,
+          "output_tokens": 44,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 654
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 10085,
+          "output_tokens": 2804,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 12889
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 8209,
+          "output_tokens": 2122,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 10331
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 2879,
+          "output_tokens": 55,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 2934
+        }
+      },
+      {
+        "cost": {},
+        "provider": "openai",
+        "requested_model": "gpt-6-luna",
+        "response_model": "gpt-6-luna",
+        "usage": {
+          "cached_input_tokens": 0,
+          "input_tokens": 6832,
+          "output_tokens": 1083,
+          "reasoning_tokens": 397,
+          "status": "reported",
+          "total_tokens": 7915,
+          "uncached_input_tokens": 6832
+        }
+      }
+    ],
+    "retained_counts": {
+      "app_storage": 62,
+      "jev_transport": 5,
+      "retrieval_work": 88,
+      "spans": 99
+    },
+    "retention": {
+      "complete": false,
+      "original_app_storage_operations": 62,
+      "original_jev_transport_attempts": 5,
+      "original_model_calls": 6,
+      "original_retrieval_work_intervals": 95,
+      "original_spans": 102,
+      "scope": "allowlisted_metadata"
+    },
+    "source_materializations": 2,
+    "source_preparations": 1,
+    "status": "ok",
+    "trace_id": "agent-trace-b237e85d471d",
+    "turn_id": "34b0423b-6c93-4e82-994d-db4a6c39ec61",
+    "usage": {
+      "available": true,
+      "cache_write_input_tokens": null,
+      "cached_input_tokens": null,
+      "input_tokens": 29671,
+      "model_call_count": 6,
+      "output_tokens": 6257,
+      "reasoning_tokens": null,
+      "status": "reported",
+      "total_tokens": 35928,
+      "uncached_input_tokens": null,
+      "usage_reported_call_count": 6
+    }
+  },
+  "timing_tuple": [
+    "count",
+    "summed_elapsed_ms"
+  ]
+}
