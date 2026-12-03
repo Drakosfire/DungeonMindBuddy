@@ -714,7 +714,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       current = history([{ ...correlated, lifecycle_status: "running", assistant_text: "" }]);
       await act(async () => finish(new TypeError('Network connection lost')));
       await screen.findByText('Connection interrupted. Buddy is checking for the saved reply.');
-      expect(region()).toBeInTheDocument();
+      await screen.findByRole('region', { name: 'Live retrieval trail' });
       current = history([correlated]);
       await screen.findByText('Recovered Mossglade reply.', {}, {timeout: 6000});
     } else await act(async () => finish(new LiveApiError('Source changed', 422, { code: 'build_editor_context_changed' })));
@@ -2943,6 +2943,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     if(variant==='matching')await waitFor(()=>expect(getWorldAgentTurnContextTrace).toHaveBeenCalledWith(WORLD,durable,expect.any(AbortSignal)));
     else expect(getWorldAgentTurnContextTrace).not.toHaveBeenCalledWith(WORLD,row.turn_id,expect.any(AbortSignal));
     expect(getWorldAgentTurnContextTrace).not.toHaveBeenCalledWith(WORLD,request.turn_id,expect.any(AbortSignal));
+    expect(getWorldAgentConversationHistory).not.toHaveBeenCalledWith(WORLD, expect.objectContaining({limit:1}));
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
@@ -3352,9 +3353,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
         resolution: "resolved" as const, kind: "plan", object_id: "plan-one", revision: "7",
         object_revision: 7, revision_n: 2, work_revision_id: WORK_REVISION, content_sha256: SHA,
       } }, plan_context: context };
+    vi.mocked(getWorldAgentConversationHistory).mockClear();
     current = { ...history(), schema: "dmb_agent_conversation_history_v3", turns: [row] };
     fireEvent(window, new Event("online"));
-    await waitFor(() => expect(screen.getByRole("region", { name: "World conversation transcript" }).querySelector(".world-plan-agent-conversation__turn--pending")).not.toBeNull());
+    await waitFor(() => expect(document.querySelector(`[data-turn-id="${row.turn_id}"]`)).toHaveClass(
+      "world-plan-agent-conversation__turn--running",
+    ));
+    expect(getWorldAgentConversationHistory).not.toHaveBeenCalledWith(WORLD, expect.objectContaining({limit:1}));
     await waitFor(() => expect(screen.queryByRole("article", { name: "Submitted message" })).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "New conversation" })).toBeDisabled();
     // A newer draft must survive reconciliation of the older request.
@@ -3459,6 +3464,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     render(<Harness initial="plan" />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     await waitFor(() => expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled());
+    await waitFor(() => expect(document.querySelector(`[data-turn-id="${playTurnId}"]`)).toHaveClass(
+      "world-plan-agent-conversation__turn--running",
+    ));
+    expect(getWorldAgentConversationHistory).not.toHaveBeenCalledWith(WORLD, expect.objectContaining({limit:1}));
+    expect(localStorage.getItem(canonicalPendingKey(WORLD,playTurnId))).toBe(pendingBytes);
     if (mode === "exact-removed") {
       fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "Keep the next Plan question" } });
       localStorage.removeItem(canonicalPendingKey(WORLD,playTurnId));
@@ -3484,6 +3494,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled();
       expect(window.localStorage.getItem(canonicalPendingKey(WORLD,playTurnId))).toBe(pendingBytes);
     }
+    expect(getWorldAgentConversationHistory).toHaveBeenCalledWith(WORLD,
+      expect.objectContaining({limit:1,beforeSequence:3,includeTurnCorrelation:true}));
     expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
   });
 
