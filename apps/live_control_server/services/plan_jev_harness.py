@@ -307,15 +307,18 @@ class PlanJevHarness:
                     logging.getLogger(__name__).exception(
                         "Plan failure observation could not be recorded; preserving the execution failure")
             trace.complete_phase(span,status='error')
-            if adapter.fence is not None:
-                current=adapter.fence.turn
-                if current.status=='running': _interrupt_policy_delivery(adapter.service,current,
-                    trace=trace,
-                    output_limit_exceeded=self.output_limit_exceeded,
-                    failure_code_override=exc.code if isinstance(exc,AgentTurnServiceError) and exc.code in {
-                        "plan_authoring_target_unavailable", "plan_authoring_target_changed", "plan_authoring_destination_unavailable",
-                        "authored_source_unavailable"} else None)
-            trace.finalize_and_log(status='error',model_calls=self.calls,observed_model_call_count=len(self.calls))
+            try:
+                if adapter.fence is not None:
+                    current = adapter.fence.turn
+                    if current.status == "running":
+                        _interrupt_policy_delivery(adapter.service, current,
+                            trace=trace,
+                            output_limit_exceeded=self.output_limit_exceeded,
+                            failure_code_override=exc.code if isinstance(exc, AgentTurnServiceError) and exc.code in {
+                                "plan_authoring_target_unavailable", "plan_authoring_target_changed", "plan_authoring_destination_unavailable",
+                                "authored_source_unavailable"} else None)
+            finally:
+                trace.finalize_and_log(status='error', model_calls=self.calls, observed_model_call_count=len(self.calls))
             if isinstance(exc,AgentTurnServiceError): raise
             raise AgentTurnServiceError(f'The {surface.title()} reply could not complete safely. No request was replayed.',
                 code=failure_code,status_code=503) from exc

@@ -177,16 +177,18 @@ class BuildJevHarness:
             from .build_failure_diagnostic import failure_code
             target_unavailable = failure_code(exc) == "build_compose_target_unavailable"
             trace.complete_phase(span, status="error")
-            if adapter.turn is not None and not isinstance(adapter.turn, MixedCompletedTurnV1) and adapter.turn.status == "running":
-                _interrupt_policy_delivery(adapter.service, adapter.turn,
-                    trace=trace,
-                    output_limit_exceeded=self.output_limit_exceeded,
-                    failure_code_override="build_compose_target_unavailable" if target_unavailable else None)
-            trace.finalize_and_log(
-                status="error",
-                model_calls=self.calls,
-                observed_model_call_count=len(self.calls),
-            )
+            try:
+                if adapter.turn is not None and not isinstance(adapter.turn, MixedCompletedTurnV1) and adapter.turn.status == "running":
+                    _interrupt_policy_delivery(adapter.service, adapter.turn,
+                        trace=trace,
+                        output_limit_exceeded=self.output_limit_exceeded,
+                        failure_code_override="build_compose_target_unavailable" if target_unavailable else None)
+            finally:
+                trace.finalize_and_log(
+                    status="error",
+                    model_calls=self.calls,
+                    observed_model_call_count=len(self.calls),
+                )
             if isinstance(exc, AgentTurnServiceError):
                 raise
             if target_unavailable:
