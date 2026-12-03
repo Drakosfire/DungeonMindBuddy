@@ -2,7 +2,7 @@
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import monotonic_ns
 
 import psycopg
@@ -30,63 +30,84 @@ class StorageMetric:
     elapsed_ns: int = 0
 
 
-_active: ContextVar[dict[str, StorageMetric] | None] = ContextVar("app_storage_observation", default=None)
+MAX_STORAGE_INTERVALS = 192
+
+
+@dataclass
+class StorageIntervals:
+    count: int = 0
+    rows: list[tuple[str, int, int, bool]] = field(default_factory=list)
+
+
+@dataclass
+class _StorageObservation:
+    metrics: dict[str, StorageMetric]
+    intervals: StorageIntervals | None
+
+
+_active: ContextVar[_StorageObservation | None] = ContextVar("app_storage_observation", default=None)
 
 
 @contextmanager
-def observe_storage():
+def observe_storage(*, intervals: StorageIntervals | None = None):
     """The outer operation owns its counts, including synchronous nested calls."""
     if _active.get() is not None:
         yield None
         return
     metrics = {}
-    token = _active.set(metrics)
+    token = _active.set(_StorageObservation(metrics, intervals))
     try:
         yield metrics
     finally:
         _active.reset(token)
 
 
-def _record(metrics, name, started, *, failed=False):
+def _record(observation, name, started, *, failed=False):
+    metrics = observation.metrics
     if (metric := metrics.get(name)) is None:
         metric = metrics[name] = StorageMetric()
     metric.count += 1
     metric.failures += failed
-    metric.elapsed_ns += monotonic_ns() - started
+    ended = monotonic_ns()
+    metric.elapsed_ns += ended - started
+    if (intervals := observation.intervals) is not None and name in STORAGE_METRIC_NAMES:
+        intervals.count += 1
+        if len(intervals.rows) < MAX_STORAGE_INTERVALS:
+            intervals.rows.append((name, started, ended, failed))
 
 
 @contextmanager
 def storage_phase(name):
-    metrics = _active.get()
-    if metrics is None:
+    observation = _active.get()
+    if observation is None:
         yield
         return
     started = monotonic_ns()
     try:
         yield
     except BaseException:
-        _record(metrics, name, started, failed=True)
+        _record(observation, name, started, failed=True)
         raise
     else:
-        _record(metrics, name, started)
+        _record(observation, name, started)
 
 
 class _ObservedCursor(psycopg.Cursor):
     def execute(self, *args, **kwargs):
-        metrics = _active.get()
-        if metrics is None:
+        observation = _active.get()
+        if observation is None:
             return super().execute(*args, **kwargs)
         started = monotonic_ns()
         try:
             result = super().execute(*args, **kwargs)
         except BaseException:
-            _record(metrics, "sql_other", started, failed=True)
+            _record(observation, "sql_other", started, failed=True)
             raise
         # The result tag is already available. Never read or store SQL or parameters.
         tag = (self.pgresult.command_status or b"").partition(b" ")[0] if self.pgresult is not None else b""
         name = "sql_select" if tag == b"SELECT" else (
             "sql_mutation" if tag in {b"INSERT", b"UPDATE", b"DELETE", b"MERGE"} else "sql_other")
-        _record(metrics, name, started)
+        _record(observation, name, started)
         return result
 
     def executemany(self, *args, **kwargs):
@@ -98,18 +119,18 @@ class _ObservedConnection(psycopg.Connection):
     def _exec_command(self, command, *args, **kwargs):
         # psycopg's transaction context and explicit conn.commit() both use this
         # boundary. Savepoint releases are distinct commands from root commits.
-        metrics = _active.get()
-        if metrics is None or command not in (b"COMMIT", b"ROLLBACK"):
+        observation = _active.get()
+        if observation is None or command not in (b"COMMIT", b"ROLLBACK"):
             return (yield from super()._exec_command(command, *args, **kwargs))
         started = monotonic_ns()
         try:
             result = yield from super()._exec_command(command, *args, **kwargs)
         except BaseException:
-            _record(metrics, "transaction_unconfirmed", started, failed=True)
+            _record(observation, "transaction_unconfirmed", started, failed=True)
             raise
         tag = result.command_status if result is not None else None
         name = {b"COMMIT": "commit", b"ROLLBACK": "rollback"}.get(tag, "transaction_unconfirmed")
-        _record(metrics, name, started)
+        _record(observation, name, started)
         return result
 
 
