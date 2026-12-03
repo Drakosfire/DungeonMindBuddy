@@ -25,6 +25,10 @@ export function BuddyHome() {
   const retryWorld = useRetrySelectedWorld();
   const [sample, setSample] = useState<number | null>(null);
   const signedOut = auth.status === "signed_out";
+  const showSizzek = signedOut && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1";
+  const guestBuild = import.meta.env.VITE_HOSTED_GUEST_BUILD === "1";
+  const guestPlan = guestBuild && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1";
+  const guestPlay = guestPlan && import.meta.env.VITE_HOSTED_GUEST_PLAY === "1";
   return <div className="buddy-home">
     <header className="buddy-home__masthead">
       <a className="buddy-home__brand" href={worldScopedSurfaceHref("/", world.kind === "managed" ? world.worldId : null)} onClick={interceptPrimaryNavigationClick}><Compass /><span>DungeonMind <span className="buddy-home__brand-buddy">Buddy</span></span></a>
@@ -37,7 +41,7 @@ export function BuddyHome() {
           <h1 id="buddy-home-title">Your world,<br />ready for the table.</h1>
           <p className="buddy-home__intro">Keep your campaign sources, session prep, and stories connected.</p>
           <div className="buddy-home__entry">
-            {signedOut ? <>{import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1" && <a className="buddy-home__primary" href="/graph" onClick={interceptPrimaryNavigationClick}>Explore Sizzek World <span aria-hidden="true">→</span></a>}<a className="buddy-home__primary" href={dungeonMindLoginHref(`${window.location.pathname}${window.location.search}${window.location.hash}`)}>Sign in with DungeonMind <span aria-hidden="true">→</span></a><p>Use your existing DungeonMind account.</p></>
+            {signedOut ? <>{showSizzek && <a className="buddy-home__primary" href="/graph" onClick={interceptPrimaryNavigationClick}>Explore Sizzek’s Apprentice <span aria-hidden="true">→</span></a>}<a className="buddy-home__primary" href={dungeonMindLoginHref(`${window.location.pathname}${window.location.search}${window.location.hash}`)}>Sign in with DungeonMind <span aria-hidden="true">→</span></a><p>Use your existing DungeonMind account.</p></>
               : world.kind === "managed" ? world.graphStatus === "provisioning"
                 ? <><a className="buddy-home__primary" href={worldScopedSurfaceHref("/build", world.worldId)} onClick={interceptPrimaryNavigationClick}>Open in Build <span aria-hidden="true">→</span></a><p>Start with a source in {world.name}. Your graph isn’t ready yet.</p></>
                 : <><a className="buddy-home__primary" href={worldScopedSurfaceHref("/graph", world.worldId)} onClick={interceptPrimaryNavigationClick}>Open your World <span aria-hidden="true">→</span></a><p>Continue in {world.name}.</p></>
@@ -47,7 +51,18 @@ export function BuddyHome() {
           </div>
           <a className="buddy-home__explore" href="#buddy-about">Explore the idea <span aria-hidden="true">↓</span></a>
         </div>
-        <article className="buddy-home__preview" aria-labelledby="buddy-preview-title">
+        {showSizzek ? <article className="buddy-home__preview" aria-labelledby="buddy-preview-title">
+          <div className="buddy-home__preview-label"><span>Example one-shot</span></div>
+          <h2 id="buddy-preview-title">Sizzek’s Apprentice</h2>
+          <p className="buddy-home__story">Follow the connections in the adventure or open its material directly.</p>
+          <nav className="buddy-home__references" aria-label="Explore Sizzek’s Apprentice">
+            <a href="/graph" onClick={interceptPrimaryNavigationClick}>Explore the graph</a>
+            {guestBuild && <a href="/build" onClick={interceptPrimaryNavigationClick}>Read the sources</a>}
+            {guestPlan && <a href="/plan" onClick={interceptPrimaryNavigationClick}>View the Plan</a>}
+            {guestPlay && <a href="/play" onClick={interceptPrimaryNavigationClick}>Open in Play</a>}
+          </nav>
+          <p className="buddy-home__sample-caption">Explore without signing in. Your own adventure starts in a separate World.</p>
+        </article> : <article className="buddy-home__preview" aria-labelledby="buddy-preview-title">
           <div className="buddy-home__preview-label"><span>Campaign preview</span></div>
           <h2 id="buddy-preview-title">The mill at dusk</h2>
           <img src={millImage} width="1440" height="480" alt="A lamplit watermill beside an autumn river at dusk" fetchPriority="high" />
@@ -56,7 +71,7 @@ export function BuddyHome() {
           <button className="buddy-home__source" type="button" aria-expanded={sample === 3} aria-controls="buddy-sample-note" onClick={() => setSample(sample === 3 ? null : 3)}><span aria-hidden="true">▤</span> From: Session recap</button>
           {sample !== null && <section id="buddy-sample-note" className="buddy-home__sample" aria-label="Sample note" aria-live="polite"><p className="buddy-home__sample-kind">{samples[sample].kind} · Fictional example</p><h3>{samples[sample].name}</h3><p>{samples[sample].text}</p><button type="button" onClick={() => { const previous = sample; setSample(null); const triggers = document.querySelectorAll<HTMLButtonElement>(".buddy-home__references button, .buddy-home__source"); triggers[previous]?.focus(); }}>Close note</button></section>}
           <p className="buddy-home__sample-caption">An original sample, separate from your Worlds.</p>
-        </article>
+        </article>}
       </section>
       <section id="buddy-about" className="buddy-home__about" aria-labelledby="buddy-about-title">
         <h2 id="buddy-about-title">From your notes to your next session</h2>
@@ -66,7 +81,7 @@ export function BuddyHome() {
           <section><span className="buddy-home__chapter" aria-hidden="true">III</span><div><h3>Play</h3><p>Keep prepared material close at the table.</p></div></section>
         </div>
         <p className="buddy-home__availability">The Buddy journey · Features vary by release and deployment.</p>
-        <details className="buddy-home__more"><summary>A little more about Buddy</summary><p>Buddy helps tabletop game masters connect campaign material with session preparation and play. Follow a character back to their source, revisit an unresolved lead, and keep the story's context close. The preview above is fictional; your account's Worlds stay separate.</p><p>Use the compass navigation above to find the surfaces on this deployment. Sign in to choose an existing World; availability depends on the hosted release.</p></details>
+        <details className="buddy-home__more"><summary>A little more about Buddy</summary><p>Buddy helps tabletop game masters connect campaign material with session preparation and play. Follow a character back to their source, revisit an unresolved lead, and keep the story's context close. {showSizzek ? 'The example stays separate from your own Worlds.' : "The preview above is fictional; your account's Worlds stay separate."}</p><p>Use the compass navigation above to find the surfaces on this deployment. Sign in to choose an existing World; availability depends on the hosted release.</p></details>
       </section>
     </main>
     <footer className="buddy-home__footer"><span>Part of DungeonMind</span><nav aria-label="DungeonMind links"><a href="https://www.dungeonmind.net/">DungeonMind.net <span aria-hidden="true">↗</span></a><a href="#buddy-about">About Buddy</a><a href={fontCreditsUrl}>Font credits</a></nav></footer>
