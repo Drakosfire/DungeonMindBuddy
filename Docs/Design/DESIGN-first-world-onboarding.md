@@ -147,6 +147,8 @@ The existing unfinished tour is to be removed from active use. The interactive t
 
 ## Interactive tutorial with a demo cursor
 
+This is optional polish after the core desktop experience and onboarding are ready. Revisit it once a new creator can complete the ordinary journey with the written guide and short video available for reference.
+
 **Watch Buddy do it** starts a short lesson in the existing workspace. A clearly labeled demo cursor moves to the actual control, and Buddy pans or scrolls its own view to keep the action visible. The cursor shows where the action happens. Buddy uses the same application action a person would use, and the lesson waits for the resulting UI state before going on. The learner’s pointer stays free.
 
 For the first lesson, start in the signed-out Sizzek Graph. Buddy opens **Find**, selects Sizzek and shows **owns → Sizzek’s Carnival** in the details panel. Then the cursor disappears and Buddy asks the learner to open the Carnival and find **Eldham** through its **near** relationship. The lesson completes when the learner opens Eldham from that connection. Verify the available relationship direction and navigation in the guest graph before scripting the task. Offer a replay or a small hint if the learner gets stuck.
