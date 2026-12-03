@@ -202,8 +202,8 @@ def source_expansion_handle(turn, *, scope_sha256=None):
         'scope': scope_sha256, 'query': sha256(turn.user_text.encode()).hexdigest()})
 
 
-def source_expansion_selected(turn):
-    handle = source_expansion_handle(turn)
+def source_expansion_selected(turn, *, scope_sha256=None):
+    handle = source_expansion_handle(turn, scope_sha256=scope_sha256)
     return any(type(event) in native_selection_types() and
         event.operation == 'select_candidates' and handle in event.selected_handles
         for event in turn.graph_context_execution.events)
