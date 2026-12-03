@@ -2882,8 +2882,11 @@ def pending_source_runtime_case(monkeypatch, *, with_source=True, local_auth=Non
 
 
 def test_pending_source_runtime_settles_original_revision_then_reopens_without_another_search(monkeypatch):
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
     from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
     with pending_source_runtime_case(monkeypatch) as (state, adapter, owner):
+        adapter.trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+            runtime='build-jev', backend='generationengine', mode='graph')
         assert prepare_pending_native_source(adapter)
         source, query = adapter.native_source_authority, adapter.native_query
         assert state.source_prepares == ['observed-revision'] and state.query_searches == [state.turn.user_text]
@@ -2893,6 +2896,29 @@ def test_pending_source_runtime_settles_original_revision_then_reopens_without_a
         assert state.query_searches == [state.turn.user_text] and state.query_reopens == [query]
         assert adapter.native_source_authority == source and adapter.native_query == query
         assert state.persisted == 1 and state.access_calls == 4 and state.depth == 0
+        work = [(row['operation'], row['failed']) for row in adapter.trace._retrieval_work]
+        assert work == [('pending_build_source_handoff', False),
+            ('pending_build_discovery_publication', False), ('pending_build_source_handoff', False)]
+
+
+def test_pending_source_binding_mismatch_after_commit_is_traced_without_discovery(monkeypatch):
+    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+    from apps.live_control_server.services import build_pending_source
+    from apps.live_control_server.services import build_construction_stream
+    with pending_source_runtime_case(monkeypatch) as (state, adapter, owner):
+        adapter.trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+            runtime='build-jev', backend='generationengine', mode='graph')
+        observed = build_pending_source.observed_build_source
+        monkeypatch.setattr(build_pending_source, 'observed_build_source',
+            lambda *args: (None, None) if state.persisted else observed(*args))
+        monkeypatch.setattr(build_construction_stream, 'observe_native_discovery',
+            lambda query: pytest.fail('Discovery published after a failed binding'))
+        with pytest.raises(ValueError, match='host contexts differ'):
+            build_pending_source.prepare_pending_native_source(adapter)
+        assert state.persisted == 1
+        assert adapter.native_source_authority is None and adapter.native_query is None
+        assert [(row['operation'], row['failed']) for row in adapter.trace._retrieval_work] == [
+            ('pending_build_source_handoff', True)]
 
 
 def test_pending_retrieval_trace_retains_query_rejection_before_candidate_preparation(monkeypatch):
