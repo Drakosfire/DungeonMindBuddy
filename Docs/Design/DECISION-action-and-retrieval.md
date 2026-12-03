@@ -307,6 +307,12 @@ The transaction still checks the active capture and claim, current surface acces
 
 The larger fixed ordinary Build source fixture kept an 89,836-byte packet, five Jev requests, one source batch, and 69 commit tags. Complete authorized execution bindings went from two to one, with the prefix binding retained. The short source and anchored controls had the same reduction and exact packet parity. The Stafl replay reopened the same citation and kept 111 commit tags across its calls. #5802 is live, with verified source reopens and saved-context controls. Writer client setup explains most of the larger reverse pair difference before App admission. [Matched inputs, run order and production receipts](../Reports/REPORT-send-to-saved-reply-observability.md#after-binding-the-complete-writer-execution-once)
 
+### Carry the composed work commitment into the SDK callback
+
+The ordinary shared writer computes the Build work digest while composing the packet. Its SDK callback uses that digest while World, conversation, turn, attempt, submission identity, receipt, provenance and complete execution prefix still match. A lease-only renewal with equal inputs may advance the claim revision. A changed attempt, receipt or prefix refuses the prepared packet. The work digest stays host-side and is checked again against the current locked execution by App before provider I/O. Separate proposal and image inputs continue to use their own authoring packet producers.
+
+With an 89,836-byte fixed Build packet, writer authorization stopped reconstructing the host work frame. Composition and the App verifier still each projected work once. The commitment span went from 4.287 ms to 0.007 ms and work-frame composition went from 4.156 ms to 4.390 ms. The exact writer and Jev bytes, source batch, App work counts, and anchored preparation skip matched. Each arm's work digest was checked against its own locked record because the fixtures generate host-only IDs. The separate Stafl proposal replay kept its exact citation and authoring proof. Measure the same boundary on the serving route.
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.

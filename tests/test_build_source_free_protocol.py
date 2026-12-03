@@ -3553,10 +3553,18 @@ def pending_writer_dispatch_case(monkeypatch, *, source_free_work=None, lore_pag
         yield state, adapter, rules, writer, prepared
 
 
-def test_pending_writer_dispatch_binds_actual_sdk_bytes_and_rules_then_grants_entry_once(monkeypatch):
+@pytest.mark.parametrize('renewed', [False, True])
+def test_pending_writer_dispatch_binds_actual_sdk_bytes_and_rules_then_grants_entry_once(monkeypatch, renewed):
+    from datetime import timedelta
     from types import SimpleNamespace
     from application_state.agent_conversation.native_writer import verify_input_records
     with pending_writer_dispatch_case(monkeypatch) as (state, adapter, rules, writer, prepared):
+        if renewed:
+            state.turn = state.turn.model_copy(deep=True, update={
+                'revision': state.turn.revision + 1,
+                'claim_expires_at': state.turn.claim_expires_at + timedelta(seconds=120),
+            })
+            adapter.fence.renewer.update_turn(state.turn)
         assert writer.authorize(prepared)
         assert state.rules_revision == 2 and state.persisted == 3
         events = state.rules_payload['events']
@@ -3574,7 +3582,8 @@ def test_pending_writer_dispatch_binds_actual_sdk_bytes_and_rules_then_grants_en
 
 
 @pytest.mark.parametrize('failure', ['omitted_history', 'changed_history', 'changed_work', 'read_inventory',
-    'work_hash', 'capture', 'rules_revision', 'access', 'expiry', 'claim_attempt'])
+    'work_hash', 'capture', 'rules_revision', 'access', 'expiry', 'claim_attempt',
+    'staged_attempt', 'staged_receipt', 'staged_execution'])
 def test_pending_writer_dispatch_refuses_altered_input_or_lost_authority_before_sdk_entry(monkeypatch, failure):
     from dataclasses import replace
     from datetime import timedelta
@@ -3618,6 +3627,21 @@ def test_pending_writer_dispatch_refuses_altered_input_or_lost_authority_before_
             state.rules_revision += 1
         elif failure == 'access':
             state.denied = True
+        elif failure.startswith('staged_'):
+            current = state.turn
+            if failure == 'staged_attempt':
+                current = current.model_copy(update={'attempt': current.attempt + 1})
+            elif failure == 'staged_receipt':
+                receipt = current.graph_context_receipt.model_copy(update={'context_receipt_sha256': 'b' * 64})
+                current = current.model_copy(update={'graph_context_receipt': receipt})
+            else:
+                execution = current.graph_context_execution
+                changed = execution.events[-1].model_copy(update={'event_id': uuid4()})
+                execution = execution.model_copy(update={'events': [*execution.events[:-1], changed]})
+                current = current.model_copy(update={'graph_context_execution': execution})
+            adapter.fence.renewer.update_turn(current)
+            monkeypatch.setattr(adapter.fence, 'append',
+                lambda *_args, **_kwargs: pytest.fail('Changed composed work reached App admission'))
         else:
             state.now += timedelta(hours=1)
         with pytest.raises((ApplicationStateError, ValueError)):

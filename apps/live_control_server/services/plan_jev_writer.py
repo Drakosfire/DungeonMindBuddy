@@ -173,7 +173,26 @@ class _ReplyRejected(ValueError):
         self.code = code
 
 
+@dataclass(frozen=True)
+class _ComposedBuildWork:
+    turn: t.Turn
+    sha256: str
+
+    def digest_for(self, turn: t.Turn) -> str:
+        from application_state.errors import ApplicationStateConflictError
+
+        staged = self.turn
+        if ((turn.world_id, turn.conversation_id, turn.turn_id, turn.attempt, turn.idempotency_key)
+                != (staged.world_id, staged.conversation_id, staged.turn_id, staged.attempt, staged.idempotency_key)
+                or turn.graph_context_receipt != staged.graph_context_receipt
+                or turn.graph_context_execution != staged.graph_context_execution
+                or turn.provenance != staged.provenance):
+            raise ApplicationStateConflictError('Composed writer work differs from the current claim inputs')
+        return self.sha256
+
+
 def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
+                            composed_build_work: _ComposedBuildWork | None = None,
                             compact_plan_editor_prose=None, compact_plan_graph_qualifications=None,
                             deduplicate_plan_recap_prose=None):
     """One native admission for the exact SDK input; output schemas stay owned."""
@@ -229,16 +248,22 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         build_text = proposal_packet_text(expected)
         work_view = strict_json(build_text).get('surface_work') if build_text is not None else frame_in_request(expected)
         writer_type, work_commitment = NativeWriterAuthorizedV1, {}
-        if type(policy.action) is NativeBuildActionV1 and is_semantic_frame(work_view):
-            from application_state.agent_conversation.native_writer import model_work_frame
+        if composed_build_work is not None or (
+                type(policy.action) is NativeBuildActionV1 and is_semantic_frame(work_view)):
             turn=adapter.fence.turn
             with measure("writer_work_commitment"):
-                host_work=model_work_frame(turn.graph_context_receipt,turn.graph_context_execution,
-                    provenance=turn.provenance,idempotency_key=turn.idempotency_key,work_proof=proof,
-                    world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,attempt=turn.attempt,
-                    play_context_receipt=turn.play_context_receipt if turn.graph_context_receipt.work_context.surface_id=='play' else None)
+                if composed_build_work is not None:
+                    work_sha256 = composed_build_work.digest_for(turn)
+                else:
+                    # Separate proposal and image producers own their authoring packet.
+                    from application_state.agent_conversation.native_writer import model_work_frame
+                    host_work = model_work_frame(turn.graph_context_receipt, turn.graph_context_execution,
+                        provenance=turn.provenance, idempotency_key=turn.idempotency_key, work_proof=proof,
+                        world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
+                        attempt=turn.attempt)
+                    work_sha256 = canonical_sha256(host_work)
                 writer_type=NativeBuildWriterAuthorizedV2
-                work_commitment={'work_frame_sha256':canonical_sha256(host_work)}
+                work_commitment={'work_frame_sha256':work_sha256}
         event=writer_type(event_id=uuid4(),sequence=len(adapter._broker_execution().events),
             provider_attempt_id=UUID(prepared.attempt_id),envelope_sha256=prepared.body_sha256,
             serializer_version='openai-sdk-json-v1',provider='openai',model=model,api_mode='responses',
@@ -399,6 +424,7 @@ class PlanJevWriter:
         from application_state.agent_conversation.rules_authority_plan_packet import model_rules_frame
         rule_frame = model_rules_frame(rules.frame())
         self.projection = None
+        self._composed_build_work = None
         if self.shared:
             from application_state.agent_conversation.native_writer import model_frame, model_work_frame
             from application_state.agent_conversation.native_evidence_view import semantic_frame,output_frame
@@ -417,6 +443,8 @@ class PlanJevWriter:
                     provenance=turn.provenance,idempotency_key=turn.idempotency_key,work_proof=proof,
                     world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,attempt=turn.attempt,
                     play_context_receipt=turn.play_context_receipt if turn.graph_context_receipt.work_context.surface_id=='play' else None)
+                if type(turn.graph_context_execution.policy.action) is NativeBuildActionV1:
+                    self._composed_build_work = _ComposedBuildWork(turn, canonical_sha256(self.work_frame))
             self.provider_frame=semantic_frame(
                 self.frame, project_managed_images=isinstance(turn.graph_context_execution.policy.action, NativeBuildActionV1),
             )
@@ -665,6 +693,7 @@ class PlanJevWriter:
             from application_state.errors import ApplicationStateConflictError
             try:
                 event=authorize_native_writer(a,self.rules,self.proof,prepared,expected,self.provider_frame,
+                    composed_build_work=self._composed_build_work,
                     compact_plan_editor_prose=self.compact_plan_editor_prose,
                     compact_plan_graph_qualifications=self.compact_plan_graph_qualifications,
                     deduplicate_plan_recap_prose=self.deduplicate_plan_recap_prose)
@@ -672,6 +701,7 @@ class PlanJevWriter:
                 self.target_changed=self.rules.authoring is not None
                 raise
             self.prepared,self.authorization=prepared,event
+            self._composed_build_work = None
             self._note_timing("ready")
             return True
         native_plan = isinstance(a._broker_receipt(), t.PlanNativeContextReceiptV1)
