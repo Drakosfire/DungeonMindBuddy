@@ -166,19 +166,33 @@ class ContextTraceCollector:
 
     def capture_prompt(self, view: Mapping[str, Any], authorization: Any, *, observe_authorization: bool = True) -> None:
         """Commit an exact request reference or refuse dispatch; never best effort."""
-        with observed_claim_lock(self.fence.renewer._lock):
-            observation = self._prompt_reference(view, authorization)
-            self.trace = self._append_observation_locked(observation)
-            if observation not in self.trace.observations:
-                raise ApplicationStateValidationError("prompt reference was not durably captured")
-        # The native execution owner has already admitted this exact request.
-        # Keep its grant visible while transport waits, rather than leaving the
-        # last activity at prompt preparation. Legacy owners already observe it.
         from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
-        if observe_authorization and type(getattr(self.fence.turn, "graph_context_execution", None)) is SurfaceNativeExecutionV1:
-            self.observe({"kind": "provider_call", "outcome": "authorized",
-                "provider_attempt_id": authorization.provider_attempt_id,
-                "provider": authorization.provider, "model": authorization.model})
+
+        with observed_claim_lock(self.fence.renewer._lock):
+            prompt = self._prompt_reference(view, authorization)
+            publish_grant = observe_authorization and type(getattr(
+                self.fence.turn, "graph_context_execution", None
+            )) is SurfaceNativeExecutionV1
+            if publish_grant and not self._capture_exhausted() and prompt.sequence + 1 < MAX_CONTEXT_TRACE_OBSERVATIONS:
+                authorized = self._prompt_authorization(prompt)
+                try:
+                    self.trace = self._append_observation_locked(prompt, following_authorization=authorized)
+                except ApplicationStateValidationError as exc:
+                    if _source_capture_limit(exc) != "trace_size_limit":
+                        raise
+                else:
+                    if prompt not in self.trace.observations:
+                        raise ApplicationStateValidationError("prompt reference was not durably captured")
+                    return
+            self.trace = self._append_observation_locked(prompt)
+            if prompt not in self.trace.observations:
+                raise ApplicationStateValidationError("prompt reference was not durably captured")
+            if publish_grant:
+                # Preserve the required reference if the informational grant
+                # exceeds capacity, and keep the first incomplete marker.
+                self._observe_locked({"kind": "provider_call", "outcome": "authorized",
+                    "provider_attempt_id": prompt.provider_attempt_id,
+                    "provider": prompt.provider, "model": prompt.model})
 
     def _prompt_reference(self, view, authorization):
         from .agent_prompt_evidence import store_prompt
@@ -197,12 +211,7 @@ class ContextTraceCollector:
     def authorize_build_opening(self, view, authorization):
         with self.fence.renewer._lock:
             prompt = self._prompt_reference(view, authorization)
-            authorized = _OBSERVATION.validate_python({
-                "kind": "provider_call", "sequence": prompt.sequence + 1,
-                "elapsed_ms": self.elapsed_ms, "outcome": "authorized",
-                "provider_attempt_id": authorization.provider_attempt_id,
-                "provider": authorization.provider, "model": authorization.model,
-            })
+            authorized = self._prompt_authorization(prompt)
             from application_state.agent_conversation.native_execution import uses_build_source_observation
             pending = uses_build_source_observation(self.fence.turn.graph_context_execution)
             options = {}
@@ -219,6 +228,14 @@ class ContextTraceCollector:
             )
             self.trace = trace
             return turn, fresh
+
+    def _prompt_authorization(self, prompt):
+        return _OBSERVATION.validate_python({
+            "kind": "provider_call", "sequence": prompt.sequence + 1,
+            "elapsed_ms": self.elapsed_ms, "outcome": "authorized",
+            "provider_attempt_id": prompt.provider_attempt_id,
+            "provider": prompt.provider, "model": prompt.model,
+        })
 
     def refresh_after_source_capture(self) -> None:
         """Atomic source receipt writes assign observation sequences in APP."""

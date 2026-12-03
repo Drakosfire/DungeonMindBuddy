@@ -107,6 +107,13 @@ def _save_trace(conn, trace: TurnContextTraceV1) -> None:
         raise ApplicationStateValidationError("trace exceeds the explicit 1 MiB per-attempt ceiling")
 
 
+def _matches_prompt_authorization(prompt, authorized):
+    return (type(prompt) is TracePromptReference and type(authorized) is TraceProviderCall
+            and authorized.outcome == "authorized" and authorized.sequence == prompt.sequence + 1
+            and (authorized.provider_attempt_id, authorized.provider, authorized.model)
+            == (prompt.provider_attempt_id, prompt.provider, prompt.model))
+
+
 def append_opening_prompt_locked(conn, turn, trace_id, prompt, authorized):
     row = _trace_row(conn, turn.turn_id, turn.attempt)
     if row is None:
@@ -118,10 +125,7 @@ def append_opening_prompt_locked(conn, turn, trace_id, prompt, authorized):
             or prompt.sequence != len(trace.observations)
             or authorized.sequence != prompt.sequence + 1):
         raise ApplicationStateConflictError("opening prompt trace is stale")
-    if (type(prompt) is not TracePromptReference or type(authorized) is not TraceProviderCall
-            or authorized.outcome != "authorized"
-            or (authorized.provider_attempt_id, authorized.provider, authorized.model)
-            != (prompt.provider_attempt_id, prompt.provider, prompt.model)
+    if (not _matches_prompt_authorization(prompt, authorized)
             or any(isinstance(item, TracePromptReference) and item.provider_attempt_id == prompt.provider_attempt_id
                    for item in trace.observations)):
         raise ApplicationStateValidationError("invalid opening prompt observations")
@@ -353,10 +357,15 @@ class TurnContextTraceStore:
         expected_revision: int, attempt: int, trace_id: UUID,
         observation: ContextTraceObservation,
         following_decisions: tuple[TraceContextDecision, ...] = (),
+        following_authorization: TraceProviderCall | None = None,
     ) -> TurnContextTraceV1:
         additions = (observation, *following_decisions)
         if following_decisions and any(type(item) is not TraceContextDecision for item in additions):
             raise ApplicationStateValidationError("Trace progress batching requires observational decisions")
+        if following_authorization is not None:
+            if following_decisions or not _matches_prompt_authorization(observation, following_authorization):
+                raise ApplicationStateValidationError("Trace prompt batching requires its matching authorization")
+            additions = (observation, following_authorization)
         prompt_attempt = (str(observation.provider_attempt_id)
                           if type(observation) is TracePromptReference else None)
         with self._unit_of_work(load_runtime_dsn()) as conn:
@@ -435,7 +444,7 @@ class TurnContextTraceStore:
                     })
                 _save_trace(conn, updated)
             except (ValueError, ApplicationStateValidationError) as exc:
-                if following_decisions:
+                if len(additions) > 1:
                     # The collector can preserve an admissible prefix using the
                     # single-observation path without first consuming the reserve.
                     raise ApplicationStateValidationError(str(exc)) from exc

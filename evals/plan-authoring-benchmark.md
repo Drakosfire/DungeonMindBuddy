@@ -9,6 +9,8 @@ assessment local.
 
 The [action and retrieval decision](../Docs/Design/DECISION-action-and-retrieval.md) governs acquisition and the direct paths to these actions.
 
+The [prepared request capture check](../Docs/Design/DECISION-action-and-retrieval.md#capture-the-prepared-request-and-its-authorization-activity-together) verifies one App append for the required exact prompt reference and its authorization activity on native dispatch. It covers prompt-only capture at the trace capacity boundary.
+
 The [saved-scene Play control](../Docs/Design/DECISION-action-and-retrieval.md#saved-scene-play-answers) checks that a chat answer restricted to the loaded scene uses the discussion action. A separate source-required control checks that an allowed external lookup still prepares World sources and Graph.
 
 The [locked batch-closure check](../Docs/Design/DECISION-action-and-retrieval.md#locked-selected-source-batch-closure) verifies that Build can close an already observed source batch with one pending owner validation, then replay the same closure without another append. The action and citation expectations still apply to the resulting packet.
