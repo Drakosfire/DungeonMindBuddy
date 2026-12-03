@@ -132,6 +132,8 @@ In the signed-in source-required Build trace, locked closure took **1,409.1 ms**
 
 The regression check is one pending owner validation per close with the same ordered evidence, verified writer packet and citation reopens. Exercise a fresh close, exact replay and refusal after stale state, revoked access or incomplete proof. [Shared producer](../../src/application_state/agent_conversation/native_batch_completion.py) · [Locked App path](../../src/application_state/agent_conversation/service.py)
 
+The deletion shipped in #5753. A fixed-response writer-off pair produced identical 6,746-byte requests with five Jev calls. The separate Stafl pair reopened identical citation content and excerpt digest. Production recorded one close with zero second owner bindings and the same 24 SELECT tags, two mutation tags and one commit as the earlier live witness. Recovery checks passed after both grant and observation. [Matched and production evidence](../Reports/REPORT-send-to-saved-reply-observability.md#after-removing-the-second-locked-owner-proof)
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.
