@@ -1,0 +1,5 @@
+# ONBOARD: Keep the account menu above surface controls
+
+Status: ACTIVE as a serial follow-up to [#5645](https://github.com/Drakosfire/DungeonMindBuddy/pull/5645), merged and deployed at `7d07524e2737485490b485fa45468a0dcb29ae69`. Branch `codex/onboard-account-menu-stacking` starts from fetched `origin/main`; no overlapping active navigation PR was found. The only product write is the compact navigation stylesheet; this handoff records the release evidence.
+
+The production smoke test found that opening the new account menu leaves Sign out behind the surface toolbar: the toolbar's stacking level is 30, while the open navigation is 1. Raise the navigation above that toolbar only while its account menu is open. Preserve the menu's size, native disclosure, sign-out guards and Escape behavior. Check actual hit testing over the toolbar and keyboard dismissal at desktop and 320px, including a fixture that reproduces the toolbar stacking context. Obtain independent exact-head review and follow merge and deployment gates.

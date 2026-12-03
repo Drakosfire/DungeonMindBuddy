@@ -148,7 +148,7 @@
 .app-nav-account__menu button { width: 100%; font: inherit; font-size: .8rem; text-align: left; }
 .app-nav-account__menu button:focus-visible { outline: 2px solid var(--ui-accent-action); outline-offset: 2px; }
 .app-nav-account__menu p { margin: .5rem 0 0; font-size: .8rem; }
-.app-site-nav:has(.app-nav-account[open]) { position: relative; z-index: 1; }
+.app-site-nav:has(.app-nav-account[open]) { position: relative; z-index: 31; }
 
 .app-nav-world-context .app-world-selector { display: flex; align-items: center; gap: 6px; }
 .app-nav-world-context .app-world-selector > .app-world-selector__create {
