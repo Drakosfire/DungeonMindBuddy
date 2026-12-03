@@ -323,7 +323,7 @@ def test_reader_fence_preserves_predecessor_play_receipt(application_state_dsn):
     assert after == before
 
 
-def test_play_checkpoint_reads_renewal_and_interruption_preserve_suffix(application_state_dsn):
+def test_play_checkpoint_reads_renewal_and_interruption_preserve_suffix(application_state_dsn, monkeypatch):
     from application_state.agent_conversation import repository as repo
 
     service, submission, _ = make_submission()
@@ -364,11 +364,28 @@ def test_play_checkpoint_reads_renewal_and_interruption_preserve_suffix(applicat
             conn, world_id=turn.world_id, turn_id=turn.turn_id,
             expected_revision=turn.revision, lease_seconds=60,
         ) is None
-        renewed = repo.renew_turn_claim(
-            conn, world_id=turn.world_id, turn_id=turn.turn_id,
+
+    def refuse_readback(conn, row):
+        assert row["revision"] == recovered.revision + 1
+        assert conn.execute(
+            "SELECT revision FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn.turn_id,),
+        ).fetchone() == (row["revision"],)
+        raise ApplicationStateValidationError("invalid renewed Turn")
+
+    def renew():
+        return service.renew_turn_claim(
+            turn.world_id, turn.conversation_id, turn.turn_id,
             expected_revision=recovered.revision, lease_seconds=60,
         )
-        assert renewed.graph_context_execution == execution
+
+    with monkeypatch.context() as patch:
+        patch.setattr(repo, "_turn_from_row", refuse_readback)
+        with pytest.raises(ApplicationStateValidationError, match="invalid renewed Turn"):
+            renew()
+    assert service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id) == recovered
+
+    renewed = renew()
+    assert renewed.graph_context_execution == execution
 
     with psycopg.connect(application_state_dsn) as conn:
         interrupted = repo.fail_claimed_turn(

@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Barrier
-from time import sleep
+from time import monotonic, sleep
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -58,6 +58,7 @@ from application_state.agent_conversation.types import (
 from application_state.cli import _current_and_head
 from application_state.errors import (
     ApplicationStateConflictError,
+    ApplicationStateNotFoundError,
     ApplicationStateValidationError,
 )
 
@@ -3208,7 +3209,10 @@ def test_interrupted_provider_attempt_can_retry_same_durable_turn(
 
 def test_turn_claim_renewal_expiry_reclaim_and_stale_fences(
     application_state_dsn: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from application_state.agent_conversation import repository as repo
+
     assert application_state_dsn
     service = AgentConversationService()
     world_id = "claim-renew-reclaim-world"
@@ -3260,13 +3264,35 @@ def test_turn_claim_renewal_expiry_reclaim_and_stale_fences(
     )
     assert pending.disposition == "pending"
 
-    renewed = service.renew_turn_claim(
-        world_id,
-        conversation.conversation_id,
-        accepted.turn_id,
-        expected_revision=first_claim.turn.revision,
-        lease_seconds=1,
-    )
+    with pytest.raises(ApplicationStateNotFoundError):
+        service.renew_turn_claim(
+            world_id,
+            uuid4(),
+            accepted.turn_id,
+            expected_revision=first_claim.turn.revision,
+        )
+    decode = repo._turn_from_row
+    decoded_revisions = []
+
+    def record_readback(conn, row):
+        decoded_revisions.append(row["revision"])
+        return decode(conn, row)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(repo, "_turn_from_row", record_readback)
+        renewed = service.renew_turn_claim(
+            world_id,
+            conversation.conversation_id,
+            accepted.turn_id,
+            expected_revision=first_claim.turn.revision,
+            lease_seconds=5,
+        )
+    assert decoded_revisions == [renewed.revision]
+    assert renewed == first_claim.turn.model_copy(update={
+        "revision": renewed.revision,
+        "updated_at": renewed.updated_at,
+        "claim_expires_at": renewed.claim_expires_at,
+    })
     assert renewed.revision == first_claim.turn.revision + 1
     stale_result = TurnResult(
         world_id=world_id,
@@ -3287,7 +3313,40 @@ def test_turn_claim_renewal_expiry_reclaim_and_stale_fences(
     with pytest.raises(ApplicationStateConflictError):
         service.fail_turn(stale_failure)
 
-    sleep(1.1)
+    import psycopg
+    from queue import Queue
+
+    renewal_pid = Queue()
+
+    def observe_transaction(conn, *, read_only):
+        assert not read_only
+        renewal_pid.put(conn.info.backend_pid)
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        with psycopg.connect(application_state_dsn) as holder:
+            holder.execute("SELECT turn_id FROM agent.turn WHERE turn_id=%s FOR UPDATE", (accepted.turn_id,))
+            renewal = worker.submit(
+                AgentConversationService(authorize_transaction=observe_transaction).renew_turn_claim,
+                world_id, conversation.conversation_id, accepted.turn_id,
+                expected_revision=renewed.revision,
+                lease_seconds=60,
+            )
+            pid = renewal_pid.get(timeout=3)
+            deadline = monotonic() + 3
+            while holder.info.backend_pid not in holder.execute(
+                "SELECT pg_blocking_pids(%s)", (pid,),
+            ).fetchone()[0]:
+                assert monotonic() < deadline, "renewal never waited on the held root"
+                sleep(0.01)
+            assert holder.execute("SELECT clock_timestamp() < %s", (renewed.claim_expires_at,)).fetchone()[0]
+            holder.execute(
+                "SELECT pg_sleep_until(%s + interval '10 milliseconds')",
+                (renewed.claim_expires_at,),
+            )
+        with pytest.raises(ApplicationStateConflictError, match="expired or fenced"):
+            renewal.result(timeout=3)
+    assert service.inspect_turn(world_id=world_id, turn_id=accepted.turn_id) == renewed
+
     reclaimed = service.claim_turn(
         world_id,
         conversation.conversation_id,
