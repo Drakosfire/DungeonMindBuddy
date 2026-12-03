@@ -166,7 +166,7 @@ it.each(["build", "plan", "play"] as const)("restores %s Send diagnostics retain
     const key = `dmb:reply-timing:v1:${surface}`;
     const snapshot = sessionStorage.getItem(key);
     expect(snapshot).not.toBeNull();
-    vi.spyOn(performance, "timeOrigin", "get").mockReturnValue(origin + 200);
+    const documentOrigin = vi.spyOn(performance, "timeOrigin", "get").mockReturnValue(origin + 200);
     now.mockReturnValue(50);
     const resume = (scope = "scope", turnId = "client") => BrowserReplyTiming.resume(surface, scope,
       [{checkpoint, turnId, conversationId:"conversation"}]);
@@ -177,13 +177,20 @@ it.each(["build", "plan", "play"] as const)("restores %s Send diagnostics retain
       {step:"committed-revision-request", serverRequestId:"a".repeat(32)},
       {step:"recovery-envelope", endMs:null},
     ]);
-    restored.idempotencyKey = "correlation";
-    restored.mark("first-reply-render", 45, "saved");
-    restored.mark("saved-reply-render", 50, "saved");
-    expect(restored.elapsedFromSend()?.find(row => row.phase === "first-reply-render")?.elapsedMs).toBe(40);
-    expect(restored.elapsedFromSend()?.find(row => row.phase === "saved-reply-render")?.elapsedMs).toBe(150);
+    restored.mark("context-ready", 40);
+    restored.retainBeforePageHide();
+    documentOrigin.mockReturnValue(origin + 400);
+    const reloadedAgain = resume()!;
+    expect(reloadedAgain.priorPageExitMs).toBe(150);
+    expect(reloadedAgain.elapsedFromSend()?.find(row => row.phase === "request-dispatch")?.elapsedMs).toBe(20);
+    expect(reloadedAgain.elapsedFromSend()?.find(row => row.phase === "context-ready")?.elapsedMs).toBe(140);
+    reloadedAgain.idempotencyKey = "correlation";
+    reloadedAgain.mark("first-reply-render", 45, "saved");
+    reloadedAgain.mark("saved-reply-render", 50, "saved");
+    expect(reloadedAgain.elapsedFromSend()?.find(row => row.phase === "first-reply-render")?.elapsedMs).toBe(40);
+    expect(reloadedAgain.elapsedFromSend()?.find(row => row.phase === "saved-reply-render")?.elapsedMs).toBe(350);
     const turn = {turn_id:"saved", idempotency_key:"correlation", provenance:{surface_id:surface}} as WorldAgentConversationHistoryTurn;
-    render(<TraceTabContext.Provider value="diagnostics"><BrowserReplyDiagnostics open timing={restored} turn={turn} conversationId="conversation" /></TraceTabContext.Provider>);
+    render(<TraceTabContext.Provider value="diagnostics"><BrowserReplyDiagnostics open timing={reloadedAgain} turn={turn} conversationId="conversation" /></TraceTabContext.Provider>);
     expect(screen.getByRole("region", {name:"Browser reply timing"})).toHaveTextContent("Saved reply rendered");
     expect(screen.getByRole("table", {name:"Browser Send preparation"})).toHaveTextContent("a".repeat(32));
     expect(resume("other")?.priorPageExitMs).toBeNull();

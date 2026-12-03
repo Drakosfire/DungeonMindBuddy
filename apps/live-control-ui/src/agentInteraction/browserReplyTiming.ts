@@ -179,6 +179,7 @@ export class BrowserReplyTiming {
       if (!match) return null;
       const timing = new BrowserReplyTiming(surface, scopeKey, match.candidate.turnId, match.sendAt, true);
       timing.conversationId = match.candidate.conversationId;
+      timing.reloadCheckpoint = match.checkpoint;
       timing.restorePriorPage(match.checkpoint);
       return timing;
     } catch {
