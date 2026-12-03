@@ -654,19 +654,42 @@ def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
         for i, (g, catalog, text, (eid, _)) in enumerate(zip(grants, catalogs[:len(grants)], texts, command, strict=True)))
 
 
-def authorize_direct_sources_locked(turn, *, grants):
+def _direct_source_owner(turn, admitted_pending_owner):
+    from .build_pending_native import read_source_authority
+
+    with storage_phase("native_source_event_owner"):
+        if admitted_pending_owner is None:
+            receipt, execution = _owner(turn)
+        else:
+            receipt, execution, settlement = admitted_pending_owner
+    with storage_phase("native_source_event_authority"):
+        authority = (read_source_authority(receipt, execution) if admitted_pending_owner is None
+                     else settlement.source_authority)
+        if not isinstance(authority, NativeCorpusAuthorityV1):
+            raise ValueError("Native body acquisition requires its available frozen source authority")
+    return receipt, execution, authority
+
+
+@storage_phase("native_source_event_selection")
+def _direct_source_selection(turn, execution):
+    from .build_pending_native import read_selection
+    from .native_execution import SurfaceNativeExecutionV1, uses_build_source_observation
+    from .native_retrieval import _current_selection_from_execution
+
+    if type(execution) is SurfaceNativeExecutionV1 or uses_build_source_observation(execution):
+        return _current_selection_from_execution(execution)
+    return read_selection(turn)
+
+
+def authorize_direct_sources_locked(turn, *, grants, _admitted_pending_owner=None):
     """Authorize one consecutive batch under the same acknowledged selection."""
     from .native_corpus import NativeDirectSourceAuthorizedV1, native_direct_source_handle
     from .native_context import SurfaceNativeContextReceiptV1
     from .native_execution import uses_build_source_observation
-    from .build_pending_native import read_source_authority
-    from .build_pending_native import read_selection as current_selection
-    with storage_phase("native_source_event_owner"):
-        receipt, execution = _owner(turn, require_source=True)
+
+    receipt, execution, authority = _direct_source_owner(turn, _admitted_pending_owner)
     if type(receipt) is not SurfaceNativeContextReceiptV1 and not uses_build_source_observation(execution):
         raise ValueError("Direct source selection requires its actual native owner")
-    with storage_phase("native_source_event_authority"):
-        authority = read_source_authority(receipt, execution)
     fields = {"event_id", "source_artifact_id", "source_revision_id", "content_sha256"}
     if not isinstance(grants, tuple) or not grants or any(type(row) is not dict or set(row) != fields for row in grants):
         raise ValueError("Direct source grants require a nonempty closed batch")
@@ -674,8 +697,7 @@ def authorize_direct_sources_locked(turn, *, grants):
         row["source_artifact_id"], row["source_revision_id"], row["content_sha256"]) for row in grants]
     if len({row["event_id"] for row in grants}) != len(grants) or len(set(handles)) != len(handles):
         raise ValueError("Direct source batch repeats a grant or source")
-    with storage_phase("native_source_event_selection"):
-        selection = current_selection(turn)
+    selection = _direct_source_selection(turn, execution)
     if selection.operation != "select_candidates" or any(handle not in selection.selected_handles for handle in handles):
         raise ValueError("Direct source batch differs from its acknowledged selection")
     positions = [selection.selected_handles.index(handle) for handle in handles]
@@ -723,10 +745,7 @@ def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read
 
 def observe_direct_sources_locked(turn, *, reads, _admitted_pending_owner=None):
     """Settle a committed direct group, or its known prefix after a read error."""
-    from .build_pending_native import read_selection, read_source_authority
     from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, native_direct_source_handle
-    from .native_execution import SurfaceNativeExecutionV1, uses_build_source_observation
-    from .native_retrieval import _current_selection_from_execution
 
     fields = {'event_id', 'authorization_event_id', 'result'}
     if type(reads) is not tuple or not reads or any(type(row) is not dict or set(row) != fields for row in reads):
@@ -736,21 +755,8 @@ def observe_direct_sources_locked(turn, *, reads, _admitted_pending_owner=None):
     if any(type(value) is not UUID for value in event_ids + auth_ids) or (
             len(set(event_ids)) != len(reads) or len(set(auth_ids)) != len(reads)):
         raise ValueError('Direct source outcomes repeat or change an event identity')
-    with storage_phase("native_source_event_owner"):
-        if _admitted_pending_owner is None:
-            receipt, execution = _owner(turn, require_source=True)
-        else:
-            receipt, execution, settlement = _admitted_pending_owner
-            if not isinstance(settlement.source_authority, NativeCorpusAuthorityV1):
-                raise ValueError("Native body acquisition requires its available frozen source authority")
-    with storage_phase("native_source_event_selection"):
-        if type(execution) is SurfaceNativeExecutionV1 or uses_build_source_observation(execution):
-            selection = _current_selection_from_execution(execution)
-        else:
-            selection = read_selection(turn)
-    with storage_phase("native_source_event_authority"):
-        authority = (read_source_authority(receipt, execution) if _admitted_pending_owner is None
-                     else settlement.source_authority)
+    _, execution, authority = _direct_source_owner(turn, _admitted_pending_owner)
+    selection = _direct_source_selection(turn, execution)
     events = {event.event_id: event for event in execution.events}
     grants = tuple(events.get(auth_id) for auth_id in auth_ids)
     if selection.operation != 'select_candidates' or any(

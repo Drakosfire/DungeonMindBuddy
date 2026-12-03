@@ -5388,6 +5388,52 @@ def test_pending_native_direct_source_uses_settlement_and_existing_exact_body_va
         assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
 
 
+@pytest.mark.parametrize('failure, message', [
+    ('selection', 'differs from its acknowledged selection'),
+    ('access', 'Current App access does not authorize'),
+    ('expired', 'stale or expired claim'),
+])
+def test_closed_pending_direct_source_grant_refuses_before_append(monkeypatch, failure, message):
+    from datetime import timedelta
+    from application_state.agent_conversation import build_pending_native, native_corpus, native_retrieval
+    from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
+    from application_state.errors import ApplicationStateError
+    from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
+    from tests.test_surface_native_execution import choice, controller, outcomes
+
+    with pending_source_runtime_case(monkeypatch) as (state, adapter, _):
+        assert prepare_pending_native_source(adapter)
+        receipt, execution = native_retrieval.owner(state.turn)
+        authority, _ = build_pending_native.prepared_pending_source(receipt, execution)
+        target = {'source_artifact_id': 'fixture-artifact', 'source_revision_id': 'fixture-revision', 'content_sha256': 'a' * 64}
+        selected_source = target | {'source_artifact_id': 'different-artifact'} if failure == 'selection' else target
+        handle = native_corpus.native_direct_source_handle(authority, **selected_source)
+        auth = controller('build', execution.policy, sequence=len(execution.events), semantic=False)
+        selected = choice(receipt, execution, auth, auth.sequence + 3, 'select_candidates', (handle,))
+        execution = execution.model_copy(update={'events': [*execution.events, auth, *outcomes(auth, auth.sequence + 1), selected]})
+        state.turn = t.Turn.model_validate_json(state.turn.model_copy(update={'graph_context_execution': execution}).model_dump_json(by_alias=True))
+        if failure == 'expired':
+            state.now += timedelta(hours=1)
+
+        reuse = []
+        admit = build_pending_native.pending_native_owner
+
+        def track_owner(turn, *, reuse_locked_turn=False):
+            reuse.append(reuse_locked_turn)
+            return admit(turn, reuse_locked_turn=reuse_locked_turn)
+
+        monkeypatch.setattr(build_pending_native, 'pending_native_owner', track_owner)
+        before = state.turn.model_dump_json(), state.persisted
+        access = PendingBuildWorldAccess(state.turn.world_id, lambda _: True if failure == 'access' else None)
+        with pytest.raises(ApplicationStateError, match=message):
+            state.service.authorize_native_direct_sources(state.turn.world_id, state.turn.conversation_id,
+                state.turn.turn_id, expected_revision=state.turn.revision, expected_attempt=state.turn.attempt,
+                authorize_current_access=access, grants=({'event_id': uuid4(), **target},))
+        assert (state.turn.model_dump_json(), state.persisted) == before
+        assert reuse == ([] if failure == 'expired' else [True])
+        assert not state.query_reopens
+
+
 @pytest.mark.parametrize('record_kind', ['direct', 'statement', 'assertion'])
 @pytest.mark.parametrize('failure', [None, 'pointer', 'access', 'expired', 'successor', 'access_after', 'prefix_changed', 'expiry_after', 'cas', 'grant', 'generic', 'producer'])
 def test_pending_native_materialization_checks_live_owner_and_never_reopens_replay(monkeypatch, record_kind, failure):

@@ -3179,7 +3179,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     logs = []
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
                         lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
-    locked_ballot_bindings, locked_source_bindings = [], []
+    locked_admissions, locked_source_observations = [], []
     native_owner = build_pending_native.pending_native_owner
 
     def compare_locked_ballot_binding(turn, *, reuse_locked_turn=False):
@@ -3189,9 +3189,9 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
             assert binding[1] is turn.graph_context_execution
             assert binding == native_owner(turn)
             if type(turn.graph_context_execution.events[-1]) is t.NativeDirectSourceAuthorizedV1:
-                locked_source_bindings.append(turn.revision)
+                locked_source_observations.append(turn.revision)
             else:
-                locked_ballot_bindings.append(turn.revision)
+                locked_admissions.append(turn.revision)
         return binding
 
     monkeypatch.setattr(build_pending_native, 'pending_native_owner', compare_locked_ballot_binding)
@@ -3471,15 +3471,17 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert case.response.status_code == 200, case.response.text
     trace, = [row for row in logs if row.get('jev_transport')]
     assert_direct_source_app_timing(trace, pending_build=True)
-    ballot_operations = {'authorize_pending_native_retrieval', 'record_pending_native_selection'}
-    assert len(locked_ballot_bindings) == sum(row['operation'] in ballot_operations for row in trace['app_storage'])
-    assert locked_ballot_bindings
+    admission_operations = {
+        'authorize_pending_native_retrieval', 'record_pending_native_selection', 'authorize_native_direct_sources',
+    }
+    assert len(locked_admissions) == sum(row['operation'] in admission_operations for row in trace['app_storage'])
+    assert locked_admissions
     rows = trace['retrieval_work']
     selections = [row for row in trace['app_storage'] if row['operation'] == 'record_pending_native_selection']
     assert len(guarded_selections) == len(selections)
     assert all(event.outcome == "response_received" for event in guarded_selections)
     assert len(guarded_writers) == 1
-    assert len(guarded_sources) == len(locked_source_bindings) == 1
+    assert len(guarded_sources) == len(locked_source_observations) == 1
     [direct_observation] = [row for row in trace['app_storage'] if row['operation'] == 'observe_native_direct_sources']
     assert 'turn_decode_validation' not in direct_observation['metrics']
     assert all('turn_decode_validation' not in row['metrics'] for row in selections)
