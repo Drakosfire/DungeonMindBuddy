@@ -19,6 +19,7 @@ from apps.live_control_server.services.agent_play_surface_context import resolve
 from apps.live_control_server.services.agent_surface_context import render_agent_surface_context
 from apps.live_control_server.services.plan_playable_body_target import _strip_frontmatter, _line_blocks, _root_markers, _attached_heading
 from apps.live_control_server.services.play_run_edition_structure import structure_signature
+from apps.live_control_server.services.tiptap_markdown_write import BUNDLED_STARTER_ILLUSTRATION
 from apps.live_control_server.services.workspace_document_registry import get_committed_playable_revision
 from bootstrap_env import load_dungeonmindbuddy_dotenv
 from model_policy import load_buddy_model_policy
@@ -38,6 +39,7 @@ Use ordinary Markdown, including tables.
 Preserve media unless the GM asks to change it. You may change captions, width/collapsed
 presentation, placement or remove an existing media reference as requested. Use only
 existing dmb-media references supplied here; do not invent image IDs or external images.
+Carry forward any bundled illustration already in the scene unless asked to remove it.
 Do not add HTML, executable content, frontmatter, scenes, Beats or new graph facts.
 Identify invented story details as assumptions. If unable, give cannot_complete_reason.
 """ + SEMANTIC_BLOCK_WRITING
@@ -93,8 +95,13 @@ def build_candidate(markdown: str, scene_id: str, replacement: str, *, admitted_
         raise ValueError("Proposed session copy exceeds 1 MiB UTF8")
     if structure_signature(candidate) != structure_signature(markdown):
         raise ValueError("The proposal changes the sealed scene structure or headings")
-    before_images = _images(markdown[start:end]) if admitted_media is None else admitted_media
-    if any(src not in before_images or not src.startswith("dmb-media:") for src in _images(replacement)):
+    before_images = _images(markdown[start:end])
+    allowed_images = {
+        src for src in (before_images if admitted_media is None else admitted_media)
+        if src.startswith("dmb-media:")
+    }
+    allowed_images.update(before_images & {BUNDLED_STARTER_ILLUSTRATION})
+    if _images(replacement) - allowed_images:
         raise ValueError("The proposal introduces an image outside the admitted session context")
     before_html = {token.content for token in MarkdownIt("commonmark", {"html": True}).parse(markdown[start:end]) if token.type == "html_block"}
     for token in MarkdownIt("commonmark", {"html": True}).parse(replacement):

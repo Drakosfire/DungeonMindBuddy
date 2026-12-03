@@ -21,8 +21,8 @@ own World.
 2. In Build, type directly into the untitled page. Give it a title and write
    a short opening with a clue and a decision the party can make. Choose
    **Save page** to create it in your World.
-   **Insert table** and the **!Blocks** put editable examples on the page.
-   **Add image** opens Image Studio when it’s available in your World.
+   The page starts with an illustration, a clue table, and five example
+   **!Blocks**. Edit or delete them as you write.
 3. Wait for **Saved**, then reopen the page with **Open document**. Check that
    your clue and decision are there.
 

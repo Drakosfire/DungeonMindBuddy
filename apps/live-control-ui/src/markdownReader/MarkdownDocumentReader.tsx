@@ -23,6 +23,9 @@ import { parseMarkdownAst } from "../tiptap/markdown/parseMarkdownAst";
 import { splitLeadingYamlFrontmatter, stripLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { createHeadingIdRegistry, extractPlainTextFromPhrasing, type HeadingIdRegistry } from "./markdownReaderHeadingId";
 import { classifyImageUrl, classifyLinkUrl } from "./markdownReaderUrlPolicy";
+import { STARTER_ILLUSTRATION, starterIllustrationMarkdown } from "../media/mediaReferences";
+import millAtDusk from "../home/mill-at-dusk.webp";
+import "../tiptap/extensions/StarterIllustration.css";
 
 export interface MarkdownSourceLineTarget {
   /** 1-based full saved-source line (includes YAML frontmatter). */
@@ -258,6 +261,9 @@ function renderSafeLink(args: {
 
 function renderImage(node: Image, key: string): ReactNode {
   const alt = node.alt ?? "";
+  if (node.url === STARTER_ILLUSTRATION && !node.title && starterIllustrationMarkdown(alt)) {
+    return <img key={key} className="document-starter-illustration" src={millAtDusk} alt={alt} loading="lazy" />;
+  }
   const kind = classifyImageUrl(node.url);
   if (kind === "safe_http") {
     return (

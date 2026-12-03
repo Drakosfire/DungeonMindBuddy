@@ -5,10 +5,11 @@ import { createPortal } from "react-dom";
 import { SavedPdfCitation, SavedPdfCitationWorld } from "./SavedPdfCitation";
 import { parseAssertionPdfCitationId } from "../tiptap/references/runbookReferences";
 import { SavedMediaImage } from "../media/SavedMediaImage";
-import { imagePresentation, MEDIA_ASSET_ID } from "../media/mediaReferences";
+import { imagePresentation, MEDIA_ASSET_ID, starterIllustrationMarkdown } from "../media/mediaReferences";
 import { generateHTML, mergeAttributes, Node, type AnyExtension, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { CalloutNode } from "../tiptap/extensions/CalloutNode";
+import { StarterIllustration } from "../tiptap/extensions/StarterIllustration";
 import { DECISION_CONSEQUENCE_EXTENSIONS } from "../tiptap/extensions/DecisionConsequenceNode";
 import { PLAN_TABLE_EXTENSIONS } from "../tiptap/extensions/planTableExtensions";
 import { PlayableElementHeadingAttributes } from "../tiptap/extensions/PlayableElementHeadingAttributes";
@@ -83,7 +84,7 @@ function mediaImageExtension(): AnyExtension {
 function readOnlyBodyExtensions(activatable: boolean): AnyExtension[] {
   return [StarterKit, PreparedTableNode, WebSourceLink, PlayableElementHeadingAttributes, CalloutNode,
     ...DECISION_CONSEQUENCE_EXTENSIONS, ...PLAN_TABLE_EXTENSIONS, READ_ONLY_RUNBOOK_REFERENCE,
-    graphNodeReferenceExtension(activatable), mediaImageExtension()];
+    graphNodeReferenceExtension(activatable), mediaImageExtension(), StarterIllustration];
 }
 
 const READ_ONLY_BODY_EXTENSIONS = readOnlyBodyExtensions(false);
@@ -113,6 +114,9 @@ function unsupportedBodyContentReason(content: readonly JSONContent[]): string |
     }
     if ("src" in attrs || "href" in attrs) return "unsupported URL-bearing node";
 
+    if (record.type === "starterIllustration" && !starterIllustrationMarkdown(attrs.alt)) {
+      return "invalid built-in illustration";
+    }
     if (record.type === "mediaImage") {
       if (typeof attrs.assetId !== "string" || !MEDIA_ASSET_ID.test(attrs.assetId)
         || typeof attrs.alt !== "string") return "malformed saved media reference";

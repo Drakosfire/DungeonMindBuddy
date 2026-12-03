@@ -84,6 +84,17 @@ function imageBody(assetId = assetA, alt = "Edge map"): JSONContent[] {
 describe("ReadOnlyBodyContent saved media projection", () => {
   beforeEach(() => { vi.mocked(authenticatedApiFetch).mockReset(); });
 
+  it("shows the bundled illustration without fetching managed media", () => {
+    const { doc } = markdownToTiptapDoc("![Mill at dusk](dmb-illustration:mill-at-dusk)");
+    const { rerender } = render(<ReadOnlyBodyContent content={doc.content} />);
+    expect(screen.getByRole("img", { name: "Mill at dusk" })).toHaveClass("document-starter-illustration");
+    expect(vi.mocked(authenticatedApiFetch)).not.toHaveBeenCalled();
+    rerender(<ReadOnlyBodyContent content={[{type: "paragraph", content: [{
+      type: "starterIllustration", attrs: { alt: "Unexpected URL", src: "https://example.com/image.webp" },
+    }]}]} />);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+
   it("renders repeated saved images from real Markdown independently, preserving surrounding blocks and source", async () => {
     const user = userEvent.setup();
     vi.mocked(authenticatedApiFetch).mockResolvedValue(metadata());

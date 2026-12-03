@@ -176,6 +176,17 @@ def test_editor_table_admission_allows_only_bare_line_breaks():
     assert markdown_lossy_diagnostics("| A |\n| --- |\n| One<br onclick='x'>Two |", allow_editor_tables=True)
 
 
+def test_editor_admits_only_the_exact_bundled_illustration():
+    assert not markdown_lossy_diagnostics("![The old mill](dmb-illustration:mill-at-dusk)")
+    for image in (
+        "![The old mill](dmb-illustration:other)",
+        "![The old mill](https://example.com/mill.webp)",
+        "![](dmb-illustration:mill-at-dusk)",
+        '![The old mill](dmb-illustration:mill-at-dusk "Unexpected title")',
+    ):
+        assert markdown_lossy_diagnostics(image)
+
+
 def test_worldbuilding_prepare_commit_round_trip(tmp_path: Path) -> None:
     record = create_page_fixture(
         tmp_path,

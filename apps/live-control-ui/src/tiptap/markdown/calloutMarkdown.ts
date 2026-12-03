@@ -1,7 +1,7 @@
 import {parseWorkPlanFence,workPlanFence,workPlanIdentity} from "../../surface/workPlans/workPlanReference";
 import {parseTableFence} from "../../preparedTables/tableGrammar";
 import { webSourceHref, validWebSourceTitle } from "./webSourceHref";
-import { mediaMarkdown } from "../../media/mediaReferences";
+import { mediaMarkdown, starterIllustrationMarkdown } from "../../media/mediaReferences";
 import {
   normalizeRunbookReferenceAttrs,
   runbookReferenceHref,
@@ -179,6 +179,7 @@ function inlineMarkdown(node: JsonNode): string {
     );
   }
   if (node.type === "mediaImage") return mediaMarkdown(String(node.attrs?.assetId ?? ''), String(node.attrs?.alt ?? ''), node.attrs?.width, node.attrs?.collapsed);
+  if (node.type === "starterIllustration") return starterIllustrationMarkdown(node.attrs?.alt) ?? "";
   if (node.type === "hardBreak") return "\\\n";
   if (node.type === "runbookReference") {
     // In-memory attrs are semantic after versioned load migration.
@@ -320,6 +321,7 @@ function serializeNode(node: JsonNode): string {
     case "hardBreak":
       return "\\\n";
     case "mediaImage":
+    case "starterIllustration":
     case "runbookReference":
     case "graphNodeReference":
       return inlineMarkdown(node);

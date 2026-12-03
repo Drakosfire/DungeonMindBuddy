@@ -1,6 +1,6 @@
 import {parseWorkPlanFence,workPlanIdentity} from "../../surface/workPlans/workPlanReference";
 import {parseTableFence} from "../../preparedTables/tableGrammar";
-import { mediaMarkdown } from "../../media/mediaReferences";
+import { mediaMarkdown, starterIllustrationMarkdown } from "../../media/mediaReferences";
 import { webSourceHref, validWebSourceTitle } from "./webSourceHref";
 import {
   playableSerializationFailures,
@@ -25,7 +25,7 @@ type JsonMark = {
   attrs?: Record<string, unknown> | null;
 };
 
-const INLINE_NODE_TYPES = new Set(["text", "runbookReference", "graphNodeReference", "mediaImage", "hardBreak"]);
+const INLINE_NODE_TYPES = new Set(["text", "runbookReference", "graphNodeReference", "mediaImage", "starterIllustration", "hardBreak"]);
 const CALLOUT_CHILD_TYPES = new Set([
   "paragraph",
   "heading",
@@ -150,6 +150,11 @@ export function semanticMarkdownSerializationDiagnostics(
               type,
             ));
           }
+        }
+        return;
+      case "starterIllustration":
+        if (!starterIllustrationMarkdown(node.attrs?.alt) || Object.keys(node.attrs ?? {}).some(key => key !== "alt")) {
+          diagnostics.push(warning("Invalid starter illustration reference.", type));
         }
         return;
       case "mediaImage":

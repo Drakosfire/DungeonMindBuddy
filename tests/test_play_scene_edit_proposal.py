@@ -176,6 +176,22 @@ def test_existing_media_presentation_can_change_without_new_media_identity():
     assert "width=70 collapsed=true" in result["candidate_markdown"]
 
 
+def test_scene_prose_edit_can_keep_its_bundled_illustration():
+    original = (
+        "<!-- dmb-playable-element:v2 kind=beat id=beat:road -->\n## Road\n\n"
+        "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\n"
+        "The gate waits.\n"
+    )
+    illustration = "![The old mill](dmb-illustration:mill-at-dusk)"
+    replacement = f"The gate is open.\n\n{illustration}"
+    candidate = service.build_candidate(
+        f"{original}\n{illustration}\n", "scene:gate", replacement, admitted_media=set(),
+    )
+    assert candidate["candidate_markdown"].endswith(f"{replacement}\n\n")
+    with pytest.raises(ValueError, match="outside the admitted"):
+        service.build_candidate(original, "scene:gate", replacement)
+
+
 def test_scene_can_reuse_a_saved_media_reference_in_its_admitted_beat_context():
     media = "dmb-media:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     original = f'<!-- dmb-playable-element:v2 kind=beat id=beat:road -->\n## Road\n\n![Area map]({media})\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nThe gate waits.\n'

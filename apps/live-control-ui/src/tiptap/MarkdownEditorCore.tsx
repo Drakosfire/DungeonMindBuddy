@@ -15,6 +15,7 @@ import { RunbookReferenceNode } from "./extensions/RunbookReferenceNode";
 import { WebSourceLink } from "./extensions/WebSourceLink";
 
 import { MediaImageNode } from "./extensions/MediaImageNode";
+import { StarterIllustration } from "./extensions/StarterIllustration";
 
 export const DEFAULT_MARKDOWN_EDITOR_EXTENSIONS: AnyExtension[] = [
   StarterKit,
@@ -28,6 +29,7 @@ export const DEFAULT_MARKDOWN_EDITOR_EXTENSIONS: AnyExtension[] = [
   RunbookReferenceNode,
   GraphNodeReferenceNode,
   MediaImageNode,
+  StarterIllustration,
 ];
 
 const NO_EXTRA_EXTENSIONS: AnyExtension[] = [];
