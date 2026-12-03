@@ -22,7 +22,7 @@ from typing import Any, Iterator, Literal
 
 from apps.live_control_server.services.agent_turn_http_timing import trace_log_phase
 from apps.live_control_server.services.hermes_graph_agent_contract import MAX_ID_CHARS
-from application_state.storage_observation import STORAGE_METRIC_NAMES, observe_storage
+from application_state.storage_observation import STORAGE_METRIC_NAMES, StorageIntervals, observe_storage
 from llm.planner_pricing import usage_cost_usd
 
 SCHEMA = "dmb_agent_turn_trace_v1"
@@ -48,6 +48,10 @@ MAX_APP_STORAGE_OPERATIONS = 96
 # Keep bounded collection headroom while enforcing the combined log byte limit.
 MAX_RETRIEVAL_WORK_INTERVALS = 128
 CLAIM_LOCK_WAIT_RESOLUTION_SECONDS = 0.0001
+_APP_STORAGE_INTERVAL_OPERATIONS = frozenset({
+    "authorize_native_direct_sources",
+    "observe_native_direct_sources",
+})
 
 _WRITER_WORK_OPERATIONS = frozenset({
     "build_writer_selection_response_settlement",
@@ -695,6 +699,31 @@ def _discard_latest_supplemental_work(
     return None
 
 
+def _retained_app_operation(row: Mapping[str, Any]) -> dict[str, Any]:
+    out = _log_scalars(row, _WORK_INTERVAL_KEYS) | {
+        "metrics": {name: _log_scalars(value, ("count", "failures", "elapsed_ms"))
+                    for name, value in row["metrics"].items() if name in STORAGE_METRIC_NAMES},
+    }
+    if row.get("operation") not in _APP_STORAGE_INTERVAL_OPERATIONS:
+        return out
+    count = row.get("storage_interval_count")
+    if type(count) is not int or count < 0:
+        return out
+    out["storage_interval_count"] = count
+    intervals = {
+        name: [
+            [start, end, failed] for start, end, failed in group
+            if type(start) in (int, float) and type(end) in (int, float)
+            and math.isfinite(start) and math.isfinite(end) and 0 <= start <= end
+            and type(failed) is bool
+        ]
+        for name, group in row.get("storage_intervals", {}).items() if name in STORAGE_METRIC_NAMES
+    }
+    if intervals:
+        out["storage_intervals"] = intervals
+    return out
+
+
 def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
     """Log-only allowlist. The HTTP trace contract is unchanged."""
     out = _log_scalars(trace, (
@@ -751,15 +780,12 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
         if len(out["retrieval_work"]) != intervals:
             out["retention"]["complete"] = False
     if operations := trace.get("app_storage_operation_count", 0):
-        out["app_storage"] = [
-            _log_scalars(row, _WORK_INTERVAL_KEYS) | {
-                "metrics": {name: _log_scalars(value, ("count", "failures", "elapsed_ms"))
-                            for name, value in row["metrics"].items() if name in STORAGE_METRIC_NAMES},
-            }
-            for row in trace.get("app_storage", ())
-        ]
+        out["app_storage"] = [_retained_app_operation(row) for row in trace.get("app_storage", ())]
         out["retention"]["original_app_storage_operations"] = operations
-        if len(out["app_storage"]) != operations:
+        if len(out["app_storage"]) != operations or any(
+            sum(map(len, row.get("storage_intervals", {}).values())) != row.get("storage_interval_count", 0)
+            for row in out["app_storage"]
+        ):
             out["retention"]["complete"] = False
     # Error fallback's empty call list does not establish absence of dispatch.
     if trace.get("status") != "ok" and not calls:
@@ -772,6 +798,13 @@ def retained_trace_payload(trace: Mapping[str, Any]) -> dict[str, Any]:
     if out["retention"]["complete"]:
         out["retention"]["complete"] = False
         encoded_bytes += 1  # The JSON literal false is one byte longer than true.
+
+    # Keep the count when supplemental detail cannot fit alongside the existing timeline.
+    for row in reversed(out.get("app_storage", ())):
+        if (detail := row.pop("storage_intervals", None)) is not None:
+            encoded_bytes -= len(',"storage_intervals":') + len(trace_json_bytes(detail).encode("utf-8"))
+            if encoded_bytes <= MAX_LOG_BYTES:
+                return out
 
     # Supplemental detail must not displace the established timeline near the log cap.
     work = out.get("retrieval_work", [])
@@ -863,7 +896,8 @@ class AgentTurnTraceBuilder:
         """Measure one App operation without duplicating thread-local nested scopes."""
         started = time.monotonic()
         failed = False
-        with observe_storage() as metrics:
+        intervals = StorageIntervals() if operation in _APP_STORAGE_INTERVAL_OPERATIONS else None
+        with observe_storage(intervals=intervals) as metrics:
             try:
                 yield
             except BaseException:
@@ -875,15 +909,27 @@ class AgentTurnTraceBuilder:
                     with self._app_storage_lock:
                         self._app_storage_operation_count += 1
                         if len(self._app_storage) < MAX_APP_STORAGE_OPERATIONS:
-                            self._app_storage.append({
+                            precision = 3 if intervals is not None else 1
+                            row = {
                                 "operation": operation,
-                                "start_offset_ms": round((started - self._started_mono) * 1000, 1),
-                                "end_offset_ms": round((ended - self._started_mono) * 1000, 1),
+                                "start_offset_ms": round((started - self._started_mono) * 1000, precision),
+                                "end_offset_ms": round((ended - self._started_mono) * 1000, precision),
                                 "failed": failed,
                                 "metrics": {name: {"count": metric.count, "failures": metric.failures,
                                                    "elapsed_ms": round(metric.elapsed_ns / 1_000_000, 1)}
                                             for name, metric in metrics.items()},
-                            })
+                            }
+                            if intervals is not None:
+                                origin = round(self._started_mono * 1_000_000_000)
+                                detail = {}
+                                for name, start, end, interval_failed in intervals.rows:
+                                    detail.setdefault(name, []).append([
+                                        round((start - origin) / 1_000_000, 3),
+                                        round((end - origin) / 1_000_000, 3),
+                                        interval_failed,
+                                    ])
+                                row.update(storage_interval_count=intervals.count, storage_intervals=detail)
+                            self._app_storage.append(row)
 
     def observe_writer_timing(
         self, milestone: WriterTimingMilestone, *, attempt_id: str, authorization_id: str, streaming: bool,

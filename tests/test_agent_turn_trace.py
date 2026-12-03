@@ -652,6 +652,12 @@ def assert_direct_source_app_timing(trace, *, pending_build):
             assert "native_source_access" not in metrics
         for name, count in expected.items():
             assert metrics[name]["count"] == count and metrics[name]["failures"] == 0
+        intervals = row["storage_intervals"]
+        assert row["storage_interval_count"] == sum(map(len, intervals.values()))
+        for name, group in intervals.items():
+            assert metrics[name]["count"] == len(group)
+            assert all(row["start_offset_ms"] <= start <= end <= row["end_offset_ms"] and not failed
+                       for start, end, failed in group)
 
 
 def assert_app_base_reply_acceptance(trace, *, pending_build=False):
@@ -870,6 +876,51 @@ def test_app_storage_is_log_only_bounded_and_never_double_counts_nested_scopes(m
     assert completion['operation'] == 'writer_completion' and completion['failed']
     assert completion['metrics']['turn_decode_validation']['failures'] == 1
     assert capture['start_offset_ms'] <= capture['end_offset_ms'] <= completion['start_offset_ms']
+
+
+@pytest.mark.parametrize("limit", [2, 192])
+def test_direct_source_app_child_intervals_are_bounded_and_yield_to_base_trace(monkeypatch, limit):
+    from types import SimpleNamespace
+
+    from application_state import storage_observation as storage
+    from apps.live_control_server.services import agent_turn_trace as module
+
+    logs = []
+    monkeypatch.setattr(module, "emit_baseline_trace_log", logs.append)
+    monkeypatch.setattr(storage, "MAX_STORAGE_INTERVALS", limit)
+    host_ticks = iter((10.0, 11.0, 13.0, 20.0))
+    storage_ticks = iter((12, 13, 14, 15, 16, 17, 18, 19))
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: next(host_ticks, 21.0)))
+    monkeypatch.setattr(storage, "monotonic_ns", lambda: next(storage_ticks) * 1_000_000_000)
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="client",
+        runtime="test", backend="test", mode="graph")
+    with pytest.raises(ValueError):
+        with trace.measure_app_storage("authorize_native_direct_sources"), storage.storage_phase("locked_load"):
+            with trace.measure_app_storage("nested"), storage.storage_phase("sql_select"):
+                pass
+            with storage.storage_phase(PRIVACY_SENTINEL):
+                pass
+            with storage.storage_phase("turn_decode_validation"):
+                raise ValueError(PRIVACY_SENTINEL)
+    assert "app_storage" not in trace.finalize_and_log(status="error")
+    [raw] = logs
+    saved = module.retained_trace_payload(raw)
+    [row] = saved["app_storage"]
+    assert row["failed"] is True and row["storage_interval_count"] == 3
+    assert row["start_offset_ms"] == 1000.0 and row["end_offset_ms"] == 10000.0
+    assert row["storage_intervals"]["sql_select"] == [[3000.0, 4000.0, False]]
+    assert row["storage_intervals"]["turn_decode_validation"] == [[7000.0, 8000.0, True]]
+    assert ("locked_load" in row["storage_intervals"]) is (limit == 192)
+    assert saved["retention"]["complete"] is (limit == 192)
+    assert PRIVACY_SENTINEL not in trace_json_bytes(saved)
+
+    row.pop("storage_intervals")
+    saved["retention"]["complete"] = False
+    byte_limit = len((module.LOG_EVENT + " " + trace_json_bytes(saved)).encode())
+    monkeypatch.setattr(module, "MAX_LOG_BYTES", byte_limit)
+    trimmed = module.retained_trace_payload(raw)
+    assert trimmed == saved
+    assert len((module.LOG_EVENT + " " + trace_json_bytes(trimmed)).encode()) == byte_limit
 
 
 def test_failed_log_attempt_does_not_change_response_or_repeat(monkeypatch):
