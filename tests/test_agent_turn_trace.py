@@ -634,6 +634,14 @@ def test_supplemental_intervals_yield_to_existing_stages_near_trace_limits(monke
     assert compact["retention"]["complete"] is False
 
 
+def assert_app_base_reply_acceptance(trace):
+    [completion] = [row for row in trace["app_storage"] if row["operation"] == "writer_completion"]
+    assert not completion["failed"]
+    for name in ("native_completion_output_verification", "completion_binding_validation", "write_readback"):
+        metric = completion["metrics"][name]
+        assert metric["count"] == 1 and metric["failures"] == 0
+
+
 def assert_writer_completion_trace(trace):
     app = trace["app_storage"]
     [draft] = [row for row in app if row["operation"] == "writer_draft_capture"]
