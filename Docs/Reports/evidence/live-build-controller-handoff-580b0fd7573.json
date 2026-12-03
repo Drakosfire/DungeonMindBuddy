@@ -1,0 +1,179 @@
+{
+  "trace_id": "agent-trace-6697f3fd0481",
+  "serving_revision": "580b0fd7573630bf1f3c936e48c4a9c1b256c3fb",
+  "original_retention": {
+    "complete": true,
+    "original_app_storage_operations": 49,
+    "original_jev_transport_attempts": 4,
+    "original_model_calls": 5,
+    "original_retrieval_work_intervals": 71,
+    "original_spans": 97,
+    "scope": "allowlisted_metadata"
+  },
+  "retained_counts": {
+    "spans": 97,
+    "retrieval_work": 71,
+    "app_storage": 49,
+    "jev_transport": 4,
+    "model_calls": 5
+  },
+  "handoffs": [
+    {
+      "selection_end_post_ms": 14196.7,
+      "next_pass": "settled_retrieval_pass",
+      "next_pass_start_post_ms": 14228.4,
+      "elapsed_ms": 31.7,
+      "partition_ms": {
+        "unassigned": 2.8,
+        "controller_selection_post_append": 0.1,
+        "controller_usage_capture": 28.8
+      },
+      "intervals_post_ms": [
+        [
+          "controller_selection_post_append",
+          14199.0,
+          14199.1,
+          false
+        ],
+        [
+          "controller_usage_capture",
+          14199.2,
+          14228.0,
+          false
+        ],
+        [
+          "retrieval_round_completion",
+          14228.4,
+          14228.4,
+          false
+        ]
+      ]
+    }
+  ],
+  "durable_turn_id": "12d01b22-1e5d-4194-8c3a-67c332bf6a29",
+  "release": {
+    "publish_run": 47076500655,
+    "deployment_run": 47076926859,
+    "registry_digest": "sha256:7c2b017e0a0d6c795e87e5d9fa97c42b8bb9ee24afb06ac40c33f65fce7145b5",
+    "image_id": "sha256:abcf2e513d3930d00a932d30cc245c3b668738c8597ab740c957923b8460ff15"
+  },
+  "retained_logs_sha256": {
+    "post": "f17f99a026213b4e1023b379bd7745e23fef1f2f41ce299dc3b4bc6662f0f578",
+    "primary": "a8155f2af36083839bb75307b70952f7ebfef2e7a9f50b77988326ba4526105c",
+    "app_companion": null
+  },
+  "allowlisted_capture_sha256": "00de5bca2f55e2f402b160c308d87413654ad17da110ac0a3700e7e6e121f869",
+  "post_asgi_marks_ms": {
+    "hosted_principal_start": 0.5,
+    "hosted_principal_end": 42.4,
+    "hosted_write_origin_start": 42.4,
+    "hosted_write_origin_end": 43.0,
+    "hosted_world_selectors_start": 43.0,
+    "hosted_world_selectors_end": 43.2,
+    "hosted_world_access_start": 43.2,
+    "hosted_world_access_end": 106.5,
+    "route_entry": 111.5,
+    "stream_preflight_auth_start": 111.6,
+    "stream_preflight_auth_end": 131.1,
+    "response_start": 145.3,
+    "turn_trace_finalize_start": 42268.6,
+    "turn_trace_finalize_end": 42268.7,
+    "turn_trace_log_snapshot_start": 42268.7,
+    "turn_trace_log_snapshot_end": 42275.6,
+    "turn_trace_log_encode_start": 42275.6,
+    "turn_trace_log_encode_end": 42295.6,
+    "turn_trace_log_emit_start": 42295.7,
+    "turn_trace_log_emit_end": 42299.1,
+    "fresh_reply_receipt_projection_start": 42300.1,
+    "receipt_build_record_validation_start": 42300.2,
+    "receipt_build_record_validation_end": 42598.2,
+    "receipt_native_identity_start": 42598.6,
+    "receipt_native_identity_end": 42736.1,
+    "receipt_trace_finalize_start": 42736.5,
+    "receipt_trace_finalize_end": 42736.5,
+    "receipt_trace_log_snapshot_start": 42736.5,
+    "receipt_trace_log_snapshot_end": 42736.5,
+    "receipt_trace_log_encode_start": 42736.5,
+    "receipt_trace_log_encode_end": 42736.7,
+    "receipt_trace_log_emit_start": 42736.7,
+    "receipt_trace_log_emit_end": 42736.8,
+    "receipt_base_context_projection_start": 42736.9,
+    "receipt_base_context_projection_end": 42963.2,
+    "receipt_variant_response_start": 42963.4,
+    "receipt_variant_response_end": 42965.7,
+    "fresh_reply_receipt_projection_end": 42967.4,
+    "fresh_reply_response_dump_start": 42967.4,
+    "fresh_reply_response_dump_end": 42967.5,
+    "fresh_reply_response_validation_start": 42967.6,
+    "fresh_reply_response_validation_end": 42968.8,
+    "runtime_response_ready": 42968.9,
+    "route_response_dump_start": 42969.0,
+    "route_response_dump_end": 42969.5,
+    "stream_terminal_enqueued": 42969.6,
+    "stream_terminal_frame_start": 42970.2,
+    "stream_terminal_frame_end": 42970.7,
+    "stream_terminal_delivery_start": 42970.7,
+    "stream_terminal_delivery_end": 42970.8,
+    "response_body_send_start": 42971.2,
+    "response_body_sent": 42971.3,
+    "client_disconnect": 42971.6,
+    "request_exit": 42972.0
+  },
+  "jev_attempts_from_post_ingress_ms": [
+    {
+      "dispatch_offset_ms": 2987.1,
+      "response_acknowledged_offset_ms": 4177.7,
+      "response_body_offset_ms": 4179.9,
+      "response_headers_offset_ms": 3845.7,
+      "sdk_result_offset_ms": 4181.5
+    },
+    {
+      "dispatch_offset_ms": 5439.0,
+      "response_acknowledged_offset_ms": 6033.1,
+      "response_body_offset_ms": 6034.8,
+      "response_headers_offset_ms": 5711.9,
+      "sdk_result_offset_ms": 6035.8
+    },
+    {
+      "dispatch_offset_ms": 12595.2,
+      "response_acknowledged_offset_ms": 13422.2,
+      "response_body_offset_ms": 13423.8,
+      "response_headers_offset_ms": 13110.0,
+      "sdk_result_offset_ms": 13427.8
+    },
+    {
+      "dispatch_offset_ms": 22552.8,
+      "response_acknowledged_offset_ms": 23928.7,
+      "response_body_offset_ms": 23929.9,
+      "response_headers_offset_ms": 23014.9,
+      "sdk_result_offset_ms": 23933.0
+    }
+  ],
+  "writer_milestones_from_post_ingress_ms": {
+    "completion_offset_ms": 42233.2,
+    "dispatch_offset_ms": 30290.8,
+    "first_preview_offset_ms": 35070.5,
+    "ready_offset_ms": 29142.3,
+    "reply_captured_offset_ms": 39444.3,
+    "response_headers_offset_ms": 31421.6,
+    "sdk_result_offset_ms": 38261.4
+  },
+  "browser_from_send_ms": {
+    "dispatch": 5.9,
+    "context_ready": 26919.2,
+    "first_usable_dom": 35139.7,
+    "terminal_received": 43071.6,
+    "validated": 43074.3,
+    "saved_dom": 42724.0
+  },
+  "saved_delivery": {
+    "source": "active_message_refresh",
+    "refresh_ordinal": 15,
+    "publication_queued_from_send_ms": 42718.5,
+    "reply_dom_commit_from_send_ms": 42721.8,
+    "active_messages_server_receipt": "fabafe6aa19c4a1c9c7baa84eb78cc1b",
+    "omitted_browser_refreshes": 7,
+    "same_turn_after_reload": true,
+    "opened_first_full_document_citation_and_verified_quoted_sentence": true
+  }
+}
