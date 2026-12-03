@@ -1691,6 +1691,27 @@ On deployed `46d98905b32`, ordinary signed-in Build asked the same source-requir
 
 The browser context-ready receipt precedes the verified writer-ready boundary in this turn. Each uses its own clock. The earlier live Build turn reached verified writer-ready in **51.868 s** and saved in **66.933 s**. The turns made independent retrieval and writer decisions, and App work counts changed. The live difference does not isolate the prompt read. The larger App cost remains visible after this projection shipped. [Earlier live receipt](evidence/live-build-lightweight-delivery-6be1fc0be96.json)
 
+##### Batched prompt reference and authorization activity
+
+[#5780](https://github.com/Drakosfire/DungeonMindBuddy/pull/5780) committed the required prompt reference and its informational authorization together. The exact dispatch check and the earlier execution grant still govern provider entry. The separate prompt file registration still fences erasure. When only the required reference fits, the collector preserves it and applies the existing incomplete-trace policy to the activity marker. The App test verified exact replay without a trace write, changed-pair refusal and stale-claim refusal before transport. [Independent exact-head review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5780#issuecomment-7385647328)
+
+| Fixed-response Build pair | Captures | SELECT tags, parent / candidate | Commits, parent / candidate | Summed capture time, parent / candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Writer off | 5 | 50 / 30 | 20 / 15 | 128.8 / 123.2 ms |
+| Saved-page placement and exact reopen | 8 | 80 / 48 | 32 / 24 | 207.9 / 179.0 ms |
+
+The matched writer-off pair held all five Jev requests, one source batch close and the 6,746-byte writer packet exact. Dispatch to first Jev was **341.8 / 300.9 ms**, verified writer-ready **1,731.6 / 1,603.7 ms**, and guarded local writer transport **1,795.4 / 1,670.8 ms**. The first comparison swapped two writer-selection aliases because the fixture generated random source-event IDs. Its unchanged writer packet alone did not qualify it. The matched rerun pinned those IDs. The saved-page pair held the ordered source ballots, writer requests and reopened excerpt bytes exact. These pairs isolate the deleted App transaction. The elapsed differences are single local observations. [Paired evidence](evidence/live-shared-prompt-activity-75b9c5fae52.json)
+
+On deployed `75b9c5fae52`, ordinary signed-in Build, Plan and Play each answered the same chat-only Longmont C2 Session 3 recap question. Each durable reply reopened after reload. The first citation on each surface opened the original recap and supported the reply. Build and Plan displayed the quoted words. Play paraphrased the supporting sentence. The first citation click after reload did not leave its reader open on any surface. The next click succeeded once the transcript settled. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47156946352) · [Joined browser and host receipts](evidence/live-shared-prompt-activity-75b9c5fae52.json)
+
+| Surface | Browser dispatch / first usable / saved, since Send | First Jev / verified writer-ready, since POST | Jev / native source materializations | Prompt captures / summed elapsed |
+| --- | --- | --- | --- | --- |
+| Build | 6.1 ms / 53.106 s / 64.040 s | 3.605 s / 48.905 s | 5 / 2 | 5 / 1,324.8 ms |
+| Plan | 443.3 ms / 38.884 s / 38.884 s | 2.636 s / 27.205 s | 3 / 3 | 4 / 529.7 ms |
+| Play | 7.9 ms / 35.792 s / 35.792 s | 3.307 s / 22.520 s | 3 / 2 | 4 / 849.1 ms |
+
+All 13 captured prompt scopes had one trace schema check, two connections, six SELECT tags and three commits each. The prior Build sample used two trace schema checks, three connections, ten SELECT tags and four commits per capture. The full foreground App totals on the deployed turn were **825 SELECT tags and 86 commits** versus **845 and 91** on the earlier same-question Build. The capture envelope remained about **1.325 s**. Browser saved render rose from **55.722 to 64.040 s**, and verified writer-ready rose from **40.426 to 48.905 s**. Those are observed differences across independent live model outputs and different host work. The trace does not isolate a latency effect for batching. [Earlier Build](evidence/live-build-prompt-projection-46d98905b32.json)
+
 ##### Writer admission timing
 
 Writer admission now retains exact App child intervals for native execution binding, Rules ledger load and preparation, Play owner verification, packet proof verification, Rules persistence, and Turn persistence. The shared and pending Build App operation rows use the existing bounded interval export. Plan's session calls the shared admission owner. A rejected packet retains the failed verification phase and skips both persistence phases. SELECTs and mutations can nest within the owner intervals, and the commit remains its own scope. Use the interval union for coverage and keep unassigned time explicit. [App admission owner](../../src/application_state/agent_conversation/service.py) · [Rules proof owner](../../src/application_state/agent_conversation/rules_authority_store.py)

@@ -1,0 +1,667 @@
+{
+  "deployment_run": 47156946352,
+  "limitations": [
+    "The first writer-off comparison had random source event IDs that changed writer-selection alias order. An identical writer packet was insufficient to qualify that arm. The matched run pinned the source event IDs.",
+    "Connection, SELECT, schema and commit count differences in the local comparisons isolate the deleted append. Capture duration includes prompt-file registration and lock wait. A single elapsed sample per arm cannot establish a distribution.",
+    "The production turns use live models, and the retained earlier Build following the same question is an observational comparison."
+  ],
+  "paired_local": {
+    "reopen": {
+      "arms": {
+        "candidate": {
+          "activity_shapes": [
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ]
+          ],
+          "captures": [
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 18.399999999999977,
+              "schema_checks": 1,
+              "selects": 6
+            },
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 20.299999999999955,
+              "schema_checks": 1,
+              "selects": 6
+            },
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 20.299999999999955,
+              "schema_checks": 1,
+              "selects": 6
+            },
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 27.299999999999955,
+              "schema_checks": 1,
+              "selects": 6
+            },
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 20.100000000000136,
+              "schema_checks": 1,
+              "selects": 6
+            },
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 19.700000000000045,
+              "schema_checks": 1,
+              "selects": 6
+            },
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 32.90000000000009,
+              "schema_checks": 1,
+              "selects": 6
+            },
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 20.0,
+              "schema_checks": 1,
+              "selects": 6
+            }
+          ],
+          "graph_head": "rev:6030bd6770fbef8fd7167637a120b8c5",
+          "reopened_excerpt_sha256": "e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d"
+        },
+        "parent": {
+          "activity_shapes": [
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ]
+          ],
+          "captures": [
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 25.899999999999977,
+              "schema_checks": 2,
+              "selects": 10
+            },
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 24.799999999999955,
+              "schema_checks": 2,
+              "selects": 10
+            },
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 25.700000000000045,
+              "schema_checks": 2,
+              "selects": 10
+            },
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 25.0,
+              "schema_checks": 2,
+              "selects": 10
+            },
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 24.90000000000009,
+              "schema_checks": 2,
+              "selects": 10
+            },
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 28.300000000000182,
+              "schema_checks": 2,
+              "selects": 10
+            },
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 25.799999999999955,
+              "schema_checks": 2,
+              "selects": 10
+            },
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 27.5,
+              "schema_checks": 2,
+              "selects": 10
+            }
+          ],
+          "graph_head": "rev:6030bd6770fbef8fd7167637a120b8c5",
+          "reopened_excerpt_sha256": "e784ad7fbf0caa2acee46c66b1d15ef9cf6b2cbac297303bba0f576c6cdc701d"
+        }
+      },
+      "candidate_sha": "bf5e825cc18bd5f321be3680368971f5ea2b38bc",
+      "comparison_scope": "Fixture providers. Exact writer requests, source ballots and reopened excerpt bytes through a saved-page placement.",
+      "exact_parity": true,
+      "mode": "reopen",
+      "parent_sha": "a521fbc82e8df660cb290123bb55f0a0b1e611f6"
+    },
+    "writer-off": {
+      "arms": {
+        "candidate": {
+          "activity_shapes": [
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ]
+          ],
+          "bytes": 6746,
+          "captures": [
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 28.200000000000045,
+              "schema_checks": 1,
+              "selects": 6
+            },
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 21.600000000000023,
+              "schema_checks": 1,
+              "selects": 6
+            },
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 19.899999999999864,
+              "schema_checks": 1,
+              "selects": 6
+            },
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 34.09999999999991,
+              "schema_checks": 1,
+              "selects": 6
+            },
+            {
+              "commits": 3,
+              "connections": 2,
+              "elapsed_ms": 19.399999999999864,
+              "schema_checks": 1,
+              "selects": 6
+            }
+          ],
+          "first_jev_ms": 300.928694,
+          "graph_head": "rev:8ad09eea10cc72622ac84aacf6179a2c",
+          "jev_calls": 5,
+          "local_transport_ms": 1670.767026,
+          "packet_sha256": "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c",
+          "source_batch_closes": 1,
+          "writer_ready_ms": 1603.722757
+        },
+        "parent": {
+          "activity_shapes": [
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ],
+            [
+              "prompt_reference",
+              "provider_call"
+            ]
+          ],
+          "bytes": 6746,
+          "captures": [
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 27.399999999999977,
+              "schema_checks": 2,
+              "selects": 10
+            },
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 23.800000000000068,
+              "schema_checks": 2,
+              "selects": 10
+            },
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 24.799999999999955,
+              "schema_checks": 2,
+              "selects": 10
+            },
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 28.59999999999991,
+              "schema_checks": 2,
+              "selects": 10
+            },
+            {
+              "commits": 4,
+              "connections": 3,
+              "elapsed_ms": 24.200000000000045,
+              "schema_checks": 2,
+              "selects": 10
+            }
+          ],
+          "first_jev_ms": 341.809224,
+          "graph_head": "rev:8ad09eea10cc72622ac84aacf6179a2c",
+          "jev_calls": 5,
+          "local_transport_ms": 1795.427107,
+          "packet_sha256": "a93849013c2bc869f813c8663ab65dca4666d1f049a9f64fad429867331e606c",
+          "source_batch_closes": 1,
+          "writer_ready_ms": 1731.581411
+        }
+      },
+      "candidate_sha": "bf5e825cc18bd5f321be3680368971f5ea2b38bc",
+      "comparison_scope": "Fixture providers. Every Jev request and the writer-ready packet, with writer guarded off.",
+      "exact_parity": true,
+      "mode": "writer-off",
+      "parent_sha": "a521fbc82e8df660cb290123bb55f0a0b1e611f6"
+    }
+  },
+  "production": {
+    "build": {
+      "browser": {
+        "browser_since_send_ms": {
+          "context_ready_received": 45439.3,
+          "first_usable_reply": 53106.4,
+          "reply_validated": 62487.2,
+          "request_dispatch": 6.1,
+          "saved_reply_rendered": 64040.3,
+          "terminal_response_received": 62485.1
+        },
+        "citations_displayed": 4,
+        "citations_reopened_after_reload": 1,
+        "first_reopened_citation_shows_recap_and_quoted_text": true,
+        "send_epoch_s": 1796317230
+      },
+      "capture_operations": [
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 5966.1,
+          "start_offset_ms": 5812.1
+        },
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 14973.8,
+          "start_offset_ms": 14811.9
+        },
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 31902.7,
+          "start_offset_ms": 31173.4
+        },
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 38726.4,
+          "start_offset_ms": 38605.8
+        },
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 48663.5,
+          "start_offset_ms": 48504.5
+        }
+      ],
+      "capture_summed_ms": 1324.8,
+      "durable_turn_id": "cdb40dce-2d48-4c1d-98c1-08517c753513",
+      "foreground_app_counts": {
+        "commit": 86,
+        "sql_mutation": 71,
+        "sql_select": 825
+      },
+      "jev_calls": 5,
+      "jev_dispatch_to_sdk_result_sum_ms": 6004.7,
+      "original_retention": {
+        "complete": false,
+        "original_app_storage_operations": 62,
+        "original_jev_transport_attempts": 5,
+        "original_model_calls": 6,
+        "original_retrieval_work_intervals": 95,
+        "original_spans": 102,
+        "scope": "allowlisted_metadata"
+      },
+      "post_ingress_ms": {
+        "durable_completion": 61289.0,
+        "first_jev_dispatch": 3604.8,
+        "terminal_delivery": 62334.8,
+        "verified_writer_ready": 48905.0,
+        "writer_dispatch": 49891.9
+      },
+      "retained_counts": {
+        "app_storage": 62,
+        "jev_transport": 5,
+        "model_calls": 6,
+        "retrieval_work": 88,
+        "spans": 99
+      },
+      "retained_original_sha256": {
+        "app_companion": "824ba61c5212f4371d27384db242d184d3b0e446dfdbe3e18eb5556970c8d567",
+        "post": "e918df3daba2b1d687ee217ceee294aca2895a39ece7f756a7a823bd952f3072",
+        "primary": "5267e0a8659a3157f4aacfa14927af4797ea1b8c5972b0901b9d12084ba975c8"
+      },
+      "serving_revision": "75b9c5fae52afa46a397e14b1ed185bb70adc1ad",
+      "source_materialization_count": 2,
+      "trace_id": "agent-trace-001261e775b4"
+    },
+    "plan": {
+      "browser": {
+        "browser_since_send_ms": {
+          "context_ready_received": null,
+          "first_usable_reply": 38883.8,
+          "reply_validated": 38595.7,
+          "request_dispatch": 443.3,
+          "saved_reply_rendered": 38883.8,
+          "terminal_response_received": 38593.9
+        },
+        "citations_displayed": 5,
+        "citations_reopened_after_reload": 1,
+        "first_reopened_citation_shows_recap_and_quoted_text": true,
+        "send_epoch_s": 1796317363
+      },
+      "capture_operations": [
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 2075.6,
+          "start_offset_ms": 1912.4
+        },
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 4464.4,
+          "start_offset_ms": 4382.1
+        },
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 16389.0,
+          "start_offset_ms": 16246.7
+        },
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 27108.4,
+          "start_offset_ms": 26966.5
+        }
+      ],
+      "capture_summed_ms": 529.7,
+      "durable_turn_id": "8273e07a-73c9-4c29-b45a-dd003af23476",
+      "foreground_app_counts": {
+        "commit": 58,
+        "sql_mutation": 48,
+        "sql_select": 376
+      },
+      "jev_calls": 3,
+      "jev_dispatch_to_sdk_result_sum_ms": 3520.3,
+      "original_retention": {
+        "complete": true,
+        "original_app_storage_operations": 45,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 60,
+        "original_spans": 69,
+        "scope": "allowlisted_metadata"
+      },
+      "post_ingress_ms": {
+        "durable_completion": 37560.9,
+        "first_jev_dispatch": 2636.3,
+        "terminal_delivery": 37992.0,
+        "verified_writer_ready": 27204.6,
+        "writer_dispatch": 28511.7
+      },
+      "retained_counts": {
+        "app_storage": 45,
+        "jev_transport": 3,
+        "model_calls": 4,
+        "retrieval_work": 60,
+        "spans": 69
+      },
+      "retained_original_sha256": {
+        "app_companion": null,
+        "post": "06b2288fbcad0e091356e12a4a843e28033f645a761994e88b698fc215fb9e78",
+        "primary": "80d54a729d5b7a43747cd41139386483f4cdc3a8c7eebbf07375f83fe1eba0f8"
+      },
+      "serving_revision": "75b9c5fae52afa46a397e14b1ed185bb70adc1ad",
+      "source_materialization_count": 3,
+      "trace_id": "agent-trace-2a1946bf9418"
+    },
+    "play": {
+      "browser": {
+        "browser_since_send_ms": {
+          "context_ready_received": null,
+          "first_usable_reply": 35792.1,
+          "reply_validated": 35246.6,
+          "request_dispatch": 7.9,
+          "saved_reply_rendered": 35792.1,
+          "terminal_response_received": 35243.9
+        },
+        "citations_displayed": 4,
+        "citations_reopened_after_reload": 1,
+        "first_reopened_citation_shows_recap_and_supports_storm_detail": true,
+        "send_epoch_s": 1796317445
+      },
+      "capture_operations": [
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 2806.8,
+          "start_offset_ms": 2653.0
+        },
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 8328.4,
+          "start_offset_ms": 8121.3
+        },
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 16042.0,
+          "start_offset_ms": 15707.4
+        },
+        {
+          "counts": {
+            "commit": 3,
+            "connection": 2,
+            "context_trace_append_schema_readiness": 1,
+            "sql_select": 6
+          },
+          "end_offset_ms": 22430.2,
+          "start_offset_ms": 22276.6
+        }
+      ],
+      "capture_summed_ms": 849.1,
+      "durable_turn_id": "59e9f90e-5f1a-493b-8c87-cdcdb69732c4",
+      "foreground_app_counts": {
+        "commit": 56,
+        "sql_mutation": 58,
+        "sql_select": 492
+      },
+      "jev_calls": 3,
+      "jev_dispatch_to_sdk_result_sum_ms": 2735.1,
+      "original_retention": {
+        "complete": true,
+        "original_app_storage_operations": 44,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 80,
+        "original_spans": 80,
+        "scope": "allowlisted_metadata"
+      },
+      "post_ingress_ms": {
+        "durable_completion": 34970.4,
+        "first_jev_dispatch": 3307.3,
+        "terminal_delivery": 35184.9,
+        "verified_writer_ready": 22519.8,
+        "writer_dispatch": 23863.7
+      },
+      "retained_counts": {
+        "app_storage": 44,
+        "jev_transport": 3,
+        "model_calls": 4,
+        "retrieval_work": 80,
+        "spans": 80
+      },
+      "retained_original_sha256": {
+        "app_companion": null,
+        "post": "ae7e2bd3f771f1e41a6626ae5440fcebb34583516b2c2c73b98d13d53eee6c71",
+        "primary": "ad865ec63b39209217845cf43054f0b3a70c89d849020597ff9af7b67cec41dc"
+      },
+      "serving_revision": "75b9c5fae52afa46a397e14b1ed185bb70adc1ad",
+      "source_materialization_count": 2,
+      "trace_id": "agent-trace-386a9f570bf0"
+    }
+  },
+  "publication_run": 47156507067,
+  "runtime_pr": 5780,
+  "scope": "Three serial signed-in ordinary recap turns with chat-only replies. The first citation on each turn reopened after reload. Later citations were not sampled. Browser clock is separate from POST ingress. Plan and Play context-ready receipt was unobserved."
+}
