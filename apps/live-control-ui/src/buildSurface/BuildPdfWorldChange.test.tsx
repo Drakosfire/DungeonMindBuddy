@@ -21,6 +21,30 @@ vi.mock("../chrome/AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatu
 vi.mock("../workspaceLifecycle/WorkspaceTrashControl", () => ({ WorkspaceTrashControl: () => null }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); authHarness.status = "local_operator"; });
 
+it("dismisses the account menu outside and on surface changes but not during sign-out", async () => {
+  authHarness.status = "authenticated";
+  const user = userEvent.setup();
+  const view = render(<CompactAppNavigation activeRoute="play" />);
+  const account = screen.getByLabelText("Account: Owner");
+  const menu = account.closest("details")!;
+  await user.click(account);
+  expect(menu).toHaveAttribute("open");
+  fireEvent.pointerDown(document.body);
+  expect(menu).not.toHaveAttribute("open");
+  await user.click(account);
+  fireEvent.blur(account, { relatedTarget: screen.getByRole("link", { name: "Build" }) });
+  expect(menu).not.toHaveAttribute("open");
+  await user.click(account);
+  view.rerender(<CompactAppNavigation activeRoute="build" />);
+  expect(menu).not.toHaveAttribute("open");
+  await user.click(account);
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="Signing out"]')!;
+  dialog.setAttribute("open", "");
+  fireEvent.blur(account, { relatedTarget: dialog });
+  fireEvent.pointerDown(document.body);
+  expect(menu).toHaveAttribute("open");
+});
+
 it("keeps an unsaved review when selecting or creating a World, and permits selection after saving", async () => {
   window.history.replaceState({}, "", "/build?world=world-a&pdfReview=review");
   const regions = [{ source_revision_id: "srev:test", content_sha256: "a".repeat(64), page: 2, left: 0, top: 0, right: 1, bottom: 1 }];
