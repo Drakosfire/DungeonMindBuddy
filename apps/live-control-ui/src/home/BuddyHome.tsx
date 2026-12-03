@@ -3,7 +3,7 @@ import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGat
 import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
 import { useSelectedWorld, useRetrySelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { WorldSelector } from "../selectedWorld/WorldSelector";
-import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigation";
+import { CREATE_WORLD_HOME, worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigation";
 import millImage from "./mill-at-dusk.webp";
 import fontCreditsUrl from "../statblocks/render/statblock-theme/FONT-LICENSE.txt?url&no-inline";
 import "./buddyHome.css";
@@ -41,7 +41,7 @@ export function BuddyHome() {
           <h1 id="buddy-home-title">Your world,<br />ready for the table.</h1>
           <p className="buddy-home__intro">Keep your campaign sources, session prep, and stories connected.</p>
           <div className="buddy-home__entry">
-            {signedOut ? <>{showSizzek && <a className="buddy-home__primary" href="/graph" onClick={interceptPrimaryNavigationClick}>Explore Sizzek’s Apprentice <span aria-hidden="true">→</span></a>}<a className="buddy-home__primary" href={dungeonMindLoginHref(`${window.location.pathname}${window.location.search}${window.location.hash}`)}>Sign in with DungeonMind <span aria-hidden="true">→</span></a><p>Use your existing DungeonMind account.</p></>
+            {signedOut ? <>{showSizzek && <a className="buddy-home__primary" href="/graph" onClick={interceptPrimaryNavigationClick}>Explore Sizzek’s Apprentice <span aria-hidden="true">→</span></a>}<a className="buddy-home__primary" href={dungeonMindLoginHref(`${window.location.pathname}${window.location.search}${window.location.hash}`)}>Sign in with DungeonMind <span aria-hidden="true">→</span></a><a className="buddy-home__explore" href={dungeonMindLoginHref(CREATE_WORLD_HOME)}>Sign in to create a World</a><p>Use your existing DungeonMind account.</p></>
               : world.kind === "managed" ? world.graphStatus === "provisioning"
                 ? <><a className="buddy-home__primary" href={worldScopedSurfaceHref("/build", world.worldId)} onClick={interceptPrimaryNavigationClick}>Open in Build <span aria-hidden="true">→</span></a><p>Start with a source in {world.name}. Your graph isn’t ready yet.</p></>
                 : <><a className="buddy-home__primary" href={worldScopedSurfaceHref("/graph", world.worldId)} onClick={interceptPrimaryNavigationClick}>Open your World <span aria-hidden="true">→</span></a><p>Continue in {world.name}.</p></>

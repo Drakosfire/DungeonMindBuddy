@@ -9,7 +9,11 @@ import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, useRetrySelectedWorld, useSelect
 import { selectWorldFromLocation, worldScopedSurfaceHref } from "./worldSelectionNavigation";
 import { canChangeWorld } from "./worldChangeGuard";
 
-export function WorldSelector({ compact = false, creationPath = "/plan" }: { compact?: boolean; creationPath?: string } = {}) {
+export function WorldSelector({
+  compact = false,
+  creationPath = "/plan",
+  openForCreation = false,
+}: { compact?: boolean; creationPath?: string; openForCreation?: boolean } = {}) {
   const auth = useHostedAuthStatus();
   const canList = auth.status === "local_operator" || auth.status === "authenticated" && auth.subject !== null;
   const selected = useSelectedWorld();
@@ -84,6 +88,14 @@ export function WorldSelector({ compact = false, creationPath = "/plan" }: { com
       setError(reason instanceof Error ? reason.message : "World list is unavailable.");
     }
   }, [canList]);
+
+  useEffect(() => {
+    if (!openForCreation || auth.status !== "authenticated" || !canList) return;
+    opener.current = "select";
+    setCreateIntent(true);
+    setOpen(true);
+    void refresh();
+  }, [auth.status, authIdentity, canList, openForCreation, refresh]);
 
   useEffect(() => {
     if (open && createIntent && status === "ready" && canCreate && document.activeElement === createTrigger.current) {
