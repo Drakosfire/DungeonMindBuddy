@@ -93,6 +93,7 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "controller_input_size_estimate",
     "controller_response_serialization",
     "controller_selection_preparation",
+    "build_controller_response_serialization",
     "build_writer_selection_initialize",
     "build_writer_selection_material",
     "build_writer_selection_catalog",

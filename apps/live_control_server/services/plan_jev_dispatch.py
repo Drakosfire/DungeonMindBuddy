@@ -55,6 +55,15 @@ class _ObservedJevResponseStream(httpx2.AsyncByteStream):
         await self.stream.aclose()
 
 
+def observe_jev_sdk_result(trace, attempt_id):
+    if trace is not None and attempt_id is not None:
+        try:
+            trace.observe_jev_transport(attempt_id, "sdk_result")
+        except Exception:
+            # A timing failure does not reject an already received decision.
+            pass
+
+
 class _ObservedJevTransport(httpx2.AsyncBaseTransport):
     """Observe the admitted attempt without attaching its ID to the HTTP request."""
 
@@ -722,11 +731,7 @@ class PlanJevDispatch:
                     preparation.enter_context(measure("controller_sdk_preparation"))
                     result = await client.decide(request)
                     if trace is not None and self.prepared is not None:
-                        try:
-                            trace.observe_jev_transport(self.prepared.attempt_id, "sdk_result")
-                        except Exception:
-                            # A timing failure does not reject an already received decision.
-                            pass
+                        observe_jev_sdk_result(trace, self.prepared.attempt_id)
                 observation = result.observation
                 if self._pending_prefix is not None:
                     self._record_build_usage(observation, started, "ok")

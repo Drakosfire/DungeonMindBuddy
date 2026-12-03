@@ -29,7 +29,7 @@ from apps.live_control_server.models.build_document_proposal import (
     BuildContextualProposalRequest, BuildDocumentProposalRequest,
 )
 from .agent_runtime import AgentRuntimeDescriptor
-from .plan_jev_dispatch import decision_client
+from .plan_jev_dispatch import decision_client, observe_jev_sdk_result
 from . import build_document_proposal as proposal_owner
 from . import build_jev_dispatch as decision_policy
 from . import build_jev_writer as writer_policy
@@ -675,6 +675,7 @@ class BuildJevHarness:
 
         self.failure_stage = "controller_prepare"
         trace = getattr(adapter, "trace", None)
+        measure_storage = getattr(trace, "measure_app_storage", nullcontext)
         measure_opening = getattr(trace, "phase_before_first_jev", nullcontext)
         writer_selection = isinstance(driver, WriterSelectionDriver)
         if writer_selection:
@@ -687,6 +688,7 @@ class BuildJevHarness:
         with measure(prefix + "controller_stage"):
             plan, intent = driver.stage(), driver.step
         admission_failure = None
+        decision_attempt_id = None
         preparation = ExitStack()
 
         async def authorize(prepared):
@@ -706,10 +708,13 @@ class BuildJevHarness:
                 return accepted
 
         async def record(event):
+            nonlocal decision_attempt_id
             with (measure(prefix + "sending_acknowledgement")
                   if event.outcome == "sending" else nullcontext()):
                 acknowledged = adapter.record_prepared_build_decision(event)
             if acknowledged:
+                if event.outcome == "sending":
+                    decision_attempt_id = event.request.attempt_id
                 self._entered(event, "controller")
             return acknowledged
 
@@ -772,7 +777,9 @@ class BuildJevHarness:
                     max_transport_retries=0,
                 )
             )
-            self._observe(result, started, "controller")
+            observe_jev_sdk_result(trace, decision_attempt_id)
+            with measure_storage("build_controller_usage"):
+                self._observe(result, started, "controller")
             # Retain actual received bytes before a host gate can reject them.
             # This protected, unvalidated Debug channel grants no answer authority.
             if isinstance(adapter._broker_execution().policy, (ledger.BuildSelectedSourceActionControllerWriterPolicyV1, SurfaceNativeExecutionPolicyV1, BuildPendingExecutionPolicyV1)):
@@ -899,11 +906,16 @@ class BuildJevHarness:
         from application_state.agent_conversation.types import BuildOpeningIntentSelectedV1
         from .agent_turn_service import _require_fresh_execution_append
 
-        response = result.model_dump(mode="json")
-        raw = canonical(response)
-        adapter.context_capture.controller_decision_response(
-            raw, producing_provider_attempt_id=adapter.last_provider_attempt_id,
-        )
+        trace = getattr(adapter, "trace", None)
+        measure = getattr(trace, "measure_host_work", nullcontext)
+        measure_storage = getattr(trace, "measure_app_storage", nullcontext)
+        with measure("build_controller_response_serialization"):
+            response = result.model_dump(mode="json")
+            raw = canonical(response)
+        with measure_storage("build_controller_response_capture"):
+            adapter.context_capture.controller_decision_response(
+                raw, producing_provider_attempt_id=adapter.last_provider_attempt_id,
+            )
         if (projection.host_phase != "select" or set(projection.questions()) != {"requested_work"}
                 or type(adapter._broker_receipt()) not in (BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1)):
             return
