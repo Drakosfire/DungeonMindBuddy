@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { HostedAuthGate, useHostedAuthStatus } from "./auth/HostedAuthGate";
 import { getAppLocationSnapshot, subscribeAppLocation } from "./chrome/appNavigation";
 import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, GuestBuildWorldProvider, SelectedWorldProvider } from "./selectedWorld/SelectedWorldContext";
+import { CREATE_WORLD_ANCHOR } from "./selectedWorld/worldSelectionNavigation";
 import { deferredComponent } from "./ui/deferredComponent";
 
 const SharedBuddyApp = deferredComponent(
@@ -50,7 +51,7 @@ function subscribeSelectedWorldLocation(onChange: () => void): () => void {
 function isCanonicalLocalGuestEntry(locationSnapshot: string): boolean {
   try {
     const url = new URL(locationSnapshot, "http://localhost");
-    const homeAnchor = url.pathname === "/" && (["", "#buddy-about", "#buddy-home-main"].includes(url.hash)
+    const homeAnchor = url.pathname === "/" && (["", "#buddy-about", "#buddy-home-main", CREATE_WORLD_ANCHOR].includes(url.hash)
       || Boolean(guestHomeId()) && isGuestHomeLocation(locationSnapshot));
     const guestBuild = import.meta.env.VITE_HOSTED_GUEST_BUILD === "1" && url.pathname === "/build";
     const guestPlan = import.meta.env.VITE_HOSTED_GUEST_BUILD === "1" && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && url.pathname === "/plan";

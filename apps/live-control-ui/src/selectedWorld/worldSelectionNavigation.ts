@@ -1,5 +1,8 @@
 import { isPrimaryAppPathname, navigatePrimaryAppHref, normalizeAppPathname } from "../chrome/appNavigation";
 
+export const CREATE_WORLD_ANCHOR = "#create-world";
+export const CREATE_WORLD_HOME = `/${CREATE_WORLD_ANCHOR}`;
+
 /** A World switch discards every route-bound object identity, including Run and review pins. */
 export function worldSelectionHref(locationSnapshot: string, worldId: string | null): string {
   const current = new URL(locationSnapshot, "http://localhost");
