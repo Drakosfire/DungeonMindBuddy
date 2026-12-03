@@ -762,4 +762,4 @@ body:has([data-document-surface="build"])
 }
 
 .build-starter-body .build-surface-editor,
-.build-starter-body .build-surface-editor .tiptap { min-height: clamp(13rem, 44vh, 24rem); }
+.build-starter-body .build-surface-editor .tiptap { min-height: clamp(10rem, 30vh, 20rem); }

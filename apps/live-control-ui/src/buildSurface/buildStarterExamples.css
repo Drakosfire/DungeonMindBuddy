@@ -1,0 +1,53 @@
+.build-starter-examples {
+  display: grid;
+  grid-template-columns: minmax(7rem, .65fr) minmax(12rem, 1fr) minmax(13rem, 1.4fr);
+  gap: .75rem;
+  font: .83rem/1.4 var(--ui-font-interface, sans-serif);
+}
+
+.build-starter-examples > div {
+  min-width: 0;
+  padding: .6rem;
+  border: 1px solid var(--ui-border-paper, #c8b78f);
+  border-radius: .4rem;
+}
+
+.build-starter-examples img {
+  display: block;
+  width: 100%;
+  height: 3.6rem;
+  margin-bottom: .4rem;
+  border-radius: .2rem;
+  object-fit: cover;
+}
+
+.build-starter-examples table {
+  width: 100%;
+  margin-bottom: .4rem;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.build-starter-examples th,
+.build-starter-examples td {
+  padding: .24rem .32rem;
+  border: 1px solid var(--ui-border-paper, #c8b78f);
+}
+
+.build-starter-examples h2 { margin: 0 0 .45rem; font: 700 1rem var(--ui-font-document, Georgia, serif); }
+.build-starter-examples p { margin: .25rem 0 0; }
+.build-starter-examples__blocks { display: flex; flex-wrap: wrap; gap: .3rem; }
+.build-starter-examples button {
+  padding: .26rem .48rem;
+  color: inherit;
+  border: 1px solid var(--ui-border-paper, #c8b78f);
+  border-radius: .25rem;
+  background: transparent;
+  cursor: pointer;
+}
+.build-starter-examples button:disabled { cursor: default; opacity: .6; }
+.build-starter-examples button:not(:disabled):hover { border-color: currentColor; }
+
+@container (max-width: 38rem) {
+  .build-starter-examples { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+}

@@ -7,7 +7,7 @@ import { DeferredMediaImageWizard } from "../media/DeferredMediaImageWizard";
 import { createBuildComposeBridge, type BuildComposeBridge, type BuildComposeEditorState } from "./buildComposeBridge";
 import { BUILD_STARTER_CONTENT, BUILD_STUDIO_ACTION, buildDraftScope, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterKey, buildStarterTransferKey, readStoredBuildStarter, requestBuildStudioAction } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
-import type { JSONContent } from "@tiptap/core";
+import type { Editor, JSONContent } from "@tiptap/core";
 import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -32,6 +32,7 @@ import { buildSaveStateFor, useBuildAutosave } from "./useBuildAutosave";
 import "./buildAutosave.css";
 import { useBuildMarkdownCanvasSlots } from "./buildMarkdownCanvasAdapter";
 import { BUILD_SURFACE_LABEL } from "./buildSurfaceConfig";
+import { BuildStarterExamples } from "./BuildStarterExamples";
 import {
   BuildSourceReader,
   type BuildSourceNavigationTarget,
@@ -212,6 +213,8 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
     return { title: "", content: { type: "doc", content: [{ type: "paragraph" }] }, storageKey };
   });
   const draftRef = useRef(draft);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const auth = useHostedAuthStatus();
   const [browserStorageUnavailable, setBrowserStorageUnavailable] = useState(false);
   const hasBody = Boolean(draft.content.content?.some(node => node.type !== "paragraph" || node.content?.length));
   const changed = Boolean(hasBody || draft.title.trim());
@@ -246,6 +249,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
             <MarkdownEditorCore content={draft.content} editable={!isLoading && !saving}
               className="build-surface-editor tiptap-spike-editor" dataTestId="build-starter-editor"
               ariaLabel="Page text"
+              onEditorChange={setEditor}
               onUpdate={(content: JSONContent, _editor, meta) => {
                 if (!meta.programmatic) updateDraft({ content });
               }} />
@@ -259,6 +263,8 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope }: {
             {changed && <span role="status">{browserStorageUnavailable ? "Unsaved. Browser draft recovery is unavailable." : "Draft on this device"}</span>}
           </footer>
         </form>
+        <BuildStarterExamples editor={editor} disabled={isLoading || saving}
+          imageAvailable={Boolean(worldId) && (auth.status !== "signed_out" || import.meta.env.VITE_HOSTED_GUEST_MEDIA === "1")} />
       </main>
     </div>
   );
