@@ -839,6 +839,22 @@ These medians include unequal polling workloads. No anchored pair matched full-w
 
 Primary encoding and the synchronous log call took median **7.94 / 0.98 ms** anchored and **15.53 / 1.51 ms** source. All enabled source primary records retained **85 spans, 60 App rows, and 105 work intervals** in **75,484–75,635 bytes**. Opening the visualizer after save took median **1.0 / 1.1 ms** on/off to show anchored tabs and **412 / 434 ms** to show the anchored timeline. Source medians were **1.1 / 1.1 ms** to tabs and **437 / 471 ms** to timeline. These are component observations and exclude live-turn contention. During the fixture window the serving container remained healthy and recorded **45 ordinary request lines and zero live turn timing records**. The isolated worker, App clone and tunnel were removed.
 
+#### Current source pairs with controlled polling
+
+On the same serving image, five alternating fixed-response Build source pairs allowed one eligible periodic history tick and held the recurring two-second activity timers in both fixture arms. Turn lifecycle reads, Send, streaming, terminal refresh, and explicit reopen still used their usual owners. The change applied only to the copied browser bundle. All ten arms saved and reopened with identical per-pair product digests and exact fixture citations. Each arm made **15 requests**, including **two context-trace reads**, with **1,007 SELECT tags, 144 commits, seven watched Core calls, six fixed Jev calls, and one fixed writer call**. The complete request multisets and work started before first Jev and verified writer-ready matched in all five pairs. GET routes still in flight at each checkpoint also matched. [Per-arm timings and work](evidence/controlled-polling-trace-cost-580b0fd7573.json) · [Serving deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47076926859)
+
+| From browser Send | Median on minus off | Paired range | Estimated detectable difference |
+| --- | ---: | ---: | ---: |
+| Dispatch | +13.8 ms | −6.9 to +78.7 ms | 54.5 ms |
+| First Jev dispatch | +19.8 ms | −311.2 to +1,084.0 ms | 928 ms |
+| Verified writer-ready | +5.0 ms | −9,586.1 to +2,376.2 ms | 7.77 s |
+| First usable reply | −41.5 ms | −9,727.1 to +2,831.1 ms | 8.00 s |
+| Saved render | +182.2 ms | −10,217.9 to +3,073.1 ms | 8.47 s |
+
+The saved-render paired-mean 95% interval was **−7.68 to +5.32 s**. Browser-to-host clock bounds were **43.4–43.9 ms** wide. Pair 4 accounts for the largest difference. Its first-Jev-to-writer-ready interval was **5.77 s on / 15.04 s off**. The in-flight full-history and activity requests did the same counted work but took **0.27 / 2.09 s** and **0.15 / 1.44 s** respectively in the on/off arms. This localizes the difference to a measured interval under equal counted work. It leaves the share attributable to contention and other scheduling variation unresolved. The threshold includes pair 4, and this comparison cannot resolve a small saved-render effect.
+
+Primary encoding and synchronous logging medians were **11.90 / 0.48 ms**. The five enabled primary logs retained **85 spans, 60 App rows and 105 work intervals**, each in **75,457–75,528 bytes**. Off arms emitted no primary diagnostics. After save, visualizer tabs appeared in median **1.0 / 1.1 ms on/off** and the timeline in **433 / 465 ms**. The isolated worker, App clone and tunnel were removed. The production container stayed healthy and recorded **26 ordinary requests and zero live turns** during this fixture, so the sample leaves contention with another live turn unmeasured.
+
 #### Hosted live activity receipts
 
 The ordinary context-trace GET now has a `context_trace_timing` receipt on the existing request log. Successful reads return the opaque `X-Buddy-Context-Trace-Request` header. The log records the authorized durable turn ID, response attempt count and bytes, hosted principal and World access, route access, the App snapshot and response validation. Denied or failed reads keep their timing and outcome without a successful receipt or a logged turn ID. The instrumented route is the context-trace root GET. Prompt, passage and assertion subroutes use their existing paths.
