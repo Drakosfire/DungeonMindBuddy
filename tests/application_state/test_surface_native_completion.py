@@ -242,6 +242,8 @@ def test_actual_native_sdk_output_is_accepted_reloaded_and_replayed(
 def test_failed_native_acceptance_cannot_change_either_ledger(
     application_state_dsn, monkeypatch, mutation
 ):
+    from application_state.storage_observation import observe_storage
+
     case = completed_input(application_state_dsn)
     if mutation == "work":
         case.work_proof = dict(case.work_proof, plan_markdown="Foreign body")
@@ -277,7 +279,7 @@ def test_failed_native_acceptance_cannot_change_either_ledger(
 
         monkeypatch.setattr(repository, "complete_claimed_turn", lambda *a, **k: None)
     before = snapshot(case)
-    with pytest.raises(
+    with observe_storage() as metrics, pytest.raises(
         (
             ApplicationStateValidationError,
             ApplicationStateConflictError,
@@ -289,6 +291,10 @@ def test_failed_native_acceptance_cannot_change_either_ledger(
         else:
             finish(case)
     assert snapshot(case) == before and len(case.writer_calls) == 1
+    if mutation == "output":
+        verification = metrics["native_completion_output_verification"]
+        assert verification.count == verification.failures == 1
+        assert "completion_binding_validation" not in metrics and "write_readback" not in metrics
 
 
 def test_retained_native_authored_owner_cannot_be_rebound(application_state_dsn):

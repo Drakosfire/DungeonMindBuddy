@@ -953,7 +953,9 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     from application_state.agent_conversation import AgentConversationService
     from tests.application_state.test_native_play_graph_postgres import make_submission
     from tests.test_plan_jev_harness import Finish
-    from tests.test_agent_turn_trace import assert_writer_completion_trace, assert_writer_post_app_authorization_trace
+    from tests.test_agent_turn_trace import (
+        assert_app_base_reply_acceptance, assert_writer_completion_trace, assert_writer_post_app_authorization_trace,
+    )
     from tests.test_plan_jev_dispatch import assert_controller_sdk_trace, assert_retrieval_driver_entry_trace
     import httpx2
     from tests.test_plan_jev_writer import WriterWire
@@ -1214,6 +1216,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     response=execute_agent_turn(request,**kwargs)
     if mode == 'graph':
         [logged] = [log for log in logs if log.get('jev_transport')]
+        assert_app_base_reply_acceptance(logged)
         scopes = [s for s in logged['spans'] if s['name'] == 'native_selected_graph_materialization']
         assert any(s['attributes']['selected_graph_record_family'] == 'assertion' for s in scopes)
         assert any(s['name'] == 'native_graph_assertion_lookup' and s['attributes']['count'] == 1

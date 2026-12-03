@@ -1430,6 +1430,7 @@ def test_current_plan_authoring_keeps_actual_native_source_and_proposal_origin(l
 def test_recorded_name_ambiguity_reaches_actual_ordinary_controller_and_keeps_citations(
         lane,tmp_path,monkeypatch,native_read_admission_probes):
     from apps.live_control_server.services import agent_turn_trace
+    from tests.test_agent_turn_trace import assert_app_base_reply_acceptance
 
     logs = []
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
@@ -1437,6 +1438,7 @@ def test_recorded_name_ambiguity_reaches_actual_ordinary_controller_and_keeps_ci
     _ordinary_native_case(lane,tmp_path,monkeypatch,False,False,None,None,False,
         native_read_admission_probes,extra_name='Bee')
     [logged] = [log for log in logs if log.get('jev_transport')]
+    assert_app_base_reply_acceptance(logged)
     [candidate] = [row['attributes'] for row in logged['spans']
                    if row['name'] == 'plan_opening_candidate_preparation' and row['status'] == 'ok']
     opening_client = next(row for row in logged['spans'] if row['name'] == 'jev_client_setup'

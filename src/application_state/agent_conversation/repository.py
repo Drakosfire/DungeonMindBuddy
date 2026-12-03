@@ -1893,6 +1893,7 @@ def renew_turn_claim(
     return None if row is None else _turn_from_row(conn, row)
 
 
+@storage_phase("write_readback")
 def complete_claimed_turn(
     conn: psycopg.Connection,
     *,

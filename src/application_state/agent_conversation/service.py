@@ -361,6 +361,7 @@ def _validate_completion_app_access(conn, context, pointer, authorize_current_ac
         raise ApplicationStateValidationError('Pending completion owner cannot accept another receipt family')
 
 
+@storage_phase("completion_binding_validation")
 def _validated_base_execution_locked(
     conn, turn: Turn, result: TurnResult, *, prepared_recovery: bool = False,
     mixed_output_context=None, native_output_verified=False,
@@ -5390,20 +5391,21 @@ class AgentConversationService:
                 try:
                     captured=conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',
                         (turn.turn_id,turn.attempt)).fetchone()
-                    from .types import BuildAuthoringCompletionV1,BuildImagePreparationCompletionV1
-                    if isinstance(result.completion,(BuildAuthoringCompletionV1,BuildImagePreparationCompletionV1)):
-                        from .build_authoring import normalize_native_authoring
-                        completion,bindings,text=normalize_native_authoring(conn,turn,current.execution,native_output_proof,
-                            trace=captured[0] if captured else None,work_proof=native_work_proof)
-                    else:
-                        completion, bindings, text, conversation_variant = normalize_unused_native_output(
-                            turn, current.execution, native_output_proof, work_proof=native_work_proof,
-                            trace=captured[0] if captured else None, include_variant=True)
-                    if (completion != result.completion or bindings != result.claim_graph_event_ids
-                            or text != result.assistant_text or result.producing_provider_attempt_id
-                                != (native_output_proof.producing_provider_attempt_id
-                                    if completion is not None else None)):
-                        raise ValueError("Native result differs from its actual captured output")
+                    with storage_phase("native_completion_output_verification"):
+                        from .types import BuildAuthoringCompletionV1,BuildImagePreparationCompletionV1
+                        if isinstance(result.completion,(BuildAuthoringCompletionV1,BuildImagePreparationCompletionV1)):
+                            from .build_authoring import normalize_native_authoring
+                            completion,bindings,text=normalize_native_authoring(conn,turn,current.execution,native_output_proof,
+                                trace=captured[0] if captured else None,work_proof=native_work_proof)
+                        else:
+                            completion, bindings, text, conversation_variant = normalize_unused_native_output(
+                                turn, current.execution, native_output_proof, work_proof=native_work_proof,
+                                trace=captured[0] if captured else None, include_variant=True)
+                        if (completion != result.completion or bindings != result.claim_graph_event_ids
+                                or text != result.assistant_text or result.producing_provider_attempt_id
+                                    != (native_output_proof.producing_provider_attempt_id
+                                        if completion is not None else None)):
+                            raise ValueError("Native result differs from its actual captured output")
                 except (ValueError, KeyError, TypeError, AttributeError, UnicodeError) as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
                 native_output_verified = True
