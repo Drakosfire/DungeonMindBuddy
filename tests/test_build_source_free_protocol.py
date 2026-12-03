@@ -2502,7 +2502,8 @@ def test_pending_startup_keeps_explicit_or_unowned_requests_on_their_original_pa
     elif reason == 'graph_selection':
         request.graph_selection = object()
     elif reason == 'retry':
-        request.retry_of = uuid4()
+        from types import SimpleNamespace
+        request.retry_of = SimpleNamespace(question_only=False)
     elif reason == 'not_gm':
         principal.role = 'player'
     elif reason == 'reference_image':
@@ -2515,15 +2516,29 @@ def test_pending_startup_keeps_explicit_or_unowned_requests_on_their_original_pa
 
 def test_retained_pending_startup_reuses_original_observations_without_reopening_source(monkeypatch):
     from types import SimpleNamespace
+    from apps.live_control_server.services import agent_turn_trace
     from apps.live_control_server.services.agent_turn_service import _prepare_pending_build_startup
     from apps.live_control_server.services.plan_source_turn import freeze_build
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from application_state.agent_conversation.build_source_free import build_observations
     kwargs, request, principal = pending_startup_case()
-    receipt, _, _ = freeze_build(**kwargs)
+    receipt, execution, _ = freeze_build(**kwargs)
+    logs = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda payload: logs.append(agent_turn_trace.retained_trace_payload(payload)))
+    trace = agent_turn_trace.AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+        runtime='test', backend='test', mode='graph')
     monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer', lambda **fields: pytest.fail('Retained source was refreshed'))
     observed, conversation, access = _prepare_pending_build_startup(request, world_id=principal.managed_world_id,
-        principal=principal, durable_turn=SimpleNamespace(graph_context_receipt=receipt), authorize_world=lambda world: None)
-    assert observed == receipt.source_observation and conversation == receipt.conversation_observation and callable(access)
+        principal=principal, durable_turn=SimpleNamespace(graph_context_receipt=receipt, graph_context_execution=execution),
+        authorize_world=lambda world: None, trace=trace)
+    assert (observed, conversation) == build_observations(receipt) and callable(access)
+    trace.finalize_and_log(status='ok')
+    assert [row['operation'] for row in logs[0]['app_storage']] == [
+        'pending_build_startup_world_access', 'pending_build_startup_world_access']
+    assert all(not row['failed'] for row in logs[0]['app_storage'])
+    span, = [span for span in logs[0]['spans'] if span['name'] == 'pending_build_retained_source_binding']
+    assert span['status'] == 'ok'
 
 
 @pytest.mark.parametrize('deny_after_metadata', [False, True])
@@ -6209,3 +6224,53 @@ def test_pending_source_trail_observes_only_fresh_materialization(monkeypatch, d
                 assert len(observed) == 2 and len(state.query_searches) == 1
     finally:
         retrieval_sink.reset(token)
+
+
+@pytest.mark.parametrize('outcome', ['success', 'deny_first', 'deny_second', 'source_failure'])
+def test_pending_startup_traces_access_and_source_in_execution_order(monkeypatch, outcome):
+    from apps.live_control_server.services import agent_turn_trace
+    from apps.live_control_server.services.agent_turn_service import _prepare_pending_build_startup, AgentTurnServiceError
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+
+    kwargs, request, principal = pending_startup_case()
+    logs, calls = [], []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda payload: logs.append(agent_turn_trace.retained_trace_payload(payload)))
+    trace = agent_turn_trace.AgentTurnTraceBuilder(agent_thread_id=None, turn_id=None,
+        runtime='test', backend='test', mode='graph')
+    error = ValueError('synthetic source failure')
+
+    def authorize(world):
+        calls.append('access')
+        if outcome == 'deny_first' or (outcome == 'deny_second' and calls.count('access') == 2):
+            return False
+
+    def observe(**fields):
+        calls.append('source')
+        if outcome == 'source_failure':
+            raise error
+        return kwargs['source_observation']
+
+    monkeypatch.setattr(native_corpus_source, 'observe_build_source_pointer', observe)
+    if outcome == 'success':
+        observed, conversation, access = _prepare_pending_build_startup(request,
+            world_id=principal.managed_world_id, principal=principal, durable_turn=None,
+            authorize_world=authorize, trace=trace)
+        assert observed == kwargs['source_observation'] and conversation is None and callable(access)
+    else:
+        with pytest.raises(ValueError if outcome == 'source_failure' else AgentTurnServiceError) as raised:
+            _prepare_pending_build_startup(request, world_id=principal.managed_world_id,
+                principal=principal, durable_turn=None, authorize_world=authorize, trace=trace)
+        if outcome == 'source_failure':
+            assert raised.value is error
+        else:
+            assert raised.value.code == 'native_source_access_denied'
+    trace.finalize_and_log(status='ok' if outcome == 'success' else 'error')
+    expected = ['access'] if outcome == 'deny_first' else (
+        ['access', 'source'] if outcome == 'source_failure' else ['access', 'source', 'access'])
+    assert calls == expected
+    rows = logs[0]['app_storage']
+    assert [row['operation'] for row in rows] == [
+        'pending_build_startup_world_access' if call == 'access' else 'pending_build_startup_source_binding'
+        for call in expected]
+    assert [row['failed'] for row in rows] == [False] * (len(rows) - 1) + [outcome != 'success']
