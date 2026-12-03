@@ -1,0 +1,13 @@
+{
+  "serving_revision": "c2d3e428c31c404a1f50d469c8c414008d2ac862",
+  "durable_turn_id": "509a1447-4cee-4700-9da9-a1faa754a1f5",
+  "trace_id": "agent-trace-8d5a54c6668c",
+  "post_receipt_sha256": "cf99103814c522f8d8c7ad920ccce65fb02d9f550fc02d1f3211118c1c62f954",
+  "primary_trace_sha256": "6bf0761aee42d2d34a6463e3b78a36a69dcb91a39bfa266b457be116b4ccf8f3",
+  "post_relative_ms": {
+    "committed_plan_resolution_end": 351.1,
+    "context_assembly_start": 536.0
+  },
+  "named_foreground_intervals_inside_gap": 0,
+  "elapsed_ms": 184.9
+}
