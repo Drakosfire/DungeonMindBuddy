@@ -439,6 +439,24 @@ def test_native_discovery_projects_only_recorded_endpoints_and_short_labels():
     ]
 
 
+def test_live_discovery_attaches_context_only_once_and_only_for_its_own_query():
+    from types import SimpleNamespace as Row
+
+    query = Row(object_matches=[], matches=[], assertion_matches=[], discovery_hops=[
+        Row(from_node_id='root', to_node_id='first'), Row(from_node_id='root', to_node_id='second'),
+    ])
+    sample = {'revision_id': 'exact-revision', 'nodes': [], 'links': []}
+    frames = []
+    token = stream.retrieval_sink.set(frames.append)
+    try:
+        stream.observe_native_discovery(query, context=Row(query=Row(), replay_neighborhood=lambda: sample))
+        stream.observe_native_discovery(query, context=Row(query=query, replay_neighborhood=lambda: sample))
+    finally:
+        stream.retrieval_sink.reset(token)
+
+    assert [frame.get('neighborhood') for frame in frames] == [None, None, sample, None]
+
+
 def test_pruning_projects_bounded_actual_exclusions_only():
     from types import SimpleNamespace as Row
 

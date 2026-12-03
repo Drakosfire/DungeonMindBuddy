@@ -6,6 +6,8 @@ Query discovery never opens supporting text; selected reads and citation reopeni
 share the same pinned authority and binding checks.
 """
 from collections import Counter
+from collections.abc import Callable
+from functools import partial
 from contextlib import nullcontext
 from dataclasses import dataclass
 import json
@@ -43,6 +45,7 @@ class QueryContext:
     repository: object
     principal: object
     resolve_binding: object
+    replay_neighborhood: Callable[[], dict | None] | None = None
 
 
 def _require_gm(principal):
@@ -580,6 +583,10 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
             space=space, revision_id=revision_id, scope_mode=scope_mode, campaign_id=campaign_id,
             read_entity=read_entity, prefetch_entities=prefetch_entities, discovery_hops=discovery_hops)
     gaps.extend(entity_gaps)
+    replay_entities = {
+        node: value for (revision, node), value in entities_by_revision.items()
+        if discovery_hops and revision == revision_id
+    }
     targets = []
     if authored_references is not None:
         for ref in object_selections(authored_references):
@@ -616,12 +623,21 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
         search_result_sha256=result.result_digest, discovered_entity_ids=discovered,
         matches=tuple(matches), status='partial' if gaps else 'complete', gap_codes=tuple(sorted(set(gaps))),
         authored_targets=tuple(targets), object_matches=tuple(objects), discovery_hops=tuple(discovery_hops))
+    replay_neighborhood = None
+    if discovery_hops:
+        from .retrieval_neighborhood_sample import sample_admitted_neighborhood
+
+        replay_neighborhood = partial(
+            sample_admitted_neighborhood,
+            world_id=space, revision_id=revision_id, entities=replay_entities,
+            roots={hop.from_node_id for hop in discovery_hops}, hops=discovery_hops,
+        )
     if resolve(managed_world_id) != bound:
         raise ValueError('Active Graph binding changed during native query')
     if selective is not None:
         pinned = selective.retain_complete_facts(), access, domain, profile
     require_guest_read_access(principal, managed_world_id)
-    return QueryContext(query, bound, pinned, repo, principal, resolve), query
+    return QueryContext(query, bound, pinned, repo, principal, resolve, replay_neighborhood), query
 
 
 def read_selected(context, authorization, principal, *, measure_work=None, measure_detail=nullcontext):

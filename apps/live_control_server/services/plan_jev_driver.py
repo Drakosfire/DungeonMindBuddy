@@ -302,7 +302,7 @@ class PlanJevDriver:
         )
         adapter.turn = _require_fresh_execution_append(
             fence.append("record_play_source_preparation", "event", settlement))
-        observe_native_discovery(query)
+        observe_native_discovery(query, context=context)
         adapter.native_query_context, adapter.native_query = context, query
         adapter.native_corpus_context, adapter.native_source_authority = source, authority
 

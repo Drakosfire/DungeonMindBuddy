@@ -50,3 +50,43 @@ it('shows saved-source operations before any recorded graph hop', () => {
   expect(screen.getByText('Reading Session 1 recap')).toBeTruthy()
   expect(pending.container.querySelectorAll('.buddy-retrieval-replay__hop')).toHaveLength(0)
 })
+
+it('shows bounded nearby links behind the real hop without turning them into steps', () => {
+  const frames: RetrievalFrame[] = [
+    {sequence: 1, stage: 'hop', from_id: 'root', to_id: 'hop', from_label: 'Root', to_label: 'Hop target',
+      neighborhood: {
+        revision_id: 'rev-1',
+        nodes: [{node_id: 'root', label: 'Root', kind: 'character'}, {node_id: 'nearby', label: 'Nearby', kind: 'location'}],
+        links: [{relationship_id: 'nearby-link', source_node_id: 'root', target_node_id: 'nearby'}],
+      }},
+  ]
+  const {container} = render(<BuddyLiveRetrieval frames={frames} />)
+  expect(screen.getByText('Sample of nearby World Graph')).toBeInTheDocument()
+  expect(screen.getByText('Hop 1')).toBeInTheDocument()
+  expect(container.querySelectorAll('.buddy-crawl__sample line')).toHaveLength(1)
+  expect(container.querySelectorAll('[data-current-hop]')).toHaveLength(1)
+  expect(screen.queryByRole('img', {name: 'Nearby'})).toBeNull()
+})
+
+it('keeps the first neighborhood in place when a later root supplies another branch', () => {
+  vi.useFakeTimers()
+  const frames: RetrievalFrame[] = [
+    {sequence: 1, stage: 'hop', from_id: 'root', to_id: 'hop', from_label: 'Root', to_label: 'Hop target',
+      neighborhood: {
+        revision_id: 'rev-1',
+        nodes: ['later', 'branch', 'root', 'nearby'].map(node_id => ({node_id, label: node_id, kind: 'location'})),
+        links: [
+          {relationship_id: 'first-sample', source_node_id: 'later', target_node_id: 'branch'},
+          {relationship_id: 'second-sample', source_node_id: 'root', target_node_id: 'nearby'},
+        ],
+      }},
+    {sequence: 2, stage: 'hop', from_id: 'later', to_id: 'other', from_label: 'Later root', to_label: 'Other target'},
+  ]
+  const {container} = render(<BuddyLiveRetrieval frames={frames} />)
+  const nearby = container.querySelector('[data-sample-node="nearby"]')!
+  const before = [nearby.getAttribute('cx'), nearby.getAttribute('cy')]
+  expect(container.querySelector('[data-sample-node="branch"]')).toBeNull()
+  act(() => vi.advanceTimersByTime(500))
+  expect(container.querySelector('[data-sample-node="branch"]')).toBeInTheDocument()
+  expect([nearby.getAttribute('cx'), nearby.getAttribute('cy')]).toEqual(before)
+})

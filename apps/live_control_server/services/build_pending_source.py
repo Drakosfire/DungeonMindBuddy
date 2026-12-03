@@ -154,7 +154,7 @@ class PendingBuildSourcePreparation:
             adapter.native_query_context, adapter.native_query = query_context, query
         if stored is None:
             with trace.measure_host_work("pending_build_discovery_publication") if trace is not None else nullcontext():
-                observe_native_discovery(query)
+                observe_native_discovery(query, context=query_context)
         return True
 
 

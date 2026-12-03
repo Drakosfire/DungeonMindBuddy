@@ -864,7 +864,7 @@ class BuildJevHarness:
                             _BUILD_GRAPH_PREPARATION, prepare_deferred_query,
                         )
                         adapter.settle_deferred_build_query(*prepared)
-                        observe_native_discovery(prepared[1])
+                        observe_native_discovery(prepared[1], context=prepared[0])
                 else:
                     adapter.prepare_deferred_build_query = None
             self.failure_stage = "controller_validation"

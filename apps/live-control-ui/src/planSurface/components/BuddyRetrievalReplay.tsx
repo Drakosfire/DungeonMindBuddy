@@ -1,3 +1,5 @@
+import { graphTypeColor } from '../../localWorld/worldGraphCanvas/graphTypeStyles'
+import { isRetrievalNeighborhood, type RetrievalNeighborhood } from '../../api/retrievalNeighborhood'
 import { displayClassification } from "../../nativeGraphDemo/nativeGraphPresentation"
 import { ReplayNodeFinding } from "./ReplayNodeFinding"
 import { NodeOverview } from "../../graphLens/NodeOverview"
@@ -270,6 +272,38 @@ export function layoutTrail(steps: readonly {
   return { objects, edgesByStep, width: 528 }
 }
 
+function replayNeighborhood(trace: BuddyTurnContextTrace | undefined, scope: string,
+  steps: readonly RetrievalStep[]): RetrievalNeighborhood | undefined {
+  const captured = trace?.observations.filter(event => event.kind === 'graph_tool') ?? []
+  const walked = new Set(steps.flatMap(step =>
+    replayLabelScope(step) === scope
+      ? [...(step.hop ? [step.hop.relationship_id] : []), ...(step.result.discovery_relationship_ids ?? [])]
+      : []))
+  const nodes = new Map<string, RetrievalStep['result']['nodes'][number]>()
+  const links = new Map<string, RetrievalNeighborhood['links'][number]>()
+  let revision = ''
+  for (const step of captured) {
+    if (replayLabelScope(step) !== scope || step.result.graph_revision !== step.revision_pin) continue
+    revision = step.revision_pin
+    const stepNodes = new Map(step.result.nodes.map(node => [node.node_id, node]))
+    for (const link of step.result.relationships ?? []) {
+      if (links.size >= 32) break
+      if (walked.has(link.relationship_id) || links.has(link.relationship_id)) continue
+      const source = stepNodes.get(link.source_node_id)
+      const target = stepNodes.get(link.target_node_id)
+      if (!source || !target || source.node_id === target.node_id) continue
+      if (nodes.size + Number(!nodes.has(source.node_id)) + Number(!nodes.has(target.node_id)) > 24) continue
+      nodes.set(source.node_id, {...source, label: displayNodeName(source).slice(0, 128), kind: source.kind.slice(0, 64)})
+      nodes.set(target.node_id, {...target, label: displayNodeName(target).slice(0, 128), kind: target.kind.slice(0, 64)})
+      links.set(link.relationship_id, {
+        relationship_id: link.relationship_id, source_node_id: source.node_id, target_node_id: target.node_id,
+      })
+    }
+  }
+  const sample = {revision_id: revision, nodes: [...nodes.values()], links: [...links.values()]}
+  return isRetrievalNeighborhood(sample) ? sample : undefined
+}
+
 function keepStepVisible(pane: HTMLElement | null) {
   const active = pane?.querySelector('[data-replay-active]')
   if (!pane || !active) return
@@ -282,7 +316,7 @@ function keepStepVisible(pane: HTMLElement | null) {
 type ReplayIdentity = RetrievalStep['result']['nodes'][number]
 const emptyIdentities: ReadonlyMap<string, ReplayIdentity> = new Map()
 
-export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned, reveal, inspect, inspectedId }: {
+export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned, reveal, inspect, inspectedId, neighborhood }: {
   layout: ReturnType<typeof layoutTrail>
   active: number
   wide: boolean
@@ -291,16 +325,56 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
   reveal: boolean
   inspect?: (id: string, trigger: SVGGElement) => void
   inspectedId: string | null
+  neighborhood?: RetrievalNeighborhood
 }) {
   const arrow = useId()
   const visibleNodes = [...layout.objects.values()].filter(item => !reveal || item.visits[0] <= active)
+  const shown = new Set(visibleNodes.filter(item => item.visits[0] <= active).map(item => item.node.node_id))
+  const sampleNodes = new Map(neighborhood?.nodes.map(node => [node.node_id, node]))
+  const samplePoints = new Map<string, {x: number; y: number}>()
+  const sampleLinks = (neighborhood?.links ?? []).filter(link =>
+    shown.has(link.source_node_id) || shown.has(link.target_node_id))
+  const anchors = new Map<string, (typeof visibleNodes)[number]>()
+  for (const link of sampleLinks) {
+    for (const [id, other] of [[link.source_node_id, link.target_node_id], [link.target_node_id, link.source_node_id]]) {
+      const anchor = shown.has(other) ? layout.objects.get(other) : undefined
+      const previous = anchors.get(id)
+      if (anchor && (!previous || anchor.visits[0] < previous.visits[0])) anchors.set(id, anchor)
+    }
+  }
+  for (const [index, node] of (neighborhood?.nodes ?? []).entries()) {
+    if (!anchors.has(node.node_id) && !shown.has(node.node_id)) continue
+    const recorded = layout.objects.get(node.node_id)
+    const anchor = anchors.get(node.node_id)
+    if (recorded) samplePoints.set(node.node_id, recorded)
+    else if (anchor) {
+      const angle = index * 2.4
+      samplePoints.set(node.node_id, {
+        x: Math.min(layout.width - 18, Math.max(18, anchor.x + Math.cos(angle) * 64)),
+        y: Math.max(18, anchor.y + Math.sin(angle) * 54),
+      })
+    }
+  }
   const padding = 44
-  const bottom = visibleNodes.reduce((bound, item) => Math.max(bound, item.y + padding), 215)
-  return <div className="buddy-retrieval-replay__canvas">
+  const bottom = [...visibleNodes, ...samplePoints.values()].reduce((bound, item) => Math.max(bound, item.y + padding), 215)
+  return <>
+    {samplePoints.size > 0 && <p className="buddy-crawl__sample-label">Sample of nearby World Graph</p>}
+    <div className="buddy-retrieval-replay__canvas">
     <svg viewBox={`0 0 ${layout.width} ${bottom}`} role="group" aria-label="Recorded graph nodes">
       <defs><marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
         <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--crawl-gold)" />
       </marker></defs>
+      {samplePoints.size > 0 && <g className="buddy-crawl__sample" aria-hidden="true">
+        {sampleLinks.map(link => {
+          const start = samplePoints.get(link.source_node_id)
+          const end = samplePoints.get(link.target_node_id)
+          return start && end && <line key={link.relationship_id} x1={start.x} y1={start.y} x2={end.x} y2={end.y} />
+        })}
+        {[...samplePoints.entries()].filter(([id]) => !shown.has(id)).map(([id, point]) => (
+          <circle key={id} data-sample-node={id} cx={point.x} cy={point.y} r="7"
+            fill={graphTypeColor(sampleNodes.get(id)?.kind ?? '')} />
+        ))}
+      </g>}
       {layout.edgesByStep.slice(0, active + 1).flatMap((edges, position) =>
         edges.filter(edge => position === active || edge.directed).map(({ id, from, to, directed }) => {
           const dx = to.x - from.x
@@ -325,6 +399,7 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
         const current = visits.includes(active)
         const position = visits[0]
         const presentation = resolve(node, current ? active : position)
+        const kind = (sampleNodes.get(node.node_id)?.kind ?? presentation.kind).split(':').at(-1) ?? ''
         const name = displayNodeName(presentation)
         const state = pruned.has(node.node_id) ? 'pruned' : current ? 'current' : position < active ? 'visited' : 'upcoming'
         const canInspect = Boolean(inspect) && position <= active
@@ -341,10 +416,11 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
           }}>
           <title>{name}</title>
           {current && <circle className="buddy-crawl__halo" r="15" />}
-          {presentation.kind === 'event' || presentation.kind === 'source'
-            ? <rect className="buddy-crawl__node" data-kind={presentation.kind} x="-10" y="-10" width="20" height="20"
-                rx={presentation.kind === 'event' ? 6 : 3} />
-            : <circle className="buddy-crawl__node" r="10" />}
+          {kind === 'source'
+            ? <rect className="buddy-crawl__node" data-kind={kind} x="-10" y="-10" width="20" height="20"
+                rx="3" />
+            : <circle className="buddy-crawl__node buddy-crawl__node--world" r="10"
+                style={{fill: graphTypeColor(kind), stroke: graphTypeColor(kind)}} />}
           {(wide || current) && <text className="buddy-retrieval-replay__label" y="28" textAnchor="middle">
             {name.length > 14 ? `${name.slice(0, 13)}…` : name}
           </text>}
@@ -352,7 +428,7 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
       })}
     </svg>
     {layout.objects.size === 0 && <p>This lookup retained no graph nodes.</p>}
-  </div>
+  </div></>
 })
 
 
@@ -461,6 +537,9 @@ export function BuddyRetrievalReplay({ steps, trace, active = true, graphFirst =
     return hasRecordedName(historicalLabel) ? historicalLabel : undefined
   }
   const step = steps[index]
+  const recentPinnedStep = steps.slice(0, index + 1).reverse().find(item => item.revision_pin)
+  const neighborhoodScope = recentPinnedStep ? replayLabelScope(recentPinnedStep) : ''
+  const neighborhood = useMemo(() => replayNeighborhood(trace, neighborhoodScope, steps), [trace, neighborhoodScope, steps])
   const last = index + 1 >= steps.length
 
   useEffect(() => {
@@ -593,7 +672,7 @@ export function BuddyRetrievalReplay({ steps, trace, active = true, graphFirst =
     <section className="buddy-retrieval-replay buddy-crawl" data-graph-first={graphFirst || undefined} aria-label="Retrieval replay">
       {graphFirst && step.intent && <RetrievalIntent {...step.intent} />}
       {!step.intent && (!step.source || graphFirst && rows.objects.size > 0) && <div data-wide={spacious || graphFirst}>
-        <Trail layout={rows} active={index} wide={spacious} resolve={resolve} pruned={prunedIds} inspect={inspect} inspectedId={inspectedId} reveal={steps.some(item => item.hop || item.pruning)} />
+        <Trail layout={rows} active={index} wide={spacious} resolve={resolve} pruned={prunedIds} inspect={inspect} inspectedId={inspectedId} neighborhood={neighborhood} reveal={steps.some(item => item.hop || item.pruning)} />
       </div>}
       {step.source && <RetrievalSourceBeat {...step.source} />}
       <div className="buddy-retrieval-replay__controls">
