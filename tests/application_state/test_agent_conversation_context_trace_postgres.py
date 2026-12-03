@@ -407,8 +407,9 @@ def test_authored_observation_requires_a_recorded_event_at_the_real_trace_append
     assert not service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)[0].observations
 
 
-def test_prompt_projection_still_requires_durable_authorization(application_state_dsn):
-    from application_state.agent_conversation.context_trace import TracePromptReference
+@pytest.mark.parametrize("batched", [False, True])
+def test_prompt_projection_still_requires_durable_authorization(application_state_dsn, batched):
+    from application_state.agent_conversation.context_trace import TracePromptReference, TraceProviderCall
 
     service, turn, identity, _ = _setup_turn()
     observation = TracePromptReference(
@@ -416,7 +417,14 @@ def test_prompt_projection_still_requires_durable_authorization(application_stat
         provider="typesafe", model="controller", api_mode="decision",
         serializer_version="actual-sdk-v1", payload_sha256="a" * 64, payload_utf8_bytes=123,
     )
+    following = None
+    if batched:
+        following = TraceProviderCall(sequence=1, elapsed_ms=1, provider="typesafe",
+            model="controller", provider_attempt_id=observation.provider_attempt_id, outcome="authorized")
+        with pytest.raises(ApplicationStateValidationError, match="matching authorization"):
+            service.append_context_trace(**identity, observation=observation,
+                following_authorization=following.model_copy(update={"provider_attempt_id": uuid4()}))
     with pytest.raises(ApplicationStateValidationError, match="durable provider authorization"):
-        service.append_context_trace(**identity, observation=observation)
+        service.append_context_trace(**identity, observation=observation, following_authorization=following)
     [trace] = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)
     assert not trace.observations

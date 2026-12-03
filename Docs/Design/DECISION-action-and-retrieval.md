@@ -193,6 +193,17 @@ Verify one projection query, a valid reference retained across an attempt change
 
 #5774 shipped this projection. The fixed Build pair moved 120,874 → 5,209 result bytes with identical requests and writer packet. The small pair's verifier took 3.107 → 4.141 ms in total. The large synthetic trace verifier took 1.522 → 0.200 ms median. The live route still had 845 foreground App SELECT tags and 91 commit tags. [Paired and live measurements](../Reports/REPORT-send-to-saved-reply-observability.md#exact-captured-prompt-proof)
 
+### Capture the prepared request and its authorization activity together
+
+The shared native dispatch adapter records a required exact prompt reference and an informational authorization marker before controller or writer transport. The deployed Build trace recorded both appends for each of five captures, totaling ten schema checks and **1.325 s** across the five capture scopes. Each scope also covers prompt blob storage and claim-lock wait. [Production trace](../Reports/evidence/live-build-prompt-projection-46d98905b32.json)
+
+| Step and owner | Decision and reason |
+| --- | --- |
+| Exact prompt evidence and App trace admission | **Retain.** A missing or wrong request capture must prevent dispatch. Match the captured bytes against the durable authorization under the current claim. The required prompt reference must survive when the trace has room for only one record. |
+| Authorization activity from the same native dispatch | **Batch.** The activity shows which admitted request is waiting on transport. Derive it from the same provider attempt, provider and model and append it directly after the prompt reference in one trace transaction. It adds no dispatch authority. A known capacity refusal can preserve the standalone required prompt. Propagate stale claims and indeterminate commits. |
+
+Verify ordered observations before transport, one append and schema check per usual pair, exact replay and changed-pair refusal, and the prompt-only capacity case. Keep the paired writer-ready packet and citation reopening exact. Callers with a separate activity publisher continue to record their own event.
+
 ## Keep durable append work proportional to the new events
 
 Every ordinary Build, Plan and Play retrieval route uses the same append owner.

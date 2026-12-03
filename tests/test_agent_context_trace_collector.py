@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from hashlib import sha256
 from threading import Lock
 from types import SimpleNamespace
@@ -9,6 +10,14 @@ from pydantic import ValidationError
 from application_state.agent_conversation.context_trace import TurnContextTraceV1
 from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
 from apps.live_control_server.services.agent_context_trace_collector import ContextTraceCollector
+
+
+@pytest.fixture
+def local_prompt_store(tmp_path, monkeypatch):
+    from apps.live_control_server.services import conversation_erasure
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(conversation_erasure, "register_private_evidence", lambda *args, **kwargs: nullcontext())
 
 
 class Store:
@@ -23,11 +32,12 @@ class Store:
         )
         return self.trace
 
-    def append_context_trace(self, *, observation, **binding):
+    def append_context_trace(self, *, observation, following_authorization=None, **binding):
         self.bindings.append(binding)
         if self.failure:
             raise self.failure
-        self.trace = self.trace.model_copy(update={"observations": [*self.trace.observations, observation]})
+        additions = [observation] if following_authorization is None else [observation, following_authorization]
+        self.trace = self.trace.model_copy(update={"observations": [*self.trace.observations, *additions]})
         return self.trace
 
     def mark_context_trace_incomplete(self, *, failure_code, **binding):
@@ -732,10 +742,9 @@ def test_dispatched_writer_output_is_debug_only_without_completion_acknowledgeme
 
 
 @pytest.mark.parametrize('direct_native', [False, True])
-def test_native_prompt_observation_respects_authorization_publisher(tmp_path, monkeypatch, direct_native):
+def test_native_prompt_observation_respects_authorization_publisher(local_prompt_store, monkeypatch, direct_native):
     from apps.live_control_server.services.agent_turn_service import _PolicyExecutionAdapter
     from application_state.agent_conversation import native_execution
-    monkeypatch.setenv('DMB_ARTIFACT_DATA_ROOT',str(tmp_path))
     class NativeExecution:
         pass
     monkeypatch.setattr(native_execution,'SurfaceNativeExecutionV1',NativeExecution)
@@ -743,7 +752,7 @@ def test_native_prompt_observation_respects_authorization_publisher(tmp_path, mo
     turn.graph_context_execution=NativeExecution()
     authorization=SimpleNamespace(provider_attempt_id=uuid4(),provider='openai',model='synthetic',
         api_mode='responses',serializer_version='serializer')
-    adapter=SimpleNamespace(context_capture=capture)
+    adapter=SimpleNamespace(context_capture=capture, trace=None)
     view={'payloadJson':'{}','payloadSha256':sha256(b'{}').hexdigest(),'payloadUtf8Bytes':2}
     _PolicyExecutionAdapter._capture_prepared_prompt(adapter,view,authorization,observe_authorization=direct_native)
     if not direct_native:
@@ -755,6 +764,52 @@ def test_native_prompt_observation_respects_authorization_publisher(tmp_path, mo
     grant=store.trace.observations[1]
     assert grant.provider_attempt_id==authorization.provider_attempt_id
     assert grant.input_upper_bound==(None if direct_native else 42)
+    assert len(store.bindings) == (1 if direct_native else 2)
+
+
+@pytest.mark.parametrize("boundary", ["last_slot", "byte_limit", "failed_commit"])
+def test_native_prompt_batch_preserves_required_capture_when_activity_cannot_commit(local_prompt_store, monkeypatch, boundary):
+    from application_state.agent_conversation import native_execution
+    from application_state.agent_conversation.context_trace import MAX_CONTEXT_TRACE_OBSERVATIONS, TraceContextDecision
+
+    class NativeExecution:
+        pass
+    monkeypatch.setattr(native_execution, "SurfaceNativeExecutionV1", NativeExecution)
+    capture, store, turn = collector()
+    turn.graph_context_execution = NativeExecution()
+    authorization = SimpleNamespace(provider_attempt_id=uuid4(), provider="typesafe", model="synthetic",
+        api_mode="typesafe_decision", serializer_version="serializer")
+    view = {"payloadJson": "{}", "payloadSha256": sha256(b"{}").hexdigest(), "payloadUtf8Bytes": 2}
+    if boundary == "last_slot":
+        rows = [TraceContextDecision(sequence=index, elapsed_ms=0, action="retained",
+            item_ids=["one"], reason_code="unavailable", policy_version="test")
+            for index in range(MAX_CONTEXT_TRACE_OBSERVATIONS - 1)]
+        capture.trace = store.trace = store.trace.model_copy(update={"observations": rows})
+        capture.capture_prompt(view, authorization)
+        assert len(store.bindings) == 1
+        assert store.trace.observations[-1].kind == "prompt_reference"
+        assert store.trace.capture_failure_code == "trace_event_limit"
+        return
+
+    append = store.append_context_trace
+    attempted = []
+    def bounded_append(*, observation, following_authorization=None, **binding):
+        attempted.append((observation.kind, following_authorization is not None))
+        if following_authorization is not None or observation.kind == "provider_call":
+            if boundary == "failed_commit":
+                raise ConnectionError("commit result unavailable")
+            raise ApplicationStateValidationError("trace exceeds the explicit 1 MiB per-attempt ceiling")
+        return append(observation=observation, **binding)
+    monkeypatch.setattr(store, "append_context_trace", bounded_append)
+    if boundary == "failed_commit":
+        with pytest.raises(ConnectionError, match="commit result unavailable"):
+            capture.capture_prompt(view, authorization)
+        assert attempted == [("prompt_reference", True)] and not store.trace.observations
+    else:
+        capture.capture_prompt(view, authorization)
+        assert attempted == [("prompt_reference", True), ("prompt_reference", False), ("provider_call", False)]
+        assert [row.kind for row in store.trace.observations] == ["prompt_reference"]
+        assert store.trace.capture_failure_code == "trace_observation_rejected"
 
 
 def test_deferred_body_grant_binds_trace_and_next_commit_without_copying():

@@ -3663,6 +3663,26 @@ def test_native_authorization_is_visible_before_actual_provider_transport(lane,t
             assert timing['provider_attempt_id'] == str(attempt)
             assert timing['ready_offset_ms'] <= timing['dispatch_offset_ms']
             assert 'response_headers_offset_ms' not in timing
+            if prompt_capture and failure is None:
+                from application_state.errors import ApplicationStateConflictError
+                from application_state.storage_observation import observe_storage
+
+                prompt, = prompts
+                grant, = grants
+                assert grant.sequence == prompt.sequence + 1
+                identity = capture._binding()
+                with observe_storage() as replay_work:
+                    replay = adapter.service.append_context_trace(**identity,
+                        observation=prompt, following_authorization=grant)
+                assert replay == trace
+                assert replay_work["connection"].count == 1
+                assert "context_trace_payload_projection" not in replay_work
+                with pytest.raises(ApplicationStateConflictError, match="differs from the recorded"):
+                    adapter.service.append_context_trace(**identity, observation=prompt,
+                        following_authorization=grant.model_copy(update={"elapsed_ms": grant.elapsed_ms + 1}))
+                with pytest.raises(ApplicationStateConflictError, match="stale or expired claim"):
+                    adapter.service.append_context_trace(**(identity | {"expected_revision": identity["expected_revision"] - 1}),
+                        observation=prompt, following_authorization=grant)
         observed.append((adapter,attempt,provider))
     _fresh_case(lane,tmp_path,monkeypatch,failure,False,False,False,before_provider=inspect_before_response)
     assert {provider for _,_,provider in observed}=={'typesafe','openai'}
