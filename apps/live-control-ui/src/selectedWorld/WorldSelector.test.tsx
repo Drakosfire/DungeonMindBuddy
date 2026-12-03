@@ -73,7 +73,7 @@ describe("World selector", () => {
     expect(await screen.findByRole("button", { name: "Retry selection" })).toBeInTheDocument();
   });
 
-  it("explains that a new World reserves identity without promising native graph setup", async () => {
+  it("guides a new World creator to Build and the Graph", async () => {
     vi.mocked(listWorldContainers).mockResolvedValue({
       schema_version: "dmb_world_container_registry_v1",
       records: [{
@@ -90,7 +90,8 @@ describe("World selector", () => {
     await user.click(await screen.findByRole("button", { name: "Switch World: World B" }));
     expect(screen.getByRole("link", { name: "Open this World in Build" })).toHaveAttribute("href", "/build?world=world-b");
     expect(screen.getByText(/A new World starts empty/i)).toBeInTheDocument();
-    expect(screen.getByText(/cannot set up a new World yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/Add content in Build, then explore its Graph/i)).toBeInTheDocument();
+    expect(screen.queryByText(/cannot set up a new World yet/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/initialize its first native graph through the reviewed Build workflow/i)).not.toBeInTheDocument();
   });
 
