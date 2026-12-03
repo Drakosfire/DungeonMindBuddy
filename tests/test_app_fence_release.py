@@ -242,13 +242,41 @@ def test_shared_retention_uses_inherited_lock_and_packet_pins(helper, monkeypatc
                       {'check': True, 'env': helper.ENV, 'pass_fds': (9,)})]
 
 
-def test_host_bootstrap_installs_shared_helper_before_callers_under_lock():
-    runbook = (ROOT / 'Docs/Runbooks/RUNBOOK-buddy-actions-cutover.md').read_text()
-    assert 'flock -n 9' in runbook
-    order = 'buddy-image-retention stage-buddy-release deploy-buddy-app-fence activate-buddy-release deploy-buddy-release'
-    assert runbook.count('for name in ' + order) == 2
-    assert 'cmp -s "$source_dir/$name" "$tmp"' in runbook
-    assert 'mv -fT "$tmp" "/usr/local/sbin/$name"' in runbook
+def test_pinned_helper_installer_refuses_bad_bundle_and_recovers_partial_install(tmp_path):
+    source = tmp_path / 'source'
+    dest = tmp_path / 'sbin'
+    binary = tmp_path / 'bin'
+    source.mkdir(); dest.mkdir(); binary.mkdir()
+    names = ('buddy-image-retention', 'stage-buddy-release', 'deploy-buddy-app-fence',
+             'activate-buddy-release', 'deploy-buddy-release')
+    for name in names:
+        (source / name).write_text('new ' + name)
+        (dest / name).write_text('old ' + name)
+        (dest / name).chmod(0o644)
+    new = [hashlib.sha256((source / name).read_bytes()).hexdigest() for name in names]
+    old = [hashlib.sha256((dest / name).read_bytes()).hexdigest() for name in names]
+    installer = (ROOT / 'deploy/production/install-buddy-helpers').read_text()
+    installer = installer.replace('/usr/local/sbin', str(dest)).replace(
+        '/run/lock/buddy-production-deploy.lock', str(tmp_path / 'lock')).replace(
+        '$EUID == 0', '1 == 1').replace('"$owner" == 0', '"$owner" == "$(id -u)"').replace(
+        'install -o root -g root -m 0755', 'install -m 0755').replace(
+        'export PATH=/usr/sbin:/usr/bin:/sbin:/bin', 'export PATH="$TEST_BIN:$PATH"')
+    script = tmp_path / 'installer'
+    script.write_text(installer)
+    mv = binary / 'mv'
+    mv.write_text('#!/bin/bash\nif [[ ${FAIL_ONCE:-0} == 1 && "$*" == *stage-buddy-release* && ! -e "$FAIL_MARKER" ]]; then touch "$FAIL_MARKER"; exit 1; fi\nexec /usr/bin/mv "$@"\n')
+    mv.chmod(0o755)
+    env = dict(os.environ, TEST_BIN=str(binary), FAIL_MARKER=str(tmp_path / 'failed'))
+    bad = new.copy(); bad[2] = '0' * 64
+    result = subprocess.run(['bash', str(script), str(source), *bad, *old], env=env, capture_output=True, text=True)
+    assert result.returncode != 0 and 'new hash mismatch' in result.stderr
+    assert [hashlib.sha256((dest / name).read_bytes()).hexdigest() for name in names] == old
+    result = subprocess.run(['bash', str(script), str(source), *new, *old], env=env | {'FAIL_ONCE': '1'}, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert hashlib.sha256((dest / names[0]).read_bytes()).hexdigest() == new[0]
+    result = subprocess.run(['bash', str(script), str(source), *new, *old], env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert [hashlib.sha256((dest / name).read_bytes()).hexdigest() for name in names] == new
 
 
 @pytest.mark.parametrize('failure', [None, 'restore', 'auth', 'packet'])
@@ -280,6 +308,31 @@ def test_v2_qualification_gates_shared_retention(helper, packet, monkeypatch, ca
     assert (root / 'serving').read_text() == f'BUDDY_LIVE {REV} {IMAGE}\n'
     assert events == (['qualify', 'retain'] if failure is None else ['qualify'])
     assert ('BUDDY_IMAGE_RETENTION skipped' in output) is (failure is not None)
+
+
+@pytest.mark.parametrize('failure', [None, 'identity', 'qualification'])
+def test_retry_shared_retention_rechecks_sealed_candidate_and_qualification(helper, packet, monkeypatch, capsys, failure):
+    _, directory, manifest, seal = packet
+    args = seal()
+    manifest = dict(manifest, schema=helper.REUSABLE_SCHEMA)
+    events = []
+    monkeypatch.setattr(helper, 'require_lock', lambda: events.append('lock'))
+    monkeypatch.setattr(helper, 'load_packet', lambda values: (directory, manifest))
+    monkeypatch.setattr(helper, 'identity', lambda: 'stale' if failure == 'identity' else f'{REV} {IMAGE} healthy')
+    def qualify(_directory, _manifest):
+        events.append('qualify')
+        if failure == 'qualification':
+            raise ValueError('unqualified')
+    monkeypatch.setattr(helper, 'qualify_retention', qualify)
+    monkeypatch.setattr(helper, 'run_shared_retention', lambda value: events.append('retain'))
+    if failure:
+        with pytest.raises(ValueError):
+            helper.retry_shared_retention(args)
+        assert 'retain' not in events
+    else:
+        helper.retry_shared_retention(args)
+        assert events == ['lock', 'qualify', 'retain']
+        assert f'BUDDY_IMAGE_RETENTION_RETRIED {REV} {IMAGE}' in capsys.readouterr().out
 
 
 def test_dispatcher_accepts_only_fixed_fence_grammar(tmp_path):
@@ -318,6 +371,8 @@ def test_workflow_uses_same_queue_and_pinned_receipts():
     assert '${{ inputs.' not in run and 'StrictHostKeyChecking=yes' in run
     assert 'BUDDY_STAGED $REVISION $CANDIDATE_ID $REGISTRY_DIGEST' in run
     assert 'BUDDY_LIVE $REVISION $CANDIDATE_ID' in run
+    assert 'BUDDY_IMAGE_RETENTION_COMPLETE $REVISION $CANDIDATE_ID' in run
+    assert 'Buddy is live, but image retention did not complete' in run
     assert 'status" == 401' in job['steps'][2]['run']
 
 

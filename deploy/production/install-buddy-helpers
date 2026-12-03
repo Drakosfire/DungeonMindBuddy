@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Operator-only, hash-pinned installation of the Buddy deployment helper bundle.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+fail() { printf 'Buddy helper install: %s\n' "$*" >&2; exit 1; }
+[[ $EUID == 0 && $# == 11 ]] || fail 'root, source directory, five new hashes and five current hashes required'
+source_dir=$1; shift
+new=("${@:1:5}"); shift 5
+old=("$@")
+names=(buddy-image-retention stage-buddy-release deploy-buddy-app-fence activate-buddy-release deploy-buddy-release)
+[[ "$source_dir" == /* && -d "$source_dir" ]] || fail 'invalid source directory'
+for hash in "${new[@]}"; do [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || fail 'invalid new hash'; done
+for hash in "${old[@]}"; do [[ "$hash" == missing || "$hash" =~ ^[0-9a-f]{64}$ ]] || fail 'invalid current hash'; done
+exec 9>/run/lock/buddy-production-deploy.lock
+flock -n 9 || fail 'another Buddy deployment is active'
+tmp=$(mktemp -d /usr/local/sbin/.buddy-install.XXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+for i in "${!names[@]}"; do
+  name=${names[i]}; destination="/usr/local/sbin/$name"
+  [[ -f "$source_dir/$name" ]] || fail "missing source $name"
+  install -o root -g root -m 0755 "$source_dir/$name" "$tmp/$name"
+  [[ "$(sha256sum "$tmp/$name" | cut -d' ' -f1)" == "${new[i]}" ]] || fail "new hash mismatch for $name"
+  if [[ -e "$destination" || -L "$destination" ]]; then
+    [[ -f "$destination" && ! -L "$destination" ]] || fail "unsafe installed helper $name"
+    read -r owner mode < <(stat -c '%u %a' -- "$destination")
+    [[ "$owner" == 0 ]] && (( (8#$mode & 8#022) == 0 )) || fail "untrusted installed helper $name"
+    current=$(sha256sum "$destination" | cut -d' ' -f1)
+    [[ "$current" == "${old[i]}" || "$current" == "${new[i]}" ]] || fail "installed hash changed for $name"
+  else
+    [[ "${old[i]}" == missing ]] || fail "installed helper missing: $name"
+  fi
+done
+# All candidate and current pins are verified before the first replacement.
+# Dependency first, then callers: an interrupted install can be safely retried.
+for i in "${!names[@]}"; do
+  name=${names[i]}
+  sync -f -- "$tmp/$name"
+  mv -fT -- "$tmp/$name" "/usr/local/sbin/$name"
+  sync -f -- /usr/local/sbin
+  [[ "$(sha256sum "/usr/local/sbin/$name" | cut -d' ' -f1)" == "${new[i]}" ]] || fail "installed hash mismatch for $name"
+  printf 'BUDDY_HELPER_INSTALLED %s %s\n' "$name" "${new[i]}"
+done

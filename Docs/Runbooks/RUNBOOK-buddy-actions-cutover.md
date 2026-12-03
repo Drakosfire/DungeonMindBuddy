@@ -43,6 +43,27 @@ its owner must also rebuild and publish against the new serving parent.
 The queue continues with the next request. Inspect each run for its own
 `BUDDY_STAGED`, `BUDDY_LIVE`, and public readiness results.
 
+If an App-fence run reports a live candidate but image retention is incomplete,
+do not repeat the migration. An operator can retry only retention while that
+exact candidate is still healthy and serving. Use the same six pinned values
+from the original reviewed request, in this order: revision, registry digest,
+candidate image ID, prior revision, prior image ID, packet digest.
+
+```bash
+read -r -a fence_pins -p 'Six original App-fence pins: '
+[[ ${#fence_pins[@]} == 6 ]]
+sudo bash -s -- "${fence_pins[@]}" <<'EOF'
+set -euo pipefail
+exec 9>/run/lock/buddy-production-deploy.lock
+flock -n 9 || { echo 'Another Buddy deployment is active.' >&2; exit 1; }
+export BUDDY_DEPLOY_LOCK_HELD=1
+exec /usr/local/sbin/deploy-buddy-app-fence --retry-retention "$@"
+EOF
+```
+
+The retry revalidates the sealed packet, serving identity and v2 restore
+qualification. It does not rerun migration or activation.
+
 ## One-time production setup
 
 1. An operator installs the reviewed deploy/production/deploy-buddy-release as
@@ -65,30 +86,26 @@ The queue continues with the next request. Inspect each run for its own
 
    Replace the prior activation-only sudoers grant and forced command. Install
    the reviewed dispatcher, shared retention helper, and all callers from the
-   same pinned revision. Verify the source hashes against the review evidence
-   first. From that trusted checkout, install under the deployment lock:
+   same pinned revision. Obtain the reviewed installer hash and the five new
+   and current installed hashes from the release handoff. Use `missing` for an
+   absent helper. Enter each five-hash list in this fixed order: `buddy-image-retention`,
+   `stage-buddy-release`, `deploy-buddy-app-fence`, `activate-buddy-release`,
+   `deploy-buddy-release`. From the pinned checkout, run:
 
    ```bash
-   sudo bash <<'EOF'
+   read -r -p 'Reviewed installer SHA-256: ' installer_sha
+   read -r -a new_hashes -p 'Five reviewed new hashes: '
+   read -r -a old_hashes -p 'Five current installed hashes (or missing): '
+   [[ ${#new_hashes[@]} == 5 && ${#old_hashes[@]} == 5 ]]
+   sudo bash -s -- "$PWD/deploy/production" "$installer_sha" "${new_hashes[@]}" "${old_hashes[@]}" <<'EOF'
    set -euo pipefail
-   source_dir="$PWD/deploy/production"
-   tmp=
-   trap '[[ -z "$tmp" ]] || rm -f -- "$tmp"' EXIT
-   exec 9>/run/lock/buddy-production-deploy.lock
-   flock -n 9 || { echo 'Another Buddy deployment is active.' >&2; exit 1; }
-   for name in buddy-image-retention stage-buddy-release deploy-buddy-app-fence activate-buddy-release deploy-buddy-release; do
-     test -f "$source_dir/$name"
-   done
-   # Install the dependency first and the routine activator last among its
-   # callers. A failed or interrupted install can be retried under the lock.
-   for name in buddy-image-retention stage-buddy-release deploy-buddy-app-fence activate-buddy-release deploy-buddy-release; do
-     tmp=$(mktemp /usr/local/sbin/.buddy-install.XXXXXX)
-     install -o root -g root -m 0755 "$source_dir/$name" "$tmp"
-     cmp -s "$source_dir/$name" "$tmp"
-     mv -fT "$tmp" "/usr/local/sbin/$name"
-     tmp=
-     cmp -s "$source_dir/$name" "/usr/local/sbin/$name"
-   done
+   source_dir=$1; installer_sha=$2; shift 2
+   [[ "$installer_sha" =~ ^[0-9a-f]{64}$ ]]
+   tmp=$(mktemp /usr/local/sbin/.buddy-bootstrap.XXXXXX)
+   trap 'rm -f -- "$tmp"' EXIT
+   install -o root -g root -m 0755 "$source_dir/install-buddy-helpers" "$tmp"
+   [[ "$(sha256sum "$tmp" | cut -d' ' -f1)" == "$installer_sha" ]]
+   "$tmp" "$source_dir" "$@"
    EOF
    ```
 

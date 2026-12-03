@@ -375,7 +375,7 @@ def retire_superseded_recovery(directory, manifest, protected_ids):
     print('BUDDY_APP_FENCE_RECOVERY_CONTAINER_RETIRED', identifier, flush=True)
 
 
-def release_storage_cleanup(directory, manifest):
+def qualify_retention(directory, manifest):
     require_lock()
     expected = f"{manifest['candidate_revision']} {manifest['candidate_id']} healthy"
     require(identity() == expected, 'storage cleanup requires healthy serving candidate')
@@ -388,6 +388,12 @@ def release_storage_cleanup(directory, manifest):
     journal = verified_success(directory, manifest['candidate_id'])
     require(journal['fresh_restore']['head'] == manifest['target_schema'],
             'restore receipt does not match deployed App schema')
+    return journal
+
+
+def release_storage_cleanup(directory, manifest):
+    journal = qualify_retention(directory, manifest)
+    expected = f"{manifest['candidate_revision']} {manifest['candidate_id']} healthy"
     current_plan = object_json(read_bytes(directory / 'plan.json'))
     protected_ids = {journal['new_id'], current_plan['old_id'],
                      *(item['id'] for item in current_plan['prepared'].values())}
@@ -435,6 +441,17 @@ def run_shared_retention(manifest):
     trusted(helper)
     subprocess.run([str(helper), manifest['candidate_revision'], manifest['candidate_id'],
                     manifest['rollback_id'], '--prune-images'], check=True, env=ENV, pass_fds=(9,))
+
+
+def retry_shared_retention(args):
+    require_lock()
+    directory, manifest = load_packet(args)
+    require(identity() == f"{manifest['candidate_revision']} {manifest['candidate_id']} healthy",
+            'retry requires the exact healthy serving candidate')
+    if manifest['schema'] == REUSABLE_SCHEMA:
+        qualify_retention(directory, manifest)
+    run_shared_retention(manifest)
+    print('BUDDY_IMAGE_RETENTION_RETRIED', manifest['candidate_revision'], manifest['candidate_id'], flush=True)
 
 
 def deploy(args, request=b''):
@@ -521,7 +538,10 @@ def read_request(stream):
 
 if __name__ == '__main__':
     try:
-        deploy(sys.argv[1:], read_request(sys.stdin.buffer))
+        if len(sys.argv) > 1 and sys.argv[1] == '--retry-retention':
+            retry_shared_retention(sys.argv[2:])
+        else:
+            deploy(sys.argv[1:], read_request(sys.stdin.buffer))
     except CapacityError as error:
         print('Buddy App-fence STOP: ' + str(error) + '; no success receipt', file=sys.stderr)
         sys.exit(1)

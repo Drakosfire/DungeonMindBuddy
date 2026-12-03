@@ -115,6 +115,10 @@ jobs:
             "buddy-deploy@$DEPLOY_HOST" "$request" < "$ssh_dir/release.json" | tee "$ssh_dir/result"
           grep -Fxq "BUDDY_STAGED $REVISION $CANDIDATE_ID $REGISTRY_DIGEST" "$ssh_dir/result"
           grep -Fxq "BUDDY_LIVE $REVISION $CANDIDATE_ID" "$ssh_dir/result"
+          if ! grep -Fxq "BUDDY_IMAGE_RETENTION_COMPLETE $REVISION $CANDIDATE_ID" "$ssh_dir/result"; then
+            echo '::error::Buddy is live, but image retention did not complete. Use the locked App-fence retention retry in the cutover runbook.'
+            exit 1
+          fi
 
       - name: Check public readiness and signed-out authentication
         shell: bash
