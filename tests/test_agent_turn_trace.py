@@ -923,6 +923,70 @@ def test_direct_source_app_child_intervals_are_bounded_and_yield_to_base_trace(m
     assert len((module.LOG_EVENT + " " + trace_json_bytes(trimmed)).encode()) == byte_limit
 
 
+@pytest.mark.parametrize("pressure", ["inline", "overflow", "overflow_limit"])
+def test_app_interval_overflow_keeps_the_primary_trace_and_reported_joins(monkeypatch, pressure):
+    from apps.live_control_server.services import agent_turn_trace as module
+
+    rows = [{"operation": "writer_reply_capture", "metrics": {}}]
+    for index in range(4):
+        start = 30_000 + 4500 * index
+        rows.append({
+            "operation": "observe_native_direct_sources" if index % 2 else "authorize_native_direct_sources",
+            "start_offset_ms": start,
+            "end_offset_ms": start + 4000,
+            "failed": False,
+            "metrics": {},
+            "storage_interval_count": 43,
+            "storage_intervals": {
+                "sql_select": [[start + n + 0.125, start + n + 0.75, False] for n in range(43)],
+                PRIVACY_SENTINEL: [[start, start + 1, False]],
+            },
+        })
+    trace = {
+        "status": "ok",
+        "trace_id": "trace-fixture",
+        "correlation": {"durable_turn_id": "turn-fixture", "attempt": 1, "request": PRIVACY_SENTINEL},
+        "app_storage": rows,
+        "app_storage_operation_count": len(rows),
+        "spans": [{"span_id": "span-fixture", "name": "build"}],
+    }
+    primary_without_detail = module.retained_trace_payload(trace | {
+        "app_storage": [{key: value for key, value in row.items() if key != "storage_intervals"} for row in rows],
+    })
+    if pressure != "inline":
+        cap = len((module.LOG_EVENT + " " + trace_json_bytes(primary_without_detail)).encode("utf-8"))
+        monkeypatch.setattr(module, "MAX_LOG_BYTES", cap)
+    if pressure == "overflow_limit":
+        monkeypatch.setattr(module, "MAX_APP_STORAGE_OVERFLOW_BYTES", 1800)
+
+    logs = []
+    monkeypatch.setattr(module.LOGGER, "info", lambda message, *args: logs.append(message % args))
+    module.emit_baseline_trace_log(trace)
+    assert all(PRIVACY_SENTINEL not in line for line in logs)
+    primary = json.loads(logs[0].removeprefix(module.LOG_EVENT + " "))
+    assert len(logs[0].encode()) <= module.MAX_LOG_BYTES
+    if pressure == "inline":
+        assert len(logs) == 1 and primary["retention"]["complete"]
+        return
+    assert primary == primary_without_detail
+    assert len(logs) == 2 and len(logs[1].encode()) <= module.MAX_APP_STORAGE_OVERFLOW_BYTES
+    overflow = json.loads(logs[1].removeprefix(module.APP_STORAGE_OVERFLOW_EVENT + " "))
+    assert overflow["trace_id"] == primary["trace_id"]
+    assert overflow["correlation"] == primary["correlation"]
+    assert overflow["original_app_storage_operations"] == 4
+    assert overflow["original_storage_intervals"] == 172
+    expected_indices = [1, 2, 3, 4] if pressure == "overflow" else [1]
+    assert [row["app_storage_index"] for row in overflow["app_storage"]] == expected_indices
+    assert overflow["complete"] is (pressure == "overflow")
+    for spill in overflow["app_storage"]:
+        index = spill["app_storage_index"]
+        parent = primary["app_storage"][index]
+        assert spill["operation"] == parent["operation"]
+        assert spill["start_offset_ms"] == parent["start_offset_ms"]
+        assert spill["end_offset_ms"] == parent["end_offset_ms"]
+        assert spill["storage_intervals"] == {"sql_select": rows[index]["storage_intervals"]["sql_select"]}
+
+
 def test_failed_log_attempt_does_not_change_response_or_repeat(monkeypatch):
     import apps.live_control_server.services.agent_turn_trace as module
     calls = []
