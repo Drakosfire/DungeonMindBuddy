@@ -17,6 +17,8 @@ The [grouped source progress check](../tests/test_agent_context_trace_collector.
 
 The [writer selection prefix check](../Docs/Design/DECISION-action-and-retrieval.md#reuse-the-locked-prefix-for-writer-selection) compares the authorization and closure suffixes against the full codec and refuses mutation by an open callback after the exact selection proof.
 
+The [ordinary published recap checks](../tests/test_native_direct_source_selection.py) verify that an eligible passage packet goes directly to writer authorization after retrieval. Check that both the extra Jev call and its selection receipt disappear, exact citations reopen, and a packet over the bound or with a whole-document read still uses the relevance decision.
+
 The [opening checkpoint check](../Docs/Design/DECISION-action-and-retrieval.md#use-the-shared-checkpoint-from-ordinary-builds-opening-authorization) verifies that ordinary Build stores the initial provider authorization and SDK entry in its shared suffix, with exact prompt capture and downstream recovery.
 
 The [prepared request capture check](../Docs/Design/DECISION-action-and-retrieval.md#capture-the-prepared-request-and-its-authorization-activity-together) verifies one App append for the required exact prompt reference and its authorization activity on native dispatch. It covers prompt-only capture at the trace capacity boundary.

@@ -323,7 +323,8 @@ class NativeBodyNavigation:
         self._source_choice_context = None
         self._source_display = None
         self._direct_sources = None
-        self._published_recap_handles = set()
+        self._recap_handles = set()
+        self._captured_recap_passages = {}
 
     def _source_choices(self):
         # Existing Core catalogue is metadata only. Source bodies require the
@@ -331,25 +332,25 @@ class NativeBodyNavigation:
         context = self.adapter.native_corpus_context
         if self._source_choice_context is not context:
             from application_state.agent_conversation.native_corpus import native_direct_source_handle
-            from ..integrations.dungeonmind.native_corpus_source import is_registered_recap
+            from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
             from .native_source_display import source_display_metadata
             items = context.admitted_source_metadata
             labels = source_display_metadata(items, context.authority.managed_world_id)
             self._source_display, self._direct_sources = {}, {}
-            self._published_recap_handles = set()
+            self._recap_handles = set()
             for item, label in zip(items, labels):
                 pair = (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
                 self._source_display[pair] = label
                 handle = native_direct_source_handle(context.authority, *pair, item.source_revision.content_sha256)
                 self._direct_sources[handle] = (pair, item.source_revision.content_sha256, label)
-                if is_registered_recap(item):
-                    self._published_recap_handles.add(handle)
+                if is_recap_artifact(item.source_artifact):
+                    self._recap_handles.add(handle)
             self._source_choice_context = context
         return self._direct_sources
 
     def _direct_source_offer(self, handle, display):
         name = source_display_name(display, 'Admitted source')
-        if handle in self._published_recap_handles:
+        if handle in self._recap_handles:
             return RetrievalCandidate(handle=handle, label='Read recap passage: ' + name,
                 kind=DIRECT_RECAP_PASSAGE_KIND)
         return RetrievalCandidate(handle=handle, label='Read full document: ' + name,
@@ -643,9 +644,14 @@ class NativeBodyNavigation:
         with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
             capture = capture_native_sources(managed_world_id=world_id,
                 principal=context.principal, prepared=context, user_text=turn.user_text,
-                recap_session_cutoff=int(cutoff[1]) if cutoff is not None else None)
+                recap_session_cutoff=int(cutoff[1]) if cutoff is not None else None,
+                reserve_transfer=getattr(self.adapter, 'reserve_recap_transfer', None))
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
+        self._captured_recap_passages = {
+            catalog.catalog_sha256: (catalog, excerpt.text)
+            for catalog, excerpt in capture.published_recaps
+        }
 
     def offered(self, *, view=None):
         from application_state.agent_conversation.native_corpus import (
@@ -740,7 +746,11 @@ class NativeBodyNavigation:
                 event_labels.setdefault((support.catalog_sha256, support.section_id), support.label)
         event_nominations = set()
         direct_pairs = {pair for pair, _, _ in direct.values()}
+        from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
         for catalog in search.catalogs:
+            if (not isinstance(catalog, NativePublishedRecapCatalogV1)
+                    and is_recap_artifact(catalog.source.artifact)):
+                continue
             identity = source_identity(catalog)
             excerpts = acquired_by_source.get(identity, ())
             name = self._source_name(catalog)
@@ -901,7 +911,7 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.native_corpus import NativePublishedRecapCatalogV1, native_corpus_search_handle
         from application_state.agent_conversation.native_reads import NativeBodyCapture
         from ..integrations.dungeonmind.native_corpus_source import (
-            DirectNativeSourceBatch, NativeCorpusContext, read_native_corpus_member,
+            DirectNativeSourceBatch, NativeCorpusContext, is_recap_artifact, read_native_corpus_member,
             reopen_published_recap_passages,
         )
         a = self.adapter
@@ -950,7 +960,7 @@ class NativeBodyNavigation:
                         group.append((selected_handle, dict(event_id=uuid4(),
                             source_artifact_id=pair[0], source_revision_id=pair[1], content_sha256=digest)))
                     grants = self._commit('authorize_native_direct_sources', grants=tuple(row for _, row in group))
-                    operation = ('source_section_read' if all(h in self._published_recap_handles for h, _ in group)
+                    operation = ('source_section_read' if all(h in self._recap_handles for h, _ in group)
                                  else 'source_document_read')
                     direct_group = tuple((h, grant, source_display_name(choices[h][2], 'Admitted source'))
                         for (h, _), grant in zip(group, grants, strict=True))
@@ -1021,7 +1031,10 @@ class NativeBodyNavigation:
                 reads = []
                 try:
                     with ExitStack() as direct_scope:
-                        batch = DirectNativeSourceBatch(context, direct_group[0][1].authority, direct_scope)
+                        batch = DirectNativeSourceBatch(
+                            context, direct_group[0][1].authority, direct_scope,
+                            reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
+                        )
                         for _, grant, _ in observed_native_source_reads(a, operation, direct_group):
                             with measure('native_source_materialization'):
                                 result = batch.read(source_artifact_id=grant.source_artifact_id,
@@ -1056,14 +1069,18 @@ class NativeBodyNavigation:
                                     with measure('native_source_materialization'):
                                         ensure_read_connection()
                                         texts = reopen_published_recap_passages(context, authority=body_authority,
-                                            catalogs=batch, principal=context.principal)
+                                            catalogs=batch, principal=context.principal,
+                                            reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
+                                            captured_passages=self._captured_recap_passages)
                                     published_texts.update(zip((c.catalog_sha256 for c in batch), texts, strict=True))
                                 text = published_texts.pop(digest)
-                            else:
+                            elif not is_recap_artifact(catalog.source.artifact):
                                 with measure('native_source_materialization'):
                                     ensure_read_connection()
                                     text = read_native_corpus_member(authority=body_authority, member=catalog.source,
                                         principal=context.principal, prepared=context)
+                            else:
+                                text = None
                             captures[digest] = NativeBodyCapture(body_authority, catalog.source, text)
                         reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id))
                 finally:

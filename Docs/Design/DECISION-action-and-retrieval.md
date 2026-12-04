@@ -98,14 +98,14 @@ the marker leaves the status unknown. Broad lexical nomination, authored recap
 references and the cumulative per-recap budget still need independent checks.
 [Named recap release, exact reopens and timing](../Reports/REPORT-retrieval-rebuilds.md#direct-choices-open-published-recap-passages)
 
-Lexical discovery uses the same published geometry when the question names
-the registered recap by its verified source label. Remove that exact revision
-from the full-body scan. Keep other sources eligible. The existing search grant
-opens one bounded Core batch of at most 128 evidence candidates and 256 KiB,
-interleaved among the named revisions. The search receipt stores exact passage
-pins and matched terms. It carries incomplete coverage when the batch leaves
-ranges unexplored. An Event match needs a verified containing passage before it
-can nominate that span.
+Classify recaps before lexical acquisition. Nominate tagged passages from
+published terms and keep a verified name as scope for an exact bounded
+passage read. Leave unprepared recaps unexplored and expose that coverage in
+the search receipt. Keep unrelated non-recap sources eligible. Direct source
+choices use the same recap classification and require a proper passage.
+An optional Event match needs a verified containing passage before it can
+nominate that span. Historical citation reopens keep their original evidence.
+[Preparation and rollout gate](../Reports/REPORT-retrieval-rebuilds.md#whole-body-lexical-fallback-retirement)
 
 Jev selects a passage by its ordinary section handle. The current grant names
 its exact catalog and section. One ordered Core batch reopens each consecutive
@@ -146,13 +146,38 @@ an exact containing passage for Event matches outside the lexical shortlist.
 
 The published-range pair reassembled one recap per turn across ordinary
 acquisition despite zero whole-body requests. Discover using match metadata
-when available. Enforce cumulative bounds at the shared turn owner across
-nomination reads, matching passages, and selected reopens. Qualify the
-actual distinct byte union and cumulative transferred bytes, the exact
+when available. The ordinary execution adapter owns a shared counter for
+Graph support, lexical and Event passage acquisition, direct recap choices,
+and selected passage reads. Core checks the admitted proof and its full body
+size in the existing metadata pass. Refuse any transfer that would bring the
+sum for an exact recap revision and digest to its full body size. Charge
+repeated transfers and reservations whose reads subsequently fail. Omitted
+ranges stay unexplored. Term-only nomination consumes no prose budget.
+
+Grant-before-read, authority checks and exact citation reopening keep their
+existing owners. Keep exact discovery passages in the active navigation
+owner after its observation commits. A later selected read can reuse those
+bytes after its grant commits and a fresh access check confirms the same
+catalog and source epoch. An epoch advance returns to ordinary bounded
+reading. Automatic statement reads also reuse verified spans within the
+same pinned revision, source epoch and audience. Explicit authored
+attachments and user-initiated citation reopening have separate entrances.
+Qualify the actual distinct byte union and cumulative transferred bytes, the exact
 proofs that survive to the writer, and how often Jev decides evidence
 relevance after the original selection. Keep broad activation gated on
 both acquisition and evidence coverage.
-[Published-recap qualification](../Reports/REPORT-retrieval-rebuilds.md#published-recap-pair-failed-broad-activation)
+[Exact reader qualification](../Reports/REPORT-retrieval-rebuilds.md#whole-body-lexical-fallback-retirement) · [Core reservation seam](https://github.com/Drakosfire/DungeonMind/pull/332)
+
+For a finished source discussion with proper acquired passages and no
+legacy saved-section vote, use the shared writer packet directly when it
+contains published recap passages and fits the bounded writer envelope.
+Account for the complete input with the existing offline estimator. The
+estimate plus at least 4,096 output tokens must fit 128,000. Packets outside
+that scope go through the existing relevance decision. Exact writer
+authorization commits the work frame and read identities, closes acquisition
+and provides the recovery boundary. The saved-page owner still controls
+related authored pages. Test identical cited support after reopening, a
+forged over-limit authorization, and the ordinary over-limit fallback.
 
 The request-owned Plan opening keeps published passage matches that pass
 the existing source scope. Their discovery batch has already applied its

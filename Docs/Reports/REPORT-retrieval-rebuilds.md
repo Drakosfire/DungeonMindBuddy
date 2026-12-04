@@ -468,6 +468,76 @@ text-aware relevance and evidence coverage. Make the final decision
 justify its work with a fixed-input comparison. Passing all acquired text forward would also change packet
 size and relevance, so measure both. [Writer selection and closure](../../src/application_state/agent_conversation/writer_evidence_selection.py)
 
+The earlier 8/8 Q09 run also relied on final selection. Its tenth Jev
+request was the first to show both complete supporting occurrences. Jev kept
+the 6,294-byte whole-recap unit as `direct_support`. The published-range run
+showed the same 23 lines from the same exact source revision, as one
+4,110-byte proper passage at the end of the recap. Jev marked it `irrelevant`.
+The writer request contained both occurrences before the change and neither
+after it. Both final requests were matched against their prompt-reference
+digests and the committed selection catalogs. The earlier ballot SHA-256 was
+`23caf649eec4667706133c36dc727cc36ffdefa2d3af50211c764f2509c48ef7`.
+The published ballot SHA-256 was
+`a78fae606e6426282dc749851a180618c0af44f187c9655ce3aec972daa391ef`.
+
+The earlier ballot had 45 units and 324,504 bytes. The published one had
+56 units and 117,387 bytes. The passage also had different labels and
+relative line numbers. The changed extent, surrounding ballot and fresh
+provider responses leave the cause of the different judgment unresolved.
+An earlier handle choice in either trace cannot stand in for text-aware
+selection. To combine those decisions, show the exact bounded passage at an
+existing decision after acquisition and prove that useful evidence survives
+to the writer without a second decision on the same input.
+
+Q09 has a specific boundary to test. Its tenth call returned
+`finish_retrieval`, and no source read or Graph observation landed before
+writer selection. Those calls sent 57,950 and 117,387 bytes. Their recorded
+authorization-to-first-response waits were 670 ms and 1,289 ms. A combined
+finish and evidence decision could remove one dispatch on that path. Q04 hit
+the final batch boundary after its fourth Jev response. It recorded 28 body
+and 15 direct source observations before writer selection. Preserve a first
+text-aware decision for material acquired in that terminal batch. This pair
+rules out deleting the final call across both paths on the same premise.
+An offline sizing check composed both unchanged Q09 question sets and
+states. The 153-question request occupied 175,319 bytes, with an 82,124
+input estimate and a 65,458 peak per-question estimate. The current
+accounting accepted it under the existing 262,000 long-context limit. It
+would move the earlier navigation call from default to long context. This
+establishes capacity only. Sending all 97 navigation questions and 56
+relevance questions together has no measured quality or latency benefit.
+
+An offline packet reconstruction checked the alternative of forwarding all
+acquired evidence. It reproduced both published writer requests byte for
+byte and matched their recorded input estimates before changing only the
+evidence frame. Bypassing the vote kept every existing exact body proof and
+left Graph support unchanged. It made the omitted Q09 evidence available
+again in the packet. The existing Plan passage-only projection produced the
+same evidence frame as the unfiltered Build projection on both captures.
+
+| Published Build capture | Body supports, recorded → unfiltered | Writer request bytes | Writer input estimate |
+| --- | ---: | ---: | ---: |
+| Q04 | 3 → 48 | 237,936 → 313,355 | 107,672 → 141,436 |
+| Q09 | 3 → 56 | 69,639 → 166,714 | 34,074 → 77,816 |
+
+Neither packet policy had a local writer context limit or output reserve.
+Exact recap body range overlap accounted for at most 9,768 bytes in Q04 and
+9,109 bytes in Q09. Eliminating that overlap alone would leave most of the
+extra prose. These are retained-input composition checks. The altered
+packets did not go through admission or a provider. The relevance vote
+therefore has a measured compression purpose, but its separate dispatch
+and loss of useful evidence still need to be addressed together.
+
+The exact retained Q09 ballot used the same generic source label for all
+55 published recap units. Each unit already had a verified presentation
+name, campaign and session in its acquired catalog. The omitted witness
+unit had those fields too. Two fixed-input Jev calls changed only those
+verified presentation names, with the original model and context mode.
+The Q04 call retained the same three units. In Q09, the omitted witness
+slot was again classified `irrelevant` and one other previously retained
+unit was dropped. No writer ran. This observed comparison leaves the
+Q09 gate open and provides no basis to ship the label change alone.
+[Exact ballot receipts](https://github.com/Drakosfire/DungeonMindBuddy/pull/5889#issuecomment-7411142753)
+
 **Range-shaped calls still reassembled recaps.** The instrumented Core
 source view recorded zero whole-recap requests. It transferred 972 and
 850 recap range records, totaling 713,224 and 663,622 bytes during Q04
@@ -586,6 +656,174 @@ The largest App interval in both tails was `authorize_native_writer` at
 when judging whether that authorization repeats a proof available earlier.
 The broader writer-off cohort, cumulative recap exposure and Q09 evidence
 coverage still require qualification.
+
+##### Whole-body lexical fallback retirement
+
+With the publication-term reader deployed, the shared lexical producer
+still sent recap revisions without tagged passages to the generic full-body
+reader. The optional Event switch also disabled the tagged passage path.
+The retirement candidate removes both routes before Core prose acquisition.
+Direct source choices use the same recap classification, including sources
+without a registry origin. Unprepared recap coverage is reported as partial.
+Event scope includes admitted recap metadata independently of lexical matches.
+An Event-only hit needs a containing published proof before it can open an
+exact passage or become an offer. Missing containing proofs leave Event
+coverage partial and preserve the other verified offers.
+Exact saved citation reopens retain their original evidence.
+[Shared acquisition decision](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps)
+
+The production catalog at `rev:411f545f871957f493621ed3e7e98662`, epoch 1234,
+contains 48 admitted recap revisions. All have the registered recap origin.
+Only two have tagged passages and prepared terms. The read-only inventory
+examined metadata. Switching off the fallback on that state would remove
+46 revisions from broad lexical discovery. All 48 artifact, revision and
+digest triples match the retained publication plan. Its 396 planned ranges
+cover the 46 remaining revisions, each with at least one planned range.
+Reuse that plan and qualify required Q04 and Q09 evidence before switching
+the serving path. Authored references and the cumulative acquisition limit
+across separate Graph and source reads remain separate verification boundaries.
+
+The exact retirement reader at `fa9dd5dab11` was then exercised on the
+same isolated derived Graph revision `rev:47b0b4ccb43405f0c8f2c79b3e27b514`
+and epoch 242. The landed Core term migration ran before publication. All
+408 new ranges reopened exactly, and term preparation produced an exact
+nomination for each of the 48 recap sources. The ordinary Build turns used
+live Jev, a read-only Core login and one disposable App clone. The writer
+stopped at local transport. Both owned fixtures were removed.
+
+| Dispatch-clock measure | Q04 | Q09 |
+| --- | ---: | ---: |
+| First Jev transport | 317 ms | 240 ms |
+| Verified writer-ready | 19.847 s | 20.029 s |
+| Local writer transport | 20.188 s | 20.614 s |
+| Jev calls / source grant groups | 7 / 6 | 10 / 9 |
+| App SELECT / commit tags retained before ready | 1,205 / 114 | ≥1,382 / ≥127 |
+| Writer request bytes | 235,167 | 75,505 |
+| Required evidence / exact citation reopens | 4/4 / 612 | 8/8 / 105 |
+| Whole recap requests / complete recap range unions | 0 / 2 | 0 / 1 |
+| Recap transfer bytes / distinct bytes | 477,251 / 232,769 | 364,192 / 179,032 |
+
+Q09's final Jev ballot classified the same 4,110-byte witness-bearing
+passage `uncertain` and kept it, with both complete occurrences in the
+writer request. The earlier published ballot called it `irrelevant`. The
+new ballot had 52 units and 112,013 bytes and used a fresh provider
+response. The result qualifies this pair's observed evidence. It leaves
+repeatable quality and the 15-case speed gate open. Q09 retained 96 of
+121 App operations. Q04 retained all 91. Counts refer to completed App
+operations ending before readiness. The pair recorded 235,862 Jev input
+and 45,825 output tokens across 17 calls. Cost was unavailable.
+[Qualification receipt](evidence/exact-passage-only-reader-fa9dd5dab11.json)
+
+Range reassembly still blocks the production switch. The Q04 turn
+acquired one 5,303-byte recap whose retained Graph support alone covered
+5,299 bytes, and both turns acquired all 4,353 bytes of another recap
+through 31 returned ranges each. Lexical offers, selected body reads,
+direct observations and Graph supports shared that source. Removing every
+citation from the reassembled revisions retained all 12 required items
+when scored locally. A second fixed-capture check charged each returned
+recap range in order and refused a transfer once the source's cumulative
+bytes would reach its body size. It retained 610 of 612 and 102 of 105
+existing citation proof sets and all 12 required items. Recap transfers
+would have been 241,676 and 215,670 bytes respectively. The check holds
+all later decisions fixed. It qualifies the proposed regression fixture
+and leaves changed choices, partial results and live timing to the actual
+shared pre-transfer bound.
+
+The first shared-cap candidate, `d8dd8d9258f`, enforced the transfer bound
+on the same derived Graph and epoch. Neither case made a whole-recap call
+or transferred a full recap's cumulative bytes. Q04 transferred 210,751
+recap bytes and reached writer-ready in 22.811 s. Its 4/4 required items and
+609 offered citations reopened exactly. Q09 transferred 217,081 recap bytes
+and reached writer-ready in 15.869 s. Its authenticated packet covered only
+4/8 required items from retained support locations. The bulk citation
+verifier stopped because it expected the original batch's unavailable set
+to equal the result of an unrestricted historical reopen. The ordinary
+citation endpoint checks the cited record and exact proof. Keep the failed
+verifier outcome with the coverage failure.
+[First shared-cap qualification](evidence/first-cumulative-recap-cap-d8dd8d9258.json)
+
+All four missing Q09 items were present in the transferred ranges, the
+committed lexical offers and the selected body grants that settled without
+text. They were absent before the writer relevance decision. Discovery had
+already paid for their exact bytes. A second transfer competed for the
+remaining budget and dropped them. Reuse the captured text under the same
+exact source scope after the selection grant. Keep an explicit recovery
+check for changed authority or missing in-memory state. The fixed-input
+byte reduction alone did not qualify the first cap for rollout.
+
+The reuse candidate at `b287e2ae64` kept the transfer limit and restored
+all eight Q09 items at acquisition. The final Jev ballot received both
+exact occurrences of the historical missing item in the same 4,110-byte
+passage. It sent 47 units and 99,763 bytes. Jev classified the passage
+`irrelevant` and dropped it, leaving 7/8 in the writer packet. This is
+the same downstream loss observed in the earlier published-range
+capture. The fixture used the same Graph revision and source epoch.
+Citation readback verified each included assertion's original exact proof
+without requiring the historical reopen to reproduce earlier budget
+denials. All 674 offered citations reopened. Both isolated fixtures
+were removed.
+
+| Writer-off measure | Q04 | Q09 |
+| --- | ---: | ---: |
+| Dispatch → first Jev / verified writer-ready | 316 ms / 14.958 s | 239 ms / 20.898 s |
+| Dispatch → local writer transport | 15.266 s | 21.427 s |
+| Jev calls / source grant groups | 6 / 4 | 12 / 10 |
+| Retained App SELECT / commit tags before ready | 1,011 / 97 | ≥1,435 / ≥131 |
+| Writer bytes / required items / exact reopens | 228,084 / 4 of 4 / 609 | 85,689 / 7 of 8 / 65 |
+| Recap transfer bytes / distinct bytes | 207,520 / 181,715 | 214,896 / 176,174 |
+| Whole requests / full cumulative recap transfers | 0 / 0 | 0 / 0 |
+
+Q09 retained 96 of 146 App operations. The pair used 190,597 Jev input and
+36,605 output tokens. Provider cost was unavailable. The new arms made
+fresh choices, so their wall times are observations. The ordinary
+provider-free route verified exact reuse with no second physical passage
+batch. A focused test verified bounded reopening after an epoch advance. The production
+switch still requires full writer-packet evidence on the capped path.
+[Reuse qualification](evidence/recap-discovery-reuse-b287e2ae64.json)
+
+On the same retained acquisitions, the existing passage projection can
+forward all exact acquired evidence, including the missing Q09 support.
+It sends no whole recap rows. Removing the final eligibility request and
+forwarding the larger writer projection would reduce combined request
+bytes from 249,714 to 245,523 for Q04 and from 185,452 to 166,378 for Q09.
+The writer request alone grows from 228,084 to 245,523 and from 85,689 to
+166,378 bytes. This is offline packet composition. The final vote still
+compresses the writer's input, and the smaller combined footprint
+supports testing whether the extra decision pays for itself when the
+passage packet already fits. Measure writer-off readiness and signed-in
+reply delivery separately before replacing the current handoff.
+
+##### Forward bounded passages without a final Jev vote
+
+Candidate `b4bbbda3e4d` used the same frozen Graph revision and epoch,
+published ranges, and ordinary Build questions as the reuse run. The
+existing atomic writer authorization admitted the exact acquired passages
+when the complete writer request fit the bound. Both turns skipped the
+final Jev selection request and its separate receipt. Focused controls
+kept selection for an oversized packet or a whole-document acquisition.
+[Design](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps) · [Exact-head review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5889#issuecomment-7412894520) · [Qualification](evidence/bounded-passage-writer-handoff-b4bbbda3e4d.json)
+
+| Writer-off measure | Q04 reuse → handoff | Q09 reuse → handoff |
+| --- | ---: | ---: |
+| Dispatch → first Jev | 316 → 327 ms | 239 → 237 ms |
+| Dispatch → verified writer-ready | 14.958 → 13.446 s | 20.898 → 16.793 s |
+| Dispatch → local writer transport | 15.266 → 14.115 s | 21.427 → 17.014 s |
+| Jev calls / source groups | 6 / 4 → 5 / 4 | 12 / 10 → 10 / 9 |
+| Retained App SELECT / commit tags before ready | 1,011 / 97 → 913 / 88 | ≥1,435 / ≥131 → ≥1,437 / ≥131 |
+| Writer request bytes | 228,084 → 249,039 | 85,689 → 162,304 |
+| Required items / exact reopens | 4/4 / 609 → 4/4 / 628 | 7/8 / 65 → 8/8 / 94 |
+| Whole recap requests / cumulative body-size transfers | 0 / 0 → 0 / 0 | 0 / 0 → 0 / 0 |
+
+In the reuse traces, the span from the first final-selection preparation
+operation to the end of its settlement was 2.323 s on Q04 and 2.050 s on
+Q09. That span includes provider time and host work. The ordinary paired
+captures used fresh Jev responses. Q09 also made one fewer earlier Jev
+call and used one fewer source group. Attribute the deleted final call and
+receipt to the change. Treat the 1.511 s and 4.105 s writer-ready gains as
+observed differences. Both new packets covered every required item and
+all 722 offered citations reopened exactly. The larger writer packets
+leave signed-in reply latency open. Q09 retained 96 of 121 App operations.
+The writer never made an external request and both fixtures were removed.
 
 ### Exact Graph assertion batches
 

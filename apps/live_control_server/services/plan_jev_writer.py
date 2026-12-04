@@ -1,5 +1,6 @@
 """One exact Plan writer dispatch; no retrieval tools, retries or repair loop."""
 from contextlib import ExitStack, nullcontext
+from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -191,8 +192,27 @@ class _ComposedBuildWork:
         return self.sha256
 
 
+def _estimate_native_writer_input(adapter, policy, budget, expected):
+    from .build_jev_accounting import ExperimentalAccounting
+    from application_state.agent_conversation.build_proposal_input import proposal_packet_text
+
+    accounting = getattr(adapter, '_build_jev_accounting', None)
+    if (not isinstance(accounting, ExperimentalAccounting)
+            or accounting.descriptor != policy.controller_continuation_accounting.model_dump(mode='json')
+            or accounting.tokenizer_version != budget.tokenizer_version):
+        raise WriterAccountingError('Native writer requires its prepared offline accounting; the retained request was not sent.')
+    try:
+        if isinstance(expected.get('input'), list) and (proposal := proposal_packet_text(expected)) is not None:
+            # The image is encoded as pixels, rather than base64 prose.
+            return accounting.estimate({**expected, 'input': proposal}) + 4096
+        return accounting.estimate(expected)
+    except Exception as exc:
+        raise WriterAccountingError('Native writer input could not be counted; the retained request was not sent.') from exc
+
+
 def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
                             composed_build_work: _ComposedBuildWork | None = None,
+                            input_estimate=None,
                             compact_plan_editor_prose=None, compact_plan_graph_qualifications=None,
                             deduplicate_plan_recap_prose=None):
     """One native admission for the exact SDK input; output schemas stay owned."""
@@ -219,22 +239,8 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         from application_state.agent_conversation.native_execution import NativeWriterEstimatedBudgetV1
         with measure("writer_input_accounting"):
             if isinstance(budget, NativeWriterEstimatedBudgetV1):
-                from .build_jev_accounting import ExperimentalAccounting
-                accounting = getattr(adapter, '_build_jev_accounting', None)
-                if (not isinstance(accounting, ExperimentalAccounting)
-                        or accounting.descriptor != policy.controller_continuation_accounting.model_dump(mode='json')
-                        or accounting.tokenizer_version != budget.tokenizer_version):
-                    raise WriterAccountingError('Native writer requires its prepared offline accounting; the retained request was not sent.')
-                try:
-                    from application_state.agent_conversation.build_proposal_input import proposal_packet_text
-                    if isinstance(expected.get('input'), list) and proposal_packet_text(expected) is not None:
-                        # The image is encoded as pixels by the provider. Counting its base64
-                        # as prose would reject valid images before SDK dispatch.
-                        estimate = accounting.estimate({**expected, 'input': proposal_packet_text(expected)}) + 4096
-                    else:
-                        estimate = accounting.estimate(expected)
-                except Exception as exc:
-                    raise WriterAccountingError('Native writer input could not be counted; the retained request was not sent.') from exc
+                estimate = (input_estimate if input_estimate is not None
+                            else _estimate_native_writer_input(adapter, policy, budget, expected))
                 input_kind, estimator = 'estimated_token_count', budget.estimator
             else:
                 estimate=len(prepared.body)+64*(1+_json_node_count(expected))
@@ -648,6 +654,7 @@ class PlanJevWriter:
                 )
         self.model = adapter._broker_execution().policy.provider_roles.writer.model
         self.prepared = self.authorization = self.call = self.received_event = None
+        self._passage_input = None
         self._usage_recorded = False
         self._draft_capture_attempted = False
         self.output_limit_exceeded = False
@@ -664,6 +671,28 @@ class PlanJevWriter:
                 # Timing never changes writer authorization, delivery or recovery.
                 pass
 
+    def _expected_request(self):
+        from application_state.agent_conversation.native_writer import output_request_fields
+
+        return {'model': self.model, 'input': self.messages, 'instructions': self.instructions,
+            **output_request_fields(self.output_reserve), 'text': {'format': self.output_format},
+            'tools': [], 'stream': self._reply_sink is not None,
+            'reasoning': {'effort': self.reasoning_effort}, 'service_tier': 'fast'}
+
+    def accepts_forwarded_passages(self):
+        from application_state.agent_conversation.build_source_free import pending_passage_packet_fits
+
+        policy = self.adapter._broker_execution().policy
+        budget = policy.writer_context_budget
+        request = self._expected_request()
+        measure = getattr(getattr(self.adapter, 'trace', None), 'measure_host_work', nullcontext)
+        with measure('writer_input_accounting'):
+            estimate = _estimate_native_writer_input(self.adapter, policy, budget, request)
+        if not pending_passage_packet_fits(budget, estimate):
+            return False
+        self._passage_input = (deepcopy(request), estimate)
+        return True
+
     def authorize(self, prepared):
         from generationengine.text_dispatch import PreparedTextDispatch
         from .agent_turn_service import _json_node_count, _require_fresh_execution_append
@@ -679,13 +708,14 @@ class PlanJevWriter:
                     or len(prepared.body) != prepared.body_size or sha256(prepared.body).hexdigest() != prepared.body_sha256):
                 raise ValueError('Plan writer actual dispatch identity differs')
             a = self.adapter
-            from application_state.agent_conversation.native_writer import output_request_fields
-            expected = {'model': self.model, 'input': self.messages, 'instructions': self.instructions,
-                **output_request_fields(self.output_reserve), 'text': {'format': self.output_format},
-                'tools': [], 'stream': self._reply_sink is not None,
-                'reasoning': {'effort': self.reasoning_effort}, 'service_tier': 'fast'}
+            expected = self._expected_request()
             if strict_json(prepared.body.decode()) != expected:
                 raise ValueError('Plan writer actual request differs from staged evidence/instructions')
+            input_estimate = None
+            if self._passage_input is not None:
+                accounted_request, input_estimate = self._passage_input
+                if expected != accounted_request:
+                    raise ValueError('Forwarded passage packet changed after writer accounting')
         projection = self.projection
         estimate = 0 if self.shared else len(prepared.body) + 64 * (1 + _json_node_count(expected))
         if not self.shared and self.context_limit is not None and estimate + self.output_reserve > self.context_limit:
@@ -696,6 +726,7 @@ class PlanJevWriter:
             try:
                 event=authorize_native_writer(a,self.rules,self.proof,prepared,expected,self.provider_frame,
                     composed_build_work=self._composed_build_work,
+                    input_estimate=input_estimate,
                     compact_plan_editor_prose=self.compact_plan_editor_prose,
                     compact_plan_graph_qualifications=self.compact_plan_graph_qualifications,
                     deduplicate_plan_recap_prose=self.deduplicate_plan_recap_prose)

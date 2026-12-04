@@ -697,6 +697,37 @@ def pending_native_terminal(execution):
     return dict(status='ready', reason='native_retrieval_finished')
 
 
+def can_forward_pending_passages(execution):
+    """Eligibility for the existing writer to consume the exact acquisition."""
+    from . import types as t
+    from .native_corpus import (
+        NativePublishedRecapCatalogV1, acquired_body_catalogs, acquired_body_reads, _is_writer_passage,
+    )
+    from .native_execution import NativeWriterEstimatedBudgetV1
+
+    if (pending_native_terminal(execution) is None
+            or type(execution.policy.writer_context_budget) is not NativeWriterEstimatedBudgetV1
+            or execution.policy.action.intent.build_draft_context_sha256 is not None):
+        return False
+    work = next((e for e in execution.events if type(e) is t.BuildRequestedWorkResolutionV1), None)
+    if (work is None or (work.requested_work, work.operation) != ('discuss', 'answer_from_sources')
+            or any(isinstance(e, (t.BuildWriterEvidenceSelectionV1, t.ValidatedBuildSectionReadV1))
+                   or type(e) is t.ProviderAttemptAuthorizedEventV5 and e.context_phase == 'writer_selection'
+                   for e in execution.events)):
+        return False
+    catalogs = acquired_body_catalogs(execution)
+    pairs = tuple((read, catalogs[read.excerpt.catalog_sha256]) for read in acquired_body_reads(execution))
+    return (any(type(catalog) is NativePublishedRecapCatalogV1 for _, catalog in pairs)
+            and all(_is_writer_passage(read, catalog) for read, catalog in pairs))
+
+
+def pending_passage_packet_fits(budget, estimated_input):
+    """Use the established bounded writer envelope for direct forwarding."""
+    return estimated_input + max(budget.output_reserve_tokens, 4096) <= (
+        budget.context_limit_tokens or 128_000
+    )
+
+
 def validate_pending_writer_selection_authorization(execution, event):
     from . import types as t
     from .writer_evidence_selection import native_body_catalog
@@ -780,7 +811,12 @@ def validate_pending_writer_authorization(execution, event):
     from .native_execution import NativeBuildWriterAuthorizedV2, native_read_event_ids
     prefix = execution.events[:event.sequence]
     selected = [row for row in prefix if type(row) is t.BuildWriterEvidenceSelectionV2]
-    if (type(event) is not NativeBuildWriterAuthorizedV2 or len(selected) != 1
+    direct = (not selected
+              and can_forward_pending_passages(execution.model_copy(update={'events': prefix}))
+              and event.input_accounting_kind == 'estimated_token_count'
+              and event.input_estimator == execution.policy.writer_context_budget.estimator
+              and pending_passage_packet_fits(execution.policy.writer_context_budget, event.input_tokens))
+    if (type(event) is not NativeBuildWriterAuthorizedV2 or (len(selected) != 1 and not direct)
             or not (any(type(row) is t.BuildPriorBodyEvidenceAdmittedV3 for row in prefix)
                 or pending_source_free_terminal(execution.model_copy(update={'events': prefix}))
                 or pending_app_writer_terminal(execution.model_copy(update={'events': prefix}))

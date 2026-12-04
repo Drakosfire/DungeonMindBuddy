@@ -5,6 +5,7 @@ from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
 from hashlib import sha256
+from threading import Lock
 import logging
 import os
 from types import MappingProxyType
@@ -24,6 +25,10 @@ from dungeonmind.application.vnext import (
 )
 from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
+from dungeonmind.contracts.vnext.native_source import (
+    MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS, MAX_NATIVE_TEXT_PASSAGE_WAVES,
+)
+from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledgeRevisionCache
 from application_state.agent_conversation.native_statement_input import canonical
 from application_state.agent_conversation.native_corpus import (
@@ -280,23 +285,19 @@ def read_authored_source(prepared, reference):
     return catalog, excerpt
 
 
-def _capture_event_passages(prepared, members, source_order=()):
+def _capture_event_passages(prepared, sources, source_order=()):
     from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
     from dungeonmind.application.vnext.event_passage_reads import (
         MAX_EVENT_PASSAGE_SOURCES, EventPassageRequest, EventPassageSourcePin, EventPassageTerms,
     )
-    from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
     from dungeonmind.infrastructure.postgres.selective_query import read_selective_event_passages
     from graph_memory.vnext.domain_runtime import (
         DUNGEONBUDDY_POLICY_ID, DungeonBuddyVNextProjectionInput, build_dungeonbuddy_projection_request,
     )
 
-    if not members:
+    if not sources:
         return None
-    partial_scope = len(members) > MAX_EVENT_PASSAGE_SOURCES
-    if partial_scope and not source_order:
-        _log.info("Event passage metadata unavailable: no ranked sources within Core limit")
-        return None
+    partial_scope = len(sources) > MAX_EVENT_PASSAGE_SOURCES
     access = prepared.access
     identity = access.parsed.identity
     domain, profile = resolve_dungeonbuddy_descriptors(
@@ -306,14 +307,18 @@ def _capture_event_passages(prepared, members, source_order=()):
         world_id=access.space_id, revision_id=access.revision_id, role="gm", scope_mode="world",
     ), graph_schema=identity.graph_schema)
     pins = tuple(
-        EventPassageSourcePin(source_artifact_id=source.artifact.source_artifact_id,
-            source_revision_id=source.revision.source_revision_id,
-            content_sha256=source.revision.content_sha256) for source in members
+        EventPassageSourcePin(source_artifact_id=artifact.source_artifact_id,
+            source_revision_id=revision.source_revision_id,
+            content_sha256=revision.content_sha256) for artifact, revision in sources
     )
     pins_by_pair = {(pin.source_artifact_id, pin.source_revision_id): pin for pin in pins}
     priority = tuple(pins_by_pair[pair] for pair in source_order[:MAX_EVENT_PASSAGE_SOURCES])
+    selected = pins
+    if partial_scope:
+        ranked = {pin.identity() for pin in priority}
+        selected = (*priority, *(pin for pin in pins if pin.identity() not in ranked))[:MAX_EVENT_PASSAGE_SOURCES]
     passage_request = EventPassageRequest(graph_revision_id=access.revision_id,
-        sources=priority if partial_scope else pins, source_priority=priority,
+        sources=selected, source_priority=priority,
         terms=EventPassageTerms(placement_predicate="dungeonbuddy.custom:on_timeline",
         label_predicate="dnd5e:name", observed_claim_mode="dungeonbuddy.claim:observed_event",
         temporal_schema="dungeonbuddy.time:fictional_anchor_v1"))
@@ -330,7 +335,7 @@ def _capture_event_passages(prepared, members, source_order=()):
 
 def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                            repository=None, resolve_identity=None, prepared=None, user_text=None,
-                           recap_session_cutoff=None):
+                           recap_session_cutoff=None, reserve_transfer=None):
     """Acquire lexical inputs after the caller has durably authorized search."""
     if principal is None or principal.role != "gm":
         raise ValueError("GM authority is required for cross-campaign source inspection")
@@ -369,10 +374,9 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             for (artifact, revision, _), (_, session, _) in prepared.source_presentation.items():
                 if isinstance(session, int) and session > recap_session_cutoff:
                     pairs.pop((artifact, revision), None)
-        named_recaps, published_sources = _recap_search_sources(
-            prepared, pairs, user_text, use_published_geometry=not event_offers_enabled,
-        )
-        for pair in named_recaps.keys() | published_sources.keys():
+        recaps, named_recaps, published_sources = _recap_search_sources(prepared, pairs, user_text)
+        published_recaps_incomplete = bool(recaps.keys() - named_recaps.keys() - published_sources.keys())
+        for pair in recaps:
             del pairs[pair]
         if pairs or named_recaps or published_sources:
             if prepared.resolve_identity(managed_world_id) != prepared.binding:
@@ -380,12 +384,14 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             with access.source_view.read_scope() as source_view:
                 scoped_access = replace(access, source_view=source_view)
                 if named_recaps:
-                    published_recaps, published_recaps_incomplete = _capture_named_recap_passages(
-                        prepared, scoped_access, named_recaps,
+                    published_recaps, incomplete = _capture_named_recap_passages(
+                        prepared, scoped_access, named_recaps, reserve_transfer=reserve_transfer,
                     )
+                    published_recaps_incomplete |= incomplete
                 if published_sources:
                     passages, incomplete = _search_published_recaps(
                         prepared, scoped_access, published_sources, user_text,
+                        reserve_transfer=reserve_transfer,
                     )
                     published_recaps += passages
                     published_recaps_incomplete |= incomplete
@@ -418,10 +424,6 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             published_recaps=published_recaps, published_recaps_incomplete=published_recaps_incomplete)
         if event_offers_enabled:
             source_order = ()
-            bounded_members = {}
-            for catalog, _ in published_recaps:
-                revision = catalog.source.revision
-                bounded_members.setdefault((revision.source_artifact_id, revision.source_revision_id), catalog.source)
             if user_text is not None:
                 from application_state.agent_conversation.native_reads import score_native_body_search
 
@@ -440,9 +442,29 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                 capture = replace(capture, lexical_search=(
                     sha256(user_text.encode()).hexdigest(), catalogs, matches,
                 ))
-            capture = replace(capture, event_passages=_capture_event_passages(
-                prepared, [*members, *bounded_members.values()], source_order,
-            ))
+            sources = [(member.artifact, member.revision) for member in members]
+            sources.extend((item.source_artifact, item.source_revision) for item in recaps.values())
+            events = _capture_event_passages(prepared, sources, source_order)
+            if (events is not None and published_sources
+                    and (events.graph_revision_id, events.source_authority_epoch)
+                    == (authority.revision_id, authority.acquisition_epoch)):
+                try:
+                    event_recaps = _open_event_recap_passages(
+                        prepared, published_sources, events, published_recaps,
+                        reserve_transfer=reserve_transfer,
+                    )
+                except (PersistenceUnavailableError, PersistenceIntegrityError, ValueError) as exc:
+                    _log.info("Event containing passage unavailable: %s", type(exc).__name__)
+                    event_recaps = ()
+                    events = replace(events, complete=False)
+                if event_recaps:
+                    if capture.lexical_search is not None:
+                        query_sha, catalogs, matches = capture.lexical_search
+                        capture = replace(capture, lexical_search=(
+                            query_sha, catalogs + tuple(catalog for catalog, _ in event_recaps), matches,
+                        ))
+                    capture = replace(capture, published_recaps=published_recaps + event_recaps)
+            capture = replace(capture, event_passages=events)
         if prepared.resolve_identity(managed_world_id) != prepared.binding:
             raise ValueError("Native source ownership changed during capture")
         _guest_access(principal, managed_world_id)
@@ -532,42 +554,70 @@ def _direct_source_index(access):
     return index
 
 
+def is_recap_artifact(artifact):
+    return artifact.source_classification == 'dungeonbuddy.source:session_recap'
+
+
+class NativeRecapTransferBudget:
+    """Charge physical recap reads to one ordinary attempt."""
+
+    def __init__(self):
+        self._charged = {}
+        self._lock = Lock()
+
+    def reserve(self, artifact, revision, proof, body_size):
+        if not is_recap_artifact(artifact):
+            return True
+        key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
+        width = proof.end_byte - proof.start_byte
+        with self._lock:
+            total = self._charged.get(key, 0) + width
+            if total >= body_size:
+                return False
+            self._charged[key] = total
+            return True
+
+
 def is_registered_recap(item):
-    return (item.source_artifact.source_classification == 'dungeonbuddy.source:session_recap'
+    return (is_recap_artifact(item.source_artifact)
             and item.origin is not None and item.origin.namespace == 'dungeonbuddy.app-recap-source.v1')
 
 
-def _recap_search_sources(prepared, pairs, user_text, *, use_published_geometry):
+def _recap_search_sources(prepared, pairs, user_text):
     from ...services.native_source_candidate_scope import explicit_source_pairs
 
-    if not pairs or not user_text:
-        return {}, {}
-    sources, displays, published = {}, {}, {}
+    if not pairs:
+        return {}, {}, {}
+    recaps, sources, displays, published = {}, {}, {}, {}
     for item in prepared.admitted_source_metadata:
         revision = item.source_revision
         pair = (item.source_artifact.source_artifact_id, revision.source_revision_id)
-        if pair not in pairs or not is_registered_recap(item):
+        if pair not in pairs or not is_recap_artifact(item.source_artifact):
             continue
-        if use_published_geometry:
-            passage_refs, publication_complete = [], None
-            for ref in sorted(item.evidence_ref_ids):
-                for metadata in _recap_annotations(prepared.access, ref):
-                    if metadata.get('context_type') == 'recap_passage':
-                        passage_refs.append(ref)
-                    elif metadata.get('context_type') == 'recap_passage_coverage':
-                        publication_complete = metadata.get('complete') is True
-            if publication_complete is not None or passage_refs:
-                published[pair] = (item, tuple(dict.fromkeys(passage_refs)), publication_complete is True)
-                continue
+        recaps[pair] = item
+        if not user_text:
+            continue
+        passage_refs, publication_complete = [], None
+        for ref in sorted(item.evidence_ref_ids):
+            for metadata in _recap_annotations(prepared.access, ref):
+                if metadata.get('context_type') == 'recap_passage':
+                    passage_refs.append(ref)
+                elif metadata.get('context_type') == 'recap_passage_coverage':
+                    publication_complete = metadata.get('complete') is True
+        if publication_complete is not None or passage_refs:
+            published[pair] = (item, tuple(dict.fromkeys(passage_refs)), publication_complete is True)
+            continue
+        if not is_registered_recap(item):
+            continue
         name, session, campaign = prepared.source_presentation.get((*pair, revision.content_sha256), (None, None, None))
         if name and name != 'Source name unavailable' and isinstance(session, int) and campaign:
             sources[pair] = item
             displays[pair] = {'label': name}
-    named = explicit_source_pairs(user_text, displays)
-    return {pair: sources[pair] for pair in sorted(named)}, published
+    named = explicit_source_pairs(user_text, displays) if user_text else ()
+    return recaps, {pair: sources[pair] for pair in sorted(named)}, published
 
 
-def _search_published_recaps(prepared, scoped_access, sources, user_text):
+def _search_published_recaps(prepared, scoped_access, sources, user_text, *, reserve_transfer=None):
     """Choose proper recap ranges using Core term hits before acquiring any text."""
     from itertools import zip_longest
     from dungeonmind.contracts.vnext.native_source import (
@@ -592,7 +642,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text):
         by_ref.update((ref, source) for ref in refs)
         incomplete |= not complete or not refs
     if not tokens or not by_ref:
-        return (), incomplete
+        return (), True
     ordered_sources = sorted(sources, key=lambda pair: (positions.get(pair, ('', -1)), pair))
     candidates = tuple(ref for wave in zip_longest(*(sources[pair][1] for pair in ordered_sources))
                        for ref in wave if ref is not None)
@@ -608,11 +658,13 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text):
     incomplete |= not result.complete or len(selected) != len(result.matches)
     if not selected:
         return (), incomplete
-    passages, complete = _open_recap_passages(prepared, scoped_access, by_ref, selected)
+    passages, complete = _open_recap_passages(
+        prepared, scoped_access, by_ref, selected, reserve_transfer=reserve_transfer,
+    )
     return passages, incomplete or not complete
 
 
-def _capture_named_recap_passages(prepared, scoped_access, sources):
+def _capture_named_recap_passages(prepared, scoped_access, sources, *, reserve_transfer=None):
     from itertools import islice, zip_longest
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
 
@@ -620,12 +672,14 @@ def _capture_named_recap_passages(prepared, scoped_access, sources):
     interleaved = zip_longest(*(sorted(source.evidence_ref_ids) for source in sources.values()))
     order = tuple(islice((ref for row in interleaved for ref in row if ref is not None),
                          MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS))
-    passages, complete = _open_recap_passages(prepared, scoped_access, by_ref, order)
+    passages, complete = _open_recap_passages(
+        prepared, scoped_access, by_ref, order, reserve_transfer=reserve_transfer,
+    )
     return passages, not complete or len(order) != len(by_ref) or not passages
 
 
-def _open_recap_passages(prepared, scoped_access, by_ref, order):
-    batch = open_admitted_native_evidence_spans(scoped_access, order)
+def _open_recap_passages(prepared, scoped_access, by_ref, order, *, reserve_transfer=None):
+    batch = open_admitted_native_evidence_spans(scoped_access, order, reserve_transfer=reserve_transfer)
     passages, extents = [], set()
     for passage in batch.passages:
         if passage is None or not passage.text.strip():
@@ -636,6 +690,64 @@ def _open_recap_passages(prepared, scoped_access, by_ref, order):
             extents.add(extent)
             passages.append(_registered_recap_passage(prepared, by_ref[pin.evidence_ref_id], passage))
     return tuple(passages), batch.complete and all(passage is not None for passage in batch.passages)
+
+
+def _open_event_recap_passages(prepared, published, events, opened, *, reserve_transfer=None):
+    """Find containing published proofs for Event hits absent from lexical results."""
+    opened_by_source = {}
+    for catalog, _ in opened:
+        pin = catalog.span_pin
+        opened_by_source.setdefault((pin.source_artifact_id, pin.source_revision_id), []).append(pin)
+    pending = {}
+    for event in events.passages:
+        pair = event.source_artifact_id, event.source_revision_id
+        if pair in published and not any(
+            pin.start_byte <= event.start_byte < event.end_byte <= pin.end_byte
+            for pin in opened_by_source.get(pair, ())
+        ):
+            pending.setdefault(pair, []).append(event)
+    if not pending:
+        return ()
+
+    access = prepared.access
+    keys, by_ref = [], {}
+    limit = MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS * MAX_NATIVE_TEXT_PASSAGE_WAVES
+    for pair in pending:
+        source, refs, _ = published[pair]
+        for ref in refs[:limit - len(keys)]:
+            evidence = access.parsed.get_evidence(ref)
+            keys.append((*pair, evidence.source_span_ref_id))
+            by_ref[ref] = source
+        if len(keys) == limit:
+            break
+    if not keys:
+        return ()
+    with access.source_view.read_scope() as view:
+        load_proofs = getattr(view, 'get_native_span_metadata', None)
+        if load_proofs is None:
+            return ()
+        selected = {}
+        for key, record in zip(keys, load_proofs(keys), strict=True):
+            if record is None:
+                continue
+            proof = record.proof
+            width = proof.end_byte - proof.start_byte
+            if not 0 < width < record.body_size:
+                continue
+            for event in pending[key[:2]]:
+                if proof.start_byte <= event.start_byte < event.end_byte <= proof.end_byte:
+                    choice = (width, proof.start_byte, proof.evidence_ref_id)
+                    previous = selected.get(event)
+                    if previous is None or choice < previous:
+                        selected[event] = choice
+        order = tuple(dict.fromkeys(selected[event][2] for event in events.passages if event in selected))
+        if not order:
+            return ()
+        passages, _ = _open_recap_passages(
+            prepared, replace(access, source_view=view), by_ref, order,
+            reserve_transfer=reserve_transfer,
+        )
+        return passages
 
 
 def _recap_annotations(access, evidence_ref_id):
@@ -652,7 +764,7 @@ def _recap_passage_planning(access, pin):
     return 'unknown'
 
 
-def _read_registered_recap(fresh, source, user_text):
+def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
     from collections import Counter
     import re
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
@@ -664,6 +776,7 @@ def _read_registered_recap(fresh, source, user_text):
         return None
     batch = open_admitted_native_evidence_spans(
         fresh.access, tuple(sorted(source.evidence_ref_ids)[:MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS]),
+        reserve_transfer=reserve_transfer,
     )
     hits = []
     frequency = Counter()
@@ -703,9 +816,10 @@ def _registered_recap_passage(prepared, source, passage):
 class DirectNativeSourceBatch:
     """Resolve consecutive direct grants using one original and one fresh catalog."""
 
-    def __init__(self, prepared, authority, scope):
+    def __init__(self, prepared, authority, scope, *, reserve_transfer=None):
         self.prepared = prepared
         self.authority = authority
+        self.reserve_transfer = reserve_transfer
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
@@ -734,8 +848,8 @@ class DirectNativeSourceBatch:
         eligible = self.fresh_index.get(key)
         if eligible is None:
             return None  # Revoked or unavailable; never substitute a different source.
-        if is_registered_recap(eligible):
-            result = _read_registered_recap(fresh, eligible, user_text)
+        if is_recap_artifact(eligible.source_artifact):
+            result = _read_recap_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer)
             if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
                 raise ValueError('Native source ownership changed during the selected recap read')
             _guest_access(self.prepared.principal, self.authority.managed_world_id)
@@ -779,18 +893,30 @@ def reopen_published_recap_passage(prepared, *, authority, catalog, principal):
         return opened.text
 
 
-def reopen_published_recap_passages(prepared, *, authority, catalogs, principal):
-    """Open selected published ranges in one fresh, ordered Core batch."""
-    pins = tuple(catalog.span_pin for catalog in catalogs)
+def reopen_published_recap_passages(prepared, *, authority, catalogs, principal, reserve_transfer=None,
+                                  captured_passages=None):
+    """Resolve committed selections under one fresh, ordered Core scope."""
     with ExitStack() as scope:
         fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
-        batch = open_admitted_native_evidence_spans(fresh.access, tuple(pin.evidence_ref_id for pin in pins))
+        texts = [None] * len(catalogs)
+        misses = []
+        for index, catalog in enumerate(catalogs):
+            captured = (captured_passages or {}).get(catalog.catalog_sha256)
+            if captured is not None and captured[0] == catalog and catalog.authority == fresh.authority:
+                texts[index] = captured[1]
+            else:
+                misses.append((index, catalog))
+        if misses:
+            batch = open_admitted_native_evidence_spans(
+                fresh.access, tuple(catalog.span_pin.evidence_ref_id for _, catalog in misses),
+                reserve_transfer=reserve_transfer,
+            )
+            for (index, catalog), opened in zip(misses, batch.passages, strict=True):
+                if opened is not None:
+                    if opened.pin != catalog.span_pin or opened.source_body_size != catalog.body_bytes:
+                        raise ValueError('Published recap batch changed a selected span')
+                    texts[index] = opened.text
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError('Native source ownership changed during passage reopening')
         _guest_access(principal, authority.managed_world_id)
-        texts = []
-        for catalog, pin, opened in zip(catalogs, pins, batch.passages, strict=True):
-            if opened is not None and (opened.pin != pin or opened.source_body_size != catalog.body_bytes):
-                raise ValueError('Published recap batch changed a selected span')
-            texts.append(opened.text if opened is not None else None)
         return tuple(texts)

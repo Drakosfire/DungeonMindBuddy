@@ -3,7 +3,7 @@
 from contextlib import nullcontext
 
 from fastapi.encoders import jsonable_encoder
-from dungeonmind.application.vnext import EntityReadService, open_admitted_native_text
+from dungeonmind.application.vnext import EntityReadService
 from application_state.agent_conversation.native_statement_input import (
     NativeStatementFrameV1,
 )
@@ -93,10 +93,11 @@ def build_frame(selection, principal):
     )
 
 
-def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=False, measure_detail=nullcontext):
+def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=False, measure_detail=nullcontext,
+                  open_passage=statements._open_statement_passage):
     """One original publication/source proof, shared by both read owners."""
     with measure_detail("native_graph_statement_lineage"):
-        original = statements._recover(repo, space, bundle["payload"])
+        original = statements._recover(repo, space, bundle["payload"], open_passage=open_passage)
         if (
             original is None
             or original["bundle"]["statement_id"] != bundle["statement_id"]
@@ -127,11 +128,9 @@ def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=Fa
             raise ValueError("Read revision is not descended from publication")
     payload = bundle["payload"]
     with measure_detail("native_graph_source_open"):
-        opened = open_admitted_native_text(
-            pinned[1], payload["proof"]["evidence_ref_id"]
-        )
-        if opened.status != "available":
-            raise ValueError("Exact admitted source unavailable")
+        opened = open_passage(pinned[1], payload["proof"]["evidence_ref_id"])
+        if opened is None:
+            raise statements.StatementUnavailableError("statement_source_unavailable", "Exact source passage unavailable")
     clause = payload["clause"]
     support = {
         "statement_id": bundle["statement_id"],
@@ -141,13 +140,13 @@ def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=Fa
         "publication_receipt": original["receipt"],
         "result_mappings": original["bindings"],
         "ancestry": ancestry,
-        "source_artifact_id": opened.source_artifact_id,
-        "source_revision_id": opened.source_revision_id,
-        "source_body_sha256": opened.body_sha256,
+        "source_artifact_id": opened.pin.source_artifact_id,
+        "source_revision_id": opened.pin.source_revision_id,
+        "source_body_sha256": opened.pin.content_sha256,
         "clause_start_byte": clause["start_byte"],
         "clause_end_byte": clause["end_byte"],
         "clause_sha256": clause["clause_sha256"],
         "clause_text": payload["quote"],
     }
 
-    return (support, len(opened.body_text.encode("utf-8"))) if with_body_size else support
+    return (support, opened.source_body_size) if with_body_size else support

@@ -8,11 +8,14 @@ from datetime import UTC, datetime, timedelta
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import (
     EntityReadService,
+    list_admitted_native_text_sources,
+    open_admitted_native_evidence_spans,
     open_admitted_native_text,
     publish_native_source_evidence_extension,
 )
+from dungeonmind.application.vnext.native_source_access import NativeTextPassage
 from dungeonmind.application.vnext.prospective import get_prospective_publication
-from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionV1
+from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionV1, NativeTextSpanPin
 from dungeonmind.domain.canonical import canonical_sha256
 from fastapi.encoders import jsonable_encoder
 
@@ -89,7 +92,55 @@ def semantic_digest(payload):
 _context = native.read_context
 
 
-def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256):
+def _open_statement_passage(access, evidence_id, *, reserve_transfer=None):
+    if reserve_transfer is not None:
+        if callable(getattr(access.source_view, "read_native_evidence_spans", None)):
+            passage, = open_admitted_native_evidence_spans(
+                access, (evidence_id,), reserve_transfer=reserve_transfer,
+            ).passages
+            if passage is not None:
+                return passage
+        # The whole-source fallback is still available for other source kinds.
+        from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
+
+        metadata = list_admitted_native_text_sources(access, evidence_ref_ids=(evidence_id,))
+        if not metadata.complete or len(metadata.sources) != 1 or is_recap_artifact(
+            metadata.sources[0].source_artifact,
+        ):
+            return None
+
+    opened = open_admitted_native_text(access, evidence_id)
+    if opened.status != "available":
+        return None
+    evidence = access.parsed.get_evidence(evidence_id)
+    pin = NativeTextSpanPin(evidence_ref_id=evidence_id,
+        source_artifact_id=opened.source_artifact_id, source_revision_id=opened.source_revision_id,
+        content_sha256=opened.body_sha256, span_id=evidence.source_span_ref_id,
+        start_byte=opened.span_start_byte, end_byte=opened.span_end_byte, slice_sha256=opened.span_sha256)
+    body = opened.body_text.encode('utf-8')
+    return NativeTextPassage(pin, body[pin.start_byte:pin.end_byte].decode('utf-8'),
+        opened.source_authority_epoch, len(body))
+
+
+def statement_passage_reader(reserve_transfer):
+    """Reuse an exact verified span within the same pinned read authority."""
+    passages = {}
+
+    def read(access, evidence_id):
+        key = (access.space_id, access.revision_id, access.source_view.epoch,
+               access.audience_labels, access.source_annotation_schemas, evidence_id)
+        if key not in passages:
+            passage = _open_statement_passage(access, evidence_id, reserve_transfer=reserve_transfer)
+            if passage is None:
+                raise StatementUnavailableError("statement_source_unavailable", "Exact source passage unavailable")
+            passages[key] = passage
+        return passages[key]
+
+    return read
+
+
+def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256,
+            *, open_passage=_open_statement_passage):
     if type(proof) is not dict:
         _refuse("statement_source_invalid", "Complete admitted source proof required")
     if set(proof) == {"source_admission_id", "evidence_ref_id"}:
@@ -117,18 +168,17 @@ def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256
         bindings = extension.bindings
     else:
         _refuse("statement_source_invalid", "Choose exactly one admitted source proof")
-    opened = open_admitted_native_text(access, proof["evidence_ref_id"])
+    opened = open_passage(access, proof["evidence_ref_id"])
     if (
         receipt is None
         or receipt.space_id != space
         or receipt.origin is None
         or repo.get_publication_receipt(space, receipt.admission_id)
         != receipt.publication_receipt
-        or opened.status != "available"
-        or opened.body_text is None
-        or opened.body_sha256 != source_sha256
-        or opened.source_artifact_id != receipt.source_artifact_id
-        or opened.source_revision_id != receipt.source_revision_id
+        or opened is None
+        or opened.pin.content_sha256 != source_sha256
+        or opened.pin.source_artifact_id != receipt.source_artifact_id
+        or opened.pin.source_revision_id != receipt.source_revision_id
         or not any(
             b.evidence_ref_id == proof["evidence_ref_id"] for b in bindings
         )
@@ -137,12 +187,13 @@ def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256
             "statement_source_invalid",
             "Source proof does not match the selected admitted revision",
         )
-    if not opened.span_start_byte <= start < end <= opened.span_end_byte:
+    if not opened.pin.start_byte <= start < end <= opened.pin.end_byte:
         _refuse(
             "statement_span_invalid",
             "Selected clause is outside its admitted evidence span",
         )
-    clause = opened.body_text.encode("utf-8")[start:end]
+    offset = opened.pin.start_byte
+    clause = opened.text.encode("utf-8")[start-offset:end-offset]
     try:
         quote = clause.decode("utf-8")
     except UnicodeDecodeError:
@@ -278,7 +329,8 @@ def _unique(pairs):
     return result
 
 
-def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=None):
+def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=None,
+            *, open_passage=_open_statement_passage):
     read, access, _, _ = (
         pinned
         if pinned is not None
@@ -359,6 +411,7 @@ def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=Non
         clause["start_byte"],
         clause["end_byte"],
         clause["clause_sha256"],
+        open_passage=open_passage,
     )
     if logical != clause["logical_source"] or quote != payload["quote"]:
         _refuse("statement_bundle_unavailable", "Stored source correspondence differs")
@@ -373,6 +426,7 @@ def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=Non
                 order[side + "_start"],
                 order[side + "_end"],
                 order[side + "_sha256"],
+                open_passage=open_passage,
             )
     return {
         "statement_id": statement_id,
@@ -383,7 +437,7 @@ def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=Non
     }
 
 
-def _recover(repo, space, payload):
+def _recover(repo, space, payload, *, open_passage=_open_statement_passage):
     operation = mapping.publication_id(payload["clause"])
     aggregate = get_prospective_publication(space, operation, repository=repo)
     if aggregate is None:
@@ -404,6 +458,7 @@ def _recover(repo, space, payload):
         aggregate.publication_receipt.published_revision_id,
         payload["clause"]["campaign"],
         objects[0].durable_id,
+        open_passage=open_passage,
     )
     if bundle["semantic_digest"] != semantic_digest(payload):
         _refuse(

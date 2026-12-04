@@ -254,7 +254,7 @@ def install_passage_reader(monkeypatch, view_type, requested):
     from types import SimpleNamespace
     from dungeonmind.application.vnext.ports import StoredNativeSpanTerms, StoredNativeTextSpan
 
-    def load(view, keys, allow):
+    def load(view, keys, allow, reserve_transfer=None):
         passages = []
         complete = True
         for key in keys:
@@ -272,16 +272,20 @@ def install_passage_reader(monkeypatch, view_type, requested):
             if proof.start_byte == 0 and proof.end_byte == len(body):
                 complete = False
                 continue
+            if reserve_transfer is not None and not reserve_transfer(
+                    source.source_artifact, source.source_revision, proof, len(body)):
+                complete = False
+                continue
             passages.append(StoredNativeTextSpan(
                 source.source_revision.content_sha256, body[proof.start_byte:proof.end_byte],
                 proof, source.authority_epoch, len(body),
             ))
         return tuple(passages), complete
 
-    def batch(view, keys, *, allow, transfer_waves):
+    def batch(view, keys, *, allow, transfer_waves, reserve_transfer=None):
         assert transfer_waves == 4
         requested.append(keys)
-        return load(view, keys, allow)
+        return load(view, keys, allow, reserve_transfer)
 
     def match_terms(view, keys, *, allow, terms, transfer_waves):
         assert transfer_waves in (1, 4)
@@ -301,14 +305,15 @@ def install_passage_reader(monkeypatch, view_type, requested):
     monkeypatch.setattr(view_type, 'read_native_evidence_terms', match_terms, raising=False)
 
     def span_metadata(view, keys):
-        assert len(keys) == 1
-        artifact, revision, span = keys[0]
-        source = view.get_native_text_source(
-            source_artifact_id=artifact, source_revision_id=revision, span_id=span,
-        )
-        return (None if source is None else SimpleNamespace(
-            proof=source.span_proof, body_size=len(source.body_bytes),
-        ),)
+        rows = []
+        for artifact, revision, span in keys:
+            source = view.get_native_text_source(
+                source_artifact_id=artifact, source_revision_id=revision, span_id=span,
+            )
+            rows.append(None if source is None else SimpleNamespace(
+                proof=source.span_proof, body_size=len(source.body_bytes),
+            ))
+        return tuple(rows)
 
     monkeypatch.setattr(view_type, 'get_native_span_metadata', span_metadata, raising=False)
 
@@ -351,8 +356,9 @@ def test_exact_batch_failure_refuses_without_reopening_individual_supports(lane,
     first, later = (item.evidence_ref_id for item in account.spans)
     attempts = []
 
-    def failed_batch(access, identities, *, transfer_waves):
+    def failed_batch(access, identities, *, transfer_waves, reserve_transfer):
         assert identities == (first, later) and transfer_waves == 4
+        assert reserve_transfer is None
         attempts.append(identities)
         raise PersistenceUnavailableError('later span source failed')
 
