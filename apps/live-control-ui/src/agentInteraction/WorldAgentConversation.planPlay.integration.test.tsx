@@ -2366,7 +2366,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
   });
 
-  it.each(["still", "away", "away and back", "above the latest before Send"])("preserves Build follow intent when the reader stays %s", async scroll => {
+  it.each(["still", "away", "away during preparation", "away and back", "above the latest before Send"])("preserves Build follow intent when the reader stays %s", async scroll => {
     vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(() => {}));
     render(<Harness initial="build" />);
     fireEvent.click(await screen.findByRole("button", {name: "Open"}));
@@ -2374,16 +2374,24 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const input = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(input).toBeEnabled());
     const aboveBeforeSend = scroll === "above the latest before Send";
-    if (aboveBeforeSend) {
+    const awayDuringPreparation = scroll === "away during preparation";
+    if (aboveBeforeSend || awayDuringPreparation) {
       Object.defineProperty(viewport, "scrollHeight", {value: 600});
       Object.defineProperty(viewport, "clientHeight", {value: 200});
     }
     fireEvent.change(input, {target: {value: "Describe Mirathorn"}});
     fireEvent.click(screen.getByRole("button", {name: "Send message"}));
+    if (awayDuringPreparation) {
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+      viewport.scrollTop = 30;
+      fireEvent.scroll(viewport);
+    }
     await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    if (aboveBeforeSend) expect(viewport.scrollTop).toBe(400);
+    if (awayDuringPreparation) expect(viewport.scrollTop).toBe(30);
     Object.defineProperty(viewport, "scrollHeight", {value: 600});
     Object.defineProperty(viewport, "clientHeight", {value: 200});
-    if (!aboveBeforeSend) {
+    if (!aboveBeforeSend && !awayDuringPreparation) {
       if (scroll !== "still") viewport.scrollTop = 30;
       fireEvent.scroll(viewport);
     }
@@ -2403,8 +2411,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
         observe({kind: "text", sequence: 1, text: "A lantern lights the path."});
         await new Promise<void>(done => requestAnimationFrame(() => done()));
       });
-      if (scroll === "still") await waitFor(() => expect(viewport.scrollTop).toBe(260));
-      else expect(viewport.scrollTop).toBe(scroll === "away" ? 30 : 0);
+      if (scroll === "still" || aboveBeforeSend) await waitFor(() => expect(viewport.scrollTop).toBe(260));
+      else expect(viewport.scrollTop).toBe(scroll === "away" || awayDuringPreparation ? 30 : 0);
     } finally {
       geometry.mockRestore();
     }

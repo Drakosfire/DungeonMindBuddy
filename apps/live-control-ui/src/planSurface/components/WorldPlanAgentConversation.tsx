@@ -3072,7 +3072,7 @@ export function WorldPlanAgentConversation({
     idempotencyKey: string | null;
   } | null>(null);
   const replyFollowOrigin = useRef<{
-    turnId: string; viewport: HTMLElement; scrollTop: number; moved: boolean; following: boolean;
+    turnId: string; viewport: HTMLElement; scrollTop: number; moved: boolean; following: boolean; revealed: boolean;
     surface: "plan" | "build" | "play";
   } | null>(null);
   const streamedPlanTurn = useRef<string | null>(null);
@@ -3539,6 +3539,19 @@ export function WorldPlanAgentConversation({
     const frame = window.requestAnimationFrame(scrollToLatest);
     return () => window.cancelAnimationFrame(frame);
   }, [agent.paneState.isOpen, history, historyLoading, latestAssistantReplyKey, presentationHosts, portalHost, isReadOnly]);
+
+  useLayoutEffect(() => {
+    const origin = replyFollowOrigin.current;
+    if (!origin || origin.revealed || origin.moved || origin.turnId !== submittedMessage?.id
+      || submittedMessage.scopeKey !== scopeKey || !agent.paneState.isOpen
+      || origin.viewport !== (presentationHosts?.messages?.parentElement ?? playMessagesHostRef.current?.parentElement)) return;
+    origin.revealed = true;
+    const viewport = origin.viewport;
+    viewport.scrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+    origin.scrollTop = viewport.scrollTop;
+    followsLatestRef.current = true;
+    setNewReplyAvailable(false);
+  }, [submittedMessage, scopeKey, agent.paneState.isOpen, presentationHosts, portalHost, sending]);
 
   function jumpToLatestReply() {
     const viewport = presentationHosts?.messages?.parentElement ?? playMessagesHostRef.current?.parentElement;
@@ -4495,9 +4508,8 @@ export function WorldPlanAgentConversation({
       replyFollowOrigin.current = null;
       return;
     }
-    followsLatestRef.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 48;
     replyFollowOrigin.current = {turnId, viewport, scrollTop: viewport.scrollTop,
-      moved: false, following: followsLatestRef.current, surface};
+      moved: false, following: true, revealed: false, surface};
   }
 
   function appendReplyProse(surface: "plan" | "build" | "play", originScopeKey: string, conversationId: string | null,
@@ -4538,7 +4550,6 @@ export function WorldPlanAgentConversation({
     const originConversationId = historySnapshotRef.current?.conversation_id ?? null;
     if (observeProse) {
       replyProseObserver.current = {token, scopeKey: originScopeKey, conversationId: originConversationId};
-      captureReplyFollowOrigin(envelope.request.turn_id, "plan");
     }
     try {
       let idempotencyKey: string | null = null;
@@ -4713,6 +4724,7 @@ export function WorldPlanAgentConversation({
     const tourDispatch=guidance?.captureScope()??null;
     const composerGenerationAtSubmit = composerEditGenerationRef.current;
     const submittedPresentationFenceKey = askPresentationFenceKey;
+    if (timing) captureReplyFollowOrigin(submittedTurnId, "plan");
     setSubmittedMessage({ id: submittedTurnId, scopeKey, conversationId: pointerSnapshot.conversation_id,
       pointerRevision: pointerSnapshot.pointer_revision, message, kind: "discuss", authoredReferences: planReferenceInput });
     if (!isRetry && !sharedConversation && composerEditGenerationRef.current === composerGenerationAtSubmit) setComposerMessage((current) => current === composerSnapshotAtSubmit ? "" : current);
@@ -5132,7 +5144,6 @@ export function WorldPlanAgentConversation({
     let keepPlayPreview = false;
     if (observeProse) {
       replyProseObserver.current = {token, scopeKey, conversationId: originConversationId, runFence};
-      captureReplyFollowOrigin(request.turn_id, replySurface);
     }
     let constructionRetired=false;
     let retrievalInterrupted = false;
@@ -5534,6 +5545,7 @@ export function WorldPlanAgentConversation({
       if (!token) return;
       try {
       const timing = sendStartedAt === undefined ? null : new BrowserReplyTiming("build", scopeKey, request.turn_id, sendStartedAt);
+      if (timing) captureReplyFollowOrigin(request.turn_id, "build");
       let buildStorageGuard=()=>latestRef.current.mounted&&surfaceVisibleRef.current
         &&latestRef.current.verifiedWorldId===source.worldId&&latestRef.current.buildDocumentId===source.documentId;
       if (useWorldGraphForAsk && buildMode?.composeBridge) {
@@ -5688,6 +5700,7 @@ export function WorldPlanAgentConversation({
     try {
     const playRunFence = JSON.stringify(admittedRun);
     const timing = sendStartedAt === undefined ? null : new BrowserReplyTiming("play", scopeKey, request.turn_id, sendStartedAt);
+    if (timing) captureReplyFollowOrigin(request.turn_id, "play");
     replyTiming.current = timing;
     const recoverySaved = timing?.startSendWork("recovery-envelope");
     const storageKey = canonicalPendingKey(admittedRun.worldId, request.turn_id);
