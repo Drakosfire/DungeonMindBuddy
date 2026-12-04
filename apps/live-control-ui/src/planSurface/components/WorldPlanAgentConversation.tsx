@@ -1,3 +1,4 @@
+import { useConversationRequestOwner } from '../../agentInteraction/useConversationRequestOwner';
 import { removeConversationRequest, saveConversationRequest } from '../../agentInteraction/conversationRequestStorage';
 import { BrowserReplyTiming, type HistoryPublicationTiming, type ObserveHistoryStep, type ReplyRecoveryCandidate, type ReplySendCheckpoint } from "../../agentInteraction/browserReplyTiming";
 import { markRecoveryStartup } from "../../agentInteraction/recoveryStartupTiming";
@@ -3034,7 +3035,10 @@ export function WorldPlanAgentConversation({
   const uncertainPlanNoticeRef = useRef<{ turnId: string; message: string } | null>(null);
   const uncertainPlayNoticeRef = useRef<{ turnId: string; message: string } | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const localRequestOwner = useConversationRequestOwner();
+  const requestOwner = sharedConversation?.requestOwner ?? localRequestOwner;
+  const requestOwnerId = useRef(Symbol('conversation-host'));
+  const {requestRef, sending} = requestOwner;
   const [buildReply, setBuildReply] = useState<{
     scopeKey: string; conversationId: string | null; turnId: string; text: string; sequence: number;
   } | null>(null);
@@ -3229,7 +3233,6 @@ export function WorldPlanAgentConversation({
   const [actionHistoryError, setActionHistoryError] = useState<string | null>(null);
   const [conversationActions, setConversationActions] = useState<WorldPlanActionProjection[]>([]);
   const [conversationActionsError, setConversationActionsError] = useState<string | null>(null);
-  const requestRef = useRef<{ token: symbol; scopeKey: string; fenceKey: string } | null>(null);
   const newConversationRef = useRef<symbol | null>(null);
   const commandStatusRef = useRef<symbol | null>(null);
   const [commandStatusChecking, setCommandStatusChecking] = useState(false);
@@ -3494,7 +3497,7 @@ export function WorldPlanAgentConversation({
     latestRef.current.mounted = true;
     return () => {
       latestRef.current.mounted = false;
-      requestRef.current = null;
+      requestOwner.abandon(requestOwnerId.current);
       newConversationRef.current = null;
       commandStatusRef.current = null;
       historyGenerationRef.current += 1;
@@ -3925,7 +3928,7 @@ export function WorldPlanAgentConversation({
   }, [activeThread?.threadId, agent.activeThread?.threadId, isReadOnly, scopeMatches]);
 
   useLayoutEffect(() => {
-    requestRef.current = null;
+    requestOwner.abandon(requestOwnerId.current);
     newConversationRef.current = null;
     commandStatusRef.current = null;
     setCommandStatusChecking(false);
@@ -3937,7 +3940,6 @@ export function WorldPlanAgentConversation({
     historySnapshotRef.current = null;
     setOlderLoading(false);
     if (legacyHistoryRef.current?.scopeKey !== scopeKey) legacyHistoryRef.current = null;
-    setSending(false);
     setNewConversationSending(false);
     setTraceVisible(false);
     if (!sharedConversation) setComposerMessage("");
@@ -4316,11 +4318,10 @@ export function WorldPlanAgentConversation({
       return;
     }
     const timing = replyTiming.current?.turnId === envelope.request.turn_id ? replyTiming.current : null;
-    const token = Symbol("world-plan-agent-turn");
     const originScopeKey = `${envelope.origin.worldId}\u001f${envelope.origin.documentId}`;
-    requestRef.current = { token, scopeKey: originScopeKey, fenceKey: requestFenceKey };
+    const token = requestOwner.begin(requestOwnerId.current, originScopeKey, requestFenceKey, "world-plan-agent-turn");
+    if (!token) return;
     const submittedPresentationFenceKey = askPresentationFenceKey;
-    setSending(true);
     setError(null);
     setConversationNotice(null);
     // A changed selection only changes how this successful turn is presented; it must not abandon a server-accepted turn.
@@ -4328,7 +4329,7 @@ export function WorldPlanAgentConversation({
       && latestRef.current.scopeMatches
       && latestRef.current.verifiedWorldId === envelope.origin.worldId
       && latestRef.current.documentId === envelope.origin.documentId
-      && requestRef.current?.token === token;
+      && requestOwner.owns(token);
 
     let retrievalInterrupted = false;
     try {
@@ -4446,9 +4447,7 @@ export function WorldPlanAgentConversation({
     } finally {
       setPendingRetrieval(current => current?.turnId === envelope.request.turn_id
         ? retrievalInterrupted ? {...current, interrupted: true} : null : current);
-      if (requestRef.current?.token === token) {
-        requestRef.current = null;
-        setSending(false);
+      if (requestOwner.finish(token)) {
         try {
           if (window.localStorage.getItem(stored.storageKey) === stored.serialized)
             sharedConversation?.setPendingTurn(current => current?.turnId === envelope.request.turn_id ? null : current);
@@ -4496,15 +4495,10 @@ export function WorldPlanAgentConversation({
     setSubmittedMessage({ id: submittedTurnId, scopeKey, conversationId: pointerSnapshot.conversation_id,
       pointerRevision: pointerSnapshot.pointer_revision, message, kind: "discuss", authoredReferences: planReferenceInput });
     if (!isRetry && !sharedConversation && composerEditGenerationRef.current === composerGenerationAtSubmit) setComposerMessage((current) => current === composerSnapshotAtSubmit ? "" : current);
-    setSending(true);
+    const preparationToken = requestOwner.begin(requestOwnerId.current, scopeKey, startingFenceKey, "world-plan-agent-turn-preparation");
+    if (!preparationToken) return;
     setError(null);
     setConversationNotice(null);
-    const preparationToken = Symbol("world-plan-agent-turn-preparation");
-    requestRef.current = {
-      token: preparationToken,
-      scopeKey,
-      fenceKey: startingFenceKey,
-    };
     const stillPreparing = () => {
       const currentPointer = historySnapshotRef.current;
       return latestRef.current.mounted
@@ -4514,7 +4508,7 @@ export function WorldPlanAgentConversation({
         && latestRef.current.fenceKey === startingFenceKey
         && currentPointer !== null
         && sameHistoryPointer(pointerSnapshot, currentPointer)
-        && requestRef.current?.token === preparationToken;
+        && requestOwner.owns(preparationToken);
     };
 
     try {
@@ -4541,7 +4535,7 @@ export function WorldPlanAgentConversation({
         if(!created)throw new Error('The conversation could not be confirmed. Your message is retained; inspect its saved command before continuing.');
         const fresh=await getWorldAgentConversationHistory(worldId,{includeTurnCorrelation:true});
         if(!latestRef.current.mounted||latestRef.current.documentId!==documentId||latestRef.current.fenceKey!==startingFenceKey
-          ||requestRef.current?.token!==preparationToken)return;
+          ||!requestOwner.owns(preparationToken))return;
         if(!isWorldConversationHistory(fresh)||!await areHistoryReceiptDigestsBound(fresh)
           ||fresh.conversation_id!==created.conversation_id||fresh.active_conversation_id!==created.conversation_id
           ||fresh.pointer_revision!==created.pointer_revision)throw new Error('The prepared World conversation changed. Refresh history before sending.');
@@ -4672,14 +4666,12 @@ export function WorldPlanAgentConversation({
         if(!stillPreparing())return;
         if(correlationKey)guidance?.recordConversationDispatch(correlationKey,tourDispatch);
       }
-      requestRef.current = null;
-      setSending(false);
+      requestOwner.finish(preparationToken);
       await sendPendingAsk({ storageKey, serialized, envelope, error: null }, true, isRetry ? undefined : composerSnapshotAtSubmit, isRetry ? undefined : composerGenerationAtSubmit);
     } catch (reason) {
-      if (requestRef.current?.token === preparationToken) {
+      if (requestOwner.owns(preparationToken)) {
         if (!isRetry && latestRef.current.presentationFenceKey === submittedPresentationFenceKey) restoreSubmittedDraft(composerSnapshotAtSubmit, composerGenerationAtSubmit);
-        requestRef.current = null;
-        setSending(false);
+        requestOwner.finish(preparationToken);
         const notice = reason instanceof Error ? reason.message : "The Ask could not be prepared.";
         if (timing) timing.failure = notice;
         setError(notice);
@@ -4892,7 +4884,8 @@ export function WorldPlanAgentConversation({
         }
       }catch(reason){setError(String(reason));return;}
     }
-    const token = Symbol("world-readonly-turn");
+    const token = requestOwner.begin(requestOwnerId.current, request.owner_scope.world_id, JSON.stringify(request.primary_work), "world-readonly-turn");
+    if (!token) return;
     const constructionEpoch=latestRef.current.buildPlacementEpoch;
     const originConversationId = historySnapshotRef.current?.conversation_id ?? null;
     const timing = replyTiming.current?.turnId === request.turn_id ? replyTiming.current : null;
@@ -4902,9 +4895,7 @@ export function WorldPlanAgentConversation({
     if (observeBuildReply) buildReplyObserver.current = {token, scopeKey, conversationId: originConversationId};
     let constructionRetired=false;
     let retrievalInterrupted = false;
-    requestRef.current = { token, scopeKey: request.owner_scope.world_id, fenceKey: JSON.stringify(request.primary_work) };
     sharedConversation?.setPendingTurn({ surface: request.surface.surface_id, turnId: request.turn_id });
-    setSending(true);
     setError(null);
     try {
       setSubmittedMessage({ id: request.turn_id, scopeKey,
@@ -4915,7 +4906,7 @@ export function WorldPlanAgentConversation({
       if (timing) timing.correlation = correlation;
       if(tourDispatch){
         const key=await correlation;
-        if(requestRef.current?.token!==token||!latestRef.current.mounted||latestRef.current.verifiedWorldId!==request.owner_scope.world_id)return;
+        if(!requestOwner.owns(token)||!latestRef.current.mounted||latestRef.current.verifiedWorldId!==request.owner_scope.world_id)return;
         if(key)guidance?.recordConversationDispatch(key,tourDispatch);
       }
       let idempotencyKey: string | null = null;
@@ -4924,7 +4915,7 @@ export function WorldPlanAgentConversation({
         if (timing) timing.idempotencyKey = key;
         setSubmittedMessage(current => current?.id === request.turn_id ? {...current, idempotencyKey: key} : current);
       });
-      const ownsRetrievalObservation = () => requestRef.current?.token === token && latestRef.current.mounted
+      const ownsRetrievalObservation = () => requestOwner.owns(token) && latestRef.current.mounted
         && latestRef.current.verifiedWorldId === request.owner_scope.world_id && surfaceVisibleRef.current
         && (historySnapshotRef.current?.conversation_id ?? null) === originConversationId;
       const observeRetrieval = (frames: RetrievalFrame[]) => {
@@ -4938,7 +4929,7 @@ export function WorldPlanAgentConversation({
       const response = await (request.primary_work.kind === "build"
         ? postWorldBuildAgentTurn(request as WorldBuildAgentTurnRequestV1, progress=>{
             if(latestRef.current.buildPlacementEpoch!==constructionEpoch)constructionRetired=true;
-            if(!constructionRetired&&requestRef.current?.token===token&&latestRef.current.mounted)buildCompose.observeConstruction(progress);
+            if(!constructionRetired&&requestOwner.owns(token)&&latestRef.current.mounted)buildCompose.observeConstruction(progress);
           }, observeBuildReply ? event => {
             if (!ownsRetrievalObservation() || buildReplyObserver.current?.token !== token) return;
             if (event.kind === "context_ready") {
@@ -4955,7 +4946,7 @@ export function WorldPlanAgentConversation({
           ? postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1, observeRetrieval, transportObserver)
           : postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1));
 
-      if (requestRef.current?.token !== token || !latestRef.current.mounted) return;
+      if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
       const mixed = response.schema === 'dmb_agent_rules_turn_response_v1' || response.schema === 'dmb_agent_play_rules_turn_response_v1';
       const nativePlay = request.primary_work.kind === 'run' && request.graph_request.mode === 'world';
       const sourcePlay = request.primary_work.kind === 'run' && request.graph_request.mode === 'none';
@@ -5054,7 +5045,7 @@ export function WorldPlanAgentConversation({
         }
       }
       const responseConversationId = response.conversation.conversation_id;
-      if (timing && requestRef.current?.token === token && latestRef.current.mounted
+      if (timing && requestOwner.owns(token) && latestRef.current.mounted
         && replyTiming.current === timing && response.answer.status === "ok" && responseConversationId
         && (!originConversationId || responseConversationId === originConversationId)) {
         timing.conversationId = responseConversationId;
@@ -5076,24 +5067,24 @@ export function WorldPlanAgentConversation({
               retained&&'collaboration' in retained?retained.collaboration:null);
           }catch(reason){
             // Generation completed. Preserve history and require explicit placement; never resend it to acquire an anchor.
-            if(requestRef.current?.token===token&&latestRef.current.mounted)setError(`Plan ready; choose its page position. ${reason instanceof Error?reason.message:String(reason)}`);
+            if(requestOwner.owns(token)&&latestRef.current.mounted)setError(`Plan ready; choose its page position. ${reason instanceof Error?reason.message:String(reason)}`);
           }
         }
       }
-      if (requestRef.current?.token !== token || !latestRef.current.mounted) return;
+      if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
       if (await clearSavedPlayTurn(stored,true)) sharedConversation?.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
     } catch (reason) {
-      if (requestRef.current?.token !== token || !latestRef.current.mounted) return;
+      if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
       const terminalMatches = sharedConversation?.history && await confirmedReadOnlyTurn(sharedConversation.history, stored);
-      if (requestRef.current?.token !== token || !latestRef.current.mounted) return;
+      if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
       const buildTargetUnavailable = request.surface.surface_id === "build"
         && reason instanceof LiveApiError
         && (reason.code === "build_compose_target_unavailable" || reason.code === "build_contextual_placement_unresolved");
       if (terminalMatches && sharedConversation) {
         if (buildTargetUnavailable) setError(reason.message);
         const cleared=await clearSavedPlayTurn(stored,true,terminalMatches.lifecycle_status !== 'completed');
-        if(requestRef.current?.token!==token||!latestRef.current.mounted)return;
+        if(!requestOwner.owns(token)||!latestRef.current.mounted)return;
         if(cleared)sharedConversation.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
 
         return;
@@ -5125,9 +5116,7 @@ export function WorldPlanAgentConversation({
       }
       setPendingRetrieval(current => current?.turnId === request.turn_id
         ? retrievalInterrupted ? {...current, interrupted: true} : null : current);
-      if (requestRef.current?.token === token) {
-        requestRef.current = null;
-        setSending(false);
+      if (requestOwner.finish(token)) {
         if (request.primary_work.kind === "build") {
           buildCompose.finishConstruction((request as WorldBuildAgentTurnRequestV1).build_write_capability?.idempotency_key);
           buildCompose.refresh();
@@ -5156,9 +5145,8 @@ export function WorldPlanAgentConversation({
       return;
     }
     let authoringRequired=false;
-    const token=Symbol('retained-discussion-retry');
-    requestRef.current={token,scopeKey,fenceKey:world};
-    setSending(true);
+    const token=requestOwner.begin(requestOwnerId.current, scopeKey,world,'retained-discussion-retry');
+    if(!token)return;
     let stored:StoredPendingPlayTurn|undefined;
     try {
       const original=await readDiscussionRetryInput(world,conversation,retry.turn_id,retry.revision);
@@ -5178,7 +5166,7 @@ export function WorldPlanAgentConversation({
       };
       const storageKey=canonicalPendingKey(world, request.turn_id),serialized=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
       await withPendingTurnSlot(world,()=>{
-        if(requestRef.current?.token!==token||!latestRef.current.mounted||!surfaceVisibleRef.current||!latestRef.current.buildSurface
+        if(!requestOwner.owns(token)||!latestRef.current.mounted||!surfaceVisibleRef.current||!latestRef.current.buildSurface
           ||latestRef.current.verifiedWorldId!==world||latestRef.current.buildPlacementFenceKey!==placementFence
           ||latestRef.current.buildPlacementEpoch!==placementEpoch||!originalHistory||!historySnapshotRef.current
           ||!sameHistoryPointer(originalHistory,historySnapshotRef.current))throw new Error('The page or conversation changed. Nothing was sent.');
@@ -5186,7 +5174,7 @@ export function WorldPlanAgentConversation({
         assertSavedTurnIdentity({storageKey, serialized, request});
         saveConversationRequest(window.localStorage,storageKey,serialized);
       });
-      if(requestRef.current?.token!==token||!latestRef.current.mounted||!surfaceVisibleRef.current
+      if(!requestOwner.owns(token)||!latestRef.current.mounted||!surfaceVisibleRef.current
         ||latestRef.current.verifiedWorldId!==world||!originalHistory||!historySnapshotRef.current
         ||!sameHistoryPointer(originalHistory,historySnapshotRef.current))return;
       stored={storageKey,serialized,request};
@@ -5195,7 +5183,7 @@ export function WorldPlanAgentConversation({
       if(reason instanceof LiveApiError&&reason.code==='build_authoring_retry_required')authoringRequired=true;
       else throw reason;
     } finally {
-      if(requestRef.current?.token===token){requestRef.current=null;setSending(false);}
+      requestOwner.finish(token);
     }
     // The ordinary persisted sender owns dispatch, outcome recovery and idempotency.
     // Retained discussion needs no current editor capture or write grant.
@@ -5273,16 +5261,15 @@ export function WorldPlanAgentConversation({
       let buildStorageGuard=()=>latestRef.current.mounted&&surfaceVisibleRef.current
         &&latestRef.current.verifiedWorldId===source.worldId&&latestRef.current.buildDocumentId===source.documentId;
       if (useWorldGraphForAsk && buildMode?.composeBridge) {
-        const token = Symbol("build-editor-capability");
         const fence = latestRef.current.presentationFenceKey;
+        const token = requestOwner.begin(requestOwnerId.current, scopeKey, fence, "build-editor-capability");
+        if (!token) return;
         const placementFence = buildPlacementFenceKey;
         const epoch = buildPlacementEpoch;
         const bridge = buildMode.composeBridge;
         const generation = composerEditGenerationRef.current;
         let expectedPlacementFence=placementFence;
         let initializedConversation=false;
-        requestRef.current = { token, scopeKey, fenceKey: fence };
-        setSending(true);
         try {
           const workingContextReady = timing?.startSendWork("working-context");
           const prepared=await buildCompose.prepareHarnessTurn(request.turn_id,!!retryQuestion||guestBuildDiscussion||discussionOnly||explicitRequest?.reviewedKind==='discuss',
@@ -5314,7 +5301,7 @@ export function WorldPlanAgentConversation({
           return;
         }
         finally {
-          if (requestRef.current?.token === token) { requestRef.current = null; setSending(false); }
+          requestOwner.finish(token);
         }
         buildStorageGuard=()=>latestRef.current.mounted&&surfaceVisibleRef.current
           &&latestRef.current.verifiedWorldId===source.worldId&&latestRef.current.buildDocumentId===source.documentId
@@ -5532,9 +5519,8 @@ export function WorldPlanAgentConversation({
         if (savedRetry.eligible) {
           if (requestRef.current || surfacePreparationRef.current || pendingPlayTurn || sharedConversation?.pendingTurn)
             throw new Error('Another request is already being prepared. Nothing was sent.');
-          const token = Symbol('build-retry-probe');
-          requestRef.current = {token, scopeKey, fenceKey: snapshot.world_id};
-          setSending(true);
+          const token = requestOwner.begin(requestOwnerId.current, scopeKey, snapshot.world_id, 'build-retry-probe');
+          if (!token) throw new Error('Another request is already being prepared. Nothing was sent.');
           let probeOwned = false;
           try {
             await readDiscussionRetryInput(snapshot.world_id, snapshot.conversation_id!, savedRetry.turn_id, savedRetry.revision);
@@ -5542,8 +5528,8 @@ export function WorldPlanAgentConversation({
             if (reason instanceof LiveApiError && reason.status === 409 && reason.code === 'build_authoring_retry_required') authoringRequired = true;
             else throw reason;
           } finally {
-            probeOwned = requestRef.current?.token === token;
-            if (probeOwned) { requestRef.current = null; setSending(false); }
+            probeOwned = requestOwner.owns(token);
+            if (probeOwned) requestOwner.finish(token);
           }
           const afterProbe = historySnapshotRef.current;
           if (!probeOwned || !latestRef.current.mounted || !surfaceVisibleRef.current || !latestRef.current.buildSurface

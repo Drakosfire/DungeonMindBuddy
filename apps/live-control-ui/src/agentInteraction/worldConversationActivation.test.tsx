@@ -1,5 +1,7 @@
-import {act,cleanup,renderHook} from '@testing-library/react';
-import {useLayoutEffect} from 'react';
+import {useConversationRequestOwner} from './useConversationRequestOwner';
+import {act,cleanup,render,renderHook} from '@testing-library/react';
+import {useEffect,useLayoutEffect} from 'react';
+import {WorldAgentConversationProvider,useWorldAgentConversationState} from './WorldAgentConversation';
 import {afterEach,expect,it,vi} from 'vitest';
 import {hasWorldConversationRecovery,useWorldConversationActivation} from './worldConversationActivation';
 
@@ -62,4 +64,40 @@ it('rescans after listener installation for a marker created between render and 
   return active;
  });
  expect(view.result.current).toBe(true);
+});
+
+
+it('uses one active lease for Plan, Build and Play and ignores stale completions',()=>{
+ const view=renderHook(()=>useConversationRequestOwner());
+ const owner=Symbol('host'), other=Symbol('other');
+ let plan:symbol|null=null,build:symbol|null=null,play:symbol|null=null;
+ act(()=>{plan=view.result.current.begin(owner,'world','plan','plan');});
+ expect(view.result.current.sending).toBe(true);
+ act(()=>{build=view.result.current.begin(other,'world','build','build');});expect(build).toBeNull();
+ act(()=>{expect(view.result.current.finish(Symbol('stale'))).toBe(false);});
+ expect(view.result.current.requestRef.current?.token).toBe(plan);
+ act(()=>{expect(view.result.current.finish(plan!)).toBe(true);});
+ act(()=>{play=view.result.current.begin(other,'world','play','play');});
+ expect(play).not.toBeNull();expect(view.result.current.sending).toBe(true);
+ act(()=>{expect(view.result.current.abandon(owner)).toBe(false);});expect(view.result.current.sending).toBe(true);
+ act(()=>{expect(view.result.current.abandon(other)).toBe(true);});expect(view.result.current.sending).toBe(false);
+ expect(view.result.current.requestRef.current).toBeNull();
+});
+
+
+it('keeps a newer provider-owned request when an old conversation host unmounts',()=>{
+ const oldHost=Symbol('old-host'),newHost=Symbol('new-host');
+ let state:NonNullable<ReturnType<typeof useWorldAgentConversationState>>;
+ function Probe(){state=useWorldAgentConversationState()!;return null;}
+ function OldHost(){const value=useWorldAgentConversationState()!;useEffect(()=>()=>{value.requestOwner.abandon(oldHost)},[]);return null;}
+ const view=render(<WorldAgentConversationProvider worldId="world"><Probe/><OldHost/></WorldAgentConversationProvider>);
+ let first:symbol|null=null,second:symbol|null=null;
+ act(()=>{first=state.requestOwner.begin(oldHost,'world','old','plan');});
+ act(()=>{state.requestOwner.finish(first!);});
+ act(()=>{second=state.requestOwner.begin(newHost,'world','new','play');});
+ view.rerender(<WorldAgentConversationProvider worldId="world"><Probe/></WorldAgentConversationProvider>);
+ expect(state!.requestOwner.requestRef.current?.token).toBe(second);
+ expect(state!.requestOwner.sending).toBe(true);
+ act(()=>{state.requestOwner.finish(second!);});
+ expect(state!.requestOwner.sending).toBe(false);
 });
