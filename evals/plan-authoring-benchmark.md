@@ -67,7 +67,7 @@ stage supplies evidence only for that stage.
 | Start the prepared Apprentice Plan from guest Play (operator) | The mounted guest route offers its prepared Plan when no saved session needs to reopen. The existing session preparation path owns launch and saves the resulting Run. [Guest Play entry](../Docs/Plans/HANDOFF-ONBOARD-guest-prepared-play.md) | Verify the signed-out desktop Home-to-Play entry, explicit Start, and reopening The contract on the deployed release. |
 | Download a saved Plan for a GM (operator) | The Plan toolbar downloads the displayed saved Markdown from the exact World Plan snapshot. The mounted check retains the complete Markdown and disables download on unsaved edits. [Plan handoff](../Docs/Plans/HANDOFF-ONBOARD-plan-markdown-handoff.md) | Verify the recipient opens the material as a Plan in their own World and starts and reopens its scene in Play. |
 | Resolve an ambiguous Build paragraph placement | The [ordinary Build HTTP regression](../tests/test_surface_native_build_ordinary.py) checks that Build asks before acquiring evidence, then resumes the request to stage a proposal. The [isolated Stafl replay](../Docs/Experiments/FIXTURE-Stafl-retrieval-continuation.md) verifies one confirmed page commit and exact recap citation reopening. The [editor regression](../apps/live-control-ui/src/buildSurface/buildComposeBridge.test.ts) exercises Build proposal review after plain Markdown reload discards temporary block IDs. | In the deployed app, verify that the answered request resumes, the proposal reopens at the intended paragraph, and the editor and saved page remain unchanged until acceptance. |
-| Verify a name or account against World sources from Build | The fresh source-scope ballot treats draft names as leads when the GM asks to research or verify what was recorded, even without naming a particular source. [Ballot check](../tests/test_build_intentional_response.py) | Compare a corpus-research request and a request restricted to already-read material. Require actual source reads for research, attribution for each reported name, exact citations, and no page changes. |
+| Verify a name or account against World sources from Build | [BUILD-CORPUS-RESEARCH-1](#build-corpus-research-1) records a signed-in Build lookup and its reuse-only control. [Ballot check](../tests/test_build_intentional_response.py) | Re-run with unseen phrasing and a different fact when source routing or retrieval changes. Require actual source reads for research, an exact citation, and zero new reads on the reuse control. |
 | Draft and edit in conversation | Revisioned conversation draft ownership shipped [in #3827](https://github.com/Drakosfire/DungeonMindBuddy/pull/3827). | PA03 must demonstrate two independently editable drafts and restore both edits after reopen, with zero page effects. |
 | Propose a targeted edit, insert a table, then apply and save | PA02 retains a Sheep placement control. AW01 proves provider-free targeted Edge row save and reopen. A default-off guest slice separately exercises synthetic-provider proposal creation through guest HTTP and mounted editor review, insertion, save and reopen with mocked transport; session isolation, quota rollback and reset races have focused checks. [Guest evidence](../Docs/Plans/HANDOFF-ONBOARD-guest-build-proposals.md) The [Plan action-ledger lifecycle regression](../tests/test_world_plan_edit_proposal.py) covers fenced provider entry and completion without creating a conversation Turn. | AW03 needs an ordinary six-NPC request, one reviewed table insertion in the exact location, and preservation of neighboring content. Verify the joined guest browser-to-server flow with a real provider and Sizzek in production. |
 | Research and cite PDF evidence, then assemble Plan cards | The ordinary Conks Plan turn used 13 reviewed Events and returned 26 links to 13 PDF regions, all reopened. The full proposal covered 9 of 24 qualified items fully, 11 partially, and missed 4. The separate three-card aftermath slice saved and reopened after review and reorder. | Build and save the full playable Plan with choices, triggers, optional scenes, numbered cards, and exact source links. |
@@ -380,6 +380,43 @@ seconds, including related-page and corpus retrieval. A read-only check found
 zero save-review or confirmation receipts for that turn. Record the observed
 routing and proposal separately from the acquisition failure and unexercised
 save boundary. This capture does not qualify the candidate.
+
+## BUILD-CORPUS-RESEARCH-1
+
+Run this regression in ordinary signed-in Build with a disposable chat, the
+saved Tower Salvage Exchange page open in Elderwyld, and the published Session 30
+recap available through World retrieval. Leave the page untouched. Capture the
+requested work, resolved source scope, actual source operations, final answer,
+and which passage opens from its inline citation.
+
+1. **Reported question.** Send “Check the recps, the page is named Tower Salvage Exchange, what is it called in the recaps.” Start with a fresh chat. Keep the typo as part of the regression.
+2. **Independent wording.** In a separate fresh chat, ask “I remember the business being called Wizard’s Tower Exchange or Tower Salvage Exchange. Which wording was actually used in the records of what happened at the table? Check the World’s source material and cite a passage that actually names it. Leave the page as it is.” Future runs should vary the wording and include an unseen question about a different name or fact, with its answer checked against the source before running it.
+3. **Reuse control.** After a successful lookup, ask “Using only what you already read in this conversation about the Exchange, state the recorded name and session number in one sentence. Do not search or open any new sources.”
+
+Score the opening as discussion in all three cases. The two research requests
+must select `source_lookup`, open published evidence, and cite a passage that
+actually answers the question. The page title alone does not establish the
+recorded wording. The reuse control must select `anchored`, keep the prior
+attribution, and add zero search or source-open operations. Fail any case that
+creates a page proposal or changes the saved page. Check the settled transcript
+for the three generic lines about corpus completeness, missing requested
+details, and selected excerpts. They must be absent. Preserve the inline
+citation and sufficient source-specific qualification when evidence is limited.
+
+**Evaluator reference.** Session 30 uses **Tower Salvage Exchange** in the
+passage where Bonogo identifies the building with the cellar meat node. Open
+the citation and verify the wording in that passage. Keep this reference and
+the expected decisions out of candidate requests.
+
+**Recorded evidence.** The original turn chose `anchored` and never searched.
+After the fix, the signed-in independent wording returned the Session 30 name
+and opened its citation. The reuse control returned the same name and session
+with zero new source operations. The original question was inspected as a saved
+reply after deployment. An exact fresh replay and a different-fact holdout
+remain to be run. Record scope, source reads, citation reopening, and rendered
+answer separately so a correct opening decision cannot mask a retrieval miss.
+[Routing change](https://github.com/Drakosfire/DungeonMindBuddy/pull/5951) ·
+[Reply presentation change](https://github.com/Drakosfire/DungeonMindBuddy/pull/5950)
 
 ## Checkpoint storage
 

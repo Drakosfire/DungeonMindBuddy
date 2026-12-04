@@ -425,6 +425,14 @@ evidence against automatically following every intent with a source ballot.
 Times come from separately captured runs. No runtime admission or source
 access was exercised in this comparison.
 
+[BUILD-CORPUS-RESEARCH-1](plan-authoring-benchmark.md#build-corpus-research-1)
+checks this decision through ordinary Build. It contrasts a request to verify
+what was recorded with an explicit reuse-only follow-up. The original request
+contains a typo, and the alternate wording asks for the same evidence without
+using the word “recaps”. The downstream score checks what Buddy opened and
+whether its citation supports the wording.
+
+
 ### Ordinary Build verification and remaining coverage
 
 The scoped Build fixtures carry the active page title, selected text when
