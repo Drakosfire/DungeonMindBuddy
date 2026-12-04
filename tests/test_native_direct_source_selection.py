@@ -134,13 +134,19 @@ def prepared(lane):
         principal=GM, repository=lane.repo, resolve_identity=lambda _: lane.bound)
 
 
-def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_budget(lane, monkeypatch):
+@pytest.mark.parametrize('query', [
+    'Which guard repaired the stone bridge in Session 6 recap?',
+    'What happened at Northgate in Session 6 recap? ' + ' '.join(f'alpha{i:02}' for i in range(17)),
+], ids=['content-terms', 'past-first-term-batch'])
+def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_budget(lane, monkeypatch, query):
     from hashlib import sha256
 
     from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+    from apps.live_control_server.services import native_source_display
 
+    answer = 'The guard repaired the stone bridge at Northgate.'
     body = ('---\ntitle: Fixture recap\n---\n\n# Session 6 recap\n\n'
-            'The guard repaired the stone bridge.\n\nThe party searched the tower.\n')
+            f'{answer}\n\nThe party searched the tower.\n')
     raw = body.encode()
     digest = sha256(raw).hexdigest()
     spans = [span.model_dump() for span in _recap_source_spans(body, raw, digest)]
@@ -150,6 +156,9 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
         start_byte=legacy_start, end_byte=legacy_end,
         expected_slice_sha256=sha256(raw[legacy_start:legacy_end]).hexdigest()))
     receipt = admit(lane, 'direct-published-terms', body=body, recap=True, spans=spans)
+    monkeypatch.setattr(native_source_display, 'captured_source_presentation', lambda *_: {
+        (receipt.source_artifact_id, receipt.source_revision_id, digest): ('Session 6 recap', 6, 'fixture-c1'),
+    })
     context = prepared(lane)
     requested = []
     install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
@@ -158,8 +167,8 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
         direct = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=transfers.reserve)
         catalog, excerpt = direct.read(source_artifact_id=receipt.source_artifact_id,
             source_revision_id=receipt.source_revision_id, content_sha256=digest,
-            user_text='Which guard repaired the stone bridge in Session 6 recap?')
-    assert excerpt.text.strip() == 'The guard repaired the stone bridge.'
+            user_text=query)
+    assert excerpt.text.strip() == answer
     assert len(requested) == 1 and len(requested[0]) == 1
     assert requested[0][0][2] == catalog.span_pin.span_id
 

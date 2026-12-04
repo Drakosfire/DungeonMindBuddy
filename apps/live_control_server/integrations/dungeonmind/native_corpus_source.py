@@ -766,8 +766,9 @@ def _recap_passage_planning(access, pin):
 
 def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
     from collections import Counter
+    from itertools import batched
     import re
-    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_TERMS
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_TERMS
     from application_state.agent_conversation.corpus_source_search import terms
     from application_state.agent_conversation.native_reads import score_source_match
 
@@ -779,13 +780,33 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
         metadata.get('context_type') == 'recap_passage' for metadata in _recap_annotations(fresh.access, ref)
     ))
     if published:
-        tokens = tuple(term for term in sorted(query) if len(term) <= 64)[:MAX_NATIVE_SPAN_SEARCH_TERMS]
-        if not tokens:
+        revision = source.source_revision
+        label, session, campaign = fresh.source_presentation.get(
+            (source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256),
+            ('', 'unestablished', None),
+        )
+        locator_terms = {'session', 'recap', *terms(campaign or '')}
+        if label != 'Source name unavailable':
+            locator_terms.update(terms(label))
+        if isinstance(session, int):
+            locator_terms.add(str(session))
+        tokens = tuple(term for term in sorted(query - locator_terms or query) if len(term) <= 64)
+        if not tokens or len(tokens) > MAX_NATIVE_SPAN_SEARCH_TERMS * MAX_NATIVE_TEXT_PASSAGE_WAVES:
             return None
-        matches = search_admitted_native_spans(fresh.access, published, tokens, max_matches=1).matches
-        if not matches:
+        candidates = published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
+        pins = {}
+        scores = Counter()
+        for token_batch in batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS):
+            for match in search_admitted_native_spans(
+                fresh.access, candidates, token_batch, max_matches=len(candidates),
+            ).matches:
+                key = match.pin.evidence_ref_id
+                if pins.setdefault(key, match.pin) != match.pin:
+                    raise ValueError('Direct recap nomination changed between term batches')
+                scores[key] += len(match.matched_terms)
+        if not scores:
             return None
-        pin = matches[0].pin
+        pin = pins[max(scores, key=lambda key: (scores[key], -pins[key].start_byte))]
         passage, = open_admitted_native_evidence_spans(
             fresh.access, (pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
         ).passages
