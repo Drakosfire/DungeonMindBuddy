@@ -37,6 +37,7 @@ const actionLabels = {
   opening_validated: 'Buddy validated the opening decision.',
   work_validated: 'Buddy validated the requested work.',
   graph_need_validated: 'Buddy validated whether the Graph was needed.',
+  scope_recorded: 'Buddy validated and recorded the request scope for the opening decision.',
   source_prepared: 'Buddy validated the decision and prepared the sources.',
   reply_completed: 'Buddy completed the reply using this result.',
 }
@@ -62,24 +63,32 @@ function decisionAnswers(text: string) {
       return [{ question: questions.operation, result: choices[payload.operation] }]
     }
     const answers = asRecord(payload?.answers)
+    const details: { question: string; result: string }[] = []
+    const votes = new Map<string, { total: number; included: number }>()
     const entries = Object.entries(answers ?? {})
-    const candidates = entries.filter(([key]) => /^candidate_\d+$/.test(key))
-    const details = entries.filter(([key]) => !/^candidate_\d+$/.test(key)).flatMap(([key, value]) => {
+    const candidateVotes = entries.some(([key]) => /^candidate_\d+$/.test(key))
+    for (const [key, value] of entries) {
       const answer = asRecord(value)
-      if (typeof answer?.selected === 'string' && /^[a-z][a-z_]{0,63}$/.test(answer.selected)) {
-        const label = choiceLabel(answer.selected)
-        const question = key === 'operation' && candidates.length ? 'Choose a fallback if no candidates are relevant'
+      const selected = answer?.selected
+      if (selected === 'include' || selected === 'exclude') {
+        const group = /^candidate_\d+$/.test(key) ? 'Judge which retrieval candidates are relevant'
+          : /^(anchor|passage|section|ancestor|locator_passage)_/.test(key) ? 'Identify matching page locations'
+            : 'Review other offered options'
+        const count = votes.get(group) ?? {total: 0, included: 0}
+        count.total += 1
+        if (selected === 'include') count.included += 1
+        votes.set(group, count)
+      } else if (typeof selected === 'string' && /^[a-z][a-z_]{0,63}$/.test(selected)) {
+        const question = key === 'operation' && candidateVotes ? 'Choose a fallback if no candidates are relevant'
           : Object.hasOwn(questions, key) ? questions[key] : 'Make a recorded decision'
-        return [{ question, result: label }]
+        details.push({ question, result: choiceLabel(selected) })
+      } else if (Array.isArray(selected) && selected.every(item => typeof item === 'string')) {
+        details.push({ question: Object.hasOwn(questions, key) ? questions[key] : 'Choose from the available options',
+          result: `${selected.length} selected` })
       }
-      const selections = answer?.selected
-      return Array.isArray(selections) && selections.every(item => typeof item === 'string')
-        ? [{ question: Object.hasOwn(questions, key) ? questions[key] : 'Choose from the available options', result: `${selections.length} selected` }]
-        : []
-    })
-    if (candidates.length) {
-      const included = candidates.filter(([, value]) => asRecord(value)?.selected === 'include').length
-      details.unshift({ question: 'Judge which candidates are relevant', result: `${included} of ${candidates.length} marked for inclusion` })
+    }
+    for (const [question, {total, included}] of votes) {
+      details.push({question, result: `${included} of ${total} marked for inclusion`})
     }
     return details
   } catch {
@@ -158,7 +167,9 @@ export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) 
     const selection = retrieval.get(id)
     const outcome = outcomes.get(key)
     const jev = call.provider === 'typesafe' || /^jev(?:[-.]|$)/i.test(call.model)
-    const result = outcome === 'response_received' ? 'A response arrived. Its result was not captured here.'
+    const completed = action?.action === 'reply_completed'
+    const result = completed ? 'A response came back and was used in the saved result.'
+      : outcome === 'response_received' ? 'A response arrived. Its result was not captured here.'
       : outcome === 'failed' ? 'The call failed.' : outcome === 'denied' ? 'The call was denied.' : 'No result was captured.'
     const accepted = selection ? selection.operation === 'select_candidates'
       ? `Buddy selected ${selection.selected_count} candidates to read.` : retrievalActions[selection.operation] : action ? actionLabels[action.action] : undefined
@@ -167,7 +178,8 @@ export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) 
       detail: <>
         {answers.length > 0 ? answers.map((answer, index) => <p key={index}>{answer.question}. <strong>Returned</strong> {answer.result}</p>)
           : retainedChoice ? <p><strong>Accepted</strong> {retainedChoice}</p> : <p>{result}</p>}
-        {accepted ? <p>{accepted}</p> : (answers.length > 0 || outcome === 'response_received') &&
+        {accepted && (!completed || answers.length > 0 || retainedChoice) && <p>{accepted}</p>}
+        {!accepted && (answers.length > 0 || outcome === 'response_received') &&
           <p>The trace does not show Buddy accepting or acting on this result.</p>}
       </>,
     })

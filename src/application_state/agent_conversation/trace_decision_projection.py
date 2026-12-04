@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 class TraceDecisionAction(BaseModel):
     provider_attempt_id: UUID
     choice: str | None = Field(default=None, pattern=r"^[a-z][a-z_]{0,63}$")
-    action: Literal["opening_validated", "work_validated", "source_prepared", "graph_need_validated", "reply_completed"]
+    action: Literal["opening_validated", "work_validated", "source_prepared", "graph_need_validated", "scope_recorded", "reply_completed"]
 
 
 def trace_decision_actions(execution, *, start, stop):
@@ -37,6 +37,8 @@ def trace_decision_actions(execution, *, start, stop):
         elif kind == "native_build_source_settled_v1":
             attempt_id, choice = work.get(event["work_event_id"], (None, None))
             action = "source_prepared"
+        elif kind == "native_plan_author_scope_observed_v1":
+            action = "scope_recorded"
         elif kind == "native_plan_graph_need_observed_v1":
             action = "graph_need_validated"
             choice = event.get("choice")

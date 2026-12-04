@@ -37,3 +37,11 @@ def test_project_real_opening_and_graph_reference_completion_for_exact_calls():
         (opening.controller_attempt_id, "opening_validated", "other_creation"),
         (completion.provider_attempt_id, "reply_completed", None),
     ]
+
+
+def test_project_recorded_plan_scope_as_separate_from_work_selection():
+    controller = str(uuid4())
+    rows = trace_decision_actions({"events": [
+        {"sequence": 0, "kind": "native_plan_author_scope_observed_v1", "controller_attempt_id": controller},
+    ]}, start=0, stop=None)
+    assert [(str(row.provider_attempt_id), row.action) for row in rows] == [(controller, "scope_recorded")]
