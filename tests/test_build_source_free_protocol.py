@@ -6002,6 +6002,7 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
             return
         grant_id = uuid4()
         if section_mode:
+            from dataclasses import replace
             from hashlib import sha256
             choose(bodies.native_corpus_search_handle(sha256(state.turn.user_text.encode()).hexdigest()))
             call('authorize_native_body_search', event_id=grant_id)
@@ -6011,7 +6012,6 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                 assert state.depth == 0
                 result = core.capture_native_sources(managed_world_id=state.turn.world_id, principal=principal, prepared=context)
                 if mode in {'section_capture_scope', 'section_capture_epoch'}:
-                    from dataclasses import replace
                     changed = ({'revision_id': 'foreign'} if mode == 'section_capture_scope'
                                else {'acquisition_epoch': authority.acquisition_epoch - 1})
                     return replace(result, authority=result.authority.model_copy(update=changed))
@@ -6037,6 +6037,11 @@ def test_pending_guarded_direct_read_uses_public_core_with_original_real_authori
                 return
             call('observe_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)
             assert call('observe_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=captured)[1] is False
+            before = state.persisted
+            changed_capture = replace(captured, unavailable_source_count=captured.unavailable_source_count + 1)
+            with pytest.raises(ApplicationStateError, match='changed its recorded outcome'):
+                call('observe_native_body_search', event_id=search_id, authorization_event_id=grant_id, capture=changed_capture)
+            assert state.persisted == before
             search = state.turn.graph_context_execution.events[-1]
             hit = search.matches[0]
             catalog = next(c for c in search.catalogs if c.catalog_sha256 == hit.catalog_sha256)

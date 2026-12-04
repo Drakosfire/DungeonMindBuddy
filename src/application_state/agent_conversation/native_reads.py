@@ -261,18 +261,16 @@ def _prior_event(execution, event_id, model, **identity):
     return prior
 
 
-def _selected_controller(turn, handle):
+def _selected_controller(turn, handle, *, execution=None):
     from .build_pending_native import read_selection as current_selection
-    selected = current_selection(turn)
+    selected = current_selection(turn) if execution is None else _current_body_selection(turn, execution)
     if selected.operation != "select_candidates" or handle not in selected.selected_handles:
         raise ValueError("Native body acquisition was not selected by the current controller")
     return selected.controller_attempt_id
 
 
-def authorize_body_search_locked(turn, *, event_id):
-    receipt, execution = _owner(turn, require_source=True)
-    from .build_pending_native import read_source_authority
-    authority = read_source_authority(receipt, execution)
+def authorize_body_search_locked(turn, *, event_id, _admitted_pending_owner=None):
+    receipt, execution, authority = _source_read_owner(turn, _admitted_pending_owner)
     query = sha256(turn.user_text.encode()).hexdigest()
     prior = _prior_event(execution, event_id, NativeBodySearchAuthorizedV1, query_sha256=query)
     if prior is not None:
@@ -280,7 +278,7 @@ def authorize_body_search_locked(turn, *, event_id):
     if initial_source_discovery_enabled(execution):
         raise ValueError("Readonly Plan source discovery belongs to its initial work, not a later search vote")
     return NativeBodySearchAuthorizedV1(event_id=event_id, sequence=len(execution.events),
-        provider_attempt_id=_selected_controller(turn, native_corpus_search_handle(query)),
+        provider_attempt_id=_selected_controller(turn, native_corpus_search_handle(query), execution=execution),
         context_receipt_sha256=receipt.context_receipt_sha256,
         execution_policy_sha256=execution.execution_policy_sha256,
         authority=authority, query_sha256=query)
@@ -403,11 +401,9 @@ def score_native_body_search(capture, authority, user_text):
     return tuple(catalogs), tuple(matches)
 
 
-def observe_body_search_locked(turn, *, event_id, authorization_event_id, capture):
+def observe_body_search_locked(turn, *, event_id, authorization_event_id, capture, _admitted_pending_owner=None):
     """Settle detached Core discovery against its original committed grant."""
-    receipt, execution = _owner(turn, require_source=True)
-    from .build_pending_native import read_source_authority
-    authority = read_source_authority(receipt, execution)
+    _, execution, authority = _source_read_owner(turn, _admitted_pending_owner)
     prior = _prior_event(execution, event_id, NativeBodySearchObservedV1,
         authorization_event_id=authorization_event_id)
     grant = next((event for event in execution.events if isinstance(event,
@@ -426,7 +422,8 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
             validate_initial_source_search(execution, grant)
             if any(isinstance(event, NativeRetrievalAuthorizedV1) for event in execution.events[grant.sequence + 1:]):
                 raise ValueError("Initial source discovery cannot resume after retrieval started")
-        elif _selected_controller(turn, native_corpus_search_handle(grant.query_sha256)) != grant.provider_attempt_id:
+        elif _selected_controller(turn, native_corpus_search_handle(grant.query_sha256),
+                                  execution=execution) != grant.provider_attempt_id:
             raise ValueError("Native source search lacks its current durable authorization")
         if any(isinstance(event, NativeBodySearchObservedV1) and event.authorization_event_id == grant.event_id
                 for event in execution.events):
@@ -666,7 +663,7 @@ def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
         for i, (g, catalog, text, (eid, _)) in enumerate(zip(grants, catalogs[:len(grants)], texts, command, strict=True)))
 
 
-def _direct_source_owner(turn, admitted_pending_owner):
+def _source_read_owner(turn, admitted_pending_owner):
     from .build_pending_native import read_source_authority
 
     with storage_phase("native_source_event_owner"):
@@ -699,7 +696,7 @@ def authorize_direct_sources_locked(turn, *, grants, _admitted_pending_owner=Non
     from .native_context import SurfaceNativeContextReceiptV1
     from .native_execution import uses_build_source_observation
 
-    receipt, execution, authority = _direct_source_owner(turn, _admitted_pending_owner)
+    receipt, execution, authority = _source_read_owner(turn, _admitted_pending_owner)
     if type(receipt) is not SurfaceNativeContextReceiptV1 and not uses_build_source_observation(execution):
         raise ValueError("Direct source selection requires its actual native owner")
     fields = {"event_id", "source_artifact_id", "source_revision_id", "content_sha256"}
@@ -767,7 +764,7 @@ def observe_direct_sources_locked(turn, *, reads, _admitted_pending_owner=None):
     if any(type(value) is not UUID for value in event_ids + auth_ids) or (
             len(set(event_ids)) != len(reads) or len(set(auth_ids)) != len(reads)):
         raise ValueError('Direct source outcomes repeat or change an event identity')
-    _, execution, authority = _direct_source_owner(turn, _admitted_pending_owner)
+    _, execution, authority = _source_read_owner(turn, _admitted_pending_owner)
     selection = _direct_source_selection(turn, execution)
     events = {event.event_id: event for event in execution.events}
     grants = tuple(events.get(auth_id) for auth_id in auth_ids)
