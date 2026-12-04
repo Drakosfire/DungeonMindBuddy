@@ -1,0 +1,528 @@
+{
+  "candidate_revision": "a708a90cace342c836b3f613f03d18509b21915d",
+  "baseline_revision": "130894532266428389581650068d501d7d4f994a",
+  "runtime_pr": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5896",
+  "review": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5896#issuecomment-7415766165",
+  "image_workflow": "https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47364380622",
+  "fixed_fixture": {
+    "baseline": {
+      "app_span_count_retained": 51,
+      "app_span_count_total": 51,
+      "app_totals_before_ready": {
+        "commit": 57,
+        "sql_mutation": 63,
+        "sql_select": 635
+      },
+      "citations_exact_reopened": [
+        "f9677ac4550070fc3b140615bf24abcca70e09a5eb8f3a3f44ed90635cf9974e",
+        "66d16469a1ee88af9ed4e600982d07112b111af5b41edaa8d56bc16201e585d5"
+      ],
+      "claim_elapsed_ms": 74.4,
+      "claim_metrics": {
+        "commit": 1,
+        "connection": 1,
+        "execution_validation": 1,
+        "locked_load": 2,
+        "sql_mutation": 3,
+        "sql_select": 19,
+        "turn_decode_validation": 4,
+        "write_readback": 1
+      },
+      "draft_sha256": "7af75665bcd667a91aa38fdd43e4245f80ab33b103dc0ddaba19cdb11f5a8ec7",
+      "http_start_to_trace_start_ms": null,
+      "jev_calls": 4,
+      "locked_draft_append_loads": 1,
+      "mode": "baseline",
+      "retained_app_spans_before_ready": 46,
+      "source_grant_groups": 1,
+      "trace_start_to_first_jev_ms": 278.7,
+      "trace_start_to_writer_ready_ms": 1040.0,
+      "trace_start_to_writer_transport_ms": 1105.3,
+      "writer_bytes": 7073,
+      "writer_selection_receipts": 0,
+      "writer_sha256": "7c1faacc9b10942c497599314fde391a1f47e1e1d2f58e915e48848160ea5a81"
+    },
+    "candidate": {
+      "app_span_count_retained": 51,
+      "app_span_count_total": 51,
+      "app_totals_before_ready": {
+        "commit": 57,
+        "sql_mutation": 63,
+        "sql_select": 632
+      },
+      "citations_exact_reopened": [
+        "f9677ac4550070fc3b140615bf24abcca70e09a5eb8f3a3f44ed90635cf9974e",
+        "66d16469a1ee88af9ed4e600982d07112b111af5b41edaa8d56bc16201e585d5"
+      ],
+      "claim_elapsed_ms": 74.2,
+      "claim_metrics": {
+        "commit": 1,
+        "connection": 1,
+        "execution_validation": 1,
+        "locked_load": 1,
+        "sql_mutation": 3,
+        "sql_select": 16,
+        "turn_decode_validation": 3,
+        "write_readback": 1
+      },
+      "draft_sha256": "7af75665bcd667a91aa38fdd43e4245f80ab33b103dc0ddaba19cdb11f5a8ec7",
+      "http_start_to_trace_start_ms": null,
+      "jev_calls": 4,
+      "locked_draft_append_loads": 0,
+      "mode": "candidate",
+      "retained_app_spans_before_ready": 46,
+      "source_grant_groups": 1,
+      "trace_start_to_first_jev_ms": 275.5,
+      "trace_start_to_writer_ready_ms": 1038.1,
+      "trace_start_to_writer_transport_ms": 1101.3,
+      "writer_bytes": 7073,
+      "writer_selection_receipts": 0,
+      "writer_sha256": "7c1faacc9b10942c497599314fde391a1f47e1e1d2f58e915e48848160ea5a81"
+    }
+  },
+  "live": [
+    {
+      "case": "source",
+      "turn": "cea17417-4563-4f67-9a29-2490e9cb175a",
+      "trace": "agent-trace-42bb3ec87f9f",
+      "status": "completed",
+      "draft_bound": true,
+      "work": [
+        "discuss",
+        "answer_from_sources"
+      ],
+      "claim": {
+        "elapsed_ms": 329.3,
+        "tags": {
+          "commit": 1,
+          "connection": 1,
+          "execution_validation": 1,
+          "locked_load": 2,
+          "sql_mutation": 3,
+          "sql_select": 19,
+          "turn_decode_validation": 4,
+          "write_readback": 1
+        }
+      },
+      "opening_app_tags": {
+        "sql_select": 87,
+        "sql_mutation": 14,
+        "commit": 9
+      },
+      "app_tags_before_writer_ready": {
+        "sql_select": 814,
+        "sql_mutation": 72,
+        "commit": 74
+      },
+      "post_ms": {
+        "first_jev": 1597.2,
+        "writer_ready": 32770.0,
+        "writer_transport_dispatch": 33738.3
+      },
+      "browser_from_send_ms": {
+        "dispatch": 20.6,
+        "context_ready": 30128.7,
+        "first_usable": 36184.9,
+        "saved": 46083.8
+      },
+      "jev_calls": 4,
+      "source_groups": 3,
+      "native_source_preparation_app_scopes": 1,
+      "acquisition_events": {
+        "native_body_read_authorized_v1": 1,
+        "native_body_read_observed_v1": 1,
+        "native_body_search_authorized_v1": 1,
+        "native_body_search_observed_v1": 1,
+        "native_direct_source_authorized_v1": 1,
+        "native_direct_source_observed_v1": 1
+      },
+      "provider_usage": [
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 1063,
+            "output_tokens": 149,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 1212
+          },
+          "cost": {}
+        },
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 617,
+            "output_tokens": 44,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 661
+          },
+          "cost": {}
+        },
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 10377,
+            "output_tokens": 2866,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 13243
+          },
+          "cost": {}
+        },
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 8341,
+            "output_tokens": 2153,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 10494
+          },
+          "cost": {}
+        },
+        {
+          "provider": "openai",
+          "requested_model": "gpt-6-luna",
+          "response_model": "gpt-6-luna",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": 4184,
+            "input_tokens": 4187,
+            "output_tokens": 263,
+            "reasoning_tokens": 159,
+            "status": "reported",
+            "total_tokens": 4450,
+            "uncached_input_tokens": 3
+          },
+          "cost": {}
+        }
+      ],
+      "body_kinds": {
+        "dmb_native_published_recap_catalog_v1": 2
+      },
+      "writer_request": {
+        "bytes": 20932,
+        "digest": "c77c2ee7b8033de9a8bc35de6dfa87c59243a6437eb5e0d99a616f11c2c3a3a1"
+      },
+      "final_selection_receipts": 0,
+      "citation_reopens": [
+        {
+          "index": 0,
+          "status": 200
+        }
+      ],
+      "citation_hashes": [
+        "5453338d493797196fe46c6c01a3cc52e3f4ea310024a70659ad9c002e8aa318"
+      ],
+      "retention": {
+        "complete": false,
+        "original_app_storage_operations": 60,
+        "original_jev_transport_attempts": 4,
+        "original_model_calls": 5,
+        "original_retrieval_work_intervals": 87,
+        "original_spans": 93,
+        "scope": "allowlisted_metadata"
+      }
+    },
+    {
+      "case": "anchor",
+      "turn": "5a88d608-ca70-4401-b83c-0579934effdf",
+      "trace": "agent-trace-c724d76e15d4",
+      "status": "completed",
+      "draft_bound": true,
+      "work": [
+        "discuss",
+        "answer_from_sources"
+      ],
+      "claim": {
+        "elapsed_ms": 392.2,
+        "tags": {
+          "commit": 1,
+          "connection": 1,
+          "execution_validation": 1,
+          "locked_load": 1,
+          "sql_mutation": 3,
+          "sql_select": 16,
+          "turn_decode_validation": 3,
+          "write_readback": 1
+        }
+      },
+      "opening_app_tags": {
+        "sql_select": 84,
+        "sql_mutation": 14,
+        "commit": 9
+      },
+      "app_tags_before_writer_ready": {
+        "sql_select": 317,
+        "sql_mutation": 35,
+        "commit": 29
+      },
+      "post_ms": {
+        "first_jev": 1788.1,
+        "writer_ready": 5135.1,
+        "writer_transport_dispatch": 5490.9
+      },
+      "browser_from_send_ms": {
+        "dispatch": 6.2,
+        "context_ready": 4464.9,
+        "first_usable": 7713.8,
+        "saved": 9263.6
+      },
+      "jev_calls": 2,
+      "source_groups": 0,
+      "native_source_preparation_app_scopes": 0,
+      "acquisition_events": {},
+      "provider_usage": [
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 1058,
+            "output_tokens": 149,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 1207
+          },
+          "cost": {}
+        },
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 612,
+            "output_tokens": 44,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 656
+          },
+          "cost": {}
+        },
+        {
+          "provider": "openai",
+          "requested_model": "gpt-6-luna",
+          "response_model": "gpt-6-luna",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": 0,
+            "input_tokens": 1034,
+            "output_tokens": 214,
+            "reasoning_tokens": 118,
+            "status": "reported",
+            "total_tokens": 1248,
+            "uncached_input_tokens": 1034
+          },
+          "cost": {}
+        }
+      ],
+      "body_kinds": {},
+      "writer_request": {
+        "bytes": 5944,
+        "digest": "c7dceca33ea8ca8c802a4ac384bab5514abe2992226f7e7518ac97d63fd17764"
+      },
+      "final_selection_receipts": 1,
+      "citation_reopens": [],
+      "citation_hashes": [],
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 30,
+        "original_jev_transport_attempts": 2,
+        "original_model_calls": 3,
+        "original_retrieval_work_intervals": 30,
+        "original_spans": 52,
+        "scope": "allowlisted_metadata"
+      }
+    },
+    {
+      "case": "source",
+      "turn": "004cd9ac-3efb-40da-bea1-beed84e2455e",
+      "trace": "agent-trace-22ea14fbc6ad",
+      "status": "completed",
+      "draft_bound": true,
+      "work": [
+        "discuss",
+        "answer_from_sources"
+      ],
+      "claim": {
+        "elapsed_ms": 293.2,
+        "tags": {
+          "commit": 1,
+          "connection": 1,
+          "execution_validation": 1,
+          "locked_load": 1,
+          "sql_mutation": 3,
+          "sql_select": 16,
+          "turn_decode_validation": 3,
+          "write_readback": 1
+        }
+      },
+      "opening_app_tags": {
+        "sql_select": 84,
+        "sql_mutation": 14,
+        "commit": 9
+      },
+      "app_tags_before_writer_ready": {
+        "sql_select": 811,
+        "sql_mutation": 72,
+        "commit": 74
+      },
+      "post_ms": {
+        "first_jev": 1237.9,
+        "writer_ready": 32716.5,
+        "writer_transport_dispatch": 33819.7
+      },
+      "browser_from_send_ms": {
+        "dispatch": 4.3,
+        "context_ready": 29565.3,
+        "first_usable": 35880.7,
+        "saved": 44781.4
+      },
+      "jev_calls": 4,
+      "source_groups": 3,
+      "native_source_preparation_app_scopes": 1,
+      "acquisition_events": {
+        "native_body_read_authorized_v1": 1,
+        "native_body_read_observed_v1": 1,
+        "native_body_search_authorized_v1": 1,
+        "native_body_search_observed_v1": 1,
+        "native_direct_source_authorized_v1": 1,
+        "native_direct_source_observed_v1": 1
+      },
+      "provider_usage": [
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 1063,
+            "output_tokens": 149,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 1212
+          },
+          "cost": {}
+        },
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 617,
+            "output_tokens": 44,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 661
+          },
+          "cost": {}
+        },
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 10377,
+            "output_tokens": 2866,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 13243
+          },
+          "cost": {}
+        },
+        {
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 8341,
+            "output_tokens": 2153,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 10494
+          },
+          "cost": {}
+        },
+        {
+          "provider": "openai",
+          "requested_model": "gpt-6-luna",
+          "response_model": "gpt-6-luna",
+          "status": "ok",
+          "usage": {
+            "cached_input_tokens": 4184,
+            "input_tokens": 4187,
+            "output_tokens": 275,
+            "reasoning_tokens": 172,
+            "status": "reported",
+            "total_tokens": 4462,
+            "uncached_input_tokens": 3
+          },
+          "cost": {}
+        }
+      ],
+      "body_kinds": {
+        "dmb_native_published_recap_catalog_v1": 2
+      },
+      "writer_request": {
+        "bytes": 20932,
+        "digest": "c77c2ee7b8033de9a8bc35de6dfa87c59243a6437eb5e0d99a616f11c2c3a3a1"
+      },
+      "final_selection_receipts": 0,
+      "citation_reopens": [
+        {
+          "index": 0,
+          "status": 200
+        }
+      ],
+      "citation_hashes": [
+        "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88"
+      ],
+      "retention": {
+        "complete": false,
+        "original_app_storage_operations": 60,
+        "original_jev_transport_attempts": 4,
+        "original_model_calls": 5,
+        "original_retrieval_work_intervals": 87,
+        "original_spans": 93,
+        "scope": "allowlisted_metadata"
+      }
+    }
+  ],
+  "deployment": "https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47364828259",
+  "image_manifest": "sha256:4b338963ddfa1d09637d9d53565d0dc6eb7ee1c61c8b197befb5ed8dcdce20b2",
+  "image_config": "sha256:b45d17d4ed72ddd0b774b1fd3fd0e148fd033bbe7d70f95192bbaee64f8a4f7d",
+  "limits": [
+    "Fixed authenticated HTTP fixture with local Jev and writer transports, exact same writer SHA-256 and ordered citation digests, one disposable App fixture cleaned after the checks.",
+    "Live source turns used the same page and question in fresh conversations. Their writer requests were byte-identical. Model responses and host timing conditions varied.",
+    "The anchor used the current saved page only, performed no fresh source preparation or Graph/body acquisition, and disclosed that its admitted context could not verify the requested title.",
+    "Storage figures are retained driver and host work tags before writer-ready. Browser Send and server POST are separate clocks. An empty provider cost record means no cost was reported in this trace."
+  ]
+}
