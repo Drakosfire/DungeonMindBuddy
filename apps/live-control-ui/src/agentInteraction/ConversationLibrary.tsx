@@ -13,7 +13,7 @@ import {BuddyTurnInspection} from '../planSurface/components/BuddyTurnInspection
 import type {BulkConversationOperation, BulkConversationPlan, BulkConversationResult} from './conversationBulkLifecycle';
 import './ConversationLibrary.css';
 const message=(error:unknown)=>error instanceof Error?error.message:'The conversation could not be read.';
-export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecycle,onBulkLifecycle,onRefreshHistory,continueDisabledReason}:{worldId:string;onClose:()=>void;pointer?:{revision:number;activeId:string|null};onContinue?:(command:ResumeConversationCommand)=>Promise<void>;onLifecycle?:(command:ResumeConversationCommand,operation:ConversationLifecycleOperation)=>Promise<void>;onBulkLifecycle?:(plan:BulkConversationPlan,isCurrent:()=>boolean)=>Promise<BulkConversationResult>;onRefreshHistory?:()=>void;continueDisabledReason?:string|null}){
+export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecycle,onBulkLifecycle,onRefreshHistory,continueDisabledReason,deleteDisabledReason=continueDisabledReason}:{worldId:string;onClose:()=>void;pointer?:{revision:number;activeId:string|null};onContinue?:(command:ResumeConversationCommand)=>Promise<void>;onLifecycle?:(command:ResumeConversationCommand,operation:ConversationLifecycleOperation)=>Promise<void>;onBulkLifecycle?:(plan:BulkConversationPlan,isCurrent:()=>boolean)=>Promise<BulkConversationResult>;onRefreshHistory?:()=>void;continueDisabledReason?:string|null;deleteDisabledReason?:string|null}){
  const [renaming,setRenaming]=useState(false);
  const actionMenu=useRef<HTMLDetailsElement>(null);
  const filterControl=useRef<HTMLSelectElement>(null);
@@ -173,7 +173,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
 
  async function applyBulk(plan:BulkConversationPlan|null){
   if(!onBulkLifecycle||!plan||plan.worldId!==worldId||!pointer||bulkInFlight.current||
-   continueInFlight.current||continueDisabledReason||pendingResume.current)return;
+   continueInFlight.current||(plan.operation==='delete'?deleteDisabledReason:continueDisabledReason)||pendingResume.current)return;
   const owner=scope.current;
   setDeletePlan(null);
   if(!bulkRetry)setBulkResult(null);
@@ -205,8 +205,9 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const appliedLabel=bulkOperation==='delete'?'permanently deleted':bulkOperation==='restore'?'restored':'moved to Trash';
  const lifecycleDisabled=libraryBusy||!pointer||Boolean(continueDisabledReason);
  const batchDisabled=lifecycleDisabled||Boolean(pendingResume.current);
+ const deleteDisabled=libraryBusy||!pointer||Boolean(deleteDisabledReason||pendingResume.current);
  const batchBlocker=pendingResume.current?'A previous action is unconfirmed. Reopen Conversations to check its saved state.'
-  :continueDisabledReason??(!pointer?'Conversation history is loading.':null);
+  :deleteDisabledReason??(!pointer?'Conversation history is loading.':null);
  const visibleItems=(listOwner===worldId?items:[]).filter(item=>item.title.toLocaleLowerCase().includes(titleFilter.trim().toLocaleLowerCase()));
  const hiddenSelectionCount=bulkSelection.size-visibleItems.filter(item=>bulkSelection.has(item.conversation_id)).length;
  const allShownSelected=visibleItems.length>0&&visibleItems.every(item=>bulkSelection.has(item.conversation_id));
@@ -236,11 +237,11 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
      {batchBlocker&&!bulkBusy&&<p role="status" id="conversation-library-batch-blocker">Deletion unavailable. {batchBlocker}</p>}
      {filter==='trashed'&&!bulkRetry&&<button type="button" disabled={batchDisabled||!bulkSelection.size}
       onClick={()=>void applyBulk(makePlan('restore',bulkSelection))}>Restore selected</button>}
-     {!bulkRetry&&<button type="button" disabled={batchDisabled} aria-describedby={batchBlocker&&!bulkBusy?"conversation-library-batch-blocker":undefined}
+     {!bulkRetry&&<button type="button" disabled={deleteDisabled} aria-describedby={batchBlocker&&!bulkBusy?"conversation-library-batch-blocker":undefined}
       onClick={()=>setDeletePlan(makePlan('delete',bulkSelection))}>Delete selected permanently</button>}
     </>}
     {bulkRetry&&<>
-     <button type="button" disabled={batchDisabled} onClick={()=>void applyBulk(bulkRetry)}>Retry unconfirmed action</button>
+     <button type="button" disabled={bulkRetry.operation==='delete'?deleteDisabled:batchDisabled} onClick={()=>void applyBulk(bulkRetry)}>Retry unconfirmed action</button>
      <button type="button" disabled={bulkBusy} onClick={()=>{
       setBulkResult(previous=>previous&&{...previous,retry:null});setBulkSelection(new Map());void loadList();
      }}>Clear selection and refresh</button>
@@ -276,7 +277,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
      <details key={`${worldId}:${ownDetail.conversation_id}`} ref={actionMenu} className="conversation-library__action-menu"><summary aria-label="Conversation actions" title="Conversation actions">•••</summary><div className="conversation-library__menu">
       <button type="button" disabled={loading||libraryBusy} onClick={()=>{setRenaming(true);if(actionMenu.current)actionMenu.current.open=false;}}>Rename conversation</button>
       {onBulkLifecycle&&<button type="button"
-       disabled={loading||batchDisabled||Boolean(bulkRetry)} onClick={()=>
+       disabled={loading||deleteDisabled||Boolean(bulkRetry)} onClick={()=>
         setDeletePlan(makePlan('delete',new Map([[ownDetail.conversation_id,ownDetail.title]])))}>
        Delete permanently
       </button>}
@@ -306,7 +307,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
    </article>;return historical?<details key={turn.turn_id}><summary>Earlier attempt of a request with a later response</summary>{content}</details>:content;})}
    {ownDetail&&!loading&&!turns.length&&<p>No messages in this conversation yet.</p>}
   </div></section></div>
-  {confirmPlan&&<ConfirmConversationDeletion plan={confirmPlan} disabled={batchDisabled}
+  {confirmPlan&&<ConfirmConversationDeletion plan={confirmPlan} disabled={deleteDisabled}
    onDismiss={()=>setDeletePlan(null)} onConfirm={()=>void applyBulk(confirmPlan)}/>}
  </dialog>,document.body);
 }
