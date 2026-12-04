@@ -29,3 +29,127 @@ def test_rules_reject_ambiguous_or_unmapped_selectors_individually():
 
     assert valid == [{"evidence_lines": [1]}]
     assert [row["proposal"] for row in rejected] == invalid
+
+
+def _copied_heading_data():
+    prior = "## Lantern\n\nCasting: One Action.\n"
+    text = "## Lantern\n\nEmit Dim Light.\n\n## Wick\n\nAnyone nearby can see it.\n"
+    packets = [
+        {"pdf_page": page, "source_artifact_id": f"rulebook:{page}",
+         "source_sha256": sha256(source.encode()).hexdigest(), "source_text": source}
+        for page, source in ((6, prior), (7, text))
+    ]
+    lines = {
+        "6": {"1": {"pdf_pages": [6], "structural_path": ["Lantern"], "unit_id": "heading"},
+              "3": {"pdf_pages": [6], "structural_path": ["Lantern"], "unit_id": "activation"}},
+        "7": {"1": {"pdf_pages": [6], "structural_path": ["Lantern"], "unit_id": "copied",
+                    "owner_origin": {"pdf_page": 6, "line": 1}},
+              "3": {"pdf_pages": [7], "structural_path": ["Lantern"], "unit_id": "clause"},
+              "5": {"pdf_pages": [7], "structural_path": ["Wick"], "unit_id": "other-heading"},
+              "7": {"pdf_pages": [7], "structural_path": ["Wick"], "unit_id": "other-clause"}},
+    }
+    manifest = {"schema": "buddy_rules_physical_citations_v1", "pages": {
+        str(p["pdf_page"]): {"source_artifact_id": p["source_artifact_id"],
+                            "source_sha256": p["source_sha256"], "lines": lines[str(p["pdf_page"])]}
+        for p in packets
+    }}
+    return packets, manifest
+
+
+def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, monkeypatch):
+    import argparse
+    import json
+    import sys
+
+    import pytest
+
+    from evals import rules_pilot_mechanics as pilot
+
+    packets, manifest = _copied_heading_data()
+    sources = tmp_path / "packets.json"
+    sources.write_text(json.dumps(packets))
+    citations = tmp_path / "citations.json"
+    citations.write_text(json.dumps(manifest))
+    graph = tmp_path / "initial"
+    graph.mkdir()
+    (graph / "page-007.json").write_text(json.dumps({"status": "reviewable", "candidate_graph": {"nodes": []}}))
+    called = []
+
+    class Runner:
+        def extract(self, stage, *, instructions, user_content):
+            called.append(stage)
+            assert "rulebook:6" not in user_content
+            assert "owner_origin" not in user_content
+            parsed = {"rules": [
+                {"subject": "Lantern", "evidence_lines": [999]},
+                {"subject": "Lantern", "evidence_lines": [1, 3]},
+                {"subject": "Lantern", "evidence_lines": [1]},
+                {"subject": "Other", "evidence_lines": [1, 3]},
+                {"subject": "Wick", "evidence_lines": [7]},
+                {"subject": "Wick", "evidence_lines": [5]},
+                {"subject": "Lantern", "evidence_lines": [1, 7]},
+            ], "unresolved": []}
+            return {"response_id": "test", "usage": {}, "raw_text": json.dumps(parsed), "parsed": parsed}
+
+    def offline_options(parser: argparse.ArgumentParser):
+        parser.set_defaults(packets=sources, output=tmp_path)
+
+    monkeypatch.setattr(pilot, "add_paid_arguments", offline_options)
+    monkeypatch.setattr(pilot, "pilot_runner", lambda *_: Runner())
+    monkeypatch.setattr(sys, "argv", ["rules-mechanics", "--stage", "mechanics", "--physical-citations", str(citations), "7"])
+    original_dump = json.dump
+
+    def interrupt_final_write(record, stream, **kwargs):
+        if "proposals" in record:
+            stream.write("{")
+            raise OSError("interrupted final receipt write")
+        return original_dump(record, stream, **kwargs)
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(pilot.json, "dump", interrupt_final_write)
+        with pytest.raises(OSError, match="interrupted final receipt write"):
+            pilot.main()
+    assert not (tmp_path / "mechanics-page-007.json").exists()
+    assert (tmp_path / "mechanics-page-007.raw.json").exists()
+    pilot.main()
+    receipt = json.loads((tmp_path / "mechanics-page-007.json").read_text())
+    assert [row["evidence_lines"] for row in receipt["proposals"]["rules"]] == [[3], [7]]
+    assert [row["ordinal"] for row in receipt["rejected"]] == [1, 3, 4, 6, 7]
+    assert receipt["rejected"][-1]["evidence_issues"][0]["reason"] == "copied owner has no cited clause in its structural scope"
+    assert [row["proposal_ordinal"] for row in receipt["owner_context"]] == [2, 5]
+    assert [row[0]["pdf_page"] for row in receipt["bindings"]] == [7, 7]
+    owner, = receipt["owner_context"][0]["owner_context"]
+    assert (owner["pdf_page"], owner["line"], owner["source_artifact_id"]) == (6, 1, "rulebook:6")
+    assert owner["sha256"] == sha256(b"## Lantern").hexdigest()
+    assert receipt["owner_context"][1]["owner_context"] == []
+    pilot.main()
+    assert called == ["mechanics"]
+    output = tmp_path / "mechanics-page-007.json"
+    output.unlink()
+    pilot.main()
+    assert json.loads(output.read_text()) == receipt
+    assert called == ["mechanics"]
+    output.unlink()
+    citations.write_text(json.dumps(manifest, indent=2))
+    with pytest.raises(SystemExit, match="2"):
+        pilot.main()
+    assert called == ["mechanics"]
+    manifest["pages"]["7"]["lines"]["1"]["owner_origin"] = [6, 1]
+    citations.write_text(json.dumps(manifest))
+    with pytest.raises(SystemExit, match="2"):
+        pilot.main()
+    assert called == ["mechanics"]
+
+
+def test_physical_origin_refuses_wrong_source_identity_and_wrong_heading():
+    import pytest
+
+    from evals.rules_pilot_citations import PhysicalCitationIndex
+
+    packets, manifest = _copied_heading_data()
+    manifest["pages"]["7"]["lines"]["1"]["owner_origin"]["line"] = 3
+    citations = PhysicalCitationIndex(packets, manifest, [7])
+    assert citations.owner_proof(7, 1, "Lantern") == (None, "owner origin does not match the physical heading")
+    manifest["pages"]["6"]["source_artifact_id"] = "another-artifact-with-identical-bytes"
+    with pytest.raises(ValueError, match="source mismatch for PDF page 6"):
+        PhysicalCitationIndex(packets, manifest, [7])
