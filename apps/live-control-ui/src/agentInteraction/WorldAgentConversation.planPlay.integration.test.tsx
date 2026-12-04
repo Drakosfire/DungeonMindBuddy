@@ -2656,9 +2656,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     {surface:"plan", acquired:false}, {surface:"play", acquired:false},
     {surface:"plan", acquired:true}, {surface:"play", acquired:true},
     {surface:"play", acquired:true, disconnect:true},
+    {surface:"play", acquired:true, reload:true},
   ] as const)("validates and reopens the ordinary $surface deferred source reply (%j)", async options => {
     const {surface, acquired} = options;
     const disconnect = "disconnect" in options;
+    const reload = "reload" in options;
     let publishRecovered: (() => void) | undefined;
     let current: WorldAgentConversationHistoryResponse = history();
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
@@ -2715,7 +2717,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
         ...summary,turn_id:"44444444-4444-4444-8444-444444444444",user_text:request.message,idempotency_key,provenance,
         [field]:{...context,delivery_replay:true},
       }]};
-      if (disconnect) publishRecovered = () => { current = completedHistory; };
+      if (disconnect || reload) publishRecovered = () => { current = completedHistory; };
       else current = completedHistory;
       return context;
     }
@@ -2729,9 +2731,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     else vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (request, _, observer, reply) => {
       observer?.onDispatch?.();
       const context = await pendingReply(request);
-      if (disconnect) {
+      if (disconnect || reload) {
         reply?.({kind:"context_ready"});
         reply?.({kind:"text",sequence:1,text:"Part of a Play reply."});
+        if (reload) return new Promise<Awaited<ReturnType<typeof postWorldPlayAgentTurn>>>(() => {});
         throw new Error("Reply observer disconnected");
       }
       observer?.onTerminal?.();
@@ -2741,13 +2744,19 @@ describe("one App-level World conversation host across Plan and Play", () => {
       return {...base,play_context:context,answer:{...base.answer,text:savedAnswer,graph_grounded:acquired},graph} as Awaited<ReturnType<typeof postWorldPlayAgentTurn>>;
     });
 
-    render(<Harness initial={surface} />);
+    const mounted = render(<Harness initial={surface} />);
     fireEvent.click(await screen.findByRole("button", {name:"Open"}));
     const input = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(input).toBeEnabled());
     fireEvent.change(input, {target:{value:acquired ? "Look up this claim in my World." : "Use only these words, with no sources."}});
     fireEvent.click(screen.getByRole("button", {name:"Send message"}));
-    if (disconnect) {
+    if (reload) {
+      await screen.findByText("Part of a Play reply.");
+      mounted.unmount();
+      render(<Harness initial="play" />);
+      fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+    }
+    if (disconnect || reload) {
       const checking = await screen.findByText("Buddy is checking saved history for this reply.");
       expect(checking).toHaveAttribute("role", "status");
       expect(screen.queryByText("This reply did not finish.")).not.toBeInTheDocument();

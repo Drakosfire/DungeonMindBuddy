@@ -308,6 +308,7 @@ interface StoredPendingPlayTurn {
   serialized: string;
   request: WorldPlayAgentTurnRequestV1 | WorldBuildAgentTurnRequestV1;
   replySend?: unknown;
+  originConversationId?: string;
 }
 
 function pendingPlayTurnStorageKey(worldId: string): string {
@@ -367,7 +368,9 @@ function isStoredBuildDraftContext(value:unknown,request:Record<string,unknown>)
 function parsePendingPlayTurn(worldId: string, serialized: string|null, storageKey = pendingPlayTurnStorageKey(worldId)): StoredPendingPlayTurn | null {
   if (serialized === null) return null;
   const value: unknown = JSON.parse(serialized);
-  if (!hasExactKeys(value, ["schema", "request", ...(isRecord(value) && "replySend" in value ? ["replySend"] : [])])
+  if (!hasExactKeys(value, ["schema", "request", ...(isRecord(value) && "replySend" in value ? ["replySend"] : []),
+    ...(isRecord(value) && "originConversationId" in value ? ["originConversationId"] : [])])
+    || ("originConversationId" in value && !commandUuid(value.originConversationId))
     || value.schema !== "dmb_world_play_pending_turn_v1"
     || !hasExactKeys(value.request, ["schema", "client_thread_id", "turn_id", "surface", "owner_scope",
       "primary_work", "client_work_state", "graph_request", "graph_selection", "message",
@@ -436,7 +439,8 @@ function parsePendingPlayTurn(worldId: string, serialized: string|null, storageK
     throw new Error("The saved Play request is malformed. It was retained and cannot be retried automatically.");
   }
   return { storageKey, serialized, request: value.request as unknown as WorldPlayAgentTurnRequestV1 | WorldBuildAgentTurnRequestV1,
-    replySend: value.replySend };
+    replySend: value.replySend, originConversationId: typeof value.originConversationId === "string"
+      ? value.originConversationId : undefined };
 }
 
 /** Read every current record before choosing one; never silently hide a conflict. */
@@ -2281,7 +2285,9 @@ async function worldTurnIdempotencyKey(worldId: string, turnId: string): Promise
 
 async function confirmedReadOnlyTurn(page: WorldAgentConversationHistoryResponse, stored: StoredPendingPlayTurn) {
   const request = stored.request;
-  if (page.world_id !== request.owner_scope.world_id || page.conversation_state !== "active" || page.active_conversation_id !== page.conversation_id) return null;
+  if (page.world_id !== request.owner_scope.world_id || page.conversation_state !== "active"
+    || page.active_conversation_id !== page.conversation_id
+    || (stored.originConversationId && stored.originConversationId !== page.conversation_id)) return null;
   const key = await worldTurnIdempotencyKey(request.owner_scope.world_id, request.turn_id);
   const matching = page.turns.filter(turn => {
     const basis = turn.provenance.primary_work;
@@ -3694,8 +3700,14 @@ export function WorldPlanAgentConversation({
       setPendingPlayLoadedWorldId(verifiedWorldId);
       if (stored?.replySend) resumeReplyTiming(stored.request.surface.surface_id, verifiedWorldId, [{
         turnId: stored.request.turn_id, checkpoint: stored.replySend,
-        conversationId: "build_draft_context" in stored.request ? stored.request.build_draft_context?.conversation_id ?? null : null,
+        conversationId: stored.originConversationId ?? ("build_draft_context" in stored.request
+          ? stored.request.build_draft_context?.conversation_id ?? null : null),
       }], pendingReadStartedAt);
+      if (stored?.originConversationId) {
+        const recovery = {stored, conversationId: stored.originConversationId};
+        setObservedReadOnlyRecoveries(current => current.some(item => item.stored.request.turn_id === recovery.stored.request.turn_id)
+          ? current : [...current, recovery]);
+      }
       if (stored) sharedConversation?.setPendingTurn((current) => current ?? { surface: stored.request.surface.surface_id, turnId: stored.request.turn_id });
     } catch (reason) {
       if(active){
@@ -5514,8 +5526,9 @@ export function WorldPlanAgentConversation({
       replyTiming.current = timing;
       const recoverySaved = timing?.startSendWork("recovery-envelope");
       const storageKey = canonicalPendingKey(source.worldId, request.turn_id);
+      const originConversationId = historySnapshotRef.current?.conversation_id ?? undefined;
       const serialized = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request,
-        replySend: timing?.sendCheckpoint() });
+        replySend: timing?.sendCheckpoint(), originConversationId });
       try {
         await withPendingTurnSlot(source.worldId,()=>{
           if(!requestOwner.owns(token) || !buildStorageGuard() || newConversationRef.current)throw new Error('The page or conversation changed. Nothing was sent.');
@@ -5542,7 +5555,7 @@ export function WorldPlanAgentConversation({
       if(!requestOwner.owns(token) || !buildStorageGuard() || newConversationRef.current)return;
 
       if(explicitRequest)acceptSurfaceConversationRequest(explicitRequest.id);
-      const stored = { storageKey, serialized, request };
+      const stored = { storageKey, serialized, request, originConversationId };
       setPendingPlayTurn(stored);
       if(!explicitRequest&&questionOverride===undefined&&composerEditGenerationRef.current===composerGenerationAtSubmit){
         if(referenceWorld&&referencePage&&referenceDraftAtSubmit&&referenceInput){
@@ -5602,8 +5615,9 @@ export function WorldPlanAgentConversation({
     replyTiming.current = timing;
     const recoverySaved = timing?.startSendWork("recovery-envelope");
     const storageKey = canonicalPendingKey(admittedRun.worldId, request.turn_id);
+    const originConversationId = historySnapshotRef.current?.conversation_id ?? undefined;
     const serialized = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request,
-      replySend: timing?.sendCheckpoint() });
+      replySend: timing?.sendCheckpoint(), originConversationId });
     try {
       await withPendingTurnSlot(admittedRun.worldId,()=>{
         if(!requestOwner.owns(token) || newConversationRef.current || !latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
@@ -5623,7 +5637,7 @@ export function WorldPlanAgentConversation({
     recoverySaved?.();
     if(!requestOwner.owns(token) || newConversationRef.current || !latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
       ||latestRef.current.verifiedWorldId!==admittedRun.worldId||latestRef.current.playRunFence!==playRunFence)return;
-    const stored = { storageKey, serialized, request };
+    const stored = { storageKey, serialized, request, originConversationId };
     setPendingPlayTurn(stored);
     if(composerEditGenerationRef.current===composerGenerationAtSubmit){
       if(referenceWorld&&referencePage&&referenceDraftAtSubmit&&referenceInput){
