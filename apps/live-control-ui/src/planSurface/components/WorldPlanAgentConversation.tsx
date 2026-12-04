@@ -3689,6 +3689,7 @@ export function WorldPlanAgentConversation({
   useEffect(() => {
     if (!verifiedWorldId) return;
     let active=true;
+    let retainedRead=false;
     void (async()=>{try {
       const pendingReadStartedAt = performance.now();
       let stored = readPendingPlayTurn(verifiedWorldId);
@@ -3713,6 +3714,7 @@ export function WorldPlanAgentConversation({
           ? stored.request.build_draft_context?.conversation_id ?? null : null),
       }], pendingReadStartedAt);
       const retained = readKeptTurns(verifiedWorldId);
+      retainedRead = true;
       setKeptTurns({world: verifiedWorldId, ...retained});
       const recoveries = [stored, ...retained.items].flatMap(item =>
         item?.originConversationId && !observedTurnSettled(item) ? [{stored: item, conversationId: item.originConversationId}] : []);
@@ -3732,7 +3734,12 @@ export function WorldPlanAgentConversation({
         setPendingPlayLoadError(reason instanceof Error ? reason.message : "Saved Play request recovery is unavailable.");
         setPendingPlayLoadedWorldId(verifiedWorldId);
       }
-    } finally { if(active)refreshRejectedRequests(verifiedWorldId); }
+    } finally {
+      if (active) {
+        refreshRejectedRequests(verifiedWorldId);
+        if (!retainedRead) refreshKeptTurns(verifiedWorldId);
+      }
+    }
     })();
     return ()=>{active=false;};
   }, [verifiedWorldId, sharedConversation?.setPendingTurn]);

@@ -4171,10 +4171,18 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const storageKey = `dmb:world-play-pending-turn:v1:${encodeURIComponent(WORLD)}`;
     const serialized = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request });
     window.localStorage.setItem(storageKey, serialized);
+    const kept = {...nativePlayRequestFixture(), turn_id: "11111111-1111-4111-8111-111111111111",
+      client_thread_id: "22222222-2222-4222-8222-222222222222", message: "Independently retained question"};
+    window.localStorage.setItem(`${storageKey}:retained:${kept.turn_id}`,
+      JSON.stringify({schema:"dmb_world_play_pending_turn_v1", request:kept}));
     vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (posted) => playResponse(posted));
     render(<Harness initial="play" />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     await screen.findByText(/saved Play request is malformed/i);
+    openConversationOptions();
+    const retained = await screen.findByLabelText("Requests kept for later");
+    fireEvent.click(within(retained).getByText(/Kept for later/));
+    expect(within(retained).getByText(kept.message)).toBeVisible();
     expect(window.localStorage.getItem(storageKey)).toBe(serialized);
     expect(screen.queryByRole("button", { name: "Retry exact saved turn" })).not.toBeInTheDocument();
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
