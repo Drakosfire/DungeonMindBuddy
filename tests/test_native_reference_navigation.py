@@ -1,4 +1,5 @@
 """Navigation adopts real Core catalogs; ordinary Plan tests cover APP/SDK authority."""
+from hashlib import sha256
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -56,12 +57,29 @@ def navigation(lane, *, full=False, human=True, search=True, failure=False, pend
 
 
 @pytest.mark.parametrize('human', [False, True])
-def test_successful_section_is_examined_and_not_offered_again_but_other_context_remains(lane, human):
+@pytest.mark.parametrize('nomination', ['lexical', 'event'])
+def test_successful_section_is_examined_and_not_offered_again_but_other_context_remains(lane, human, nomination):
     nav, catalog, _ = navigation(lane, human=human)
+    if nomination == 'event':
+        events = nav.adapter.fence.turn.graph_context_execution.events
+        search_index = next(i for i, event in enumerate(events) if isinstance(event, bodies.NativeBodySearchObservedV1))
+        payload = events[search_index].model_dump(mode='json')
+        raw = BODY.encode()
+        payload['matches'] = ()
+        payload['event_passage_projection'] = {
+            'graph_revision_id': catalog.authority.revision_id, 'complete': False,
+            'passages': [
+                {'catalog_sha256': catalog.catalog_sha256, 'section_id': section.section_id,
+                 'label': section.label, 'start_byte': section.byte_start, 'end_byte': section.byte_end,
+                 'slice_sha256': sha256(raw[section.byte_start:section.byte_end]).hexdigest()}
+                for section in catalog.sections
+            ],
+        }
+        events[search_index] = bodies.NativeBodySearchObservedV1.model_validate(payload)
     offered = {row.handle for row in nav.offered()}
     assert bodies.native_body_handle(catalog.catalog_sha256, catalog.sections[1].section_id) not in offered
     assert bodies.native_body_handle(catalog.catalog_sha256, catalog.sections[0].section_id) in offered
-    assert bodies.native_full_document_handle(catalog.catalog_sha256) in offered
+    assert (bodies.native_full_document_handle(catalog.catalog_sha256) in offered) == (nomination == 'lexical')
     examined = [row for row in nav.examined() if 'Acquired' in row.kind]
     assert len(examined) == 1 and 'Episode' in examined[0].label and 'lines 3–4' in examined[0].label
     assert ('mandatory writer input' in examined[0].kind) == human
@@ -69,14 +87,34 @@ def test_successful_section_is_examined_and_not_offered_again_but_other_context_
 
 
 @pytest.mark.parametrize('human', [False, True])
-def test_full_acquisition_covers_its_sections_without_hiding_identical_other_source(lane, human):
+@pytest.mark.parametrize('surface', ['build', 'plan', 'play'])
+def test_full_acquisition_covers_its_sections_without_hiding_identical_other_source(lane, human, surface):
     nav, catalog, catalogs = navigation(lane, full=True, human=human, two_sources=True)
+    turn = nav.adapter.fence.turn
+    turn.graph_context_receipt.work_context = SimpleNamespace(surface_id=surface)
     offered = {row.handle for row in nav.offered()}
     assert bodies.native_full_document_handle(catalog.catalog_sha256) not in offered
-    assert all(bodies.native_body_handle(catalog.catalog_sha256, s.section_id) not in offered for s in catalog.sections)
+    own_sections = {bodies.native_body_handle(catalog.catalog_sha256, s.section_id) for s in catalog.sections}
+    assert own_sections & offered == (own_sections if surface == 'plan' else set())
     other = next(c for c in catalogs if c.catalog_sha256 != catalog.catalog_sha256)
     assert bodies.native_full_document_handle(other.catalog_sha256) in offered
     assert all(bodies.native_body_handle(other.catalog_sha256, s.section_id) in offered for s in other.sections)
+
+
+def test_a_new_acquired_section_updates_offers_without_combining_adjacent_extents(lane):
+    nav, catalog, _ = navigation(lane)
+    opening = catalog.sections[0]
+    opening_handle = bodies.native_body_handle(catalog.catalog_sha256, opening.section_id)
+    full_document = bodies.native_full_document_handle(catalog.catalog_sha256)
+    assert {row.handle for row in nav.offered()} == {opening_handle, full_document}
+
+    events = nav.adapter.fence.turn.graph_context_execution.events
+    events.append(bodies.NativeAuthoredSourceReadV1(
+        event_id=uuid4(), sequence=len(events), capture_event_id=uuid4(), reference_index=1,
+        catalog=catalog, excerpt=bodies.select_native_body_excerpt(catalog, BODY, opening.section_id),
+    ))
+
+    assert {row.handle for row in nav.offered()} == {full_document}
 
 
 def test_human_passage_is_visible_before_optional_search_without_claiming_global_coverage(lane):
