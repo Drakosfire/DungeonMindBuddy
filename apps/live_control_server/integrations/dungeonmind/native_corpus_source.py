@@ -319,7 +319,8 @@ def _capture_event_passages(prepared, members, source_order=()):
 
 
 def capture_native_sources(*, managed_world_id, principal, revision_id=None,
-                           repository=None, resolve_identity=None, prepared=None, user_text=None):
+                           repository=None, resolve_identity=None, prepared=None, user_text=None,
+                           recap_session_cutoff=None):
     """Acquire bodies only after the caller has durably authorized source search."""
     if principal is None or principal.role != "gm":
         raise ValueError("GM authority is required for cross-campaign source inspection")
@@ -349,6 +350,12 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
     with scope:
         opened_members = []
         unavailable = 0
+        if pairs and recap_session_cutoff is not None:
+            # The existing capture metadata establishes a session only for an
+            # exact App recap origin with the admitted revision and digest.
+            for (artifact, revision, _), (_, session, _) in prepared.source_presentation.items():
+                if isinstance(session, int) and session > recap_session_cutoff:
+                    pairs.pop((artifact, revision), None)
         if pairs:
             if prepared.resolve_identity(managed_world_id) != prepared.binding:
                 raise ValueError("Native source ownership changed before capture")

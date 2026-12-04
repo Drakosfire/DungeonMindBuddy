@@ -612,11 +612,16 @@ class NativeBodyNavigation:
 
     def _capture_search(self, grant, world_id, context):
         from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
+        from application_state.agent_conversation.corpus_source_search import session_cutoff
 
+        turn = self.adapter.fence.turn
+        cutoff = (session_cutoff(turn.user_text) if type(turn.graph_context_receipt) in
+                  (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1) else None)
         trace = getattr(self.adapter, "trace", None)
         with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
             capture = capture_native_sources(managed_world_id=world_id,
-                principal=context.principal, prepared=context, user_text=self.adapter.fence.turn.user_text)
+                principal=context.principal, prepared=context, user_text=turn.user_text,
+                recap_session_cutoff=int(cutoff[1]) if cutoff is not None else None)
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
 
