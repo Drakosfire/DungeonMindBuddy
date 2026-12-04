@@ -825,6 +825,37 @@ all 722 offered citations reopened exactly. The larger writer packets
 leave signed-in reply latency open. Q09 retained 96 of 121 App operations.
 The writer never made an external request and both fixtures were removed.
 
+##### The cumulative recap cap held and Q09 lost evidence
+
+Candidate `121923e069` enforced one per-recap allowance across automatic
+source passages and Graph support. The derived evaluator had all 48 extent
+markers and 56 smaller proofs alongside 408 previously published passages.
+The run used the registered ordinary Build questions and stopped at local
+writer transport. The read-only evaluator was unchanged during capture, and
+both owned fixtures were removed. [Candidate and review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924) · [Capture receipt](evidence/shared-recap-cap-121923e069.json)
+
+| Writer-off measure | Q04 qualified baseline → candidate | Q09 qualified baseline → candidate |
+| --- | ---: | ---: |
+| Required items / exact citation reopens | 4/4 / 628 → 4/4 / 504 | 8/8 / 94 → 6/8 / 90 |
+| Dispatch → first Jev transport entry | 327 → 342 ms | 237 → 234 ms |
+| Dispatch → verified writer-ready | 13.446 → 16.747 s | 16.793 → 13.498 s |
+| Dispatch → local writer transport | 14.115 → 17.035 s | 17.014 → 13.714 s |
+| Jev calls / source groups | 5 / 4 → 6 / 6 | 10 / 9 → 7 / 8 |
+| Retained App SELECT / commit tags before ready | 913 / 88 → 1,143 / 108 | ≥1,437 / ≥131 → 1,253 / 118 |
+| Writer request bytes | 249,039 → 245,607 | 162,304 → 98,919 |
+
+The candidate transferred 270 recap ranges and 191,049 bytes in Q04 and
+81 ranges and 90,091 bytes in Q09. No recap exceeded the individual range,
+substantive union, or physical transfer allowance. All 594 citations reopened
+exactly. Both missing Q09 items had exact published proof coverage and were
+already absent from the union of materialized ranges. They could not be
+recovered by changing writer selection. Duplicate proof geometry, nomination,
+controller choices, and cap competition still need to be distinguished at
+the first exclusion. The runtime, geometry, and Jev decisions changed across
+the comparison. The timings are observed differences, and the faster Q09 run
+fails the release quality gate. Keep the serving reader unchanged until the
+missing evidence is recovered within the cap.
+
 ##### Rank direct recap passages before transfer
 
 Buddy `c8069ef12ef` served the published terms for all 48 recap sources at

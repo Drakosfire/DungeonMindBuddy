@@ -148,6 +148,12 @@ limit. Verify exact surviving citations, the existing Q04/Q09 evidence checks,
 and the writer-ready packet on ordinary Build, Plan, and Play. Anchored controls
 still skip fresh acquisition. Keep the full writer-off cohort gate.
 
+The first capped writer-off candidate passed the range invariant and reopened
+594 citations. Q04 stayed at 4/4 and Q09 fell from 8/8 to 6/8. Both misses
+were absent before the writer received the packet. The cap stays off serving
+until the missing Q09 evidence survives within the allowance.
+[Ordinary Build qualification and remaining gap](../Reports/REPORT-retrieval-rebuilds.md#the-cumulative-recap-cap-held-and-q09-lost-evidence)
+
 The mixed-ballot ordering draft of [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)
 exercised the new path in three ordinary Build turns. It gained five required
 items and lost two. Keep the draft held. Isolate the Q06 discovery loss under

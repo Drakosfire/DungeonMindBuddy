@@ -1,0 +1,85 @@
+{
+  "revision": "121923e06976d68324068880756707328bcb6591",
+  "geometry_preparation": {
+    "migration": "0025_native_span_terms",
+    "graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+    "epoch": 299,
+    "passages": 464,
+    "sources_with_exact_nomination": 48
+  },
+  "private_qualification_sha256": "611c6671e207ba475d26baa58f2e1342dcdfe60b2f07c41e7c16098c1767f134",
+  "source_tree_sha256": "fc3ce031d7c5497e56e4c3a1b1145f4e4d56a2f9d72af1d6169c7c284c673f79",
+  "stable_graph": true,
+  "app_clone_cleaned": true,
+  "core_clone_cleaned": true,
+  "cases": {
+    "Q04": {
+      "qualified": true,
+      "covered": 4,
+      "required": 4,
+      "exact_citations": 504,
+      "jev_calls": 6,
+      "jev_metered_calls": 6,
+      "jev_input_tokens": 60308,
+      "jev_output_tokens": 13775,
+      "writer_ready_ms": 16747.008036,
+      "transport_ms": 17035.115601,
+      "acquisition": {
+        "whole_body_requests": 0,
+        "range_records": 270,
+        "range_transfer_bytes": 191049,
+        "distinct_range_bytes": 131568,
+        "full_union_sources": 0,
+        "max_retained_recap_fraction": 0.7092712705074399,
+        "cumulative_body_size_sources": 0
+      },
+      "writer_bytes": 245607,
+      "writer_request_sha256": "59f7830f05c63869d185c8ec39b4e27b398ed57c6d589b2b25a81f81df8858e4",
+      "dispatch_to_first_jev_transport_ms": 342.236317,
+      "source_groups": 6,
+      "body_grants": 18,
+      "direct_grants": 27,
+      "app_pre_ready_count": {
+        "commit": 108,
+        "sql_select": 1143,
+        "sql_mutation": 101
+      },
+      "app_retained_rows": 85,
+      "app_original_rows": 85
+    },
+    "Q09": {
+      "qualified": true,
+      "covered": 6,
+      "required": 8,
+      "exact_citations": 90,
+      "jev_calls": 7,
+      "jev_metered_calls": 7,
+      "jev_input_tokens": 80311,
+      "jev_output_tokens": 18420,
+      "writer_ready_ms": 13498.164784,
+      "transport_ms": 13713.621602,
+      "acquisition": {
+        "whole_body_requests": 0,
+        "range_records": 81,
+        "range_transfer_bytes": 90091,
+        "distinct_range_bytes": 63242,
+        "full_union_sources": 0,
+        "max_retained_recap_fraction": 0.7498326266458379,
+        "cumulative_body_size_sources": 0
+      },
+      "writer_bytes": 98919,
+      "writer_request_sha256": "3222bd7f2cfe4947169975511a0dfc61b325c00897622353a6ccdf33b3ff6e7f",
+      "dispatch_to_first_jev_transport_ms": 233.79412,
+      "source_groups": 8,
+      "body_grants": 13,
+      "direct_grants": 30,
+      "app_pre_ready_count": {
+        "commit": 118,
+        "sql_select": 1253,
+        "sql_mutation": 112
+      },
+      "app_retained_rows": 94,
+      "app_original_rows": 94
+    }
+  }
+}
