@@ -67,7 +67,11 @@ published span once. Bind them to the artifact, source revision, body digest,
 byte interval, and slice digest. Reuse that data while the span proof is current.
 At Send, enforce Core's current access and admission limits and nominate from
 the terms without scanning candidate prose. Open only the selected exact
-ranges. Count acquired recap bytes across all source and Graph reads in the
+ranges. When the ordinary published shortlist would exceed 32 ranges, use
+the existing rare-name priority on the matched terms before opening text.
+Preserve any established chronological ordering and keep the same read limit.
+[Held shortlist comparison](../Reports/REPORT-retrieval-rebuilds.md#use-named-evidence-before-the-published-passage-cutoff)
+Count acquired recap bytes across all source and Graph reads in the
 turn. Qualify evidence survival and exact reopening as well as the removed
 reads. Moving the same scan into PostgreSQL increased fixed-input nomination
 time. [Matched timings and retained term parity](../Reports/REPORT-retrieval-rebuilds.md#compute-literal-passage-terms-at-publication)

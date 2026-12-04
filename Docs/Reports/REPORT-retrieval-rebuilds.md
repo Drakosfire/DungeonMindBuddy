@@ -1053,6 +1053,28 @@ The 31-case Q/D/Forest comparison held ordinary Jev and the writer transport sto
 
 #5199 built a callable MPNet+BM25 fusion, Ettin reranker and bounded directed expansion. Five synthetic passages and two links yielded approximately 36/30 ms queries after 2.54 s initialization. An earlier offline winner, a warm lookup and an end-to-end authorized selection answer different questions. #5250 attempted route integration; focused source/Rules tests and a Q13 pilot did not qualify ordinary Build/Plan/Play, and the proposed 15-case live hybrid cohort was not completed. Preserve portable ranking for comparisons; no measured reason to make it the product default. [Portable handoff](../Plans/HANDOFF-RETRIEVAL-portable-hybrid.md) · [integration attempt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5250) · [historical lexical/semantic comparisons](REPORT-ingestion-baseline-and-retrieval-history-2026-11-07.md)
 
+### Use named evidence before the published passage cutoff
+
+The shared lexical producer already has each admitted passage's matched
+terms before opening prose. The existing rare-name rule ran after that open,
+so it could only affect passages inside the shortlist. Reuse the same rule
+before the 32-passage cutoff when a chronological window takes no priority.
+Keep the existing term, shortlist, scope, exact-read and partial-result
+boundaries. An untruncated result keeps its existing order.
+
+A held writer-off replay on the exact #5924 index and original acquisition
+prefix reproduced all 29 Q06 and 31 Q07 baseline opens. Q07's three missed
+intervals ranked 148, 148 and 57. Moving the rare-name rule earlier recovered
+two intervals, raised lexical evidence coverage from 1/4 to 3/4 and lost no
+previously covered item. One new match displaced an unopened shortlist entry,
+so physical opens rose from 31 to 32 under the same cap. In Q06, all three
+recognized name tokens were already queried. Each matched more than three
+passages, so the existing rule recovered neither miss. Their first eligible
+containing passages ranked 89 and 102. The retained adjacent-pair rule also
+recovered none in a held shortlist projection. These checks establish the
+shortlist effect. The ordinary decision, writer-ready evidence and latency
+remain to be qualified. [Exact pins and retained replay](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7424616870)
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.
