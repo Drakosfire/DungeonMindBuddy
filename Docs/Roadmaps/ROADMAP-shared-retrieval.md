@@ -160,6 +160,14 @@ writer-ready in 11.572 s and Q09 in 8.015 s. Qualify the changed admission
 against the registered cohort and verify the ordinary signed-in surfaces.
 [Ordinary Build qualification and timing](../Reports/REPORT-retrieval-rebuilds.md#reused-bytes-must-remain-available-when-new-transfer-is-exhausted)
 
+The registered Build run of [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)
+failed qualification. Nine packets were ready, with 27 of their 41 required
+items and 2,651 exact reopens. The median of those nine was 11.585 s. Q10
+failed source selection before acquisition and the harness left five cases
+unrun. Keep the shared cap and exact capture reuse in the draft. Locate the
+first exclusion of missing evidence and address the measured host work before
+qualifying the successor. [Failed run and remaining checks](../Reports/REPORT-retrieval-rebuilds.md#registered-build-run-failed-coverage-and-latency-qualification)
+
 The mixed-ballot ordering draft of [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)
 exercised the new path in three ordinary Build turns. It gained five required
 items and lost two. Keep the draft held. Isolate the Q06 discovery loss under

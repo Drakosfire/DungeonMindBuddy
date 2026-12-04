@@ -1023,6 +1023,46 @@ The held Q04 closure establishes the removed failure mechanism. The fresh
 matched runs changed Jev selections, so the end-to-end deltas are observed
 differences. Source-admission changes still require the registered cohort.
 
+##### Registered Build run failed coverage and latency qualification
+
+[#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924) at
+`24b2fa9136f` attempted ten of the 15 registered ordinary Build turns on one
+frozen evaluator with live `jev-1.14.0` and a guarded local writer transport.
+Nine turns reached verified writer-ready and covered **27 of their 41 required
+items**. All **2,651** offered citation records reopened exactly. An independent
+offline check reconciled their handles against all nine authenticated writer
+frames and verified the local transport guard. No recap range exceeded the
+shared allowance, and no automatic recap body was read whole. All ten labeled
+test conversations were deleted and verified absent, and both fixtures were
+removed. [Per-case receipt](evidence/shared-recap-registered-failure-24b2fa9136f.json)
+
+Q10 reached two Jev calls before Buddy refused an unresolved source decision
+with `build_discussion_source_uncertain`. It never began recap acquisition or
+reached the writer. The harness raised on the missing transport and stopped
+before Q12–Q16. This is a product refusal followed by a harness abort. A repeat
+needs to record case failures and continue collecting independent cases.
+[Decision validation](../../src/application_state/agent_conversation/build_intentional_response.py)
+
+All nine ready cases exceeded 6.54 s. Their median was **11.585 s**, and Q08
+was slowest at **26.098 s**. First Jev transport began within 337 ms in all nine.
+On Q04, disjoint host time included 1.888 s from Jev wire dispatch to response
+headers, 0.670 s from headers to recorded SDK result, 4.756 s in additional
+App operation envelopes and 2.749 s in additional retrieval setup and settled
+passes. Each bucket charges only time outside the preceding buckets. Q08
+spent 4.193 s to headers and at least 9.408 s in additional App operations.
+Its trace retained 96 of 120 App operations. The per-case receipt preserves
+this and other truncation and records counts for SELECTs, mutations and
+commits, including commits on read-only transactions.
+
+Q03 reached writer-ready with 337 exact citation reopens and **0/5** required
+items. Q09 fell from **8/8 at 8.015 s** in the earlier two-case run to **7/8
+at 16.541 s**, with eight Jev calls instead of four. These observations show
+that exact citations and bounded transfer do not establish coverage or speed.
+Causal attribution requires tracing the missing support through nomination,
+the offered ballot, selection, transfer, and admission. Q10 failed before
+the cap could affect it. Keep the candidate out of the serving baseline while
+those gaps are resolved. [Per-case proof and timing boundaries](evidence/shared-recap-registered-failure-24b2fa9136f.json)
+
 ##### Rank direct recap passages before transfer
 
 Buddy `c8069ef12ef` served the published terms for all 48 recap sources at
