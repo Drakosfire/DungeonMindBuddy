@@ -146,8 +146,52 @@ function renderMarkdown(root: Root, source: string, allowedInternalLinks: Readon
   return <>{rendered}{citations.map((_,i)=>!placed.has(i) ? citation(i) : null)}</>;
 }
 
-export const WorldPlanAgentAnswer = memo(function WorldPlanAgentAnswerView({ answer, className, allowedInternalLinks = [], displaySegments, inlineCitations = [] }: {
+/** Match only the canonical generated footer, leaving the answer and its citation offsets intact. */
+export function isRetrievalBoilerplate(text: string) {
+  return text === "This answer uses partial retrieval and does not establish corpus completeness."
+    || text === "The retrieved evidence does not establish all the requested details."
+    || /^The selected source excerpts do not establish: “[^\r\n]+”\.$/.test(text);
+}
+
+export const noSupportedAnswer = "I couldn’t find an answer in the sources I checked.";
+
+const conflictQualifications = new Set([
+  "The retrieved evidence leaves a conflict unresolved.",
+  "The related sources leave a conflict unresolved.",
+]);
+
+function withoutRetrievalFooter(answer: string, displaySegments: readonly string[] | undefined, citations: readonly InlineAnswerCitation[]) {
+  const lines = answer.split("\n");
+  const protectedLines = new Set<number>();
+  if (displaySegments?.join("\n") === answer && citations.length) {
+    const cited = new Set(citations.map(citation => citation.segmentIndex));
+    let start = 0;
+    displaySegments.forEach((text, index) => {
+      const count = text.split("\n").length;
+      if (cited.has(index)) {
+        for (let line = start; line < start + count; line += 1) protectedLines.add(line);
+      }
+      start += count;
+    });
+  }
+  let removed = false;
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]!;
+    const text = line.trimEnd();
+    if (!text || conflictQualifications.has(text)) continue;
+    if (!isRetrievalBoilerplate(text)) break;
+    if (protectedLines.has(index)) continue;
+    // Keep the original offsets so an earlier citation or one in a subsequent
+    // qualification retains its position in the verified answer.
+    lines[index] = " ".repeat(line.length);
+    removed = true;
+  }
+  return removed ? lines.join("\n").trimEnd() || noSupportedAnswer : answer;
+}
+
+export const WorldPlanAgentAnswer = memo(function WorldPlanAgentAnswerView({ answer, conversationReply = false, className, allowedInternalLinks = [], displaySegments, inlineCitations = [] }: {
   answer: string;
+  conversationReply?: boolean;
   className?: string;
   /** Exact server-validated session citations; other relative links stay inert. */
   allowedInternalLinks?: readonly string[];
@@ -155,18 +199,21 @@ export const WorldPlanAgentAnswer = memo(function WorldPlanAgentAnswerView({ ans
   displaySegments?: readonly string[];
   inlineCitations?: readonly InlineAnswerCitation[];
 }) {
+  const displayedAnswer = useMemo(() => conversationReply
+    ? withoutRetrievalFooter(answer, displaySegments, inlineCitations) : answer,
+  [answer, conversationReply, displaySegments, inlineCitations]);
   const root = useMemo(() => {
-    try { return parseMarkdownAst(answer); } catch { return null; }
-  }, [answer]);
+    try { return parseMarkdownAst(displayedAnswer); } catch { return null; }
+  }, [displayedAnswer]);
   const content = useMemo(() => {
     const offsets: number[] = [];
     if (displaySegments?.join("\n") === answer) {
       let offset = 0;
       for (const text of displaySegments) { offsets.push(offset + text.trimEnd().length); offset += text.length + 1; }
     }
-    const citations = inlineCitations.flatMap(item => Number.isInteger(item.segmentIndex) && offsets[item.segmentIndex] !== undefined
+    const citations = inlineCitations.flatMap(item => Number.isInteger(item.segmentIndex) && offsets[item.segmentIndex] !== undefined && offsets[item.segmentIndex]! <= displayedAnswer.length
       ? [{ ...item, offset: offsets[item.segmentIndex] }] : []);
-    return root ? renderMarkdown(root, answer, new Set(allowedInternalLinks), citations) : <p style={{ whiteSpace: "pre-wrap" }}>{answer}</p>;
-  }, [root, answer, allowedInternalLinks, displaySegments, inlineCitations]);
+    return root ? renderMarkdown(root, displayedAnswer, new Set(allowedInternalLinks), citations) : <p style={{ whiteSpace: "pre-wrap" }}>{displayedAnswer}</p>;
+  }, [root, answer, displayedAnswer, allowedInternalLinks, displaySegments, inlineCitations]);
   return <div className={["world-plan-agent-answer", className].filter(Boolean).join(" ")}>{content}</div>;
 });

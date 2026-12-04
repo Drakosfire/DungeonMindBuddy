@@ -208,3 +208,36 @@ it('places first and final repeated table-row citations inside their exact last 
   screen.getByRole('button',{name:'Open source 2'}).click();
   expect(final).toHaveBeenCalledOnce(); expect(first).not.toHaveBeenCalled();
 });
+
+it.each([
+  "The retrieved evidence leaves a conflict unresolved.",
+  "The related sources leave a conflict unresolved.",
+])('hides generated retrieval footers in replies while retaining prose and its citation before %s', conflict => {
+  const fact = 'The recap calls it **Copper House**.';
+  const footer = [
+    'This answer uses partial retrieval and does not establish corpus completeness.',
+    'The retrieved evidence does not establish all the requested details.',
+    'The selected source excerpts do not establish: “what is it called in the recaps”.',
+  ];
+  const segments = [fact, ...footer, conflict];
+  const onOpen = vi.fn();
+  const view = render(<WorldPlanAgentAnswer conversationReply answer={segments.join('\n')}
+    displaySegments={segments}
+    inlineCitations={[{segmentIndex:0,label:'1',title:'Saved recap',onOpen}]}/>);
+  expect(screen.getByText('Copper House')).toBeVisible();
+  expect(screen.getByRole('button')).toBeVisible();
+  for (const line of footer) expect(screen.queryByText(line)).not.toBeInTheDocument();
+  expect(screen.getByText(conflict)).toBeVisible();
+
+  view.rerender(<WorldPlanAgentAnswer conversationReply answer={footer.join('\n')}/>);
+  expect(screen.getByText('I couldn’t find an answer in the sources I checked.')).toBeVisible();
+
+  view.rerender(<WorldPlanAgentAnswer answer={footer[0]!}/>);
+  expect(screen.getByText(footer[0]!)).toBeVisible();
+
+  view.rerender(<WorldPlanAgentAnswer conversationReply answer={footer.join('\n')} displaySegments={footer}
+    inlineCitations={[{segmentIndex:0,label:'1',title:'Quoted source',onOpen:vi.fn()}]}/>);
+  expect(screen.getByText(footer[0]!)).toBeVisible();
+  expect(screen.getByRole('button', {name:'Open source 1'})).toBeVisible();
+  expect(screen.queryByText(footer[1]!)).not.toBeInTheDocument();
+});

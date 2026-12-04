@@ -4,7 +4,7 @@ import {SourceCitationEvidence} from './SourceCitationEvidence';
 import {passageChoices,nativeChoices,nativeSavedChoices,nativeRecapChoices} from './sourceCitationReads';
 import {canonical} from '../../shared/sourcePassageProtocol';
 import type {SurfaceEvidenceCompletion,SurfaceNativeCompletionV1} from "../../api/types";
-import {WorldPlanAgentAnswer} from "./WorldPlanAgentAnswer";
+import {isRetrievalBoilerplate,noSupportedAnswer,WorldPlanAgentAnswer} from "./WorldPlanAgentAnswer";
 
 
 type Composition = {text:string;ranges:{domain:string;base_segment_index:number|null;text_start:number;text_end:number}[]};
@@ -25,6 +25,7 @@ export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,bui
       ? nativeChoices(completion,worldId,turnId,index):[]),...(nativeScope?nativeRecapChoices(completion,nativeScope,index):[]),...(completion.schema==='dmb_surface_native_completion_v1'&&buildSourceBasis?nativeSavedChoices(completion,buildSourceBasis,worldId,turnId,index):[])].map(c=>({...c,number:++nextNumber})) : [];
   });
   const renderSegment=(s:(SurfaceEvidenceCompletion|SurfaceNativeCompletionV1)['answer_segments'][number],index:number,key:number) => {
+    if(s.kind==='limitation' && isRetrievalBoilerplate(s.text)) return null;
     if(s.kind==='session_summary') {
       const summary=summaries.get(index);
       return <section key={key} aria-label="Saved session summary"><WorldPlanAgentAnswer answer={summary?.text??s.text} allowedInternalLinks={summary?.targets??[]}/></section>;
@@ -71,5 +72,6 @@ export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,bui
     r.domain === 'base' && r.base_segment_index !== null
       ? renderSegment(completion.answer_segments[r.base_segment_index]!,r.base_segment_index,i)
       : <section key={i} aria-label="Rules statement"><WorldPlanAgentAnswer answer={chars.slice(r.text_start,r.text_end).join('')}/></section>)
-    : completion.answer_segments.map((s,i)=>renderSegment(s,i,i))}</div>;
+    : completion.answer_segments.every(s=>s.kind==='limitation' && isRetrievalBoilerplate(s.text))
+      ? <p>{noSupportedAnswer}</p> : completion.answer_segments.map((s,i)=>renderSegment(s,i,i))}</div>;
 }
