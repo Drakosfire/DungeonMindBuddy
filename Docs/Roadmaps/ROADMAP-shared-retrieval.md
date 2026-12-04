@@ -164,9 +164,12 @@ The registered Build run of [#5924](https://github.com/Drakosfire/DungeonMindBud
 failed qualification. Nine packets were ready, with 27 of their 41 required
 items and 2,651 exact reopens. The median of those nine was 11.585 s. Q10
 failed source selection before acquisition and the harness left five cases
-unrun. Keep the shared cap and exact capture reuse in the draft. Locate the
-first exclusion of missing evidence and address the measured host work before
-qualifying the successor. [Failed run and remaining checks](../Reports/REPORT-retrieval-rebuilds.md#registered-build-run-failed-coverage-and-latency-qualification)
+unrun. Keep the shared cap and exact capture reuse in the draft. Check why
+the pinned index and host nomination failed to produce the missing intervals
+in Q03, Q06, Q07 and Q08. Q09 lost already verified support at Build's final
+relevance vote after a non-passage read triggered that vote. Use the retained
+frame and packet-size comparison to qualify the narrowest safe alternative.
+[Failed run and remaining checks](../Reports/REPORT-retrieval-rebuilds.md#registered-build-run-failed-coverage-and-latency-qualification)
 
 The mixed-ballot ordering draft of [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)
 exercised the new path in three ordinary Build turns. It gained five required

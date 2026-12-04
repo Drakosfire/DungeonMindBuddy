@@ -278,6 +278,16 @@ After intent and access are settled, the coordinator owns offer construction, se
 
 Count progress in newly usable evidence. Once the writer has an exact passage, remove it from subsequent offers, including lexical matches. A newly eligible passage from a previously searched recap can still add support. Keep discovery and writer admission distinct. Demonstrate how the bounded writer packet preserves the required evidence. Exact reopening of everything selected proves integrity. Coverage also depends on what the system offered and what Jev chose.
 
+Recheck the value of a final relevance vote on mixed settled evidence. In the
+registered Build Q09 run, one automatic non-recap full-document read forced a
+vote over 39 acquired reads. The vote dropped a necessary verified excerpt.
+An offline bounded passage projection recovered the missing item with the same
+Graph support and more than doubled the evidence frame. Qualify a bounded
+admission rule on the actual writer input. Keep explicit attachments and any
+required saved-page context under their authorized owners, and verify packet
+size, evidence coverage, exact reopening and recovery before removing the vote.
+[Observed failure and offline projection](../Reports/REPORT-retrieval-rebuilds.md#registered-build-run-failed-coverage-and-latency-qualification)
+
 ### How a change earns adoption
 
 Use the existing harness, manifests and traces. Compare the release candidate with both its serving parent and the last implementation qualified for the behavior being changed. Identify the ordinary entry point, surface, source revision, model, budget and clock boundaries for each comparison. Where those differ, record the observed difference and use a matched comparison before assigning a cause.

@@ -1056,12 +1056,35 @@ commits, including commits on read-only transactions.
 
 Q03 reached writer-ready with 337 exact citation reopens and **0/5** required
 items. Q09 fell from **8/8 at 8.015 s** in the earlier two-case run to **7/8
-at 16.541 s**, with eight Jev calls instead of four. These observations show
-that exact citations and bounded transfer do not establish coverage or speed.
-Causal attribution requires tracing the missing support through nomination,
-the offered ballot, selection, transfer, and admission. Q10 failed before
-the cap could affect it. Keep the candidate out of the serving baseline while
-those gaps are resolved. [Per-case proof and timing boundaries](evidence/shared-recap-registered-failure-24b2fa9136f.json)
+at 16.541 s**, with eight Jev calls instead of four. The exact reopened
+citations establish integrity for the selected records. The coverage losses
+occurred at two different boundaries.
+
+- **Before acquisition.** In Q03, Q06, Q07 and Q08, the union of all
+  recorded host search catalog sections failed to cover any of the 13
+  missing witness intervals. The matching-section and selected-section unions
+  failed the same check. Nine of those intervals had their exact source both
+  present in the host catalog and directly granted. None of the 13 was fully
+  covered by a successful source or Graph assertion observation. These
+  records leave each interval's eligibility at Core nomination and any
+  cap refusal unproven. Check the pinned index and the actual offered sections
+  before adjusting transfer policy.
+- **Before writer admission.** Q09 acquired both fragments of one required
+  item. Build's final relevance vote marked one producing read `irrelevant`.
+  Its excerpt was absent from the exact serialized writer request and the
+  reopened citations. The vote's dispatch through SDK result took 674 ms.
+  It ran after settlement because one acquired full-document read disqualified
+  the existing all-passages forwarding rule. In a local projection from the
+  same pre-vote state, the existing passage view and 90 unchanged, exactly
+  reopened Graph assertions covered **8/8**. The compact evidence frame grew
+  from **37,648 to 80,345 bytes**. This isolates the lost evidence and the
+  packet-size tradeoff. A replacement still needs admission, exact passage
+  reopening and end-to-end timing on the ordinary route.
+  [Forwarding eligibility](../../src/application_state/agent_conversation/build_source_free.py) · [Read selection](../../src/application_state/agent_conversation/native_corpus.py)
+
+Q10 failed before the cap could affect it. Keep the candidate out of the
+serving baseline while these gaps are resolved.
+[Per-case proof and timing boundaries](evidence/shared-recap-registered-failure-24b2fa9136f.json)
 
 ##### Rank direct recap passages before transfer
 

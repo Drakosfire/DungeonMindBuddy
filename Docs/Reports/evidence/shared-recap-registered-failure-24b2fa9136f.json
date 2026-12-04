@@ -53,7 +53,9 @@
     "readback": "5205c44620588e2535d6db63e6d4d5c35ee5726f6dbcc53a9b3bbfdf32ff64b9",
     "disjoint_timing": "ec754c644cef423a5a7c099d8d3af242f7969ad2c91599be299fd437f82d3193",
     "test_conversation_cleanup": "6cff2fd7472894a380ce3685cab5ece1de954dd5d26b395fb598e460aa0da004",
-    "q10_diagnostic": "8fc7dc3b8cd5423f26838374669744036fb2dccaf3b1a9bc153ce5b3b001b77f"
+    "q10_diagnostic": "8fc7dc3b8cd5423f26838374669744036fb2dccaf3b1a9bc153ce5b3b001b77f",
+    "local_witness_stage_join": "682137748a061bcf20e463df9ee88d5c5d3f2448e9cb0ba2b338e2e4bc75f221",
+    "local_q09_projection": "b6b3d616130dec93413134d99f6160466c7745305d14eded6f469599f5d79cd1"
   },
   "cases": {
     "Q01": {
@@ -371,6 +373,45 @@
     "Q16": {
       "required_items": 5,
       "outcome": "not_run"
+    }
+  },
+  "first_exclusion": {
+    "before_verified_acquisition": {
+      "cases": {
+        "Q03": {
+          "missing_items": 5,
+          "source_in_host_catalog_and_direct_grant": 3
+        },
+        "Q06": {
+          "missing_items": 4,
+          "source_in_host_catalog_and_direct_grant": 2
+        },
+        "Q07": {
+          "missing_items": 3,
+          "source_in_host_catalog_and_direct_grant": 3
+        },
+        "Q08": {
+          "missing_items": 1,
+          "source_in_host_catalog_and_direct_grant": 1
+        }
+      },
+      "all_missing_items_in_this_group_have_one_witness_interval": true,
+      "full_missing_intervals_in_host_catalog_or_literal_match_or_selected_section_union": 0,
+      "full_missing_intervals_in_successful_source_or_graph_assertion_observation": 0,
+      "cap_cause_proven": false
+    },
+    "q09": {
+      "missing_items": 1,
+      "required_fragments_for_missing_item": 2,
+      "fragments_selected_and_observed": 2,
+      "fragments_excluded_as_irrelevant": 1,
+      "unqualified_offline_variant_covered_items": 8,
+      "unqualified_offline_variant_body_only_covered_items": 5,
+      "unchanged_graph_readback_records": 90,
+      "original_compact_evidence_frame_bytes": 37648,
+      "variant_compact_evidence_frame_bytes": 80345,
+      "final_relevance_dispatch_to_sdk_ms": 674,
+      "full_document_reads_blocking_existing_forwarding": 1
     }
   }
 }
