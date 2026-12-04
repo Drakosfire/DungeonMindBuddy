@@ -29,7 +29,7 @@ export function isNativeBodyCitation(v:unknown):v is NativeBodyExcerptCitationV1
     && [v.text_sha256,v.envelope_sha256,v.catalog_sha256,v.content_sha256,v.excerpt_sha256,v.section_id].every(hash)
     && [v.provider_attempt_id,v.read_event_id].every(uuid)
     && [v.source_artifact_id,v.native_source_revision_id,v.source_name,v.section_title].every(text)
-    && ['markdown_sections_v1','markdown_sections_v3','native_full_document_v1'].includes(String(v.selector_policy))
+    && ['markdown_sections_v1','markdown_sections_v4','native_full_document_v1'].includes(String(v.selector_policy))
     && Number.isSafeInteger(v.line_start) && Number(v.line_start)>0
     && Number.isSafeInteger(v.line_end) && Number(v.line_end)>=Number(v.line_start);
 }

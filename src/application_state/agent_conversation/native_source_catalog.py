@@ -14,7 +14,7 @@ from .native_source_navigation import origin_payload, origin_artifact
 from .native_source_scope import source_scope_matches, SCOPE_FIELDS
 
 SELECTOR = "markdown_sections_v1"
-RECAP_AUTHORITY_SELECTOR = "markdown_sections_v3"
+RECAP_AUTHORITY_SELECTOR = "markdown_sections_v4"
 FRONTMATTER_LABEL = "Source metadata"
 
 
@@ -31,7 +31,7 @@ class NativeSourceCatalogMaterial:
 
 
 def _recap_body_start(lines):
-    """Find this corpus's leading key/value recap metadata without changing offsets."""
+    """Find a leading YAML mapping on an already classified recap."""
     if lines[0].rstrip("\r\n") != "---":
         return 0
     for i, line in enumerate(lines[1:], 1):
@@ -39,16 +39,13 @@ def _recap_body_start(lines):
             break
     else:
         return 0
-    entries = {}
-    for line in lines[1:i]:
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        key, delimiter, value = line.rstrip("\r\n").partition(":")
-        if not delimiter or not re.fullmatch(r"[A-Za-z_][\w-]*", key):
-            return 0
-        entries[key] = value.strip()
-    if (entries.get("source_class") != "observed_session_recap"
-            and not (entries.get("session") and (entries.get("campaign") or entries.get("campaign_id")))):
+    import yaml
+
+    try:
+        node = yaml.compose("".join(lines[1:i]), Loader=yaml.SafeLoader)
+    except yaml.YAMLError:
+        return 0
+    if not isinstance(node, yaml.MappingNode):
         return 0
     body = i + 1
     while body < len(lines) and not lines[body].strip():
@@ -121,11 +118,12 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
     if recap_selector:
         from graph_memory.extraction.recap_source_authority import recap_planning_lines
 
-        planning_lines = recap_planning_lines(markdown)
+        body_start = starts[first_body] if first_body < len(starts) else len(markdown)
+        planning_lines = recap_planning_lines(markdown[body_start:])
         boundaries = dict(headings)
         for index in range(first_body + 1, len(lines)):
-            was_planning = index in planning_lines
-            is_planning = index + 1 in planning_lines
+            was_planning = index - first_body in planning_lines
+            is_planning = index + 1 - first_body in planning_lines
             if is_planning and not was_planning:
                 boundaries.setdefault(index, "Planning notes")
             elif was_planning and not is_planning:

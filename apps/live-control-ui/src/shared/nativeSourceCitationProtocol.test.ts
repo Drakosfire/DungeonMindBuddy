@@ -61,7 +61,7 @@ it('admits native body citations on their declared surface without APP revision 
 });
 it.each(['exact','recap_selector','hash','citation','world','turn','index','family','retired_family','display_label','unavailable_label'])('native body citation uses the exact historical reader: %s',async change=>{
  const c=bodyCompletion();
- if(change==='recap_selector')c.native_body_citations[0]!.selector_policy='markdown_sections_v3';
+ if(change==='recap_selector')c.native_body_citations[0]!.selector_policy='markdown_sections_v4';
  const citation={...c.native_body_citations[0]!};
  if(change==='citation')citation.native_source_revision_id='other';
  vi.mocked(getAgentNativeBodyExcerpt).mockResolvedValue({schema:change==='family'?'dmb_agent_native_source_section_read_v1':change==='retired_family'?'dmb_agent_native_body_excerpt_read_v1':'dmb_agent_native_body_excerpt_read_v2',

@@ -137,7 +137,7 @@ class NativeCorpusCatalogV1(Strict):
     schema_version: Literal["dmb_native_body_catalog_v1"] = "dmb_native_body_catalog_v1"
     authority: NativeCorpusAuthorityV1
     source: NativeCorpusMemberV1
-    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v3"] = "markdown_sections_v1"
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4"] = "markdown_sections_v1"
     sections: tuple[NativeCorpusSectionV1, ...]
     body_chars: int = Field(gt=0, strict=True)
     body_bytes: int = Field(gt=0, strict=True)
@@ -180,7 +180,7 @@ class NativeCorpusExcerptV1(Strict):
     """Selected body text; neither an APP source nor an admitted assertion span."""
     schema_version: Literal["dmb_native_body_excerpt_v1"] = "dmb_native_body_excerpt_v1"
     catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v3", "native_full_document_v1"]
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "native_full_document_v1"]
     section: NativeCorpusSectionV1
     text: str = Field(min_length=1)
     excerpt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -240,8 +240,14 @@ def _recap_planning_ranges(catalog, markdown, section):
         return None
     from graph_memory.extraction.recap_source_authority import recap_planning_lines
 
+    first_section = catalog.sections[0]
+    skip_lines = 0
+    if is_corpus_metadata_section(catalog, first_section):
+        markdown = markdown[first_section.char_end:]
+        skip_lines = first_section.line_end
     ranges = []
-    for line in sorted(recap_planning_lines(markdown)):
+    for body_line in sorted(recap_planning_lines(markdown)):
+        line = body_line + skip_lines
         if section.line_start <= line <= section.line_end:
             if ranges and ranges[-1][1] + 1 == line:
                 ranges[-1] = (ranges[-1][0], line)

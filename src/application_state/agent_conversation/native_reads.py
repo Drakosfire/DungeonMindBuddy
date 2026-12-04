@@ -325,6 +325,8 @@ def authorize_request_source_search_locked(turn, *, event_id):
 
 
 def _event_passage_projection(capture, catalogs):
+    from .native_source_catalog import RECAP_AUTHORITY_SELECTOR
+
     result = capture.event_passages
     authority = capture.authority
     if result is None or (result.graph_revision_id, result.source_authority_epoch) != (
@@ -336,6 +338,7 @@ def _event_passage_projection(capture, catalogs):
     }
     passages = []
     bodies = {}
+    complete = result.complete
     for row in result.passages:
         key = (row.source_artifact_id, row.source_revision_id)
         catalog = by_source.get(key)
@@ -357,8 +360,12 @@ def _event_passage_projection(capture, catalogs):
                 catalog_sha256=catalog.catalog_sha256, section_id=section.section_id,
                 label=row.label, start_byte=start, end_byte=end, slice_sha256=row.slice_sha256,
             ))
+        elif catalog.selector_policy == RECAP_AUTHORITY_SELECTOR:
+            # A verified span can cross the new geometry. Keep ordinary offers
+            # and record partial nomination instead of widening the read.
+            complete = False
     return NativeEventPassageProjectionV1(
-        graph_revision_id=result.graph_revision_id, complete=result.complete, passages=tuple(passages),
+        graph_revision_id=result.graph_revision_id, complete=complete, passages=tuple(passages),
     )
 
 

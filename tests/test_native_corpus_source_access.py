@@ -381,21 +381,22 @@ def test_shared_recap_search_omits_metadata_and_splits_played_and_planned_bytes(
     from application_state.agent_conversation.native_reads import score_native_body_search
 
     body = (
-        "---\r\nsource_class: observed_session_recap\r\ncampaign: Élderwyld\r\n---\r\n\r\n"
+        "---\r\nsource_class: 'observed_session_recap' # recap\r\n"
+        "campaign:\r\n  aliases:\r\n    - Élderwyld\r\nnotes: >\r\n  A secret clue.\r\n---\r\n\r\n"
         "# Arrival\r\nThe party arrives.\r\n\r\n"
         "# Looking Ahead: Plan the next scene\r\nThey may meet the rival.\r\n\r\n"
         "**Recap:** Éphanna negotiated the agreement.\r\n\r\nThe party recorded its terms.\r\n"
     )
     admit(lane, body=body)
     captured = capture(lane)
-    catalogs, matches = score_native_body_search(captured, captured.authority, "Élderwyld agreement rival")
+    catalogs, matches = score_native_body_search(captured, captured.authority, "Élderwyld secret agreement rival")
     catalog, = catalogs
     metadata, _, plan, played = catalog.sections
     assert metadata.label == "Source metadata"
     assert {word for row in matches for word in row.matched_terms} == {"agreement", "rival"}
-    for section, expected in ((plan, ((9, 11),)), (played, ())):
+    for section, expected in ((plan, ((13, 15),)), (played, ())):
         excerpt = select_native_body_excerpt(catalog, body, section.section_id)
-        assert excerpt.selector_policy == "markdown_sections_v3"
+        assert excerpt.selector_policy == "markdown_sections_v4"
         assert excerpt.planning_ranges.lines == expected
         assert excerpt.text.encode() == body.encode()[section.byte_start:section.byte_end]
     with pytest.raises(ValueError, match="metadata"):
@@ -432,6 +433,36 @@ def test_shared_recap_search_offers_a_heading_free_passage(lane, separator):
     saved = type(citation).model_validate_json(citation.model_dump_json())
     assert resolve_retained_body_citation(SimpleNamespace(events=(search, read)), saved) == (
         catalog, excerpt.section, excerpt.text)
+
+
+def test_shared_recap_event_projection_reports_cross_boundary_span_as_unexplored(lane):
+    from dungeonmind.application.vnext.event_passage_reads import EventPassage, EventPassageResult
+    from application_state.agent_conversation.native_reads import _event_passage_projection, score_native_body_search
+
+    body = "First fact.\n\nÉphanna found the agreement.\nThird line of proof.\n"
+    admit(lane, body=body)
+    captured = capture(lane)
+    catalogs, matches = score_native_body_search(captured, captured.authority, "agreement")
+    catalog, = catalogs
+    raw = body.encode()
+    boundary = catalog.sections[1].byte_start
+    end = boundary + len("Éphanna".encode())
+    key, = captured.bodies
+    within = EventPassage(event_id="event", label="Agreement", placement_assertion_id="placement",
+        timeline_entity_id="timeline", evidence_ref_id="evidence", source_artifact_id=key[0],
+        source_revision_id=key[1], content_sha256=catalog.source.revision.content_sha256,
+        span_id="span", start_byte=boundary, end_byte=end,
+        slice_sha256=sha256(raw[boundary:end]).hexdigest())
+    crossing = replace(within, start_byte=0, slice_sha256=sha256(raw[:end]).hexdigest())
+    result = EventPassageResult(captured.authority.revision_id, captured.authority.acquisition_epoch,
+        True, (within, crossing))
+
+    projection = _event_passage_projection(replace(captured, event_passages=result), catalogs)
+    assert projection is not None and not projection.complete
+    nominated, = projection.passages
+    match, = matches
+    assert nominated.section_id == match.section_id == catalog.sections[1].section_id
+    assert nominated.slice_sha256 == within.slice_sha256
 
 
 def test_selected_body_excerpt_outside_original_evidence_interval_is_distinct(lane):
