@@ -767,15 +767,36 @@ def _recap_passage_planning(access, pin):
 def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
     from collections import Counter
     import re
-    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_TERMS
     from application_state.agent_conversation.corpus_source_search import terms
     from application_state.agent_conversation.native_reads import score_source_match
 
     query = set(terms(user_text))
     if not query:
         return None
+    evidence_ids = tuple(sorted(source.evidence_ref_ids))
+    published = tuple(ref for ref in evidence_ids if any(
+        metadata.get('context_type') == 'recap_passage' for metadata in _recap_annotations(fresh.access, ref)
+    ))
+    if published:
+        tokens = tuple(term for term in sorted(query) if len(term) <= 64)[:MAX_NATIVE_SPAN_SEARCH_TERMS]
+        if not tokens:
+            return None
+        matches = search_admitted_native_spans(fresh.access, published, tokens, max_matches=1).matches
+        if not matches:
+            return None
+        pin = matches[0].pin
+        passage, = open_admitted_native_evidence_spans(
+            fresh.access, (pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
+        ).passages
+        if passage is None:
+            return None
+        if passage.pin != pin:
+            raise ValueError('Direct recap passage differs from its exact nomination')
+        return _registered_recap_passage(fresh, source, passage)
+
     batch = open_admitted_native_evidence_spans(
-        fresh.access, tuple(sorted(source.evidence_ref_ids)[:MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS]),
+        fresh.access, evidence_ids[:MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS],
         reserve_transfer=reserve_transfer,
     )
     hits = []

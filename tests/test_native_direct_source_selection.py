@@ -134,6 +134,47 @@ def prepared(lane):
         principal=GM, repository=lane.repo, resolve_identity=lambda _: lane.bound)
 
 
+def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_budget(lane, monkeypatch):
+    from hashlib import sha256
+
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+
+    body = ('---\ntitle: Fixture recap\n---\n\n# Session 6 recap\n\n'
+            'The guard repaired the stone bridge.\n\nThe party searched the tower.\n')
+    raw = body.encode()
+    digest = sha256(raw).hexdigest()
+    spans = [span.model_dump() for span in _recap_source_spans(body, raw, digest)]
+    legacy_start = raw.index(b'The guard')
+    legacy_end = len(raw) - 1
+    spans.append(dict(client_ref='legacy-context', evidence_role='context',
+        start_byte=legacy_start, end_byte=legacy_end,
+        expected_slice_sha256=sha256(raw[legacy_start:legacy_end]).hexdigest()))
+    receipt = admit(lane, 'direct-published-terms', body=body, recap=True, spans=spans)
+    context = prepared(lane)
+    requested = []
+    install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
+    transfers = core.NativeRecapTransferBudget()
+    with ExitStack() as scope:
+        direct = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=transfers.reserve)
+        catalog, excerpt = direct.read(source_artifact_id=receipt.source_artifact_id,
+            source_revision_id=receipt.source_revision_id, content_sha256=digest,
+            user_text='Which guard repaired the stone bridge in Session 6 recap?')
+    assert excerpt.text.strip() == 'The guard repaired the stone bridge.'
+    assert len(requested) == 1 and len(requested[0]) == 1
+    assert requested[0][0][2] == catalog.span_pin.span_id
+
+    source, = list_admitted_native_text_sources(context.access).sources
+    followup, = (binding.evidence_ref_id for binding, span in zip(receipt.bindings, spans, strict=True)
+                 if raw[span['start_byte']:span['end_byte']].strip() == b'The party searched the tower.')
+    passages, complete = core._open_recap_passages(context, context.access, {followup: source},
+        (followup,), reserve_transfer=transfers.reserve)
+    assert complete
+    next_catalog, next_excerpt = passages[0]
+    assert next_excerpt.text.strip() == 'The party searched the tower.'
+    assert core.reopen_published_recap_passage(context, authority=context.authority,
+        catalog=next_catalog, principal=GM) == next_excerpt.text
+
+
 @pytest.mark.parametrize('route', ['named-legacy', 'broad-published', 'broad-extension', 'event-enabled', 'event-only'])
 def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch, route):
     from dataclasses import replace
@@ -445,7 +486,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
         assert opened.status_code==200 and opened.json()['content']
 
 
-@pytest.mark.parametrize('route', ['direct', 'named', 'broad', 'broad-oversized'])
+@pytest.mark.parametrize('route', ['direct', 'direct-published', 'named', 'broad', 'broad-oversized'])
 def test_ordinary_build_registered_recap_reopens_exact_published_passage(publication_lane, tmp_path, monkeypatch, route):
     from hashlib import sha256
     import dungeonmind.application.vnext as vnext
@@ -462,8 +503,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
         body["build_authored_references"] = None
         return client.post("/api/live/agent/turn", json=body)
 
-    lexical = route != 'direct'
-    broad = route.startswith('broad')
+    lexical = not route.startswith('direct')
+    published_geometry = route == 'direct-published' or route.startswith('broad')
     oversized = route == 'broad-oversized'
     if oversized:
         estimate = plan_jev_writer._estimate_native_writer_input
@@ -474,18 +515,18 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
             return 128_000
 
         monkeypatch.setattr(plan_jev_writer, '_estimate_native_writer_input', exceed_forwarding_bound)
-    body = (('---\ntitle: Fixture recap\n---\n\n' if broad else '')
+    body = (('---\ntitle: Fixture recap\n---\n\n' if published_geometry else '')
             + 'Préface.\n\nÉphanna repaired the bridge.\n\n'
             + ('The guard inspected the bridge.\n\n' if lexical else '') + 'A later unrelated detail.\n')
-    fragment = ('Éphanna repaired the bridge.\n' + ('\n' if broad else '')).encode()
-    second = ('The guard inspected the bridge.\n' + ('\n' if broad else '')).encode()
+    fragment = ('Éphanna repaired the bridge.\n' + ('\n' if published_geometry else '')).encode()
+    second = ('The guard inspected the bridge.\n' + ('\n' if published_geometry else '')).encode()
     start = body.encode().index(fragment)
     published = []
     original_publish = vnext.publish_native_text_source_evidence
     def publish(*args, **kwargs):
         request = kwargs['request']
         if request.admission_id == 'human-selected-source':
-            spans = (_recap_source_spans(body, body.encode(), sha256(body.encode()).hexdigest()) if broad else [
+            spans = (_recap_source_spans(body, body.encode(), sha256(body.encode()).hexdigest()) if published_geometry else [
                 dict(client_ref=f'support-{i}', evidence_role='support',
                      start_byte=body.encode().index(part), end_byte=body.encode().index(part) + len(part),
                      expected_slice_sha256=sha256(part).hexdigest())
@@ -549,8 +590,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
     assert case.response.status_code == 200, case.response.text
     assert requested and published
     execution = case.turn.graph_context_execution
-    expects_vote = oversized or route == 'direct'  # The direct fixture also selects whole non-recap documents.
-    if route == 'direct':
+    expects_vote = oversized or not lexical  # The direct fixture also selects whole non-recap documents.
+    if not lexical:
         assert any(getattr(e, 'excerpt', None) is not None and e.excerpt.selector_policy == 'native_full_document_v1'
                    for e in execution.events)
     assert sum(isinstance(e, t.BuildWriterEvidenceSelectionV2) for e in execution.events) == int(expects_vote)
@@ -560,11 +601,11 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
         writer, = (e for e in execution.events if type(e) is NativeBuildWriterAuthorizedV2)
         with pytest.raises(ValueError, match='Pending writer'):
             validate_pending_writer_authorization(execution, writer.model_copy(update={'input_tokens': 128_000}))
-    if broad:
+    if published_geometry:
         (evidence_ids, result), = nominations
         assert set(evidence_ids) == {binding.evidence_ref_id for binding in published[0].bindings[1:]}
-        assert result.complete and result.scanned_spans == 4
-        assert len(result.matches) == 2
+        assert result.complete and result.scanned_spans == (4 if lexical else 3)
+        assert len(result.matches) == (2 if lexical else 1)
     else:
         assert not nominations
     if lexical:
