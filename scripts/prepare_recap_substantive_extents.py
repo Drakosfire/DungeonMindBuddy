@@ -23,6 +23,7 @@ from dungeonmind.domain.canonical import canonical_sha256
 from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
 from apps.live_control_server.integrations.dungeonmind.native_corpus_source import (
     _recap_annotations,
+    _recap_passage_planning,
     is_recap_artifact,
     is_registered_recap,
 )
@@ -68,14 +69,16 @@ def _bounded_replacements(body, candidates, registered, searchable, limit):
     unresolved = 0
     for span in candidates:
         start, end = span.start_byte, span.end_byte
+        planning = "planned" if span.domain_metadata[0].payload["planned"] else "outside_planning_section"
         if (start, end) in searchable:
+            unresolved += int(searchable[start, end] != planning)
             continue
         if (start, end) in registered:
             # Core cannot register the same interval twice. Keep the old proof
             # and publish a distinct extent containing the same prose.
             content = body[start:end].rstrip(b"\r\n")
             end = start + len(content)
-            if (start, end) in searchable:
+            if searchable.get((start, end)) == planning:
                 continue
             if (start, end) in registered:
                 unresolved += 1
@@ -133,8 +136,10 @@ def _plan_source(access, source, recorded_extent, *, published_passages=None):
         if recorded_extent != extent:
             raise ValueError("Published recap extent differs from the authenticated source geometry")
         if published_passages is not None:
-            searchable = {(record.proof.start_byte, record.proof.end_byte) for record in records
-                          if record.proof.evidence_ref_id in published_passages}
+            searchable = {
+                (record.proof.start_byte, record.proof.end_byte): _recap_passage_planning(access, record.proof)
+                for record in records if record.proof.evidence_ref_id in published_passages
+            }
             replacements, unresolved = _bounded_replacements(
                 body, _recap_passage_spans(opened.body_text, body, sections, start),
                 intervals, searchable, recap_coverage_limit(len(body) - start),

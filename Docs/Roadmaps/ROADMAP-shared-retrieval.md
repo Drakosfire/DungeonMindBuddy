@@ -106,7 +106,8 @@ An exact registered interval can still be missing from the searchable recap
 catalogue when its proof has no `recap_passage` annotation. If the generated
 passage ends in line breaks, publish its exact content through the existing
 extension owner with a shorter end coordinate, preserving its planning tag
-and the original proof. A rerun recognizes the searchable replacement.
+and the original proof. A rerun recognizes the replacement when its planning
+classification matches the generated passage.
 `unresolved_registered_passages` counts collisions without a free exact
 replacement after trimming terminal line breaks. Check the planned catalogue
 size against the ordinary search work limits before applying a plan.

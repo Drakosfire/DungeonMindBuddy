@@ -23,14 +23,14 @@ RAW = BODY.encode()
 def lane(monkeypatch, request):
     mode = getattr(request, 'param', None)
     bounded = mode in ('bounded', 'multi')
-    legacy = mode in ('legacy-crlf', 'legacy-no-final-break')
+    legacy = mode in ('legacy-crlf', 'legacy-no-final-break', 'legacy-tag-conflict')
     body = ('---\ntitle: Épisode\n---\n\n' + 'The party ' + 'journeyed ' * 600 + '\n') if bounded else BODY
     if mode == 'multi':
         paragraph = 'x' * 600 + '\n\n'
         body = '---\ntitle: Épisode\n---\n\n# First\n' + paragraph * 35 + '# Second\n' + paragraph * 35
     if legacy:
         body = '---\r\ntitle: Épisode\r\n---\r\n\r\n# First\r\nThe party met a dragon.\r\n# Second\r\nThey followed Élise.'
-        if mode == 'legacy-crlf':
+        if mode != 'legacy-no-final-break':
             body += '\r\n'
     raw = body.encode()
     repo = InMemoryNativeSourceEvidenceRepository()
@@ -53,6 +53,9 @@ def lane(monkeypatch, request):
     content_spans = ([span('first', content_start, raw.index(b'# Second')) | tags,
                       span('second', raw.index(b'# Second'), len(raw)) | tags] if mode == 'multi' or legacy
                      else [span('content', content_start, len(raw)) | tags])
+    if mode == 'legacy-tag-conflict':
+        content_spans[0]['domain_metadata'] = [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+            payload={'context_type': 'recap_passage', 'planned': True})]
     prior = publish_native_source_evidence_extension(repository=repo, domain_contract=domain, semantic_profile=profile,
         audience_labels=(GM_LABEL,), request=NativeSourceEvidenceExtensionV1(space_id=SPACE, extension_id='prior',
             original_admission_id=root.admission_id, source_artifact_id=root.source_artifact_id,
@@ -73,7 +76,7 @@ def lane(monkeypatch, request):
     binding = {'native_world_id': SPACE, 'binding_version': 1}
     monkeypatch.setattr(backfill.native, 'binding', lambda _: binding)
     monkeypatch.setattr(backfill.native, 'descriptors', lambda *_: (domain, profile))
-    return SimpleNamespace(repo=repo, root=root, prior=prior, binding=binding, raw=raw)
+    return SimpleNamespace(repo=repo, root=root, prior=prior, binding=binding, raw=raw, mode=mode)
 
 
 def test_backfill_preserves_proofs_and_is_idempotent(lane):
@@ -243,3 +246,33 @@ def test_publish_searchable_passages_for_equal_untagged_intervals(lane, publishe
         )
     remaining = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
     assert remaining['items'] == [] and remaining['unresolved_registered_passages'] == unresolved
+
+
+@pytest.mark.parametrize('lane', ['legacy-tag-conflict', 'legacy-crlf'], indirect=True)
+def test_bounded_backfill_reports_non_equivalent_searchable_passage(lane):
+    repo, raw = lane.repo, lane.raw
+    if lane.mode == 'legacy-crlf':
+        # An already registered shorter passage without a boolean planning
+        # value does not replace the original's classified geometry.
+        domain, profile = backfill.native.descriptors(repo, SPACE, repo.get_head(SPACE).head_revision_id)
+        start, end = raw.index(b'# First'), raw.index(b'# Second') - 2
+        publish_native_source_evidence_extension(repository=repo, domain_contract=domain, semantic_profile=profile,
+            audience_labels=(GM_LABEL,), request=NativeSourceEvidenceExtensionV1(space_id=SPACE,
+                extension_id='shortened-unknown-planning', original_admission_id=lane.root.admission_id,
+                source_artifact_id=lane.root.source_artifact_id, source_revision_id=lane.root.source_revision_id,
+                expected_body_sha256=sha256(raw).hexdigest(),
+                expected_parent_revision_id=repo.get_head(SPACE).head_revision_id,
+                expected_source_authority_epoch=repo.open_native_source_view(SPACE).epoch, created_at=NOW,
+                spans=[dict(client_ref='unknown', evidence_role='context', start_byte=start, end_byte=end,
+                    expected_slice_sha256=sha256(raw[start:end]).hexdigest(), domain_metadata=[dict(
+                        schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+                        payload={'context_type': 'recap_passage'},
+                    )])]))
+    backfill.apply(backfill.prepare(repo, 'managed', lane.binding), repo, repo)
+    plan = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
+    assert plan['unresolved_registered_passages'] == 1
+    replacement, = plan['items'][0]['spans']
+    assert replacement['start_byte'] == raw.index(b'# Second')
+    backfill.apply(plan, repo, repo)
+    remaining = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
+    assert remaining['items'] == [] and remaining['unresolved_registered_passages'] == 1
