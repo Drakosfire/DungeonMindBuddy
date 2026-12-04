@@ -468,6 +468,27 @@ text-aware relevance and evidence coverage. Make the final decision
 justify its work with a fixed-input comparison. Passing all acquired text forward would also change packet
 size and relevance, so measure both. [Writer selection and closure](../../src/application_state/agent_conversation/writer_evidence_selection.py)
 
+The earlier 8/8 Q09 run also relied on final selection. Its tenth Jev
+request was the first to show both complete supporting occurrences. Jev kept
+the 6,294-byte whole-recap unit as `direct_support`. The published-range run
+showed the same 23 lines from the same exact source revision, as one
+4,110-byte proper passage at the end of the recap. Jev marked it `irrelevant`.
+The writer request contained both occurrences before the change and neither
+after it. Both final requests were matched against their prompt-reference
+digests and the committed selection catalogs. The earlier ballot SHA-256 was
+`23caf649eec4667706133c36dc727cc36ffdefa2d3af50211c764f2509c48ef7`.
+The published ballot SHA-256 was
+`a78fae606e6426282dc749851a180618c0af44f187c9655ce3aec972daa391ef`.
+
+The earlier ballot had 45 units and 324,504 bytes. The published one had
+56 units and 117,387 bytes. The passage also had different labels and
+relative line numbers. The changed extent, surrounding ballot and fresh
+provider responses leave the cause of the different judgment unresolved.
+An earlier handle choice in either trace cannot stand in for text-aware
+selection. To combine those decisions, show the exact bounded passage at an
+existing decision after acquisition and prove that useful evidence survives
+to the writer without a second decision on the same input.
+
 The exact retained Q09 ballot used the same generic source label for all
 55 published recap units. Each unit already had a verified presentation
 name, campaign and session in its acquired catalog. The omitted witness
