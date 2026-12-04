@@ -2435,6 +2435,39 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1));
     const [request,,transport,reply] = vi.mocked(postWorldPlanAgentTurn).mock.calls[0]!;
     const phrase = "A lantern lights the path.";
+    const viewport = input.closest(".conversation-dock")!.querySelector<HTMLElement>(".conversation-dock__messages")!;
+    let assistantOffset = 180;
+    const geometry = ending === "terminal" ? vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this === viewport) return new DOMRect(0, 0, 300, 200);
+        if (this.closest("[data-build-reply-reading-space]")) {
+          return new DOMRect(0, assistantOffset - viewport.scrollTop, 300, 120);
+        }
+        return new DOMRect();
+      }) : null;
+    const originalResizeObserver = globalThis.ResizeObserver;
+    let resizePreview: ResizeObserverCallback | undefined;
+    if (geometry) {
+      const height = vi.spyOn(viewport, "clientHeight", "get").mockReturnValue(200);
+      const scrollHeight = vi.spyOn(viewport, "scrollHeight", "get").mockImplementation(() => assistantOffset + 200);
+      globalThis.ResizeObserver = class {
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback;
+        }
+        private callback: ResizeObserverCallback;
+        observe(target: Element) {
+          if (target.matches("article")) resizePreview = this.callback;
+        }
+        unobserve() {}
+        disconnect() {}
+      };
+      onTestFinished(() => {
+        geometry.mockRestore();
+        height.mockRestore();
+        scrollHeight.mockRestore();
+        globalThis.ResizeObserver = originalResizeObserver;
+      });
+    }
     await act(async () => {
       transport?.onDispatch?.();
       reply?.({kind:"context_ready"});
@@ -2442,6 +2475,14 @@ describe("one App-level World conversation host across Plan and Play", () => {
     });
     const preview = (await screen.findByText("A lantern")).closest("[data-plan-reply-preview]");
     expect(preview).not.toBeNull();
+    if (geometry) {
+      await waitFor(() => expect(viewport.scrollTop).toBe(180));
+      fireEvent.scroll(viewport);
+      assistantOffset = 310;
+      expect(resizePreview).toBeDefined();
+      resizePreview?.([], {} as ResizeObserver);
+      await waitFor(() => expect(viewport.scrollTop).toBe(310));
+    }
     await act(async () => reply?.({kind:"text",sequence:2,text:" lights the path."}));
     expect(screen.getByText(phrase).closest("[data-plan-reply-preview]")).toBe(preview);
 
@@ -2476,6 +2517,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       await act(async () => { transport?.onTerminal?.(); resolve(saved); });
       if (ending === "terminal") {
         expect(screen.getByText(phrase).closest("[data-plan-reply-preview]")).toBe(preview);
+        assistantOffset = 140;
         await publish();
       }
     }
@@ -2484,6 +2526,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(settled).not.toBeNull();
       if (ending !== "disconnect") expect(settled).toBe(preview);
     });
+    if (geometry) await waitFor(() => expect(viewport.scrollTop).toBe(140));
     expect(screen.getAllByText(finalText)).toHaveLength(1);
     expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1);
   });
