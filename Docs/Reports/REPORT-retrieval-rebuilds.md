@@ -893,6 +893,49 @@ the comparison. The timings are observed differences, and the faster Q09 run
 fails the release quality gate. Keep the serving reader unchanged until the
 missing evidence is recovered within the cap.
 
+##### Exact route-window candidate restores 12 of 12 required items
+
+`1fbe0d4c7a6` ran the same two ordinary Build cases on the same derived
+Graph revision and epoch as `121923e069`. It used fresh Jev responses. Both
+writer requests stopped at local transport. All 636 offered citations reopened
+exactly, and no measured recap exceeded either bound. Both labeled test
+conversations were deleted through Buddy and verified absent before both
+fixtures were removed. [Rebased draft and independent review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924) · [Sanitized matched capture](evidence/shared-recap-route-window-1fbe0d4c7a.json)
+
+| Dispatch-clock measure | Q04 first cap → route window | Q09 first cap → route window |
+| --- | ---: | ---: |
+| Required items / exact reopens | 4/4 / 504 → 4/4 / 505 | 6/8 / 90 → 8/8 / 131 |
+| First Jev transport entry | 342 → 343 ms | 234 → 240 ms |
+| Verified writer-ready | 16.747 → 16.216 s | 13.498 → 20.123 s |
+| Local writer transport | 17.035 → 16.831 s | 13.714 → 20.364 s |
+| Jev calls / source groups | 6 / 6 → 6 / 6 | 7 / 8 → 10 / 11 |
+| Retained App SELECT / commit tags before ready | 1,143 / 108 → 1,107 / 105 | 1,253 / 118 → ≥1,362 / ≥126 |
+| Recap ranges / transferred bytes | 270 / 191,049 → 271 / 192,512 | 81 / 90,091 → 103 / 108,052 |
+| Writer request bytes | 245,607 → 242,231 | 98,919 → 114,411 |
+
+Q09 spent 10.189 s in eight retrieval controller rounds and 7.173 s in
+settled retrieval passes. These parent intervals are disjoint. The first
+capped run spent 5.672 s and 5.311 s respectively. The other 0.246 s of the
+6.625 s increase sits outside those two parent spans. Inside the acquisition
+work, source materialization fell from 1.424 s to 1.407 s. The longer elapsed
+time is concentrated in decisions and their settled follow-through. The
+earlier full-quality Q09 completed in 16.793 s on different proof geometry
+and with fresh Jev responses. Keep these timing differences observational.
+
+All eight required items were already covered by the second settled pass,
+which ended 7.443 s from dispatch. The remainder to verified writer-ready
+was 12.680 s. Six controller rounds took 7.566 s, later settled passes took
+4.068 s, and 1.046 s was outside those intervals. A later Graph grant
+requested 53 assertions and returned 42. Those records contributed exact
+intervals to the final packet and added no newly covered required item.
+The first sufficient prefix is a local evaluation result. At runtime Jev
+requested `review_after_reads`, and one selected direct read was unavailable.
+The existing prospective closure requires Jev to choose finish on successful
+reads and all of that batch's grants to settle successfully. Improve the
+choice and completed batch offered to that existing owner. Do not install a
+round limit or derive a runtime finish signal from the evaluation labels.
+The signed-in, unseen-case, and broader serving gates remain open.
+
 ##### Rank direct recap passages before transfer
 
 Buddy `c8069ef12ef` served the published terms for all 48 recap sources at

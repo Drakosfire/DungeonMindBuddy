@@ -150,9 +150,12 @@ still skip fresh acquisition. Keep the full writer-off cohort gate.
 
 The first capped writer-off candidate passed the range invariant and reopened
 594 citations. Q04 stayed at 4/4 and Q09 fell from 8/8 to 6/8. Both misses
-were absent before the writer received the packet. The cap stays off serving
-until the missing Q09 evidence survives within the allowance.
-[Ordinary Build qualification and remaining gap](../Reports/REPORT-retrieval-rebuilds.md#the-cumulative-recap-cap-held-and-q09-lost-evidence)
+were absent before the writer received the packet. The revised route window
+restored 12/12 with 636 exact reopens on the same pinned evaluator. Q09 spent
+20.123 s to writer-ready. The three additional controller rounds and their
+settled passes require scrutiny before treating this as the serving baseline.
+Verify the ordinary signed-in surfaces and retain the cohort gate.
+[Ordinary Build qualification and timing](../Reports/REPORT-retrieval-rebuilds.md#exact-route-window-candidate-restores-12-of-12-required-items)
 
 The mixed-ballot ordering draft of [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)
 exercised the new path in three ordinary Build turns. It gained five required
