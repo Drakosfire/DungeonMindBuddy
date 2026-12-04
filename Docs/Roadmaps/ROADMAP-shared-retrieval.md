@@ -185,10 +185,13 @@ comparison to qualify the narrowest safe alternative.
 
 The mixed-ballot ordering draft of [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)
 exercised the new path in three ordinary Build turns. It gained five required
-items and lost two. Keep the draft held. Isolate the Q06 discovery loss under
-the same selection and the Q08 Graph choice before repeating the cohort.
-Verify retention of prior required items alongside new evidence.
+items and lost two. The inferred episode shortlist correction recovered the
+lost Q06 item and preserved all previously covered Q06 required items, with
+407 exact reopens and 19.870 s to writer-ready. Keep the draft held for the
+remaining Q06 evidence, Q08 Graph choice, Q10 source scope and full production
+acceptance gates.
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
+[Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)
 
 Passage-only acquisition and the current raw-byte cap are live. The isolated
 Q04/Q09 qualification reached 12/12 evidence items and 722 exact reopens

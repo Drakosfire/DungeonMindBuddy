@@ -1038,7 +1038,10 @@ removed. [Per-case receipt](evidence/shared-recap-registered-failure-24b2fa9136f
 
 Q10 reached two Jev calls before Buddy refused an unresolved source decision
 with `build_discussion_source_uncertain`. It never began recap acquisition or
-reached the writer. The harness raised on the missing transport and stopped
+reached the writer. The retained first response chose `discuss` at 0.80. The
+second selected `uncertain`, tied with `source_lookup` at 0.39 each, with
+`anchored` at 0.22. The refusal recorded that tie before any source grant.
+The harness raised on the missing transport and stopped
 before Q12–Q16. This is a product refusal followed by a harness abort. A repeat
 needs to record case failures and continue collecting independent cases.
 [Decision validation](../../src/application_state/agent_conversation/build_intentional_response.py)
@@ -1512,9 +1515,45 @@ the empty prefix it kept 31 opens, replaced eight ranges and kept 17 of the
 25 prior window opens. The missing covering passage reached the 32nd slot and
 opened. One previously cited passage became unavailable from lexical search.
 The conservative held writer check preserved all four previously covered
-required items with the other exact proofs and made one more available. The
-actual writer packet and route latency still need qualification. Q08's changed
-first Graph choice and the remaining registered coverage gaps stay open.
+required items with the other exact proofs and made one more available.
+
+#### Q06 carried the recovered passage into its writer packet
+
+Ordinary Build on `7f674408654` covered **5/8** required items and retained
+every item covered in either of the earlier Q06 runs. The covering source
+returned to the first lexical catalog. Jev later selected a direct-source read
+of that exact passage, and the verified writer packet included it. All **407**
+offered citations reopened. The observed transfers spanned 47 recap revisions.
+Across source and Graph reads, the largest union was 4,088 bytes and the
+largest substantive share was 79.25%. The highest physical share including
+repeated bytes was 97.56%. Every recap stayed within both limits.
+
+| Q06 arm | Required coverage | Reopens | Jev calls / source groups | Writer packet bytes | Dispatch → first Jev | Dispatch → verified writer-ready | Dispatch → local writer transport |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Registered retained | 4/8 | 418 | 9 / 7 | 199,486 | 0.267 s | 23.499 s | 24.194 s |
+| Earlier mixed order | 4/8 | 395 | 10 / 8 | 204,058 | 0.232 s | 24.905 s | 25.519 s |
+| Inferred episode correction | 5/8 | 407 | 8 / 8 | 198,861 | 0.307 s | 19.870 s | 20.156 s |
+
+All three arms used the same registered Build question, Graph revision, source
+epoch, 464-passage publication and Jev model. The writer transport was
+intercepted locally. The earlier mixed arm and this arm dispatched the same
+protected bytes for the first acquisition ballot and authorized the same 482
+Graph assertions. Jev selected a different grouping. One extra selected page
+read preceded the search in the correction arm. The 31 published-recap
+extents in the new catalog match the held shortlist correction in exact order.
+The held reconstruction isolates shortlist admission under its modeled prefix.
+The packet and timing comparison is observational.
+
+The last source acquisition preceded two more Jev calls, one to close
+retrieval and one to choose writer evidence. Their transport-through-SDK
+intervals totaled **1.411 s**. The following gaps took **2.735 s** through
+verified writer-ready. An earlier ballot requested review after its reads, so
+successful acquisition supplies no permission to bypass those decisions.
+Use the existing prospective-finish and writer selection rules to test which
+later operations can be removed with equal coverage and recovery. The new Q06
+packet still lacks three required items. Q08's changed first Graph choice,
+Q10's source-scope refusal and the full serving gates remain open. [Aggregate
+receipt](evidence/shared-recap-episode-q06-7f674408654.json)
 
 ### Locating the private evidence
 
@@ -1525,6 +1564,7 @@ Gold, prompts and campaign text stay local. Resolve the paths below beneath the 
 - Serving: under that same root, ordinary-live-producer-q15.n71HeYOo contains retained-replay-findings.md, replay-retained-progress-final.json, append-validator-comparison.json and shared-append-next.md. Its merged-*-full-q15 directories each contain the per-case manifest, raw requests and readbacks. #5348's historical-coverage-mechanism.json binds the old writer requests and exact extents; #5374's retained-dispatched-jev-ballots.md indexes wire sizes. In merged-5376-full-q15.j_i4zgjj compare captures/Q09/Q09/{dispatch,context-ready,context-trace,detailed-host-trace}.json, missing-evidence-offer-read-audit.md and retained-latency-attribution.md.
 - Browser clock: `.codex/q01-browser-run.EQ7la7/capture/`, browser-timing.json plus the Q01 detailed host trace and context-ready record. Do not join its clock to a Build run.
 - Mixed recap ordering: in the Buddy worktree, `out/recap-mixed-ordinary.g1AmDb3y` holds the draft capture and `out/recap-registered-cohort.bwoj1637` holds the retained arm. In each `captures` directory, use Q03, Q06 and Q08 `context-{stop,trace,ready,request}.json`, the storage acquisition receipts, and `fresh-citation-readback.jsonl` to trace the committed choices and authenticated writer frame.
+- Episode shortlist correction: `out/recap-episode-q06.SViptKXr` holds the exact Q06 run, both comparisons, the first failed fixture setup, and the successful cleanup receipts. `q06-latest-rounds.jsonl` partitions the decisions and reads, and the `captures` directory holds the protected requests and exact readbacks.
 
 For #5376 the persisted Q01/Q09 execution records contain **1/10 selection batches**, **40/117 body grants**, and **40/117 successful body observations** respectively. Writer authorization references 41/118 read events including one assertion observation each. Only Q01 has a batch-concluded event. Both histories end interrupted at the writer stop. Manifest file hashes and embedded raw-body hashes agree with the retained trace/history bytes. The SQL transaction totals for those turns are unknown. Counting 40 observations as 40 commits would undo the distinction the batching work introduced.
 
