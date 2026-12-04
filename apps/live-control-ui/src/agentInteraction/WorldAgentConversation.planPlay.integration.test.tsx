@@ -2302,6 +2302,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(mark("saved-reply-render")).toBeUndefined();
       expect(screen.getByText("A lantern lights the path").closest(".world-plan-agent-conversation__message--assistant")).toBe(preview);
       expect(screen.getByRole("button", {name: "Send message"})).toBeDisabled();
+      expect(screen.queryByText("Retry exact saved turn")).not.toBeInTheDocument();
       expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(savedHistory());
       fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));

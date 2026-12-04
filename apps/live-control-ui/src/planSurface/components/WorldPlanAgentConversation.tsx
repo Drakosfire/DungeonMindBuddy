@@ -7754,6 +7754,8 @@ export function WorldPlanAgentConversation({
     ...buildCompose.items.filter(item => !item.originTurnId || !displayHistory?.turns.some(turn => turn.turn_id === item.originTurnId))
       .map((item, index) => ({ order: item.afterSequence + .5, ordinal: index, key: `compose:${item.key}`, element: item.element })),
   ].sort((left, right) => left.order - right.order || left.ordinal - right.ordinal);
+  const awaitingVerifiedBuildAnswer = pendingPlayTurn
+    && pendingPlayTurn.request.turn_id === buildReplyAwaitingHistory.current;
   const recoveryRecordCount = savedAskRecords.length + pendingCommands.filter((item) => item.envelope !== null || item.error).length
     + pendingAsks.filter((item) => item.error).length;
   const pendingNewConversation = pendingCommands.some((item) => item.envelope !== null);
@@ -7996,8 +7998,9 @@ export function WorldPlanAgentConversation({
           </article>;
         })}
       </details> : null}
-      {pendingPlayTurn && !sending && requestRef.current === null ? <section className="world-plan-agent-conversation__recovery-notice" aria-label="Saved turn recovery">
-        <p>This request needs recovery. You can check its saved status or retry the exact request.</p>
+      {pendingPlayTurn && !sending && requestRef.current === null ? <section className="world-plan-agent-conversation__recovery-notice" aria-label={awaitingVerifiedBuildAnswer ? "Saved reply status" : "Saved turn recovery"}>
+        {awaitingVerifiedBuildAnswer ? <p role="status">Checking the saved reply…</p>
+          : <p>This request needs recovery. You can check its saved status or retry the exact request.</p>}
         <details><summary>Saved request details</summary>
           <p>{pendingPlayTurn.request.message}</p>
           {uncertainPlayNoticeRef.current?.turnId === pendingPlayTurn.request.turn_id
@@ -8008,9 +8011,9 @@ export function WorldPlanAgentConversation({
           {pendingPlayTurn.request.primary_work.kind === "build" ? <p>Source digest: {pendingPlayTurn.request.primary_work.expected_content_sha256}</p> : null}
         </details>
         <button type="button" onClick={refreshWorldHistory} disabled={historyLoading}>Refresh World history</button>
-        <button type="button" onClick={() => { void dispatchSavedPlayTurn(pendingPlayTurn); }} disabled={sending || buildCompose.busy || requestRef.current !== null}>
+        {!awaitingVerifiedBuildAnswer && <button type="button" onClick={() => { void dispatchSavedPlayTurn(pendingPlayTurn); }} disabled={sending || buildCompose.busy || requestRef.current !== null}>
           Retry exact saved turn
-        </button>
+        </button>}
       </section> : null}
 
       {otherLocalProposals.length ? (
