@@ -3050,7 +3050,7 @@ export function WorldPlanAgentConversation({
     idempotencyKey: string | null;
   } | null>(null);
   const buildReplyFollowOrigin = useRef<{
-    turnId: string; viewport: HTMLElement; scrollTop: number; viewportHeight: number; moved: boolean;
+    turnId: string; viewport: HTMLElement; scrollTop: number; moved: boolean;
   } | null>(null);
   const buildReplyAwaitingHistory = useRef<string | null>(null);
   const buildReplyObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null} | null>(null);
@@ -4931,8 +4931,7 @@ export function WorldPlanAgentConversation({
       buildReplyObserver.current = {token, scopeKey, conversationId: originConversationId};
       const viewport = presentationHosts?.messages?.parentElement;
       buildReplyFollowOrigin.current = viewport && followsLatestRef.current
-        ? {turnId: request.turn_id, viewport, scrollTop: viewport.scrollTop,
-          viewportHeight: viewport.clientHeight, moved: false} : null;
+        ? {turnId: request.turn_id, viewport, scrollTop: viewport.scrollTop, moved: false} : null;
     }
     let constructionRetired=false;
     let retrievalInterrupted = false;
@@ -7343,9 +7342,7 @@ export function WorldPlanAgentConversation({
     "data-build-reply-sequence": visibleBuildReply.sequence,
   } : undefined;
   // Leave enough scroll range to keep the reading position when the pending area shrinks.
-  const buildReplyReadingSpace = buildReplyFollowOrigin.current?.turnId === submittedMessage?.id
-    && buildReply && buildReply.scopeKey === scopeKey && buildReply.conversationId === (history?.conversation_id ?? null)
-    ? {minBlockSize: buildReplyFollowOrigin.current?.viewportHeight} : undefined;
+  const buildReplyReadingSpace = Boolean(visibleBuildReply && presentationHosts);
   const observeBuildPreview = (node: HTMLDivElement | null) => {
     const timing = replyTiming.current;
     if (!node || !visibleBuildReply || timing?.turnId !== visibleBuildReply.turnId) return;
@@ -7470,7 +7467,7 @@ export function WorldPlanAgentConversation({
         {renderTurnRetrieval(turn)}
         {(hasLightweightReply || showBuildPreview) && <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
           {...(showBuildPreview ? previewAttributes : undefined)}
-          style={matchesSubmittedBuildTurn(turn) ? buildReplyReadingSpace : undefined}
+          data-build-reply-reading-space={matchesSubmittedBuildTurn(turn) && buildReplyReadingSpace ? true : undefined}
           ref={node => {
             if (showBuildPreview) return observeBuildPreview(node);
             if (turn.lifecycle_status !== "completed" || turn.assistant_text?.trim() || pageSuggestion || reviewedDraftReply) {
@@ -7571,7 +7568,7 @@ export function WorldPlanAgentConversation({
         {turn.assistant_text || hasObjectOnlyBuildReply(turn) || showBuildPreview ? (
           <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
             {...(!turn.assistant_text && !hasObjectOnlyBuildReply(turn) ? previewAttributes : undefined)}
-            style={matchesSubmittedBuildTurn(turn) ? buildReplyReadingSpace : undefined}
+            data-build-reply-reading-space={matchesSubmittedBuildTurn(turn) && buildReplyReadingSpace ? true : undefined}
             ref={node => turn.assistant_text || hasObjectOnlyBuildReply(turn)
               ? observeSavedReply(node, turn, history) : observeBuildPreview(node)}>
             <div className="world-plan-agent-conversation__reply-heading">
@@ -8318,7 +8315,7 @@ export function WorldPlanAgentConversation({
                   </div>
                   {liveRetrieval?.turnId === submittedMessage.id && renderLiveRetrieval()}
                   {visibleBuildReply && <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
-                    {...previewAttributes} style={buildReplyReadingSpace} ref={observeBuildPreview}>
+                    {...previewAttributes} data-build-reply-reading-space={buildReplyReadingSpace || undefined} ref={observeBuildPreview}>
                     <div className="world-plan-agent-conversation__reply-heading">
                       <span className="world-plan-agent-conversation__speaker">Buddy</span>
                     </div>
