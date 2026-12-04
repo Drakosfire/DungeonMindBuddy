@@ -2194,6 +2194,39 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
   });
 
+  it.each([false, true])("preserves Build follow intent when pending content grows and reader scrolls=%s", async scrolledBack => {
+    vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(() => {}));
+    render(<Harness initial="build" />);
+    fireEvent.click(await screen.findByRole("button", {name: "Open"}));
+    const viewport = screen.getByLabelText("Conversation messages");
+    const input = await screen.findByLabelText("Message DungeonBuddy");
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, {target: {value: "Describe Mirathorn"}});
+    fireEvent.click(screen.getByRole("button", {name: "Send message"}));
+    await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    Object.defineProperty(viewport, "scrollHeight", {value: 600});
+    Object.defineProperty(viewport, "clientHeight", {value: 200});
+    if (scrolledBack) viewport.scrollTop = 30;
+    fireEvent.scroll(viewport);
+    const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("world-plan-agent-conversation__streamed-text")
+        ? new DOMRect(0, 260 - viewport.scrollTop, 300, 30)
+        : new DOMRect(0, 0, 300, 200);
+    });
+    try {
+      const observe = vi.mocked(postWorldBuildAgentTurn).mock.calls[0]![2]!;
+      await act(async () => {
+        observe({kind: "context_ready"});
+        observe({kind: "text", sequence: 1, text: "A lantern lights the path."});
+        await new Promise<void>(done => requestAnimationFrame(() => done()));
+      });
+      if (!scrolledBack) await waitFor(() => expect(viewport.scrollTop).toBe(260));
+      else expect(viewport.scrollTop).toBe(30);
+    } finally {
+      geometry.mockRestore();
+    }
+  });
+
   it.each([false, true])("records visible Build reply timing when the history arrives before terminal=%s", async historyFirst => {
     let resolve!: (response: Awaited<ReturnType<typeof postWorldBuildAgentTurn>>) => void;
     vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(done => { resolve = done; }));

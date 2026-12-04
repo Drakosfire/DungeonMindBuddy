@@ -3049,6 +3049,7 @@ export function WorldPlanAgentConversation({
     interrupted?: boolean;
     idempotencyKey: string | null;
   } | null>(null);
+  const buildReplyFollowOrigin = useRef<{turnId: string; viewport: HTMLElement; scrollTop: number} | null>(null);
   const buildReplyAwaitingHistory = useRef<string | null>(null);
   const buildReplyObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null} | null>(null);
   const previewSeenInViewport = useRef<{
@@ -4923,7 +4924,12 @@ export function WorldPlanAgentConversation({
     let receivedBuildProse = false;
     let keepBuildPreviewUntilHistory = false;
     const observeBuildReply = request.primary_work.kind === "build" && sendStartedAt !== undefined;
-    if (observeBuildReply) buildReplyObserver.current = {token, scopeKey, conversationId: originConversationId};
+    if (observeBuildReply) {
+      buildReplyObserver.current = {token, scopeKey, conversationId: originConversationId};
+      const viewport = presentationHosts?.messages?.parentElement;
+      buildReplyFollowOrigin.current = viewport && followsLatestRef.current
+        ? {turnId: request.turn_id, viewport, scrollTop: viewport.scrollTop} : null;
+    }
     let constructionRetired=false;
     let retrievalInterrupted = false;
     sharedConversation?.setPendingTurn({ surface: request.surface.surface_id, turnId: request.turn_id });
@@ -7343,7 +7349,10 @@ export function WorldPlanAgentConversation({
       if (!viewport || !prose) return;
       const bounds = viewport.getBoundingClientRect();
       const text = prose.getBoundingClientRect();
-      if (timing.needs("first-reply-render") && followsLatestRef.current && text.top >= bounds.bottom) {
+      const origin = buildReplyFollowOrigin.current;
+      const following = followsLatestRef.current || (origin?.turnId === visibleBuildReply.turnId
+        && origin.viewport === viewport && origin.scrollTop === viewport.scrollTop);
+      if (timing.needs("first-reply-render") && following && text.top >= bounds.bottom) {
         viewport.scrollTop += text.top - bounds.top;
       }
       const shown = prose.getBoundingClientRect();
@@ -7351,7 +7360,7 @@ export function WorldPlanAgentConversation({
         const previous = previewSeenInViewport.current;
         previewSeenInViewport.current = {turnId: visibleBuildReply.turnId, node, viewport,
           top: node.getBoundingClientRect().top, scrollTop: viewport.scrollTop,
-          following: previous?.turnId === visibleBuildReply.turnId ? previous.following : followsLatestRef.current};
+          following: previous?.turnId === visibleBuildReply.turnId ? previous.following : following};
         timing.mark("first-reply-render");
       }
     });
