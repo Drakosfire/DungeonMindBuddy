@@ -20,6 +20,7 @@ export interface ConversationDockProps {
   menuActions?: ReactNode;
   menuRef?: RefObject<HTMLDetailsElement | null>;
   initialExpanded?: boolean;
+  focusOnMount?: boolean;
   expanded?: boolean;
   initialHeight?: number;
   minHeight?: number;
@@ -39,7 +40,7 @@ export interface ConversationDockProps {
  */
 export function ConversationDock({
   reader, readerLabel = "Workspace content", conversationLabel, messages, composer, title = "Buddy", showTitle = true, contextLabel = "Context",
-  contextDetails, collapsedPreview, collapseMode = "composer", launcher, fullscreenEnabled = false, headerActions, menuActions, menuRef, initialExpanded = false, expanded: controlledExpanded,
+  contextDetails, collapsedPreview, collapseMode = "composer", launcher, fullscreenEnabled = false, headerActions, menuActions, menuRef, initialExpanded = false, focusOnMount = false, expanded: controlledExpanded,
   initialHeight, minHeight = 280, maxHeight = 1440,
   minimumReaderHeight = 160, onExpandedChange, className = "", style,
 }: ConversationDockProps) {
@@ -76,7 +77,7 @@ export function ConversationDock({
   const moving = useRef<{pointerId: number; x: number; y: number; right: number; bottom: number} | null>(null);
   const [localExpanded, setExpanded] = useState(initialExpanded);
   const expanded = controlledExpanded ?? localExpanded;
-  const previousExpanded = useRef(expanded);
+  const previousExpanded = useRef(expanded && !focusOnMount);
   const [contextOpen, setContextOpen] = useState(false);
   const [contextVisited, setContextVisited] = useState(false);
   const [requestedHeight, setRequestedHeight] = useState<number | null>(initialHeight ?? null);

@@ -29,6 +29,14 @@ export function AgentInteractionChrome() {
   const isPlan = surfaceId === "plan";
   const isPlay = surfaceId === "play" || surfaceId === "build";
   const exactPlay = surfaceId === "play";
+  const launcherButton = useRef<HTMLButtonElement>(null);
+  const previousOpenSurface = useRef<typeof surfaceId>(null);
+  useLayoutEffect(() => {
+    if (!open && isPlay && previousOpenSurface.current === surfaceId) {
+      launcherButton.current?.focus({preventScroll: true});
+    }
+    previousOpenSurface.current = open ? surfaceId : null;
+  }, [open, isPlay, surfaceId]);
   const [placement] = useConversationPlacement();
   const [narrowPlay, setNarrowPlay] = useState(() => typeof window.matchMedia === "function" && window.matchMedia("(max-width: 42rem)").matches);
   useEffect(() => {
@@ -151,6 +159,7 @@ export function AgentInteractionChrome() {
   const launcher = (
     <div className="plan-agent-bar agent-interaction-bar" data-testid="agent-interaction-bar">
       <button
+        ref={launcherButton}
         type="button"
         onClick={() => setPaneOpen(true)}
         aria-expanded={open}
