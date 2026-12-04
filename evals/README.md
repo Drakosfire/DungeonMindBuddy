@@ -108,8 +108,9 @@ turn settles as interrupted. Use a fresh capture directory per case. Keep Gold
 local and score the retained packet against exact reopened citations.
 For the bounded recap handoff, record the final writer relevance calls and
 receipts separately, along with the exact writer request size and evidence
-coverage. Measure reply delivery on the ordinary signed-in route when the
-writer packet grows.
+coverage. Include the ordinary Build request with its draft snapshot and
+account for the draft in the full writer request budget. Measure reply
+delivery on the ordinary signed-in route when the writer packet grows.
 Pin the build, Graph head, source revisions and admission view. Use the same
 questions and evidence budget in both arms. For Wandering Forest, compare
 ordinary Jev with bounded Event traversal at eight passages per arm and report

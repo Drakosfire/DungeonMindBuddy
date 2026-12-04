@@ -179,13 +179,16 @@ both acquisition and evidence coverage.
 For a finished source discussion with proper acquired passages and no
 legacy saved-section vote, use the shared writer packet directly when it
 contains published recap passages and fits the bounded writer envelope.
-Account for the complete input with the existing offline estimator. The
+Build's captured draft belongs in the exact writer work frame and in the
+same budget. Its presence alone requires no relevance vote. Account for
+the complete input with the existing offline estimator. The
 estimate plus at least 4,096 output tokens must fit 128,000. Packets outside
 that scope go through the existing relevance decision. Exact writer
 authorization commits the work frame and read identities, closes acquisition
 and provides the recovery boundary. The saved-page owner still controls
-related authored pages. Test identical cited support after reopening, a
-forged over-limit authorization, and the ordinary over-limit fallback.
+related authored pages. Test identical cited support after reopening, one
+exact draft in the provider request, duplicate delivery without provider work,
+a forged over-limit authorization, and the ordinary over-limit fallback.
 
 The request-owned Plan opening keeps published passage matches that pass
 the existing source scope. Their discovery batch has already applied its

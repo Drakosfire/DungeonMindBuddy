@@ -498,8 +498,18 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
         assert opened.status_code==200 and opened.json()['content']
 
 
-@pytest.mark.parametrize('route', ['direct', 'direct-published', 'named', 'broad', 'broad-oversized'])
-def test_ordinary_build_registered_recap_reopens_exact_published_passage(publication_lane, tmp_path, monkeypatch, route):
+@pytest.mark.parametrize(('route', 'with_draft'), [
+    pytest.param('direct', False, id='direct'),
+    pytest.param('direct-published', False, id='direct-published'),
+    pytest.param('named', False, id='named'),
+    pytest.param('broad', False, id='broad'),
+    pytest.param('broad-oversized', False, id='broad-oversized'),
+    pytest.param('broad', True, id='broad-draft'),
+    pytest.param('broad-oversized', True, id='broad-draft-oversized'),
+])
+def test_ordinary_build_registered_recap_reopens_exact_published_passage(
+    publication_lane, tmp_path, monkeypatch, route, with_draft,
+):
     from hashlib import sha256
     import dungeonmind.application.vnext as vnext
     from application_state.agent_conversation import types as t
@@ -595,13 +605,14 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
     monkeypatch.setattr(core, 'search_admitted_native_spans', nominate)
     if not lexical:
         monkeypatch.setattr(core, 'capture_native_sources', lambda **_: pytest.fail('Direct lookup scanned the corpus'))
-    case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
+    case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, with_draft, False, False,
         message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
         native_body='direct_support', direct_source=('lexical-sections' if lexical else True),
         native_source_text=body, finish_after_reads=True, capture_pending=True, dispatch=send)
     assert case.response.status_code == 200, case.response.text
     assert requested and published
     execution = case.turn.graph_context_execution
+    assert (execution.policy.action.intent.build_draft_context_sha256 is not None) == with_draft
     expects_vote = oversized or not lexical  # The direct fixture also selects whole non-recap documents.
     if not lexical:
         assert any(getattr(e, 'excerpt', None) is not None and e.excerpt.selector_policy == 'native_full_document_v1'
@@ -641,6 +652,13 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
     assert opened.json()['content'].encode() == expected[citation.excerpt_sha256]
     assert citation.selector_policy == 'native_published_recap_passage_v1'
     assert opened.json()['citation']['excerpt_sha256'] == citation.excerpt_sha256
+
+    if with_draft:
+        calls = len(case.decisions.calls), len(case.writer.calls)
+        replay = case.client.post('/api/live/agent/turn', json=case.request)
+        assert replay.status_code == 200, replay.text
+        assert replay.json()['knowledge_context']['delivery_replay'] is True
+        assert (len(case.decisions.calls), len(case.writer.calls)) == calls
 
 
 @pytest.mark.parametrize('outcome',['unavailable','integrity','binding'])
