@@ -2041,6 +2041,16 @@ On a fixed writer-off ordinary Build lexical pair against `70d1d51ce35`, five of
 
 The source pair reached first Jev at **234.5 → 209.7 ms**, verified writer-ready at **1,236.9 → 1,112.9 ms**, and the local writer guard at **1,305.2 → 1,186.2 ms**. The measured offer saving accounts for only a small part of the whole-turn difference. The anchored pair made no offers, acquired no source, and kept its exact **4,990-byte** packet. Its verified writer-ready time was **374.8 → 364.5 ms**. These are single ordered local pairs with writer transport blocked.
 
+All three signed-in results on deployed `ca0e2c5765c` settled a lexical search, saved a reply, and reopened the original bodies for every offered citation after reload. Build and Play used the same two-fact query. Plan used a narrower one-fact query in a fresh conversation after the earlier invalid Graph-context history receipt disabled Send. A normal history refresh retained the warning. Resolving the stale New Conversation command let a fresh conversation start and preserved the saved history. The earlier invalid receipt remains in the recovery evidence. [Exact activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47245777248) · [Joined browser and host receipts](evidence/live-source-extent-index-ca0e2c5765.json)
+
+| Signed-in source search | POST → first Jev / verified writer-ready | Send → dispatch / first usable / saved DOM | Jev / materializations / batch closes | App SELECT / commit tags | Source reopens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Build | 3.948 / 213.321 s | 7.6 ms / 224.824 / 252.375 s | 5 / 14 / 1 | 1,108 / 110 | 2/2 |
+| Plan | 2.500 / 24.503 s | 326.0 ms / 33.715 / 33.715 s | 3 / 4 / 1 | 342 / 55 | 1/1 |
+| Play | 9.732 / 64.721 s | 13.3 ms / 85.499 / 85.499 s | 3 / 15 / 1 | 650 / 78 | 2/2 |
+
+The Build trace retained two named offer projection scopes totalling **2.837 s**. They include work outside the extent check. The pre-ready App and Jev unions reached **117.845 s** and **18.853 s** respectively, with **210.593 s** covered by the union of named App, Jev and other work. Nine original work intervals and 74 broader spans were absent. All App rows survived on all three surfaces. The three live traces locate work and establish functioning routes. The fixed pair establishes the removed work and exact model input parity. Live writer packet sizes and a controlled production effect size remain unavailable.
+
 ##### Writer admission timing
 
 Writer admission now retains exact App child intervals for native execution binding, Rules ledger load and preparation, Play owner verification, packet proof verification, Rules persistence, and Turn persistence. The shared and pending Build App operation rows use the existing bounded interval export. Plan's session calls the shared admission owner. A rejected packet retains the failed verification phase and skips both persistence phases. SELECTs and mutations can nest within the owner intervals, and the commit remains its own scope. Use the interval union for coverage and keep unassigned time explicit. [App admission owner](../../src/application_state/agent_conversation/service.py) · [Rules proof owner](../../src/application_state/agent_conversation/rules_authority_store.py)
