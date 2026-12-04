@@ -1075,6 +1075,62 @@ recovered none in a held shortlist projection. These checks establish the
 shortlist effect. The ordinary decision, writer-ready evidence and latency
 remain to be qualified. [Exact pins and retained replay](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7424616870)
 
+### Moving selected lexical search ahead of Graph reads
+
+Keep [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924) held.
+Its mixed-ballot draft ran selected lexical search before the first fresh
+Graph grant. In three ordinary Build requests, coverage rose from 8/18 to
+11/18, but Q06 and Q08 each lost one previously covered item. Every offered
+citation reopened in both arms. All candidate packets are still incomplete.
+
+| Case | Required evidence, retained → draft | Prior items lost / new | Exact citation reopens | Writer bytes | Jev calls / source grant groups | Dispatch → verified ready |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q03 | 0/5 → 3/5 | 0 / 3 | 337 → 275 | 174,616 → 129,242 | 7 / 8 → 4 / 4 | 17.954 → 10.230 s |
+| Q06 | 4/8 → 4/8 | 1 / 1 | 418 → 395 | 199,486 → 204,058 | 9 / 7 → 10 / 8 | 23.499 → 24.905 s |
+| Q08 | 4/5 → 4/5 | 1 / 1 | 539 → 256 | 257,978 → 171,198 | 9 / 8 → 9 / 8 | 26.098 → 20.827 s |
+
+The ordinary Build POST ran Jev `jev-1.14.0` with the same registered requests,
+request policy and writer disabled at local transport. The exact Core code,
+Graph revision, authority, source epoch and 464-passage publication matched.
+The retained runtime was `9df62ec3bdf`, captured at `24b2fa9136f`. The draft
+was `da26949802e`. Runtime revisions and live Jev decisions differ. Both arms
+have the same lexical search query digest in each case. First Jev dispatch
+fell between 232 and 346 ms in the draft, on the local request clock. The
+local writer transport receipt followed verified writer-ready in all three.
+The aggregate receipt preserves both boundaries, overlap-aware host intervals
+and App work counts from retained rows. App commit tags include read-only
+transactions and some host rows were dropped by retention. These results
+locate observed differences and leave the isolated timing effect of ordering
+unmeasured. [Aggregate replay receipt](evidence/shared-recap-mixed-ordinary-da26949802e.json)
+
+The [held ordering comparison](https://github.com/Drakosfire/DungeonMindBuddy/blob/da26949802e5a68f97f3ea64f5442ea33f13a0cc/Docs/Reports/evidence/shared-recap-mixed-ballot-prefix-use-9df62ec3bdf.json)
+kept all eight earlier required items and exposed five additional candidates
+when it held the original selections fixed. The ordinary replay delivered
+five newly covered items and exposed two separate loss boundaries:
+
+- **Q06 lost a source at lexical discovery.** The covering source appears in
+  the retained search catalog at sequence 20, reaches a direct-source grant
+  at 38, and reopens from the writer packet. It is absent from the draft search
+  catalog at 16. Neither a later direct read nor Graph support recovers its
+  exact range. The retained arm observed Graph support from that source before
+  search, but its earlier direct read opened a different source. Search starts
+  from the frozen admitted evidence projection. The earlier Graph observation
+  alone cannot explain the catalog difference.
+- **Q08 lost a Graph object selection.** Both settled queries include three
+  assertions that cover the lost item. Expanding the committed selection at
+  sequence 13 through the exact object catalog requests 578 assertions in the
+  retained arm and 219 in the draft. Those sets include all three covering
+  assertions and zero, respectively. The grant order changes after this
+  selection. The missing assertions were already outside the first read.
+
+Next, hold the exact committed selections fixed when checking what early
+lexical search changes in Q06's candidate scope. For Q08, compare the exact
+object offers and the evidence Jev saw before committing the different choice.
+Require each earlier covered item to survive alongside new evidence before
+running the full writer-off cohort. Keep the shared per-recap limit and exact
+authority checks in that comparison. The isolated fixture and its three test
+conversations were removed.
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.
@@ -1083,6 +1139,7 @@ Gold, prompts and campaign text stay local. Resolve the paths below beneath the 
 - Main Plan: under `.codex/aw-journal-evidence/DungeonMindBuddy/.lavish/shared-retrieval/`, use ordinary-main-q15.9uwF46 and ordinary-main-shared-q15.nXwgXA (qualification, manifest, revision, per-case capture and readback); ordinary-main-timing.7toF3R contains comparison.json and both writer CPU ledgers.
 - Serving: under that same root, ordinary-live-producer-q15.n71HeYOo contains retained-replay-findings.md, replay-retained-progress-final.json, append-validator-comparison.json and shared-append-next.md. Its merged-*-full-q15 directories each contain the per-case manifest, raw requests and readbacks. #5348's historical-coverage-mechanism.json binds the old writer requests and exact extents; #5374's retained-dispatched-jev-ballots.md indexes wire sizes. In merged-5376-full-q15.j_i4zgjj compare captures/Q09/Q09/{dispatch,context-ready,context-trace,detailed-host-trace}.json, missing-evidence-offer-read-audit.md and retained-latency-attribution.md.
 - Browser clock: `.codex/q01-browser-run.EQ7la7/capture/`, browser-timing.json plus the Q01 detailed host trace and context-ready record. Do not join its clock to a Build run.
+- Mixed recap ordering: in the Buddy worktree, `out/recap-mixed-ordinary.g1AmDb3y` holds the draft capture and `out/recap-registered-cohort.bwoj1637` holds the retained arm. In each `captures` directory, use Q03, Q06 and Q08 `context-{stop,trace,ready,request}.json`, the storage acquisition receipts, and `fresh-citation-readback.jsonl` to trace the committed choices and authenticated writer frame.
 
 For #5376 the persisted Q01/Q09 execution records contain **1/10 selection batches**, **40/117 body grants**, and **40/117 successful body observations** respectively. Writer authorization references 41/118 read events including one assertion observation each. Only Q01 has a batch-concluded event. Both histories end interrupted at the writer stop. Manifest file hashes and embedded raw-body hashes agree with the retained trace/history bytes. The SQL transaction totals for those turns are unknown. Counting 40 observations as 40 commits would undo the distinction the batching work introduced.
 
