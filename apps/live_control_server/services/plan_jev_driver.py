@@ -851,10 +851,7 @@ class PlanJevDriver:
         source_view = self.native_sources.projection_view() if isinstance(self.native_sources, NativeBodyNavigation) else None
         examined.extend(self.native_sources.examined(view=source_view) if source_view is not None
                         else self.native_sources.examined())
-        from application_state.agent_conversation.native_plan_assertions import (
-            NativeGraphQueryV4, NativePlanAssertionReadAuthorizedV1, object_record_catalog,
-        )
-        from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadAuthorizedV1
+        from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
         query = getattr(self.adapter, 'native_query', None)
         object_catalog = None
         if isinstance(query, NativeGraphQueryV4):
@@ -874,7 +871,10 @@ class PlanJevDriver:
         from application_state.agent_conversation.build_source_free import shared_build_page_catalog
         from application_state.agent_conversation.build_related_pages import RelatedPageRead, plan_handle
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
-        from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
+        from application_state.agent_conversation.native_plan_assertions import (
+            NativeGraphQueryV4, NativePlanAssertionReadAuthorizedV1, object_record_catalog,
+        )
+        from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadAuthorizedV1
         from application_state.agent_conversation.native_retrieval import (
             NativeReadBatchConcludedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
             NativeRetrievalSelectedV2, _current_selection_from_execution, retrieval_ballot_scope, source_expansion_handle,

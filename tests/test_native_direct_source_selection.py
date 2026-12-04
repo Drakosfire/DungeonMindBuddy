@@ -818,12 +818,14 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
     assert case.turn.status=='completed'
 
 
-@pytest.mark.parametrize('boundary', ['fresh', 'retained-selection', 'before-search-grant', 'after-search-grant'])
+@pytest.mark.parametrize('boundary', ['fresh', 'retained-selection', 'retained-graph-observation',
+    'retained-search-observation', 'before-search-grant', 'after-search-grant'])
 def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(
     publication_lane, tmp_path, monkeypatch, boundary,
 ):
     from application_state.agent_conversation.native_corpus import native_corpus_search_handle
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from apps.live_control_server.services.native_object_navigation import read_selected_objects
     from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
     from tests.test_surface_native_build_ordinary import _fresh_case
 
@@ -832,15 +834,19 @@ def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(
     capture_search = NativeBodyNavigation._capture_search
     resumed = []
 
-    if boundary == 'retained-selection':
+    if boundary.startswith('retained-'):
         advance = PlanJevDriver._settled_build_arguments
 
         def resume_without_volatile_dispatch(driver, previous):
             if previous is not None and not resumed:
                 handles = previous.selection_event.selected_handles
-                if (any(h.startswith('native-object:') for h in handles)
-                        and any(h.startswith('native-corpus-search:') for h in handles)):
+                search = next((h for h in handles if h.startswith('native-corpus-search:')), None)
+                if search is not None and any(h.startswith('native-object:') for h in handles):
                     resumed.append(previous.selection_event.event_id)
+                    if boundary == 'retained-graph-observation':
+                        read_selected_objects(driver.adapter, driver.adapter.native_query, handles)
+                    elif boundary == 'retained-search-observation':
+                        driver.native_sources.select((search,))
                     return advance(driver, None)
             return advance(driver, previous)
 
@@ -889,13 +895,17 @@ def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(
         assert retained.graph_context_execution.events == events
         return
     assert case.response.status_code == 200, case.response.text
-    if boundary == 'retained-selection':
+    if boundary.startswith('retained-'):
         assert resumed == [selection.event_id]
     search_grant, = grants
     search_observation, = [e for e in events if e.kind == 'native_body_search_observed_v1']
-    graph_grant = next(e for e in events if e.kind == 'native_plan_assertion_read_authorized_v1')
+    graph_grant, = [e for e in events if e.kind == 'native_plan_assertion_read_authorized_v1']
     direct_grant = next(e for e in events if e.kind == 'native_direct_source_authorized_v1')
-    assert selection.sequence < search_grant.sequence < search_observation.sequence < graph_grant.sequence
+    assert selection.sequence < search_grant.sequence < search_observation.sequence
+    if boundary == 'retained-graph-observation':
+        assert graph_grant.sequence < search_grant.sequence
+    else:
+        assert search_observation.sequence < graph_grant.sequence
     assert graph_grant.sequence < direct_grant.sequence
     assert search_observation.authorization_event_id == search_grant.event_id
     assert all(g.provider_attempt_id == selection.controller_attempt_id for g in (search_grant, graph_grant))
