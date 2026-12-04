@@ -863,6 +863,22 @@ across the two recaps. It used evaluation labels locally after capture. The
 cap and required evidence can coexist. Selection must preserve that evidence
 within the allowance on the registered cases and on an unseen recap.
 
+A tighter replay located the lexical loss. The 27 captured search passages
+formed one exact contiguous block in the acquisition ledger, after 35 prior
+range reads. The existing route shortlist nominated one missing passage,
+which fit at search entry but lost space to earlier passages from its recap.
+The other was a matching passage in the route's final session, below the
+32-passage cutoff. More free slots after refusals recovered neither. Replacing
+the single direct winner on each recap kept at most 6/8 with other reads fixed.
+
+Use the existing route matcher to prioritize a unique campaign and session
+window. Let origin and destination terms prioritize multiple exact endpoint
+passages within that window. A single-character interior hit stays in ordinary
+term order. On the same pinned term results and starting charges, this changes
+the simulated search from 27 ranges and 33,611 bytes to 28 ranges and 30,410
+bytes. Both missing items can reach the offer stage. This replay stops before
+the controller selects passages and establishes no writer-ready speedup.
+
 The same term check exposed a separate Core defect. Ordinary term nomination
 scanned 10 of 11 and 9 of 10 proof pins. Partitioning the same inputs exposed
 one oversized matching parent per source. Core charges nominal span widths

@@ -1,11 +1,38 @@
 """Scope navigation is reversible and independent of source/fact authority."""
 import pytest
-from apps.live_control_server.services.native_source_candidate_scope import post_cutoff_source_pairs, preferred_source_pairs
+from apps.live_control_server.services.native_source_candidate_scope import (
+    chronological_passage_handles, post_cutoff_source_pairs, preferred_source_pairs,
+)
 
 
 def display(campaign='longmont-c1', session='session-8', **changes):
     return dict(kind='recap', status='available', origin_matches_current_metadata=True,
         campaign_id=campaign, session_id=session, label=f'{campaign} {session}', **changes)
+
+
+def test_route_window_preserves_split_endpoint_passages_and_substantive_interior():
+    hits = {
+        'opening': {'observatory', 'courtyard'}, 'other_departure': {'observatory', 'courtyard'},
+        'journey': {'crossing'}, 'possessive_only': {'s'}, 'closing': {'ferry', 'dock'},
+        'arrival': {'ferry'}, 'same_session_noise': {'crossing'}, 'later': {'ferry'},
+    }
+    addresses = dict(zip(hits, (4, 4, 5, 5, 6, 6, 6, 7), strict=True))
+    displays = {session: display('coast-c1', f'session-{session}') for session in range(4, 8)}
+    question = "Trace the route from the observatory courtyard to the ferry dock."
+    assert chronological_passage_handles(question, hits, addresses, displays) == {
+        'opening', 'other_departure', 'journey', 'closing', 'arrival',
+    }
+
+
+def test_equal_route_windows_in_distinct_campaigns_leave_lexical_order_alone():
+    hits = {'first_a': {'orchard'}, 'last_a': {'watch', 'tower'},
+            'first_b': {'orchard'}, 'last_b': {'watch', 'tower'}}
+    addresses = {name: name for name in hits}
+    displays = {'first_a': display('coast-c1', 'session-4'), 'last_a': display('coast-c1', 'session-5'),
+                'first_b': display('coast-c2', 'session-4'), 'last_b': display('coast-c2', 'session-5')}
+    assert chronological_passage_handles(
+        'Trace the path from the orchard to the watch tower.', hits, addresses, displays,
+    ) == set()
 
 
 @pytest.mark.parametrize('question,expected', [

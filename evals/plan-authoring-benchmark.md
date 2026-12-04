@@ -13,6 +13,8 @@ The [bounded recap geometry check](../tests/test_native_corpus_source_access.py)
 
 The [named recap passage checks](../tests/test_native_direct_source_selection.py) exercise a direct registered recap choice and the shared lexical choice. Direct selection contributes one matched published passage. Lexical discovery nominates published spans from the named revision, preserves other eligible sources, and reopens the selected spans after the durable section grant. Verify that missing coverage is explicit and that saved citations reopen the exact UTF-8 bytes without a whole-source read of the named recap.
 
+The [route window checks](../tests/test_native_source_candidate_scope.py) keep separate exact passages for the endpoints of one verified route. A single-character interior match keeps its ordinary lexical rank. When two campaign or session windows tie, leave the ordinary priority in place. Qualify used evidence after the existing durable section grants and shared recap cap.
+
 The [grouped source progress check](../tests/test_agent_context_trace_collector.py) verifies one ordered queued append for a committed group and a live label when each item starts. On interruption only the settled prefix can be marked read. Compare source progress App operations separately from the durable grants and outcomes.
 
 The [writer selection prefix check](../Docs/Design/DECISION-action-and-retrieval.md#reuse-the-locked-prefix-for-writer-selection) compares the authorization and closure suffixes against the full codec and refuses mutation by an open callback after the exact selection proof.

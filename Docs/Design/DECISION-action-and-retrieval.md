@@ -93,6 +93,14 @@ Count acquired recap bytes across all source and Graph reads in the
 turn. Qualify evidence survival and exact reopening as well as the removed
 reads. Moving the same scan into PostgreSQL increased fixed-input nomination
 time. [Matched timings and retained term parity](../Reports/REPORT-retrieval-rebuilds.md#compute-literal-passage-terms-at-publication)
+
+For an explicit route question, rank the verified campaign and session window
+before opening its passages. Multiple exact passages may hold the landmarks
+at one endpoint. A single-character interior match keeps its ordinary lexical
+rank. Tied windows keep the ordinary order. This changes which pins can reach
+the existing search cutoff and leaves the same source authority, grants, and
+shared recap allowance in force. [Fixed shortlist replay](../Reports/REPORT-retrieval-rebuilds.md#the-cumulative-recap-cap-held-and-q09-lost-evidence)
+
 The prepared reader is live for the already published ranges. The ordinary
 checks separate component savings from the full-turn timing and retain the
 interrupted Build attempt. [Serving trace and remaining gates](../Reports/REPORT-retrieval-rebuilds.md#ordinary-turns-after-the-term-cutover)
