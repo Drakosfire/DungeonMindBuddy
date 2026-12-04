@@ -2286,8 +2286,7 @@ async function worldTurnIdempotencyKey(worldId: string, turnId: string): Promise
 async function confirmedReadOnlyTurn(page: WorldAgentConversationHistoryResponse, stored: StoredPendingPlayTurn) {
   const request = stored.request;
   if (page.world_id !== request.owner_scope.world_id || page.conversation_state !== "active"
-    || page.active_conversation_id !== page.conversation_id
-    || (stored.originConversationId && stored.originConversationId !== page.conversation_id)) return null;
+    || page.active_conversation_id !== page.conversation_id) return null;
   const key = await worldTurnIdempotencyKey(request.owner_scope.world_id, request.turn_id);
   const matching = page.turns.filter(turn => {
     const basis = turn.provenance.primary_work;
@@ -3234,10 +3233,11 @@ export function WorldPlanAgentConversation({
     stored: StoredPendingPlayTurn;
     conversationId: string;
   }[]>([]);
-  const checkingReadOnly = useMemo(() => observedReadOnlyRecoveries.filter(recovery =>
-    recovery.stored.request.owner_scope.world_id === verifiedWorldId
-    && recovery.conversationId === history?.conversation_id),
-  [observedReadOnlyRecoveries, verifiedWorldId, history?.conversation_id]);
+  const worldReadOnlyRecoveries = useMemo(() => observedReadOnlyRecoveries.filter(recovery =>
+    recovery.stored.request.owner_scope.world_id === verifiedWorldId),
+  [observedReadOnlyRecoveries, verifiedWorldId]);
+  const checkingReadOnly = useMemo(() => worldReadOnlyRecoveries.filter(recovery =>
+    recovery.conversationId === history?.conversation_id), [worldReadOnlyRecoveries, history?.conversation_id]);
   const [keptTurns, setKeptTurns] = useState<{world: string; items: StoredPendingPlayTurn[]; issues: number} | null>(null);
   function refreshKeptTurns(world: string) {
     try { setKeptTurns({world, ...readKeptTurns(world)}); }
@@ -3703,10 +3703,17 @@ export function WorldPlanAgentConversation({
         conversationId: stored.originConversationId ?? ("build_draft_context" in stored.request
           ? stored.request.build_draft_context?.conversation_id ?? null : null),
       }], pendingReadStartedAt);
-      if (stored?.originConversationId) {
-        const recovery = {stored, conversationId: stored.originConversationId};
-        setObservedReadOnlyRecoveries(current => current.some(item => item.stored.request.turn_id === recovery.stored.request.turn_id)
-          ? current : [...current, recovery]);
+      const recoveries = [stored, ...readKeptTurns(verifiedWorldId).items].flatMap(item =>
+        item?.originConversationId ? [{stored: item, conversationId: item.originConversationId}] : []);
+      if (recoveries.length) {
+        setObservedReadOnlyRecoveries(current => {
+          const byTurn = new Map(current.map(item => [item.stored.request.turn_id, item]));
+          for (const recovery of recoveries) {
+            const id = recovery.stored.request.turn_id;
+            if (!byTurn.has(id)) byTurn.set(id, recovery);
+          }
+          return [...byTurn.values()];
+        });
       }
       if (stored) sharedConversation?.setPendingTurn((current) => current ?? { surface: stored.request.surface.surface_id, turnId: stored.request.turn_id });
     } catch (reason) {
@@ -3799,8 +3806,7 @@ export function WorldPlanAgentConversation({
         const keys = new Set<string>();
         const finishCorrelation = observe?.("pending-correlation");
         if (pendingPlayTurn) { const key = await pendingKey(pendingPlayTurn.request.turn_id); if (key) keys.add(key); }
-        const recovering = checkingReadOnly.filter(item => item.conversationId === metadata.conversation_id);
-        for (const {stored} of recovering) {
+        for (const {stored} of worldReadOnlyRecoveries) {
           const key = await pendingKey(stored.request.turn_id);
           if (key) keys.add(key);
         }
@@ -3814,7 +3820,7 @@ export function WorldPlanAgentConversation({
           // The light row owns live activity. Only terminal receipts can settle recovery.
           if (row.lifecycle_status === "accepted" || row.lifecycle_status === "running") continue;
           const exactPendingTurn = row.turn_id === pendingPlayTurn?.request.turn_id
-            || recovering.some(item => row.turn_id === item.stored.request.turn_id);
+            || worldReadOnlyRecoveries.some(item => row.turn_id === item.stored.request.turn_id);
           if ((!exactPendingTurn && !keys.has(row.idempotency_key))
             || page.turns.some(turn => sameSavedMessage(turn, row))) continue;
           const full = await readExactMessageTurn(metadata, row, controller.signal, observe);
@@ -3854,9 +3860,9 @@ export function WorldPlanAgentConversation({
           }
 
         }
-        const settled = new Set<(typeof checkingReadOnly)[number]>();
-        for (const item of checkingReadOnly) {
-          if (item.conversationId === page.conversation_id && await confirmedReadOnlyTurn(page, item.stored)) settled.add(item);
+        const settled = new Set<(typeof worldReadOnlyRecoveries)[number]>();
+        for (const item of worldReadOnlyRecoveries) {
+          if (await confirmedReadOnlyTurn(page, item.stored)) settled.add(item);
         }
         if (!active || generation !== historyGenerationRef.current) return;
         if (settled.size) setObservedReadOnlyRecoveries(current => current.filter(item => !settled.has(item)));
@@ -3967,7 +3973,7 @@ export function WorldPlanAgentConversation({
     return () => { if (historyReadBusy.current === generation) historyReadBusy.current = null; active = false;
       observedRefresh?.finish("aborted"); controller.abort(); olderHistoryReadRef.current?.abort(); };
   }, [historyRequested, scopeKey, scopeMatches, verifiedWorldId, documentId, historyRefreshNonce, sharedConversation?.historyRefreshNonce,
-    sharedConversation?.pendingTurn?.surface, pendingPlayTurn?.serialized, isReadOnly, visible, checkingReadOnly]);
+    sharedConversation?.pendingTurn?.surface, pendingPlayTurn?.serialized, isReadOnly, visible, worldReadOnlyRecoveries]);
 
   useEffect(() => {
     if (verifiedWorldId !== worldId || !sharedConversation?.pendingTurn) return;

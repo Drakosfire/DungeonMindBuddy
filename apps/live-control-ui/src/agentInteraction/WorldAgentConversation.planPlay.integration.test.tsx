@@ -2753,6 +2753,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
     if (reload) {
       await screen.findByText("Part of a Play reply.");
       mounted.unmount();
+      const reopened = render(<Harness initial="play" />);
+      fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+      const request = vi.mocked(postWorldPlayAgentTurn).mock.calls[0]![0];
+      await waitFor(() => expect(localStorage.getItem(canonicalPendingKey(WORLD, request.turn_id))).toBeNull());
+      const retained = `${legacyPendingKey(WORLD)}:retained:${request.turn_id}`;
+      expect(localStorage.getItem(retained)).not.toBeNull();
+      reopened.unmount();
       render(<Harness initial="play" />);
       fireEvent.click(await screen.findByRole("button", {name:"Open"}));
     }
