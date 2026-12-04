@@ -2231,7 +2231,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
   });
 
-  it.each(["terminal", "history", "disconnect"])("settles a visible Build reply after %s", async arrival => {
+  it.each(["terminal", "history", "disconnect", "disconnect with scrollback"])("settles a visible Build reply after %s", async arrival => {
     const historyFirst = arrival === "history";
     let resolve!: (response: Awaited<ReturnType<typeof postWorldBuildAgentTurn>>) => void;
     let reject!: (reason: Error) => void;
@@ -2260,6 +2260,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(performance.getEntriesByName("buddy-reply:build:first-reply-render")).toHaveLength(1));
 
     expect(screen.getByText("A lantern lights the path").closest(".world-plan-agent-conversation__message--assistant")).toBe(preview);
+    const viewport = screen.getByLabelText("Conversation messages");
+    if (arrival === "disconnect with scrollback") {
+      Object.defineProperty(viewport, "scrollHeight", {value: 900});
+      Object.defineProperty(viewport, "clientHeight", {value: 200});
+      viewport.scrollTop = 700;
+      fireEvent.scroll(viewport);
+    }
     geometry.mockRestore();
 
     const context = structuredClone(pendingBuildWire);
@@ -2285,10 +2292,14 @@ describe("one App-level World conversation host across Plan and Play", () => {
     let savedAnswer = "Saved Build answer";
     const savedHistory = (): WorldAgentConversationHistoryResponse => ({...history(), schema:"dmb_agent_conversation_history_v3",
       turns:[{...saved, assistant_text:savedAnswer, turn_id:"44444444-4444-4444-8444-444444444444", user_text:request.message, idempotency_key}]});
-    if (arrival === "disconnect") {
+    if (arrival.startsWith("disconnect")) {
       await act(async () => reject(new Error("Lost connection")));
       await waitFor(() => expect(screen.queryByText("A lantern lights the path")).not.toBeInTheDocument());
       await screen.findByText("The reply was interrupted. Your request was saved.");
+      if (arrival === "disconnect with scrollback") {
+        viewport.scrollTop = 75;
+        fireEvent.scroll(viewport);
+      }
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(savedHistory());
       fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));
       await waitFor(() => {
@@ -2296,6 +2307,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
           .toHaveAttribute("data-build-reply-reading-space");
         expect(screen.queryByText("The reply was interrupted. Your request was saved.")).not.toBeInTheDocument();
       });
+      if (arrival === "disconnect with scrollback") {
+        await screen.findByRole("button", {name: /jump to latest/i});
+        expect(viewport.scrollTop).toBe(75);
+      }
       expect(screen.getAllByText(savedAnswer)).toHaveLength(1);
       expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
       return;
