@@ -242,6 +242,55 @@ Q09 nomination separately. Keep the writer-off cohort and end-to-end latency
 gate open.
 [Signed-in traces and limits](https://github.com/Drakosfire/DungeonMindBuddy/pull/5873#issuecomment-7404557590)
 
+### Named recap lexical discovery uses published ranges
+
+Buddy #5875 is live on `c751a5269b81`. The named recap leaves the ordinary
+full-body discovery batch. Search opens published ranges, and a selected run
+reopens the exact pins after App commits section grants. The focused ordinary
+Build fixture records one search, two grants, two exact observations and one
+selected Core batch. Its saved citation reopens the exact bytes. The
+129-candidate check verifies interleaving across named sources and partial
+coverage at the cap.
+[Buddy change and review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5875#issuecomment-7404971885) · [Serving receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47291685673)
+
+The same Session 5 question in fresh signed-in Build, Plan and Play chats
+again saved an exact published citation and reopened its supporting text
+after reload. The lexical route observed three named published sections in
+Build, two in one group in Plan, and three across two groups in Play. Build
+also read an unrelated legacy section. That route still has whole-body
+discovery for sources outside the named scope.
+
+| Ordinary turn on #5875 | Send → dispatch | Send → context ready received | Send → first usable | Send → saved render | Jev calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Build | 6.2 ms | 49.571 s | 57.143 s | 68.490 s | 5 |
+| Plan | 215.6 ms | Unobserved | 37.538 s | 37.538 s | 3 |
+| Play | 4.4 ms | Unobserved | 44.543 s | 44.543 s | 4 |
+
+Compared with the fresh #5873 observations, Build was 13.20 s later to
+browser context ready and 21.607 s later to saved render. Plan saved 5.794 s
+sooner. Play saved 7.045 s later and made one extra Jev call. Both Build
+turns made five calls. On the execution trace clock, the selected section
+observations moved from 26.0 s to 34.5 s, and the fifth Jev authorization
+moved from 28.1 s to 39.7 s. These trace markers fall within the same turns
+as the browser measurements. Changed provider responses and selected work
+leave the Build and Play increases unattributed. The live checks used the
+normal writer.
+[Signed-in traces and observed timing differences](https://github.com/Drakosfire/DungeonMindBuddy/pull/5875#issuecomment-7405210434)
+
+One local writer-off Build pair used the same fixture question and scripted
+Jev policy. The first arm used the legacy full-body route by turning off
+named passage routing in the fixture. The bounded arm ran second. Both made
+five Jev calls and selected two reads containing the supporting fact. The
+first two exact Jev requests matched. The later requests, excerpt digests,
+and some fixture IDs differed. Writer packets were 7,735 and 7,757 bytes.
+Dispatch to verified writer-ready was 1,449.18 and 1,243.13 ms. The adapter
+used in-memory Core and did not retain first-Jev or SQL timing. This ordered
+pair exercised the changed route with writer transport stopped. It leaves the
+live timing differences unattributed. Keep #5875 out of the qualified latency
+baseline while those differences are isolated. The writer-off cohort gate
+stays open.
+[Local pair and measurement limits](https://github.com/Drakosfire/DungeonMindBuddy/pull/5875#issuecomment-7405267743)
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph
