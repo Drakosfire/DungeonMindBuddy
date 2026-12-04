@@ -56,6 +56,23 @@ def _copied_heading_data():
     return packets, manifest
 
 
+def _review_bundle_data():
+    packets, manifest = _copied_heading_data()
+
+    def span(packet, number, role):
+        lines = packet["source_text"].splitlines(keepends=True)
+        start = len("".join(lines[:number - 1]).encode())
+        text = lines[number - 1].rstrip("\r\n").encode()
+        return {"pdf_page": packet["pdf_page"], "line": number, "start_byte": start,
+                "end_byte": start + len(text), "sha256": sha256(text).hexdigest(), "role": role}
+
+    bundle = {"id": "host-review-1", "kind": "selection_context", "owner": ["Wick"],
+              "primary": span(packets[1], 5, "printed_heading"),
+              "context": [span(packets[0], 3, "prior_condition")]}
+    manifest["pages"]["7"]["review_bundles"] = [bundle]
+    return packets, manifest, bundle
+
+
 def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, monkeypatch):
     import argparse
     import json
@@ -65,7 +82,7 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
 
     from evals import rules_pilot_mechanics as pilot
 
-    packets, manifest = _copied_heading_data()
+    packets, manifest, bundle = _review_bundle_data()
     sources = tmp_path / "packets.json"
     sources.write_text(json.dumps(packets))
     citations = tmp_path / "citations.json"
@@ -80,6 +97,9 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
             called.append(stage)
             assert "rulebook:6" not in user_content
             assert "owner_origin" not in user_content
+            assert bundle["id"] not in user_content
+            assert "prior_condition" not in user_content
+            assert "Casting: One Action." not in user_content
             parsed = {"rules": [
                 {"subject": "Lantern", "evidence_lines": [999]},
                 {"subject": "Lantern", "evidence_lines": [1, 3]},
@@ -122,6 +142,11 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
     assert (owner["pdf_page"], owner["line"], owner["source_artifact_id"]) == (6, 1, "rulebook:6")
     assert owner["sha256"] == sha256(b"## Lantern").hexdigest()
     assert receipt["owner_context"][1]["owner_context"] == []
+    review, = receipt["source_review"]
+    assert review["id"] == bundle["id"]
+    assert review["primary"]["text"] == "## Wick"
+    assert review["context"][0]["text"] == "Casting: One Action."
+    assert [(proof["pdf_page"], proof["line"]) for proof in [review["primary"], *review["context"]]] == [(7, 5), (6, 3)]
     pilot.main()
     assert called == ["mechanics"]
     output = tmp_path / "mechanics-page-007.json"
@@ -130,7 +155,8 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
     assert json.loads(output.read_text()) == receipt
     assert called == ["mechanics"]
     output.unlink()
-    citations.write_text(json.dumps(manifest, indent=2))
+    bundle["kind"] = "changed_review_disposition"
+    citations.write_text(json.dumps(manifest))
     with pytest.raises(SystemExit, match="2"):
         pilot.main()
     assert called == ["mechanics"]
@@ -152,4 +178,28 @@ def test_physical_origin_refuses_wrong_source_identity_and_wrong_heading():
     assert citations.owner_proof(7, 1, "Lantern") == (None, "owner origin does not match the physical heading")
     manifest["pages"]["6"]["source_artifact_id"] = "another-artifact-with-identical-bytes"
     with pytest.raises(ValueError, match="source mismatch for PDF page 6"):
+        PhysicalCitationIndex(packets, manifest, [7])
+
+
+def test_source_review_preflights_cross_page_context_and_refuses_forged_spans():
+    import pytest
+
+    from evals.rules_pilot_citations import PhysicalCitationIndex
+
+    packets, manifest, bundle = _review_bundle_data()
+    # Remove the old copied-heading path so page 6 is reachable only via the new bundle.
+    manifest["pages"]["7"]["lines"]["1"] = {"pdf_pages": [7], "structural_path": ["Lantern"]}
+    assert PhysicalCitationIndex(packets, manifest, [7]).review[7][0]["context"][0]["pdf_page"] == 6
+    with pytest.raises(ValueError, match="Missing physical citation input for PDF page 6"):
+        PhysicalCitationIndex(packets[1:], manifest, [7])
+
+    context = bundle["context"][0]
+    context["sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="Source review span hash mismatch"):
+        PhysicalCitationIndex(packets, manifest, [7])
+    context["start_byte"] = 0
+    with pytest.raises(ValueError, match="Unproven source review span"):
+        PhysicalCitationIndex(packets, manifest, [7])
+    context["start_byte"] = True
+    with pytest.raises(ValueError, match="Malformed source review span"):
         PhysicalCitationIndex(packets, manifest, [7])

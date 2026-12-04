@@ -146,6 +146,8 @@ def propose(packet, args):
     if citations is not None:
         valid, rejected, bindings, contexts = citations.route(page, valid, bindings, rejected)
         citation_fields.update(physical_citation_input=identity, owner_context=contexts)
+        if citations.review[page]:
+            citation_fields["source_review"] = citations.review[page]
     result["rules"] = valid
     record = {"page": page, "model": DEEPSEEK_FLASH, "elapsed_s": raw["elapsed_s"],
               "usage": raw["usage"], "proposals": result,
