@@ -173,7 +173,6 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  async function applyBulk(plan:BulkConversationPlan|null){
   if(!onBulkLifecycle||!plan||plan.worldId!==worldId||!pointer||bulkInFlight.current||
    continueInFlight.current||continueDisabledReason||pendingResume.current)return;
-  if(plan.operation==='delete'&&filter!=='trashed')return;
   const owner=scope.current;
   setDeletePlan(null);
   if(!bulkRetry)setBulkResult(null);
@@ -202,11 +201,10 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  },[lifecycleNotice,continuing,bulkOperation,bulkMode,bulkBusy,bulkResult]);
  const ownDetail=detail?.world_id===worldId?detail:null;
  const libraryBusy=continuing||bulkBusy;
- const bulkAction=filter==='trashed'?'restore':'trash';
- const bulkActionLabel=bulkAction==='restore'?'Restore selected':'Move selected to Trash';
  const appliedLabel=bulkOperation==='delete'?'permanently deleted':bulkOperation==='restore'?'restored':'moved to Trash';
- const batchDisabled=libraryBusy||!pointer||Boolean(continueDisabledReason)||Boolean(pendingResume.current);
- const confirmPlan=deletePlan?.worldId===worldId&&filter==='trashed'?deletePlan:null;
+ const lifecycleDisabled=libraryBusy||!pointer||Boolean(continueDisabledReason);
+ const batchDisabled=lifecycleDisabled||Boolean(pendingResume.current);
+ const confirmPlan=deletePlan?.worldId===worldId?deletePlan:null;
  return createPortal(<dialog ref={dialog} className="conversation-library" aria-label="Conversations" onKeyDown={event=>{
   if(!confirmPlan&&event.key==='Escape'&&actionMenu.current?.open){event.preventDefault();event.stopPropagation();actionMenu.current.open=false;actionMenu.current.querySelector('summary')?.focus();}
  }} onCancel={event=>{event.preventDefault();if(!bulkBusy&&!bulkRetry)onClose();}}>
@@ -220,9 +218,9 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
     }}>{bulkMode?'Done selecting':'Select conversations'}</button>
     {bulkMode&&<>
      <p role="status">{bulkSelection.size} selected in {filter==='trashed'?'Trash':filter==='explicitly_archived'?'Archived':'Recent'}</p>
-     {!bulkRetry&&<button type="button" disabled={batchDisabled||!bulkSelection.size}
-      onClick={()=>void applyBulk(makePlan(bulkAction,bulkSelection))}>{bulkActionLabel}</button>}
      {filter==='trashed'&&!bulkRetry&&<button type="button" disabled={batchDisabled||!bulkSelection.size}
+      onClick={()=>void applyBulk(makePlan('restore',bulkSelection))}>Restore selected</button>}
+     {!bulkRetry&&<button type="button" disabled={batchDisabled||!bulkSelection.size}
       onClick={()=>setDeletePlan(makePlan('delete',bulkSelection))}>Delete selected permanently</button>}
     </>}
     {bulkRetry&&<>
@@ -256,17 +254,17 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
     <div className="conversation-library__heading"><h3 title={ownDetail.title}>{ownDetail.title}</h3><p>{ownDetail.status==='active'?'Current conversation':ownDetail.status==='trashed'?'In Trash':ownDetail.library_archived?'Archived conversation':'Saved conversation'} · Read-only transcript</p></div>
     <div className="conversation-library__actions">
      {onContinue&&ownDetail.status==='archived'&&<button type="button" className="conversation-library__primary" aria-label="Continue conversation" title={continueDisabledReason??'Your unsent message and references are kept. Saved pages and previous actions stay unchanged.'} disabled={loading||libraryBusy||bulkMode||!pointer||Boolean(continueDisabledReason)} onClick={()=>void continueSelected()}>{continuing?'Continuing…':'Continue conversation'}</button>}
-     {onLifecycle&&ownDetail.status==='trashed'&&<button type="button" className="conversation-library__primary" disabled={loading||batchDisabled||bulkMode||Boolean(bulkRetry)} onClick={()=>void continueSelected('restore')}>{continuing?'Restoring…':'Restore conversation'}</button>}
+     {onLifecycle&&ownDetail.status==='trashed'&&<button type="button" className="conversation-library__primary" disabled={loading||lifecycleDisabled||bulkMode||Boolean(bulkRetry)||Boolean(pendingResume.current
+       && (pendingResume.current.conversation_id!==ownDetail.conversation_id||pendingOperation.current!=='restore'))} onClick={()=>void continueSelected('restore')}>{continuing?'Restoring…':'Restore conversation'}</button>}
      <details key={`${worldId}:${ownDetail.conversation_id}`} ref={actionMenu} className="conversation-library__action-menu"><summary aria-label="Conversation actions" title="Conversation actions">•••</summary><div className="conversation-library__menu">
       <button type="button" disabled={loading||libraryBusy} onClick={()=>{setRenaming(true);if(actionMenu.current)actionMenu.current.open=false;}}>Rename conversation</button>
-      {onBulkLifecycle&&filter==='trashed'&&ownDetail.status==='trashed'&&<button type="button"
+      {onBulkLifecycle&&<button type="button"
        disabled={loading||batchDisabled||bulkMode||Boolean(bulkRetry)} onClick={()=>
         setDeletePlan(makePlan('delete',new Map([[ownDetail.conversation_id,ownDetail.title]])))}>
        Delete permanently
       </button>}
       <fieldset className="conversation-library__exports" disabled={loading||libraryBusy}><ConversationExport key={`${worldId}:${ownDetail.conversation_id}`} worldId={worldId} conversationId={ownDetail.conversation_id}/></fieldset>
       {onLifecycle&&ownDetail.status!=='trashed'&&!ownDetail.library_archived&&<button type="button" disabled={loading||libraryBusy||bulkMode||!pointer||Boolean(continueDisabledReason)} onClick={()=>void continueSelected('archive')}>Archive conversation</button>}
-      {onLifecycle&&ownDetail.status!=='trashed'&&<div className="conversation-library__trash-action"><button type="button" disabled={loading||libraryBusy||bulkMode||!pointer||Boolean(continueDisabledReason)} onClick={()=>void continueSelected('trash')}>{continuing?'Updating…':'Move to Trash'}</button><p>Recoverable in Trash. Saved pages are kept.</p></div>}
      </div></details>
     </div>
     {continueDisabledReason&&<p className="conversation-library__availability" role="status">{continueDisabledReason}</p>}

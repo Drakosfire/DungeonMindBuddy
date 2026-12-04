@@ -200,6 +200,38 @@ def test_lifecycle_auth_and_exact_target(client, monkeypatch, operation):
     assert native.call_args.kwargs == {"restore": operation == "restore"}
 
 
+def test_direct_delete_replays_receipt_after_deferred_cleanup(client, application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation.types import ConversationCommand
+    from application_state.errors import ApplicationStateUnavailableError
+
+    service = AgentConversationService()
+    created = service.new_conversation(ConversationCommand(
+        world_id="world-one", command_id=uuid4(), expected_pointer_revision=0,
+        expected_active_conversation_id=None,
+    ))
+    cid = str(created.conversation_id)
+    command_id = str(uuid4())
+    body = dict(world_id="world-one", conversation_id=cid, command_id=command_id,
+                expected_pointer_revision=created.pointer_revision, expected_active_conversation_id=cid)
+    cleanup = Mock(side_effect=[ApplicationStateUnavailableError("Deletion is finishing."), None])
+    monkeypatch.setattr(routes, "finish_conversation_erasure", cleanup)
+    monkeypatch.setattr(routes, "_conversation_service", lambda _request: service)
+    path = f"/api/live/agent/worlds/world-one/conversations/{cid}/delete"
+
+    assert client.client.post(path, json={**body, "conversation_id": str(uuid4())}).status_code == 422
+    cleanup.assert_not_called()
+    first = client.client.post(path, json=body)
+    assert first.status_code == 503
+    assert service.get_world_pointer("world-one").active_conversation_id is None
+    retry = client.client.post(path, json=body)
+    assert retry.status_code == 200
+    assert retry.json()["command_id"] == command_id
+    assert retry.json()["pointer_revision"] == created.pointer_revision + 1
+    assert retry.json()["active_conversation_id"] is None
+    assert cleanup.call_count == 2
+
+
 def test_message_preview_is_scoped_and_does_not_request_execution_details(client):
     cid = uuid4()
     url = f"/api/live/agent/worlds/world-one/conversations/{cid}/messages"

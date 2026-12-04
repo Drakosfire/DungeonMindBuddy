@@ -75,6 +75,11 @@ it('validates that permanent deletion preserves the current conversation pointer
  const receipt={world_id:'world',conversation_id:cid,command_id:tid,command_kind:'delete',active_conversation_id:tid,pointer_revision:5,recorded_at:'2026-11-05T12:00:00Z'};
  response(receipt);expect(await changeConversationLifecycle(command,'delete')).toEqual(receipt);
  response({...receipt,active_conversation_id:null});await expect(changeConversationLifecycle(command,'delete')).rejects.toThrow('lifecycle');
+ const activeCommand={...command,expected_active_conversation_id:cid};
+ response({...receipt,active_conversation_id:null});
+ expect((await changeConversationLifecycle(activeCommand,'delete')).active_conversation_id).toBeNull();
+ response({...receipt,active_conversation_id:cid});
+ await expect(changeConversationLifecycle(activeCommand,'delete')).rejects.toThrow('lifecycle');
 });
 
 it('accepts exact saved-message previews but never full-detail metadata in that contract',async()=>{
