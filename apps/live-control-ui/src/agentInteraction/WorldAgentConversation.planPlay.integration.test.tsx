@@ -720,8 +720,21 @@ describe("one App-level World conversation host across Plan and Play", () => {
           primary_work: { ...saved.provenance.primary_work, kind: "build" as const, object_id: "source-one" } } };
       current = history([{ ...correlated, lifecycle_status: "running", assistant_text: "" }]);
       await act(async () => finish(new TypeError('Network connection lost')));
-      await screen.findByText('Connection interrupted. Buddy is checking for the saved reply.');
+      await screen.findByText('Connection interrupted. Showing retrieval events received so far.');
       await screen.findByRole('region', { name: 'Live retrieval trail' });
+      fireEvent.click(screen.getByRole('button', {name:'Collapse retrieval trail'}));
+      fireEvent.click(screen.getByRole('button', {name:'Trace · Retrieval trail'}));
+      expect(await screen.findByRole('region', {name:'Live retrieval trail'})).toBeVisible();
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        fireEvent(window, new Event('offline'));
+        expect(await screen.findByText("You're offline. Buddy will check saved history when you reconnect.")).toBeVisible();
+        expect(screen.getByText('Connection interrupted. Showing retrieval events received so far.')).toBeVisible();
+        expect(screen.queryByText('Buddy is checking saved history for this reply.')).not.toBeInTheDocument();
+      } finally {
+        online.mockRestore();
+      }
+      fireEvent(window, new Event('online'));
       current = history([correlated]);
       await screen.findByText('Recovered Mossglade reply.', {}, {timeout: 6000});
     } else await act(async () => finish(new LiveApiError('Source changed', 422, { code: 'build_editor_context_changed' })));
@@ -1220,11 +1233,21 @@ describe("one App-level World conversation host across Plan and Play", () => {
     render(<Harness initial={surface} buildBridge={surface==='build'?retryBridge():undefined}/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
-    fireEvent.change(input,{target:{value:'First question'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    fireEvent.change(input,{target:{value:'First question'}});
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled());
+    fireEvent.click(screen.getByRole('button',{name:'Send message'}));
     await waitFor(()=>expect(send).toHaveBeenCalledTimes(1));
     const first=send.mock.calls[0]![0],retained=`${legacyPendingKey(WORLD)}:retained:${first.turn_id}`;
     await waitFor(()=>expect(localStorage.getItem(retained)).not.toBeNull());
     expect(await screen.findByText('Buddy is checking saved history for this reply.')).toHaveAttribute('role', 'status');
+    let historyReadStarted = false;
+    vi.mocked(getWorldAgentConversationHistory).mockImplementation(() => {
+      historyReadStarted = true;
+      return new Promise(() => {});
+    });
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => expect(historyReadStarted).toBe(true),{timeout:4500});
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history());
     fireEvent.change(input,{target:{value:'A different question'}});
     await waitFor(()=>expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled());
     expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument();
@@ -1243,6 +1266,33 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(JSON.parse(localStorage.getItem(retained)!).request).toEqual(first);
     const second=send.mock.calls[1]![0];
     await waitFor(()=>expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${second.turn_id}`)).not.toBeNull());
+  });
+
+  it.each([403, 503])("handles a %s recovery read without resending the interrupted Play request", async status => {
+    vi.mocked(postWorldPlayAgentTurn).mockRejectedValueOnce(new TypeError("Connection lost"));
+    render(<Harness initial="play"/>);
+    fireEvent.click(await screen.findByRole("button", {name:"Open", exact:true}));
+    const input = screen.getByLabelText("Message DungeonBuddy");
+    const send = screen.getByRole("button", {name:"Send message"});
+    fireEvent.change(input, {target:{value:"Interrupted question"}});
+    await waitFor(()=>expect(send).toBeEnabled());
+    fireEvent.click(send);
+    await screen.findByText("Buddy is checking saved history for this reply.");
+    let readFailed = false;
+    vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => {
+      readFailed = true;
+      throw new LiveApiError("Recovery read failed", status);
+    });
+    fireEvent(window, new Event("focus"));
+    await waitFor(()=>expect(readFailed).toBe(true),{timeout:4500});
+    fireEvent.change(input, {target:{value:"Different question"}});
+    if (status === 403) {
+      await waitFor(()=>expect(send).toBeDisabled());
+    } else {
+      expect(send).toBeEnabled();
+      expect(screen.queryByText("Recovery read failed")).not.toBeInTheDocument();
+    }
+    expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
   });
 
   it('settles a completed Plan request without browser locks', async () => {

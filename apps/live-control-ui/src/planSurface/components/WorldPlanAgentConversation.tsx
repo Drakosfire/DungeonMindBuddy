@@ -3803,7 +3803,11 @@ export function WorldPlanAgentConversation({
       if (observedRefresh) (historyPublications.current ??= new WeakMap()).set(snapshot, observedRefresh.publication(source));
     }
     let pendingAtRead: StoredPendingAsk[] = [];
-    setHistoryLoading(true);
+    const cachedPointer = historySnapshotRef.current;
+    let backgroundRecovery = sameHistoryScope && cachedPointer?.world_id === verifiedWorldId
+      && !pendingPlayTurn && !sharedConversation?.pendingTurn
+      && worldReadOnlyRecoveries.some(item => item.conversationId === cachedPointer.conversation_id);
+    setHistoryLoading(!backgroundRecovery);
     historyReadBusy.current = generation;
     void readActiveConversationMessages(verifiedWorldId, undefined, controller.signal, observe)
       .then(async light => {
@@ -3814,6 +3818,10 @@ export function WorldPlanAgentConversation({
           if (!isWorldConversationHistory(metadata) || metadata.world_id !== verifiedWorldId) throw new Error('The World conversation response did not match the selected World or contained invalid saved-message metadata.');
         } finally { finishProjection?.(); }
         if (!active || generation !== historyGenerationRef.current) return null;
+        if (backgroundRecovery && cachedPointer && !sameHistoryPointer(cachedPointer, metadata)) {
+          backgroundRecovery = false;
+          setHistoryLoading(true);
+        }
         const reset = confirmedResetRef.current;
         if (reset?.worldId === verifiedWorldId && (metadata.pointer_revision < reset.pointerRevision
           || metadata.pointer_revision === reset.pointerRevision && metadata.conversation_id !== reset.conversationId)) throw new Error('The refreshed transcript has not reached the confirmed new conversation. Refresh history again.');
@@ -3997,8 +4005,11 @@ export function WorldPlanAgentConversation({
       .catch((reason: unknown) => {
         refreshFailed = true;
         if (active && generation === historyGenerationRef.current) {
-          setHistoryError(localOperatorCredentialFailure(reason, "refresh World history")
-            ?? (reason instanceof Error ? reason.message : "Could not load the World conversation."));
+          const transient = reason instanceof TypeError || (reason instanceof LiveApiError && reason.status >= 500);
+          if (!backgroundRecovery || !transient) {
+            setHistoryError(localOperatorCredentialFailure(reason, "refresh World history")
+              ?? (reason instanceof Error ? reason.message : "Could not load the World conversation."));
+          }
           settleRefreshFailure();
         }
       })
@@ -4983,7 +4994,9 @@ export function WorldPlanAgentConversation({
       if(!cleared||!latestRef.current.mounted||latestRef.current.verifiedWorldId!==stored.request.owner_scope.world_id)return;
       sharedConversation?.setPendingTurn(current => current?.turnId === stored.request.turn_id ? null : current);
       const previewWasRead = previewSeenInViewport.current?.turnId === stored.request.turn_id;
-      if (!previewWasRead) setSubmittedMessage(current => current?.id === stored.request.turn_id ? null : current);
+      const hasInterruptedTrace = pendingRetrieval?.turnId === stored.request.turn_id && pendingRetrieval.interrupted
+        && pendingRetrieval.frames.some(frame => frame.stage === "native_retrieval" || frame.stage === "source");
+      if (!previewWasRead && !hasInterruptedTrace) setSubmittedMessage(current => current?.id === stored.request.turn_id ? null : current);
       const notice = uncertainPlayNoticeRef.current;
       if (notice?.turnId === stored.request.turn_id) {
         uncertainPlayNoticeRef.current = null;
@@ -7479,15 +7492,18 @@ export function WorldPlanAgentConversation({
     && lastDisplayEvent.turn.provenance.primary_work.object_id === (isBuild ? buildMode?.savedSource?.documentId : isReadOnly ? playMode?.admittedRun?.runId : documentId)
     ? lastDisplayEvent.turn.turn_id : null;
   const activeReviewDocumentId=isBuild?buildMode?.savedSource?.documentId:documentId;
+  const retainedRetrieval = pendingRetrieval
+    && checkingReadOnly.some(item => item.stored.request.turn_id === pendingRetrieval.turnId);
+  const pendingRetrievalRequest = pendingRetrieval && (sharedConversation?.pendingTurn?.turnId === pendingRetrieval.turnId
+    || pendingPlayTurn?.request.turn_id === pendingRetrieval.turnId
+    || pendingAsks.some(item => item.envelope?.request.turn_id === pendingRetrieval.turnId));
   const awaitingSavedRetrieval = pendingRetrieval?.interrupted && !authorizationBlocked
-    && (sharedConversation?.pendingTurn?.turnId === pendingRetrieval.turnId
-      || pendingPlayTurn?.request.turn_id === pendingRetrieval.turnId
-      || pendingAsks.some(item => item.envelope?.request.turn_id === pendingRetrieval.turnId))
-    && displayHistory?.turns.some(turn => turn.provenance.surface_id === pendingRetrieval.surface
+    && (retainedRetrieval || (pendingRetrievalRequest && displayHistory?.turns.some(turn =>
+      turn.provenance.surface_id === pendingRetrieval.surface
       && (turn.turn_id === pendingRetrieval.turnId
         || (pendingRetrieval.idempotencyKey && "idempotency_key" in turn
           && turn.idempotency_key === pendingRetrieval.idempotencyKey))
-      && (turn.lifecycle_status === "accepted" || turn.lifecycle_status === "running"));
+      && (turn.lifecycle_status === "accepted" || turn.lifecycle_status === "running"))));
   const liveRetrieval = visible && pendingRetrieval
     && (awaitingSavedRetrieval || (sending && !pendingRetrieval.interrupted))
     && pendingRetrieval.scopeKey === scopeKey
@@ -7506,7 +7522,7 @@ export function WorldPlanAgentConversation({
         <span aria-hidden="true">{open ? "▾" : "▸"}</span> Retrieval trail
       </button>
       <div id={panelId} hidden={!open}>
-        {awaitingSavedRetrieval && <p role="status">Connection interrupted. Buddy is checking for the saved reply.</p>}
+        {awaitingSavedRetrieval && <p role="status">Connection interrupted. Showing retrieval events received so far.</p>}
         {open && <LiveRetrieval frames={liveRetrieval.frames} />}
       </div>
     </div>;
@@ -8646,7 +8662,8 @@ export function WorldPlanAgentConversation({
           </div>
           : <p role="status">{checkingReadOnly.length === 1 ? "Buddy is checking saved history for this reply."
             : "Buddy is checking saved history for earlier replies."}</p>
-        : activityInComposer && replyActivity}
+        : null}
+      {activityInComposer && replyActivity}
 
       {visibleBuildPlacementFailure ? <section aria-label="Page proposal unavailable">
         <p role="alert">Buddy could not prepare a page proposal. {visibleBuildPlacementFailure.reason} Your message has not been sent.</p>
