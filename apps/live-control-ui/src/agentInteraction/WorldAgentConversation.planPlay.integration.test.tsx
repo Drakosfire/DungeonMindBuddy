@@ -963,10 +963,27 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(input,{target:{value:'My next request'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
     await act(async()=>{await new Promise(resolve=>setTimeout(resolve,25));});
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+    expect(screen.getByRole('button',{name:'Send message'})).toBeDisabled();
+    expect(input).toHaveValue('My next request');
     localStorage.setItem(key,otherBytes);await act(async()=>{release();});
     expect(await screen.findByText(/An earlier Play request still needs recovery/)).toBeInTheDocument();
     expect(localStorage.getItem(key)).toBe(otherBytes);expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
   });
+
+  it.each(['play','build'] as const)('releases %s conversation when another tab holds the save lock', async initial => {
+    let release!:()=>void;
+    void navigator.locks.request(`dmb:world-pending-turn:${encodeURIComponent(WORLD)}`,()=>new Promise<void>(resolve=>{release=resolve;}));
+    await waitFor(()=>expect(release).toBeDefined());
+    render(<Harness initial={initial}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'Keep my question'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    expect(await screen.findByText(/Saving the request took too long/, {}, {timeout:4000})).toBeInTheDocument();
+    expect(input).toHaveValue('Keep my question');
+    expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled();
+    expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    await act(async()=>release());
+    expect(pendingTurnEntries(localStorage,WORLD)).toEqual([]);
+  }, 6000);
 
   it('does not save or send a Build request when the page changes while waiting for the World lock',async()=>{
     let release!:()=>void;
@@ -979,7 +996,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(()=>expect(bridge.capture).toHaveBeenCalled());
     view.rerender(<Harness initial="build" buildBridge={bridge} buildSourceRevision={3}/>);
     await act(async()=>{release();});
-    expect(await screen.findByText(/The page changed. Nothing was sent/)).toBeInTheDocument();
+    expect(await screen.findByText(/The page or conversation changed. Nothing was sent/)).toBeInTheDocument();
     expect(Object.keys(localStorage).filter(key=>key.startsWith(canonicalPendingPrefix(WORLD)))).toEqual([]);
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
@@ -1848,7 +1865,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
   it.each(['fresh','restart','retry-after-restart','restart-preparation','plan-preparation','wrong-key','wrong-review','missing-correlation'] as const)('correlates actual Plan memory dispatch with independent server identity: %s',async mode=>{
-    Object.defineProperty(navigator,'locks',{configurable:true,value:{request:vi.fn(async(_key:string,callback:()=>unknown)=>callback())}});
+    Object.defineProperty(navigator,'locks',{configurable:true,value:{request:vi.fn(async(_key:string,optionsOrCallback:unknown,callback?:()=>unknown)=>typeof optionsOrCallback==='function'?optionsOrCallback():callback!())}});
     const runId='22222222-2222-4222-8222-222222222222',physicalId='33333333-3333-4333-8333-333333333333';
     const plan:TargetPin={kind:'plan',worldId:WORLD,objectId:'plan-one',revision:2,revisionId:WORK_REVISION,digest:SHA};
     const run:TargetPin={kind:'run',worldId:WORLD,objectId:runId,revision:7,digest:SHA};

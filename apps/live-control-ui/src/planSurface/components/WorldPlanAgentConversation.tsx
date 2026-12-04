@@ -4308,10 +4308,10 @@ export function WorldPlanAgentConversation({
     setTraceVisible((current) => !current);
   }
 
-  async function sendPendingAsk(stored: StoredPendingAsk, initialDispatch = false, composerSnapshotAtSubmit?: string, composerGenerationAtSubmit?: number) {
+  async function sendPendingAsk(stored: StoredPendingAsk, initialDispatch = false, composerSnapshotAtSubmit?: string, composerGenerationAtSubmit?: number, ownedToken?: symbol) {
     const envelope = stored.envelope;
     if (!envelope || !scopeMatches || verifiedWorldId !== envelope.origin.worldId
-      || documentId !== envelope.origin.documentId || requestRef.current) return;
+      || documentId !== envelope.origin.documentId || (ownedToken ? !requestOwner.owns(ownedToken) : !!requestRef.current)) return;
     if (!initialDispatch) {
       setConversationNotice("This Ask is not reposted from browser recovery. Refresh World history to check whether it completed before taking another action.");
       setHistoryRefreshNonce((current) => current + 1);
@@ -4319,7 +4319,7 @@ export function WorldPlanAgentConversation({
     }
     const timing = replyTiming.current?.turnId === envelope.request.turn_id ? replyTiming.current : null;
     const originScopeKey = `${envelope.origin.worldId}\u001f${envelope.origin.documentId}`;
-    const token = requestOwner.begin(requestOwnerId.current, originScopeKey, requestFenceKey, "world-plan-agent-turn");
+    const token = ownedToken ?? requestOwner.begin(requestOwnerId.current, originScopeKey, requestFenceKey, "world-plan-agent-turn");
     if (!token) return;
     const submittedPresentationFenceKey = askPresentationFenceKey;
     setError(null);
@@ -4666,16 +4666,16 @@ export function WorldPlanAgentConversation({
         if(!stillPreparing())return;
         if(correlationKey)guidance?.recordConversationDispatch(correlationKey,tourDispatch);
       }
-      requestOwner.finish(preparationToken);
-      await sendPendingAsk({ storageKey, serialized, envelope, error: null }, true, isRetry ? undefined : composerSnapshotAtSubmit, isRetry ? undefined : composerGenerationAtSubmit);
+      await sendPendingAsk({ storageKey, serialized, envelope, error: null }, true, isRetry ? undefined : composerSnapshotAtSubmit, isRetry ? undefined : composerGenerationAtSubmit, preparationToken);
     } catch (reason) {
       if (requestOwner.owns(preparationToken)) {
         if (!isRetry && latestRef.current.presentationFenceKey === submittedPresentationFenceKey) restoreSubmittedDraft(composerSnapshotAtSubmit, composerGenerationAtSubmit);
-        requestOwner.finish(preparationToken);
         const notice = reason instanceof Error ? reason.message : "The Ask could not be prepared.";
         if (timing) timing.failure = notice;
         setError(notice);
       }
+    } finally {
+      requestOwner.finish(preparationToken);
     }
   }
 
@@ -4845,9 +4845,13 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function dispatchSavedPlayTurn(stored: StoredPendingPlayTurn, tourDispatch:TourDispatchScope|null=null, sendStartedAt?: number) {
+  async function dispatchSavedPlayTurn(stored: StoredPendingPlayTurn, tourDispatch:TourDispatchScope|null=null, sendStartedAt?: number, ownedToken?: symbol) {
     const request = stored.request;
-    if (verifiedWorldId !== request.owner_scope.world_id || requestRef.current || newConversationRef.current || sending || buildCompose.busy) return;
+    if (verifiedWorldId !== request.owner_scope.world_id || newConversationRef.current || buildCompose.busy
+      || (ownedToken ? !requestOwner.owns(ownedToken) : !!requestRef.current || sending)) return;
+    const token = ownedToken ?? requestOwner.begin(requestOwnerId.current, request.owner_scope.world_id, JSON.stringify(request.primary_work), "world-readonly-turn");
+    if (!token) return;
+    try {
     try {
       if (stored.storageKey === keptTurnKey(stored)) {
         const retained=stored;
@@ -4884,8 +4888,8 @@ export function WorldPlanAgentConversation({
         }
       }catch(reason){setError(String(reason));return;}
     }
-    const token = requestOwner.begin(requestOwnerId.current, request.owner_scope.world_id, JSON.stringify(request.primary_work), "world-readonly-turn");
-    if (!token) return;
+    if (!requestOwner.owns(token) || !latestRef.current.mounted || !surfaceVisibleRef.current
+      || latestRef.current.verifiedWorldId !== request.owner_scope.world_id) return;
     const constructionEpoch=latestRef.current.buildPlacementEpoch;
     const originConversationId = historySnapshotRef.current?.conversation_id ?? null;
     const timing = replyTiming.current?.turnId === request.turn_id ? replyTiming.current : null;
@@ -5123,6 +5127,9 @@ export function WorldPlanAgentConversation({
         }
       }
     }
+    } finally {
+      requestOwner.finish(token);
+    }
   }
 
   async function retryBuildTurn(turn:WorldAgentConversationHistoryTurn) {
@@ -5179,6 +5186,7 @@ export function WorldPlanAgentConversation({
         ||!sameHistoryPointer(originalHistory,historySnapshotRef.current))return;
       stored={storageKey,serialized,request};
       setPendingPlayTurn(stored);
+      await dispatchSavedPlayTurn(stored,tourDispatch,undefined,token);
     } catch(reason) {
       if(reason instanceof LiveApiError&&reason.code==='build_authoring_retry_required')authoringRequired=true;
       else throw reason;
@@ -5187,7 +5195,6 @@ export function WorldPlanAgentConversation({
     }
     // The ordinary persisted sender owns dispatch, outcome recovery and idempotency.
     // Retained discussion needs no current editor capture or write grant.
-    if(stored)await dispatchSavedPlayTurn(stored,tourDispatch);
     if(authoringRequired){
       const current=historySnapshotRef.current;
       if(!latestRef.current.mounted||!surfaceVisibleRef.current||!latestRef.current.buildSurface
@@ -5257,13 +5264,13 @@ export function WorldPlanAgentConversation({
         graph_request: useWorldGraphForAsk ? { mode: "world", world_id: source.worldId, campaign_id: null, revision_pin: null,
           focus: { kind: "none", session_id: null, campaign_id: null } } : { mode: "none" }, graph_selection: null, message,
       };
+      const token = requestOwner.begin(requestOwnerId.current, scopeKey, requestFenceKey, "build-turn-preparation");
+      if (!token) return;
+      try {
       const timing = sendStartedAt === undefined ? null : new BrowserReplyTiming("build", scopeKey, request.turn_id, sendStartedAt);
       let buildStorageGuard=()=>latestRef.current.mounted&&surfaceVisibleRef.current
         &&latestRef.current.verifiedWorldId===source.worldId&&latestRef.current.buildDocumentId===source.documentId;
       if (useWorldGraphForAsk && buildMode?.composeBridge) {
-        const fence = latestRef.current.presentationFenceKey;
-        const token = requestOwner.begin(requestOwnerId.current, scopeKey, fence, "build-editor-capability");
-        if (!token) return;
         const placementFence = buildPlacementFenceKey;
         const epoch = buildPlacementEpoch;
         const bridge = buildMode.composeBridge;
@@ -5300,9 +5307,6 @@ export function WorldPlanAgentConversation({
           }
           return;
         }
-        finally {
-          requestOwner.finish(token);
-        }
         buildStorageGuard=()=>latestRef.current.mounted&&surfaceVisibleRef.current
           &&latestRef.current.verifiedWorldId===source.worldId&&latestRef.current.buildDocumentId===source.documentId
           &&[placementFence,expectedPlacementFence].includes(latestRef.current.buildPlacementFenceKey)
@@ -5336,7 +5340,7 @@ export function WorldPlanAgentConversation({
         replySend: timing?.sendCheckpoint() });
       try {
         await withPendingTurnSlot(source.worldId,()=>{
-          if(!buildStorageGuard() || newConversationRef.current)throw new Error('The page or conversation changed. Nothing was sent.');
+          if(!requestOwner.owns(token) || !buildStorageGuard() || newConversationRef.current)throw new Error('The page or conversation changed. Nothing was sent.');
           if(pendingTurnEntries(window.localStorage,source.worldId).length)throw new Error("An earlier request still needs recovery.");
           assertSavedTurnIdentity({storageKey,serialized,request});
           saveConversationRequest(window.localStorage,storageKey,serialized);
@@ -5357,7 +5361,7 @@ export function WorldPlanAgentConversation({
         return;
       }
       recoverySaved?.();
-      if(!buildStorageGuard() || newConversationRef.current)return;
+      if(!requestOwner.owns(token) || !buildStorageGuard() || newConversationRef.current)return;
 
       if(explicitRequest)acceptSurfaceConversationRequest(explicitRequest.id);
       const stored = { storageKey, serialized, request };
@@ -5369,7 +5373,10 @@ export function WorldPlanAgentConversation({
         }
         setComposerMessage(current => current.trim() === message ? "" : current);
       }
-      await dispatchSavedPlayTurn(stored,tourDispatch,sendStartedAt);
+      await dispatchSavedPlayTurn(stored,tourDispatch,sendStartedAt,token);
+      } finally {
+        requestOwner.finish(token);
+      }
       return;
     }
 
@@ -5409,6 +5416,9 @@ export function WorldPlanAgentConversation({
       graph_selection: null,
       message,
     };
+    const token = requestOwner.begin(requestOwnerId.current, scopeKey, requestFenceKey, "play-turn-preparation");
+    if (!token) return;
+    try {
     const playRunFence = JSON.stringify(admittedRun);
     const timing = sendStartedAt === undefined ? null : new BrowserReplyTiming("play", scopeKey, request.turn_id, sendStartedAt);
     replyTiming.current = timing;
@@ -5418,7 +5428,7 @@ export function WorldPlanAgentConversation({
       replySend: timing?.sendCheckpoint() });
     try {
       await withPendingTurnSlot(admittedRun.worldId,()=>{
-        if(newConversationRef.current || !latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
+        if(!requestOwner.owns(token) || newConversationRef.current || !latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
           ||latestRef.current.verifiedWorldId!==admittedRun.worldId||latestRef.current.playRunFence!==playRunFence)throw new Error('The session changed. Nothing was sent.');
         if (readPendingPlayTurn(admittedRun.worldId) !== null) throw new Error("An earlier Play request still needs recovery.");
         assertSavedTurnIdentity({storageKey, serialized, request});
@@ -5433,7 +5443,7 @@ export function WorldPlanAgentConversation({
       return;
     }
     recoverySaved?.();
-    if(newConversationRef.current || !latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
+    if(!requestOwner.owns(token) || newConversationRef.current || !latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
       ||latestRef.current.verifiedWorldId!==admittedRun.worldId||latestRef.current.playRunFence!==playRunFence)return;
     const stored = { storageKey, serialized, request };
     setPendingPlayTurn(stored);
@@ -5444,7 +5454,10 @@ export function WorldPlanAgentConversation({
       }
       setComposerMessage((current) => current.trim() === message ? "" : current);
     }
-    await dispatchSavedPlayTurn(stored,tourDispatch,sendStartedAt);
+    await dispatchSavedPlayTurn(stored,tourDispatch,sendStartedAt,token);
+    } finally {
+      requestOwner.finish(token);
+    }
   }
 
   function submitReadOnlyComposer(event: FormEvent<HTMLFormElement>) {
