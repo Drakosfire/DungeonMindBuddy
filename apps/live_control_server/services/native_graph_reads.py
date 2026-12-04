@@ -644,7 +644,7 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
 
 def read_selected(
     context, authorization, principal, *, measure_work=None, measure_detail=nullcontext,
-    historical_view=False,
+    historical_view=False, reserve_transfer=None,
 ):
     """Open support only for records in an exact APP-authorized query selection."""
     measure = measure_work or nullcontext
@@ -663,12 +663,12 @@ def read_selected(
                 raise ValueError('Selected assertions require an assertion-capable native query')
             identities = authorization.assertion_ids
             discovered = {m.assertion_id for m in query.assertion_matches}
-            reader = partial(_read_assertions, historical_view=historical_view)
+            reader = partial(_read_assertions, historical_view=historical_view, reserve_transfer=reserve_transfer)
             family = "assertion"
         else:
             identities = authorization.statement_ids
             discovered = {m.statement_id for m in query.matches}
-            reader = _read_statements
+            reader = partial(_read_statements, reserve_transfer=reserve_transfer)
             family = "statement"
         if len(identities) != len(set(identities)) or not set(identities) <= discovered:
             raise ValueError('Selected record was not discovered by this query')
@@ -731,21 +731,24 @@ def read_authored_reference(context, authorization, principal, *, historical_vie
         status='partial' if target.status != 'complete' or unavailable_statements or unavailable_assertions else 'complete')
 
 
-def _read_statements(context, identities, *, matches=None, measure_detail=nullcontext):
+def _read_statements(context, identities, *, matches=None, measure_detail=nullcontext, reserve_transfer=None):
     query, repo = context.query, context.repository
     authority = query.authority
     matches = {m.statement_id: m for m in (query.matches if matches is None else matches)}
     reads, unavailable = [], []
+    open_passage = (statements.statement_passage_reader(reserve_transfer)
+                    if reserve_transfer is not None else statements._open_statement_passage)
     for identity in identities:
         match = matches[identity]
         try:
             with measure_detail("native_graph_statement_bundle"):
                 bundle = statements._bundle(repo, authority.native_world_id, authority.revision_id,
-                    match.campaign_id, identity, 'gm', pinned=context.pinned)
+                    match.campaign_id, identity, 'gm', pinned=context.pinned, open_passage=open_passage)
                 if not set(match.discovery_assertion_ids) <= set(bundle['assertion_ids']):
                     raise ValueError('Selected bundle differs from discovery witness')
             support, body_size = build_support(repo, authority.native_world_id,
-                authority.revision_id, bundle, context.pinned, with_body_size=True, measure_detail=measure_detail)
+                authority.revision_id, bundle, context.pinned, with_body_size=True,
+                measure_detail=measure_detail, open_passage=open_passage)
             with measure_detail("native_graph_read_validation"):
                 read = NativePlanStatementReadV1(support=support, source_body_bytes=body_size)
                 validate_support_authority(authority, read)
@@ -755,15 +758,17 @@ def _read_statements(context, identities, *, matches=None, measure_detail=nullco
     return tuple(reads), tuple(unavailable)
 
 
-def _bounded_assertion_passages(access, support_ids, measure_detail):
+def _bounded_assertion_passages(access, support_ids, measure_detail, *, reserve_transfer=None):
     with measure_detail("native_graph_source_batch"):
         batch = open_admitted_native_evidence_spans(
             access, support_ids, transfer_waves=MAX_NATIVE_TEXT_PASSAGE_WAVES,
+            reserve_transfer=reserve_transfer,
         )
     return dict(zip(support_ids, batch.passages, strict=True))
 
 
-def _read_assertion_text_span(access, ref, *, opened, historical_view, measure_detail):
+def _read_assertion_text_span(access, ref, *, opened, historical_view, measure_detail,
+                              reserve_transfer=None):
     identity = ref.evidence_ref_id
     if opened is not None:
         passage = opened.get(identity)
@@ -776,20 +781,20 @@ def _read_assertion_text_span(access, ref, *, opened, historical_view, measure_d
                     start_byte=pin.start_byte, end_byte=pin.end_byte,
                     span_sha256=pin.slice_sha256, text=passage.text,
                 )
-        if not historical_view:
-            # Keep ids beyond the read's work bound unexplored. A permitted
-            # non-recap support can still cover a complete source.
-            if identity not in opened:
-                return None
-            with measure_detail("native_graph_source_open"):
-                metadata = list_admitted_native_text_sources(access, evidence_ref_ids=(identity,))
-            if not metadata.complete or len(metadata.sources) != 1:
-                return None
-            source, = metadata.sources
-            if source.source_artifact.source_classification == "dungeonbuddy.source:session_recap":
-                return None
-            # A dropped proper span is still unexplored, even on a non-recap.
-            # The full-source exception requires a proof covering the body.
+    if not historical_view and (opened is not None or reserve_transfer is not None):
+        # Keep skipped recap bytes unexplored, including on views that lack
+        # the bounded reader. A non-recap support may cover a complete source.
+        if opened is not None and identity not in opened:
+            return None
+        with measure_detail("native_graph_source_open"):
+            metadata = list_admitted_native_text_sources(access, evidence_ref_ids=(identity,))
+        if not metadata.complete or len(metadata.sources) != 1:
+            return None
+        source, = metadata.sources
+        if source.source_artifact.source_classification == "dungeonbuddy.source:session_recap":
+            return None
+        if opened is not None:
+            # The bounded reader's full-source exception requires a whole proof.
             if not ref.source_revision_id or not ref.source_span_ref_id:
                 return None
             key = (ref.source_artifact_id, ref.source_revision_id, ref.source_span_ref_id)
@@ -814,6 +819,7 @@ def _read_assertion_text_span(access, ref, *, opened, historical_view, measure_d
 
 def _read_assertions(
     context, identities, *, matches=None, measure_detail=nullcontext, historical_view=False,
+    reserve_transfer=None,
 ):
     query = context.query
     authority = query.authority
@@ -884,10 +890,12 @@ def _read_assertions(
                 verified_spans[ref.evidence_ref_id] = span
             if span is None:
                 if bounded and opened is None:
-                    opened = _bounded_assertion_passages(access, support_ids, measure_detail)
+                    opened = _bounded_assertion_passages(
+                        access, support_ids, measure_detail, reserve_transfer=reserve_transfer,
+                    )
                 span = _read_assertion_text_span(
                     access, ref, opened=opened, historical_view=historical_view,
-                    measure_detail=measure_detail,
+                    measure_detail=measure_detail, reserve_transfer=reserve_transfer,
                 )
                 if span is None:
                     break

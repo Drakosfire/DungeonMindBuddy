@@ -19,10 +19,10 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
     from tests.test_native_plan_assertions import install_passage_reader
     install_passage_reader(monkeypatch, view_type, requested)
     batch = view_type.read_native_evidence_spans
-    def read_passages(view, keys, *, allow, transfer_waves):
+    def read_passages(view, keys, *, allow, transfer_waves, reserve_transfer=None):
         assert transfer_waves in (1, 4)
         # The memory fixture loads verified source records to simulate bounded reads.
-        return batch(view, keys, allow=allow, transfer_waves=4)
+        return batch(view, keys, allow=allow, transfer_waves=4, reserve_transfer=reserve_transfer)
     monkeypatch.setattr(view_type, 'read_native_evidence_spans', read_passages)
     def reopen(view, pin, *, allow):
         from dungeonmind.application.vnext.ports import StoredNativeTextSpan
@@ -81,6 +81,30 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     assert excerpt.text.encode('utf-8') == fragment
     assert (catalog.span_pin.start_byte, catalog.span_pin.end_byte, catalog.span_pin.slice_sha256) == (
         start, start + len(fragment), sha256(fragment).hexdigest())
+    assert core.reopen_published_recap_passage(context, authority=context.authority,
+        catalog=catalog, principal=GM) == fragment.decode('utf-8')
+
+    # Graph support and a lexical offer reserve bytes before the direct
+    # reader tries to acquire the same recap again.
+    from contextlib import ExitStack, nullcontext
+    from apps.live_control_server.services.native_graph_reads import _bounded_assertion_passages
+
+    reservation = core.NativeRecapTransferBudget().reserve
+    proof = receipt.bindings[0].evidence_ref_id
+    graph = _bounded_assertion_passages(
+        context.access, (proof,), nullcontext, reserve_transfer=reservation,
+    )
+    assert graph[proof].text.encode('utf-8') == fragment
+    source, = context.admitted_source_metadata
+    _, complete = core._open_recap_passages(
+        context, context.access, {proof: source}, (proof,), reserve_transfer=reservation,
+    )
+    assert complete
+    assert 2 * len(fragment) < len(raw) <= 3 * len(fragment)
+    with ExitStack() as scope:
+        batch = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=reservation)
+        assert batch.read(user_text='Who repaired the bridge?', **selection) is None
+    # Citation reopening is a separate user action with its original proof.
     assert core.reopen_published_recap_passage(context, authority=context.authority,
         catalog=catalog, principal=GM) == fragment.decode('utf-8')
 

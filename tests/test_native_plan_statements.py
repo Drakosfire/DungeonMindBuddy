@@ -169,13 +169,35 @@ def test_world_query_retains_two_campaigns_without_fabricating_common_frame(lane
 def test_query_does_not_open_clauses_before_selected_read(lane, monkeypatch):
     commit(lane)
     import apps.live_control_server.services.source_statements as statements
-    import apps.live_control_server.services.native_statement_answer_context as support
     def forbidden(*_args, **_kwargs):
         pytest.fail('Source body opened during metadata-only native discovery')
     monkeypatch.setattr(statements, 'open_admitted_native_text', forbidden)
-    monkeypatch.setattr(support, 'open_admitted_native_text', forbidden)
+    monkeypatch.setattr(statements, 'open_admitted_native_evidence_spans', forbidden)
     ctx, result = query(lane)
     assert ctx is not None and result.matches
+
+
+def test_selected_recap_statement_uses_shared_reservation(application_state_dsn, tmp_path, monkeypatch):
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
+    from tests.test_source_statements import make_lane
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+    from apps.live_control_server.services import source_statements as statements
+
+    lane = make_lane(tmp_path, monkeypatch, narrow=True, source_classification='dungeonbuddy.source:session_recap')
+    commit(lane)
+    ctx, result = query(lane)
+    requested = []
+    install_recap_passage_reader(monkeypatch, type(ctx.pinned[1].source_view), requested)
+    monkeypatch.setattr(statements, 'open_admitted_native_text',
+                        lambda *_: pytest.fail('ordinary statement opened a full recap'))
+    budget = NativeRecapTransferBudget()
+    (read,), unavailable = selected(lane, ctx, reserve_transfer=budget.reserve)
+    assert not unavailable
+    assert read.support.clause_text == BODY.splitlines(keepends=True)[0]
+    assert len(requested) == 1
+
+    reads, unavailable = selected(lane, ctx, reserve_transfer=budget.reserve)
+    assert reads == () and unavailable == (result.matches[0].statement_id,)
 
 
 @pytest.mark.parametrize('whole_clause,unavailable_read', [(False, False), (True, False), (False, True)])

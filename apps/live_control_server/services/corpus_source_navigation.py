@@ -643,7 +643,8 @@ class NativeBodyNavigation:
         with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
             capture = capture_native_sources(managed_world_id=world_id,
                 principal=context.principal, prepared=context, user_text=turn.user_text,
-                recap_session_cutoff=int(cutoff[1]) if cutoff is not None else None)
+                recap_session_cutoff=int(cutoff[1]) if cutoff is not None else None,
+                reserve_transfer=getattr(self.adapter, 'reserve_recap_transfer', None))
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
 
@@ -1025,7 +1026,10 @@ class NativeBodyNavigation:
                 reads = []
                 try:
                     with ExitStack() as direct_scope:
-                        batch = DirectNativeSourceBatch(context, direct_group[0][1].authority, direct_scope)
+                        batch = DirectNativeSourceBatch(
+                            context, direct_group[0][1].authority, direct_scope,
+                            reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
+                        )
                         for _, grant, _ in observed_native_source_reads(a, operation, direct_group):
                             with measure('native_source_materialization'):
                                 result = batch.read(source_artifact_id=grant.source_artifact_id,
@@ -1060,7 +1064,8 @@ class NativeBodyNavigation:
                                     with measure('native_source_materialization'):
                                         ensure_read_connection()
                                         texts = reopen_published_recap_passages(context, authority=body_authority,
-                                            catalogs=batch, principal=context.principal)
+                                            catalogs=batch, principal=context.principal,
+                                            reserve_transfer=getattr(a, 'reserve_recap_transfer', None))
                                     published_texts.update(zip((c.catalog_sha256 for c in batch), texts, strict=True))
                                 text = published_texts.pop(digest)
                             elif not is_recap_artifact(catalog.source.artifact):

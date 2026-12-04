@@ -54,7 +54,8 @@ def lane(application_state_dsn, tmp_path, monkeypatch):
     return make_lane(tmp_path, monkeypatch)
 
 
-def make_lane(tmp_path, monkeypatch, *, repo=None, narrow=False, multiple=False):
+def make_lane(tmp_path, monkeypatch, *, repo=None, narrow=False, multiple=False,
+              source_classification="dungeonbuddy.source:worldbuilding"):
     monkeypatch.setenv("DMB_GRAPH_REVIEW_PREPARE_BINDING_KEY", "statement-tests")
     repo = repo if repo is not None else InMemoryNativeSourceEvidenceRepository()
     monkeypatch.setattr(sources, "_repository", lambda: repo)
@@ -91,7 +92,7 @@ def make_lane(tmp_path, monkeypatch, *, repo=None, narrow=False, multiple=False)
                 expected_parent_revision_id=repo.get_head(world.world_id).head_revision_id,
                 created_at=NOW, body_text=BODY,
                 expected_body_sha256=hashlib.sha256(BODY.encode()).hexdigest(),
-                source_classification="dungeonbuddy.source:worldbuilding",
+                source_classification=source_classification,
                 authority="primary", visibility={"kind": "labels_any", "labels": [GM_LABEL]},
                 origin={"namespace": "test.document", "object_id": record.document_id, "revision_id": "1"},
                 spans=spans,

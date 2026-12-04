@@ -146,13 +146,23 @@ an exact containing passage for Event matches outside the lexical shortlist.
 
 The published-range pair reassembled one recap per turn across ordinary
 acquisition despite zero whole-body requests. Discover using match metadata
-when available. Enforce cumulative bounds at the shared turn owner across
-nomination reads, matching passages, and selected reopens. Qualify the
-actual distinct byte union and cumulative transferred bytes, the exact
+when available. The ordinary execution adapter owns a shared counter for
+Graph support, lexical and Event passage acquisition, direct recap choices,
+and selected passage reads. Core checks the admitted proof and its full body
+size in the existing metadata pass. Refuse any transfer that would bring the
+sum for an exact recap revision and digest to its full body size. Charge
+repeated transfers and reservations whose reads subsequently fail. Omitted
+ranges stay unexplored. Term-only nomination consumes no prose budget.
+
+Grant-before-read, authority checks and exact citation reopening keep their
+existing owners. Automatic statement reads verify and reuse an exact span
+within the same pinned revision, source epoch and audience. Explicit authored
+attachments and user-initiated citation reopening have separate entrances.
+Qualify the actual distinct byte union and cumulative transferred bytes, the exact
 proofs that survive to the writer, and how often Jev decides evidence
 relevance after the original selection. Keep broad activation gated on
 both acquisition and evidence coverage.
-[Published-recap qualification](../Reports/REPORT-retrieval-rebuilds.md#published-recap-pair-failed-broad-activation)
+[Exact reader qualification](../Reports/REPORT-retrieval-rebuilds.md#whole-body-lexical-fallback-retirement) · [Core reservation seam](https://github.com/Drakosfire/DungeonMind/pull/332)
 
 The request-owned Plan opening keeps published passage matches that pass
 the existing source scope. Their discovery batch has already applied its

@@ -528,7 +528,8 @@ def test_named_recap_search_interleaves_sources_before_candidate_cap(monkeypatch
     sample = SimpleNamespace(text='A published passage.', pin=SimpleNamespace(
         evidence_ref_id='a00', source_artifact_id='a', source_revision_id='revision', start_byte=1, end_byte=21))
 
-    def open_batch(access, refs):
+    def open_batch(access, refs, *, reserve_transfer):
+        assert reserve_transfer is None
         assert refs == tuple(f'{side}{i:02d}' for i in range(64) for side in 'ab')
         return SimpleNamespace(passages=(sample,), complete=True)
 

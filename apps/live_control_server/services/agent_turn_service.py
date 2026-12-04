@@ -11,6 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 from dataclasses import dataclass, replace
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
+from functools import cached_property
 from hashlib import sha256
 from pathlib import Path
 from threading import Event, Lock, RLock, Thread
@@ -2026,6 +2027,12 @@ class _ClaimFence:
 
 class _PolicyExecutionAdapter:
     """Parent-owned persistence gate for one Plan/World Graph harness turn."""
+
+    @cached_property
+    def reserve_recap_transfer(self):
+        from ..integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+
+        return NativeRecapTransferBudget().reserve
 
     def _broker_receipt(self) -> Any:
         """Frozen authority exposed to the shared Graph/source broker."""
