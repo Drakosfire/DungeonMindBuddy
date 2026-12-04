@@ -582,7 +582,8 @@ def test_published_recap_search_prioritizes_rare_names_at_the_read_limit(
         return order, True
 
     if chronological:
-        monkeypatch.setattr(native_source_candidate_scope, 'chronological_passage_handles', lambda *_: {refs[-1]})
+        monkeypatch.setattr(native_source_candidate_scope, 'chronological_passage_handles',
+                            lambda *_: ({refs[-1]}, False))
     monkeypatch.setattr(core, 'search_admitted_native_spans', search)
     monkeypatch.setattr(core, '_open_recap_passages', open_passages)
     passages, incomplete = core._search_published_recaps(
@@ -596,6 +597,45 @@ def test_published_recap_search_prioritizes_rare_names_at_the_read_limit(
     assert passages == tuple(ref for ref in ordered if ref not in blocked)[:32]
     assert incomplete is (total > 32)
     assert operations == ['nominate', 'open']
+
+
+@pytest.mark.parametrize('explicit_route, transfer_complete',
+    [(False, True), (False, False), (True, True)],
+    ids=['episode-membership', 'episode-transfer-refused', 'route-endpoint-retained'])
+def test_published_recap_search_mixes_only_truncated_episode_membership(
+    monkeypatch, explicit_route, transfer_complete,
+):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from apps.live_control_server.services import native_source_candidate_scope
+
+    pair = ('artifact', 'revision')
+    source = SimpleNamespace(source_revision=SimpleNamespace(content_sha256='source-digest'))
+    refs = tuple(f'passage-{index}' for index in range(40))
+    matches = tuple(SimpleNamespace(
+        pin=SimpleNamespace(evidence_ref_id=ref, source_artifact_id=pair[0], source_revision_id=pair[1]),
+        matched_terms=('watch', 'tower'),
+    ) for ref in refs)
+    window = set(refs[20:])
+    transfer_calls = []
+
+    def open_passages(_prepared, _access, _by_ref, order, *, reserve_transfer):
+        transfer_calls.append(order)
+        return (order, True) if transfer_complete else (order[1:], False)
+
+    monkeypatch.setattr(native_source_candidate_scope, 'chronological_passage_handles',
+                        lambda *_: (window, explicit_route))
+    monkeypatch.setattr(core, 'search_admitted_native_spans',
+                        lambda *_args, **_kwargs: SimpleNamespace(matches=matches, complete=True))
+    monkeypatch.setattr(core, '_open_recap_passages', open_passages)
+    opened, incomplete = core._search_published_recaps(
+        SimpleNamespace(source_presentation={}), object(), {pair: (source, refs, True)},
+        'What happened at the watch tower?',
+    )
+
+    expected = refs[20:] + refs[:12] if explicit_route else refs[20:36] + refs[:16]
+    assert transfer_calls == [expected]
+    assert opened == (expected if transfer_complete else expected[1:])
+    assert incomplete
 
 
 def test_selected_body_excerpt_outside_original_evidence_interval_is_distinct(lane):

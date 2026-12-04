@@ -76,7 +76,10 @@ change against the exact required evidence already present in the packet. A
 net coverage gain can conceal the loss of previously covered items. The
 three-case Build replay gained five items and lost two. The losses first
 appeared in lexical discovery and in a committed Graph selection. The cap
-draft remains held while those boundaries are isolated. [Ordinary comparison](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
+draft remains held. A truncated inferred episode window can mix chronology
+and literal nominations in the same shortlist while preserving the transfer
+order. Keep explicit route landmarks on their existing priority path.
+[Ordinary comparison](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads) · [Held shortlist correction](../Reports/REPORT-retrieval-rebuilds.md#keep-literal-nominations-available-beside-an-inferred-episode-window)
 
 Use an indexed passage or another bounded Core read path for discovery and acquisition. Build the index at publication or preparation independently of live corpus search. Preserve exact original byte ranges and revision identity. Split heading-free recaps into bounded passages, keep frontmatter out of offers, and retain the distinction between played and planned text. A reference to a recap can scope lookup to that document. The explicit document viewer remains available to the user. Historical replies reopen the evidence they actually cited.
 

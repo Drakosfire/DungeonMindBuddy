@@ -685,7 +685,7 @@ def _recap_search_sources(prepared, pairs, user_text):
 
 def _search_published_recaps(prepared, scoped_access, sources, user_text, *, reserve_transfer=None):
     """Choose proper recap ranges using Core term hits before acquiring any text."""
-    from itertools import zip_longest
+    from itertools import islice, zip_longest
     from dungeonmind.contracts.vnext.native_source import (
         MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_MATCHES,
         MAX_NATIVE_SPAN_SEARCH_TERMS, MAX_NATIVE_TEXT_PASSAGE_WAVES,
@@ -720,16 +720,24 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, res
     hits = {match.pin.evidence_ref_id: set(match.matched_terms) for match in result.matches}
     addresses = {match.pin.evidence_ref_id: (match.pin.source_artifact_id, match.pin.source_revision_id)
                  for match in result.matches}
-    priority = chronological_passage_handles(user_text, hits, addresses, displays)
-    prioritized = result.matches
+    chronology, explicit_route = chronological_passage_handles(user_text, hits, addresses, displays)
     allows_pin = getattr(reserve_transfer, 'allows_pin', None)
-    if allows_pin is not None:
-        prioritized = [match for match in prioritized if allows_pin(match.pin)]
-    if not priority and len(prioritized) > MAX_NATIVE_SPAN_SEARCH_MATCHES:
+    eligible = [match.pin.evidence_ref_id for match in result.matches
+                if allows_pin is None or allows_pin(match.pin)]
+    limit = MAX_NATIVE_SPAN_SEARCH_MATCHES
+    priority = chronology
+    if len(eligible) > limit and chronology and not explicit_route:
+        window = (ref for ref in eligible if ref in chronology)
+        interleaved = dict.fromkeys(ref for row in zip_longest(window, eligible)
+                                   for ref in row if ref is not None)
+        selected_refs = set(islice(interleaved, limit))
+        # Mix admission only. Preserve the transfer order for the admitted ranges.
+        eligible = [ref for ref in eligible if ref in selected_refs]
+    elif len(eligible) > limit and not chronology:
         priority = rare_named_section_handles(user_text, hits)
     if priority:
-        prioritized = sorted(prioritized, key=lambda match: match.pin.evidence_ref_id not in priority)
-    selected = tuple(match.pin.evidence_ref_id for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
+        eligible.sort(key=lambda ref: ref not in priority)
+    selected = tuple(eligible[:limit])
     incomplete |= not result.complete or len(selected) != len(result.matches)
     if not selected:
         return (), incomplete

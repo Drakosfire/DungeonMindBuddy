@@ -19,9 +19,9 @@ def test_route_window_preserves_split_endpoint_passages_and_substantive_interior
     addresses = dict(zip(hits, (4, 4, 5, 5, 6, 6, 6, 7), strict=True))
     displays = {session: display('coast-c1', f'session-{session}') for session in range(4, 8)}
     question = "Trace the route from the observatory courtyard to the ferry dock."
-    assert chronological_passage_handles(question, hits, addresses, displays) == {
-        'opening', 'other_departure', 'journey', 'closing', 'arrival',
-    }
+    handles, explicit_route = chronological_passage_handles(question, hits, addresses, displays)
+    assert handles == {'opening', 'other_departure', 'journey', 'closing', 'arrival'}
+    assert explicit_route
 
 
 def test_equal_route_windows_in_distinct_campaigns_leave_lexical_order_alone():
@@ -32,7 +32,18 @@ def test_equal_route_windows_in_distinct_campaigns_leave_lexical_order_alone():
                 'first_b': display('coast-c2', 'session-4'), 'last_b': display('coast-c2', 'session-5')}
     assert chronological_passage_handles(
         'Trace the path from the orchard to the watch tower.', hits, addresses, displays,
-    ) == set()
+    ) == (set(), True)
+
+
+def test_inferred_episode_window_is_distinct_from_an_explicit_route():
+    hits = {'first': {'mara', 'orchard'}, 'middle': {'crossing'}, 'last': {'mara', 'watch', 'tower'}}
+    addresses = {'first': 4, 'middle': 5, 'last': 6}
+    displays = {session: display('coast-c1', f'session-{session}') for session in range(4, 7)}
+
+    assert chronological_passage_handles(
+        'What happened to Mara from the orchard to the watch tower, including stops along the way?',
+        hits, addresses, displays,
+    ) == (set(hits), False)
 
 
 @pytest.mark.parametrize('question,expected', [

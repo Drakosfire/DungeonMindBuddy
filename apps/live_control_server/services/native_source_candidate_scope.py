@@ -218,16 +218,16 @@ def rare_named_section_handles(question, hits):
     return rare if len(rare) <= 3 else set()
 
 
-def chronological_passage_handles(question, hits, addresses, displays):
-    """Offer evidence between matched endpoints for explicit from/to questions."""
+def chronological_passage_handles(question, hits, addresses, displays) -> tuple[set[str], bool]:
+    """Return window handles and whether the question explicitly requests a route."""
     from collections import Counter, defaultdict
 
     match = re.search(r"\bfrom\s+(.+?)\s+to\s+(.+)", question.casefold())
     if match is None:
-        return set()
+        return set(), False
     route = bool(re.search(r"\b(?:route|path|journey)\b", question[:match.start()], re.I))
     if not route and "," not in match[2]:
-        return set()
+        return set(), False
     tokens = lambda text: {term for term in re.findall(r"[^\W\d_]+", text) if len(term) >= 4}
     subject = tokens(question.casefold()[:match.start()])
     origin = tokens(match[1])
@@ -263,11 +263,11 @@ def chronological_passage_handles(question, hits, addresses, displays):
                     if rank > windows.get(window, ()):
                         windows[window] = rank
         if not windows:
-            return set()
+            return set(), True
         best = max(windows.values())
         winners = [window for window, rank in windows.items() if rank == best]
         if len(winners) != 1:
-            return set()
+            return set(), True
         campaign, start, end = winners[0]
         # A recap's published boundaries can put different route landmarks in
         # separate exact spans. Single-character hits do not establish an
@@ -277,7 +277,7 @@ def chronological_passage_handles(question, hits, addresses, displays):
             if (session == start and terms & origin
                 or session == end and terms & destination
                 or start < session < end and any(len(term) > 1 for term in terms))
-        }
+        }, True
 
     windows = []
     for rows in by_campaign.values():
@@ -292,7 +292,7 @@ def chronological_passage_handles(question, hits, addresses, displays):
             rank = (len(late), sum(1 / frequency[term] for term in sorted(late)))
             windows.append((rank, start, end, rows))
     if not windows:
-        return set()
+        return set(), False
     best = max(rank for rank, *_ in windows)
     included = set()
     for rank, start, end, rows in windows:
@@ -305,7 +305,7 @@ def chronological_passage_handles(question, hits, addresses, displays):
         for passages in per_session.values():
             strongest = max(score for score, _ in passages)
             included.update(handle for score, handle in passages if score == strongest)
-    return included
+    return included, False
 
 
 def preceding_recap_passage_handles(question, anchors, hits, addresses, displays):

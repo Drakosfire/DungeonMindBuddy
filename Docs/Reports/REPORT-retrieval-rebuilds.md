@@ -1488,6 +1488,34 @@ running the full writer-off cohort. Keep the shared per-recap limit and exact
 authority checks in that comparison. The isolated fixture and its three test
 conversations were removed.
 
+#### Keep literal nominations available beside an inferred episode window
+
+The retained Q06 prefix removed 25 eligible pins before selection. It reduced
+the inferred chronology candidates from 26 to 18. The covering passage moved
+from rank 40 with an empty prefix to rank 31 with the retained prefix. Replaying
+the same nominations reproduced all 31 and 29 opened catalog rows in order.
+The rare-name rule changed neither result. For Q08, both protected first Jev
+requests were byte-identical at 55,367 bytes with the same 117 offers. The
+covering Graph object appeared second in both and Jev selected it only in the
+retained arm. The committed choice differs before acquisition starts. [Exact
+follow-up](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7425803212)
+
+For a truncated inferred episode window, mix the existing window and Core
+literal rankings for membership in the same 32 slots. Deduplicate by exact
+published reference. Then open the admitted ranges in their existing order.
+Explicit routes retain chronology priority so a late destination or a split
+landmark keeps its existing eligibility. Complete lists and the rare-name
+fallback keep their established ordering.
+
+This held correction reproduced all 29 retained Q06 opens in exact order. On
+the empty prefix it kept 31 opens, replaced eight ranges and kept 17 of the
+25 prior window opens. The missing covering passage reached the 32nd slot and
+opened. One previously cited passage became unavailable from lexical search.
+The conservative held writer check preserved all four previously covered
+required items with the other exact proofs and made one more available. The
+actual writer packet and route latency still need qualification. Q08's changed
+first Graph choice and the remaining registered coverage gaps stay open.
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.
