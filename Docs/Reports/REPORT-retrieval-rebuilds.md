@@ -880,9 +880,7 @@ The corrected Build captured a bound editor draft before resolving
 `discuss` and `answer_from_sources`. It finished native retrieval with two
 proper recap passages and zero saved-section reads. The bound draft alone
 made it ineligible for the direct writer handoff. The final Jev selection
-request and its durable receipt both remained. Test whether a chat answer
-can reuse the admitted packet when only the editor binding excludes it.
-Keep draft evidence and placement checks for work that consumes them.
+request and its durable receipt both remained on that release.
 
 Build spent 1.671 s from POST to trace start and another 4.613 s before
 first Jev. Before first Jev, the trace retained 2.352 s of App intervals
@@ -891,6 +889,43 @@ the trace outside those retained groups. Retention was incomplete. The
 largest retained App intervals were turn acceptance at 773 ms, source
 binding at 462 ms, and turn claim at 403 ms. This is the next opening-path
 comparison boundary. The writer-off cohort and its latency gate remain open.
+
+##### Forward bounded Build passages with the captured draft
+
+[#5894](https://github.com/Drakosfire/DungeonMindBuddy/pull/5894) removed
+the presence of a working draft as a reason to vote again on finished,
+read-only source discussion. The existing writer authorization still binds
+the exact draft and evidence in a single packet. The complete estimate
+includes the draft and output reserve. An oversized packet, a whole-document
+read or an unresolved edit retains its existing decision path.
+
+The signed-in Build turn on `13089453226` used the same question and
+editor page as `d0549862842` in a fresh conversation. Both exact writer
+requests were 20,932 bytes with the same SHA-256. Both read two proper
+recap passages in three source groups. The writer cited different published
+ranges. Each saved citation reopened its quoted passage with HTTP 200.
+[Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47361986716) · [Live and fixed receipts](evidence/live-draft-passage-handoff-13089453226.json)
+
+| Measure | Previous | Deployed |
+| --- | ---: | ---: |
+| Jev calls / final selection receipts | 5 / 1 | 4 / 0 |
+| Retained App SELECT / commit tags before writer-ready | 919 / 83 | 814 / 74 |
+| POST → first Jev | 6.284 s | 1.597 s |
+| POST → writer-ready | 55.397 s | 32.770 s |
+| Browser Send → first usable reply | 60.262 s | 36.185 s |
+| Browser Send → saved reply render | 67.731 s | 46.084 s |
+
+The fixed local HTTP pair held the source fixture and scripted responses
+constant and restored only the prior draft exclusion for the control.
+It removed one Jev call, seven retained App operations, 98 SELECT tags
+and nine commits through writer-ready. Both ordered citations reopened
+exactly and the writer packet stayed at 7,073 bytes. The local writer-ready
+difference was 37 ms. The predecessor's live final Jev transport spent
+1.598 s dispatch to response body, with separate authorization and
+settlement. The 22.627 s live writer-ready difference also includes an
+earlier first Jev and shorter intervening spans. Fresh live responses and
+host conditions prevent attributing the full difference to the removed
+vote. The opening and full 15-case production gates remain open.
 
 ### Exact Graph assertion batches
 
