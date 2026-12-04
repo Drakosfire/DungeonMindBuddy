@@ -292,3 +292,19 @@ def test_oversized_section_groups_short_paragraphs_without_crossing_headings():
     assert all(len(chunk) <= 4096 for chunk in slices)
     assert all(sha256(chunk).hexdigest() == span.expected_slice_sha256
                for chunk, span in zip(slices, spans, strict=True))
+
+
+def test_tiny_recap_fails_closed_for_unsplittable_scalar_and_preserves_crlf():
+    raw = 'é'.encode()
+    coverage, *spans = _recap_source_spans(raw.decode(), raw, sha256(raw).hexdigest())
+    assert not spans and coverage.domain_metadata[0].payload['complete'] is False
+    raw = 'aé'.encode()
+    coverage, *spans = _recap_source_spans(raw.decode(), raw, sha256(raw).hexdigest())
+    assert coverage.domain_metadata[0].payload['complete'] is True
+    assert [(span.start_byte, span.end_byte) for span in spans] == [(0, 1), (1, 3)]
+    raw = b'a\r\nb'
+    coverage, *spans = _recap_source_spans(raw.decode(), raw, sha256(raw).hexdigest())
+    assert spans
+    for span in spans:
+        assert not (0 < span.start_byte < len(raw) and raw[span.start_byte - 1:span.start_byte + 1] == b'\r\n')
+        assert not (0 < span.end_byte < len(raw) and raw[span.end_byte - 1:span.end_byte + 1] == b'\r\n')

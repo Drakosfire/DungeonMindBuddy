@@ -98,8 +98,9 @@ to qualify under the cap.
 Use the same preparation command with `--bounded-passages` to add smaller
 proofs within existing oversized passages. Core stores their search terms in
 the same publication transaction. The dry-run receipt counts the old and new
-candidates together. Zero missing proofs alone cannot establish evidence
-coverage.
+candidates together. After a full extension batch, replan from the committed
+head to find any later missing proofs. Zero missing proofs alone cannot
+establish evidence coverage.
 
 Qualify the Session 16 single span, the Session 14 adjacent ranges, and a mixed
 source-and-Graph case where either path alone fits and their union exceeds the

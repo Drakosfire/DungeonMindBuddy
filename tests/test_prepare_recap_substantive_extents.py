@@ -21,8 +21,12 @@ RAW = BODY.encode()
 
 @pytest.fixture
 def lane(monkeypatch, request):
-    bounded = getattr(request, 'param', None) == 'bounded'
+    mode = getattr(request, 'param', None)
+    bounded = mode in ('bounded', 'multi')
     body = ('---\ntitle: Épisode\n---\n\n' + 'The party ' + 'journeyed ' * 600 + '\n') if bounded else BODY
+    if mode == 'multi':
+        paragraph = 'x' * 600 + '\n\n'
+        body = '---\ntitle: Épisode\n---\n\n# First\n' + paragraph * 35 + '# Second\n' + paragraph * 35
     raw = body.encode()
     repo = InMemoryNativeSourceEvidenceRepository()
     domain, profile = dungeonbuddy_world_domain_contract(), dungeonbuddy_dnd5e_custom_predicate_profile()
@@ -31,22 +35,26 @@ def lane(monkeypatch, request):
     def span(ref, start, end):
         return dict(client_ref=ref, evidence_role='context', start_byte=start, end_byte=end,
                     expected_slice_sha256=sha256(raw[start:end]).hexdigest())
+    content_start = raw.index(b'# First') if mode == 'multi' else raw.index(b'The party')
     root = publish_native_text_source_evidence(repository=repo, domain_contract=domain, semantic_profile=profile,
         request=NativeTextSourceAdmissionV1(space_id=SPACE, admission_id='recap-root',
             expected_parent_revision_id=genesis.published_revision_id, created_at=NOW, body_text=body,
             expected_body_sha256=sha256(raw).hexdigest(), source_classification='dungeonbuddy.source:session_recap',
             authority='primary', visibility={'kind':'labels_any','labels':[GM_LABEL]},
             origin={'namespace':'dungeonbuddy.app-recap-source.v1','object_id':'recap','revision_id':'1'},
-            spans=[span('original-section', 0, raw.index(b'The party'))]))
+            spans=[span('original-section', 0, content_start)]))
+    tags = {'domain_metadata': [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+        payload={'context_type': 'recap_passage', 'planned': False})]} if bounded else {}
+    content_spans = ([span('first', content_start, raw.index(b'# Second')) | tags,
+                      span('second', raw.index(b'# Second'), len(raw)) | tags] if mode == 'multi'
+                     else [span('content', content_start, len(raw)) | tags])
     prior = publish_native_source_evidence_extension(repository=repo, domain_contract=domain, semantic_profile=profile,
         audience_labels=(GM_LABEL,), request=NativeSourceEvidenceExtensionV1(space_id=SPACE, extension_id='prior',
             original_admission_id=root.admission_id, source_artifact_id=root.source_artifact_id,
             source_revision_id=root.source_revision_id, expected_body_sha256=sha256(raw).hexdigest(),
             expected_parent_revision_id=repo.get_head(SPACE).head_revision_id,
             expected_source_authority_epoch=repo.open_native_source_view(SPACE).epoch, created_at=NOW,
-            spans=[span('occupied', 0, 1), span('content', raw.index(b'The party'), len(raw)) | (
-                {'domain_metadata': [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
-                    payload={'context_type': 'recap_passage', 'planned': False})]} if bounded else {})]))
+            spans=[span('occupied', 0, 1), *content_spans]))
     view_type = type(repo.open_native_source_view(SPACE))
     def metadata(view, keys):
         result = []
@@ -174,3 +182,22 @@ def test_bounded_backfill_requires_extent_and_preserves_original(lane):
     assert open_admitted_native_text(after_access, original.evidence_ref_id) == opened
     assert original in repo.get_native_source_evidence_extension_receipt(SPACE, 'prior').proofs
     assert backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)['items'] == []
+
+
+@pytest.mark.parametrize('lane', ['multi'], indirect=True)
+def test_bounded_backfill_paginates_missing_proofs(lane):
+    repo = lane.repo
+    backfill.apply(backfill.prepare(repo, 'managed', lane.binding), repo, repo)
+    originals = tuple(lane.prior.proofs)
+    first = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
+    first_spans = first['items'][0]['spans']
+    assert len(first_spans) == 64
+    backfill.apply(first, repo, repo)
+    second = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
+    second_spans = second['items'][0]['spans']
+    assert second_spans and second_spans[0]['start_byte'] >= first_spans[-1]['end_byte']
+    for span in first_spans + second_spans:
+        assert span['expected_slice_sha256'] == sha256(lane.raw[span['start_byte']:span['end_byte']]).hexdigest()
+    backfill.apply(second, repo, repo)
+    assert backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)['items'] == []
+    assert tuple(repo.get_native_source_evidence_extension_receipt(SPACE, 'prior').proofs) == originals

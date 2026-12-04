@@ -109,11 +109,11 @@ def _plan_source(access, source, recorded_extent, *, published_passages=None):
                          for record in records if record.proof.evidence_ref_id in published_passages
                          and record.proof.end_byte - record.proof.start_byte > limit]
             if oversized:
-                prepared = islice(_recap_passage_spans(opened.body_text, body, sections, start),
-                                   MAX_NATIVE_TEXT_SPANS - 1)
-                replacements = [span.model_dump(mode="json") for span in prepared
-                                if (span.start_byte, span.end_byte) not in intervals
-                                and any(low <= span.start_byte < span.end_byte <= high for low, high in oversized)]
+                prepared = _recap_passage_spans(opened.body_text, body, sections, start)
+                missing = (span.model_dump(mode="json") for span in prepared
+                           if (span.start_byte, span.end_byte) not in intervals
+                           and any(low <= span.start_byte < span.end_byte <= high for low, high in oversized))
+                replacements = list(islice(missing, MAX_NATIVE_TEXT_SPANS))
                 if replacements:
                     return extent, identity | {"spans": replacements}
         return extent, None

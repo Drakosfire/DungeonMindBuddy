@@ -94,6 +94,13 @@ def _recap_passage_spans(markdown, body, sections, body_start):
     limit = min(MAX_NATIVE_TEXT_PASSAGE_BYTES, recap_coverage_limit(len(body) - body_start))
     if limit == 0:
         return
+    if limit < 4:
+        # Certify tiny sources before yielding anything. A scalar or CRLF that
+        # cannot fit must not leave an apparently complete prefix publication.
+        tail = body[body_start:]
+        if ((limit < 2 and b"\r\n" in tail)
+                or any(len(char.encode()) > limit for char in tail.decode())):
+            return
     end = body_start
     for _, _, _, char_start, char_end, planned in sections:
         section_start = end
