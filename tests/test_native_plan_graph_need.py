@@ -344,9 +344,27 @@ def test_unknown_guidance_version_is_rejected_even_after_model_copy():
     old = _exclusion_guidance_parent()
     with pytest.raises(ValidationError):
         NativePlanGraphNeedInputV1.model_validate(
-            old.model_dump(mode='json', by_alias=True) | {'exclusion_guidance_version': 'v2'})
+            old.model_dump(mode='json', by_alias=True) | {'exclusion_guidance_version': 'v3'})
     with pytest.raises(ValueError, match='Unsupported Plan Graph-need guidance version'):
-        prepare_decision(old.model_copy(update={'exclusion_guidance_version': 'v2'}))
+        prepare_decision(old.model_copy(update={'exclusion_guidance_version': 'v3'}))
+
+
+def test_fresh_graph_need_has_two_valid_choices_and_rejects_an_unoffered_score():
+    legacy = _exclusion_guidance_parent().model_copy(update={'exclusion_guidance_version': 'v1'})
+    current = legacy.model_copy(update={'exclusion_guidance_version': 'v2'})
+    assert prepare_decision(current).questions[0].options == ('require_graph', 'no_graph')
+    for choice in ('require_graph', 'no_graph'):
+        answer = ChoiceDecisionAnswer(selected=choice)
+        assert decode_decision(current, result(answers={'graph_need': answer})) == choice
+    uncertain = result(answers={'graph_need': ChoiceDecisionAnswer(selected='uncertain')})
+    assert decode_decision(legacy, uncertain) == 'uncertain'
+    with pytest.raises(ValueError, match='unknown option'):
+        decode_decision(current, uncertain)
+    with pytest.raises(ValueError, match='probabilities are invalid'):
+        decode_decision(current, result(answers={'graph_need': ChoiceDecisionAnswer(
+            selected='no_graph', probabilities={'no_graph': .9, 'uncertain': .1})}))
+    with pytest.raises(ValueError, match='wire differs'):
+        validate_wire(current, canonical_wire(legacy))
 
 
 def test_marked_decision_reopens_through_actual_execution_binding():
@@ -1713,7 +1731,9 @@ def test_uncertain_graph_decision_completes_and_reopens_under_claim(source_adapt
                 'answers': {'graph_need': {'type': 'choice', 'choice': 'uncertain', 'confidence': 1,
                     'probabilities': {'require_graph': 0, 'no_graph': 0, 'uncertain': 1}}},
                 'usage': {'input_tokens': 10, 'output_tokens': 1}})
-    observed = asyncio.run(PlanGraphNeedDispatch(a, dialogue=()).run(transport=Wire(), api_key='synthetic-not-secret'))
+    dispatch = PlanGraphNeedDispatch(a, dialogue=())
+    dispatch.parent = dispatch.parent.model_copy(update={'exclusion_guidance_version': 'v1'})
+    observed = asyncio.run(dispatch.run(transport=Wire(), api_key='synthetic-not-secret'))
     current = a.fence.turn
     with pytest.raises(ApplicationStateConflictError, match='stale claim'):
         service._complete_plan_graph_need_clarification(current.world_id, current.conversation_id, current.turn_id,

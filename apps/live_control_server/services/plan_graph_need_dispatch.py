@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.native_plan_graph_need import (
-    NativePlanGraphNeedInputV1, prepare_decision, validate_wire,
+    GRAPH_NEED_MENUS, NativePlanGraphNeedInputV1, prepare_decision, validate_wire,
 )
 from application_state.agent_conversation.native_retrieval import NativePlanGraphNeedAuthorizedV1
 from application_state.agent_conversation.native_writer import json_container_count
@@ -31,7 +31,7 @@ class PlanGraphNeedDispatch:
             admission_sha256=t.canonical_sha256(context.assembled_input),
             question=turn.graph_context_execution.policy.action.intent.message,
             dialogue=tuple(dialogue), current_work=adapter.work.plan_markdown,
-            exclusion_guidance_version='v1')
+            exclusion_guidance_version='v2')
         self.prepared = self.authorization = self.selection = None
         self.call = None
 
@@ -181,9 +181,8 @@ def settle_graph_need(adapter, observed, *, prepare_graph, prepare_corpus=False)
     adapter.turn = _require_fresh_execution_append(adapter.fence.commit('_transition_plan_graph_need',
         action='start', event_id=uuid4()))
     from .build_construction_stream import observe_native_discovery, observe_retrieval
-    from application_state.agent_conversation.native_plan_graph_need import OPTIONS
-
-    observe_retrieval({'stage': 'intent', 'options': OPTIONS, 'selected': observed.choice})
+    options = tuple(GRAPH_NEED_MENUS[observed.parent.exclusion_guidance_version])
+    observe_retrieval({'stage': 'intent', 'options': options, 'selected': observed.choice})
     observe_retrieval({'stage': 'native_retrieval'})
     try:
         from application_state.agent_conversation.native_context import NativePlanSourcePendingV1

@@ -68,6 +68,7 @@ def source_adapter(application_state_dsn, monkeypatch, lane, request):
         budget=request_budget(), context_read_enabled=True,
         native_corpus_context=context, native_source_authority=authority)
     adapter._test_creative = bool(unique and supplied.get('no_source'))
+    adapter._test_clarify = bool(unique and supplied.get('clarify'))
     adapter._test_multi = bool(unique and supplied.get('multi_source'))
     adapter._test_long = bool(unique and supplied.get('long_context'))
     adapter._test_missing = bool(unique and supplied.get('missing_source'))
@@ -255,10 +256,11 @@ def test_source_only_actual_rules_selection_reads_once_under_its_own_authority(s
 
 class SourceChoices(httpx2.AsyncBaseTransport):
     def __init__(self, *, sections=False, direct=False, writer_passages=False, controller_source=False, no_source=False, graph_required=False,
-                 passage_label='Witness'):
+                 passage_label='Witness', requested_work='discuss'):
         self.graph_required = graph_required
         self.controller_source = controller_source
         self.no_source = no_source
+        self.requested_work = requested_work
         self.calls = []
         self.direct = direct
         self.writer_passages = writer_passages
@@ -277,7 +279,7 @@ class SourceChoices(httpx2.AsyncBaseTransport):
         selected_kinds = []
         for name, entry in body['questions'].items():
             choice = (('require_graph' if self.graph_required else 'no_graph') if name == 'graph_need' else
-                      'discuss' if name == 'requested_work' else
+                      self.requested_work if name == 'requested_work' else
                       ('conversation_only' if self.no_source and not self.graph_required else 'source_needed') if name == 'source_use' else
                       'finish_retrieval' if name == 'operation' else
                       'review_after_reads' if name == 'post_read_plan' else 'exclude')
@@ -596,6 +598,7 @@ HTTP_COMPETING_SECTIONS = ''.join(f'# Record {index}\n\nWhom did Éphanna hear? 
 @pytest.mark.parametrize('source_adapter', [[('first', HTTP_BODY)],
     {'unique_world': True, 'sources': [('first', HTTP_BODY)]},
     {'unique_world': True, 'no_source': True, 'sources': [('first', HTTP_BODY)]},
+    {'unique_world': True, 'no_source': True, 'clarify': True, 'sources': [('first', HTTP_BODY)]},
     {'unique_world': True, 'multi_source': True, 'sources': [('first', HTTP_BODY), ('second', HTTP_BODY.replace('Éphanna heard the guard.', 'Éphanna heard the bell.'))]},
     {'unique_world': True, 'no_source': True, 'long_context': True, 'sources': [('first', HTTP_BODY)]},
     {'unique_world': True, 'missing_source': True, 'sources': [('first', HTTP_BODY)]},
@@ -604,7 +607,7 @@ HTTP_COMPETING_SECTIONS = ''.join(f'# Record {index}\n\nWhom did Éphanna hear? 
     {'unique_world': True, 'no_source': True, 'graph_recovery': True, 'sources': [('first', HTTP_BODY)]},
     {'unique_world': True, 'published_recap': True, 'sources': [('competing', HTTP_COMPETING_SECTIONS)]},
     {'unique_world': True, 'no_source': True, 'graph_recovery': True, 'graph_required': True, 'sources': [('first', HTTP_BODY)]}],
-    indirect=True, ids=['current-plan-source', 'controller-source', 'controller-creative', 'controller-multi-source', 'controller-long-context', 'controller-missing-source', 'controller-graph-required', 'controller-ranked-preview', 'controller-graph-recovery', 'controller-published-recap', 'controller-graph-settled-recovery'])
+    indirect=True, ids=['current-plan-source', 'controller-source', 'controller-creative', 'controller-clarify', 'controller-multi-source', 'controller-long-context', 'controller-missing-source', 'controller-graph-required', 'controller-ranked-preview', 'controller-graph-recovery', 'controller-published-recap', 'controller-graph-settled-recovery'])
 @pytest.mark.parametrize("graph_available", [False, True])
 @pytest.mark.parametrize('direct',[False,True])
 def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_adapter, lane, monkeypatch, tmp_path, graph_available,direct, application_state_dsn):
@@ -628,6 +631,10 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         return result
     monkeypatch.setattr(PlanJevDispatch, 'authorize', capture_opening)
     creative = a._test_creative
+    clarify = a._test_clarify
+    if clarify and (direct or not graph_available):
+        pytest.skip('Clarification exercises the current Graph-pending opening once')
+    clarification = 'Would you like a draft for the saved page or an explanation in chat?'
     multi = a._test_multi
     long_context = a._test_long
     missing = a._test_missing
@@ -672,6 +679,8 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         pytest.skip('Multi-source control covers lexical selection; direct selection has separate single-source controls')
     request = a.request.model_copy(update={'message': ('Suggest a name for a fictional harbor. The keeper accepts a blue bead at dawn.' if creative else 'What was the secret password?' if missing else 'Whom did Éphanna hear?'),
         'plan_context_policy': t.PlanContextPolicyV2(policy='auto_plan_world', graph_source='reviewed_native_graph')})
+    if clarify:
+        request = request.model_copy(update={'message': 'Do that here, or maybe just talk it through.'})
     monkeypatch.setenv('DMB_AGENT_GRAPH_AUTH_MODE', 'local_operator')
     monkeypatch.setenv('DMB_AGENT_GRAPH_AUTH_ENVIRONMENT', 'local')
     token = 'synthetic-native-test-token-1234567890'
@@ -707,7 +716,8 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         return lane.repo
     monkeypatch.setattr(native_registry_source, 'repository', read_repository)
     choices = SourceChoices(direct=direct, writer_passages=True, controller_source=True, no_source=creative,
-                            graph_required=graph_required, passage_label=passage_label)
+                            graph_required=graph_required, passage_label=passage_label,
+                            requested_work='clarify' if clarify else 'discuss')
     if creative:
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         monkeypatch.setattr(native_corpus_source, 'capture_native_sources',
@@ -728,6 +738,11 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
                     assert long_context
                     assert any('The keeper accepts a blue bead at dawn.' in row['content'] for row in messages)
                 answer = ('The keeper accepts a blue bead at dawn.' if recall else 'Lantern Quay.')
+                if clarify:
+                    from application_state.agent_conversation.response_prompt import compose_response_prompt
+
+                    assert json.loads(request.content)['instructions'] == compose_response_prompt(task='clarify').instructions
+                    answer = clarification
                 self.text = json.dumps({'schema': 'dmb_surface_evidence_answer_v8', 'limitations': [],
                     'requested_detail_gaps': [], 'answer_segments': [
                         {'kind': 'proposal', 'label': 'invented_idea', 'text': answer}]})
@@ -906,10 +921,15 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     assert receipt['work_context']['surface_id'] == 'plan'
     assert 'graph_capability' not in receipt
     events = wire.adapter.turn.graph_context_execution.events
+    source_use, = [call['questions']['source_use'] for call in choices.calls if 'source_use' in call['questions']]
+    assert tuple(source_use['criteria']) == ('conversation_only', 'source_needed', 'saved_page_only')
+    graph_ballots = [call['questions']['graph_need'] for call in choices.calls if 'graph_need' in call['questions']]
     decisions = [event for event in events if event.kind == 'native_plan_graph_need_observed_v1']
     if creative and not graph_required:
-        assert not decisions
+        assert not graph_ballots and not decisions
     else:
+        graph_ballot, = graph_ballots
+        assert tuple(graph_ballot['criteria']) == ('require_graph', 'no_graph')
         decision, = decisions
         assert decision.choice == ('require_graph' if graph_required else 'no_graph')
     expected_graph_calls = [True] if graph_required else []
@@ -963,7 +983,11 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         assert not any(isinstance(e, (NativeBodySearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1,
                                       NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1))
                        for e in turn.graph_context_execution.events)
-        assert 'Lantern Quay' in turn.assistant_text
+        assert (clarification if clarify else 'Lantern Quay') in turn.assistant_text
+        assert data.get('plan_proposal') is None
+        if clarify:
+            assert any(isinstance(event, t.PlanRequestedWorkSelectedV2) and event.requested_work == 'clarify'
+                       for event in turn.graph_context_execution.events)
         replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
         assert replay.status_code == 200 and replay.json()['plan_context']['delivery_replay']
         assert len(wire.calls) == 1 and len(constructions) == (2 if graph_recovery else 1)
@@ -1167,13 +1191,14 @@ def test_shared_legacy_plan_action_builder_keeps_historical_mode(monkeypatch):
 
 @pytest.mark.parametrize('source_adapter', [{'unique_world': True, 'sources': [('first', HTTP_BODY)]}], indirect=True)
 @pytest.mark.parametrize('interrupted', [False, True])
-def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
+def test_ordinary_http_retained_uncertain_graph_need_delivers_replayable_clarification(
         source_adapter, lane, monkeypatch, tmp_path, application_state_dsn, interrupted):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import plan_jev_harness
     from apps.live_control_server.services.plan_jev_harness import PlanJevHarness
+    from apps.live_control_server.services.plan_graph_need_dispatch import PlanGraphNeedDispatch
     from apps.live_control_server.services import managed_world_graph_projection as managed, native_graph_reads
     from apps.live_control_server.integrations.dungeonmind import native_registry_source
     from application_state.agent_conversation.native_plan_graph_need import GRAPH_NEED_CLARIFICATION_QUESTION
@@ -1196,6 +1221,13 @@ def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
     monkeypatch.setattr(native_graph_reads, 'resolve_managed_world_binding', lambda _: lane.bound)
     monkeypatch.setattr(managed, 'resolve_managed_source_identity', lambda _: lane.bound)
     monkeypatch.setattr(native_registry_source, 'repository', lambda **_kwargs: lane.repo)
+    prepare = PlanGraphNeedDispatch.__init__
+
+    def prepare_retained_ballot(dispatch, *args, **kwargs):
+        prepare(dispatch, *args, **kwargs)
+        dispatch.parent = dispatch.parent.model_copy(update={'exclusion_guidance_version': 'v1'})
+
+    monkeypatch.setattr(PlanGraphNeedDispatch, '__init__', prepare_retained_ballot)
     calls = []
     class UncertainWire(httpx2.AsyncBaseTransport):
         async def handle_async_request(self, wire):
@@ -1203,6 +1235,7 @@ def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
             calls.append(body)
             questions = body['questions']
             if set(questions) == {'graph_need'}:
+                assert tuple(questions['graph_need']['criteria']) == ('require_graph', 'no_graph', 'uncertain')
                 selected = {'graph_need': 'uncertain'}
             else:
                 assert set(questions) == {'requested_work', 'source_use'}
@@ -1246,8 +1279,10 @@ def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
             with psycopg.connect(application_state_dsn) as conn:
                 conn.execute("UPDATE agent.turn SET claim_expires_at = clock_timestamp() - interval '1 second' WHERE world_id=%s AND turn_id=%s", (current.world_id, current.turn_id))
             monkeypatch.setattr(plan_graph_need_dispatch, 'settle_graph_need', original)
+            monkeypatch.setattr(PlanGraphNeedDispatch, '__init__', prepare)
         first = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
         assert first.status_code == 200, first.text + holder.get("failure", "")
+        monkeypatch.setattr(PlanGraphNeedDispatch, '__init__', prepare)
         data = first.json()
         assert data['answer']['text'] == GRAPH_NEED_CLARIFICATION_QUESTION
         assert data['plan_context']['completion']['schema'] == 'dmb_plan_graph_need_clarification_v1'
