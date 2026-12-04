@@ -722,6 +722,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
       await act(async () => finish(new TypeError('Network connection lost')));
       await screen.findByText('Connection interrupted. Buddy is checking for the saved reply.');
       await screen.findByRole('region', { name: 'Live retrieval trail' });
+      fireEvent.click(screen.getByRole('button', {name:'Collapse retrieval trail'}));
+      fireEvent.click(screen.getByRole('button', {name:'Trace · Retrieval trail'}));
+      expect(await screen.findByRole('region', {name:'Live retrieval trail'})).toBeVisible();
       current = history([correlated]);
       await screen.findByText('Recovered Mossglade reply.', {}, {timeout: 6000});
     } else await act(async () => finish(new LiveApiError('Source changed', 422, { code: 'build_editor_context_changed' })));
@@ -1220,11 +1223,21 @@ describe("one App-level World conversation host across Plan and Play", () => {
     render(<Harness initial={surface} buildBridge={surface==='build'?retryBridge():undefined}/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
-    fireEvent.change(input,{target:{value:'First question'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    fireEvent.change(input,{target:{value:'First question'}});
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled());
+    fireEvent.click(screen.getByRole('button',{name:'Send message'}));
     await waitFor(()=>expect(send).toHaveBeenCalledTimes(1));
     const first=send.mock.calls[0]![0],retained=`${legacyPendingKey(WORLD)}:retained:${first.turn_id}`;
     await waitFor(()=>expect(localStorage.getItem(retained)).not.toBeNull());
     expect(await screen.findByText('Buddy is checking saved history for this reply.')).toHaveAttribute('role', 'status');
+    let historyReadStarted = false;
+    vi.mocked(getWorldAgentConversationHistory).mockImplementation(() => {
+      historyReadStarted = true;
+      return new Promise(() => {});
+    });
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => expect(historyReadStarted).toBe(true),{timeout:4500});
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history());
     fireEvent.change(input,{target:{value:'A different question'}});
     await waitFor(()=>expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled());
     expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument();
