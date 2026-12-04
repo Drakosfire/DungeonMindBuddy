@@ -114,6 +114,18 @@ work and return limits after considering the available nomination signals,
 then record exact passage grants and partial coverage when a limit cuts off
 evidence. [Geometry and nomination comparison](../Reports/REPORT-retrieval-rebuilds.md#what-publication-alone-would-preserve)
 
+At the shared discovery boundary, a registered recap with a publication
+coverage marker uses its published proper ranges. Core considers up to four
+waves and returns exact pins and matched terms. Buddy reuses its chronology
+rule where campaign and session are verified for the exact source, then
+opens at most 32 nominated ranges in the existing bounded batch. A partial
+publication, work cap, or result cap leaves omitted ranges unexplored.
+Discovery keeps the existing App search grant and observation. The selected
+read still needs its own durable grant and exact reopen. Older unnamed
+recaps without the publication marker still use the legacy discovery path
+until retained publication and ordinary Q04/Q09 qualification.
+[Core nomination boundary and measured work](https://github.com/Drakosfire/DungeonMind/pull/329)
+
 Apply an explicit session cutoff before the shared discovery body batch.
 Reuse the capture's registered recap origin, revision and digest to establish
 its session. Skip bodies for verified later recaps. Keep unknown and stale

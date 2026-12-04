@@ -27,6 +27,8 @@ The [locked batch-closure check](../Docs/Design/DECISION-action-and-retrieval.md
 
 The [selected body batch check](../tests/test_surface_native_build_ordinary.py) verifies that pending Build's search and selected body transactions each use their own validated locked owner. Core I/O stays between the durable grant and observation, and the saved evidence reopens at the exact extent.
 
+Published recap geometry uses bounded term nomination in ordinary source search. The [unnamed recap check](../tests/test_native_direct_source_selection.py) exercises the existing search and read actions with exact citation reopening and refuses full-body discovery for that recap. Older unnamed recaps need publication coverage before their legacy search path can retire.
+
 The [anchored current-page edit control](right-action-decision-benchmarks.md#3-anchored-evidence-enforcement) separates optional page opens from catalog and Graph discovery. A resolved anchored edit skips optional saved-page opens. The complete zero-read workflow still needs evidence.
 
 This is Buddy’s canonical action inventory. Follow the
