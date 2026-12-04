@@ -16,6 +16,7 @@ describes is implemented or deployed.
 | Understand local World storage and recovery | [Local managed-World storage](Guides/GUIDE-local-world-storage.md) |
 | Understand source ingestion, evidence and publication | [Source ingestion contributor map](Guides/GUIDE-source-ingestion-and-evidence.md) and [source-to-World authoring contract](Design/DESIGN-source-to-world-authoring-interaction-contract.md) |
 | Trace Buddy’s extraction passes and their use in the SRD pilot | [Buddy corpus ingestion and the rules pilot](Guides/GUIDE-corpus-ingestion-and-rules-pilot.md) |
+| Understand conversation behavior, streaming, recovery, and the graph-to-answer handoff | [Conversation experience and architecture](Design/DESIGN-conversation-experience.md) |
 | Work on shared surfaces and interaction | [Surface contributor map](Guides/GUIDE-surface-contributor-map.md), [interaction architecture](Design/ARCHITECTURE-surface-interaction-layer.md), and [frontend guide](../apps/live-control-ui/README.md) |
 | Understand Agent orchestration and context | [Agent context and runtime guide](Guides/GUIDE-agent-context-and-runtime.md), the [context compilation decision](Design/DECISION-agent-context-compilation.md), and the dated [runtime design direction](Design/DECISION-agent-runtime-and-semantic-adjudication.md) |
 | Choose verification for a change | [Development and verification guide](Guides/GUIDE-development-verification.md), [agent policy](../AGENTS.md#review-and-verification), and the owning contract |

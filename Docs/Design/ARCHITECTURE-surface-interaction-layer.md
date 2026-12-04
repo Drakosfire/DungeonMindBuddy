@@ -69,6 +69,8 @@ This document is the **neutral architecture authority** for how DungeonBuddy sur
 
 ### A text conversation with access to the workspace
 
+The [conversation experience](DESIGN-conversation-experience.md) defines the turn lifecycle, delivery by surface, and acceptance criteria for the retrieval-to-answer transition.
+
 The shared conversation is a text-first surface with one Send action. A user
 can ask Buddy to inspect, describe, compare, or revise images already available
 in the current workspace. Buddy uses the open document, selection, and wording
