@@ -2446,7 +2446,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     });
     await waitFor(() => expect(performance.getEntriesByName("buddy-reply:build:first-reply-render")).toHaveLength(1));
 
-    expect(screen.getByText("A lantern lights the path").closest(".world-plan-agent-conversation__message--assistant")).toBe(preview);
+    expect((await screen.findByText("A lantern lights the path")).closest(".world-plan-agent-conversation__message--assistant")).toBe(preview);
     const viewport = screen.getByLabelText("Conversation messages");
     if (arrival === "disconnect with scrollback") {
       Object.defineProperty(viewport, "scrollHeight", {value: 900});
@@ -2594,7 +2594,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
   it.each((["plan", "play"] as const).flatMap(surface =>
     (surface === "play" ? ["history", "terminal", "disconnect", "switch", "return", "run"]
-      : ["history", "terminal", "disconnect", "switch"]).map(ending => [surface, ending] as const),
+      : ["history", "terminal", "disconnect", "switch", "return"]).map(ending => [surface, ending] as const),
   ))("keeps streamed %s prose scoped through %s", async (surface, ending) => {
     let resolve!: (response: Awaited<ReturnType<typeof postWorldPlanAgentTurn>>) => void;
     let reject!: (error: Error) => void;
@@ -2666,7 +2666,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       await waitFor(() => expect(viewport.scrollTop).toBe(310));
     }
     await act(async () => reply?.({kind:"text",sequence:2,text:" lights the path."}));
-    expect(screen.getByText(phrase).closest(`[data-${surface}-reply-preview]`)).toBe(preview);
+    expect((await screen.findByText(phrase)).closest(`[data-${surface}-reply-preview]`)).toBe(preview);
 
     const saved = request.surface.surface_id === "plan"
       ? planResponse(request as WorldPlanAgentTurnRequestV1)
@@ -2684,14 +2684,29 @@ describe("one App-level World conversation host across Plan and Play", () => {
       await waitFor(() => expect(screen.queryByText(phrase)).not.toBeInTheDocument());
       await publish();
     } else if (ending === "switch" || ending === "return" || ending === "run") {
+      let paintQueuedDelta: FrameRequestCallback | undefined;
+      if (ending === "return") {
+        const holdPaint = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => {
+          paintQueuedDelta = callback;
+          return 10001;
+        });
+        try {
+          await act(async () => reply?.({kind:"text",sequence:3,text:" Queued before switching."}));
+          expect(paintQueuedDelta).toBeDefined();
+          expect(screen.queryByText(/Queued before switching/)).not.toBeInTheDocument();
+        } finally {
+          holdPaint.mockRestore();
+        }
+      }
       const switchControl = screen.getByRole("button", {name:ending === "run" ? "Switch Run revision" : "Switch surface"});
       fireEvent.click(switchControl);
+      await act(async () => paintQueuedDelta?.(performance.now()));
       await act(async () => reply?.({kind:"text",sequence:3,text:" Late text."}));
       expect(screen.queryByText(/Late text|A lantern/)).not.toBeInTheDocument();
       if (ending !== "switch") {
         fireEvent.click(switchControl);
         await act(async () => reply?.({kind:"text",sequence:4,text:" Returned text."}));
-        expect(screen.queryByText(/Returned text|A lantern/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Returned text|Queued before switching|A lantern/)).not.toBeInTheDocument();
       }
       await act(async () => { transport?.onTerminal?.(); resolve(saved); });
       await publish();
@@ -2704,9 +2719,18 @@ describe("one App-level World conversation host across Plan and Play", () => {
         await publish();
         await screen.findByText(finalText);
       }
+      if (ending === "terminal") {
+        const holdPaint = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(10002);
+        try {
+          await act(async () => reply?.({kind:"text",sequence:3,text:" The final queued sentence."}));
+          expect(screen.queryByText(/final queued sentence/)).not.toBeInTheDocument();
+        } finally {
+          holdPaint.mockRestore();
+        }
+      }
       await act(async () => { transport?.onTerminal?.(); resolve(saved); });
       if (ending === "terminal") {
-        expect(screen.getByText(phrase).closest(`[data-${surface}-reply-preview]`)).toBe(preview);
+        expect((await screen.findByText(phrase + " The final queued sentence.")).closest(`[data-${surface}-reply-preview]`)).toBe(preview);
         assistantOffset = 140;
         await publish();
       }

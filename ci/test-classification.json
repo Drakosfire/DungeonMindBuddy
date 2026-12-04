@@ -325,6 +325,7 @@
       "apps/live-control-ui/src/planSurface/components/agentInteractionHistory.test.ts",
       "apps/live-control-ui/src/planSurface/components/contextSufficiencyLadder.test.ts",
       "apps/live-control-ui/src/planSurface/components/conversationReplyPosition.test.ts",
+      "apps/live-control-ui/src/planSurface/components/replyProsePaintBuffer.test.ts",
       "apps/live-control-ui/src/planSurface/components/prepMemoryQa.test.ts",
       "apps/live-control-ui/src/planSurface/components/traceCostEstimate.test.ts",
       "apps/live-control-ui/src/planSurface/config/ingestSurfaceConfig.test.ts",
