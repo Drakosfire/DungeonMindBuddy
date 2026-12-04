@@ -48,6 +48,8 @@ One row per product idea. These rows are pointers, not separate status records. 
 
 | Idea | Next useful slice or decision |
 | --- | --- |
+| [Agent Graph writing](#idea-high-priority--finish-agent-graph-writing) | **High priority.** Prove real Graph writes from ordinary Buddy chat and track regressions. |
+| [Build page Graph visualization](#idea-build-page-graph-visualization) | Draft and review a design for a toggleable view of the open page’s nodes and connections. |
 | [Simple bulk selection and deletion](#idea-simple-bulk-selection-and-deletion--captured-2026-11-25) | Make multi-item selection and deletion consistent across Buddy, including a real purge for deleted conversations. |
 | [Delightful Buddy landing page](#idea-delightful-buddy-landing-page--captured-2026-11-16) | [Home implementation #3965](https://github.com/Drakosfire/DungeonMindBuddy/pull/3965) merged; assess actual hosted sign-in and any remaining acceptance. |
 | [Inviting canvases with no graph loaded](#idea-inviting-canvases-with-no-graph-loaded--captured-2026-11-16) | Loaded-empty Graph guidance shipped. Audit setup, unavailable, and optional-Graph states across surfaces. |
@@ -117,6 +119,28 @@ One row per product idea. These rows are pointers, not separate status records. 
 **Surfaces when:** Ingestion delivery, QA fundamentals, bounded worldbuilding and real collaborative follow-through have settled and the operator explicitly selects citation work again. This entry grants no implementation or provider authority.
 **Refs:** `Docs/Plans/HANDOFF-COMPOSITION-citation-first-experiment.md`; PR2357; retained `out/response-writing-contract-v1/citation-first-experiment-v1/`.
 
+
+## [IDEA] High priority — finish Agent Graph writing
+
+**Priority:** HIGH, requested by the operator on 2026-12-04.
+
+**Context:** A hosted Elderwyld Build turn attempting Graph authoring ended with `build_execution_exception` at `controller_validation` (`ValueError`). The export records two Jev responses and no confirmed Graph write. The private exception detail is absent, so the precise cause remains to be traced. Private trace reference `591ca8e3-0ae6-4ec8-bae3-a7da0fbcf7c7`.
+
+**Action:** Reproduce with a synthetic fixture in Buddy Cloud Pilot. Trace the ordinary chat request from controller intent through supported Graph actions, evidence and World authorization, review where required, and commit. Finish the supported authoring path for creating a sourced node and connecting existing nodes. Verify the resulting Graph revision and reopen the saved objects and relationship with their evidence.
+
+**Benchmark and regression checks:** Use ordinary Buddy requests in a disposable World. Include node creation, relationship creation, an ambiguous target, a discussion-only request, a denied cross-World write, and a retry that must produce one durable change. Score the committed Graph diff and reopened evidence. Run deterministic cases in CI and repeat the hosted benchmark on relevant releases with the serving revision, expected and actual effects, and trace references recorded. Flag regressions for the owning lane.
+
+**Surfaces when:** Agent Graph actions, controller validation, native Graph publication, or authoring benchmarks change.
+
+## [IDEA] Build page Graph visualization
+
+**Captured:** 2026-12-04.
+
+**Action:** Draft and review the interaction design before implementation. Let the user toggle a local Graph view for the page currently displayed in Build. Define which World nodes belong in the view, how direct links and neighboring connections are shown, and how selecting a node relates back to its page content. Sketch the toggle and layout alongside the editor, including page switches, dense graphs, narrow widths, keyboard use, and empty or unavailable states.
+
+**Design proof:** Walk through one real linked page and one unlinked page in a prototype. Agree on the visible neighborhood, navigation, and performance expectations before splitting implementation into reviewable work.
+
+**Surfaces when:** Build navigation, page connections, or embedding Graph views is being designed.
 
 ## [IDEA] High priority — shared grid page constructor
 **Priority:** HIGH — explicitly requested by the operator.
