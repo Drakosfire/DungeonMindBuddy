@@ -1,0 +1,89 @@
+{
+  "revision": "b4bbbda3e4deb01744f1d163683e99cd2a6c3bff",
+  "geometry_preparation": {
+    "migration": "0025_native_span_terms",
+    "graph": "rev:47b0b4ccb43405f0c8f2c79b3e27b514",
+    "epoch": 242,
+    "passages": 408,
+    "sources_with_exact_nomination": 48
+  },
+  "private_qualification_sha256": "eb660eaf55dd1fda7466dc6a29e69b5b45dc1a5da11dc0b081d8ef3cce9d6357",
+  "source_tree_sha256": "96ae73a66aa174e314e3749893aa6271b146984a8c60bbb41f4f05e4215bf48d",
+  "stable_graph": true,
+  "app_clone_cleaned": true,
+  "core_clone_cleaned": true,
+  "cases": {
+    "Q04": {
+      "qualified": true,
+      "covered": 4,
+      "required": 4,
+      "exact_citations": 628,
+      "jev_calls": 5,
+      "jev_metered_calls": 5,
+      "jev_input_tokens": 44925,
+      "jev_output_tokens": 10897,
+      "writer_ready_ms": 13446.472583,
+      "transport_ms": 14114.61355,
+      "acquisition": {
+        "whole_body_requests": 0,
+        "range_records": 316,
+        "range_transfer_bytes": 214757,
+        "distinct_range_bytes": 185674,
+        "full_union_sources": 0,
+        "max_retained_recap_fraction": 0.9992457099754856,
+        "cumulative_body_size_sources": 0
+      },
+      "writer_bytes": 249039,
+      "writer_request_sha256": "ca662455f310ea7614ff712ef8e27c52a01962bd324a8510813fa820a95936a5",
+      "dispatch_to_first_jev_transport_ms": 326.9783,
+      "source_groups": 4,
+      "body_grants": 10,
+      "writer_selection_calls": 0,
+      "writer_selection_receipts": 0,
+      "direct_grants": 12,
+      "app_pre_ready_count": {
+        "commit": 88,
+        "sql_select": 913,
+        "sql_mutation": 82
+      },
+      "app_retained_rows": 70,
+      "app_original_rows": 70
+    },
+    "Q09": {
+      "qualified": true,
+      "covered": 8,
+      "required": 8,
+      "exact_citations": 94,
+      "jev_calls": 10,
+      "jev_metered_calls": 10,
+      "jev_input_tokens": 102479,
+      "jev_output_tokens": 20005,
+      "writer_ready_ms": 16792.976516,
+      "transport_ms": 17013.90822,
+      "acquisition": {
+        "whole_body_requests": 0,
+        "range_records": 215,
+        "range_transfer_bytes": 204963,
+        "distinct_range_bytes": 164814,
+        "full_union_sources": 0,
+        "max_retained_recap_fraction": 0.9613705072220357,
+        "cumulative_body_size_sources": 0
+      },
+      "writer_bytes": 162304,
+      "writer_request_sha256": "85f193e99261067a9df4eddf5d630318fe02efdf217327b15bbcdd40ac5e5663",
+      "dispatch_to_first_jev_transport_ms": 236.86552,
+      "source_groups": 9,
+      "body_grants": 21,
+      "writer_selection_calls": 0,
+      "writer_selection_receipts": 0,
+      "direct_grants": 29,
+      "app_pre_ready_count": {
+        "commit": 131,
+        "sql_select": 1437,
+        "sql_mutation": 123
+      },
+      "app_retained_rows": 96,
+      "app_original_rows": 121
+    }
+  }
+}

@@ -793,6 +793,38 @@ supports testing whether the extra decision pays for itself when the
 passage packet already fits. Measure writer-off readiness and signed-in
 reply delivery separately before replacing the current handoff.
 
+##### Forward bounded passages without a final Jev vote
+
+Candidate `b4bbbda3e4d` used the same frozen Graph revision and epoch,
+published ranges, and ordinary Build questions as the reuse run. The
+existing atomic writer authorization admitted the exact acquired passages
+when the complete writer request fit the bound. Both turns skipped the
+final Jev selection request and its separate receipt. Focused controls
+kept selection for an oversized packet or a whole-document acquisition.
+[Design](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps) · [Exact-head review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5889#issuecomment-7412894520) · [Qualification](evidence/bounded-passage-writer-handoff-b4bbbda3e4d.json)
+
+| Writer-off measure | Q04 reuse → handoff | Q09 reuse → handoff |
+| --- | ---: | ---: |
+| Dispatch → first Jev | 316 → 327 ms | 239 → 237 ms |
+| Dispatch → verified writer-ready | 14.958 → 13.446 s | 20.898 → 16.793 s |
+| Dispatch → local writer transport | 15.266 → 14.115 s | 21.427 → 17.014 s |
+| Jev calls / source groups | 6 / 4 → 5 / 4 | 12 / 10 → 10 / 9 |
+| Retained App SELECT / commit tags before ready | 1,011 / 97 → 913 / 88 | ≥1,435 / ≥131 → ≥1,437 / ≥131 |
+| Writer request bytes | 228,084 → 249,039 | 85,689 → 162,304 |
+| Required items / exact reopens | 4/4 / 609 → 4/4 / 628 | 7/8 / 65 → 8/8 / 94 |
+| Whole recap requests / cumulative body-size transfers | 0 / 0 → 0 / 0 | 0 / 0 → 0 / 0 |
+
+In the reuse traces, the span from the first final-selection preparation
+operation to the end of its settlement was 2.323 s on Q04 and 2.050 s on
+Q09. That span includes provider time and host work. The ordinary paired
+captures used fresh Jev responses. Q09 also made one fewer earlier Jev
+call and used one fewer source group. Attribute the deleted final call and
+receipt to the change. Treat the 1.511 s and 4.105 s writer-ready gains as
+observed differences. Both new packets covered every required item and
+all 722 offered citations reopened exactly. The larger writer packets
+leave signed-in reply latency open. Q09 retained 96 of 121 App operations.
+The writer never made an external request and both fixtures were removed.
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph
