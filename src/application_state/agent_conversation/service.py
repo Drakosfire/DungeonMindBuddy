@@ -1112,7 +1112,7 @@ class AgentConversationService:
     def delete_conversation(
         self, command: ConversationDeleteCommand, *, authorize_write=None,
     ) -> ConversationCommandReceipt:
-        """Erase a trashed conversation and record the exact replay in one transaction."""
+        """Erase the conversation and record the exact replay in one transaction."""
         command = ConversationDeleteCommand.model_validate_json(command.model_dump_json())
         world_id = _world_id(command.world_id)
         if world_id.startswith("guest-"):
@@ -1131,12 +1131,27 @@ class AgentConversationService:
             target = repo.lock_conversation(conn, world_id, command.conversation_id)
             if target is None:
                 raise ApplicationStateNotFoundError("conversation not found in verified World")
-            if target.status != "trashed" or pointer.active_conversation_id == target.conversation_id:
-                raise ApplicationStateConflictError("Move the conversation to Trash before deleting it.")
+            is_current = pointer.active_conversation_id == target.conversation_id
+            if (target.status == "active") != is_current:
+                raise ApplicationStateIntegrityError("conversation status differs from its World pointer")
             if repo.world_has_pending_build_insertion(conn, world_id=world_id):
                 raise ApplicationStateConflictError("Finish the current Build insertion before changing conversation history.")
             if authorize_write is not None:
                 authorize_write()
+            if target.status != "trashed":
+                # The database erasure trigger admits only trashed rows. Mark the
+                # row inside this transaction so it never appears in Trash.
+                marked = repo.update_conversation_state(
+                    conn, world_id=world_id, conversation_id=target.conversation_id,
+                    expected_revision=target.revision, status="trashed",
+                    next_turn_sequence=target.next_turn_sequence, now=now, archived_at=target.archived_at or now,
+                )
+                if marked is None:
+                    raise ApplicationStateConflictError("Conversation changed during permanent deletion.")
+            new_pointer = repo.update_world_state(
+                conn, world_id=world_id, active_conversation_id=None if is_current else pointer.active_conversation_id,
+                pointer_revision=pointer.revision + 1, now=now,
+            )
             try:
                 erased = conn.execute(
                     """DELETE FROM agent.conversation
@@ -1149,10 +1164,6 @@ class AgentConversationService:
                 raise
             if erased.rowcount != 1:
                 raise ApplicationStateConflictError("Conversation changed during permanent deletion.")
-            new_pointer = repo.update_world_state(
-                conn, world_id=world_id, active_conversation_id=pointer.active_conversation_id,
-                pointer_revision=pointer.revision + 1, now=now,
-            )
             return repo.insert_command_receipt(
                 conn, world_id=world_id, command_id=command.command_id, command_kind="delete",
                 request_fingerprint=request_fingerprint(command),

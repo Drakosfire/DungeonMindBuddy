@@ -102,25 +102,19 @@ it('rebases a definitively rejected switch after refreshing the pointer',async()
  await waitFor(()=>expect(onContinue).toHaveBeenCalledTimes(2));expect(onContinue.mock.calls[1][0].command_id).not.toEqual(onContinue.mock.calls[0][0].command_id);expect(onContinue.mock.calls[1][0].expected_pointer_revision).toBe(9);
 });
 
-it('moves to recoverable Trash explicitly and restores without continuing',async()=>{
- let status:api.ConversationSummary['status']='active';
+it('restores legacy Trash entries without continuing',async()=>{
+ let status:api.ConversationSummary['status']='trashed';
  const onLifecycle=vi.fn(async(_command,operation)=>{status=operation==='trash'?'trashed':'archived';}),onContinue=vi.fn();
  vi.mocked(api.listConversations).mockImplementation(async(world,filter)=>({
   schema:'dmb_conversation_library_v1',world_id:world,status:filter,
   items:(filter==='recent'?status!=='trashed':filter===status)?[{...meta(current,world),status}]:[],next_before:null,
  }));
  const view=render(<ConversationLibrary worldId="world-one" onClose={()=>{}} pointer={{revision:8,activeId:current}} onContinue={onContinue} onLifecycle={onLifecycle}/>);
- await screen.findByText('Current question');fireEvent.click(screen.getByText('•••'));fireEvent.click(screen.getByRole('button',{name:'Move to Trash'}));await waitFor(()=>expect(onLifecycle).toHaveBeenCalledTimes(1));
- expect(onLifecycle.mock.calls[0]).toEqual([expect.objectContaining({conversation_id:current,expected_pointer_revision:8}),'trash']);expect(onContinue).not.toHaveBeenCalled();
- await screen.findByText('Conversation moved to Trash.');
- expect(screen.queryByRole('button',{name:/Current piece/})).not.toBeInTheDocument();
- expect(screen.getByRole('dialog',{name:'Conversations'})).toHaveAttribute('open');
- expect(screen.getByLabelText('Show')).toHaveFocus();
  fireEvent.change(screen.getByLabelText('Show'),{target:{value:'trashed'}});await screen.findByText('In Trash · Read-only transcript');
  expect(screen.queryByRole('button',{name:'Continue conversation',exact:true})).not.toBeInTheDocument();
  view.rerender(<ConversationLibrary worldId="world-one" onClose={()=>{}} pointer={{revision:9,activeId:null}} onContinue={onContinue} onLifecycle={onLifecycle}/>);
- fireEvent.click(screen.getByRole('button',{name:'Restore conversation'}));await waitFor(()=>expect(onLifecycle).toHaveBeenCalledTimes(2));
- expect(onLifecycle.mock.calls[1]).toEqual([expect.objectContaining({expected_pointer_revision:9,expected_active_conversation_id:null}),'restore']);expect(onContinue).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Restore conversation'}));await waitFor(()=>expect(onLifecycle).toHaveBeenCalledTimes(1));
+ expect(onLifecycle.mock.calls[0]).toEqual([expect.objectContaining({expected_pointer_revision:9,expected_active_conversation_id:null}),'restore']);expect(onContinue).not.toHaveBeenCalled();
  await screen.findByText('Conversation restored to Recent.');
  expect(screen.queryByRole('button',{name:/Current piece/})).not.toBeInTheDocument();
  fireEvent.change(screen.getByLabelText('Show'),{target:{value:'recent'}});
@@ -167,10 +161,11 @@ it('keeps multi-select across pages, reports partial outcomes, and clears the sc
  fireEvent.click(screen.getByRole('button',{name:'More conversations'}));
  fireEvent.click(await screen.findByRole('checkbox',{name:'Select Archived piece'}));
  expect(screen.getByText('2 selected in Recent')).toBeVisible();
- fireEvent.click(screen.getByRole('button',{name:'Move selected to Trash'}));
- await screen.findByText('1 moved to Trash. 1 failed. 0 skipped.');
+ fireEvent.click(screen.getByRole('button',{name:'Delete selected permanently'}));
+ fireEvent.click(within(screen.getByRole('dialog',{name:'Permanently delete 2 conversations?'})).getByRole('button',{name:'Delete permanently'}));
+ await screen.findByText('1 permanently deleted. 1 failed. 0 skipped.');
  expect(onBulkLifecycle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-  worldId:'world-one',operation:'trash',pointer:{revision:8,activeId:current},
+  worldId:'world-one',operation:'delete',pointer:{revision:8,activeId:current},
   targets:[expect.objectContaining({conversationId:current}),expect.objectContaining({conversationId:old})],
  }),expect.any(Function));
  expect(screen.queryByRole('checkbox',{name:'Select Current piece'})).not.toBeInTheDocument();
@@ -222,11 +217,17 @@ it('stops bulk writes on a stale pointer or departed World and skips a missing t
  expect(change).toHaveBeenCalledTimes(1);
 });
 
-it('retries uncertain Trash using the same command and does not substitute Restore',async()=>{
+it('retries an uncertain restore of a legacy Trash entry with the same command',async()=>{
  const onLifecycle=vi.fn().mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValue(undefined);
+ vi.mocked(api.listConversations).mockImplementation(async(world,status)=>({
+  schema:'dmb_conversation_library_v1',world_id:world,status,
+  items:status==='trashed'?[{...meta(old,world),status:'trashed'}]:[meta(current,world)],next_before:null,
+ }));
  render(<ConversationLibrary worldId="world-one" onClose={()=>{}} pointer={{revision:8,activeId:current}} onLifecycle={onLifecycle}/>);
- await screen.findByText('Current question');fireEvent.click(screen.getByText('•••'));fireEvent.click(screen.getByRole('button',{name:'Move to Trash'}));await screen.findByRole('alert');
- fireEvent.click(screen.getByRole('button',{name:'Move to Trash'}));await waitFor(()=>expect(onLifecycle).toHaveBeenCalledTimes(2));expect(onLifecycle.mock.calls[1]).toEqual(onLifecycle.mock.calls[0]);
+ await screen.findByText('Current question');fireEvent.change(screen.getByLabelText('Show'),{target:{value:'trashed'}});
+ fireEvent.click(await screen.findByRole('button',{name:'Restore conversation'}));await screen.findByRole('alert');
+ fireEvent.click(screen.getByRole('button',{name:'Restore conversation'}));await waitFor(()=>expect(onLifecycle).toHaveBeenCalledTimes(2));
+ expect(onLifecycle.mock.calls[1]).toEqual(onLifecycle.mock.calls[0]);
 });
 
 it('keeps previews lightweight and loads full saved detail only on request',async()=>{
@@ -235,10 +236,10 @@ it('keeps previews lightweight and loads full saved detail only on request',asyn
  fireEvent.click(screen.getByRole('button',{name:'Show message preview'}));await screen.findByText(/Saved-message preview/);expect(screen.queryByText('Trace')).not.toBeInTheDocument();
 });
 
-it('keeps Continue outside the actions menu and reveals rename and Trash deliberately',async()=>{
- const onContinue=vi.fn(),onLifecycle=vi.fn();render(<ConversationLibrary worldId="world-one" onClose={()=>{}} pointer={{revision:8,activeId:current}} onContinue={onContinue} onLifecycle={onLifecycle}/>);
+it('keeps Continue outside the actions menu and reveals rename and Delete deliberately',async()=>{
+ const onContinue=vi.fn(),onLifecycle=vi.fn();render(<ConversationLibrary worldId="world-one" onClose={()=>{}} pointer={{revision:8,activeId:current}} onContinue={onContinue} onLifecycle={onLifecycle} onBulkLifecycle={vi.fn()}/>);
  fireEvent.click(await screen.findByRole('button',{name:/Archived piece/}));await screen.findByText('Archived question');
- expect(screen.getByRole('button',{name:'Continue conversation',exact:true})).toBeVisible();expect(screen.getByRole('button',{name:'Move to Trash'})).not.toBeVisible();expect(screen.queryByLabelText('Conversation name')).not.toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Continue conversation',exact:true})).toBeVisible();expect(screen.getByRole('button',{name:'Delete permanently'})).not.toBeVisible();expect(screen.queryByLabelText('Conversation name')).not.toBeInTheDocument();
  fireEvent.click(screen.getByText('•••'));expect(screen.getByRole('button',{name:'Export with diagnostics'})).toBeVisible();fireEvent.click(screen.getByRole('button',{name:'Rename conversation'}));expect(screen.getByLabelText('Conversation name')).toHaveFocus();
  fireEvent.change(screen.getByLabelText('Conversation name'),{target:{value:'Local rename'}});fireEvent.click(screen.getByRole('button',{name:'Cancel',exact:true}));expect(api.renameConversation).not.toHaveBeenCalled();expect(screen.queryByLabelText('Conversation name')).not.toBeInTheDocument();
 });
@@ -309,7 +310,7 @@ it('waits for the pending rename before allowing a view change',async()=>{
  expect(screen.getByRole('button',{name:/Updated name/})).toBeInTheDocument();
 });
 
-it('confirms single deletion only in Trash and preserves the active composer',async()=>{
+it('confirms direct deletion from Recent and preserves the active composer',async()=>{
  let deleted=false;
  const onClose=vi.fn(),onContinue=vi.fn(),onLifecycle=vi.fn();
  const onBulkLifecycle=vi.fn(async(plan:BulkConversationPlan)=>{
@@ -318,33 +319,29 @@ it('confirms single deletion only in Trash and preserves the active composer',as
  });
  vi.mocked(api.listConversations).mockImplementation(async(world,status)=>({
   schema:'dmb_conversation_library_v1',world_id:world,status,
-  items:status==='recent'?[meta(current,world)]:status==='trashed'&&!deleted?[{...meta(old,world),status:'trashed'}]:[],next_before:null,
+  items:status==='recent'&&!deleted?[meta(current,world)]:[],next_before:null,
  }));
  render(<><textarea aria-label="Unsent draft" defaultValue="Keep my draft"/><ConversationLibrary
   worldId="world-one" onClose={onClose} pointer={{revision:8,activeId:current}}
   onContinue={onContinue} onLifecycle={onLifecycle} onBulkLifecycle={onBulkLifecycle}/></>);
  await screen.findByText('Current question');
  fireEvent.click(screen.getByText('•••'));
- expect(screen.queryByRole('button',{name:'Delete permanently'})).not.toBeInTheDocument();
- fireEvent.change(screen.getByLabelText('Show'),{target:{value:'trashed'}});
- await screen.findByText('Archived question');
- fireEvent.click(screen.getByText('•••'));
  const trigger=screen.getByRole('button',{name:'Delete permanently'});
  fireEvent.click(trigger);
  const confirm=screen.getByRole('dialog',{name:'Permanently delete this conversation?'});
- expect(within(confirm).getByText('Archived piece')).toBeVisible();
+ expect(within(confirm).getByText('Current piece')).toBeVisible();
  expect(within(confirm).getByText(/Saved World work stays available/)).toBeVisible();
  fireEvent.click(within(confirm).getByRole('button',{name:'Cancel'}));
  expect(confirm).not.toBeInTheDocument();
  expect(onBulkLifecycle).not.toHaveBeenCalled();
  fireEvent.click(trigger);
  fireEvent.click(within(screen.getByRole('dialog',{name:'Permanently delete this conversation?'})).getByRole('button',{name:'Delete permanently'}));
- await screen.findByText('Trash is empty.');
+ await screen.findByText('No recent conversations.');
  expect(onBulkLifecycle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
   worldId:'world-one',operation:'delete',pointer:{revision:8,activeId:current},
-  targets:[expect.objectContaining({conversationId:old})],
+  targets:[expect.objectContaining({conversationId:current})],
  }),expect.any(Function));
- expect(screen.queryByText('Archived question')).not.toBeInTheDocument();
+ expect(screen.queryByText('Current question')).not.toBeInTheDocument();
  expect(screen.getByRole('dialog',{name:'Conversations'})).toHaveAttribute('open');
  expect(screen.getByLabelText('Unsent draft')).toHaveValue('Keep my draft');
  expect(onClose).not.toHaveBeenCalled();

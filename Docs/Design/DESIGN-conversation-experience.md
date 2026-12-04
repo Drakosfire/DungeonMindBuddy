@@ -20,6 +20,8 @@ The composer has one primary Send action. The surface supplies the active work o
 
 See the [world conversation host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx), [placement preference](../../apps/live-control-ui/src/ui/conversationPlacement.ts), [World turn transport](../../apps/live-control-ui/src/api/liveApi.ts), and [Index controller](../../apps/live-control-ui/src/agentInteraction/IndexAgentConversation.tsx).
 
+In Conversation history, select a conversation and choose **Delete permanently** from its actions. The same confirmation works for a selection of conversations. Confirm once to remove the conversation and its chat-owned content. Saved World work remains available. The existing Trash filter lets readers restore or delete conversations already there.
+
 ## From Send to the next turn
 
 | Moment | What the GM should experience |

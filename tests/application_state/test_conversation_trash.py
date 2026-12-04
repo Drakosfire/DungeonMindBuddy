@@ -179,11 +179,8 @@ def test_permanent_delete_removes_chat_content_and_is_idempotent(
             "observations": [{"kind": "prompt_reference", "evidence_id": str(evidence_id)}],
         })))
 
-    delete = ConversationDeleteCommand(**command(service, cid).model_dump())
-    with pytest.raises(ApplicationStateConflictError, match="Move the conversation"):
-        service.delete_conversation(delete)
-    service.set_conversation_trash(command(service, cid), restore=False)
     current = new(service)
+    assert service.get_conversation("world-one", cid).status == "archived"
     other_draft_id = uuid4()
     service.save_draft(DraftSave(
         world_id="world-one", conversation_id=current, draft_id=other_draft_id,
@@ -243,6 +240,35 @@ def test_permanent_delete_removes_chat_content_and_is_idempotent(
         assert conn.execute("""
             SELECT evidence_id FROM agent.conversation_erasure_file WHERE conversation_id=%s
         """, (cid,)).fetchall() == []
+
+
+def test_direct_delete_clears_the_active_pointer_and_replays(application_state_dsn):
+    from application_state.agent_conversation.types import ConversationDeleteCommand
+
+    service = AgentConversationService()
+    active = new(service)
+    delete = ConversationDeleteCommand(**command(service, active).model_dump())
+    receipt = service.delete_conversation(delete)
+    assert receipt.active_conversation_id is None
+    assert receipt.pointer_revision == delete.expected_pointer_revision + 1
+    assert service.delete_conversation(delete) == receipt
+    assert not library.list_library("world-one", status="trashed")["items"]
+    with pytest.raises(ApplicationStateNotFoundError):
+        service.get_conversation("world-one", active)
+
+
+def test_direct_delete_with_live_reply_preserves_conversation_and_pointer(application_state_dsn):
+    from application_state.agent_conversation.types import ConversationDeleteCommand
+
+    service = AgentConversationService()
+    active = archive(service, count=1, keep_active=True)
+    pointer = service.get_world_pointer("world-one")
+    delete = ConversationDeleteCommand(**command(service, active).model_dump())
+    with pytest.raises(ApplicationStateConflictError, match="reply or save still in progress"):
+        service.delete_conversation(delete)
+    assert service.get_world_pointer("world-one") == pointer
+    assert service.get_conversation("world-one", active).status == "active"
+    assert not library.list_library("world-one", status="trashed")["items"]
 
 
 def test_permanent_delete_does_not_win_after_restore_or_cross_world(application_state_dsn):
