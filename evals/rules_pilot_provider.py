@@ -4,10 +4,8 @@ from decimal import Decimal, ROUND_CEILING
 
 from generationengine.providers.openrouter_text import OpenRouterTextProvider, ProviderError
 
-from evals.rules_pilot_spend import DEEPSEEK_FLASH, PilotSpend
+from evals.rules_pilot_spend import PILOT_ROUTES, PilotSpend
 
-PILOT_ROUTE = "deepinfra/fp8"
-PILOT_CONTEXT_TOKENS = 1_048_576
 PILOT_STAGES = frozenset(("object", "edge", "mechanics", "continuation"))
 
 
@@ -25,16 +23,19 @@ class RulesPilotProvider(OpenRouterTextProvider):
 
     async def generate(self, call):
         route = call.provider_route
+        model = self.spend.tariff.model
+        selected = PILOT_ROUTES[model]
         if (
-            call.model != DEEPSEEK_FLASH
+            call.model != model
             or route is None
-            or tuple(route.order) != (PILOT_ROUTE,)
+            or tuple(route.order) != (selected.endpoint,)
             or route.allow_fallbacks
             or not route.require_parameters
+            or call.reasoning_effort != selected.reasoning
         ):
-            raise ValueError("rules pilot requires the pinned DeepSeek route")
+            raise ValueError("rules pilot requires the selected pinned route")
         reservation = self.spend.reserve(
-            arm=self.arm, stage=self.stage, max_output_tokens=call.max_output_tokens,
+            arm=self.arm, stage=self.stage,
         )
         try:
             result = await super().generate(call)
@@ -42,8 +43,8 @@ class RulesPilotProvider(OpenRouterTextProvider):
             self._settle_reported_charge(reservation, exc)
             raise
         self._settle_reported_charge(reservation, result)
-        if result.response_model != DEEPSEEK_FLASH:
-            raise ValueError("provider response did not identify the pinned DeepSeek model")
+        if result.response_model != model:
+            raise ValueError("provider response did not identify the selected pinned model")
         return result
 
     def _settle_reported_charge(self, reservation, response):

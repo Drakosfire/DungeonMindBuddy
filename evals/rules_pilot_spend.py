@@ -5,6 +5,27 @@ from pathlib import Path
 import sqlite3
 
 DEEPSEEK_FLASH = "deepseek/deepseek-v4.1-flash-1017"
+GLM_FLASH = "z-ai/glm-5.3-flash"
+
+
+@dataclass(frozen=True)
+class PilotRoute:
+    endpoint: str
+    reasoning: str
+    context_tokens: int
+
+    def identity(self, model: str) -> dict:
+        return {"model": model, "endpoint": self.endpoint, "reasoning": self.reasoning}
+
+
+PILOT_ROUTES = {
+    DEEPSEEK_FLASH: PilotRoute("deepinfra/fp8", "none", 1_048_576),
+    GLM_FLASH: PilotRoute("relace/fp4", "low", 1_048_576),
+}
+
+
+def route_identity(model: str) -> dict:
+    return PILOT_ROUTES[model].identity(model)
 
 
 class SpendLimitExceeded(RuntimeError):
@@ -21,8 +42,8 @@ class PilotTariff:
     output_rate: int
 
     def __post_init__(self):
-        if self.model != DEEPSEEK_FLASH:
-            raise ValueError("an explicit DeepSeek V4.1 Flash route is required")
+        if self.model not in PILOT_ROUTES:
+            raise ValueError("an explicit rules pilot route is required")
         for value in (self.input_tokens_ceiling, self.input_rate, self.output_rate):
             if type(value) is not int or value <= 0:
                 raise ValueError("finite positive token ceilings and prices are required")
@@ -53,11 +74,12 @@ class PilotSpend:
             elif previous != configuration:
                 raise ValueError("workers must share the same cap and tariff")
 
-    def reserve(self, *, arm: str, stage: str, max_output_tokens: int) -> int:
-        if not arm or not stage or type(max_output_tokens) is not int or max_output_tokens <= 0:
-            raise ValueError("arm, stage and a positive provider-enforced output limit required")
-        amount = (self.tariff.input_tokens_ceiling * self.tariff.input_rate
-                  + max_output_tokens * self.tariff.output_rate)
+    def reserve(self, *, arm: str, stage: str) -> int:
+        if not arm or not stage:
+            raise ValueError("arm and stage are required")
+        # Reserve independently for the full provider window in each
+        # billing category. This is accounting only and is never sent.
+        amount = self.tariff.input_tokens_ceiling * (self.tariff.input_rate + self.tariff.output_rate)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             used, overrun = db.execute(

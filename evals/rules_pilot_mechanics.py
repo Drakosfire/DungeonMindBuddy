@@ -8,10 +8,10 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import perf_counter
 
-from evals.rules_pilot_cli import add_paid_arguments, pilot_runner
+from evals.rules_pilot_cli import add_paid_arguments, claim_output_route, pilot_runner
 from evals.rules_pilot_citations import PhysicalCitationIndex
 from evals.rules_pilot_source_branches import repeat_termination_evidence
-from evals.rules_pilot_spend import DEEPSEEK_FLASH
+from evals.rules_pilot_spend import route_identity
 
 PROMPT = """Extract explicitly supported tabletop rules from the numbered source.
 Candidate observations are navigation hints. Use source lines as authority.
@@ -47,6 +47,8 @@ def main():
     selected = [p for p in packets if args.page is None or p["pdf_page"] == args.page]
     if not selected:
         parser.error("no saved development packet matched")
+    if len({p["pdf_page"] for p in selected}) != len(selected):
+        parser.error("Duplicate selected PDF page.")
     if args.stage == "continuation":
         if args.continuation_report is None:
             parser.error("continuation requires a saved delta staging report")
@@ -58,6 +60,7 @@ def main():
                     or entry["input_bytes"] != len(packet["source_text"].encode())):
                 parser.error(f"page {page} does not match a staged continuation delta")
     args.citation_index = None
+    prepared = {}
     try:
         if args.physical_citations:
             raw = args.physical_citations.read_bytes()
@@ -67,16 +70,21 @@ def main():
             output = receipt_path(packet, args)
             identity = receipt_identity(packet, args)
             if output.exists():
-                if json.loads(output.read_text()).get("physical_citation_input") != identity:
-                    raise ValueError(f"{output} uses another citation manifest or source. Use a fresh output directory.")
-            elif output.with_suffix(".raw.json").exists():
-                _, _, _, _, _, input_sha = mechanics_input(packet, args)
-                read_resume(output.with_suffix(".raw.json"), input_sha, identity)
+                prior = json.loads(output.read_text())
+                if (prior.get("physical_citation_input") != identity
+                        or prior.get("pilot_route") != route_identity(args.model)):
+                    raise ValueError(f"{output} uses another citation manifest, route, or source. Use a fresh output directory.")
+            else:
+                fields = mechanics_input(packet, args)
+                prepared[packet["pdf_page"]] = fields
+                saved = output.with_suffix(".raw.json")
+                if saved.exists():
+                    read_resume(saved, fields[-1], identity, args.model)
+        claim_output_route(args.output, args.model)
     except (OSError, ValueError, TypeError, KeyError) as error:
         parser.error(str(error))
-    args.output.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=4) as workers:
-        list(workers.map(lambda packet: propose(packet, args), selected))
+        list(workers.map(lambda packet: propose(packet, args, prepared.get(packet["pdf_page"])), selected))
 
 
 
@@ -110,7 +118,7 @@ def receipt_identity(packet, args):
             "source_artifact_id": packet["source_artifact_id"]}
 
 
-def propose(packet, args):
+def propose(packet, args, prepared=None):
     page = packet["pdf_page"]
     output = receipt_path(packet, args)
     if output.exists():
@@ -127,14 +135,15 @@ def propose(packet, args):
     raw_path = output.with_suffix(".raw.json")
     resume = raw_path.exists()
     runner = None if resume else pilot_runner(args, output.with_suffix(".provider.jsonl"))
-    lines, offsets, payload, instructions, user_content, input_sha = mechanics_input(packet, args)
+    lines, offsets, payload, instructions, user_content, input_sha = prepared or mechanics_input(packet, args)
     identity = receipt_identity(packet, args)
+    route = route_identity(args.model)
     if resume:
-        raw = read_resume(raw_path, input_sha, identity)
+        raw = read_resume(raw_path, input_sha, identity, args.model)
     else:
         started = perf_counter()
         response = runner.extract(args.stage, instructions=instructions, user_content=user_content)
-        raw = {"response_id": response["response_id"], "model": DEEPSEEK_FLASH,
+        raw = {"response_id": response["response_id"], "model": args.model, "pilot_route": route,
                "elapsed_s": perf_counter() - started, "usage": response["usage"],
                "output_text": response["raw_text"], "parsed": response["parsed"],
                "input_sha256": input_sha, "physical_citation_input": identity}
@@ -149,7 +158,7 @@ def propose(packet, args):
         if citations.review[page]:
             citation_fields["source_review"] = citations.review[page]
     result["rules"] = valid
-    record = {"page": page, "model": DEEPSEEK_FLASH, "elapsed_s": raw["elapsed_s"],
+    record = {"page": page, "model": args.model, "pilot_route": route, "elapsed_s": raw["elapsed_s"],
               "usage": raw["usage"], "proposals": result,
               "bindings": bindings, "rejected": rejected, **citation_fields}
     if args.explicit_branches:
@@ -166,9 +175,10 @@ def publish_receipt(path, record):
         link(stream.name, path)
 
 
-def read_resume(path, input_sha, identity):
+def read_resume(path, input_sha, identity, model):
     raw = json.loads(path.read_text())
-    if (not isinstance(raw, dict) or raw.get("input_sha256") != input_sha or raw.get("model") != DEEPSEEK_FLASH
+    if (not isinstance(raw, dict) or raw.get("input_sha256") != input_sha or raw.get("model") != model
+            or raw.get("pilot_route") != route_identity(model)
             or raw.get("physical_citation_input") != identity or not isinstance(raw.get("parsed"), dict)
             or not isinstance(raw["parsed"].get("rules"), list) or "elapsed_s" not in raw or "usage" not in raw):
         raise ValueError(f"{path} cannot be resumed for these inputs. Use a fresh output directory.")
@@ -182,6 +192,8 @@ def mechanics_input(packet, args):
     # The frozen continuation stager writes a filtered hint projection without status.
     if receipt.get("status", "reviewable" if args.stage == "continuation" else None) != "reviewable":
         raise ValueError(f"page {page} graph is not reviewable")
+    if args.stage == "mechanics" and receipt.get("pilot_route") != route_identity(args.model):
+        raise ValueError(f"page {page} graph uses another extraction route")
     lines = packet["source_text"].splitlines(keepends=True)
     offsets = [0]
     for line in lines:
@@ -195,7 +207,8 @@ def mechanics_input(packet, args):
     instructions = PROMPT + (BRANCH_GUIDANCE if args.explicit_branches else "")
     user_content = "Return JSON for this source packet.\n" + json.dumps(payload)
     input_sha = sha256(json.dumps([
-        page, packet.get("source_artifact_id"), packet.get("source_sha256"), args.stage, instructions, user_content,
+        page, packet.get("source_artifact_id"), packet.get("source_sha256"), args.stage,
+        route_identity(args.model), instructions, user_content,
     ]).encode()).hexdigest()
     return lines, offsets, payload, instructions, user_content, input_sha
 

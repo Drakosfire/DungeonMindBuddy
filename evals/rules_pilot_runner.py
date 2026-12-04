@@ -7,8 +7,8 @@ from pathlib import Path
 from generationengine import GenerationClient
 from generationengine.types import ProviderRoute, TextRequest
 
-from evals.rules_pilot_provider import PILOT_ROUTE, RulesPilotProvider
-from evals.rules_pilot_spend import DEEPSEEK_FLASH, PilotSpend
+from evals.rules_pilot_provider import RulesPilotProvider
+from evals.rules_pilot_spend import PILOT_ROUTES, PilotSpend, route_identity
 from graph_memory.extraction.category_candidate_graph_schema import (
     category_pass_text_format,
     category_pass_text_format_for_spec,
@@ -20,21 +20,18 @@ class RulesPilotRunner:
 
     def __init__(
         self, *, spend: PilotSpend, arm: str, api_key: str,
-        max_output_tokens: int, receipt: Path,
+        receipt: Path,
     ):
         if not isinstance(spend, PilotSpend) or not api_key.strip() or not arm:
             raise ValueError("pilot requires a funded ledger, API key and arm")
-        if type(max_output_tokens) is not int or max_output_tokens < 1:
-            raise ValueError("pilot requires a positive output limit")
         self.spend = spend
         self.arm = arm
         self.api_key = api_key
-        self.max_output_tokens = max_output_tokens
         self.receipt = receipt
 
     def run_pass(self, pass_name, *, model_id, instructions, user_content, pass_spec=None):
-        if model_id != DEEPSEEK_FLASH:
-            raise ValueError("pilot profile must select the pinned DeepSeek model")
+        if model_id != self.spend.tariff.model:
+            raise ValueError("pilot profile must select the model in its ledger")
         fmt = (
             category_pass_text_format_for_spec(pass_spec) if pass_spec
             else category_pass_text_format(pass_name)
@@ -52,22 +49,24 @@ class RulesPilotRunner:
             ))
 
     async def _extract(self, stage, instructions, user_content, fmt, receipt):
+        model = self.spend.tariff.model
+        route = PILOT_ROUTES[model]
         request = TextRequest(
-            provider="openrouter", model=DEEPSEEK_FLASH,
+            provider="openrouter", model=model,
             provider_route=ProviderRoute(
-                order=(PILOT_ROUTE,), allow_fallbacks=False, require_parameters=True,
+                order=(route.endpoint,), allow_fallbacks=False, require_parameters=True,
             ),
             system_prompt=instructions, user_prompt=user_content,
-            temperature=None, reasoning_effort="none",
+            temperature=None, reasoning_effort=route.reasoning,
             max_transport_retries=0, max_conformance_retries=0, deadline_ms=120_000,
-            max_output_tokens=self.max_output_tokens,
             json_object=fmt is None, json_schema=fmt["schema"] if fmt else None,
             schema_name=fmt["name"] if fmt else None,
         )
         provider = RulesPilotProvider(
             spend=self.spend, arm=self.arm, stage=stage, api_key=self.api_key,
         )
-        record = {"arm": self.arm, "pass": stage, "requested_model": request.model}
+        record = {"arm": self.arm, "pass": stage, "requested_model": model,
+                  "pilot_route": route_identity(model)}
         try:
             result = await GenerationClient(
                 text_providers={"openrouter": provider},

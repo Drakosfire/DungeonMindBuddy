@@ -21,20 +21,25 @@ The historical results below used OpenAI. The DeepSeek successor uses
 `python -m evals.rules_pilot_graph` for object and edge extraction and
 `python -m evals.rules_pilot_mechanics --stage mechanics` or
 `--stage continuation --continuation-report <staging-report.json>` for
-staged continuation deltas. For a continuation delta, point `--graph-dir`
+staged continuation deltas. DeepSeek V4.1 Flash remains the default.
+Use `--model z-ai/glm-5.3-flash` for the GLM experiment on its pinned
+Relace route. Use a separate ledger and output directory for each model.
+For a continuation delta, point `--graph-dir`
 at its staged hint directory. Use a fresh output directory per arm. Use the same
 SQLite ledger and budget mode across both arms, all four passes, and retries.
 Use `--cap` in nanodollars or explicitly select `--no-cap` for an uncapped
 development run. Use a new ledger when changing modes and preserve the prior
 receipts. Token rates are in nanodollars per token. Verify the
-route's billing assumptions and maximum input bound before live dispatch.
+route's billing assumptions and context size before live dispatch.
+The context-sized token reservation accounts for cost on the host.
+The runner leaves completion length to the provider.
 Provider receipts are written alongside the existing benchmark artifacts.
 
-Graph profile `rulebook_pilot@0.4` gives the model request-local source and candidate handles. Buddy resolves these to canonical evidence spans and graph endpoints before review. The two experimental edge prompts use versions 0.5 and 0.6. The host keeps the alias map alongside each raw pass response for later evidence review. Use a fresh output directory when changing profile or source. The graph pilot resumes by skipping matching reviewable pages and retrying failed ones.
+Graph profile `rulebook_pilot@0.4` gives the model request-local source and candidate handles. Buddy resolves these to canonical evidence spans and graph endpoints before review. The two experimental edge prompts use versions 0.5 and 0.6. The host keeps the alias map alongside each raw pass response for later evidence review. Use a fresh output directory when changing profile, route, or source. The graph pilot resumes by skipping matching reviewable pages and retrying failed ones.
 
 For citation qualification, pass `--physical-citations` to the mechanics pilot with a host-generated `buddy_rules_physical_citations_v1` manifest. Its `pages` map keys are physical page numbers. Each entry binds `source_artifact_id`, `source_sha256`, and numbered `lines` to the same packet bytes. Each line carries `pdf_pages` and `structural_path`. For a copied owner heading, the adapter supplies `owner_origin` with the actual `pdf_page` and `line`. Include the origin packet when running a page subset.
 
-The mechanics receipt keeps local clause evidence in `bindings` and resolved copied headings in `owner_context`. A heading alone cannot substantiate a proposal. A copied owner must have a cited clause in its structural scope. Missing or inconsistent physical proof rejects the affected proposal while retaining valid siblings. The CLI records source and manifest identity and keeps the manifest and its resolved context on the host. A saved raw response can resume receipt binding without a new provider call when its input, model, and manifest still match. Older runs without a physical manifest retain packet-local evidence only.
+The mechanics receipt keeps local clause evidence in `bindings` and resolved copied headings in `owner_context`. A heading alone cannot substantiate a proposal. A copied owner must have a cited clause in its structural scope. Missing or inconsistent physical proof rejects the affected proposal while retaining valid siblings. The CLI records source and manifest identity and keeps the manifest and its resolved context on the host. A saved raw response can resume receipt binding without a new provider call when its input, pinned route, and manifest still match. Older runs without a physical manifest retain packet-local evidence only.
 
 An adapter can also provide `review_bundles` on each page entry. Each bundle has an `id`, `kind`, owner path in `owner`, a `primary` span on that physical page, and an array of `context` spans. A span specifies `pdf_page`, `line`, `start_byte`, `end_byte`, `sha256`, and `role`. Offsets are UTF-8 byte positions relative to the cited page's source packet. Include all context pages in the supplied packets and manifest.
 

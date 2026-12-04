@@ -81,6 +81,7 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
     import pytest
 
     from evals import rules_pilot_mechanics as pilot
+    from evals.rules_pilot_spend import DEEPSEEK_FLASH, GLM_FLASH, route_identity
 
     packets, manifest, bundle = _review_bundle_data()
     sources = tmp_path / "packets.json"
@@ -89,7 +90,7 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
     citations.write_text(json.dumps(manifest))
     graph = tmp_path / "initial"
     graph.mkdir()
-    (graph / "page-007.json").write_text(json.dumps({"status": "reviewable", "candidate_graph": {"nodes": []}}))
+    (graph / "page-007.json").write_text(json.dumps({"status": "reviewable", "candidate_graph": {"nodes": []}, "pilot_route": route_identity(GLM_FLASH)}))
     called = []
 
     class Runner:
@@ -112,6 +113,7 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
             return {"response_id": "test", "usage": {}, "raw_text": json.dumps(parsed), "parsed": parsed}
 
     def offline_options(parser: argparse.ArgumentParser):
+        parser.add_argument("--model", default=GLM_FLASH)
         parser.set_defaults(packets=sources, output=tmp_path)
 
     monkeypatch.setattr(pilot, "add_paid_arguments", offline_options)
@@ -154,7 +156,21 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
     pilot.main()
     assert json.loads(output.read_text()) == receipt
     assert called == ["mechanics"]
+    assert receipt["pilot_route"] == route_identity(GLM_FLASH)
+    arguments = sys.argv.copy()
+    monkeypatch.setattr(sys, "argv", [*arguments, "--model", DEEPSEEK_FLASH])
+    with pytest.raises(SystemExit, match="2"):
+        pilot.main()
+    assert "manifest, route, or source" in capsys.readouterr().err
+    monkeypatch.setattr(sys, "argv", arguments)
+    raw = output.with_suffix(".raw.json")
+    saved = raw.read_text()
+    raw.write_text(json.dumps({**json.loads(saved), "pilot_route": route_identity(DEEPSEEK_FLASH)}))
     output.unlink()
+    with pytest.raises(SystemExit, match="2"):
+        pilot.main()
+    assert "cannot be resumed for these inputs" in capsys.readouterr().err
+    raw.write_text(saved)
     bundle["kind"] = "changed_review_disposition"
     citations.write_text(json.dumps(manifest))
     with pytest.raises(SystemExit, match="2"):
