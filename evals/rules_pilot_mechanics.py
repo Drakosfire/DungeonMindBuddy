@@ -47,6 +47,8 @@ def main():
     selected = [p for p in packets if args.page is None or p["pdf_page"] == args.page]
     if not selected:
         parser.error("no saved development packet matched")
+    if len({p["pdf_page"] for p in selected}) != len(selected):
+        parser.error("Duplicate selected PDF page.")
     if args.stage == "continuation":
         if args.continuation_report is None:
             parser.error("continuation requires a saved delta staging report")

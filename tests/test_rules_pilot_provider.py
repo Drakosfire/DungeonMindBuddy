@@ -251,11 +251,15 @@ def test_failed_first_dispatch_keeps_output_route_owned(tmp_path, monkeypatch, f
 
 
 
-def test_mechanics_rejects_mixed_graph_routes_before_any_dispatch(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize(("pages", "error"), [
+    ([1, 2], "page 2 graph uses another extraction route"),
+    ([1, 1], "Duplicate selected PDF page"),
+])
+def test_mechanics_rejects_invalid_batches_before_any_dispatch(tmp_path, monkeypatch, capsys, pages, error):
     layer = tmp_path / "initial"
     layer.mkdir()
     packets = tmp_path / "packets.json"
-    packets.write_text(json.dumps([{"pdf_page": p, "source_text": "Rule."} for p in (1, 2)]))
+    packets.write_text(json.dumps([{"pdf_page": p, "source_text": f"Rule {i}."} for i, p in enumerate(pages)]))
     for p, model in ((1, GLM_FLASH), (2, DEEPSEEK_FLASH)):
         (layer / f"page-{p:03}.json").write_text(json.dumps({
             "status": "reviewable", "candidate_graph": {}, "pilot_route": route_identity(model),
@@ -273,4 +277,4 @@ def test_mechanics_rejects_mixed_graph_routes_before_any_dispatch(tmp_path, monk
     ])
     with pytest.raises(SystemExit, match="2"):
         rules_pilot_mechanics.main()
-    assert "page 2 graph uses another extraction route" in capsys.readouterr().err
+    assert error in capsys.readouterr().err
