@@ -71,6 +71,20 @@ ballot before switching acquisition. Publish missing ranges when retained
 proofs leave a demonstrated coverage gap.
 [Retained passage coverage and nomination checks](../Reports/REPORT-retrieval-rebuilds.md#retained-recap-passages-already-exist-for-the-two-historical-misses)
 
+For an ordinary direct choice of a registered recap, the source offer scopes
+one revision. After App commits the exact source grant, the shared reader opens
+one bounded batch of published passages and uses the existing lexical score to
+pick one. Core verifies the range, digest and source length without returning
+the source body. An empty or unmatched batch produces an unavailable read.
+Limits can leave other evidence unexplored. App keeps the same grant and
+settlement boundaries and stores the chosen passage identity with the exact
+text. The saved citation viewer reopens that range under current access.
+Line numbers are relative to the published passage. New proofs distinguish
+planned text from text outside the planning section. An older proof without
+the marker leaves the status unknown. Broad lexical nomination, authored recap
+references and the cumulative per-recap budget still need independent checks.
+[Exact named-recap proof](../Reports/REPORT-retrieval-rebuilds.md#skip-post-cutoff-recap-bodies-before-lexical-capture)
+
 Apply an explicit session cutoff before the shared discovery body batch.
 Reuse the capture's registered recap origin, revision and digest to establish
 its session. Skip bodies for verified later recaps. Keep unknown and stale

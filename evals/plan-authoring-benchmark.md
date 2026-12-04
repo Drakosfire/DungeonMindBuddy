@@ -11,6 +11,8 @@ The [action and retrieval decision](../Docs/Design/DECISION-action-and-retrieval
 
 The [bounded recap geometry check](../tests/test_native_corpus_source_access.py) exercises the shared lexical producer. Verify that recap frontmatter has no match, heading-free passages reopen by exact UTF-8 extent, and a played passage following planning prose has its own handle. Score a citation against the selector on its producing catalog.
 
+The [direct recap passage check](../tests/test_native_direct_source_selection.py) exercises a named registered recap choice. A committed grant opens bounded published passages from the chosen revision and contributes one matched passage. Verify that a missing match stays unavailable and that the saved citation reopens the exact UTF-8 bytes without a whole-source read.
+
 The [grouped source progress check](../tests/test_agent_context_trace_collector.py) verifies one ordered queued append for a committed group and a live label when each item starts. On interruption only the settled prefix can be marked read. Compare source progress App operations separately from the durable grants and outcomes.
 
 The [writer selection prefix check](../Docs/Design/DECISION-action-and-retrieval.md#reuse-the-locked-prefix-for-writer-selection) compares the authorization and closure suffixes against the full codec and refuses mutation by an open callback after the exact selection proof.
