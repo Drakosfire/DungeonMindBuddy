@@ -37,21 +37,20 @@ Use this order for the active goal. For each executable slice, obtain independen
 | --- | --- | --- |
 | 1 | **Restore bounded recap geometry** in the shared producer using [#5319](https://github.com/Drakosfire/DungeonMindBuddy/pull/5319) and [#5320](https://github.com/Drakosfire/DungeonMindBuddy/pull/5320). Preserve exact byte ranges and split frontmatter, heading-free text, and played/planned boundaries correctly. | Check representative exact selectors and an ordinary source-required path. Trace whether the Q04 range becomes offerable and preserve citation reopening. Anchored controls still skip fresh preparation. |
 | 2 | **Enforce passage-only admission and acquisition.** Recover the Build and Play admission rules in one shared owner. Replace live recap body scans with bounded discovery and exact reads. Keep named and authored recap references as scope for bounded passage selection. Reuse existing exact proofs and qualified Graph evidence. | Zero whole-recap offers, reads, or provider inputs in ordinary Build, Plan, and Play, including reassembly across batches. Bound per-recap and packet bytes. Follow Q04 and Q09 through offer, grant, read and exact writer citation. Show which useful passages survive both nomination limits. Record unresolved evidence as partial. [Retained coverage](../Reports/REPORT-retrieval-rebuilds.md#retained-recap-passages-already-exist-for-the-two-historical-misses) |
-| 3 | **Batch physical reads across source revisions.** Use [#5523](https://github.com/Drakosfire/DungeonMindBuddy/pull/5523) as evidence and adapt the held change to selected ranges under one verified authority. | For fixed selections, preserve exact ordered citations and the verified prefix on interruption. Count Core reads, App SELECTs and commits, and dispatch-to-ready. |
-| 4 | **Group issued source progress.** Recover [#5331](https://github.com/Drakosfire/DungeonMindBuddy/pull/5331) with one ordered progress append after each durable grant group. This slice can advance while a named passage dependency is held. | Preserve live queued and settled activity and reload across interruption. Count progress commits and exclusive foreground time on the same granted work. |
+| 3 | **Examine the remaining direct-source reads.** Selected published recap ranges already share an ordered Core scope across source revisions. Consecutive direct source choices share the connection and catalog but still refresh scope per source. Use [#5523](https://github.com/Drakosfire/DungeonMindBuddy/pull/5523) only for remaining repeated work. | For fixed selections, preserve exact ordered citations and the verified prefix on interruption. Count Core reads, App SELECTs and commits, and dispatch-to-ready before choosing the next batch boundary. |
+| 4 | **Preserve issued source progress batching.** [#5859](https://github.com/Drakosfire/DungeonMindBuddy/pull/5859) restored the queued append after each committed grant group. | The fixed pair kept exact writer bytes and reduced progress commits from nine to four and SELECTs from 36 to 16. The signed-in Build control recorded two queued reads and their completions, and reopened both citations. [Serving receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5859#issuecomment-7400404083) |
 
-The direct and named lexical recap paths are live across Build, Plan and
-Play. The lexical slice limits the named revision to published ranges. The
-observed Build and Play timing increases need attribution before accepting a
-new latency baseline. The selected body grant and observation now reuse the
-validated pending owner. Their live intervals were shorter, while provider
-and pre-writer waits grew across the observed turn. The isolated published
-pair preserved Q04 and exposed two blocking boundaries. Each turn
-reassembled one whole recap across range reads. Q09 acquired the missing
-support and lost it at the final Jev relevance ballot. Finish passage-only
-acquisition across calls and preserve selected support through writer
-admission in separate focused slices before broad backfill.
-[Published pair and work counts](../Reports/REPORT-retrieval-rebuilds.md#published-recap-pair-failed-broad-activation)
+Passage-only acquisition and cumulative recap limits are live. The isolated
+Q04/Q09 qualification reached 12/12 evidence items and 722 exact reopens
+with the writer off. A later signed-in named recap check exposed direct
+ranking's redundant transfers. [#5892](https://github.com/Drakosfire/DungeonMindBuddy/pull/5892)
+returned the named quote and its exact citation across all three surfaces
+by ranking published terms before opening prose. The live Build sample
+still used the final Jev vote because it carried an editor-draft binding.
+Prioritize measurements of Build's opening delay and that eligibility
+boundary alongside the remaining direct materialization work. The full
+writer-off cohort still has to qualify the serving candidate.
+[Q04/Q09 writer-off qualification](../Reports/REPORT-retrieval-rebuilds.md#forward-bounded-passages-without-a-final-jev-vote) · [Production recovery and timing](../Reports/REPORT-retrieval-rebuilds.md#rank-direct-recap-passages-before-transfer)
 [Direct recap evidence](../Reports/REPORT-retrieval-rebuilds.md#direct-choices-open-published-recap-passages) · [Named lexical evidence](../Reports/REPORT-retrieval-rebuilds.md#named-recap-lexical-discovery-uses-published-ranges) · [Selected body owner evidence](../Reports/REPORT-retrieval-rebuilds.md#selected-body-transactions-reuse-the-current-owner)
 
 If an external dependency holds a passage slice, record the exact gate and continue with the first independent slice in this sequence. Return to the held slice when it clears. Keep broader state-reuse and incidental latency work behind this restoration sequence. [Decision and verification boundaries](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps) · [Benchmarks and surviving mechanisms](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep)
