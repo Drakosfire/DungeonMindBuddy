@@ -102,6 +102,7 @@ The writer and saved citation viewer use the same commitments as direct recap
 reads. Match a covered selection by exact geometry when published passages use
 relative line numbers. Keep the broader candidate-ranking and cumulative
 per-recap budget checks before qualifying passage-only retrieval for the cohort.
+[Named lexical release and timing limits](../Reports/REPORT-retrieval-rebuilds.md#named-recap-lexical-discovery-uses-published-ranges)
 
 Apply an explicit session cutoff before the shared discovery body batch.
 Reuse the capture's registered recap origin, revision and digest to establish
