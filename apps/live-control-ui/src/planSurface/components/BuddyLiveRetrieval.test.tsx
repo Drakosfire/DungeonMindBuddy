@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import type { RetrievalFrame } from '../../api/buildConstructionStream'
 import BuddyLiveRetrieval from './BuddyLiveRetrieval'
+import { graphTypeColor } from '../../localWorld/worldGraphCanvas/graphTypeStyles'
 
 const dialogMethods = Object.getOwnPropertyDescriptors(HTMLDialogElement.prototype)
 beforeAll(() => {
@@ -86,9 +87,10 @@ it('updates names in place without playing a separate beat', () => {
   const pending = render(<BuddyLiveRetrieval frames={frames} />)
   const unnamed = screen.getByRole('button', { name: 'Unnamed object' })
   pending.rerender(<BuddyLiveRetrieval frames={[...frames,
-    { sequence: 2, stage: 'names', labels: { b: 'Mossglade' } },
+    { sequence: 2, stage: 'names', labels: { b: 'Mossglade' }, kinds: { b: 'dungeonbuddy:character' } },
   ]} />)
   expect(screen.getByRole('button', {name: 'Mossglade'})).toBe(unnamed)
+  expect(unnamed.querySelector('.buddy-crawl__node--world')).toHaveStyle({fill: graphTypeColor('character')})
   expect(screen.getByText('Hop 1')).toBeInTheDocument()
 })
 
