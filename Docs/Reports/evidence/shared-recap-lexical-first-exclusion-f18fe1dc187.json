@@ -19,7 +19,9 @@
     "local_executor": "70dc2551a6c9d1e55c1db81f0ad6739c23f50c65daaf6865510a549e83b1bf96",
     "local_witness_join": "08695c03c7d7c50ddeb6036a944c0efc5085997c86559dc688a17859d60439aa",
     "local_allowance_attribution": "62dd5e1dff01296eb8fa3ba92e194462701bffea518570be66afa5e910bd8296",
-    "local_fixed_reverse_order": "9707f67415db9da4b485ff781004c286f99aa7737fccb0eeb4702da8cbc77e3f"
+    "local_fixed_reverse_order": "9707f67415db9da4b485ff781004c286f99aa7737fccb0eeb4702da8cbc77e3f",
+    "local_publication_gap_probe": "5f56e7db61cd10a825f50ef46743763afb60cd0649a45153480494dfdb68921d",
+    "local_publication_gap_aggregate": "b93e17b35e14e78438505ce87fcd0eee47f0c55f93f538bc8941cbf00b902a67"
   },
   "cases": {
     "Q03": {
@@ -140,5 +142,28 @@
     "no_bounded_published_geometry": 3,
     "prior_allowance": 5,
     "shortlist": 5
+  },
+  "publication_gap_read_only_attribution": {
+    "basis": "Original evaluator publication authority and exact immutable source bodies. Baseline proof intervals compared by start, end and content-slice digest to current capped and untruncated publisher output and the restored final searchable geometry.",
+    "baseline_graph_revision": "rev:5293c1b237a0064bd16fffd080bfa6b1",
+    "existing_untagged_equal_intervals": 3,
+    "intended_ranges_capped_out_by_publisher_count": 0,
+    "gaps_in_current_generated_geometry": 0,
+    "cases": {
+      "Q03": {
+        "existing_untagged_equal": 2,
+        "original_untagged_equal_covers": 2,
+        "truncated_generated_covers": 2,
+        "untruncated_generated_covers": 2,
+        "witnesses": 2
+      },
+      "Q06": {
+        "existing_untagged_equal": 1,
+        "original_untagged_equal_covers": 1,
+        "truncated_generated_covers": 1,
+        "untruncated_generated_covers": 1,
+        "witnesses": 1
+      }
+    }
   }
 }

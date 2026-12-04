@@ -1108,6 +1108,18 @@ fixture was removed without creating conversations or calling a provider.
 | Q07 | 0 | 0 | 0 | 0 | 3 |
 | Q08 | 203 | 578 | 0 | 1 | 0 |
 
+The three publication gaps had the same cause. The existing publisher
+generated an exact bounded interval for each, including with its passage-count
+limit. Each interval already had a registered proof with the same revision,
+coordinates and slice digest. The import skipped those intervals as already
+registered, and the existing proofs lacked the `recap_passage` annotation.
+The oversized-passage backfill considers only annotated proofs, so it left the
+gaps in place. Fix this at the publisher and preserve the original proofs.
+Core rejects a new registration at identical coordinates. A successor needs
+to show exact bounded coverage and nomination for these intervals and keep
+the existing proof and index limits.
+[Publication owner](../../apps/live_control_server/integrations/dungeonmind/native_recap_source_admission.py) · [Backfill owner](../../scripts/prepare_recap_substantive_extents.py) · [Exact interval registration rule](https://github.com/Drakosfire/DungeonMind/blob/88c56794a85ab4fc0efb6b9861d9e3234aa37eb0/src/dungeonmind/application/vnext/native_source_extension.py#L251-L253)
+
 All ten missing intervals with bounded published geometry were nominated by
 Core. The existing index scanned 454 of 464 candidate proofs in each case.
 Querying the omitted eligible pins individually added no witness coverage.

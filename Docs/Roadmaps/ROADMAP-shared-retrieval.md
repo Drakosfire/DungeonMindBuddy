@@ -166,9 +166,11 @@ items and 2,651 exact reopens. The median of those nine was 11.585 s. Q10
 failed source selection before acquisition and the harness left five cases
 unrun. Keep the shared cap and exact capture reuse in the draft. The exact
 lexical replay found five exclusions from prior transfers, five from the
-32-passage shortlist, and three from missing published geometry. The held
-reverse-order check recovered lexical intervals while rejecting some exact
-Graph supports. Qualify both proof sets before changing allocation. Q09 lost
+32-passage shortlist, and three from existing exact proofs that the publisher
+skipped without making them searchable. Correct the publication omission in
+one prerequisite slice. The held reverse-order check recovered lexical
+intervals while rejecting some exact Graph supports. Qualify both proof sets
+before changing allocation. Q09 lost
 verified support at Build's final relevance vote after a
 non-passage read triggered that vote. Use the retained frame and packet-size
 comparison to qualify the narrowest safe alternative.
