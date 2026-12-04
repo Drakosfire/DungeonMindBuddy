@@ -26,7 +26,17 @@ export function usePlaySceneEdits({ worldId, runId, bridge }: { worldId: string;
     running.current = true; setBusy(true); setError(null);
     try {
       const captured = bridge.capture();
-      const record = await proposePlaySceneEdit(captured.worldId, captured.runId, crypto.randomUUID(), { ...captured.request, instruction });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let record: PlaySceneEditRecord;
+      try {
+        const proposal = proposePlaySceneEdit(captured.worldId, captured.runId, crypto.randomUUID(), { ...captured.request, instruction });
+        const timeout = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("The scene edit is still taking longer than expected.")), 60_000);
+        });
+        record = await Promise.race([proposal, timeout]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
       if (!mounted.current || live.current.scope !== scope) return false;
       setRecords(previous => ({ scope, items: [record, ...(previous.scope === scope ? previous.items.filter(item => item.proposal_id !== record.proposal_id) : [])].slice(0, 20) }));
       return true;
