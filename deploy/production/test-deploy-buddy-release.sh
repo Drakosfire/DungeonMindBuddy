@@ -31,6 +31,7 @@ set -euo pipefail
 flock -n 9
 if flock -n "$TEST_ROOT/lock" true; then exit 97; fi
 printf 'stage\n' >> "$TEST_ROOT/calls"
+printf '%s\n' "${BUDDY_FORWARD_ONLY:-0}" > "$TEST_ROOT/forward-mode"
 exit "${TEST_STAGE_EXIT:-0}"
 MOCK
 cat > "$scratch/deploy-buddy-app-fence" <<'MOCK'
@@ -85,4 +86,12 @@ touch "$scratch/releases/$candidate.conf"
 : > "$scratch/calls"
 TEST_CANDIDATE=1 bash "$scratch/deploy" "$request"
 [[ $(<"$scratch/calls") == $'stage\nactivate' ]]
+[[ $(<"$scratch/forward-mode") == 0 ]]
+touch "$scratch/forward-attempt"
+: > "$scratch/calls"
+if bash "$scratch/deploy" "$request"; then exit 1; fi
+if bash "$scratch/deploy" "$fence_request"; then exit 1; fi
+[[ ! -s "$scratch/calls" ]]
+TEST_HEALTH=unhealthy bash "$scratch/deploy" "$request forward-only"
+[[ $(<"$scratch/calls") == $'stage\nactivate' && $(<"$scratch/forward-mode") == 1 ]]
 printf '%s\n' 'Restricted request, stale rollback, locking, and stage-before-activate checks passed.'

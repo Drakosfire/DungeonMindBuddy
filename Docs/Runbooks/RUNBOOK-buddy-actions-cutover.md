@@ -375,6 +375,28 @@ and after migration. App data, paths, commands, and recovery code stay with
 their existing host owners. Changes to the installed recovery behavior or
 PostgreSQL policy require a separately reviewed bootstrap.
 
+## Forward-only activation on the current App schema
+
+Use **Deploy Buddy (image only)** with `forward_only=true` when the new
+image can write App records the current reader cannot decode and there is
+no schema migration. Use the exact currently serving source and image for
+the predecessor inputs on the first attempt. Preserve the existing guest
+mode and document pins. Install the reviewed helper bundle before selecting
+this option.
+
+The host saves the forward-only setting with the staged release. Before
+replacing Buddy, it records the exact candidate and staged approval digest
+under the deployment lock. If activation fails, the host keeps that attempt
+and does not start the predecessor. Retry the exact release or publish a
+reviewed successor with the attempted source and image as its parent. The
+review must verify that the successor can read any state the attempted image
+could have committed. Recovery requires the pinned Compose slot or an empty
+slot. The host refuses an unrelated container or changed approval.
+
+The pending attempt blocks normal rollback and App-fence dispatch. The host
+clears it after the candidate passes readiness and the serving receipt is
+durable. Confirm `BUDDY_LIVE` and the signed-in workflow after recovery.
+
 ## App reader-fence releases
 
 Use **Deploy Buddy (App reader fence)** for an approved incompatible App reader

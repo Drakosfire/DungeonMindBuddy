@@ -52,9 +52,12 @@ for path in "$config_dir" "$config_dir/releases" "$config_dir/compose.conf" "$re
 done
 # shellcheck source=/dev/null
 source "$config_dir/compose.conf"
-unset guest_prior_document_sha
+unset guest_prior_document_sha forward_only
 # shellcheck source=/dev/null
 source "$release"
+forward_only=${forward_only:-0}
+[[ "$forward_only" == 0 || "$forward_only" == 1 ]] || fail "invalid staged forward-only setting"
+forward_attempt="$config_dir/forward-attempt"
 
 guest_graph_enabled=${guest_graph_enabled:-0}
 [[ "$guest_graph_enabled" == 0 || "$guest_graph_enabled" == 1 ]] || fail "invalid staged guest Graph setting"
@@ -213,6 +216,7 @@ activate() {
 # App-fence packets prepare exact copies of the service and transfer its name
 # after draining the old container. Renaming does not change Compose labels.
 retire_fence_containers() {
+  local expected_image=$1 resuming=${2:-0}
   local live ids id observed details name image status restart oneoff number mounts live_mounts
   local paths diff line path mount_path known live_count=0
   local -a retired=()
@@ -222,8 +226,14 @@ retire_fence_containers() {
 
   details=$(docker inspect --format "$slot" buddy-buddy-1) || return 1
   read -r live name image status restart oneoff number <<< "$details" || return 1
-  [[ "$live" =~ ^[0-9a-f]{64}$ && "$image" == "$rollback_id" &&
-    "$name $status $oneoff $number" == '/buddy-buddy-1 running False 1' ]] || return 1
+  [[ "$live" =~ ^[0-9a-f]{64}$ && "$image" == "$expected_image" &&
+    "$name $oneoff $number" == '/buddy-buddy-1 False 1' ]] || return 1
+  [[ "$status" == running || ( "$resuming" == 1 && "$status" =~ ^(created|exited|restarting)$ ) ]] || return 1
+  if [[ "$resuming" == 1 ]]; then
+    local live_root
+    live_root=$(docker inspect --format '{{range .Mounts}}{{if and (eq .Type "bind") (eq .Destination "/var/lib/buddy")}}{{.Source}}{{end}}{{end}}' "$live") || return 1
+    [[ "$live_root" == "$persistent_root" ]] || return 1
+  fi
   live_mounts=$(docker inspect --format "$bind_mounts" "$live" | sed '/^$/d' | LC_ALL=C sort) || return 1
   paths=$(docker inspect --format "$destinations" "$live") || return 1
 
@@ -282,6 +292,17 @@ retire_fence_containers() {
   done
 }
 
+record_forward_attempt() {
+  local attempt
+  attempt=$(mktemp "$config_dir/.forward-attempt.XXXXXX") || return 1
+  if ! printf '%s %s %s\n' "$revision" "$candidate_id" "$release_digest" > "$attempt" ||
+    ! sync -f -- "$attempt" || ! mv -fT -- "$attempt" "$forward_attempt" ||
+    ! sync -f -- "$config_dir"; then
+    rm -f -- "$attempt"
+    return 1
+  fi
+}
+
 record_serving() {
   local receipt completed marker
   receipt=$(mktemp "$config_dir/.serving.XXXXXX") || return 1
@@ -314,6 +335,9 @@ record_serving() {
     sync -f -- "$completed" || { rm -f -- "$marker"; return 1; }
   fi
   rm -f -- "$marker"
+  if [[ "$forward_only" == 1 && -e "$forward_attempt" ]]; then
+    rm -- "$forward_attempt" && sync -f -- "$config_dir" || return 1
+  fi
 }
 
 retain_images() {
@@ -357,6 +381,27 @@ report_live() {
 
 [[ "$upstream" =~ ^http://127\.0\.0\.1:[0-9]{1,5}$ ]] || fail "expected a Buddy loopback upstream"
 [[ "$persistent_root" == /* ]] || fail "expected an absolute Buddy persistent root"
+release_digest=$(sha256sum -- "$release" | cut -d' ' -f1)
+attempt_id=
+if [[ -e "$forward_attempt" || -L "$forward_attempt" ]]; then
+  [[ "$forward_only" == 1 && -f "$forward_attempt" ]] || fail "finish the pending forward-only activation first"
+  trusted "$forward_attempt"
+  read -r attempt_revision attempt_id attempt_digest extra < "$forward_attempt" || fail "invalid forward attempt"
+  [[ -z "$extra" && "$attempt_revision" =~ ^[0-9a-f]{40}$ && "$attempt_id" =~ ^sha256:[0-9a-f]{64}$ &&
+     "$attempt_digest" =~ ^[0-9a-f]{64}$ &&
+     "$(<"$forward_attempt")" == "$attempt_revision $attempt_id $attempt_digest" ]] || fail "invalid forward attempt"
+  attempt_release="$config_dir/releases/$attempt_revision.conf"
+  [[ -f "$attempt_release" ]] || fail "forward attempt lost its staged approval"
+  trusted "$attempt_release"
+  [[ "$(sha256sum -- "$attempt_release" | cut -d' ' -f1)" == "$attempt_digest" ]] &&
+    grep -Fxq "candidate_id=$attempt_id" "$attempt_release" &&
+    grep -Fxq 'forward_only=1' "$attempt_release" || fail "forward attempt differs from its staged approval"
+  attempt_predecessor_id=$(sed -n 's/^rollback_id=//p' "$attempt_release")
+  [[ "$attempt_predecessor_id" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "forward attempt lost its predecessor pin"
+  [[ "$attempt_revision $attempt_id" == "$revision $candidate_id" ||
+     "$attempt_revision $attempt_id" == "$rollback_revision $rollback_id" ]] ||
+    fail "candidate must retry the forward attempt or name it as predecessor"
+fi
 if [[ -n "$maintenance" ]]; then
   verify_serving "$candidate_id" && verify_public_ready ||
     fail "image maintenance requires the healthy serving candidate"
@@ -371,8 +416,28 @@ if verify_serving "$candidate_id"; then
   report_live
   exit 0
 fi
-verify_serving "$rollback_id" || fail "serving Buddy does not match the healthy approved rollback"
-retire_fence_containers || fail "Buddy Compose slot contains an unverified container; serving rollback was left running"
+if verify_serving "$rollback_id"; then
+  retire_fence_containers "$rollback_id" || fail "Buddy Compose slot contains an unverified container; serving rollback was left running"
+elif [[ -n "$attempt_id" ]]; then
+  if ! retire_fence_containers "$attempt_id" 1 && ! retire_fence_containers "$attempt_predecessor_id" 1; then
+    containers=$(docker container ls --all --quiet --no-trunc \
+      --filter label=com.docker.compose.project=buddy --filter label=com.docker.compose.service=buddy) ||
+      fail "cannot inspect Buddy Compose slot for forward recovery"
+    named_container=$(docker container ls --all --quiet --no-trunc --filter 'name=^/buddy-buddy-1$') ||
+      fail "cannot inspect Buddy Compose container name for forward recovery"
+    [[ -z "$containers$named_container" ]] || fail "Buddy Compose slot differs from the pinned forward attempt"
+  fi
+else
+  fail "serving Buddy does not match the healthy approved predecessor"
+fi
+
+if [[ "$forward_only" == 1 ]]; then
+  record_forward_attempt || fail "could not record forward attempt"
+  activate "$candidate_tag" "$candidate_id" || fail "candidate did not become healthy; retry or recover forward"
+  record_serving || fail "candidate is healthy and serving; could not record the serving release"
+  report_live
+  exit 0
+fi
 
 rollback() {
   local status=$?
