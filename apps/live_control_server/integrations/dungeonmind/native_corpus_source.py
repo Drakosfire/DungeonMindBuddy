@@ -20,6 +20,7 @@ from dungeonmind.application.vnext import (
     open_native_text_source_access_context,
     refresh_native_text_source_access_context,
     refresh_native_text_source_access_scope,
+    search_admitted_native_spans,
 )
 from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
@@ -356,6 +357,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
     # Only the production catalog resolver uses the App connection.
     scope = (reuse_world_read_connection() if pairs and prepared.resolve_identity is resolve_managed_source_identity
              else nullcontext())
+    event_offers_enabled = os.getenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED") == "1"
     with scope:
         opened_members = []
         published_recaps = ()
@@ -367,10 +369,12 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             for (artifact, revision, _), (_, session, _) in prepared.source_presentation.items():
                 if isinstance(session, int) and session > recap_session_cutoff:
                     pairs.pop((artifact, revision), None)
-        named_recaps = _named_recap_sources(prepared, pairs, user_text) if pairs and user_text else {}
-        for pair in named_recaps:
+        named_recaps, published_sources = _recap_search_sources(
+            prepared, pairs, user_text, use_published_geometry=not event_offers_enabled,
+        )
+        for pair in named_recaps.keys() | published_sources.keys():
             del pairs[pair]
-        if pairs or named_recaps:
+        if pairs or named_recaps or published_sources:
             if prepared.resolve_identity(managed_world_id) != prepared.binding:
                 raise ValueError("Native source ownership changed before capture")
             with access.source_view.read_scope() as source_view:
@@ -379,6 +383,12 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                     published_recaps, published_recaps_incomplete = _capture_named_recap_passages(
                         prepared, scoped_access, named_recaps,
                     )
+                if published_sources:
+                    passages, incomplete = _search_published_recaps(
+                        prepared, scoped_access, published_sources, user_text,
+                    )
+                    published_recaps += passages
+                    published_recaps_incomplete |= incomplete
                 ordered = [(pair, sorted(candidates, key=lambda row: row.evidence_ref_id))
                            for pair, candidates in sorted(pairs.items())]
                 first_reads = (open_admitted_native_text_batch(scoped_access,
@@ -406,7 +416,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             bodies[pair] = text
         capture = NativeCorpusCapture(authority, tuple(members), bodies, unavailable,
             published_recaps=published_recaps, published_recaps_incomplete=published_recaps_incomplete)
-        if os.getenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED") == "1":
+        if event_offers_enabled:
             source_order = ()
             bounded_members = {}
             for catalog, _ in published_recaps:
@@ -527,21 +537,79 @@ def is_registered_recap(item):
             and item.origin is not None and item.origin.namespace == 'dungeonbuddy.app-recap-source.v1')
 
 
-def _named_recap_sources(prepared, pairs, user_text):
+def _recap_search_sources(prepared, pairs, user_text, *, use_published_geometry):
     from ...services.native_source_candidate_scope import explicit_source_pairs
 
-    sources, displays = {}, {}
+    if not pairs or not user_text:
+        return {}, {}
+    sources, displays, published = {}, {}, {}
     for item in prepared.admitted_source_metadata:
         revision = item.source_revision
         pair = (item.source_artifact.source_artifact_id, revision.source_revision_id)
         if pair not in pairs or not is_registered_recap(item):
             continue
+        if use_published_geometry:
+            passage_refs, publication_complete = [], None
+            for ref in sorted(item.evidence_ref_ids):
+                for metadata in _recap_annotations(prepared.access, ref):
+                    if metadata.get('context_type') == 'recap_passage':
+                        passage_refs.append(ref)
+                    elif metadata.get('context_type') == 'recap_passage_coverage':
+                        publication_complete = metadata.get('complete') is True
+            if publication_complete is not None or passage_refs:
+                published[pair] = (item, tuple(dict.fromkeys(passage_refs)), publication_complete is True)
+                continue
         name, session, campaign = prepared.source_presentation.get((*pair, revision.content_sha256), (None, None, None))
         if name and name != 'Source name unavailable' and isinstance(session, int) and campaign:
             sources[pair] = item
             displays[pair] = {'label': name}
     named = explicit_source_pairs(user_text, displays)
-    return {pair: sources[pair] for pair in sorted(named)}
+    return {pair: sources[pair] for pair in sorted(named)}, published
+
+
+def _search_published_recaps(prepared, scoped_access, sources, user_text):
+    """Choose proper recap ranges using Core term hits before acquiring any text."""
+    from itertools import zip_longest
+    from dungeonmind.contracts.vnext.native_source import (
+        MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_MATCHES,
+        MAX_NATIVE_SPAN_SEARCH_TERMS, MAX_NATIVE_TEXT_PASSAGE_WAVES,
+    )
+    from application_state.agent_conversation.corpus_source_search import terms
+    from ...services.native_source_candidate_scope import chronological_passage_handles
+
+    query = terms(user_text)
+    tokens = tuple(term for term in query if len(term) <= 64)[:MAX_NATIVE_SPAN_SEARCH_TERMS]
+    incomplete = len(tokens) != len(query)
+    displays, positions, by_ref = {}, {}, {}
+    for pair, (source, refs, complete) in sources.items():
+        presentation = prepared.source_presentation.get((*pair, source.source_revision.content_sha256))
+        if presentation is not None:
+            _, session, campaign = presentation
+            if isinstance(session, int) and campaign:
+                positions[pair] = (campaign, session)
+                displays[pair] = dict(kind='recap', status='available', origin_matches_current_metadata=True,
+                                      campaign_id=campaign, session_id=f'session-{session}')
+        by_ref.update((ref, source) for ref in refs)
+        incomplete |= not complete or not refs
+    if not tokens or not by_ref:
+        return (), incomplete
+    ordered_sources = sorted(sources, key=lambda pair: (positions.get(pair, ('', -1)), pair))
+    candidates = tuple(ref for wave in zip_longest(*(sources[pair][1] for pair in ordered_sources))
+                       for ref in wave if ref is not None)
+    waves = MAX_NATIVE_TEXT_PASSAGE_WAVES
+    result = search_admitted_native_spans(scoped_access, candidates, tokens, transfer_waves=waves,
+        max_matches=MAX_NATIVE_SPAN_SEARCH_CANDIDATES * waves)
+    hits = {match.pin.evidence_ref_id: set(match.matched_terms) for match in result.matches}
+    addresses = {match.pin.evidence_ref_id: (match.pin.source_artifact_id, match.pin.source_revision_id)
+                 for match in result.matches}
+    chronology = chronological_passage_handles(user_text, hits, addresses, displays)
+    prioritized = sorted(result.matches, key=lambda match: match.pin.evidence_ref_id not in chronology)
+    selected = tuple(match.pin.evidence_ref_id for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
+    incomplete |= not result.complete or len(selected) != len(result.matches)
+    if not selected:
+        return (), incomplete
+    passages, complete = _open_recap_passages(prepared, scoped_access, by_ref, selected)
+    return passages, incomplete or not complete
 
 
 def _capture_named_recap_passages(prepared, scoped_access, sources):
@@ -552,6 +620,11 @@ def _capture_named_recap_passages(prepared, scoped_access, sources):
     interleaved = zip_longest(*(sorted(source.evidence_ref_ids) for source in sources.values()))
     order = tuple(islice((ref for row in interleaved for ref in row if ref is not None),
                          MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS))
+    passages, complete = _open_recap_passages(prepared, scoped_access, by_ref, order)
+    return passages, not complete or len(order) != len(by_ref) or not passages
+
+
+def _open_recap_passages(prepared, scoped_access, by_ref, order):
     batch = open_admitted_native_evidence_spans(scoped_access, order)
     passages, extents = [], set()
     for passage in batch.passages:
@@ -562,17 +635,20 @@ def _capture_named_recap_passages(prepared, scoped_access, sources):
         if extent not in extents:
             extents.add(extent)
             passages.append(_registered_recap_passage(prepared, by_ref[pin.evidence_ref_id], passage))
-    incomplete = not batch.complete or len(order) != len(by_ref) or not passages
-    return tuple(passages), incomplete
+    return tuple(passages), batch.complete and all(passage is not None for passage in batch.passages)
+
+
+def _recap_annotations(access, evidence_ref_id):
+    for entry in access.parsed.get_evidence(evidence_ref_id).domain_metadata:
+        if (entry.schema_term == 'dungeonbuddy.domain_metadata:world_context_v1'
+                and isinstance(entry.payload, Mapping)):
+            yield entry.payload
 
 
 def _recap_passage_planning(access, pin):
-    for entry in access.parsed.get_evidence(pin.evidence_ref_id).domain_metadata:
-        if (entry.schema_term == 'dungeonbuddy.domain_metadata:world_context_v1'
-                and isinstance(entry.payload, Mapping)
-                and entry.payload.get('context_type') == 'recap_passage'
-                and isinstance(entry.payload.get('planned'), bool)):
-            return 'planned' if entry.payload['planned'] else 'outside_planning_section'
+    for metadata in _recap_annotations(access, pin.evidence_ref_id):
+        if metadata.get('context_type') == 'recap_passage' and isinstance(metadata.get('planned'), bool):
+            return 'planned' if metadata['planned'] else 'outside_planning_section'
     return 'unknown'
 
 

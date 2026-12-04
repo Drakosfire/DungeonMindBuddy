@@ -21,7 +21,8 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
     batch = view_type.read_native_evidence_spans
     def read_passages(view, keys, *, allow, verify_body_digest, transfer_waves):
         assert transfer_waves in (1, 4)
-        return batch(view, keys, allow=allow, verify_body_digest=verify_body_digest, transfer_waves=4)
+        # The memory fixture loads verified source records to simulate bounded reads.
+        return batch(view, keys, allow=allow, verify_body_digest=True, transfer_waves=4)
     monkeypatch.setattr(view_type, 'read_native_evidence_spans', read_passages)
     def reopen(view, pin, *, allow):
         from dungeonmind.application.vnext.ports import StoredNativeTextSpan
@@ -88,16 +89,24 @@ def prepared(lane):
         principal=GM, repository=lane.repo, resolve_identity=lambda _: lane.bound)
 
 
-def test_named_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch):
+@pytest.mark.parametrize('route', ['named-legacy', 'broad-published', 'broad-extension', 'event-enabled'])
+def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch, route):
+    from dataclasses import replace
+    from datetime import timedelta
     from hashlib import sha256
-    from dungeonmind.application.vnext import publish_native_text_source_evidence
-    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from dungeonmind.application.vnext import publish_native_source_evidence_extension, publish_native_text_source_evidence
+    from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionV1, NativeTextSourceAdmissionV1
     from graph_memory.vnext.domain_runtime import GM_LABEL
     from tests.test_native_corpus_source_access import NOW
     from apps.live_control_server.services import native_source_display
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
 
-    body = 'Préface.\n\nÉphanna repaired the bridge.\n\nThe guard saw the bridge.\n\nTail.\n'
+    published = route != 'named-legacy'
+    event_offers = route == 'event-enabled'
+    body = (('---\ntitle: Fixture recap\n---\n\n' if published else '')
+            + 'Préface.\n\nÉphanna repaired the bridge.\n\nThe guard saw the bridge.\n\nTail.\n')
     raw = body.encode()
+    body_sha256 = sha256(raw).hexdigest()
     fragments = ('Éphanna repaired the bridge.\n', 'The guard saw the bridge.\n')
     spans = [dict(client_ref='whole', evidence_role='context', start_byte=0, end_byte=len(raw),
                   expected_slice_sha256=sha256(raw).hexdigest())]
@@ -105,15 +114,34 @@ def test_named_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkey
         data = text.encode(); start = raw.index(data)
         spans.append(dict(client_ref=f'support-{i}', evidence_role='support', start_byte=start,
             end_byte=start + len(data), expected_slice_sha256=sha256(data).hexdigest()))
+    if published:
+        publication_spans = _recap_source_spans(body, raw, body_sha256)
+        if route != 'broad-extension':
+            spans = publication_spans
+            search = core.search_admitted_native_spans
+            monkeypatch.setattr(core, 'search_admitted_native_spans',
+                lambda *args, **kwargs: replace(search(*args, **kwargs), complete=False))
+        else:
+            spans = spans[:1]
+        fragments = tuple(fragment + '\n' for fragment in fragments)
     receipt = publish_native_text_source_evidence(repository=lane.repo, domain_contract=lane.domain,
         semantic_profile=lane.profile, request=NativeTextSourceAdmissionV1(
             space_id='world:test', admission_id='named-recap',
             expected_parent_revision_id=lane.repo.get_head('world:test').head_revision_id,
-            created_at=NOW, body_text=body, expected_body_sha256=sha256(raw).hexdigest(),
+            created_at=NOW, body_text=body, expected_body_sha256=body_sha256,
             source_classification='dungeonbuddy.source:session_recap', authority='primary',
             visibility={'kind':'labels_any', 'labels':[GM_LABEL]},
             origin={'namespace':'dungeonbuddy.app-recap-source.v1','object_id':'recap','revision_id':'one'},
             spans=spans))
+    if route == 'broad-extension':
+        publish_native_source_evidence_extension(repository=lane.repo, domain_contract=lane.domain,
+            semantic_profile=lane.profile, audience_labels=[GM_LABEL],
+            request=NativeSourceEvidenceExtensionV1(space_id='world:test', extension_id='publish-proper-recap-ranges',
+                original_admission_id=receipt.admission_id, source_artifact_id=receipt.source_artifact_id,
+                source_revision_id=receipt.source_revision_id, expected_body_sha256=body_sha256,
+                expected_parent_revision_id=receipt.published_revision_id,
+                expected_source_authority_epoch=receipt.source_authority_epoch, created_at=NOW + timedelta(seconds=1),
+                spans=publication_spans[1:]))
     unrelated = admit(lane, 'unrelated', body='# Other\n\nUnrelated source.\n')
     monkeypatch.setattr(native_source_display, 'captured_source_presentation', lambda *_: {
         (receipt.source_artifact_id, receipt.source_revision_id, sha256(raw).hexdigest()):
@@ -123,11 +151,26 @@ def test_named_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkey
     install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
     full_open = core.open_admitted_native_text_batch
     def check_full(access, evidence_ids):
-        assert not set(evidence_ids) & {b.evidence_ref_id for b in receipt.bindings}
+        if not event_offers:
+            assert all(access.parsed.get_evidence(ref).source_artifact_id != receipt.source_artifact_id
+                       for ref in evidence_ids)
         return full_open(access, evidence_ids)
     monkeypatch.setattr(core, 'open_admitted_native_text_batch', check_full)
+    if event_offers:
+        event_scope = []
+        monkeypatch.setenv('DMB_EVENT_PASSAGE_OFFERS_ENABLED', '1')
+        monkeypatch.setattr(core, 'search_admitted_native_spans',
+            lambda *args, **kwargs: pytest.fail('Event scope was limited by lexical nomination'))
+        def event_metadata(prepared, members, source_order):
+            event_scope.extend(member.artifact.source_artifact_id for member in members)
+        monkeypatch.setattr(core, '_capture_event_passages', event_metadata)
+        capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
+            user_text='Where did the caravan disappear?')
+        assert not capture.published_recaps
+        assert set(event_scope) == {receipt.source_artifact_id, unrelated.source_artifact_id}
+        return
     capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
-        user_text='What happened to the bridge in Session 9 recap?')
+        user_text='What happened to the bridge?' if published else 'What happened to the bridge in Session 9 recap?')
     assert requested and capture.published_recaps_incomplete
     assert {excerpt.text for _, excerpt in capture.published_recaps} == set(fragments)
     assert all(catalog.span_pin.start_byte > 0 for catalog, _ in capture.published_recaps)
@@ -339,30 +382,37 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
         assert opened.status_code==200 and opened.json()['content']
 
 
-@pytest.mark.parametrize('lexical', [False, True], ids=['direct', 'lexical'])
-def test_ordinary_build_registered_recap_reopens_exact_published_passage(publication_lane, tmp_path, monkeypatch, lexical):
+@pytest.mark.parametrize('route', ['direct', 'named', 'broad'])
+def test_ordinary_build_registered_recap_reopens_exact_published_passage(publication_lane, tmp_path, monkeypatch, route):
     from hashlib import sha256
     import dungeonmind.application.vnext as vnext
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
     from apps.live_control_server.services import native_source_display
     from tests.test_surface_native_build_ordinary import _fresh_case
 
-    body = ('Préface.\n\nÉphanna repaired the bridge.\n\n'
+    lexical = route != 'direct'
+    broad = route == 'broad'
+    body = (('---\ntitle: Fixture recap\n---\n\n' if broad else '')
+            + 'Préface.\n\nÉphanna repaired the bridge.\n\n'
             + ('The guard inspected the bridge.\n\n' if lexical else '') + 'A later unrelated detail.\n')
-    fragment = 'Éphanna repaired the bridge.\n'.encode()
-    second = 'The guard inspected the bridge.\n'.encode()
+    fragment = ('Éphanna repaired the bridge.\n' + ('\n' if broad else '')).encode()
+    second = ('The guard inspected the bridge.\n' + ('\n' if broad else '')).encode()
     start = body.encode().index(fragment)
     published = []
     original_publish = vnext.publish_native_text_source_evidence
     def publish(*args, **kwargs):
         request = kwargs['request']
         if request.admission_id == 'human-selected-source':
+            spans = (_recap_source_spans(body, body.encode(), sha256(body.encode()).hexdigest()) if broad else [
+                dict(client_ref=f'support-{i}', evidence_role='support',
+                     start_byte=body.encode().index(part), end_byte=body.encode().index(part) + len(part),
+                     expected_slice_sha256=sha256(part).hexdigest())
+                for i, part in enumerate((fragment, second) if lexical else (fragment,))
+            ])
             request = type(request).model_validate(request.model_dump() | {
                 'origin': {'namespace': 'dungeonbuddy.app-recap-source.v1',
                            'object_id': 'fixture-recap', 'revision_id': 'fixture-revision'},
-                'spans': [dict(client_ref=f'support-{i}', evidence_role='support',
-                    start_byte=body.encode().index(part), end_byte=body.encode().index(part) + len(part),
-                    expected_slice_sha256=sha256(part).hexdigest())
-                    for i, part in enumerate((fragment, second) if lexical else (fragment,))],
+                'spans': spans,
             })
             kwargs['request'] = request
         result = original_publish(*args, **kwargs)
@@ -401,13 +451,27 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
         assert not published or evidence_id not in {b.evidence_ref_id for b in published[0].bindings}
         return full_single(access, evidence_id)
     monkeypatch.setattr(core, 'open_admitted_native_text', no_recap_single)
+    nominations = []
+    original_search = core.search_admitted_native_spans
+    def nominate(access, evidence_ids, tokens, **kwargs):
+        result = original_search(access, evidence_ids, tokens, **kwargs)
+        nominations.append((tuple(evidence_ids), result))
+        return result
+    monkeypatch.setattr(core, 'search_admitted_native_spans', nominate)
     if not lexical:
         monkeypatch.setattr(core, 'capture_native_sources', lambda **_: pytest.fail('Direct lookup scanned the corpus'))
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
-        message=('What happened to the bridge in Session 9 recap?' if lexical else 'Who repaired the bridge?'),
+        message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
         native_body='direct_support', direct_source=('lexical-sections' if lexical else True),
         native_source_text=body, finish_after_reads=True)
     assert requested and published
+    if broad:
+        (evidence_ids, result), = nominations
+        assert set(evidence_ids) == {binding.evidence_ref_id for binding in published[0].bindings[1:]}
+        assert result.complete and result.scanned_spans == 4
+        assert len(result.matches) == 2
+    else:
+        assert not nominations
     if lexical:
         events = case.turn.graph_context_execution.events
         searches = [e for e in events if e.kind == 'native_body_search_observed_v1']
