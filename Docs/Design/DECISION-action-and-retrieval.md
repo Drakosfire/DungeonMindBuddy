@@ -494,7 +494,7 @@ handles and ordered grants. Observation receives detached Core material and
 checks the new suffix under the current lock. Reuse ends at each transaction.
 Keep the detached guard for an access callback and the surface's existing
 owner on the shared Plan and Play routes.
-[Live host partition](../Reports/REPORT-retrieval-rebuilds.md#host-partition-of-the-slower-build-turn) · [Pending App owner](../../src/application_state/agent_conversation/service.py)
+[Live host partition](../Reports/REPORT-retrieval-rebuilds.md#host-partition-of-the-slower-build-turn) · [Deployed change and measured limits](../Reports/REPORT-retrieval-rebuilds.md#selected-body-transactions-reuse-the-current-owner) · [Pending App owner](../../src/application_state/agent_conversation/service.py)
 
 ### Use the shared checkpoint from ordinary Build's opening authorization
 
