@@ -7,7 +7,28 @@ export function pendingTurnSlotLock(worldId: string): string {
 
 export async function withPendingTurnSlot<T>(worldId: string, mutate: () => T): Promise<T> {
   if (!navigator.locks) throw new Error('Browser locking is required to preserve saved requests across tabs.');
-  return navigator.locks.request(pendingTurnSlotLock(worldId), () => mutate());
+  const controller = new AbortController();
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      expired = true;
+      controller.abort();
+      reject(new Error('Saving the request took too long. Your draft was kept; try again.'));
+    }, 2000);
+  });
+  try {
+    const pending = navigator.locks.request(pendingTurnSlotLock(worldId), { signal: controller.signal }, () => {
+      if (expired) throw new Error('The saving attempt expired. Nothing was sent.');
+      return mutate();
+    });
+    return await Promise.race([pending, timeout]);
+  } catch (reason) {
+    if (expired) throw new Error('Saving the request took too long. Your draft was kept; try again.');
+    throw reason;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 // Cleanup never mutates the legacy shared slot: old clients do not take our lock.
