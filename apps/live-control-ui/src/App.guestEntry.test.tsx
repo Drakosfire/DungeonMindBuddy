@@ -826,6 +826,34 @@ describe("canonical local guest entry", () => {
     await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/build?world=world-a"));
   });
 
+  it.each([
+    ["Graph", "/graph", "Start with a connection"],
+    ["Home", "/", "Where does your next story begin?"],
+  ])("shows a newly created World if the user changes tabs during creation to %s", async (tab, path, heading) => {
+    window.history.replaceState({}, "", "/plan");
+    const fallback = managedServerFetch({ authStatus: "authenticated" });
+    const world = managedWorldRecord("world-a", "First adventure");
+    let completeCreation!: (value: Response) => void;
+    let created = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== "/api/live/world-containers") return fallback(input, init);
+      if (init?.method === "POST") return new Promise<Response>(resolve => { completeCreation = resolve; });
+      return Response.json({ schema_version: "dmb_world_container_registry_v1", records: created ? [world] : [], creation_available: true });
+    }));
+    render(<App />);
+    const user = userEvent.setup();
+    const start = within(await screen.findByRole("main", { name: "Prepare an opening scene" }));
+    await user.type(await start.findByLabelText("New World name"), world.name);
+    await user.click(start.getByRole("button", { name: "Create World and open Build" }));
+    await waitFor(() => expect(completeCreation).toBeDefined());
+    const nav = within(screen.getByRole("navigation", { name: "Command board navigation" }));
+    await user.click(nav.getByRole("link", { name: tab, exact: true }));
+    const newStart = within(await screen.findByRole("main", { name: heading }));
+    await act(async () => { created = true; completeCreation(Response.json(world)); });
+    expect(await newStart.findByRole("button", { name: world.name })).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe(path);
+  });
+
   it.each(["/", "/graph", "/build"])("opens a newly created World in Build from the header on %s", async (startingPath) => {
     vi.stubEnv("PROD", true);
     window.history.replaceState({}, "", startingPath);

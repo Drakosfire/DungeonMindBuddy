@@ -9,6 +9,8 @@ import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, useRetrySelectedWorld, useSelect
 import { selectWorldFromLocation, worldScopedSurfaceHref } from "./worldSelectionNavigation";
 import { canChangeWorld } from "./worldChangeGuard";
 
+const WORLD_CATALOG_CHANGED = "dmb:world-catalog-changed";
+
 export function WorldSelector({
   compact = false,
   inline = false,
@@ -98,6 +100,13 @@ export function WorldSelector({
     setOpen(true);
     void refresh();
   }, [auth.status, authIdentity, canList, inline, openForCreation, refresh]);
+
+  useEffect(() => {
+    if (!inline || !canList) return;
+    const update = () => { void refresh(); };
+    window.addEventListener(WORLD_CATALOG_CHANGED, update);
+    return () => window.removeEventListener(WORLD_CATALOG_CHANGED, update);
+  }, [canList, inline, refresh]);
 
   useEffect(() => {
     if (open && createIntent && status === "ready" && canCreate && document.activeElement === createTrigger.current) {
@@ -211,7 +220,11 @@ export function WorldSelector({
             setCreatingWorld(true);
             setError(null);
             void createWorldContainer(requestKey ? { name, request_key: requestKey } : { name }).then((world) => {
-              if (!mounted.current || authGuard.current.epoch !== startingAuthEpoch) return;
+              if (authGuard.current.epoch !== startingAuthEpoch) return;
+              if (!mounted.current) {
+                window.dispatchEvent(new Event(WORLD_CATALOG_CHANGED));
+                return;
+              }
               if (storageKey) {
                 try {
                   const current = JSON.parse(window.sessionStorage.getItem(storageKey) ?? "null") as { key?: unknown } | null;
@@ -229,6 +242,7 @@ export function WorldSelector({
                 navigatePrimaryAppHref(worldScopedSurfaceHref(creationPath, world.world_id));
               } else {
                 setOpen(false);
+                window.dispatchEvent(new Event(WORLD_CATALOG_CHANGED));
               }
             }).catch((reason) => {
               if (mounted.current && authGuard.current.epoch === startingAuthEpoch) setError(reason instanceof Error ? reason.message : "World could not be created.");
