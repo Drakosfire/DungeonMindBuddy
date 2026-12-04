@@ -2221,6 +2221,8 @@ def get_world_turn_context_trace(world_id: str, turn_id: UUID, request: Request)
     """Explicit authenticated read; normal history never includes passage bytes."""
     from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
 
+    from apps.live_control_server.services.build_failure_diagnostic import trace_stop_reason
+
     timing = getattr(request.state, "agent_read_http_timing", None)
     measure = timing.measure_storage if timing is not None else nullcontext
     with measure("context_trace_route_scope"):
@@ -2234,6 +2236,7 @@ def get_world_turn_context_trace(world_id: str, turn_id: UUID, request: Request)
                 world_id=verified_world_id, turn_id=turn_id,
             )
         with measure("context_trace_response"):
+            attempts = [trace.model_copy(update={"stop_reason": trace_stop_reason(trace)}) for trace in attempts]
             response = AgentTurnContextTraceResponseV1(world_id=verified_world_id, turn_id=turn_id, attempts=attempts)
     except ApplicationStateError as exc:
         raise HTTPException(status_code=exc.status_code,

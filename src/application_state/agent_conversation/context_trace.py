@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
+from .trace_decision_projection import TraceDecisionAction
 from .neighborhood_replay import NeighborhoodReplay, ReplayExclusionStep, EffectiveRetrievalSelection, ReplayRetrievalIntent
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
@@ -447,6 +448,8 @@ class TurnContextTraceV1(TraceModel):
     capture_status: Literal["recording", "complete", "incomplete"] = "recording"
     capture_failure_code: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,63}$")
     observations: list[ContextTraceObservation] = Field(max_length=MAX_CONTEXT_TRACE_OBSERVATIONS)
+    decision_actions: list[TraceDecisionAction] | None = Field(default=None, max_length=2048, exclude_if=lambda value: value is None)
+    stop_reason: Literal["source_preparation_missing"] | None = Field(default=None, exclude_if=lambda value: value is None)
     writer_evidence_sequences: list[int] | None = Field(default=None, max_length=2048)
     effective_retrieval_selections: list[EffectiveRetrievalSelection] | None = Field(default=None, max_length=2048, exclude_if=lambda value: value is None)
     native_assertion_steps: list[NativeReplayAssertionStep] | None = Field(default=None, max_length=2048)
