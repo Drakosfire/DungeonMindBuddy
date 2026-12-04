@@ -182,9 +182,12 @@ def _resolve_native_body_excerpt(*, world_id, turn_id, citation_index, principal
             raise SourcePassageOpenError('native_body_access_unavailable', 409) from exc
         return citation, text, label
 
-    from application_state.agent_conversation.native_corpus import resolve_retained_body_citation
+    from application_state.agent_conversation.native_corpus import (
+        NativePublishedRecapCatalogV1, resolve_retained_body_citation,
+    )
     from ..integrations.dungeonmind.native_corpus_source import (
-        prepare_native_source_context, read_native_corpus_member, verify_native_corpus_member_access,
+        prepare_native_source_context, read_native_corpus_member, reopen_published_recap_passage,
+        verify_native_corpus_member_access,
     )
     try:
         catalog, section, expected_text = resolve_retained_body_citation(
@@ -214,13 +217,18 @@ def _resolve_native_body_excerpt(*, world_id, turn_id, citation_index, principal
             verify_native_corpus_member_access(authority=authority, member=catalog.source,
                 principal=principal, prepared=prepared)
             return citation, expected_text, None
-        body = read_native_corpus_member(authority=authority,
-            member=catalog.source, principal=principal, prepared=prepared)
+        if isinstance(catalog, NativePublishedRecapCatalogV1):
+            body = reopen_published_recap_passage(prepared, authority=authority, catalog=catalog, principal=principal)
+            offset = catalog.source.access_start_byte
+        else:
+            body = read_native_corpus_member(authority=authority,
+                member=catalog.source, principal=principal, prepared=prepared)
+            offset = 0
         if body is None:
             raise ValueError('Historical native body is unavailable')
         text = body[section.char_start:section.char_end]
         if (text != expected_text
-                or body.encode()[section.byte_start:section.byte_end] != text.encode()):
+                or body.encode()[section.byte_start - offset:section.byte_end - offset] != text.encode()):
             raise ValueError('Historical native body extent changed')
     except Exception as exc:
         raise SourcePassageOpenError('native_body_access_unavailable', 409) from exc

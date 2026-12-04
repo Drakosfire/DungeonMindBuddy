@@ -19,6 +19,7 @@ from .native_source_keywords import (KEYWORD_KIND, KEYWORD_GUIDANCE, RETAINED_KE
 
 MODEL = "jev-1.14.0"
 PROVIDER = "typesafe"
+DIRECT_RECAP_PASSAGE_KIND = "Bounded recap read; metadata choice, not evidence"
 Operation = Literal["select_candidates", "discover_more", "finish_retrieval"]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$", strict=True)]
 
@@ -296,6 +297,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                 'If every relevance vote excludes, the separate fallback question alone decides what happens.')))
     navigation_kinds = {
         "Explicit admitted full-source read; metadata choice, not evidence",
+        DIRECT_RECAP_PASSAGE_KIND,
         "Select passage from inspected source",
     }
     expanded_relevance = (
@@ -382,7 +384,8 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
             "or no smaller section is available. Exclude it when offered or already acquired sections "
             "address those details. Full-document access is a separate explicit choice; ordinary section "
             "votes never authorize it. Do not select both merely because they concern the same subject.")
-    if any(c.kind == "Explicit admitted full-source read; metadata choice, not evidence" for c in request.candidates):
+    if any(c.kind in {"Explicit admitted full-source read; metadata choice, not evidence", DIRECT_RECAP_PASSAGE_KIND}
+           for c in request.candidates):
         state["source_catalogue_guidance"] = (
             "These admitted source names are metadata, not acquired evidence. For explicitly named sources, "
             "campaigns or sessions, prefer the matching source choices before a broad corpus content scan. "

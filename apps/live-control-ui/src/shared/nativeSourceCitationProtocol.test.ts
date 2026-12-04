@@ -59,17 +59,19 @@ it('admits native body citations on their declared surface without APP revision 
  Object.assign(c.native_body_citations[0]!,{app_source_revision_id:id});
  expect(isSurfaceEvidenceCompletion(c,'a'.repeat(64),'plan')).toBe(false);
 });
-it.each(['exact','recap_selector','hash','citation','world','turn','index','family','retired_family','display_label','unavailable_label'])('native body citation uses the exact historical reader: %s',async change=>{
+it.each(['exact','recap_selector','published_passage','hash','citation','world','turn','index','family','retired_family','display_label','unavailable_label'])('native body citation uses the exact historical reader: %s',async change=>{
  const c=bodyCompletion();
  if(change==='recap_selector')c.native_body_citations[0]!.selector_policy='markdown_sections_v4';
+ if(change==='published_passage')Object.assign(c.native_body_citations[0]!,{
+   selector_policy:'native_published_recap_passage_v1',section_title:'Published recap passage'});
  const citation={...c.native_body_citations[0]!};
  if(change==='citation')citation.native_source_revision_id='other';
  vi.mocked(getAgentNativeBodyExcerpt).mockResolvedValue({schema:change==='family'?'dmb_agent_native_source_section_read_v1':change==='retired_family'?'dmb_agent_native_body_excerpt_read_v1':'dmb_agent_native_body_excerpt_read_v2',
    world_id:change==='world'?'foreign':'world',turn_id:change==='turn'?'other':id,citation_index:change==='index'?1:0,
    citation,content:change==='hash'?'Changed bytes.':content,display_label:change==='display_label'?17:change==='unavailable_label'?null:'Session 15 recap · campaign: longmont-c1'} as any);
  render(createElement(SurfaceEvidenceAnswer,{completion:c,worldId:'world',turnId:id}));
- fireEvent.click(screen.getByRole('button',{name:'Read source · Appendix A'}));
- if(change==='exact'||change==='recap_selector'||change==='unavailable_label'){await screen.findByText('Tree mechanics.');if(change==='exact')await screen.findByText('Session 15 recap · campaign: longmont-c1 · Appendix A');}
+ fireEvent.click(screen.getByRole('button',{name:`Read source · ${c.native_body_citations[0]!.section_title}`}));
+ if(change==='exact'||change==='recap_selector'||change==='published_passage'||change==='unavailable_label'){await screen.findByText('Tree mechanics.');if(change==='exact')await screen.findByText('Session 15 recap · campaign: longmont-c1 · Appendix A');}
  else await screen.findByText(/exact cited section is unavailable/);
  expect(getAgentNativeBodyExcerpt).toHaveBeenLastCalledWith('world',id,0);
  expect(getAgentNativeSourceSection).not.toHaveBeenCalled();

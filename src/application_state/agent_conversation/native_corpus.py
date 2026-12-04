@@ -9,6 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from dungeonmind.application.vnext.event_passage_reads import EventPassageResult
+from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
 from dungeonmind.contracts.vnext.source import SourceArtifactV3, SourceRevisionV2
 from .native_statement_input import NativeAuthorityRefV1, canonical
 
@@ -168,6 +169,48 @@ class NativeCorpusCatalogV1(Strict):
         return self
 
 
+class NativePublishedRecapCatalogV1(Strict):
+    """A single Core-proven passage, with passage-relative chars and lines."""
+    schema_version: Literal["dmb_native_published_recap_catalog_v1"] = "dmb_native_published_recap_catalog_v1"
+    authority: NativeCorpusAuthorityV1
+    source: NativeCorpusMemberV1
+    selector_policy: Literal["native_published_recap_passage_v1"] = "native_published_recap_passage_v1"
+    sections: tuple[NativeCorpusSectionV1]
+    body_bytes: int = Field(gt=0, strict=True)
+    planning: Literal["planned", "outside_planning_section", "unknown"]
+    catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @property
+    def span_pin(self) -> NativeTextSpanPin:
+        source, revision = self.source, self.source.revision
+        return NativeTextSpanPin(evidence_ref_id=source.evidence_ref_id,
+            span_id=source.access_span_id, source_artifact_id=revision.source_artifact_id,
+            source_revision_id=revision.source_revision_id, content_sha256=revision.content_sha256,
+            start_byte=source.access_start_byte, end_byte=source.access_end_byte,
+            slice_sha256=source.access_slice_sha256)
+
+    @model_validator(mode="after")
+    def exact_passage_catalog(self):
+        section, = self.sections
+        pin = self.span_pin
+        if (self.source.artifact.source_classification != "dungeonbuddy.source:session_recap"
+                or self.source.proof_epoch > self.authority.acquisition_epoch):
+            raise ValueError("Published recap coverage differs from its pinned source")
+        if ((section.line_start, section.char_start) != (1, 0)
+                or (section.byte_start, section.byte_end) != (pin.start_byte, pin.end_byte)
+                or pin.end_byte > self.body_bytes or pin.end_byte - pin.start_byte >= self.body_bytes
+                or section.section_id != sha256(canonical(pin).encode()).hexdigest()):
+            raise ValueError("Published recap passage differs from its exact partial span")
+        payload = self.model_dump(mode="json", exclude={"catalog_sha256"})
+        if sha256(canonical(payload).encode()).hexdigest() != self.catalog_sha256:
+            raise ValueError("Published recap catalog digest differs")
+        return self
+
+
+NativeBodyCatalog = Annotated[NativeCorpusCatalogV1 | NativePublishedRecapCatalogV1,
+                              Field(discriminator="schema_version")]
+
+
 PositiveLine = Annotated[int, Field(gt=0, strict=True)]
 
 
@@ -180,7 +223,8 @@ class NativeCorpusExcerptV1(Strict):
     """Selected body text; neither an APP source nor an admitted assertion span."""
     schema_version: Literal["dmb_native_body_excerpt_v1"] = "dmb_native_body_excerpt_v1"
     catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "native_full_document_v1"]
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "native_full_document_v1",
+                             "native_published_recap_passage_v1"]
     section: NativeCorpusSectionV1
     text: str = Field(min_length=1)
     excerpt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -203,6 +247,27 @@ class NativeCorpusExcerptV1(Strict):
                     raise ValueError("Native recap planning ranges differ from the selected extent")
                 previous = end
         return self
+
+
+def build_published_recap_passage(authority, source, passage, *, planning):
+    """Project the exact Core passage into the existing writer and citation owner."""
+    pin, text = passage.pin, passage.text
+    section = dict(section_id=sha256(canonical(pin).encode()).hexdigest(), label="Published recap passage",
+        line_start=1, line_end=len(text.splitlines(keepends=True)), char_start=0, char_end=len(text),
+        byte_start=pin.start_byte, byte_end=pin.end_byte)
+    payload = dict(schema_version="dmb_native_published_recap_catalog_v1",
+        authority=authority.model_dump(mode="json"), source=source.model_dump(mode="json"),
+        selector_policy="native_published_recap_passage_v1", sections=[section],
+        body_bytes=passage.source_body_size, planning=planning)
+    catalog = NativePublishedRecapCatalogV1.model_validate(payload | {
+        "catalog_sha256": sha256(canonical(payload).encode()).hexdigest()})
+    if catalog.span_pin != pin:
+        raise ValueError("Published recap projection changed its Core pin")
+    planning_ranges = (NativeCorpusPlanningRangesV1(lines=((1, section["line_end"]),))
+                       if planning == "planned" else None)
+    return catalog, NativeCorpusExcerptV1(catalog_sha256=catalog.catalog_sha256,
+        selector_policy=catalog.selector_policy, section=catalog.sections[0], text=text,
+        excerpt_sha256=pin.slice_sha256, planning_ranges=planning_ranges)
 
 
 def build_native_body_catalog(authority, source, markdown, *, selector_policy="markdown_sections_v1"):
@@ -576,7 +641,7 @@ class NativeBodyReadObservedV1(NativeBodyEvent):
 
 
 class NativeDirectSourceAuthorizedV1(NativeBodyEvent):
-    """Controller-selected full source; catalogue labels grant no read authority."""
+    """Controller-selected source scope; catalogue labels grant no read authority."""
     kind: Literal["native_direct_source_authorized_v1"] = "native_direct_source_authorized_v1"
     provider_attempt_id: UUID
     authority: NativeCorpusAuthorityV1
@@ -587,13 +652,24 @@ class NativeDirectSourceAuthorizedV1(NativeBodyEvent):
 
 class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):
     kind: Literal["native_direct_source_observed_v1"] = "native_direct_source_observed_v1"
-    catalog: NativeCorpusCatalogV1 | None
+    catalog: NativeBodyCatalog | None
 
     @model_validator(mode="after")
-    def complete_source(self):
+    def exact_source(self):
         if (self.catalog is None) != (self.excerpt is None):
             raise ValueError("Direct source result requires its exact catalogue and excerpt together")
-        if self.excerpt is not None and (
+        if isinstance(self.catalog, NativePublishedRecapCatalogV1):
+            excerpt = self.excerpt
+            planned_lines = ((1, excerpt.section.line_end),) if self.catalog.planning == "planned" else ()
+            actual_lines = excerpt.planning_ranges.lines if excerpt.planning_ranges is not None else ()
+            if (excerpt.catalog_sha256 != self.catalog.catalog_sha256
+                    or excerpt.selector_policy != self.catalog.selector_policy
+                    or excerpt.section != self.catalog.sections[0]
+                    or excerpt.excerpt_sha256 != self.catalog.source.access_slice_sha256
+                    or excerpt.section.line_end != len(excerpt.text.splitlines(keepends=True))
+                    or actual_lines != planned_lines):
+                raise ValueError("Direct recap read differs from its published passage")
+        elif self.excerpt is not None and (
                 self.excerpt.catalog_sha256 != self.catalog.catalog_sha256
                 or self.excerpt.selector_policy != "native_full_document_v1"
                 or self.excerpt.section != full_document_section(self.catalog)
@@ -1160,6 +1236,8 @@ def model_body_frame_rows(source_authority, pairs, selector, *, search=None, cat
             line_start=section.line_start, line_end=section.line_end,
             campaign_scope=catalog.source.campaign_scope, session_scope=catalog.source.session_scope,
             text=passage)
+        if isinstance(catalog, NativePublishedRecapCatalogV1):
+            row['recap_planning_status'] = catalog.planning
         if excerpt.planning_ranges:
             ranges = [[max(start, section.line_start), min(end, section.line_end)]
                       for start, end in excerpt.planning_ranges.lines
@@ -1202,7 +1280,7 @@ def prove_body_writer_input(turn, authorization, raw, *, sequence, event_id):
 class NativeBodySupport:
     handle: str
     read: NativeBodyReadObservedV1 | NativeAuthoredSourceReadV1
-    catalog: NativeCorpusCatalogV1
+    catalog: NativeBodyCatalog
     selected_lines: tuple[int, int] | None = None
 
     def passage(self) -> tuple[NativeCorpusSectionV1, str]:
