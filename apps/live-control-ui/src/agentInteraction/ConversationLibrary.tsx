@@ -13,7 +13,7 @@ import {BuddyTurnInspection} from '../planSurface/components/BuddyTurnInspection
 import type {BulkConversationOperation, BulkConversationPlan, BulkConversationResult} from './conversationBulkLifecycle';
 import './ConversationLibrary.css';
 const message=(error:unknown)=>error instanceof Error?error.message:'The conversation could not be read.';
-export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecycle,onBulkLifecycle,onRefreshHistory,continueDisabledReason,deleteDisabledReason=continueDisabledReason}:{worldId:string;onClose:()=>void;pointer?:{revision:number;activeId:string|null};onContinue?:(command:ResumeConversationCommand)=>Promise<void>;onLifecycle?:(command:ResumeConversationCommand,operation:ConversationLifecycleOperation)=>Promise<void>;onBulkLifecycle?:(plan:BulkConversationPlan,isCurrent:()=>boolean)=>Promise<BulkConversationResult>;onRefreshHistory?:()=>void;continueDisabledReason?:string|null;deleteDisabledReason?:string|null}){
+export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecycle,onBulkLifecycle,onRefreshHistory,continueDisabledReason,deleteDisabledReason=continueDisabledReason,lifecycleDisabledReason=continueDisabledReason}:{worldId:string;onClose:()=>void;pointer?:{revision:number;activeId:string|null};onContinue?:(command:ResumeConversationCommand)=>Promise<void>;onLifecycle?:(command:ResumeConversationCommand,operation:ConversationLifecycleOperation)=>Promise<void>;onBulkLifecycle?:(plan:BulkConversationPlan,isCurrent:()=>boolean)=>Promise<BulkConversationResult>;onRefreshHistory?:()=>void;continueDisabledReason?:string|null;deleteDisabledReason?:string|null;lifecycleDisabledReason?:string|null}){
  const [renaming,setRenaming]=useState(false);
  const actionMenu=useRef<HTMLDetailsElement>(null);
  const filterControl=useRef<HTMLInputElement>(null);
@@ -129,7 +129,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   finally{if(detailRequest.current===request)detailRequest.current=null;}
  }
  async function continueSelected(operation:'reopen'|ConversationLifecycleOperation='reopen'){
-  if(!detail||!pointer||continueInFlight.current||continuing||bulkInFlight.current||bulkRetry||continueDisabledReason)return;
+  if(!detail||!pointer||continueInFlight.current||continuing||bulkInFlight.current||bulkRetry||(operation==='reopen'?continueDisabledReason:lifecycleDisabledReason))return;
   if(operation==='reopen'?(detail.status!=='archived'||!onContinue):!onLifecycle)return;
   const owner=scope.current,id=detail.conversation_id;
   if(pendingResume.current&&(pendingResume.current.conversation_id!==id||pendingOperation.current!==operation)){setError('Refresh the current conversation before switching to another.');return;}
@@ -178,7 +178,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
 
  async function applyBulk(plan:BulkConversationPlan|null){
   if(!onBulkLifecycle||!plan||plan.worldId!==worldId||!pointer||bulkInFlight.current||
-   continueInFlight.current||(plan.operation==='delete'?deleteDisabledReason:continueDisabledReason)||pendingResume.current)return;
+   continueInFlight.current||(plan.operation==='delete'?deleteDisabledReason:lifecycleDisabledReason)||pendingResume.current)return;
   const owner=scope.current;
   setDeletePlan(null);
   if(!bulkRetry)setBulkResult(null);
@@ -208,7 +208,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const ownDetail=detail?.world_id===worldId?detail:null;
  const libraryBusy=continuing||bulkBusy;
  const appliedLabel=bulkOperation==='delete'?'permanently deleted':bulkOperation==='restore'?'restored':'moved to Trash';
- const lifecycleDisabled=libraryBusy||!pointer||Boolean(continueDisabledReason);
+ const lifecycleDisabled=libraryBusy||!pointer||Boolean(lifecycleDisabledReason);
  const batchDisabled=lifecycleDisabled||Boolean(pendingResume.current);
  const deleteDisabled=libraryBusy||!pointer||Boolean(deleteDisabledReason||pendingResume.current);
  const batchBlocker=pendingResume.current?'A previous action is unconfirmed. Reopen Conversations to check its saved state.'
@@ -310,7 +310,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
        Delete permanently
       </button>}
       <fieldset className="conversation-library__exports" disabled={loading||libraryBusy}><ConversationExport key={`${worldId}:${ownDetail.conversation_id}`} worldId={worldId} conversationId={ownDetail.conversation_id}/></fieldset>
-      {onLifecycle&&ownDetail.status!=='trashed'&&!ownDetail.library_archived&&<button type="button" disabled={loading||libraryBusy||!pointer||Boolean(continueDisabledReason)} onClick={()=>void continueSelected('archive')}>Archive conversation</button>}
+      {onLifecycle&&ownDetail.status!=='trashed'&&!ownDetail.library_archived&&<button type="button" disabled={loading||libraryBusy||lifecycleDisabled} onClick={()=>void continueSelected('archive')}>Archive conversation</button>}
      </div></details>
     </div>
     {continueDisabledReason&&<p className="conversation-library__availability" role="status">{continueDisabledReason}</p>}

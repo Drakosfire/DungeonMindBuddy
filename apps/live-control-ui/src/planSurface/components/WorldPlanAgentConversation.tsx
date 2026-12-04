@@ -39,7 +39,7 @@ import {ConversationConnectedPageReview} from "./ConversationConnectedPageReview
 import {ConversationLorePageConfirmation} from "./ConversationLorePageConfirmation";
 import {ConversationLibrary} from '../../agentInteraction/ConversationLibrary';
 import {resumeConversation,changeConversationLifecycle,type ConversationLifecycleOperation,type ResumeConversationCommand} from '../../api/conversationLibraryApi';
-import {runBulkConversationLifecycle,type BulkConversationOperation, type BulkConversationPlan} from '../../agentInteraction/conversationBulkLifecycle';
+import {runBulkConversationLifecycle,type BulkConversationPlan} from '../../agentInteraction/conversationBulkLifecycle';
 import {ConversationExport} from '../../agentInteraction/ConversationExport';
 import {queueSurfaceConversationRequest,useSurfaceConversationRequests,claimSurfaceConversationRequest,acceptSurfaceConversationRequest,failSurfaceConversationRequest,retrySurfaceConversationRequest,cancelSurfaceConversationRequest,cancelSurfaceConversationTarget,ownsSurfaceConversationRequest,type SurfaceConversationRequest} from '../../agentInteraction/surfaceConversationRequests';
 import { groupConversationAttempts, isUnansweredFailure } from "../../agentInteraction/conversationAttemptGroups";
@@ -8037,8 +8037,8 @@ export function WorldPlanAgentConversation({
     ? "A previous new-conversation request is awaiting confirmation. Check its status before starting another."
     : null);
 
-  async function mutateLibrary<T>(worldId: string, mutate: () => Promise<T>, closeLibrary = false, operation?: BulkConversationOperation) {
-    const blocker = operation === "delete" ? libraryWriteDisabledReason : newConversationDisabledReason;
+  async function mutateLibrary<T>(worldId: string, mutate: () => Promise<T>, operation: "reopen" | ConversationLifecycleOperation) {
+    const blocker = operation === "delete" || operation === "reopen" ? libraryWriteDisabledReason : newConversationDisabledReason;
     if(conversationSwitchRef.current||blocker||worldId!==verifiedWorldId)throw new Error(blocker??'Refresh conversation history and try again.');
     conversationSwitchRef.current=true;setConversationSwitching(true);
     try{
@@ -8047,7 +8047,7 @@ export function WorldPlanAgentConversation({
         historyGenerationRef.current++;historySnapshotRef.current=null;setHistory(null);
         setContinuationOfActionId(null);setConversationActions([]);setSourcePassage(null);
         setHistoryRefreshNonce(v=>v+1);
-        if(closeLibrary)setLibraryOpen(false);
+        if(operation==="reopen")setLibraryOpen(false);
         setConversationNotice(null);
       }
       return result;
@@ -8058,11 +8058,11 @@ export function WorldPlanAgentConversation({
   async function continueConversation(command:ResumeConversationCommand,operation:'reopen'|ConversationLifecycleOperation='reopen'){
     await mutateLibrary(command.world_id,
       ()=>operation==='reopen'?resumeConversation(command):changeConversationLifecycle(command,operation),
-      operation==='reopen');
+      operation);
   }
 
   function changeManyConversations(plan:BulkConversationPlan,isCurrent:()=>boolean){
-    return mutateLibrary(plan.worldId,()=>runBulkConversationLifecycle(plan,isCurrent),false,plan.operation);
+    return mutateLibrary(plan.worldId,()=>runBulkConversationLifecycle(plan,isCurrent),plan.operation);
   }
   const activityInComposer = activityBusy || activityLifecycle !== 'completed'
     || Boolean(presentationHosts && !presentationHosts.header);
@@ -8173,7 +8173,7 @@ export function WorldPlanAgentConversation({
       {!activityInComposer && replyActivity}
       {verifiedWorldId&&<><button type="button" onClick={()=>setLibraryOpen(true)}>Conversations…</button>
         {history?.world_id===verifiedWorldId&&history.conversation_id&&<ConversationExport key={`${verifiedWorldId}:${history.conversation_id}`} worldId={verifiedWorldId} conversationId={history.conversation_id}/>}
-        {libraryOpen&&<ConversationLibrary key={verifiedWorldId} worldId={verifiedWorldId} onClose={()=>setLibraryOpen(false)} pointer={history?{revision:history.pointer_revision,activeId:history.active_conversation_id}:undefined} onContinue={continueConversation} onLifecycle={(command,operation)=>continueConversation(command,operation)} onBulkLifecycle={changeManyConversations} onRefreshHistory={refreshWorldHistory} deleteDisabledReason={libraryWriteDisabledReason} continueDisabledReason={newConversationDisabledReason}/>}</>}
+        {libraryOpen&&<ConversationLibrary key={verifiedWorldId} worldId={verifiedWorldId} onClose={()=>setLibraryOpen(false)} pointer={history?{revision:history.pointer_revision,activeId:history.active_conversation_id}:undefined} onContinue={continueConversation} onLifecycle={(command,operation)=>continueConversation(command,operation)} onBulkLifecycle={changeManyConversations} onRefreshHistory={refreshWorldHistory} continueDisabledReason={libraryWriteDisabledReason} lifecycleDisabledReason={newConversationDisabledReason}/>}</>}
 
       {playMode ? <div role="group" aria-label="Play message action">
           <button type="button" aria-pressed={!playEditMode} onClick={() => setPlayEditMode(false)}>Discuss</button>

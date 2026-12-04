@@ -1,5 +1,5 @@
 import {canonicalPendingKey, canonicalPendingPrefix, legacyPendingKey, pendingTurnEntries} from './pendingTurnSlot';
-import {changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns} from '../api/conversationLibraryApi';
+import {changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
 import pendingBuildWire from '../test/pending-build-page-api.json';
 import * as hostedAuth from "../auth/HostedAuthGate";
 import * as guestSession from '../guestWorld/guestBuildSession';
@@ -20,7 +20,7 @@ import {authoredReferences,readComposerReferences,writeComposerReferences,compos
 import {getWorkPlan,continueWorkPlan} from '../api/conversationWorkPlanApi';
 vi.mock('../api/conversationWorkPlanApi',async original=>({...await original<typeof import('../api/conversationWorkPlanApi')>(),getWorkPlan:vi.fn(async()=>null),saveWorkPlan:vi.fn(),continueWorkPlan:vi.fn()}));
 vi.mock('../api/conversationLibraryApi',()=>({
- changeConversationLifecycle:vi.fn(),
+ changeConversationLifecycle:vi.fn(), resumeConversation:vi.fn(),
  readActiveConversationMessages:vi.fn(async(world:string)=>{
    const page=await getWorldAgentConversationHistory(world);
    return {schema:'dmb_active_conversation_messages_v5',world_id:page.world_id,conversation_state:page.conversation_state,conversation_id:page.conversation_id,active_conversation_id:page.active_conversation_id,pointer_revision:page.pointer_revision,next_before_sequence:page.next_before_sequence,
@@ -4549,7 +4549,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
   });
 
-  it("deletes a saved conversation without retrying a retained New Conversation command", async () => {
+  it.each(["reopen","delete"] as const)("can %s a saved conversation without retrying a retained New Conversation command", async operation => {
     const pointer = history();
     const commandId = "55555555-5555-4555-8555-555555555555";
     const key = `dmb:world-agent-new-conversation:v1:${encodeURIComponent(WORLD)}:${commandId}`;
@@ -4559,26 +4559,52 @@ describe("one App-level World conversation host across Plan and Play", () => {
     localStorage.setItem(key, retained);
     Object.defineProperty(HTMLDialogElement.prototype,"showModal",{configurable:true,value(this:HTMLDialogElement){this.setAttribute("open","");}});
     Object.defineProperty(HTMLDialogElement.prototype,"close",{configurable:true,value(this:HTMLDialogElement){this.removeAttribute("open");}});
-    vi.mocked(changeConversationLifecycle).mockImplementationOnce(async (command, operation) => ({
-      world_id:command.world_id, conversation_id:command.conversation_id, command_id:command.command_id,
-      command_kind:operation, pointer_revision:command.expected_pointer_revision+1,
-      active_conversation_id:command.expected_active_conversation_id, recorded_at:"2026-10-24T00:00:00Z",
-    }));
+    const savedId = "33333333-3333-4333-8333-333333333333";
+    if (operation === "reopen") {
+      vi.mocked(resumeConversation).mockImplementationOnce(async command => {
+        vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({
+          ...history([turn("play", 1, "Reopened saved answer")]), conversation_id:savedId,
+          active_conversation_id:savedId, pointer_revision:command.expected_pointer_revision+1,
+        });
+        return {world_id:command.world_id,conversation_id:savedId,command_id:command.command_id,
+          command_kind:"reopen",pointer_revision:command.expected_pointer_revision+1,active_conversation_id:savedId,
+          recorded_at:"2026-10-24T00:00:00Z"};
+      });
+    } else {
+      vi.mocked(changeConversationLifecycle).mockImplementationOnce(async (command, operation) => ({
+        world_id:command.world_id, conversation_id:command.conversation_id, command_id:command.command_id,
+        command_kind:operation, pointer_revision:command.expected_pointer_revision+1,
+        active_conversation_id:command.expected_active_conversation_id, recorded_at:"2026-10-24T00:00:00Z",
+      }));
+    }
     render(<Harness initial="play" />);
     fireEvent.click(await screen.findByRole("button",{name:"Open",exact:true}));
     await waitFor(() => expect(screen.getByRole("button",{name:"New conversation",exact:true})).toHaveAttribute("title",expect.stringContaining("awaiting confirmation")));
     fireEvent.click(screen.getByRole("button",{name:"Conversation history"}));
-    fireEvent.click(await screen.findByRole("checkbox",{name:"Select Archived named work"}));
-    const deleteSelected=screen.getByRole("button",{name:"Delete selected permanently"});
-    expect(deleteSelected).toBeEnabled();
-    fireEvent.click(deleteSelected);
-    const confirmation=screen.getByRole("dialog",{name:"Permanently delete this conversation?"});
-    fireEvent.click(within(confirmation).getByRole("button",{name:"Delete permanently"}));
-    await waitFor(()=>expect(changeConversationLifecycle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      world_id:WORLD, conversation_id:"33333333-3333-4333-8333-333333333333",
-      expected_pointer_revision:pointer.pointer_revision, expected_active_conversation_id:pointer.active_conversation_id,
-    }),"delete"));
-    expect(await screen.findByText("1 permanently deleted. 0 failed. 0 skipped.")).toBeVisible();
+    if (operation === "reopen") {
+      const action = await screen.findByRole("button",{name:"Continue conversation"});
+      await waitFor(()=>expect(action).toBeEnabled());
+      fireEvent.click(action);
+      expect(await screen.findByText("Reopened saved answer")).toBeVisible();
+      expect(screen.queryByRole("dialog",{name:"Conversations"})).not.toBeInTheDocument();
+      expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBeEnabled();
+      expect(resumeConversation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        world_id:WORLD,conversation_id:savedId,
+        expected_pointer_revision:pointer.pointer_revision,expected_active_conversation_id:pointer.active_conversation_id,
+      }));
+    } else {
+      fireEvent.click(await screen.findByRole("checkbox",{name:"Select Archived named work"}));
+      const deleteSelected=screen.getByRole("button",{name:"Delete selected permanently"});
+      expect(deleteSelected).toBeEnabled();
+      fireEvent.click(deleteSelected);
+      const confirmation=screen.getByRole("dialog",{name:"Permanently delete this conversation?"});
+      fireEvent.click(within(confirmation).getByRole("button",{name:"Delete permanently"}));
+      await waitFor(()=>expect(changeConversationLifecycle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        world_id:WORLD, conversation_id:"33333333-3333-4333-8333-333333333333",
+        expected_pointer_revision:pointer.pointer_revision, expected_active_conversation_id:pointer.active_conversation_id,
+      }),"delete"));
+      expect(await screen.findByText("1 permanently deleted. 0 failed. 0 skipped.")).toBeVisible();
+    }
     expect(localStorage.getItem(key)).toBe(retained);
     expect(postWorldAgentNewConversation).not.toHaveBeenCalled();
   });
