@@ -90,6 +90,8 @@ Erroneous context is unknown without semantic assessment.
 ### Ordinary retrieval benchmarks
 
 The [action and retrieval decision](../Docs/Design/DECISION-action-and-retrieval.md) defines when these benchmarks apply to ordinary turns.
+For Plan, verify the [opening scope controls](plan-authoring-benchmark.md#plan-authoring-and-conversation-only-cohort)
+before treating a corpus or Graph acquisition as justified.
 
 Use ordinary Jev as the control. The measured opening-batch cohort delivered
 15/15 eligible contexts with 72/72 required evidence items and a 6.54-second

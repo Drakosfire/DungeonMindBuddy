@@ -237,12 +237,15 @@ Action-sequence grading is new work. Qualify the first-turn cohort through
 ordinary Buddy first. Use retained Sheep and Maelthor evidence to map the
 subsequent multi-turn fixtures and identify telemetry gaps before rerunning.
 
-For the Plan Graph-need producer, include an uncertain-decision control: the
-ordinary turn must deliver and reopen the host scope question without Graph
-acquisition, writer dispatch, or a page action. Pair it with conversation-only,
-explicit no-search (including a Plan edit with no captured placement),
-source-required, retry and stale-claim controls. The reader
-is merged but not live; producer and hosted acceptance evidence remain open.
+For a fresh Plan turn with genuinely unclear intent, score the existing
+`clarify` action and verify that the turn skips fresh corpus and Graph
+preparation. Conversation-only, saved-page-only, and outside-evidence cases
+each have their own source scope. The later Graph-need ballot has two
+choices. An outside recap can require sources without requiring Graph.
+Include explicit no-search (including a Plan edit with no captured placement),
+source-required, retry and stale-claim controls. A previously authenticated
+`uncertain` Graph-need result can still deliver and reopen its recorded host
+clarification without a new decision, acquisition or writer dispatch.
 
 ## Plan authoring and conversation-only cohort
 
