@@ -81,6 +81,19 @@ _SELECTION_REFERENCE_GUIDANCE = (
     'use that meaning. A sample rewrite requested in chat is not a selection edit.'
 )
 
+_PLAN_SOURCE_USE_V3 = {
+    "conversation_only": (
+        "Use the supplied conversation and current Plan, or draft original material without lookup. "
+        "Respect an explicit request to avoid search. If the intended context needs an author "
+        "decision, use this scope and select clarify for the requested work."
+    ),
+    "source_needed": (
+        "The request calls for facts beyond the supplied context from World sources, recaps or Rules. "
+        "A request for research still needs sources when the answer belongs in chat."
+    ),
+    "saved_page_only": "Read a saved authored page. No recap, World Graph facts, or Rules are requested.",
+}
+
 
 class NativePlanIntentInputV1(Strict):
     """Visible context for the intent question before placement or source work."""
@@ -91,7 +104,7 @@ class NativePlanIntentInputV1(Strict):
     dialogue: tuple[RetrievalDialogue, ...] = ()
     requested_operation: Literal["discuss", "write_current_page"] | None = None
 
-    source_use_version: Literal["v1", "v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_use_version: Literal["v1", "v2", "v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     def prepare(self):
         from .surface_action_catalog import prepare_opening_intent
@@ -109,13 +122,16 @@ class NativePlanIntentInputV1(Strict):
         if self.source_use_version is None:
             return request
         from generationengine.types import ChoiceDecisionQuestion
-        descriptions = {
-            "conversation_only": "Use only the supplied conversation and current Plan, or draft original material without lookup. Respect an explicit request to avoid search.",
-            "source_needed": "The request needs facts from a saved source, World evidence or Rules beyond the supplied context.",
-            "uncertain": "The supplied request does not establish which context should be used.",
-        }
-        if self.source_use_version == "v2":
-            descriptions["saved_page_only"] = "Read a saved authored page. No recap, World Graph facts, or Rules are requested."
+        if self.source_use_version == "v3":
+            descriptions = _PLAN_SOURCE_USE_V3
+        else:
+            descriptions = {
+                "conversation_only": "Use only the supplied conversation and current Plan, or draft original material without lookup. Respect an explicit request to avoid search.",
+                "source_needed": "The request needs facts from a saved source, World evidence or Rules beyond the supplied context.",
+                "uncertain": "The supplied request does not establish which context should be used.",
+            }
+            if self.source_use_version == "v2":
+                descriptions["saved_page_only"] = "Read a saved authored page. No recap, World Graph facts, or Rules are requested."
         source_use = ChoiceDecisionQuestion(
             name="source_use",
             options=tuple(descriptions),
@@ -634,8 +650,11 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
         choice = answers["requested_work"]
         if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation):
             raise ValueError("Plan did not offer this requested work")
+        source_use = answers.get("source_use")
+        if intent_input.source_use_version == "v3" and source_use not in _PLAN_SOURCE_USE_V3:
+            raise ValueError("Plan did not offer this source scope")
         return NativePlanAuthorScopeObservationV1(
-            requested_work=choice, source_use=answers.get("source_use"),
+            requested_work=choice, source_use=source_use,
             relation="unresolved", selected_alias="none",
             scope=UnscopedLocation(),
         )

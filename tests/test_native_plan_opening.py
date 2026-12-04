@@ -256,6 +256,26 @@ def test_versioned_plan_intent_keeps_historical_ballot_and_records_source_use():
         assert observed.source_use == source_use
 
 
+def test_fresh_plan_intent_offers_only_actionable_source_scopes():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_plan_opening import NativePlanIntentInputV1, decode_author_scope_decision
+
+    older = NativePlanIntentInputV1(question="Which context should we use?", source_use_version="v2")
+    current = NativePlanIntentInputV1(question=older.question, source_use_version="v3")
+    assert older.prepare().questions[-1].options == ("conversation_only", "source_needed", "uncertain", "saved_page_only")
+    assert current.prepare().questions[-1].options == ("conversation_only", "source_needed", "saved_page_only")
+    for work, scope in (("discuss", "source_needed"), ("discuss", "saved_page_only"), ("clarify", "conversation_only")):
+        answer = result(answers={"requested_work": ChoiceDecisionAnswer(selected=work),
+                                 "source_use": ChoiceDecisionAnswer(selected=scope)})
+        resolved = decode_author_scope_decision(SimpleNamespace(intent_opening=current), answer)
+        assert (resolved.requested_work, resolved.source_use) == (work, scope)
+    uncertain = result(answers={"requested_work": ChoiceDecisionAnswer(selected="discuss"),
+                                "source_use": ChoiceDecisionAnswer(selected="uncertain")})
+    assert decode_author_scope_decision(SimpleNamespace(intent_opening=older), uncertain).source_use == "uncertain"
+    with pytest.raises(ValueError, match="did not offer this source scope"):
+        decode_author_scope_decision(SimpleNamespace(intent_opening=current), uncertain)
+
+
 def test_conversation_only_intent_refuses_request_source_grant():
     from types import SimpleNamespace
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation

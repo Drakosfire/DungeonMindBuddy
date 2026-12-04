@@ -906,10 +906,15 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     assert receipt['work_context']['surface_id'] == 'plan'
     assert 'graph_capability' not in receipt
     events = wire.adapter.turn.graph_context_execution.events
+    source_use, = [call['questions']['source_use'] for call in choices.calls if 'source_use' in call['questions']]
+    assert tuple(source_use['criteria']) == ('conversation_only', 'source_needed', 'saved_page_only')
+    graph_ballots = [call['questions']['graph_need'] for call in choices.calls if 'graph_need' in call['questions']]
     decisions = [event for event in events if event.kind == 'native_plan_graph_need_observed_v1']
     if creative and not graph_required:
-        assert not decisions
+        assert not graph_ballots and not decisions
     else:
+        graph_ballot, = graph_ballots
+        assert tuple(graph_ballot['criteria']) == ('require_graph', 'no_graph')
         decision, = decisions
         assert decision.choice == ('require_graph' if graph_required else 'no_graph')
     expected_graph_calls = [True] if graph_required else []
@@ -1167,13 +1172,14 @@ def test_shared_legacy_plan_action_builder_keeps_historical_mode(monkeypatch):
 
 @pytest.mark.parametrize('source_adapter', [{'unique_world': True, 'sources': [('first', HTTP_BODY)]}], indirect=True)
 @pytest.mark.parametrize('interrupted', [False, True])
-def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
+def test_ordinary_http_retained_uncertain_graph_need_delivers_replayable_clarification(
         source_adapter, lane, monkeypatch, tmp_path, application_state_dsn, interrupted):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import plan_jev_harness
     from apps.live_control_server.services.plan_jev_harness import PlanJevHarness
+    from apps.live_control_server.services.plan_graph_need_dispatch import PlanGraphNeedDispatch
     from apps.live_control_server.services import managed_world_graph_projection as managed, native_graph_reads
     from apps.live_control_server.integrations.dungeonmind import native_registry_source
     from application_state.agent_conversation.native_plan_graph_need import GRAPH_NEED_CLARIFICATION_QUESTION
@@ -1196,6 +1202,13 @@ def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
     monkeypatch.setattr(native_graph_reads, 'resolve_managed_world_binding', lambda _: lane.bound)
     monkeypatch.setattr(managed, 'resolve_managed_source_identity', lambda _: lane.bound)
     monkeypatch.setattr(native_registry_source, 'repository', lambda **_kwargs: lane.repo)
+    prepare = PlanGraphNeedDispatch.__init__
+
+    def prepare_retained_ballot(dispatch, *args, **kwargs):
+        prepare(dispatch, *args, **kwargs)
+        dispatch.parent = dispatch.parent.model_copy(update={'exclusion_guidance_version': 'v1'})
+
+    monkeypatch.setattr(PlanGraphNeedDispatch, '__init__', prepare_retained_ballot)
     calls = []
     class UncertainWire(httpx2.AsyncBaseTransport):
         async def handle_async_request(self, wire):
@@ -1203,6 +1216,7 @@ def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
             calls.append(body)
             questions = body['questions']
             if set(questions) == {'graph_need'}:
+                assert tuple(questions['graph_need']['criteria']) == ('require_graph', 'no_graph', 'uncertain')
                 selected = {'graph_need': 'uncertain'}
             else:
                 assert set(questions) == {'requested_work', 'source_use'}
@@ -1246,8 +1260,10 @@ def test_ordinary_http_uncertain_graph_need_delivers_replayable_clarification(
             with psycopg.connect(application_state_dsn) as conn:
                 conn.execute("UPDATE agent.turn SET claim_expires_at = clock_timestamp() - interval '1 second' WHERE world_id=%s AND turn_id=%s", (current.world_id, current.turn_id))
             monkeypatch.setattr(plan_graph_need_dispatch, 'settle_graph_need', original)
+            monkeypatch.setattr(PlanGraphNeedDispatch, '__init__', prepare)
         first = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
         assert first.status_code == 200, first.text + holder.get("failure", "")
+        monkeypatch.setattr(PlanGraphNeedDispatch, '__init__', prepare)
         data = first.json()
         assert data['answer']['text'] == GRAPH_NEED_CLARIFICATION_QUESTION
         assert data['plan_context']['completion']['schema'] == 'dmb_plan_graph_need_clarification_v1'

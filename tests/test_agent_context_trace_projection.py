@@ -282,7 +282,8 @@ def test_plan_opening_selection_is_projected_only_when_a_read_plan_exists(versio
         {"kind": "native_play_source_settled_v1", "started_event_id": "event-1"},
     ], "read_source"),
     ([
-        {"kind": "native_plan_graph_need_observed_v1", "choice": "require_graph"},
+        {"kind": "native_plan_graph_need_observed_v1", "choice": "require_graph",
+         "parent": {"exclusion_guidance_version": "v2"}},
         {"kind": "native_plan_graph_query_authorized_v1", "need_event_id": "event-0"},
         {"kind": "native_plan_graph_query_started_v1", "authorization_event_id": "event-1"},
         {"kind": "native_plan_graph_query_settled_v1", "started_event_id": "event-2"},
@@ -292,6 +293,12 @@ def test_saved_surface_intent_requires_complete_attempt_owned_settlement(events,
     from application_state.agent_conversation.neighborhood_replay import replay_retrieval_intent
 
     execution = {"events": [event | {"event_id": f"event-{i}", "sequence": i} for i, event in enumerate(events)]}
-    assert replay_retrieval_intent(execution, start=0, stop=None).selected == selected
+    intent = replay_retrieval_intent(execution, start=0, stop=None)
+    assert intent.selected == selected
+    if selected == "require_graph":
+        assert intent.options == ["require_graph", "no_graph"]
+        execution["events"][0]["parent"]["exclusion_guidance_version"] = "v1"
+        assert replay_retrieval_intent(execution, start=0, stop=None).options == [
+            "require_graph", "no_graph", "uncertain"]
     assert replay_retrieval_intent(execution, start=1, stop=None) is None
     assert replay_retrieval_intent(execution, start=0, stop=len(events) - 1) is None

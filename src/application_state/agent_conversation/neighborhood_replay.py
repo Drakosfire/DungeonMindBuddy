@@ -75,7 +75,7 @@ def replay_retrieval_intent(execution, *, start, stop):
     if not isinstance(execution, dict):
         return None
     from .build_intentional_response import RECORDED_SOURCE_NEED_OPTIONS
-    from .native_plan_graph_need import OPTIONS
+    from .native_plan_graph_need import GRAPH_NEED_MENUS
     from .surface_action_catalog import opening_action_menu
 
     events = {}
@@ -106,7 +106,10 @@ def replay_retrieval_intent(execution, *, start, stop):
                     and grant.get("kind") == "native_plan_graph_query_authorized_v1"
                     and choice.get("kind") == "native_plan_graph_need_observed_v1"
                     and choice.get("choice") == "require_graph"):
-                return ReplayRetrievalIntent(options=list(OPTIONS), selected="require_graph")
+                parent = choice.get("parent")
+                options = (GRAPH_NEED_MENUS.get(parent.get("exclusion_guidance_version"))
+                           if isinstance(parent, dict) else None)
+                return ReplayRetrievalIntent(options=list(options or ("require_graph",)), selected="require_graph")
         if "event_id" in event:
             events[event["event_id"]] = event
     return None

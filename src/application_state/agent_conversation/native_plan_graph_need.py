@@ -16,7 +16,6 @@ from .rules_authority_types import canonical_sha256
 from .plan_authoring import strict_json
 
 Digest = Annotated[str, Field(pattern=r'^[a-f0-9]{64}$', strict=True)]
-OPTIONS = ('require_graph', 'no_graph', 'uncertain')
 QUESTION = 'Does the current request require World Graph facts beyond the supplied conversation and current work?'
 DESCRIPTIONS = {
     'require_graph': 'Graph facts are needed to satisfy the request',
@@ -28,6 +27,18 @@ EXCLUSION_DESCRIPTIONS_V1 = {
     'no_graph': 'The request can be answered from supplied context, or the author explicitly excludes searching or consulting World sources; respect that exclusion even when information is missing.',
     'uncertain': 'The intended context or permission to use World Graph facts is genuinely unclear.',
 }
+EXCLUSION_DESCRIPTIONS_V2 = {
+    'require_graph': 'World Graph facts are needed to satisfy the request and the author permits consulting them.',
+    'no_graph': (
+        'World Graph facts are unnecessary, or the author excludes their use. A recap, Rules or another '
+        'permitted source can still be needed even when World Graph facts are unnecessary.'
+    ),
+}
+GRAPH_NEED_MENUS = {
+    None: DESCRIPTIONS,
+    'v1': EXCLUSION_DESCRIPTIONS_V1,
+    'v2': EXCLUSION_DESCRIPTIONS_V2,
+}
 
 
 class NativePlanGraphNeedInputV1(Strict):
@@ -38,7 +49,7 @@ class NativePlanGraphNeedInputV1(Strict):
     question: str = Field(min_length=1, strict=True)
     dialogue: tuple[RetrievalDialogue, ...]
     current_work: str = Field(strict=True)
-    exclusion_guidance_version: Literal['v1'] | None = Field(
+    exclusion_guidance_version: Literal['v1', 'v2'] | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
     @property
@@ -61,15 +72,15 @@ def validate_input_binding(parent, *, pending_sha256, admission_sha256, question
 def prepare_decision(parent):
     if type(parent) is not NativePlanGraphNeedInputV1:
         raise ValueError('Plan Graph-need decision requires its exact versioned input')
-    if parent.exclusion_guidance_version not in (None, 'v1'):
+    descriptions = GRAPH_NEED_MENUS.get(parent.exclusion_guidance_version)
+    if descriptions is None:
         raise ValueError('Unsupported Plan Graph-need guidance version')
     return DecisionRequest(provider=PROVIDER, model=MODEL, state={
         'user_request': parent.question,
         'dialogue_reference': [row.model_dump() for row in parent.dialogue],
         'current_work': parent.current_work,
     }, questions=(ChoiceDecisionQuestion(name='graph_need', question=QUESTION,
-        options=OPTIONS, option_descriptions=(EXCLUSION_DESCRIPTIONS_V1
-            if parent.exclusion_guidance_version == 'v1' else DESCRIPTIONS)),), max_transport_retries=0)
+        options=tuple(descriptions), option_descriptions=descriptions),), max_transport_retries=0)
 
 
 def canonical_wire(parent, *, expected_model=MODEL):
@@ -89,13 +100,13 @@ def validate_wire(parent, raw, *, expected_model=MODEL):
 
 
 def decode_decision(parent, result, *, expected_model=MODEL):
-    prepare_decision(parent)
+    options = prepare_decision(parent).questions[0].options
     choice = validated_choice_answers(result, {'graph_need'}, expected_model=expected_model)['graph_need']
-    if choice not in OPTIONS:
+    if choice not in options:
         raise ValueError('Plan Graph-need decision selected an unknown option')
     distribution = result.answers['graph_need'].probabilities
     if distribution is not None:
-        if (choice not in distribution or not set(distribution) <= set(OPTIONS)
+        if (choice not in distribution or not set(distribution) <= set(options)
                 or any(not math.isfinite(value) or not 0 <= value <= 1 for value in distribution.values())):
             raise ValueError('Plan Graph-need probabilities are invalid')
         maximum = max(distribution.values())
