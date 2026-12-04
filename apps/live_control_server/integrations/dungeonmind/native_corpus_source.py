@@ -893,20 +893,30 @@ def reopen_published_recap_passage(prepared, *, authority, catalog, principal):
         return opened.text
 
 
-def reopen_published_recap_passages(prepared, *, authority, catalogs, principal, reserve_transfer=None):
-    """Open selected published ranges in one fresh, ordered Core batch."""
-    pins = tuple(catalog.span_pin for catalog in catalogs)
+def reopen_published_recap_passages(prepared, *, authority, catalogs, principal, reserve_transfer=None,
+                                  captured_passages=None):
+    """Resolve committed selections under one fresh, ordered Core scope."""
     with ExitStack() as scope:
         fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
-        batch = open_admitted_native_evidence_spans(
-            fresh.access, tuple(pin.evidence_ref_id for pin in pins), reserve_transfer=reserve_transfer,
-        )
+        texts = [None] * len(catalogs)
+        misses = []
+        for index, catalog in enumerate(catalogs):
+            captured = (captured_passages or {}).get(catalog.catalog_sha256)
+            if captured is not None and captured[0] == catalog and catalog.authority == fresh.authority:
+                texts[index] = captured[1]
+            else:
+                misses.append((index, catalog))
+        if misses:
+            batch = open_admitted_native_evidence_spans(
+                fresh.access, tuple(catalog.span_pin.evidence_ref_id for _, catalog in misses),
+                reserve_transfer=reserve_transfer,
+            )
+            for (index, catalog), opened in zip(misses, batch.passages, strict=True):
+                if opened is not None:
+                    if opened.pin != catalog.span_pin or opened.source_body_size != catalog.body_bytes:
+                        raise ValueError('Published recap batch changed a selected span')
+                    texts[index] = opened.text
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError('Native source ownership changed during passage reopening')
         _guest_access(principal, authority.managed_world_id)
-        texts = []
-        for catalog, pin, opened in zip(catalogs, pins, batch.passages, strict=True):
-            if opened is not None and (opened.pin != pin or opened.source_body_size != catalog.body_bytes):
-                raise ValueError('Published recap batch changed a selected span')
-            texts.append(opened.text if opened is not None else None)
         return tuple(texts)

@@ -1,0 +1,67 @@
+{
+  "schema": "buddy_recap_transfer_cap_qualification_v1",
+  "revision": "d8dd8d9258fbe5b1c1f78ed697781620a5258a7f",
+  "geometry": {
+    "migration": "0025_native_span_terms",
+    "graph": "rev:47b0b4ccb43405f0c8f2c79b3e27b514",
+    "epoch": 242,
+    "passages": 408,
+    "sources_with_exact_nomination": 48
+  },
+  "app_clone_cleaned": true,
+  "core_clone_cleaned": true,
+  "stable_core_storage": true,
+  "writer_provider_calls": 0,
+  "cases": {
+    "Q04": {
+      "verified_writer_ready_ms": 22810.558039,
+      "dispatch_to_first_jev_ms": 314.4643,
+      "writer_bytes": 228084,
+      "writer_request_sha256": "d79b89c582d5f3a2137adaca9d4d2f84d8e18005e71ccba89fcc5dab48f6801f",
+      "recap_transfer_bytes": 210751,
+      "recap_revisions_at_full_cumulative_body_size": 0,
+      "whole_recap_requests": 0,
+      "retained_packet_support": {
+        "writer_packet_coverage_from_retained_locations": 4,
+        "required": 4,
+        "body_supports": 0,
+        "graph_assertions": 609
+      },
+      "exact_citation_reopens": 609
+    },
+    "Q09": {
+      "verified_writer_ready_ms": 15869.425918,
+      "dispatch_to_first_jev_ms": 227.014544,
+      "writer_bytes": 50030,
+      "writer_request_sha256": "c52400588029adad9212a7d019aafeaf44767a32ff7903214070a6539d60b8a0",
+      "recap_transfer_bytes": 217081,
+      "recap_revisions_at_full_cumulative_body_size": 0,
+      "whole_recap_requests": 0,
+      "retained_packet_support": {
+        "writer_packet_coverage_from_retained_locations": 4,
+        "required": 8,
+        "body_supports": 3,
+        "graph_assertions": 65
+      },
+      "exact_citation_reopens": null,
+      "readback_failure": "Verifier compared availability for the original full grant with historical reopening without the acquisition budget.",
+      "missing_at_acquisition_analysis": {
+        "absent_at_acquisition": 4,
+        "registered": 8,
+        "counts": {
+          "present_in_physical_transfer_union": 4,
+          "present_in_lexical_offers_union": 4,
+          "present_in_selected_body_grants_union": 4,
+          "present_in_failed_selected_body_grants_union": 4,
+          "available_in_baseline_acquisition": 4,
+          "had_prior_graph_carrier": 0,
+          "had_prior_carrier_now_requested": 0,
+          "had_prior_carrier_now_unavailable": 0,
+          "had_prior_carrier_not_requested": 0
+        },
+        "assertions_granted": 100,
+        "assertions_unavailable": 35
+      }
+    }
+  }
+}

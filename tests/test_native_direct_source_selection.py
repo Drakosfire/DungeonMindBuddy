@@ -104,6 +104,26 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     with ExitStack() as scope:
         batch = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=reservation)
         assert batch.read(user_text='Who repaired the bridge?', **selection) is None
+    captured = {catalog.catalog_sha256: (catalog, excerpt.text)}
+    before = len(requested)
+    reopen = dict(authority=context.authority, catalogs=(catalog,), principal=GM,
+                  reserve_transfer=reservation, captured_passages=captured)
+    assert core.reopen_published_recap_passages(context, **reopen) == (excerpt.text,)
+    assert len(requested) == before
+
+    # A refreshed source epoch cannot reuse the captured bytes.
+    from dataclasses import replace
+    refresh = core._refresh_native_context
+
+    def advance_source_epoch(*args, **kwargs):
+        fresh = refresh(*args, **kwargs)
+        return replace(fresh, authority=fresh.authority.model_copy(
+            update={'acquisition_epoch': fresh.authority.acquisition_epoch + 1}))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, '_refresh_native_context', advance_source_epoch)
+        assert core.reopen_published_recap_passages(context, **reopen) == (None,)
+        assert len(requested) == before + 1
     # Citation reopening is a separate user action with its original proof.
     assert core.reopen_published_recap_passage(context, authority=context.authority,
         catalog=catalog, principal=GM) == fragment.decode('utf-8')
@@ -525,7 +545,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
         assert {r.excerpt.text.encode() for r in reads} == {fragment, second}
         assert len(selected_batches) == 1
         catalogs, physical_batches = selected_batches[0]
-        assert len(catalogs) == 2 and len(physical_batches) == 1 and len(physical_batches[0]) == 2
+        assert len(catalogs) == 2 and not physical_batches
         assert {c.span_pin.start_byte for c in catalogs} == {start, body.encode().index(second)}
     citations = case.turn.completion.native_body_citations
     index, citation = next((i, c) for i, c in enumerate(citations)

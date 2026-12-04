@@ -324,6 +324,7 @@ class NativeBodyNavigation:
         self._source_display = None
         self._direct_sources = None
         self._recap_handles = set()
+        self._captured_recap_passages = {}
 
     def _source_choices(self):
         # Existing Core catalogue is metadata only. Source bodies require the
@@ -647,6 +648,10 @@ class NativeBodyNavigation:
                 reserve_transfer=getattr(self.adapter, 'reserve_recap_transfer', None))
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
+        self._captured_recap_passages = {
+            catalog.catalog_sha256: (catalog, excerpt.text)
+            for catalog, excerpt in capture.published_recaps
+        }
 
     def offered(self, *, view=None):
         from application_state.agent_conversation.native_corpus import (
@@ -1065,7 +1070,8 @@ class NativeBodyNavigation:
                                         ensure_read_connection()
                                         texts = reopen_published_recap_passages(context, authority=body_authority,
                                             catalogs=batch, principal=context.principal,
-                                            reserve_transfer=getattr(a, 'reserve_recap_transfer', None))
+                                            reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
+                                            captured_passages=self._captured_recap_passages)
                                     published_texts.update(zip((c.catalog_sha256 for c in batch), texts, strict=True))
                                 text = published_texts.pop(digest)
                             elif not is_recap_artifact(catalog.source.artifact):

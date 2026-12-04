@@ -729,6 +729,28 @@ all later decisions fixed. It qualifies the proposed regression fixture
 and leaves changed choices, partial results and live timing to the actual
 shared pre-transfer bound.
 
+The first shared-cap candidate, `d8dd8d9258f`, enforced the transfer bound
+on the same derived Graph and epoch. Neither case made a whole-recap call
+or transferred a full recap's cumulative bytes. Q04 transferred 210,751
+recap bytes and reached writer-ready in 22.811 s. Its 4/4 required items and
+609 offered citations reopened exactly. Q09 transferred 217,081 recap bytes
+and reached writer-ready in 15.869 s. Its authenticated packet covered only
+4/8 required items from retained support locations. The bulk citation
+verifier stopped because it expected the original batch's unavailable set
+to equal the result of an unrestricted historical reopen. The ordinary
+citation endpoint checks the cited record and exact proof. Keep the failed
+verifier outcome with the coverage failure.
+[First shared-cap qualification](evidence/first-cumulative-recap-cap-d8dd8d9258.json)
+
+All four missing Q09 items were present in the transferred ranges, the
+committed lexical offers and the selected body grants that settled without
+text. They were absent before the writer relevance decision. Discovery had
+already paid for their exact bytes. A second transfer competed for the
+remaining budget and dropped them. Reuse the captured text under the same
+exact source scope after the selection grant. Keep an explicit recovery
+check for changed authority or missing in-memory state. The fixed-input
+byte reduction alone did not qualify the first cap for rollout.
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph

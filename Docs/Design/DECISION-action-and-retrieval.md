@@ -155,8 +155,12 @@ repeated transfers and reservations whose reads subsequently fail. Omitted
 ranges stay unexplored. Term-only nomination consumes no prose budget.
 
 Grant-before-read, authority checks and exact citation reopening keep their
-existing owners. Automatic statement reads verify and reuse an exact span
-within the same pinned revision, source epoch and audience. Explicit authored
+existing owners. Keep exact discovery passages in the active navigation
+owner after its observation commits. A later selected read can reuse those
+bytes after its grant commits and a fresh access check confirms the same
+catalog and source epoch. An epoch advance returns to ordinary bounded
+reading. Automatic statement reads also reuse verified spans within the
+same pinned revision, source epoch and audience. Explicit authored
 attachments and user-initiated citation reopening have separate entrances.
 Qualify the actual distinct byte union and cumulative transferred bytes, the exact
 proofs that survive to the writer, and how often Jev decides evidence
