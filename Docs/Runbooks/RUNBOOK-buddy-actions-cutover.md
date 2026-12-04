@@ -281,35 +281,40 @@ reports the failure even when rollback succeeds. If rollback fails, follow the
 production runbook. Use the release log's BUDDY_LIVE line to confirm the image
 identity, then verify the public HTTPS readiness and signed-out auth response.
 Only one deploy may run at a time. Do not run a manual Compose cutover
-concurrently with this workflow. Remove stale approvals once their activation
-window closes.
+concurrently with this workflow.
 
 ## Retire obsolete image tags
 
 After confirming public HTTPS readiness, the activator records the serving
 revision and image ID in `/etc/buddy-deploy/serving` and emits the same
-`BUDDY_LIVE` receipt. Under the same lock, it automatically retires unpinned Buddy release tags on
-images created more than 24 hours ago if the tag's source SHA matches the image
-revision label. It also applies any root-owned
-`/etc/buddy-deploy/retire-images` list while still holding the deployment lock.
-The list is optional and can approve specific tags without waiting 24 hours.
+`BUDDY_LIVE` receipt. After a healthy, public-ready routine activation, it also
+records an identity-bound completion marker. Restaging invalidates that marker
+under the deployment lock before any pull. The shared retention helper uses
+valid completion markers, not age, to identify superseded routine approvals.
+It removes their eligible Buddy tag and GHCR digest aliases before removing the
+approval and marker. Unmarked legacy and pending approvals stay protected until
+explicitly reconciled. Unknown aliases or hidden images keep their receipt and
+produce `BUDDY_IMAGE_RETAINED` output for investigation.
+
+The optional root-owned `/etc/buddy-deploy/retire-images` list separately
+approves exact obsolete tags; it does not by itself remove registry digests.
 
 The operator writes one approved obsolete tag and full Docker image ID per
 line, separated by one space. Use only `dungeonmindbuddy:<full-sha>` tags.
-Update the list and retire expired release approvals under
-`/run/lock/buddy-production-deploy.lock`. Retained release approvals must
-use the literal assignments shown above or be written by the staging
+Update the list under `/run/lock/buddy-production-deploy.lock`. Retained
+release approvals must use the literal assignments shown above or be written by the staging
 command. Malformed approvals or a changed image ID stop retention.
 
-The serving and rollback images, retained approval pins, and all running and
-stopped container image IDs are protected. A cleanup failure leaves the
-healthy release serving. Correct the retirement policy and repeat the same
+The serving and rollback images, pending approval pins, App-fence packet pins,
+and all running and stopped container image IDs are protected. A cleanup
+failure leaves the healthy release serving. Correct the retirement policy and repeat the same
 activation to retry cleanup. Check the serving receipt before deciding
 whether recovery is needed.
 
 To preview or apply image retention manually as root, use the current serving
 revision from the receipt. The helper reacquires the production lock and checks
-the healthy image and public readiness. These modes do not recreate the service.
+the healthy image, public readiness and signed-out auth. These modes do not
+recreate the service.
 
 ```bash
 sudo bash -c '
@@ -322,9 +327,8 @@ sudo bash -c '
 
 After checking the eligible tags, repeat with `--prune-images` to apply.
 The apply mode recalculates eligibility under the lock. Check the
-`BUDDY_IMAGE_RETIRED` output and disk free space. Production release approvals
-continue to protect all pinned IDs. Expired approvals must be retired under
-the lock before their images can become eligible. Neither mode prunes volumes.
+`BUDDY_COMPLETED_ELIGIBLE`, `BUDDY_IMAGE_RETIRED`, `BUDDY_APPROVAL_RETIRED`,
+and `BUDDY_IMAGE_RETAINED` output and disk free space. Neither mode prunes volumes.
 
 ## Retire obsolete build cache
 
