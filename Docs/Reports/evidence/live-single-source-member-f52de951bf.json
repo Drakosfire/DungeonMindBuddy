@@ -1,0 +1,486 @@
+{
+  "fixed_notes": "One owned disposable App clone reset between arms, teardown verified. Exact current source corpus, fixed mock Jev, writer IO blocked after real local SDK boundary. Ordered pair establishes identical output and removed operations independent of timing.",
+  "fixed_ordinary_writer_off": {
+    "anchored": {
+      "candidate": {
+        "bytes": 4990,
+        "commits": 23,
+        "first_jev_ms": 208.318255,
+        "jev_calls": 1,
+        "materialize_ms": [],
+        "members": [],
+        "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+        "selects": 227,
+        "source_batches": 0,
+        "writer_ready_ms": 375.5697
+      },
+      "exact_jev_and_writer_request_bytes": true,
+      "parent": {
+        "bytes": 4990,
+        "commits": 23,
+        "first_jev_ms": 213.108077,
+        "jev_calls": 1,
+        "materialize_ms": [],
+        "members": [],
+        "packet_sha256": "2a3968c758c5dc36e108e5110f09fe9f9a73355f4e12c14cf5721f2de73072da",
+        "selects": 227,
+        "source_batches": 0,
+        "writer_ready_ms": 385.373207
+      }
+    },
+    "lexical": {
+      "candidate": {
+        "bytes": 89836,
+        "commits": 90,
+        "first_jev_ms": 209.25296,
+        "jev_calls": 7,
+        "materialize_ms": [
+          1.1000000000000227,
+          1.5,
+          2.0,
+          0.8000000000000682
+        ],
+        "members": [
+          {
+            "artifact_parses": 1,
+            "ms": 0.1562819816172123,
+            "revision_parses": 1,
+            "wire_sha256": "4205b161fb61b133ff2bf135ac6f467372af46b1c2d9b83870100d8c92f5e12f"
+          },
+          {
+            "artifact_parses": 1,
+            "ms": 0.14694198034703732,
+            "revision_parses": 1,
+            "wire_sha256": "a7f27f73afe933110dc0376c4f4104de02f2da8212ce494e0296466c61595493"
+          },
+          {
+            "artifact_parses": 1,
+            "ms": 0.05066103767603636,
+            "revision_parses": 1,
+            "wire_sha256": "092793b2307b8c03001b3885d8fdfb2be428745bb19e1d8f16fde03edcd9d347"
+          },
+          {
+            "artifact_parses": 1,
+            "ms": 0.3691560123115778,
+            "revision_parses": 1,
+            "wire_sha256": "4205b161fb61b133ff2bf135ac6f467372af46b1c2d9b83870100d8c92f5e12f"
+          },
+          {
+            "artifact_parses": 1,
+            "ms": 0.4933769814670086,
+            "revision_parses": 1,
+            "wire_sha256": "a7f27f73afe933110dc0376c4f4104de02f2da8212ce494e0296466c61595493"
+          },
+          {
+            "artifact_parses": 1,
+            "ms": 0.38029602728784084,
+            "revision_parses": 1,
+            "wire_sha256": "092793b2307b8c03001b3885d8fdfb2be428745bb19e1d8f16fde03edcd9d347"
+          }
+        ],
+        "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+        "selects": 948,
+        "source_batches": 2,
+        "writer_ready_ms": 1088.391963
+      },
+      "exact_jev_and_writer_request_bytes": true,
+      "parent": {
+        "bytes": 89836,
+        "commits": 90,
+        "first_jev_ms": 245.355316,
+        "jev_calls": 7,
+        "materialize_ms": [
+          1.1000000000000227,
+          1.5,
+          1.8999999999999773,
+          0.8000000000000682
+        ],
+        "members": [
+          {
+            "artifact_parses": 2,
+            "ms": 0.1769430236890912,
+            "revision_parses": 3,
+            "wire_sha256": "4205b161fb61b133ff2bf135ac6f467372af46b1c2d9b83870100d8c92f5e12f"
+          },
+          {
+            "artifact_parses": 2,
+            "ms": 0.16662292182445526,
+            "revision_parses": 3,
+            "wire_sha256": "a7f27f73afe933110dc0376c4f4104de02f2da8212ce494e0296466c61595493"
+          },
+          {
+            "artifact_parses": 2,
+            "ms": 0.07610104512423277,
+            "revision_parses": 3,
+            "wire_sha256": "092793b2307b8c03001b3885d8fdfb2be428745bb19e1d8f16fde03edcd9d347"
+          },
+          {
+            "artifact_parses": 2,
+            "ms": 0.39646599907428026,
+            "revision_parses": 3,
+            "wire_sha256": "4205b161fb61b133ff2bf135ac6f467372af46b1c2d9b83870100d8c92f5e12f"
+          },
+          {
+            "artifact_parses": 2,
+            "ms": 0.4909479757770896,
+            "revision_parses": 3,
+            "wire_sha256": "a7f27f73afe933110dc0376c4f4104de02f2da8212ce494e0296466c61595493"
+          },
+          {
+            "artifact_parses": 2,
+            "ms": 0.40165602695196867,
+            "revision_parses": 3,
+            "wire_sha256": "092793b2307b8c03001b3885d8fdfb2be428745bb19e1d8f16fde03edcd9d347"
+          }
+        ],
+        "packet_sha256": "e74d4bb7c3bddd908d5f8dcf3be3fca2f5702ed5aa612ae566f03b9cb2f49f3b",
+        "selects": 948,
+        "source_batches": 2,
+        "writer_ready_ms": 1376.22945
+      }
+    }
+  },
+  "ordinary_signed_in": {
+    "build": {
+      "browser_ms_from_send": null,
+      "browser_send_utc_approx": "2026-12-04T00:08:24.214Z",
+      "citations": {
+        "checked_after_reload": 1,
+        "exact_reopen": 1,
+        "scope": "full document",
+        "visible": 4
+      },
+      "post_ms": null,
+      "refused_send": {
+        "code": "build_editor_context_changed",
+        "phase": "before provider entry",
+        "time_utc_approx": "2026-12-04T00:07:17.652Z",
+        "trace_id": "agent-trace-1b17b82dea9a"
+      },
+      "retention_note": "Concurrent cutover interrupted history loading and removed the original container's log. The saved reply recovered on the successor, which retains the exact source-member owner. No additional model submission was used after cutover.",
+      "saved_timeline_s": {
+        "clock": "saved trace UI rounded to 0.1 seconds",
+        "jev_preparation": [
+          0.2,
+          2.0,
+          10.2,
+          28.4,
+          44.5
+        ],
+        "jev_response_received": [
+          1.6,
+          2.5,
+          11.7,
+          33.9,
+          48.7
+        ],
+        "trace_window": 69.2,
+        "validated_reply": 69.2,
+        "writer_preparation": 55.4,
+        "writer_response_received": 66.7
+      }
+    },
+    "plan": {
+      "app_counts": {
+        "commit": 58,
+        "sql_mutation": 48,
+        "sql_select": 376
+      },
+      "batch_closures": 1,
+      "browser_ms_from_send": {
+        "dispatch": 240.7,
+        "first_usable_reply": 42963.1,
+        "saved_render": 42963.1,
+        "terminal_response": 42005.5
+      },
+      "browser_send_utc_approx": "2026-12-04T00:11:37.298Z",
+      "citations": {
+        "checked_after_reload": 1,
+        "exact_reopen": 1,
+        "scope": "full document",
+        "visible": 5
+      },
+      "cost": {
+        "priced_call_count": 0,
+        "status": "unavailable",
+        "unpriced_call_count": 4,
+        "usd": null
+      },
+      "hashes": {
+        "app_companion": null,
+        "post": "64c45ec9da8f90568e58d96d56ee8c8c0c09e81a6988ae146ec953f5889e82c0",
+        "trace": "67771836778802009de455374771fe8fc7830e0e22ce8fa3efd21837c3f77eb5"
+      },
+      "image_config_id": "sha256:25f0f90b27d7a7a984c707157b83f6ac7ce72e0a33aaaf40029900940d4f709c",
+      "jev_attempts": 3,
+      "jev_dispatch_to_sdk_result_ms": 3596.4,
+      "jev_trace_ms": [
+        [
+          3338.5,
+          4431.1
+        ],
+        [
+          5735.7,
+          6405.4
+        ],
+        [
+          17301.1,
+          19135.2
+        ]
+      ],
+      "materialization_trace_ms": [
+        [
+          12623.7,
+          13116.7
+        ],
+        [
+          22734.9,
+          23344.2
+        ],
+        [
+          24435.7,
+          25124.9
+        ]
+      ],
+      "post_ms": {
+        "durable_completion": 41389.4,
+        "first_jev": 3460.8,
+        "terminal_delivery": 41625.1,
+        "writer_dispatch": 32048.2,
+        "writer_ready": 29745.0
+      },
+      "provider_usage": [
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 689,
+            "output_tokens": 111,
+            "status": "reported",
+            "total_tokens": 800
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 748,
+            "output_tokens": 44,
+            "status": "reported",
+            "total_tokens": 792
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 19994,
+            "output_tokens": 3808,
+            "status": "reported",
+            "total_tokens": 23802
+          }
+        },
+        {
+          "cost": {},
+          "provider": "openai",
+          "requested_model": "gpt-6-luna",
+          "response_model": "gpt-6-luna",
+          "usage": {
+            "cached_input_tokens": 3352,
+            "input_tokens": 3355,
+            "output_tokens": 634,
+            "reasoning_tokens": 0,
+            "status": "reported",
+            "total_tokens": 3989,
+            "uncached_input_tokens": 3
+          }
+        }
+      ],
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 45,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 60,
+        "original_spans": 69,
+        "scope": "allowlisted_metadata"
+      },
+      "revision": "dc2bd2fbf775ba127cc090a19c8268fbd61836cf",
+      "source_materializations": 3,
+      "trace_id": "agent-trace-0fbc4b845994",
+      "usage": {
+        "available": true,
+        "cache_write_input_tokens": null,
+        "cached_input_tokens": null,
+        "input_tokens": 24786,
+        "model_call_count": 4,
+        "output_tokens": 4597,
+        "reasoning_tokens": null,
+        "status": "reported",
+        "total_tokens": 29383,
+        "uncached_input_tokens": null,
+        "usage_reported_call_count": 4
+      }
+    },
+    "play": {
+      "app_counts": {
+        "commit": 56,
+        "sql_mutation": 58,
+        "sql_select": 492
+      },
+      "batch_closures": 0,
+      "browser_ms_from_send": null,
+      "browser_send_utc_approx": "2026-12-04T00:13:09.518Z",
+      "citations": {
+        "checked_after_reload": 1,
+        "exact_reopen": 1,
+        "note": "First click during history hydration left no panel. The same saved citation reopened after history settled.",
+        "scope": "full document",
+        "visible": 4
+      },
+      "cost": {
+        "priced_call_count": 0,
+        "status": "unavailable",
+        "unpriced_call_count": 4,
+        "usd": null
+      },
+      "hashes": {
+        "app_companion": null,
+        "post": "1e370466d0e7c50a4f9f99557bbc6817bd890d13b9f5d91d146cb6487ba8f29a",
+        "trace": "6134edd792a5ef2d2a60917ecef32b590c4394c257e40b1187270bcd528fe8e3"
+      },
+      "image_config_id": "sha256:25f0f90b27d7a7a984c707157b83f6ac7ce72e0a33aaaf40029900940d4f709c",
+      "jev_attempts": 3,
+      "jev_dispatch_to_sdk_result_ms": 2349.5,
+      "jev_trace_ms": [
+        [
+          3342.7,
+          4338.6
+        ],
+        [
+          8605.8,
+          9126.3
+        ],
+        [
+          15460.0,
+          16293.1
+        ]
+      ],
+      "materialization_trace_ms": [
+        [
+          11622.4,
+          12026.4
+        ],
+        [
+          12617.7,
+          13074.0
+        ]
+      ],
+      "post_ms": {
+        "durable_completion": 29616.0,
+        "first_jev": 3573.0,
+        "terminal_delivery": 30048.0,
+        "writer_dispatch": 20781.3,
+        "writer_ready": 19751.1
+      },
+      "provider_usage": [
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 526,
+            "output_tokens": 60,
+            "status": "reported",
+            "total_tokens": 586
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 7505,
+            "output_tokens": 1564,
+            "status": "reported",
+            "total_tokens": 9069
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 9799,
+            "output_tokens": 2029,
+            "status": "reported",
+            "total_tokens": 11828
+          }
+        },
+        {
+          "cost": {},
+          "provider": "openai",
+          "requested_model": "gpt-6-luna",
+          "response_model": "gpt-6-luna",
+          "usage": {
+            "cached_input_tokens": 0,
+            "input_tokens": 5399,
+            "output_tokens": 536,
+            "reasoning_tokens": 0,
+            "status": "reported",
+            "total_tokens": 5935,
+            "uncached_input_tokens": 5399
+          }
+        }
+      ],
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 44,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 79,
+        "original_spans": 80,
+        "scope": "allowlisted_metadata"
+      },
+      "revision": "dc2bd2fbf775ba127cc090a19c8268fbd61836cf",
+      "source_materializations": 2,
+      "trace_id": "agent-trace-55e9cceb462b",
+      "usage": {
+        "available": true,
+        "cache_write_input_tokens": null,
+        "cached_input_tokens": null,
+        "input_tokens": 23229,
+        "model_call_count": 4,
+        "output_tokens": 4189,
+        "reasoning_tokens": null,
+        "status": "reported",
+        "total_tokens": 27418,
+        "uncached_input_tokens": null,
+        "usage_reported_call_count": 4
+      }
+    }
+  },
+  "release": {
+    "deployed": "f52de951bf330f2d6616cdabafb169c7cfca3532",
+    "deployed_utc": "2026-12-04T00:06:26.6212413Z",
+    "deployment_run": 47233192200,
+    "image_config_id": "sha256:cd118b3e7419049615f5c7beb38339921e22797faa6a7e2eff1c6262d09f8e71",
+    "publication_run": 47232896768,
+    "pull_request": 5837,
+    "registry_digest": "sha256:5fba4243b4f98dd123a3c48babad8e2ee2a6c53ea82a22336583cae4237c527d",
+    "reviewed": "97192e2476994ca9056568826a2021dd02a62622",
+    "reviewed_and_merged_patch_id": "65a0820c24f4a7dea5427ebac14f47994baa893c",
+    "serving_parent": "edecd803ec128eb5e9a313cf080946b195baa283",
+    "successor": "dc2bd2fbf775ba127cc090a19c8268fbd61836cf",
+    "successor_deployment_run": 47233708549
+  }
+}
