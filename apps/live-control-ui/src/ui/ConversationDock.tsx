@@ -20,7 +20,7 @@ export interface ConversationDockProps {
   menuActions?: ReactNode;
   menuRef?: RefObject<HTMLDetailsElement | null>;
   initialExpanded?: boolean;
-  focusOnMount?: boolean;
+  takeInitialFocus?: () => boolean;
   expanded?: boolean;
   initialHeight?: number;
   minHeight?: number;
@@ -40,7 +40,7 @@ export interface ConversationDockProps {
  */
 export function ConversationDock({
   reader, readerLabel = "Workspace content", conversationLabel, messages, composer, title = "Buddy", showTitle = true, contextLabel = "Context",
-  contextDetails, collapsedPreview, collapseMode = "composer", launcher, fullscreenEnabled = false, headerActions, menuActions, menuRef, initialExpanded = false, focusOnMount = false, expanded: controlledExpanded,
+  contextDetails, collapsedPreview, collapseMode = "composer", launcher, fullscreenEnabled = false, headerActions, menuActions, menuRef, initialExpanded = false, takeInitialFocus, expanded: controlledExpanded,
   initialHeight, minHeight = 280, maxHeight = 1440,
   minimumReaderHeight = 160, onExpandedChange, className = "", style,
 }: ConversationDockProps) {
@@ -77,7 +77,8 @@ export function ConversationDock({
   const moving = useRef<{pointerId: number; x: number; y: number; right: number; bottom: number} | null>(null);
   const [localExpanded, setExpanded] = useState(initialExpanded);
   const expanded = controlledExpanded ?? localExpanded;
-  const previousExpanded = useRef(expanded && !focusOnMount);
+  const previousExpanded = useRef(expanded);
+  const initialLayout = useRef(true);
   const [contextOpen, setContextOpen] = useState(false);
   const [contextVisited, setContextVisited] = useState(false);
   const [requestedHeight, setRequestedHeight] = useState<number | null>(initialHeight ?? null);
@@ -127,12 +128,13 @@ export function ConversationDock({
       setContextOpen(false);
       setFullscreen(false);
       if (collapseMode === "launcher" && previousExpanded.current) launcherRegion.current?.querySelector<HTMLElement>("button,a")?.focus({ preventScroll: true });
-    } else if (collapseMode === "launcher" && !previousExpanded.current) {
+    } else if (collapseMode === "launcher" && (!previousExpanded.current || (initialLayout.current && takeInitialFocus?.()))) {
       const input = composerRegion.current?.querySelector<HTMLElement>("textarea:not(:disabled),input:not(:disabled)");
       (input ?? dockToggle.current)?.focus({ preventScroll: true });
     }
     previousExpanded.current = expanded;
-  }, [expanded, collapseMode]);
+    initialLayout.current = false;
+  }, [expanded, collapseMode, takeInitialFocus]);
 
   useLayoutEffect(() => {
     if (!hasContext) setContextOpen(false);

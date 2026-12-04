@@ -1092,6 +1092,17 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(await screen.findByRole("button", {name:"Open", exact:true})).toHaveFocus();
   });
 
+  it("preserves navigation focus when Play mounts an already-open dock", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial="plan" />);
+    await user.click(await screen.findByRole("button", {name:"Open", exact:true}));
+    const navigation = screen.getByRole("button", {name:"Switch surface"});
+    navigation.focus();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("button", {name:"Close conversation", exact:true});
+    expect(navigation).toHaveFocus();
+  });
+
   it('starts a new conversation while preserving an unresolved saved request', async () => {
     vi.mocked(postWorldPlayAgentTurn).mockRejectedValue(new Error('Connection lost'));
     vi.mocked(postWorldAgentNewConversation).mockImplementation(async (worldId, command) => {
