@@ -229,11 +229,12 @@ def test_stream_route_authenticates_before_starting_owned_execution(monkeypatch)
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('surface', ['plan', 'play'])
 @pytest.mark.parametrize('wants_prose', [False, True])
-def test_plan_can_opt_into_reply_frames_without_construction(monkeypatch, wants_prose):
+def test_discussion_surfaces_can_opt_into_reply_frames_without_construction(monkeypatch, wants_prose, surface):
     from starlette.requests import Request
     from apps.live_control_server.routes import agent
-    from tests.test_agent_turn_route import _payload
+    from tests.test_agent_turn_route import _payload, _play_turn_payload
 
     monkeypatch.setattr(agent, "_chat_turn_principal", lambda body, request: None)
     monkeypatch.setattr(stream, "turn_stream", lambda execute, turn_id, **options: options)
@@ -245,7 +246,7 @@ def test_plan_can_opt_into_reply_frames_without_construction(monkeypatch, wants_
         "client_work_state": "saved_clean",
     }
 
-    body = agent.AgentTurnRequest.model_validate(payload)
+    body = agent.AgentTurnRequest.model_validate(payload if surface == "plan" else _play_turn_payload())
     headers = [(b"accept", b"text/event-stream"), (b"x-buddy-retrieval-stream", b"1")]
     if wants_prose:
         headers.append((b"x-buddy-reply-stream", b"1"))

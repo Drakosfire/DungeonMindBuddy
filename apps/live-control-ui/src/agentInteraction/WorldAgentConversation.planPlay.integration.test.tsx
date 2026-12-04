@@ -192,13 +192,13 @@ function PlanPublisher({ documentId, editBridge = null, dock = false }: { docume
     {registration}
   </DocumentConversationDock> : registration();
 }
-function PlayPublisher({ admitted, sessionCopy = false, editContent }: { admitted: boolean; sessionCopy?: boolean; editContent?: PlayRunContent }) {
+function PlayPublisher({ admitted, sessionCopy = false, editContent, runRevision = 3 }: { admitted: boolean; sessionCopy?: boolean; editContent?: PlayRunContent; runRevision?: number }) {
   const context = useMemo(() => ({ surfaceId: "play" as const, label: "Play", campaignId: null,
     documentId: null, sessionNumber: null, ambientSummary: "World Run", sourceEnvelope: null }), []);
   const run = useMemo(() => admitted && !sessionCopy ? ({ worldId: WORLD, runId: editContent?.run_id ?? RUN,
-    runRevision: 3, surfaceInstanceId: "play-instance",
+    runRevision, surfaceInstanceId: "play-instance",
     contentBasis: { edition_revision: 0, edition_revision_id: null, content_sha256: editContent?.content_sha256 ?? SHA },
-    beatId: "beat:crossing", sceneId: "scene:west-gate", beatTitle: "The Crossing", sceneTitle: "West Gate" }) : null, [admitted, sessionCopy, editContent]);
+    beatId: "beat:crossing", sceneId: "scene:west-gate", beatTitle: "The Crossing", sceneTitle: "West Gate" }) : null, [admitted, sessionCopy, editContent, runRevision]);
   usePublishAgentSurfaceContext(context);
   usePublishWorldPlayConversation(run, sessionCopy ? SESSION_COPY_AGENT_UNAVAILABLE : null);
   return null;
@@ -259,6 +259,7 @@ function Harness({ guided=false,repeatCorrelation,initial = "plan", admitted = t
 }) {
   const [surface, setSurface] = useState(initial);
   const [sessionCopy, setSessionCopy] = useState(false);
+  const [runRevision, setRunRevision] = useState(3);
   const [world, setWorld] = useState(WORLD);
   const [documentId, setDocumentId] = useState("plan-one");
   return <AgentInteractionProvider><AskPluginSlotProvider>
@@ -267,9 +268,10 @@ function Harness({ guided=false,repeatCorrelation,initial = "plan", admitted = t
       <button type="button" onClick={() => setSurface("build")}>Switch to Build</button>
       <button type="button" onClick={() => setDocumentId(value => value === "plan-one" ? "plan-two" : "plan-one")}>Switch Plan document</button>
       <button type="button" onClick={() => { selectedWorld.id = "world-two"; setWorld("world-two"); }}>Switch World</button>
+      <button type="button" onClick={() => setRunRevision(value => value === 3 ? 4 : 3)}>Switch Run revision</button>
       <button type="button" onClick={() => setSessionCopy(value => !value)}>Use session copy</button>
       <ProposalFixture /><NewerPendingFixture />
-      {surface === "plan" ? <PlanPublisher documentId={documentId} editBridge={editBridge} dock={planDock} /> : surface === "build" ? <BuildPublisher admitted={admitted && world === WORLD} bridge={buildBridge} sourceRevision={buildSourceRevision} sourceId={buildSourceId} clean={buildClean} /> : <PlayPublisher admitted={admitted && world === WORLD} sessionCopy={sessionCopy} editContent={editContent} />}
+      {surface === "plan" ? <PlanPublisher documentId={documentId} editBridge={editBridge} dock={planDock} /> : surface === "build" ? <BuildPublisher admitted={admitted && world === WORLD} bridge={buildBridge} sourceRevision={buildSourceRevision} sourceId={buildSourceId} clean={buildClean} /> : <PlayPublisher admitted={admitted && world === WORLD} sessionCopy={sessionCopy} editContent={editContent} runRevision={runRevision} />}
       {editContent ? <SceneEditorFixture content={editContent} allowed={!sessionCopy} onUnsubmitted={setSessionCopy} /> : null}
       <AgentInteractionChrome />
       <WorldAgentConversation surface={surface} worldId={world} worldName="Test World" />
@@ -2416,24 +2418,30 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(delivery).toHaveTextContent("Transcript message projection and validation");
   });
 
-  it.each(["history", "terminal", "disconnect", "switch"])("keeps streamed Plan prose scoped through %s", async ending => {
+  it.each((["plan", "play"] as const).flatMap(surface =>
+    (surface === "play" ? ["history", "terminal", "disconnect", "switch", "return", "run"]
+      : ["history", "terminal", "disconnect", "switch"]).map(ending => [surface, ending] as const),
+  ))("keeps streamed %s prose scoped through %s", async (surface, ending) => {
     let resolve!: (response: Awaited<ReturnType<typeof postWorldPlanAgentTurn>>) => void;
     let reject!: (error: Error) => void;
     let current = history() as WorldAgentConversationHistoryResponse;
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
-    vi.mocked(postWorldPlanAgentTurn).mockReturnValue(new Promise((done, fail) => { resolve = done; reject = fail; }));
-    render(<Harness initial="plan" planDock />);
+    const postTurn = surface === "plan" ? vi.mocked(postWorldPlanAgentTurn) : vi.mocked(postWorldPlayAgentTurn);
+    postTurn.mockReturnValue(new Promise((done, fail) => { resolve = done; reject = fail; }));
+    render(<Harness initial={surface} planDock />);
     fireEvent.click(await screen.findByRole("button", {name:"Open"}));
-    fireEvent.click(screen.getByTitle("Conversation options"));
-    fireEvent.click(screen.getByRole("button", {name:"Show context"}));
-    fireEvent.click(await screen.findByRole("button", {name:"Use Test World facts · On"}));
-    fireEvent.click(screen.getByTitle("Conversation options"));
+    if (surface === "plan") {
+      fireEvent.click(screen.getByTitle("Conversation options"));
+      fireEvent.click(screen.getByRole("button", {name:"Show context"}));
+      fireEvent.click(await screen.findByRole("button", {name:"Use Test World facts · On"}));
+      fireEvent.click(screen.getByTitle("Conversation options"));
+    }
     const input = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(input).toBeEnabled());
     fireEvent.change(input, {target:{value:"Check the saved timing answer"}});
     fireEvent.click(screen.getByRole("button", {name:"Send message"}));
-    await waitFor(() => expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1));
-    const [request,,transport,reply] = vi.mocked(postWorldPlanAgentTurn).mock.calls[0]!;
+    await waitFor(() => expect(postTurn).toHaveBeenCalledTimes(1));
+    const [request,,transport,reply] = postTurn.mock.calls[0]!;
     const phrase = "A lantern lights the path.";
     const viewport = input.closest(".conversation-dock")!.querySelector<HTMLElement>(".conversation-dock__messages")!;
     let assistantOffset = 180;
@@ -2473,7 +2481,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       reply?.({kind:"context_ready"});
       reply?.({kind:"text",sequence:1,text:"A lantern"});
     });
-    const preview = (await screen.findByText("A lantern")).closest("[data-plan-reply-preview]");
+    const preview = (await screen.findByText("A lantern")).closest(`[data-${surface}-reply-preview]`);
     expect(preview).not.toBeNull();
     if (geometry) {
       await waitFor(() => expect(viewport.scrollTop).toBe(180));
@@ -2484,13 +2492,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
       await waitFor(() => expect(viewport.scrollTop).toBe(310));
     }
     await act(async () => reply?.({kind:"text",sequence:2,text:" lights the path."}));
-    expect(screen.getByText(phrase).closest("[data-plan-reply-preview]")).toBe(preview);
+    expect(screen.getByText(phrase).closest(`[data-${surface}-reply-preview]`)).toBe(preview);
 
-    const saved = planResponse(request);
+    const saved = request.surface.surface_id === "plan"
+      ? planResponse(request as WorldPlanAgentTurnRequestV1)
+      : playResponse(request as WorldPlayAgentTurnRequestV1);
     const finalText = saved.answer.text!;
     const publish = async () => {
       current = {...history(),schema:"dmb_agent_conversation_history_v3",turns:[{
-        ...turn("plan",1,finalText),turn_id:"44444444-4444-4444-8444-444444444444",
+        ...turn(surface,1,finalText),turn_id:"44444444-4444-4444-8444-444444444444",
         idempotency_key:await expectedHistoryCorrelationKey(WORLD,request.turn_id),user_text:request.message,
       }]};
       fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));
@@ -2499,15 +2509,21 @@ describe("one App-level World conversation host across Plan and Play", () => {
       await act(async () => reject(new Error("Connection interrupted")));
       await waitFor(() => expect(screen.queryByText(phrase)).not.toBeInTheDocument());
       await publish();
-    } else if (ending === "switch") {
-      fireEvent.click(screen.getByRole("button", {name:"Switch surface"}));
+    } else if (ending === "switch" || ending === "return" || ending === "run") {
+      const switchControl = screen.getByRole("button", {name:ending === "run" ? "Switch Run revision" : "Switch surface"});
+      fireEvent.click(switchControl);
       await act(async () => reply?.({kind:"text",sequence:3,text:" Late text."}));
       expect(screen.queryByText(/Late text|A lantern/)).not.toBeInTheDocument();
+      if (ending !== "switch") {
+        fireEvent.click(switchControl);
+        await act(async () => reply?.({kind:"text",sequence:4,text:" Returned text."}));
+        expect(screen.queryByText(/Returned text|A lantern/)).not.toBeInTheDocument();
+      }
       await act(async () => { transport?.onTerminal?.(); resolve(saved); });
       await publish();
       await waitFor(() => expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled());
       expect(screen.getAllByText(finalText)).toHaveLength(1);
-      expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1);
+      expect(postTurn).toHaveBeenCalledTimes(1);
       return;
     } else {
       if (ending === "history") {
@@ -2516,7 +2532,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       }
       await act(async () => { transport?.onTerminal?.(); resolve(saved); });
       if (ending === "terminal") {
-        expect(screen.getByText(phrase).closest("[data-plan-reply-preview]")).toBe(preview);
+        expect(screen.getByText(phrase).closest(`[data-${surface}-reply-preview]`)).toBe(preview);
         assistantOffset = 140;
         await publish();
       }
@@ -2528,7 +2544,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     });
     if (geometry) await waitFor(() => expect(viewport.scrollTop).toBe(140));
     expect(screen.getAllByText(finalText)).toHaveLength(1);
-    expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1);
+    expect(postTurn).toHaveBeenCalledTimes(1);
   });
 
   it.each([

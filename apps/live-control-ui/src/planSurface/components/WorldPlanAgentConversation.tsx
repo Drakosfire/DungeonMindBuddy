@@ -3040,7 +3040,7 @@ export function WorldPlanAgentConversation({
   const requestOwnerId = useRef(Symbol('conversation-host'));
   const {requestRef, sending} = requestOwner;
   const [replyProse, setReplyProse] = useState<{
-    scopeKey: string; conversationId: string | null; turnId: string; text: string; sequence: number; surface: "plan" | "build";
+    scopeKey: string; conversationId: string | null; turnId: string; text: string; sequence: number; surface: "plan" | "build" | "play"; runFence?: string;
   } | null>(null);
   const [collapsedRetrievalTurn, setCollapsedRetrievalTurn] = useState<string | null>(null);
   const [pendingRetrieval, setPendingRetrieval] = useState<{
@@ -3051,11 +3051,11 @@ export function WorldPlanAgentConversation({
   } | null>(null);
   const replyFollowOrigin = useRef<{
     turnId: string; viewport: HTMLElement; scrollTop: number; moved: boolean; following: boolean;
-    surface: "plan" | "build";
+    surface: "plan" | "build" | "play";
   } | null>(null);
   const streamedPlanTurn = useRef<string | null>(null);
   const buildReplyAwaitingHistory = useRef<string | null>(null);
-  const replyProseObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null} | null>(null);
+  const replyProseObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null; runFence?: string} | null>(null);
   const previewSeenInViewport = useRef<{
     turnId: string; node: HTMLDivElement; viewport: HTMLElement; top: number; scrollTop: number; scrollRange: number; following: boolean;
   } | null>(null);
@@ -3073,14 +3073,16 @@ export function WorldPlanAgentConversation({
   }, [visible, agent.paneState.isOpen, scopeKey]);
   const historyPublications = useRef<WeakMap<object, HistoryPublicationTiming> | null>(null);
   const observedProseConversationId = history?.conversation_id;
+  const currentPlayRunFence = JSON.stringify(playMode?.admittedRun);
   useLayoutEffect(() => {
     const observer = replyProseObserver.current;
-    if (observer && (observer.scopeKey !== scopeKey || (observedProseConversationId !== undefined
-      && observedProseConversationId !== observer.conversationId))) {
+    if (observer && (observer.scopeKey !== scopeKey
+      || (observedProseConversationId !== undefined && observedProseConversationId !== observer.conversationId)
+      || (observer.runFence !== undefined && (!visible || observer.runFence !== currentPlayRunFence)))) {
       replyProseObserver.current = null;
       setReplyProse(null);
     }
-  }, [scopeKey, observedProseConversationId]);
+  }, [scopeKey, observedProseConversationId, currentPlayRunFence, visible]);
   const retrievalSurface = isBuild ? "build" : playMode ? "play" : "plan";
   useLayoutEffect(() => {
     const timing = replyTiming.current;
@@ -3122,10 +3124,10 @@ export function WorldPlanAgentConversation({
     if (!matched && !awaitingKey) return;
     const publication = snapshot ? historyPublications.current?.get(snapshot) : undefined;
     const committedAt = publication ? performance.now() : null;
-    const restorePlanReadingPosition = () => {
+    const restoreReadingPosition = () => {
       const origin = replyFollowOrigin.current;
       const preview = previewSeenInViewport.current;
-      if (!completed || timing.surface !== "plan" || !preview?.following || preview.turnId !== timing.turnId
+      if (!completed || timing.surface === "build" || !preview?.following || preview.turnId !== timing.turnId
         || origin?.turnId !== timing.turnId || !preview.viewport.contains(node)) return;
       const viewport = preview.viewport;
       const clamped = Math.min(preview.scrollTop, Math.max(0, viewport.scrollHeight - viewport.clientHeight));
@@ -3141,7 +3143,7 @@ export function WorldPlanAgentConversation({
       const record = () => {
         if (!observesCommit() || !timing.matchesSaved(turn, conversationId)) return;
         if (completed) {
-          restorePlanReadingPosition();
+          restoreReadingPosition();
           if (committedAt !== null) timing.recordSavedPublication(publication, committedAt);
           timing.mark("first-reply-render", renderedAt, turn.turn_id);
           if (timing.surface === "build" && timing.failure) {
@@ -3283,7 +3285,7 @@ export function WorldPlanAgentConversation({
   const sectionOperationRef = useRef<symbol | null>(null);
   const latestRef = useRef({
     buildSurface: isBuild,
-    playRunFence: JSON.stringify(playMode?.admittedRun),
+    playRunFence: currentPlayRunFence,
     fenceKey: requestFenceKey,
     presentationFenceKey: askPresentationFenceKey,
     buildPlacementFenceKey,
@@ -3410,17 +3412,17 @@ export function WorldPlanAgentConversation({
       followsLatestRef.current = nearBottom();
       const origin = replyFollowOrigin.current;
       if (origin?.viewport === viewport) {
-        const expected = origin.surface === "plan"
+        const expected = origin.surface !== "build"
           ? Math.min(origin.scrollTop, Math.max(0, viewport.scrollHeight - viewport.clientHeight))
           : origin.scrollTop;
-        if (Math.abs(expected - viewport.scrollTop) > (origin.surface === "plan" ? 1 : 0)) origin.moved = true;
+        if (Math.abs(expected - viewport.scrollTop) > (origin.surface !== "build" ? 1 : 0)) origin.moved = true;
       }
       const preview = previewSeenInViewport.current;
       if (preview?.viewport === viewport) {
         const scrollRange = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
         const clamped = Math.min(preview.scrollTop, scrollRange);
         const moved = Math.abs(viewport.scrollTop - clamped) > 1;
-        if (viewport.contains(preview.node) && preview.node.matches("[data-build-reply-preview], [data-plan-reply-preview]")) {
+        if (viewport.contains(preview.node) && preview.node.matches("[data-build-reply-preview], [data-plan-reply-preview], [data-play-reply-preview]")) {
           // Track intentional scrolling. A shrinking pending area can clamp scrollTop without reader input.
           if (moved || (scrollRange === preview.scrollRange && followsLatestRef.current)) {
             const bounds = viewport.getBoundingClientRect();
@@ -3469,7 +3471,7 @@ export function WorldPlanAgentConversation({
     const conversationId = history.conversation_id;
     const replyKey = latestAssistantReplyKey;
     const preview = previewSeenInViewport.current;
-    const savedPreviewTurn = !playMode && preview && submittedMessage?.id === preview.turnId
+    const savedPreviewTurn = preview && submittedMessage?.id === preview.turnId
       && latestAssistantReply?.kind === "world" && !replyKey.startsWith("build:")
       && (preview.node.closest("article")?.getAttribute("data-turn-id") === latestAssistantReply.turn.turn_id
         || replyTiming.current?.matchesSaved(latestAssistantReply.turn, conversationId))
@@ -3482,7 +3484,7 @@ export function WorldPlanAgentConversation({
         && !origin.following && !origin.moved;
       if ((followsLatestRef.current && !stayedBack) || (savedPreviewTurn && preview?.following)) {
         if (!savedPreviewTurn) positionLatestAssistantReply(viewport);
-        else if (preview && viewport === preview.viewport && savedPreviewTurn.provenance.surface_id !== "plan") {
+        else if (preview && viewport === preview.viewport && savedPreviewTurn.provenance.surface_id === "build") {
           const saved = Array.from(viewport.querySelectorAll<HTMLElement>("[data-build-reply-reading-space]"))
             .find(node => node.closest("article")?.getAttribute("data-turn-id") === savedPreviewTurn.turn_id);
           if (saved) {
@@ -3513,7 +3515,7 @@ export function WorldPlanAgentConversation({
   latestRef.current.buildSurface = isBuild;
   latestRef.current.fenceKey = requestFenceKey;
   latestRef.current.presentationFenceKey = askPresentationFenceKey;
-  latestRef.current.playRunFence = JSON.stringify(playMode?.admittedRun);
+  latestRef.current.playRunFence = currentPlayRunFence;
   latestRef.current.buildPlacementFenceKey = buildPlacementFenceKey;
   latestRef.current.buildPlacementEpoch = buildPlacementEpoch;
   latestRef.current.buildPlacementBridge = buildMode?.composeBridge;
@@ -4380,8 +4382,8 @@ export function WorldPlanAgentConversation({
     setTraceVisible((current) => !current);
   }
 
-  function captureReplyFollowOrigin(turnId: string, surface: "plan" | "build") {
-    const viewport = presentationHosts?.messages?.parentElement;
+  function captureReplyFollowOrigin(turnId: string, surface: "plan" | "build" | "play") {
+    const viewport = presentationHosts?.messages?.parentElement ?? playMessagesHostRef.current?.parentElement;
     if (!viewport) {
       replyFollowOrigin.current = null;
       return;
@@ -4391,10 +4393,10 @@ export function WorldPlanAgentConversation({
       moved: false, following: followsLatestRef.current, surface};
   }
 
-  function appendReplyProse(surface: "plan" | "build", originScopeKey: string, conversationId: string | null,
-    turnId: string, event: {text: string; sequence: number}) {
+  function appendReplyProse(surface: "plan" | "build" | "play", originScopeKey: string, conversationId: string | null,
+    turnId: string, event: {text: string; sequence: number}, runFence?: string) {
     setReplyProse(current => ({
-      scopeKey: originScopeKey, conversationId, turnId, surface,
+      scopeKey: originScopeKey, conversationId, turnId, surface, runFence,
       text: (current?.turnId === turnId ? current.text : "") + event.text,
       sequence: event.sequence,
     }));
@@ -5014,10 +5016,14 @@ export function WorldPlanAgentConversation({
     const transportObserver = observeReplyTransport(timing);
     let receivedBuildProse = false;
     let keepBuildPreviewUntilHistory = false;
-    const observeBuildReply = request.primary_work.kind === "build" && sendStartedAt !== undefined;
-    if (observeBuildReply) {
-      replyProseObserver.current = {token, scopeKey, conversationId: originConversationId};
-      captureReplyFollowOrigin(request.turn_id, "build");
+    const replySurface = request.primary_work.kind === "build" ? "build" : "play";
+    const runFence = replySurface === "play" ? latestRef.current.playRunFence : undefined;
+    const observeProse = sendStartedAt !== undefined;
+    let receivedPlayProse = false;
+    let keepPlayPreview = false;
+    if (observeProse) {
+      replyProseObserver.current = {token, scopeKey, conversationId: originConversationId, runFence};
+      captureReplyFollowOrigin(request.turn_id, replySurface);
     }
     let constructionRetired=false;
     let retrievalInterrupted = false;
@@ -5052,21 +5058,27 @@ export function WorldPlanAgentConversation({
           frames: [...(current?.turnId === request.turn_id && !current.interrupted ? current.frames : []), ...frames],
         }));
       };
+      const observeReply = (event: import("../../api/buildConstructionStream").BuildReplyEvent) => {
+        if (!ownsRetrievalObservation() || replyProseObserver.current?.token !== token
+          || (replySurface === "play" && (!timing || replyTiming.current !== timing
+            || latestRef.current.playRunFence !== runFence))) return;
+        if (event.kind === "context_ready") {
+          timing?.mark("context-ready");
+          return;
+        }
+        if (event.text.trim()) {
+          if (replySurface === "build") receivedBuildProse = true;
+          else receivedPlayProse = true;
+        }
+        appendReplyProse(replySurface, scopeKey, originConversationId, request.turn_id, event, runFence);
+      };
       const response = await (request.primary_work.kind === "build"
         ? postWorldBuildAgentTurn(request as WorldBuildAgentTurnRequestV1, progress=>{
             if(latestRef.current.buildPlacementEpoch!==constructionEpoch)constructionRetired=true;
             if(!constructionRetired&&requestOwner.owns(token)&&latestRef.current.mounted)buildCompose.observeConstruction(progress);
-          }, observeBuildReply ? event => {
-            if (!ownsRetrievalObservation() || replyProseObserver.current?.token !== token) return;
-            if (event.kind === "context_ready") {
-              timing?.mark("context-ready");
-              return;
-            }
-            receivedBuildProse ||= Boolean(event.text.trim());
-            appendReplyProse("build", scopeKey, originConversationId, request.turn_id, event);
-          } : undefined, observeBuildReply ? observeRetrieval : undefined, transportObserver)
-        : sendStartedAt !== undefined
-          ? postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1, observeRetrieval, transportObserver)
+          }, observeProse ? observeReply : undefined, observeProse ? observeRetrieval : undefined, transportObserver)
+        : observeProse
+          ? postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1, observeRetrieval, transportObserver, observeReply)
           : postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1));
 
       if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
@@ -5195,6 +5207,7 @@ export function WorldPlanAgentConversation({
         }
       }
       if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
+      keepPlayPreview = receivedPlayProse && response.answer.status === "ok";
       keepBuildPreviewUntilHistory = receivedBuildProse && response.answer.status === "ok";
       if (keepBuildPreviewUntilHistory) buildReplyAwaitingHistory.current = request.turn_id;
       // The history reconciler releases the saved request after publishing the matching answer.
@@ -5239,7 +5252,7 @@ export function WorldPlanAgentConversation({
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
     } finally {
       if (replyProseObserver.current?.token === token) replyProseObserver.current = null;
-      if (observeBuildReply && !keepBuildPreviewUntilHistory) {
+      if (observeProse && !keepBuildPreviewUntilHistory && !keepPlayPreview) {
         setReplyProse(current => current?.turnId !== request.turn_id ? current
           : previewSeenInViewport.current?.turnId === current.turnId ? {...current, text: ""} : null);
       }
@@ -7424,7 +7437,8 @@ export function WorldPlanAgentConversation({
     </ConversationReplyDetails></>;
   };
   const boundReplyProse = replyProse?.surface === retrievalSurface && visible && replyProse?.turnId === submittedMessage?.id && replyProse?.scopeKey === scopeKey
-    && replyProse.conversationId === (history?.conversation_id ?? null) ? replyProse : null;
+    && replyProse.conversationId === (history?.conversation_id ?? null)
+    && (replyProse.surface !== "play" || replyProse.runFence === latestRef.current.playRunFence) ? replyProse : null;
   const visibleReplyProse = boundReplyProse?.text.trim() ? boundReplyProse : null;
   const matchesSubmittedProseTurn = (turn: WorldAgentConversationHistoryTurn) =>
     (isBuild || boundReplyProse !== null) && submittedMessage?.scopeKey === scopeKey && turn.provenance.surface_id === retrievalSurface
@@ -7436,16 +7450,18 @@ export function WorldPlanAgentConversation({
     "data-plan-reply-preview": visibleReplyProse.surface === "plan" || undefined,
     "data-build-reply-sequence": visibleReplyProse.surface === "build" ? visibleReplyProse.sequence : undefined,
     "data-plan-reply-sequence": visibleReplyProse.surface === "plan" ? visibleReplyProse.sequence : undefined,
+    "data-play-reply-preview": visibleReplyProse.surface === "play" || undefined,
+    "data-play-reply-sequence": visibleReplyProse.surface === "play" ? visibleReplyProse.sequence : undefined,
   } : undefined;
   // Leave enough scroll range to keep the reading position when the pending area shrinks.
-  const replyReadingSpace = Boolean(boundReplyProse && presentationHosts);
+  const replyReadingSpace = Boolean(boundReplyProse && (presentationHosts || playMode));
   const observeReplyPreview = (node: HTMLDivElement | null) => {
     const timing = replyTiming.current;
     if (!node || !visibleReplyProse || timing?.turnId !== visibleReplyProse.turnId) return;
-    const viewport = presentationHosts?.messages?.parentElement;
+    const viewport = presentationHosts?.messages?.parentElement ?? playMessagesHostRef.current?.parentElement;
     if (!viewport) return;
     const positionPreview = () => {
-      if (!node.isConnected || !node.matches("[data-build-reply-preview], [data-plan-reply-preview]")
+      if (!node.isConnected || !node.matches("[data-build-reply-preview], [data-plan-reply-preview], [data-play-reply-preview]")
         || replyTiming.current !== timing || !surfaceVisibleRef.current) return;
       const prose = node.querySelector("p");
       if (!prose) return;
@@ -7454,12 +7470,12 @@ export function WorldPlanAgentConversation({
       const following = origin?.turnId === visibleReplyProse.turnId && !origin.moved
         && origin.viewport === viewport && origin.scrollTop === viewport.scrollTop
         ? origin.following : followsLatestRef.current;
-      const followingPlan = visibleReplyProse.surface === "plan" && origin?.turnId === visibleReplyProse.turnId
+      const followingDiscussion = visibleReplyProse.surface !== "build" && origin?.turnId === visibleReplyProse.turnId
         && origin.viewport === viewport && origin.following && !origin.moved;
       // The pending row above the prose can grow as retrieval details arrive.
-      if (followingPlan || (timing.needs("first-reply-render") && following)) {
+      if (followingDiscussion || (timing.needs("first-reply-render") && following)) {
         viewport.scrollTop += node.getBoundingClientRect().top - bounds.top;
-        if (followingPlan) origin.scrollTop = viewport.scrollTop;
+        if (followingDiscussion) origin.scrollTop = viewport.scrollTop;
       }
       const shown = prose.getBoundingClientRect();
       if (shown.height > 0 && shown.bottom > bounds.top && shown.top < bounds.bottom) {
@@ -7470,7 +7486,7 @@ export function WorldPlanAgentConversation({
             scrollRange: Math.max(0, viewport.scrollHeight - viewport.clientHeight), following};
         } else {
           previous.node = node;
-          if (followingPlan) {
+          if (followingDiscussion) {
             previous.scrollTop = viewport.scrollTop;
             previous.scrollRange = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
           }
@@ -7479,7 +7495,7 @@ export function WorldPlanAgentConversation({
       }
     };
     let frame = requestAnimationFrame(positionPreview);
-    if (visibleReplyProse.surface !== "plan" || typeof ResizeObserver !== "function") return;
+    if (visibleReplyProse.surface === "build" || typeof ResizeObserver !== "function") return;
     const article = node.closest("article");
     if (!article) return;
     const resize = new ResizeObserver(() => {
