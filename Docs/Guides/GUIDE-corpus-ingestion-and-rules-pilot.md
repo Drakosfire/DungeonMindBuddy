@@ -36,6 +36,10 @@ For citation qualification, pass `--physical-citations` to the mechanics pilot w
 
 The mechanics receipt keeps local clause evidence in `bindings` and resolved copied headings in `owner_context`. A heading alone cannot substantiate a proposal. A copied owner must have a cited clause in its structural scope. Missing or inconsistent physical proof rejects the affected proposal while retaining valid siblings. The CLI records source and manifest identity and keeps the manifest and its resolved context on the host. A saved raw response can resume receipt binding without a new provider call when its input, model, and manifest still match. Older runs without a physical manifest retain packet-local evidence only.
 
+An adapter can also provide `review_bundles` on each page entry. Each bundle has an `id`, `kind`, owner path in `owner`, a `primary` span on that physical page, and an array of `context` spans. A span specifies `pdf_page`, `line`, `start_byte`, `end_byte`, `sha256`, and `role`. Offsets are UTF-8 byte positions relative to the cited page's source packet. Include all context pages in the supplied packets and manifest.
+
+Preflight validates each referenced artifact and reopens each span against its physical line before starting workers. Valid bundles appear under `source_review` in the mechanics receipt, even when no model rule cites them. Bundle metadata and context citations stay out of the model payload. The spans establish what a reviewer can inspect. Ownership and mechanics still require semantic review. A changed bundle changes the manifest identity for resume.
+
 ### Historical pilot
 
 The pilot registered a lab-only `rulebook_pilot` profile derived from the worldbuilding profile. It supplied already prepared Mark III rulebook-page packets to the production runner with a rules-clause node pass and a source-constrained edge pass. It disabled session relationship sweeps, automatic identity consolidation and edge evidence inheritance. The pilot added downstream mechanics extraction, per-proposal evidence filtering and physical PDF citation checks. The matched arms used OpenAI `gpt-5.4-mini`.

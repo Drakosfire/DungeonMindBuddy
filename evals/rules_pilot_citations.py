@@ -23,11 +23,17 @@ class PhysicalCitationIndex:
         if len(by_page) != len(packets):
             raise ValueError("Duplicate PDF pages in source packets")
         self.pages = {}
+        self.offsets = {}
         page_entries = manifest["pages"]
         relevant = set(selected)
+        review = {}
         for page in selected:
-            for ref in self._lines(page_entries.get(str(page)), page).values():
+            entry = page_entries.get(str(page))
+            for ref in self._lines(entry, page).values():
                 relevant.update(ref["pdf_pages"])
+            review[page] = self._review_entries(entry, page)
+            for bundle in review[page]:
+                relevant.update(span["pdf_page"] for span in [bundle["primary"], *bundle["context"]])
         for page in sorted(relevant):
             packet, entry = by_page.get(page), page_entries.get(str(page))
             if packet is None:
@@ -38,7 +44,75 @@ class PhysicalCitationIndex:
                     or entry["source_sha256"] != packet["source_sha256"]
                     or sha256(source).hexdigest() != entry["source_sha256"]):
                 raise ValueError(f"Physical citation manifest source mismatch for PDF page {page}")
-            self.pages[page] = (entry, packet["source_text"].splitlines(keepends=True))
+            lines = packet["source_text"].splitlines(keepends=True)
+            self.pages[page] = (entry, lines)
+            offsets = [0]
+            for line in lines:
+                offsets.append(offsets[-1] + len(line.encode()))
+            self.offsets[page] = offsets
+        self.review = {page: [self._bind_review(bundle) for bundle in bundles]
+                       for page, bundles in review.items()}
+
+    @staticmethod
+    def _review_entries(entry, page):
+        bundles = entry.get("review_bundles", [])
+        if not isinstance(bundles, list):
+            raise ValueError(f"Malformed source review bundles on PDF page {page}")
+        ids = set()
+        for bundle in bundles:
+            if (not isinstance(bundle, dict)
+                    or any(not isinstance(bundle.get(k), str) or not bundle[k].strip()
+                           for k in ("id", "kind"))
+                    or not isinstance(bundle.get("owner"), list) or not bundle["owner"]
+                    or any(not isinstance(part, str) or not part.strip() for part in bundle["owner"])
+                    or not isinstance(bundle.get("context"), list)
+                    or not isinstance(bundle.get("primary"), dict)
+                    or type(bundle["primary"].get("pdf_page")) is not int
+                    or bundle["primary"]["pdf_page"] != page):
+                raise ValueError(f"Malformed source review bundle on PDF page {page}")
+            if bundle["id"] in ids:
+                raise ValueError(f"Duplicate source review bundle on PDF page {page}")
+            ids.add(bundle["id"])
+            for span in [bundle["primary"], *bundle["context"]]:
+                if (not isinstance(span, dict)
+                        or any(type(span.get(k)) is not int
+                               for k in ("pdf_page", "line", "start_byte", "end_byte"))
+                        or span["pdf_page"] < 1
+                        or any(not isinstance(span.get(k), str) or not span[k].strip()
+                               for k in ("sha256", "role"))):
+                    raise ValueError(f"Malformed source review span on PDF page {page}")
+        return bundles
+
+    def _bind_review(self, bundle):
+        return {
+            "id": bundle["id"], "kind": bundle["kind"], "owner": bundle["owner"],
+            "primary": self._review_span(bundle["primary"]),
+            "context": [self._review_span(span) for span in bundle["context"]],
+        }
+
+    def _review_span(self, span):
+        page, number = span["pdf_page"], span["line"]
+        ref, line = self.line(page, number)
+        start, end = span["start_byte"], span["end_byte"]
+        offsets = self.offsets[page]
+        if not ref or ref["pdf_pages"] != [page] or not offsets[number - 1] <= start < end <= offsets[number]:
+            raise ValueError(f"Unproven source review span on PDF page {page}, line {number}")
+        raw = line.encode()[start - offsets[number - 1]:end - offsets[number - 1]]
+        try:
+            text = raw.decode()
+        except UnicodeDecodeError as error:
+            raise ValueError(f"Invalid UTF-8 in source review span on PDF page {page}, line {number}") from error
+        if not text.strip():
+            raise ValueError(f"Blank source review span on PDF page {page}, line {number}")
+        if sha256(raw).hexdigest() != span["sha256"]:
+            raise ValueError(f"Source review span hash mismatch on PDF page {page}, line {number}")
+        entry, _ = self.pages[page]
+        return {
+            "role": span["role"], "pdf_page": page, "line": number,
+            "start_byte": start, "end_byte": end, "sha256": span["sha256"],
+            "text": text, "source_artifact_id": entry["source_artifact_id"],
+            "physical_citation": ref,
+        }
 
     @staticmethod
     def _lines(entry, page):
