@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 from datetime import UTC, datetime
 from hashlib import sha256
-from itertools import islice
 import json
 
 from dungeonmind.application.vnext import (
@@ -24,6 +23,7 @@ from dungeonmind.domain.canonical import canonical_sha256
 from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
 from apps.live_control_server.integrations.dungeonmind.native_corpus_source import (
     _recap_annotations,
+    _recap_passage_planning,
     is_recap_artifact,
     is_registered_recap,
 )
@@ -61,6 +61,38 @@ def inspect_recaps(access):
                     raise ValueError("Conflicting extent proofs for the same recap revision")
                 extent = body_bytes, start
         yield source, extent
+
+
+def _bounded_replacements(body, candidates, registered, searchable, limit):
+    oversized = tuple((start, end) for start, end in searchable if end - start > limit)
+    replacements = []
+    unresolved = 0
+    for span in candidates:
+        start, end = span.start_byte, span.end_byte
+        planning = "planned" if span.domain_metadata[0].payload["planned"] else "outside_planning_section"
+        if (start, end) in searchable:
+            unresolved += int(searchable[start, end] != planning)
+            continue
+        if (start, end) in registered:
+            # Core cannot register the same interval twice. Keep the old proof
+            # and publish a distinct extent containing the same prose.
+            content = body[start:end].rstrip(b"\r\n")
+            end = start + len(content)
+            if searchable.get((start, end)) == planning:
+                continue
+            if (start, end) in registered:
+                unresolved += 1
+                continue
+            span = span.model_copy(update={
+                "client_ref": f"recap-passage-v1:{start}:{end}",
+                "end_byte": end,
+                "expected_slice_sha256": sha256(content).hexdigest(),
+            })
+        elif not any(low <= start < end <= high for low, high in oversized):
+            continue
+        if len(replacements) < MAX_NATIVE_TEXT_SPANS:
+            replacements.append(span.model_dump(mode="json"))
+    return replacements, unresolved
 
 
 def _plan_source(access, source, recorded_extent, *, published_passages=None):
@@ -104,19 +136,17 @@ def _plan_source(access, source, recorded_extent, *, published_passages=None):
         if recorded_extent != extent:
             raise ValueError("Published recap extent differs from the authenticated source geometry")
         if published_passages is not None:
-            limit = recap_coverage_limit(len(body) - start)
-            oversized = [(record.proof.start_byte, record.proof.end_byte)
-                         for record in records if record.proof.evidence_ref_id in published_passages
-                         and record.proof.end_byte - record.proof.start_byte > limit]
-            if oversized:
-                prepared = _recap_passage_spans(opened.body_text, body, sections, start)
-                missing = (span.model_dump(mode="json") for span in prepared
-                           if (span.start_byte, span.end_byte) not in intervals
-                           and any(low <= span.start_byte < span.end_byte <= high for low, high in oversized))
-                replacements = list(islice(missing, MAX_NATIVE_TEXT_SPANS))
-                if replacements:
-                    return extent, identity | {"spans": replacements}
-        return extent, None
+            searchable = {
+                (record.proof.start_byte, record.proof.end_byte): _recap_passage_planning(access, record.proof)
+                for record in records if record.proof.evidence_ref_id in published_passages
+            }
+            replacements, unresolved = _bounded_replacements(
+                body, _recap_passage_spans(opened.body_text, body, sections, start),
+                intervals, searchable, recap_coverage_limit(len(body) - start),
+            )
+            item = identity | {"spans": replacements} if replacements else None
+            return extent, item, unresolved
+        return extent, None, 0
     if published_passages is not None:
         raise ValueError("Bounded passage preparation requires verified recap extents first")
     end = 0
@@ -134,7 +164,7 @@ def _plan_source(access, source, recorded_extent, *, published_passages=None):
         expected_slice_sha256=sha256(body[:end]).hexdigest(),
         domain_metadata=[recap_extent_annotation(digest, len(body), start)],
     )
-    return extent, identity | {"span": span.model_dump(mode="json")}
+    return extent, identity | {"span": span.model_dump(mode="json")}, 0
 
 
 def _extent_identity(source, extent):
@@ -147,13 +177,15 @@ def prepare(read_repo, managed_world, binding, *, bounded_passages=False):
     basis, access = native.access_context(read_repo, space)
     items, expected = [], []
     published_count = 0
+    unresolved_count = 0
     for source, recorded_extent in inspect_recaps(access):
         tagged = None
         if bounded_passages:
             tagged = {ref for ref in source.evidence_ref_ids
                       if any(tag.get("context_type") == "recap_passage" for tag in _recap_annotations(access, ref))}
             published_count += len(tagged)
-        extent, item = _plan_source(access, source, recorded_extent, published_passages=tagged)
+        extent, item, unresolved = _plan_source(access, source, recorded_extent, published_passages=tagged)
+        unresolved_count += unresolved
         expected.append(_extent_identity(source, extent))
         if item is not None:
             items.append(item)
@@ -162,6 +194,7 @@ def prepare(read_repo, managed_world, binding, *, bounded_passages=False):
             "recaps": len(expected), "expected_extents": expected, "items": items}
     if bounded_passages:
         plan["published_passages"] = published_count
+        plan["unresolved_registered_passages"] = unresolved_count
     return plan
 
 
@@ -206,7 +239,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--world", required=True)
     parser.add_argument("--bounded-passages", action="store_true",
-                        help="prepare smaller exact passages for previously published oversized ranges")
+                        help="prepare bounded replacements for oversized or untagged registered passages")
     parser.add_argument("--apply", metavar="PLAN_SHA256")
     args = parser.parse_args()
     binding = native.binding(args.world)
@@ -224,7 +257,8 @@ def main():
         additions = sum(len(item["spans"]) for item in plan["items"])
         receipt.update(recap_revisions_to_publish=len(plan["items"]), missing_passages=additions,
                        published_passages=plan["published_passages"],
-                       planned_published_passages=plan["published_passages"] + additions)
+                       planned_published_passages=plan["published_passages"] + additions,
+                       unresolved_registered_passages=plan["unresolved_registered_passages"])
     else:
         receipt["missing_extents"] = len(plan["items"])
     if args.apply is not None:
