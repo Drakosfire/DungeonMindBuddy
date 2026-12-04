@@ -864,6 +864,34 @@ per-recap cap and grant-before-read boundary stay. This one-source replay
 qualifies the mechanism and leaves ordinary answer coverage and latency to
 the next signed-in check.
 
+Buddy `d0549862842` answered the same Session 6 lookup on Build, Plan and
+Play. Each saved answer quoted a party action, and each citation reopened
+the matching sentence with HTTP 200. The signed-in repeats used fresh Jev
+and writer responses. These are observed production times.
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47357791628) · [Live acceptance receipt](evidence/live-direct-recap-recovery-d0549862842.json)
+
+| Surface | POST → first Jev | Jev calls / source groups | POST → writer-ready | Browser Send → saved render |
+| --- | ---: | ---: | ---: | ---: |
+| Build | 6.284 s | 5 / 3 | 55.397 s | 67.731 s |
+| Plan | 2.290 s | 3 / 3 | 26.484 s | 39.936 s |
+| Play | 2.389 s | 4 / 3 | 45.397 s | 60.072 s |
+
+The corrected Build captured a bound editor draft before resolving
+`discuss` and `answer_from_sources`. It finished native retrieval with two
+proper recap passages and zero saved-section reads. The bound draft alone
+made it ineligible for the direct writer handoff. The final Jev selection
+request and its durable receipt both remained. Test whether a chat answer
+can reuse the admitted packet when only the editor binding excludes it.
+Keep draft evidence and placement checks for work that consumes them.
+
+Build spent 1.671 s from POST to trace start and another 4.613 s before
+first Jev. Before first Jev, the trace retained 2.352 s of App intervals
+and 45 ms of retrieval work with zero overlap. That leaves 2.216 s inside
+the trace outside those retained groups. Retention was incomplete. The
+largest retained App intervals were turn acceptance at 773 ms, source
+binding at 462 ms, and turn claim at 403 ms. This is the next opening-path
+comparison boundary. The writer-off cohort and its latency gate remain open.
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph

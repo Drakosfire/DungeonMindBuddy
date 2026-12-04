@@ -1,0 +1,226 @@
+{
+  "candidate_revision": "d054986284238182fa2cd7729607b45fb3b57b6b",
+  "deployment": "https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47357791628",
+  "limitations": [
+    "Fresh model choices mean timing differences do not isolate the release effect.",
+    "App counts cover only retained whole spans ending at or before writer-ready; crossing spans and overflow are excluded.",
+    "Server POST and browser clocks are distinct; null indicates unavailable.",
+    "Durable observations are not proof of physical source transfer."
+  ],
+  "previous_revision": "c8069ef12efd9342496dc4dd51320a31a20d3cab",
+  "scope": "Fresh signed-in Build, Plan and Play; operator observed each answer quote the same matched Session 6 sentence and visibly reopen it.",
+  "surfaces": [
+    {
+      "app_counts_before_ready": {
+        "commit": 83,
+        "excluded_crossing_or_after_ready": 5,
+        "select": 919
+      },
+      "browser_ms": {
+        "send_to_context_ready": 54427.1,
+        "send_to_dispatch": 4.9,
+        "send_to_first_usable": 60261.6,
+        "send_to_saved": 67731.3
+      },
+      "build_writer_selection_receipts": 1,
+      "citation_gets": [
+        {
+          "citation_index": 0,
+          "http_status": 200
+        }
+      ],
+      "jev_calls": 5,
+      "prior_measured": {
+        "app_counts_before_ready": {
+          "commit": 78,
+          "excluded_crossing_or_after_ready": 5,
+          "select": 842
+        },
+        "browser_ms": {
+          "send_to_context_ready": 37923.4,
+          "send_to_dispatch": 6.7,
+          "send_to_first_render": 44805.7,
+          "send_to_saved": 52288.8
+        },
+        "jev_calls": 5,
+        "server_post_ms": {
+          "first_jev": 2566.9,
+          "writer_ready": 39906.8
+        },
+        "source_grant_groups": 2
+      },
+      "server_post_ms": {
+        "first_jev": 6284.0,
+        "writer_ready": 55396.9
+      },
+      "source_grant_groups": 3,
+      "status": "completed",
+      "stored_citation_count": 1,
+      "stored_excerpt_sha256": [
+        "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88"
+      ],
+      "surface": "build",
+      "trace_retention": {
+        "complete": false,
+        "original_app_storage_operations": 67,
+        "original_jev_transport_attempts": 5,
+        "original_model_calls": 6,
+        "original_retrieval_work_intervals": 102,
+        "original_spans": 102,
+        "scope": "allowlisted_metadata"
+      },
+      "turn": "cf644a1e-078c-4e18-ae1b-e5a874863f29",
+      "writer_selection_authorizations": 1
+    },
+    {
+      "app_counts_before_ready": {
+        "commit": 49,
+        "excluded_crossing_or_after_ready": 6,
+        "select": 322
+      },
+      "browser_ms": {
+        "send_to_context_ready": null,
+        "send_to_dispatch": 237.4,
+        "send_to_first_usable": 39936.1,
+        "send_to_saved": 39936.1
+      },
+      "build_writer_selection_receipts": 0,
+      "citation_gets": [
+        {
+          "citation_index": 0,
+          "http_status": 200
+        }
+      ],
+      "jev_calls": 3,
+      "prior_measured": {
+        "app_counts_before_ready": {
+          "commit": 49,
+          "excluded_crossing_or_after_ready": 5,
+          "select": 322
+        },
+        "browser_ms": {
+          "send_to_context_ready": null,
+          "send_to_dispatch": 243.1,
+          "send_to_first_render": 34438.9,
+          "send_to_saved": 34438.9
+        },
+        "jev_calls": 3,
+        "server_post_ms": {
+          "first_jev": 2202.7,
+          "writer_ready": 24530.1
+        },
+        "source_grant_groups": 2
+      },
+      "server_post_ms": {
+        "first_jev": 2290.1,
+        "writer_ready": 26484.3
+      },
+      "source_grant_groups": 3,
+      "status": "completed",
+      "stored_citation_count": 1,
+      "stored_excerpt_sha256": [
+        "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88"
+      ],
+      "surface": "plan",
+      "trace_retention": {
+        "complete": true,
+        "original_app_storage_operations": 45,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 59,
+        "original_spans": 69,
+        "scope": "allowlisted_metadata"
+      },
+      "turn": "0d9d00dc-3d55-4e5a-8053-a15c6b04b3ab",
+      "writer_selection_authorizations": 0
+    },
+    {
+      "app_counts_before_ready": {
+        "commit": 65,
+        "excluded_crossing_or_after_ready": 5,
+        "select": 616
+      },
+      "browser_ms": {
+        "send_to_context_ready": null,
+        "send_to_dispatch": 4.6,
+        "send_to_first_usable": 60071.8,
+        "send_to_saved": 60071.8
+      },
+      "build_writer_selection_receipts": 0,
+      "citation_gets": [
+        {
+          "citation_index": 0,
+          "http_status": 200
+        }
+      ],
+      "jev_calls": 4,
+      "prior_measured": {
+        "app_counts_before_ready": {
+          "commit": 61,
+          "excluded_crossing_or_after_ready": 5,
+          "select": 573
+        },
+        "browser_ms": {
+          "send_to_context_ready": null,
+          "send_to_dispatch": 4.9,
+          "send_to_first_render": 74974.3,
+          "send_to_saved": 74974.3
+        },
+        "jev_calls": 4,
+        "server_post_ms": {
+          "first_jev": 2343.1,
+          "writer_ready": 52259.3
+        },
+        "source_grant_groups": 2
+      },
+      "server_post_ms": {
+        "first_jev": 2389.1,
+        "writer_ready": 45396.7
+      },
+      "source_grant_groups": 3,
+      "status": "completed",
+      "stored_citation_count": 1,
+      "stored_excerpt_sha256": [
+        "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88"
+      ],
+      "surface": "play",
+      "trace_retention": {
+        "complete": false,
+        "original_app_storage_operations": 59,
+        "original_jev_transport_attempts": 4,
+        "original_model_calls": 5,
+        "original_retrieval_work_intervals": 105,
+        "original_spans": 87,
+        "scope": "allowlisted_metadata"
+      },
+      "turn": "913de96c-f5ed-41ff-91a8-78c3630d7819",
+      "writer_selection_authorizations": 0
+    }
+  ],
+  "build_opening_accounting_ms": {
+    "post_to_trace_start": 1670.8,
+    "trace_start_to_first_jev": 4613.2,
+    "retained_app_union": 2351.8,
+    "retained_retrieval_work_union": 45.1,
+    "retained_overlap": 0.0,
+    "within_trace_outside_retained_app_and_work": 2216.3,
+    "retention_complete": false
+  },
+  "build_final_selection_gate": {
+    "can_forward": false,
+    "draft_context_bound": true,
+    "estimated_budget": true,
+    "native_retrieval_finished": true,
+    "requested_work": "discuss",
+    "operation": "answer_from_sources",
+    "published_recap_reads": 2,
+    "other_body_reads": 0,
+    "saved_section_reads": 0,
+    "final_jev_selection": 1
+  },
+  "catalog_readback_after_smoke": {
+    "graph_revision": "rev:2fd387a661f326b09aa8084b00c4961e",
+    "source_epoch": 1280,
+    "complete": true
+  }
+}
