@@ -3049,11 +3049,13 @@ export function WorldPlanAgentConversation({
     interrupted?: boolean;
     idempotencyKey: string | null;
   } | null>(null);
-  const buildReplyFollowOrigin = useRef<{turnId: string; viewport: HTMLElement; scrollTop: number} | null>(null);
+  const buildReplyFollowOrigin = useRef<{
+    turnId: string; viewport: HTMLElement; scrollTop: number; viewportHeight: number; moved: boolean;
+  } | null>(null);
   const buildReplyAwaitingHistory = useRef<string | null>(null);
   const buildReplyObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null} | null>(null);
   const previewSeenInViewport = useRef<{
-    turnId: string; node: HTMLDivElement; viewport: HTMLElement; top: number; scrollTop: number; following: boolean;
+    turnId: string; node: HTMLDivElement; viewport: HTMLElement; top: number; following: boolean;
   } | null>(null);
   const replyTiming = useRef<BrowserReplyTiming | null>(null);
   useEffect(() => {
@@ -3388,7 +3390,7 @@ export function WorldPlanAgentConversation({
     const updateFollowState = () => {
       followsLatestRef.current = nearBottom();
       const origin = buildReplyFollowOrigin.current;
-      if (origin?.viewport === viewport && origin.scrollTop !== viewport.scrollTop) buildReplyFollowOrigin.current = null;
+      if (origin?.viewport === viewport && origin.scrollTop !== viewport.scrollTop) origin.moved = true;
       const preview = previewSeenInViewport.current;
       if (preview?.viewport === viewport && preview.node.hasAttribute("data-build-reply-preview")) {
         const bounds = viewport.getBoundingClientRect();
@@ -3396,7 +3398,6 @@ export function WorldPlanAgentConversation({
         preview.following = followsLatestRef.current
           || (preview.following && reply.bottom > bounds.top && reply.top < bounds.bottom);
         preview.top = reply.top;
-        preview.scrollTop = viewport.scrollTop;
       }
       if (followsLatestRef.current) setNewReplyAvailable(false);
     };
@@ -3434,13 +3435,13 @@ export function WorldPlanAgentConversation({
     const preview = previewSeenInViewport.current;
     const alreadyReadingPreview = isBuild && preview && submittedMessage?.id === preview.turnId
       && latestAssistantReply?.kind === "world" && !replyKey.startsWith("build:")
-      && replyTiming.current?.matchesSaved(latestAssistantReply.turn, conversationId);
+      && preview.node.closest("article")?.getAttribute("data-turn-id") === latestAssistantReply.turn.turn_id;
     const scrollToLatest = () => {
       if (observedConversationIdRef.current !== conversationId || !agent.paneState.isOpen) return;
       observedAssistantReplyKeyRef.current = replyKey;
       if (followsLatestRef.current || (alreadyReadingPreview && preview.following)) {
         if (!alreadyReadingPreview) positionLatestAssistantReply(viewport);
-        else if (preview.node.isConnected && viewport === preview.viewport && viewport.scrollTop === preview.scrollTop) {
+        else if (preview.node.isConnected && viewport === preview.viewport) {
           viewport.scrollTop += preview.node.getBoundingClientRect().top - preview.top;
         }
         setNewReplyAvailable(false);
@@ -4930,7 +4931,8 @@ export function WorldPlanAgentConversation({
       buildReplyObserver.current = {token, scopeKey, conversationId: originConversationId};
       const viewport = presentationHosts?.messages?.parentElement;
       buildReplyFollowOrigin.current = viewport && followsLatestRef.current
-        ? {turnId: request.turn_id, viewport, scrollTop: viewport.scrollTop} : null;
+        ? {turnId: request.turn_id, viewport, scrollTop: viewport.scrollTop,
+          viewportHeight: viewport.clientHeight, moved: false} : null;
     }
     let constructionRetired=false;
     let retrievalInterrupted = false;
@@ -7340,6 +7342,10 @@ export function WorldPlanAgentConversation({
     "data-build-reply-preview": true,
     "data-build-reply-sequence": visibleBuildReply.sequence,
   } : undefined;
+  // Leave enough scroll range to keep the reading position when the pending area shrinks.
+  const buildReplyReadingSpace = buildReplyFollowOrigin.current?.turnId === submittedMessage?.id
+    && buildReply && buildReply.scopeKey === scopeKey && buildReply.conversationId === (history?.conversation_id ?? null)
+    ? {minBlockSize: buildReplyFollowOrigin.current?.viewportHeight} : undefined;
   const observeBuildPreview = (node: HTMLDivElement | null) => {
     const timing = replyTiming.current;
     if (!node || !visibleBuildReply || timing?.turnId !== visibleBuildReply.turnId) return;
@@ -7350,18 +7356,17 @@ export function WorldPlanAgentConversation({
       const prose = node.querySelector("p");
       if (!viewport || !prose) return;
       const bounds = viewport.getBoundingClientRect();
-      const text = prose.getBoundingClientRect();
       const origin = buildReplyFollowOrigin.current;
       const following = followsLatestRef.current || (origin?.turnId === visibleBuildReply.turnId
-        && origin.viewport === viewport && origin.scrollTop === viewport.scrollTop);
-      if (timing.needs("first-reply-render") && following && text.top >= bounds.bottom) {
-        viewport.scrollTop += text.top - bounds.top;
+        && !origin.moved && origin.viewport === viewport && origin.scrollTop === viewport.scrollTop);
+      if (timing.needs("first-reply-render") && following) {
+        viewport.scrollTop += node.getBoundingClientRect().top - bounds.top;
       }
       const shown = prose.getBoundingClientRect();
       if (shown.height > 0 && shown.bottom > bounds.top && shown.top < bounds.bottom) {
         const previous = previewSeenInViewport.current;
         previewSeenInViewport.current = {turnId: visibleBuildReply.turnId, node, viewport,
-          top: node.getBoundingClientRect().top, scrollTop: viewport.scrollTop,
+          top: node.getBoundingClientRect().top,
           following: previous?.turnId === visibleBuildReply.turnId ? previous.following : following};
         timing.mark("first-reply-render");
       }
@@ -7465,6 +7470,7 @@ export function WorldPlanAgentConversation({
         {renderTurnRetrieval(turn)}
         {(hasLightweightReply || showBuildPreview) && <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
           {...(showBuildPreview ? previewAttributes : undefined)}
+          style={matchesSubmittedBuildTurn(turn) ? buildReplyReadingSpace : undefined}
           ref={node => {
             if (showBuildPreview) return observeBuildPreview(node);
             if (turn.lifecycle_status !== "completed" || turn.assistant_text?.trim() || pageSuggestion || reviewedDraftReply) {
@@ -7565,6 +7571,7 @@ export function WorldPlanAgentConversation({
         {turn.assistant_text || hasObjectOnlyBuildReply(turn) || showBuildPreview ? (
           <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
             {...(!turn.assistant_text && !hasObjectOnlyBuildReply(turn) ? previewAttributes : undefined)}
+            style={matchesSubmittedBuildTurn(turn) ? buildReplyReadingSpace : undefined}
             ref={node => turn.assistant_text || hasObjectOnlyBuildReply(turn)
               ? observeSavedReply(node, turn, history) : observeBuildPreview(node)}>
             <div className="world-plan-agent-conversation__reply-heading">
@@ -8311,7 +8318,7 @@ export function WorldPlanAgentConversation({
                   </div>
                   {liveRetrieval?.turnId === submittedMessage.id && renderLiveRetrieval()}
                   {visibleBuildReply && <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
-                    {...previewAttributes} ref={observeBuildPreview}>
+                    {...previewAttributes} style={buildReplyReadingSpace} ref={observeBuildPreview}>
                     <div className="world-plan-agent-conversation__reply-heading">
                       <span className="world-plan-agent-conversation__speaker">Buddy</span>
                     </div>
