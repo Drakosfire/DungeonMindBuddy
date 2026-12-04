@@ -198,14 +198,49 @@ and evidence results. The paired component receipt supplies the read-count
 and timing comparison.
 [Production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47282399674) · [First coverage gaps](https://github.com/Drakosfire/DungeonMindBuddy/pull/5871#issuecomment-7403731884) · [Signed-in verification](https://github.com/Drakosfire/DungeonMindBuddy/pull/5871#issuecomment-7403798837)
 
-Scope the next direct recap slice to exact named revisions. On the retained
-evaluator, the Session 5 origin resolved one revision with four bounded
-proofs. Lexical search scanned 6,561 passage bytes and returned all four
-matches. All reopened exactly, and a 1,635-byte range contained the complete
-supporting sentence from the live replies. The reader transferred zero whole
-bodies. The remaining checks are ordinary bounded offer, durable selection,
-and saved citation reopening. Keep the broader Q09 ranking gate separate.
-[Named recap proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/5871#issuecomment-7403815719)
+### Direct choices open published recap passages
+
+Buddy #5873 is live on `bbf71ecb1558` with Core #328 at `05526a899acd`.
+After the existing exact-revision grant commits, a registered direct choice
+reads one bounded batch and selects one supporting range. The App settlement
+records the published span and the citation viewer reopens that exact range
+under current access. Core exposes the already verified source byte length
+without another query.
+[Buddy change](https://github.com/Drakosfire/DungeonMindBuddy/pull/5873) · [Core pin](https://github.com/Drakosfire/DungeonMind/pull/328) · [Serving receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47287254174)
+
+On the retained Session 5 revision, three alternating read-only pairs compared
+one 6,811-byte legacy body transfer with one batch of four published ranges
+totaling 6,561 bytes. The bounded reader selected 1,635 bytes containing the
+same supporting sentence, with identical offsets and digest against the old
+body. The batch reported incomplete and excluded the whole-body proof. Core
+still hashes the stored body inside PostgreSQL. The median admitted read was
+5.246 ms on the legacy route and 5.583 ms on the bounded route with scoring.
+These samples qualify transferred bytes and the known supporting range.
+[Exact prior range check](https://github.com/Drakosfire/DungeonMindBuddy/pull/5871#issuecomment-7403815719) · [Matched read samples](https://github.com/Drakosfire/DungeonMindBuddy/pull/5873#issuecomment-7404348805)
+
+The ordinary signed-in test on each surface saved a **Published recap passage**
+citation for the named Session 5 guardhouse question. All three reopened the
+supporting passage after reload. On the predecessor, the same Build question
+returned a **Full document** citation from a conversation that had a previous
+answer. The new Build turn used an empty transcript. Provider responses and
+acquisitions varied. The live timing difference is observational.
+
+| Ordinary turn | Send → dispatch | Send → context ready received | Send → first usable | Send → saved render | Jev calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Build predecessor | 7.7 ms | 52.509 s | 59.892 s | 71.074 s | 5 |
+| Build #5873 | 14.7 ms | 36.370 s | 40.682 s | 46.883 s | 5 |
+| Plan #5873 | 281.2 ms | Unobserved | 43.332 s | 43.332 s | 3 |
+| Play #5873 | 13.9 ms | Unobserved | 37.498 s | 37.498 s | 3 |
+
+The browser's context-ready receipt and the host's verified writer-ready
+boundary use different clocks. These traces used the normal writer. Build,
+Plan and Play each read the named recap successfully, then observed another
+four, five and five sections from that same recap respectively. Their saved
+citations used the direct passage. The shared lexical route still does
+overlapping acquisition. Qualify its passage-only replacement and the broader
+Q09 nomination separately. Keep the writer-off cohort and end-to-end latency
+gate open.
+[Signed-in traces and limits](https://github.com/Drakosfire/DungeonMindBuddy/pull/5873#issuecomment-7404557590)
 
 ### Exact Graph assertion batches
 

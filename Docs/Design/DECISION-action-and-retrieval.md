@@ -83,7 +83,7 @@ Line numbers are relative to the published passage. New proofs distinguish
 planned text from text outside the planning section. An older proof without
 the marker leaves the status unknown. Broad lexical nomination, authored recap
 references and the cumulative per-recap budget still need independent checks.
-[Exact named-recap proof](../Reports/REPORT-retrieval-rebuilds.md#skip-post-cutoff-recap-bodies-before-lexical-capture)
+[Named recap release, exact reopens and timing](../Reports/REPORT-retrieval-rebuilds.md#direct-choices-open-published-recap-passages)
 
 Apply an explicit session cutoff before the shared discovery body batch.
 Reuse the capture's registered recap origin, revision and digest to establish
