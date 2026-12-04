@@ -296,6 +296,16 @@ The Build anchor recognized the draft heading and left the saved title unconfirm
 
 #### Send, admission and preparation
 
+For a fresh Build turn with an editor draft, claim, trace start, and draft
+capture already commit together. Reuse the claim readback for the typed draft
+append while that transaction still holds the Turn row. The trace insert does
+not change the row. A transaction-authorization callback can change what is
+current, so that path loads the Turn after the callback. The draft hash and
+saved basis must still match, both append checks must see a live claim, and a
+failed capture must roll back the claim and trace together. [Claim and capture
+owner](../../src/application_state/agent_conversation/service.py) · [Atomicity
+and duplicate-claim checks](../../tests/test_surface_native_build_decision.py)
+
 | Material step and owner | What the ordinary route does and what it costs | Decision and regression check |
 | --- | --- | --- |
 | Browser Send in `WorldPlanAgentConversation.submit` or Play's `submitPlay` and `dispatchSavedPlayTurn`. [Browser owner](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx) | Build captures editor and submission context. Plan can verify a committed document revision before dispatch. Play carries the Run context. The server consumes the resulting request and the browser retains request identity for reconciliation. One signed-in Plan revision GET occupied 274.6 of 280.7 ms before dispatch and logged 21 SELECT and six read-only commit tags on its own host receipt. [Joined GET](../Reports/REPORT-send-to-saved-reply-observability.md#ordered-production-turn-ledger) | **Reuse a verified working basis** while the document ID, committed revision, Run target and World match. A stale editor revision can point at a different paragraph, and an active pointer can move after local capture. Keep the server's exact binding check and the browser's recovery identity. Establish whether a pre-Send or already retained revision proof can serve without accepting a stale basis. |

@@ -623,9 +623,9 @@ def test_large_sdk_wire_passes_native_app_admission_and_retained_reload(applicat
     assert retained==stored
 
 
-@pytest.mark.parametrize("fail_after_append", [False, True])
+@pytest.mark.parametrize("mode", ["ordinary", "rollback", "external_authorization"])
 def test_atomic_build_claim_retains_exact_draft_or_rolls_back(
-    application_state_dsn, monkeypatch, fail_after_append,
+    application_state_dsn, monkeypatch, mode,
 ):
     from application_state.agent_conversation.build_draft_context import BuildDraftContextRequestV1, digest
 
@@ -657,7 +657,17 @@ def test_atomic_build_claim_retains_exact_draft_or_rolls_back(
     accepted = owner.service.accept_turn(submission)
     args = (owner.world_id, owner.conversation_id, accepted.turn_id)
     kwargs = dict(expected_revision=accepted.revision, lease_seconds=120, draft=draft)
-    if fail_after_append:
+    loads = []
+    load = owner.service._lock_execution_append_turn
+
+    def track_load(conn, world_id, turn_id):
+        loads.append(turn_id)
+        return load(conn, world_id, turn_id)
+
+    monkeypatch.setattr(owner.service, "_lock_execution_append_turn", track_load)
+    if mode == "external_authorization":
+        monkeypatch.setattr(owner.service, "_authorize_transaction", lambda conn, *, read_only: None)
+    if mode == "rollback":
         persist = owner.service._persist_execution_append
         def fail(*args, **kwargs):
             assert persist(*args, **kwargs) is not None
@@ -693,6 +703,7 @@ def test_atomic_build_claim_retains_exact_draft_or_rolls_back(
         world_id=owner.world_id, turn_id=accepted.turn_id,
     ) == [trace]
     assert owner.service.inspect_turn(world_id=owner.world_id, turn_id=accepted.turn_id) == claim.turn
+    assert loads == ([accepted.turn_id] if mode == "external_authorization" else [])
 
 
 def test_first_build_send_measures_existing_transaction_before_transport(application_state_dsn):
