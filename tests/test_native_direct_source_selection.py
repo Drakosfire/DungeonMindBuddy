@@ -445,16 +445,35 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
         assert opened.status_code==200 and opened.json()['content']
 
 
-@pytest.mark.parametrize('route', ['direct', 'named', 'broad'])
+@pytest.mark.parametrize('route', ['direct', 'named', 'broad', 'broad-oversized'])
 def test_ordinary_build_registered_recap_reopens_exact_published_passage(publication_lane, tmp_path, monkeypatch, route):
     from hashlib import sha256
     import dungeonmind.application.vnext as vnext
+    from application_state.agent_conversation import types as t
+    from application_state.agent_conversation.build_source_free import validate_pending_writer_authorization
+    from application_state.agent_conversation.native_execution import NativeBuildWriterAuthorizedV2
     from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
-    from apps.live_control_server.services import native_source_display
+    from apps.live_control_server.services import native_source_display, plan_jev_writer
     from tests.test_surface_native_build_ordinary import _fresh_case
 
+    monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
+
+    def send(client, _world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
     lexical = route != 'direct'
-    broad = route == 'broad'
+    broad = route.startswith('broad')
+    oversized = route == 'broad-oversized'
+    if oversized:
+        estimate = plan_jev_writer._estimate_native_writer_input
+
+        def exceed_forwarding_bound(adapter, *args):
+            if any(isinstance(e, t.BuildWriterEvidenceSelectionV2) for e in adapter._broker_execution().events):
+                return estimate(adapter, *args)
+            return 128_000
+
+        monkeypatch.setattr(plan_jev_writer, '_estimate_native_writer_input', exceed_forwarding_bound)
     body = (('---\ntitle: Fixture recap\n---\n\n' if broad else '')
             + 'Préface.\n\nÉphanna repaired the bridge.\n\n'
             + ('The guard inspected the bridge.\n\n' if lexical else '') + 'A later unrelated detail.\n')
@@ -526,8 +545,21 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
         message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
         native_body='direct_support', direct_source=('lexical-sections' if lexical else True),
-        native_source_text=body, finish_after_reads=True)
+        native_source_text=body, finish_after_reads=True, capture_pending=True, dispatch=send)
+    assert case.response.status_code == 200, case.response.text
     assert requested and published
+    execution = case.turn.graph_context_execution
+    expects_vote = oversized or route == 'direct'  # The direct fixture also selects whole non-recap documents.
+    if route == 'direct':
+        assert any(getattr(e, 'excerpt', None) is not None and e.excerpt.selector_policy == 'native_full_document_v1'
+                   for e in execution.events)
+    assert sum(isinstance(e, t.BuildWriterEvidenceSelectionV2) for e in execution.events) == int(expects_vote)
+    assert sum(type(e) is t.ProviderAttemptAuthorizedEventV5 and e.context_phase == 'writer_selection'
+               for e in execution.events) == int(expects_vote)
+    if not expects_vote:
+        writer, = (e for e in execution.events if type(e) is NativeBuildWriterAuthorizedV2)
+        with pytest.raises(ValueError, match='Pending writer'):
+            validate_pending_writer_authorization(execution, writer.model_copy(update={'input_tokens': 128_000}))
     if broad:
         (evidence_ids, result), = nominations
         assert set(evidence_ids) == {binding.evidence_ref_id for binding in published[0].bindings[1:]}

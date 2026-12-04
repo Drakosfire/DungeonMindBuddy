@@ -3039,11 +3039,14 @@ class AgentConversationService:
         guarded_prefix = None
         if type(checkpoint_handoff) is NativeCheckpointHandoff:
             from .types import BuildWriterEvidenceSelectionV2
+            from .native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
 
-            owned = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt,
-                final_event_type=BuildWriterEvidenceSelectionV2)
+            owned = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt)
             if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
-                guarded_prefix = owned
+                events = owned[0].graph_context_execution.events
+                if events and type(events[-1]) in (BuildWriterEvidenceSelectionV2, NativeReadBatchConcludedV1,
+                                                   NativeRetrievalSelectedV1, NativeRetrievalSelectedV2):
+                    guarded_prefix = owned
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)

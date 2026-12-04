@@ -97,9 +97,12 @@ def selection(execution):
 
 def records(execution, basis=None):
     from .types import ValidatedBuildSectionReadV1
+    from .build_source_free import can_forward_pending_passages
 
     if not enabled(execution.policy):
         return ()
+    if can_forward_pending_passages(execution):
+        return ()  # The direct passage path has no legacy saved-section votes.
     boundary = selection(execution).sequence
     rows = tuple(
         sorted(
