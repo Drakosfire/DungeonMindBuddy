@@ -469,7 +469,7 @@ def test_live_discovery_defers_unresolved_names_until_after_publishing_hops(monk
     def load(actual_context, nodes):
         assert actual_context is context
         assert nodes == ('target',)
-        return {'target': 'Red gnat swarm'}
+        return {'labels': {'target': 'Red gnat swarm'}, 'kinds': {'target': 'dungeonbuddy:character'}}
     monkeypatch.setattr(retrieval_hop_names, 'read_retrieval_hop_names', load)
     token = stream.retrieval_sink.set(frames.append)
     names_token = stream.retrieval_names_sink.set(jobs.append)
@@ -480,7 +480,7 @@ def test_live_discovery_defers_unresolved_names_until_after_publishing_hops(monk
         stream.retrieval_sink.reset(token)
     assert [frame['stage'] for frame in frames] == ['hop']
     assert len(jobs) == 1
-    assert jobs[0]() == {'target': 'Red gnat swarm'}
+    assert jobs[0]() == {'labels': {'target': 'Red gnat swarm'}, 'kinds': {'target': 'dungeonbuddy:character'}}
 
 
 def test_slow_live_names_do_not_hold_the_terminal_reply():
@@ -516,15 +516,18 @@ def test_slow_live_names_do_not_hold_the_terminal_reply():
 
 def test_hop_names_require_the_exact_world_revision_and_subject():
     from types import SimpleNamespace as Row
-    from dungeonmind.application.vnext.records import ParsedLiteralValue
+    from dungeonmind.application.vnext.records import ParsedLiteralValue, ParsedTermRefValue
     from apps.live_control_server.services.retrieval_hop_names import admitted_hop_names
 
     row = Row(identity=Row(entity_id='target', space_id='world', revision_id='pinned'),
         found=True, completeness=Row(status='complete'), assertions=[
             Row(subject_entity_id='target', predicate='dnd5e:name', value=ParsedLiteralValue('Mossglade', '""')),
             Row(subject_entity_id='different', predicate='dnd5e:name', value=ParsedLiteralValue('Other name', '""')),
+            Row(subject_entity_id='target', predicate='dnd5e:classification', value=ParsedTermRefValue('dungeonbuddy:character')),
         ])
-    assert admitted_hop_names((row,), ('target',), world_id='world', revision_id='pinned') == {'target': 'Mossglade'}
+    assert admitted_hop_names((row,), ('target',), world_id='world', revision_id='pinned') == {
+        'labels': {'target': 'Mossglade'}, 'kinds': {'target': 'dungeonbuddy:character'},
+    }
     with pytest.raises(ValueError, match='pinned identity'):
         admitted_hop_names((row,), ('target',), world_id='world', revision_id='newer')
 

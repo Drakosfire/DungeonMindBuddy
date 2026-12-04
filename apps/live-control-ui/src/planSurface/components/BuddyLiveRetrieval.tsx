@@ -8,7 +8,10 @@ const resolve = <T,>(node: T) => node
 
 export default function BuddyLiveRetrieval({ frames: observed }: { frames: readonly RetrievalFrame[] }) {
   const frames = useMemo(() => {
-    const playable: Exclude<RetrievalFrame, {stage: 'names'}>[] = []
+    type Hop = Extract<RetrievalFrame, {stage: 'hop'}>
+    const playable: (Exclude<RetrievalFrame, {stage: 'names' | 'hop'}> | Hop & {
+      fromKind?: string; toKind?: string
+    })[] = []
     let waveStart = 0
     for (const frame of observed) {
       if (frame.stage === 'names') {
@@ -19,6 +22,8 @@ export default function BuddyLiveRetrieval({ frames: observed }: { frames: reado
             ...hop,
             from_label: Object.hasOwn(frame.labels, hop.from_id) ? frame.labels[hop.from_id] : hop.from_label,
             to_label: Object.hasOwn(frame.labels, hop.to_id) ? frame.labels[hop.to_id] : hop.to_label,
+            fromKind: frame.kinds && Object.hasOwn(frame.kinds, hop.from_id) ? frame.kinds[hop.from_id] : hop.fromKind,
+            toKind: frame.kinds && Object.hasOwn(frame.kinds, hop.to_id) ? frame.kinds[hop.to_id] : hop.toKind,
           }
         }
       } else {
@@ -43,8 +48,8 @@ export default function BuddyLiveRetrieval({ frames: observed }: { frames: reado
     hop: { relationship_id: String(frame.sequence), from_node_id: frame.from_id, to_node_id: frame.to_id },
     result: {
       nodes: [
-        { node_id: frame.from_id, label: frame.from_label ?? '', kind: 'object' },
-        { node_id: frame.to_id, label: frame.to_label ?? '', kind: 'object' },
+        { node_id: frame.from_id, label: frame.from_label ?? '', kind: frame.fromKind ?? 'object' },
+        { node_id: frame.to_id, label: frame.to_label ?? '', kind: frame.toKind ?? 'object' },
       ],
     },
   } : { result: { nodes: [] } })), [frames])

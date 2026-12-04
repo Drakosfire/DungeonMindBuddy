@@ -3,11 +3,12 @@ from contextlib import nullcontext
 
 from dungeonmind.application.vnext.entity_reads import EntityReadService
 from dungeonmind.application.vnext.read_context import KnowledgeReadContext
-from dungeonmind.application.vnext.records import ParsedLiteralValue
+from dungeonmind.application.vnext.records import ParsedLiteralValue, ParsedTermRefValue
 
 
 def admitted_hop_names(rows, node_ids, *, world_id, revision_id):
     names = {}
+    kinds = {}
     for node_id, row in zip(node_ids, rows, strict=True):
         identity = row.identity
         if (identity.entity_id, identity.space_id, identity.revision_id) != (node_id, world_id, revision_id):
@@ -23,7 +24,14 @@ def admitted_hop_names(rows, node_ids, *, world_id, revision_id):
         })
         if values:
             names[node_id] = " / ".join(values)[:128]
-    return names
+        classifications = {
+            claim.value.term for claim in row.assertions
+            if claim.subject_entity_id == node_id and claim.predicate == "dnd5e:classification"
+            and isinstance(claim.value, ParsedTermRefValue)
+        }
+        if len(classifications) == 1:
+            kinds[node_id] = classifications.pop()[:64]
+    return {'labels': names, 'kinds': kinds} if names or kinds else {}
 
 
 def read_retrieval_hop_names(context, node_ids):

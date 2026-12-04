@@ -312,9 +312,9 @@ def turn_stream(
 
             def load():
                 try:
-                    names = build()
-                    if names:
-                        publish_retrieval({'stage': 'names', 'labels': names}, generation=generation)
+                    presentation = build()
+                    if presentation:
+                        publish_retrieval({'stage': 'names', **presentation}, generation=generation)
                 except Exception:
                     pass  # Optional names cannot affect the reply or turn.
                 finally:

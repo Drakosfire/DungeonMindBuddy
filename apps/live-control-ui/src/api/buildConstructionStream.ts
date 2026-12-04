@@ -41,7 +41,7 @@ export type RetrievalFrame =
   | { sequence: number; stage: 'native_retrieval' }
   | { sequence: number; stage: 'source'; operation: 'search' | 'read'; label: string | null }
   | { sequence: number; stage: 'pruning'; total: number; labels: string[] }
-  | { sequence: number; stage: 'names'; labels: Record<string, string> }
+  | { sequence: number; stage: 'names'; labels: Record<string, string>; kinds?: Record<string, string> }
   | { sequence: number; stage: 'hop'; from_id: string; to_id: string; from_label: string | null; to_label: string | null; neighborhood?: RetrievalNeighborhood | null };
 
 function isRetrievalFrame(value: unknown, previous: number): value is RetrievalFrame {
@@ -50,10 +50,11 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
   if (frame.sequence !== previous + 1 || frame.sequence > 41) return false;
   if (frame.stage === 'native_retrieval') return true;
   if (frame.stage === 'names') {
-    if (!frame.labels || typeof frame.labels !== 'object' || Array.isArray(frame.labels)) return false;
-    const names = Object.entries(frame.labels);
-    return names.length > 0 && names.length <= 32 && names.every(([id, label]) =>
-      id.length > 0 && id.length <= 256 && typeof label === 'string' && label.trim() && label.length <= 128);
+    const validEntries = (entries: unknown, maxLength: number) => Boolean(entries && typeof entries === 'object'
+      && !Array.isArray(entries) && Object.entries(entries).length <= 32
+      && Object.entries(entries).every(([id, value]) => id.length > 0 && id.length <= 256
+        && typeof value === 'string' && value.trim() && value.length <= maxLength));
+    return validEntries(frame.labels, 128) && (frame.kinds === undefined || validEntries(frame.kinds, 64));
   }
   if (frame.stage === 'source') {
     return (frame.operation === 'search' && frame.label === null)
