@@ -252,8 +252,9 @@ def test_support_materialization_is_once_per_exact_ref_and_never_crosses_invocat
 def install_passage_reader(monkeypatch, view_type, requested):
     from dungeonmind.application.vnext.ports import StoredNativeTextSpan
 
-    def batch(view, keys, *, allow, verify_body_digest):
+    def batch(view, keys, *, allow, verify_body_digest, transfer_waves):
         assert verify_body_digest
+        assert transfer_waves == 4
         requested.append(keys)
         passages = []
         complete = True
@@ -304,10 +305,8 @@ def test_exact_text_batch_opens_one_ordered_unique_set_per_grant(lane, monkeypat
     ))
 
 
-def test_exact_batch_failure_preserves_the_ordered_unavailable_support(lane, monkeypatch):
+def test_exact_batch_failure_refuses_without_reopening_individual_supports(lane, monkeypatch):
     from apps.live_control_server.services import native_graph_reads as native
-    from dungeonmind.application.vnext import NativeTextPassageBatch
-    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAccessV1
     from dungeonmind.domain.errors import PersistenceUnavailableError
 
     original_ref = lane.meta.evidence_ref_ids[0]
@@ -319,36 +318,21 @@ def test_exact_batch_failure_preserves_the_ordered_unavailable_support(lane, mon
     account = next(row for row in reads if row.assertion.predicate == 'dnd5e:summary')
     authorization = grant(context, ids=(account.assertion.assertion_id,))
     first, later = (item.evidence_ref_id for item in account.spans)
-    original = native.open_admitted_native_text
-    singles = []
-
-    def ordered_open(access, identity):
-        singles.append(identity)
-        if identity == first:
-            return NativeTextSourceAccessV1(status='unavailable')
-        if identity == later:
-            raise PersistenceUnavailableError('later span source failed')
-        return original(access, identity)
-
-    monkeypatch.setattr(native, 'open_admitted_native_text', ordered_open)
-    expected = read_selected(context, authorization, GM)
-    assert account.assertion.assertion_id in expected[1] and later not in singles
-    previous_singles = tuple(singles)
-    singles.clear()
     attempts = []
 
-    def failed_batch(access, identities):
-        if identities == (first,):
-            return NativeTextPassageBatch((None,), False)
-        assert identities.index(first) < identities.index(later)
+    def failed_batch(access, identities, *, transfer_waves):
+        assert identities == (first, later) and transfer_waves == 4
         attempts.append(identities)
         raise PersistenceUnavailableError('later span source failed')
 
     monkeypatch.setattr(type(context.pinned[1].source_view), 'read_native_evidence_spans',
                         lambda *_: None, raising=False)
     monkeypatch.setattr(native, 'open_admitted_native_evidence_spans', failed_batch)
-    assert read_selected(context, authorization, GM) == expected
-    assert len(attempts) == 1 and tuple(singles) == previous_singles
+    monkeypatch.setattr(native, 'open_admitted_native_text',
+                        lambda *_: pytest.fail('a refused batch must not reopen full sources'))
+    with pytest.raises(PersistenceUnavailableError, match='later span source failed'):
+        read_selected(context, authorization, GM)
+    assert len(attempts) == 1
 
 
 @pytest.mark.parametrize('recap', [False, True])
@@ -376,6 +360,13 @@ def test_refused_whole_support_only_reopens_a_nonrecap(lane, monkeypatch, recap)
     if recap:
         assert not reads and unavailable == (account.assertion_id,)
         assert not fallback
+        from apps.live_control_server.services.native_statement_clause_reads import _reopen_record
+        historical = _reopen_record(
+            context, grant(context, ids=(account.assertion_id,)), account.assertion_id, GM,
+            assertion=True,
+        )
+        assert historical.spans[0].text
+        assert fallback == list(lane.meta.evidence_ref_ids)
     else:
         assert reads[0].spans[0].text == BODY and not unavailable
         assert fallback == list(lane.meta.evidence_ref_ids)
@@ -958,10 +949,10 @@ def _ordinary_native_case(
         assert_source_grant()
         opened_with_grant.append(identity)
         return original_open(access,identity)
-    def batch_after_grant(access,identities):
+    def batch_after_grant(access,identities,**kwargs):
         assert_source_grant()
         opened_with_grant.extend(identities)
-        return original_batch(access,identities)
+        return original_batch(access,identities,**kwargs)
     monkeypatch.setattr(native_reads,'open_admitted_native_text',source_after_grant)
     monkeypatch.setattr(native_reads,'open_admitted_native_evidence_spans',batch_after_grant)
     original_head=lane.repo.get_head(world)
