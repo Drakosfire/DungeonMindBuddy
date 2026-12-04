@@ -545,9 +545,10 @@ def test_named_recap_search_interleaves_sources_before_candidate_cap(monkeypatch
 @pytest.mark.parametrize(
     'total, name_matches, chronological, promoted, excluded',
     [(34, 2, False, True, ()), (34, 4, False, False, ()), (34, 2, True, False, ()),
-     (32, 2, False, False, ()), (34, 2, False, False, (0, 1)), (34, 2, False, True, (33,))],
+     (32, 2, False, False, ()), (34, 2, False, False, (0, 1)), (34, 2, False, True, (33,)),
+     (35, 4, False, False, (34,))],
     ids=['rare-name-before-cutoff', 'common-name', 'chronology-first', 'complete-shortlist',
-         'fits-after-reservation-check', 'rare-match-outside-reservation'],
+         'fits-after-reservation-check', 'rare-match-outside-reservation', 'common-name-stays-common'],
 )
 def test_published_recap_search_prioritizes_rare_names_at_the_read_limit(
     monkeypatch, total, name_matches, chronological, promoted, excluded,
