@@ -46,7 +46,7 @@ def test_metadata_does_not_open_bodies_and_direct_read_refreshes_exact_source(la
     assert catalog.source.campaign_scope == catalog.source.session_scope == 'unestablished'
 
 
-def test_direct_batch_reuses_catalogs_and_builds_each_verified_result_once(lane, monkeypatch):
+def test_direct_batch_reuses_selection_indexes_and_builds_each_verified_result_once(lane, monkeypatch):
     from application_state.agent_conversation import native_corpus
 
     admit(lane)
@@ -59,22 +59,23 @@ def test_direct_batch_reuses_catalogs_and_builds_each_verified_result_once(lane,
         for item in list_admitted_native_text_sources(context.access).sources
     ]
     original_build = native_corpus.build_native_body_catalog
+    original_index = core._direct_source_index
     calls = []
 
-    def count_list(access):
-        calls.append('list')
-        return list_admitted_native_text_sources(access)
+    def count_index(access):
+        calls.append('index')
+        return original_index(access)
 
     def count_build(*args):
         calls.append('build')
         return original_build(*args)
 
-    monkeypatch.setattr(core, 'list_admitted_native_text_sources', count_list)
+    monkeypatch.setattr(core, '_direct_source_index', count_index)
     monkeypatch.setattr(native_corpus, 'build_native_body_catalog', count_build)
     with ExitStack() as scope:
         batch = core.DirectNativeSourceBatch(context, context.authority, scope)
         results = [batch.read(**selection) for selection in targets]
-    assert calls == ['list', 'list', 'build', 'build']
+    assert calls == ['index', 'index', 'build', 'build']
     monkeypatch.setattr(native_corpus, 'build_native_body_catalog', original_build)
     for (catalog, excerpt), selection in zip(results, targets, strict=True):
         assert catalog.source.revision.content_sha256 == selection['content_sha256']
@@ -87,11 +88,13 @@ def test_direct_batch_refreshes_admission_after_source_epoch_changes(lane, monke
     selection = target(context)
     epochs = []
 
-    def count_list(access):
-        epochs.append(access.source_view.epoch)
-        return list_admitted_native_text_sources(access)
+    original_index = core._direct_source_index
 
-    monkeypatch.setattr(core, 'list_admitted_native_text_sources', count_list)
+    def count_index(access):
+        epochs.append(access.source_view.epoch)
+        return original_index(access)
+
+    monkeypatch.setattr(core, '_direct_source_index', count_index)
     with ExitStack() as scope:
         batch = core.DirectNativeSourceBatch(context, context.authority, scope)
         first, _ = batch.read(**selection)

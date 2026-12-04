@@ -145,6 +145,40 @@ def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkey
     assert calls == ['managed'] and text == BODY
 
 
+def test_capture_validates_each_member_once_and_rejects_changed_bytes_before_naming(lane, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+    from apps.live_control_server.services import native_source_display as display
+    from dungeonmind.contracts.vnext.source import SourceArtifactV3
+
+    receipt = admit(lane)
+    prepared = owner.prepare_native_source_context(managed_world_id="managed", principal=GM,
+        repository=lane.repo, resolve_identity=lambda _: lane.bound)
+    open_batch = owner.open_admitted_native_text_batch
+
+    def read_changed(access, evidence_ids):
+        opened, = open_batch(access, evidence_ids)
+        return (opened.model_copy(update={"body_text": BODY + "\nChanged"}),)
+
+    with monkeypatch.context() as corrupt:
+        corrupt.setattr(owner, "open_admitted_native_text_batch", read_changed)
+        corrupt.setattr(display, "captured_source_presentation",
+            lambda *_: pytest.fail("Captured names before verifying the source bytes"))
+        with pytest.raises(ValueError, match="body differs from its source revision"):
+            capture(lane, prepared=prepared)
+
+    decode = SourceArtifactV3.model_validate_json
+    decoded = []
+
+    def count_artifact_validation(raw):
+        decoded.append(raw)
+        return decode(raw)
+
+    monkeypatch.setattr(SourceArtifactV3, "model_validate_json", count_artifact_validation)
+    member, = capture(lane, prepared=prepared).members
+    assert decoded == [member.artifact_json]
+    assert member.evidence_ref_id == receipt.bindings[0].evidence_ref_id
+
+
 def test_historical_catalog_bytes_remain_omitted_and_name_tampering_breaks_commitment(lane):
     import json
     from application_state.agent_conversation import native_corpus as corpus

@@ -31,6 +31,20 @@ class NativeCorpusAuthorityV1(Strict):
     role: Literal["gm"] = "gm"
 
 
+def verify_native_source_body(text: str, *, content_sha256: str,
+                              start_byte: int, end_byte: int, slice_sha256: str) -> None:
+    """Verify a captured body and its original UTF-8 access interval."""
+    body = text.encode("utf-8")
+    if sha256(body).hexdigest() != content_sha256 or end_byte > len(body):
+        raise ValueError("Native corpus body differs from its source revision")
+    if not 0 <= start_byte < end_byte:
+        raise ValueError("Native corpus original access interval differs")
+    selected = body[start_byte:end_byte]
+    selected.decode("utf-8", errors="strict")
+    if sha256(selected).hexdigest() != slice_sha256:
+        raise ValueError("Native corpus original access interval differs")
+
+
 class NativeCorpusMemberV1(Strict):
     """One authorized body with its original access interval, not a new fact."""
     artifact_json: str
@@ -85,14 +99,8 @@ class NativeCorpusMemberV1(Strict):
         return self
 
     def verify_body(self, text: str) -> None:
-        body = text.encode("utf-8")
-        if (sha256(body).hexdigest() != self.revision.content_sha256
-                or self.access_end_byte > len(body)):
-            raise ValueError("Native corpus body differs from its source revision")
-        selected = body[self.access_start_byte:self.access_end_byte]
-        selected.decode("utf-8", errors="strict")
-        if sha256(selected).hexdigest() != self.access_slice_sha256:
-            raise ValueError("Native corpus original access interval differs")
+        verify_native_source_body(text, content_sha256=self.revision.content_sha256,
+            start_byte=self.access_start_byte, end_byte=self.access_end_byte, slice_sha256=self.access_slice_sha256)
 
 
 @dataclass(frozen=True, slots=True)
