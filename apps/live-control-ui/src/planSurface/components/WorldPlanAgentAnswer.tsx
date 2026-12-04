@@ -155,10 +155,35 @@ export function isRetrievalBoilerplate(text: string) {
 
 export const noSupportedAnswer = "I couldn’t find an answer in the sources I checked.";
 
-function withoutRetrievalFooter(answer: string) {
-  const lines = answer.trimEnd().split("\n");
-  while (lines.length && isRetrievalBoilerplate(lines[lines.length - 1]!.trimEnd())) lines.pop();
-  return lines.join("\n").trimEnd() || noSupportedAnswer;
+const conflictQualification = "The retrieved evidence leaves a conflict unresolved.";
+
+function withoutRetrievalFooter(answer: string, displaySegments: readonly string[] | undefined, citations: readonly InlineAnswerCitation[]) {
+  const lines = answer.split("\n");
+  const protectedLines = new Set<number>();
+  if (displaySegments?.join("\n") === answer && citations.length) {
+    const cited = new Set(citations.map(citation => citation.segmentIndex));
+    let start = 0;
+    displaySegments.forEach((text, index) => {
+      const count = text.split("\n").length;
+      if (cited.has(index)) {
+        for (let line = start; line < start + count; line += 1) protectedLines.add(line);
+      }
+      start += count;
+    });
+  }
+  let removed = false;
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]!;
+    const text = line.trimEnd();
+    if (!text || text === conflictQualification) continue;
+    if (!isRetrievalBoilerplate(text)) break;
+    if (protectedLines.has(index)) continue;
+    // Keep the original offsets so an earlier citation or one in a subsequent
+    // qualification retains its position in the verified answer.
+    lines[index] = " ".repeat(line.length);
+    removed = true;
+  }
+  return removed ? lines.join("\n").trimEnd() || noSupportedAnswer : answer;
 }
 
 export const WorldPlanAgentAnswer = memo(function WorldPlanAgentAnswerView({ answer, conversationReply = false, className, allowedInternalLinks = [], displaySegments, inlineCitations = [] }: {
@@ -171,7 +196,9 @@ export const WorldPlanAgentAnswer = memo(function WorldPlanAgentAnswerView({ ans
   displaySegments?: readonly string[];
   inlineCitations?: readonly InlineAnswerCitation[];
 }) {
-  const displayedAnswer = conversationReply ? withoutRetrievalFooter(answer) : answer;
+  const displayedAnswer = useMemo(() => conversationReply
+    ? withoutRetrievalFooter(answer, displaySegments, inlineCitations) : answer,
+  [answer, conversationReply, displaySegments, inlineCitations]);
   const root = useMemo(() => {
     try { return parseMarkdownAst(displayedAnswer); } catch { return null; }
   }, [displayedAnswer]);
