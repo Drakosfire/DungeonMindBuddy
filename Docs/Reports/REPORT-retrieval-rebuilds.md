@@ -392,6 +392,24 @@ timings and selections limit this one production comparison. Keep the fixed
 proof of the removed work, and keep total latency qualification open.
 [Signed-in verification and joined host times](https://github.com/Drakosfire/DungeonMindBuddy/pull/5878#issuecomment-7405762212)
 
+### Backfill proves ancestry using historical links
+
+One retained-source publication added four proper Session 5 ranges. It walked
+543 parent links with 1.67 GB of stored Graph payload through the source root
+and took several minutes. The stored size describes the history. Wire traffic was unmeasured. The publisher uses the current Graph and the exact admission
+link. Intermediate Graph bodies did not contribute to the new ranges.
+[Production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5881#issuecomment-7406855954)
+
+Core #330 reads authenticated revision links during fresh PostgreSQL source
+extension. It retains full verification of the current Graph, the publishing
+parent, exact source bytes, and the full history for retry and outcome
+recovery. On a fixed local fixture, three alternating pairs computed identical
+receipts and rolled back. Historical body reads fell from 31 to zero and local
+publication median fell from 17.287 to 14.786 ms. The next production check is
+one retained-source expansion with exact reopens. User-turn speed remains a
+separate writer-off measurement.
+[Core implementation and review](https://github.com/Drakosfire/DungeonMind/pull/330)
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph
