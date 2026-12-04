@@ -963,6 +963,7 @@
       "tests/test_agent_context_trace_collector.py",
       "tests/test_agent_context_trace_consumer_postgres.py",
       "tests/test_agent_context_trace_projection.py",
+      "tests/test_trace_decision_projection.py",
       "tests/test_agent_context_trace_route.py",
       "tests/test_agent_context_trace_types.py",
       "tests/test_agent_conversation_context.py",

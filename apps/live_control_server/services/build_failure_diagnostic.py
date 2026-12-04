@@ -1,5 +1,5 @@
 """Private exception evidence; safe class/stage metadata is the only trace projection."""
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from hashlib import sha256
 import json
 import os
@@ -71,6 +71,11 @@ def failure_code(exc):
     """Only an exact host-owned failure gets an explanatory public code."""
     from .build_jev_writer import WriterCapacityError, WriterAccountingError
     from application_state.build_proposal.types import BuildComposeTargetMismatch
+    if type(exc) is ValueError and str(exc) == _MISSING_SOURCE_RECORD and any(
+        frame.f_code.co_name == 'pending_native_owner' and frame.f_code.co_filename.endswith('/build_pending_native.py')
+        for frame, _ in traceback.walk_tb(exc.__traceback__)
+    ):
+        return 'build_source_preparation_missing'
     if type(exc) is BuildComposeTargetMismatch and str(exc) == "build_compose_target_unavailable":
         return "build_compose_target_unavailable"
     current = exc
@@ -85,3 +90,57 @@ def failure_code(exc):
             return "build_source_name_missing"
         current = current.__cause__ or (None if current.__suppress_context__ else current.__context__)
     return "build_execution_exception"
+
+
+_MISSING_SOURCE_RECORD = 'Pending observation has no admitted native source settlement'
+
+
+def trace_stop_reason(trace):
+    """Classify one known historical failure without exposing private traceback text."""
+    if trace.terminal_status not in {'failed', 'interrupted'}:
+        return None
+    failure = next((event for event in reversed(trace.observations)
+                    if event.kind == 'failure' and event.phase != 'trace_capture'), None)
+    if failure is None:
+        return None
+    if failure.code == 'build_source_preparation_missing':
+        return 'source_preparation_missing'
+    if (failure.code, failure.stage, failure.exception_type) != (
+        'build_execution_exception', 'controller_validation', 'ValueError',
+    ) or failure.diagnostic_id is None:
+        return None
+
+    try:
+        with ExitStack() as stack:
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            directory = os.open(artifact_data_root(), flags)
+            stack.callback(os.close, directory)
+            for name in ('out', 'agent_failure_evidence'):
+                directory = os.open(name, flags, dir_fd=directory)
+                stack.callback(os.close, directory)
+            info = os.fstat(directory)
+            if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                return None
+            fd = os.open(f'{failure.diagnostic_id}.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                         dir_fd=directory)
+            with os.fdopen(fd, 'rb') as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
+                    return None
+                payload = stream.read(512 * 1024)
+        if sha256(payload).hexdigest() != failure.diagnostic_sha256:
+            return None
+        record = json.loads(payload)
+    except (OSError, ValueError):
+        return None
+
+    if not isinstance(record, dict) or any(record.get(key) != value for key, value in {
+        'schema': 'dmb_build_failure_diagnostic_v1', 'diagnostic_id': str(failure.diagnostic_id),
+        'turn_id': str(trace.turn_id), 'attempt': trace.attempt, 'stage': failure.stage,
+    }.items()):
+        return None
+    frames = record.get('traceback')
+    if (isinstance(frames, str) and frames.rstrip().endswith(f'\nValueError: {_MISSING_SOURCE_RECORD}')
+            and re.search(r'/build_pending_native\.py", line \d+, in pending_native_owner\n', frames)):
+        return 'source_preparation_missing'
+    return None

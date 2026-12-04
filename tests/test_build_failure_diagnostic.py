@@ -138,3 +138,24 @@ def test_harness_retains_capacity_diagnostic_at_context_preparation(tmp_path, mo
     assert registrations == [
         (("world", conversation_id), {"kind": "failure", "evidence_id": event["diagnostic_id"]}),
     ]
+
+
+def test_historical_stop_reason_requires_exact_private_record(tmp_path, monkeypatch):
+    from apps.live_control_server.services.build_failure_diagnostic import trace_stop_reason
+
+    monkeypatch.setattr('apps.live_control_server.services.build_failure_diagnostic.artifact_data_root', lambda: tmp_path)
+    turn_id = uuid4()
+    source = "def pending_native_owner():\n    raise ValueError('Pending observation has no admitted native source settlement')"
+    namespace = {}
+    exec(compile(source, '/app/build_pending_native.py', 'exec'), namespace)
+    with pytest.raises(ValueError) as failure:
+        namespace['pending_native_owner']()
+    saved = store_failure(failure.value, stage='controller_validation', turn_id=turn_id, attempt=1)
+    event = TraceFailure(code='build_execution_exception', phase='delivery', sequence=0, elapsed_ms=3619, **saved)
+    trace = SimpleNamespace(terminal_status='interrupted', observations=[event], turn_id=turn_id, attempt=1)
+    assert trace_stop_reason(trace) == 'source_preparation_missing'
+    trace.attempt = 2
+    assert trace_stop_reason(trace) is None
+    trace.attempt = 1
+    trace.observations = [event.model_copy(update={'diagnostic_sha256': '0' * 64})]
+    assert trace_stop_reason(trace) is None
