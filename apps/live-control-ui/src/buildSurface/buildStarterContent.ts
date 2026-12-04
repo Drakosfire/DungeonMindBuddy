@@ -13,7 +13,7 @@ const starterMarkdown = [
   "| Clue | Where to find it |\n| --- | --- |\n| A brass key | Under the loose stair |\n| A trail of wax | From the lantern to the cellar |",
   [
     "> [!GM-NOTE] How to write a Rules block",
-    "> In **Bring existing notes**, enter these two consecutive lines in the Markdown field. Keep the `>` at the start of each line.",
+    "> Choose **Import** in the Build toolbar and enter these two consecutive lines in the Markdown field. Keep the `>` at the start of each line.",
     ">",
     `> \`${rulesMarker}\`\\`,
     `> \`${rulesText}\``,

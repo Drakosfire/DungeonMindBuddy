@@ -135,7 +135,6 @@ export function BuildDocumentCreateControl({
     const open = (event: Event) => {
       if (disabled || creating) return;
       const action = (event as CustomEvent<BuildStudioAction>).detail;
-      if (action === "import") openImport();
       if (typeof action === "object" && action.kind === "save-draft") {
         const { draft, worldId } = action;
         const draftTitle = draft.title.trim() || "Untitled page";

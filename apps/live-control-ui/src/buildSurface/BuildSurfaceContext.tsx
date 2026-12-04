@@ -59,7 +59,7 @@ export type BuildSurfaceContextProps = Pick<
   | "destinationOptions"
   | "suggestedDestinationValue"
   | "suggestedCreateCampaignId"
-> & { extractionTargetRef?: Ref<HTMLDivElement>; documentHeaderHost?: HTMLDivElement | null };
+> & { extractionTargetRef?: Ref<HTMLDivElement>; documentHeaderHost?: HTMLDivElement | null; draftActionsRef?: Ref<HTMLDivElement> };
 
 export function BuildSurfaceContext({
   activeRecord,
@@ -86,6 +86,7 @@ export function BuildSurfaceContext({
   suggestedCreateCampaignId,
   extractionTargetRef,
   documentHeaderHost,
+  draftActionsRef,
 }: BuildSurfaceContextProps) {
   const session = useOptionalMarkdownCanvasSession();
   const [relationshipsHost,setRelationshipsHost]=useState<HTMLDivElement|null>(null);
@@ -198,6 +199,7 @@ export function BuildSurfaceContext({
             onRetryImport={importError ? retryImportSource : undefined}
             disabled={documentMutationBusy}
           />
+          {draftActionsRef && <div ref={draftActionsRef} style={{ display: "contents" }} />}
           {activeDocumentId && liveRecord ? (
             <>
               <span data-testid="build-canvas-title" hidden>
@@ -294,6 +296,7 @@ export function BuildSurfaceContext({
       destinationOptions,
       displayTitle,
       documentHeaderHost,
+      draftActionsRef,
       extractionTargetRef,
       documentClass,
       documentMutationBusy,

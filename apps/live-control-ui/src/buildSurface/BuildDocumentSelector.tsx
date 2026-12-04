@@ -11,7 +11,6 @@ import { deleteBuildStatblock, listPdfStatblockReviews, listWorldMechanicsAssoci
 import { buildSavedStatblockHref, readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
 import type { WorkspaceDocumentRecord } from "../api/types";
 import { formatReviewCampaignLabel } from "../graphLens/sessionCampaignContext";
-import { BUILD_STUDIO_ACTION, type BuildStudioAction } from "./buildStudioActions";
 import "./buildDocumentPicker.css";
 import {
   BUILD_KNOWN_CAMPAIGN_IDS,
@@ -66,13 +65,6 @@ export function BuildDocumentSelector({
 }: BuildDocumentSelectorProps) {
   const guest = guestBuildActive();
   const pickerOpener = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    const open = (event: Event) => {
-      if ((event as CustomEvent<BuildStudioAction>).detail === "open") trigger.current?.click();
-    };
-    window.addEventListener(BUILD_STUDIO_ACTION, open);
-    return () => window.removeEventListener(BUILD_STUDIO_ACTION, open);
-  }, []);
   const selectedWorld = useSelectedWorld();
   const [query, setQuery] = useState("");
   const [catalogRequestedFor, setCatalogRequestedFor] = useState<string | null>(null);

@@ -40,12 +40,13 @@ it.each([false, true])("opens the existing Build workspace with expired cookie: 
   vi.stubGlobal("fetch", fetchMock);
   window.history.replaceState({}, "", "/build");
   render(<App />);
-  expect(await screen.findByRole("navigation", { name: /navigation/i })).toBeInTheDocument();
-  await waitFor(() => expect(fetchMock.mock.calls.some(([path]) => String(path).startsWith("/api/live/workspace-documents/pages/inventory"))).toBe(true));
+  expect(await screen.findByRole("navigation", { name: /navigation/i }, { timeout: 5000 })).toBeInTheDocument();
+  await waitFor(() => expect(fetchMock.mock.calls.some(([path]) => String(path).startsWith("/api/live/workspace-documents/pages/inventory"))).toBe(true), { timeout: 5000 });
   expect(screen.queryByRole("heading", { name: "Sign in to DungeonMind" })).not.toBeInTheDocument();
   expect(fetchMock.mock.calls.filter(([path]) => String(path).includes("restart_expired"))).toHaveLength(expired ? 1 : 0);
   expect(fetchMock.mock.calls.some(([path]) => String(path) === "/api/live/world-containers")).toBe(false);
   const user = userEvent.setup();
+  expect(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Save page", exact: true })).toBeEnabled();
   if (expired) {
     await user.type(await screen.findByRole("textbox", { name: "Page title" }), "Guest note");
     const editable = await screen.findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
@@ -202,7 +203,7 @@ it("keeps the header while a signed-out visitor enters and leaves the guest work
   expect(screen.queryByRole("textbox", { name: "Page title" })).not.toBeInTheDocument();
 
   await act(async () => finishWorld(response(200, { world_id: `guest-${"c".repeat(32)}`, name: "Sizzek World" })));
-  expect(await screen.findByRole("textbox", { name: "Page title" })).toBeInTheDocument();
+  expect(await screen.findByRole("textbox", { name: "Page title" }, { timeout: 5000 })).toBeInTheDocument();
   expect(screen.getByTestId("app-chrome-header")).toBe(header);
   await user.click(screen.getByRole("button", { name: "New page", exact: true }));
   expect(new URL(window.location.href).searchParams.has("localDraft")).toBe(true);

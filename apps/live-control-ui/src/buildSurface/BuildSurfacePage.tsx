@@ -33,6 +33,7 @@ export function BuildSurfacePage() {
   const controller = useBuildWorkspaceDocumentController();
   const [extractionTarget, setExtractionTarget] = useState<HTMLDivElement | null>(null);
   const [documentHeader, setDocumentHeader] = useState<HTMLDivElement | null>(null);
+  const [draftActionsHost, setDraftActionsHost] = useState<HTMLDivElement | null>(null);
   const [reviewTarget, setReviewTarget] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -154,8 +155,8 @@ export function BuildSurfacePage() {
         </MarkdownCanvasSessionProvider>
       ) : (
         <>
-          <BuildSurfaceContext {...controller} />
-          <BuildEmptyLanding key={draftKey} draftScope={draftKey} worldId={draftWorldId} focusTitle={Boolean(localDraftId)}
+          <BuildSurfaceContext {...controller} draftActionsRef={setDraftActionsHost} />
+          <BuildEmptyLanding key={draftKey} draftScope={draftKey} worldId={draftWorldId} focusTitle={Boolean(localDraftId)} actionsHost={draftActionsHost}
             loadStatus={controller.loadStatus} saving={controller.creating || controller.switching} />
           <BuildReferenceCapability documentId={null} />
         </>
