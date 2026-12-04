@@ -71,6 +71,8 @@ export function ConversationDock({
   const fullscreenButton = useRef<HTMLButtonElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const drag = useRef<{ y: number; height: number; pointerId: number } | null>(null);
+  const [floatOffset, setFloatOffset] = useState({right: 0, bottom: 0});
+  const moving = useRef<{pointerId: number; x: number; y: number; right: number; bottom: number} | null>(null);
   const [localExpanded, setExpanded] = useState(initialExpanded);
   const expanded = controlledExpanded ?? localExpanded;
   const previousExpanded = useRef(expanded);
@@ -91,6 +93,11 @@ export function ConversationDock({
   const preferredHeight = narrowWorkspace || effectivePlacement === "bottom"
     ? Math.round((containerHeight ?? 680) * 0.62) : 640;
   const height = Math.max(floor, Math.min(ceiling, requestedHeight ?? preferredHeight));
+
+  const canMoveFloat = hasReader && effectivePlacement === "float" && expanded && !fullscreen;
+  useLayoutEffect(() => {
+    if (!canMoveFloat) moving.current = null;
+  }, [canMoveFloat]);
 
   useLayoutEffect(() => {
     const element = root.current;
@@ -173,6 +180,58 @@ export function ConversationDock({
     setResizing(false);
   }
 
+  function floatBounds() {
+    const workspace = root.current?.getBoundingClientRect();
+    const dock = conversationRegion.current?.getBoundingClientRect();
+    if (!workspace || !dock) return null;
+    return {
+      right: Math.max(0, workspace.right - dock.right - 16),
+      bottom: Math.max(0, workspace.bottom - dock.bottom - 16),
+      maxRight: Math.max(0, workspace.width - dock.width - 32),
+      maxBottom: Math.max(0, workspace.height - dock.height - 32),
+    };
+  }
+
+  function moveFloat(right: number, bottom: number) {
+    const bounds = floatBounds();
+    if (bounds) setFloatOffset({
+      right: Math.max(0, Math.min(bounds.maxRight, right)),
+      bottom: Math.max(0, Math.min(bounds.maxBottom, bottom)),
+    });
+  }
+
+  function startMove(event: PointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0 || event.isPrimary === false || moving.current) return;
+    const bounds = floatBounds();
+    if (!bounds) return;
+    moving.current = {pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      right: bounds.right, bottom: bounds.bottom};
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+
+  function dragFloat(event: PointerEvent<HTMLButtonElement>) {
+    const start = moving.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    moveFloat(start.right + start.x - event.clientX, start.bottom + start.y - event.clientY);
+  }
+
+  function finishMove(event: PointerEvent<HTMLButtonElement>) {
+    if (moving.current?.pointerId !== event.pointerId) return;
+    moving.current = null;
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture?.(event.pointerId);
+  }
+
+  function moveFloatWithKeyboard(event: KeyboardEvent<HTMLButtonElement>) {
+    const directions: Record<string, [number, number] | undefined> = {ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]};
+    const direction = directions[event.key];
+    if (!direction && event.key !== "Home") return;
+    event.preventDefault();
+    const bounds = floatBounds();
+    if (!bounds) return;
+    if (event.key === "Home") moveFloat(0, 0);
+    else if (direction) moveFloat(bounds.right + 24 * direction[0], bounds.bottom + 24 * direction[1]);
+  }
+
   function toggleFullscreen() {
     scrollPosition.current = messageRegion.current?.scrollTop ?? 0;
     setFullscreen(!fullscreen);
@@ -201,6 +260,8 @@ export function ConversationDock({
   const variables = {
     ...style,
     "--conversation-dock-height": `${height}px`,
+    "--conversation-dock-float-right": `${floatOffset.right}px`,
+    "--conversation-dock-float-bottom": `${floatOffset.bottom}px`,
   } as CSSProperties;
 
   return (
@@ -214,6 +275,14 @@ export function ConversationDock({
           <span aria-hidden="true" />
         </button>
         <header className="conversation-dock__header">
+          {canMoveFloat &&
+            <button type="button" className="conversation-dock__move" aria-label="Move conversation"
+              aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home"
+              title="Drag to move. Use arrow keys when focused. Home resets the position."
+              onPointerDown={startMove} onPointerMove={dragFloat} onPointerUp={finishMove}
+              onPointerCancel={finishMove} onLostPointerCapture={finishMove} onKeyDown={moveFloatWithKeyboard}>
+              <span aria-hidden="true">⠿</span> Move
+            </button>}
           {showTitle && <strong>{title}</strong>}
           <div className="conversation-dock__actions">{headerActions}
             <details ref={menu} className="conversation-dock__menu" aria-label="Conversation options" onToggle={event => setMenuOpen(event.currentTarget.open)}>

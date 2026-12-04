@@ -359,3 +359,36 @@ it("keeps the session selection when storage reads succeed but writes fail", () 
  fireEvent(window,new StorageEvent('storage',{key:'buddy.conversation.placement'}));
  expect(view.container.firstChild).toHaveAttribute('data-placement','side');
 })
+
+it("moves Float within the workspace by pointer or keyboard without replacing the draft", () => {
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  const view = render(<ConversationDock reader="Page" initialExpanded fullscreenEnabled
+    messages="Reply" composer={<textarea aria-label="Draft" defaultValue="Keep this" />} />);
+  const dock = view.container.firstElementChild as HTMLElement;
+  const conversation = dock.querySelector<HTMLElement>(".conversation-dock__conversation")!;
+  const draft = screen.getByLabelText("Draft");
+  const offset = (axis: "right" | "bottom") => Number.parseInt(dock.style.getPropertyValue(`--conversation-dock-float-${axis}`), 10);
+  vi.spyOn(dock, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 800));
+  vi.spyOn(conversation, "getBoundingClientRect").mockImplementation(
+    () => new DOMRect(584 - offset("right"), 304 - offset("bottom"), 400, 480),
+  );
+  fireEvent.click(screen.getByTitle("Conversation options"));
+  fireEvent.click(screen.getByRole("button", {name: "Float", exact: true}));
+  const handle = screen.getByRole("button", {name: "Move conversation"});
+  fireEvent.pointerDown(handle, {button: 0, clientX: 600, clientY: 350});
+  fireEvent.pointerMove(handle, {clientX: 450, clientY: 245});
+  expect([offset("right"), offset("bottom")]).toEqual([150, 105]);
+  fireEvent.pointerMove(handle, {clientX: -200, clientY: -200});
+  expect([offset("right"), offset("bottom")]).toEqual([568, 288]);
+  fireEvent.pointerCancel(handle);
+  fireEvent.pointerMove(handle, {clientX: 600, clientY: 350});
+  expect([offset("right"), offset("bottom")]).toEqual([568, 288]);
+  fireEvent.keyDown(handle, {key: "ArrowDown"});
+  expect(offset("bottom")).toBe(264);
+  fireEvent.keyDown(handle, {key: "Home"});
+  expect([offset("right"), offset("bottom")]).toEqual([0, 0]);
+  fireEvent.click(screen.getByRole("button", {name: "Expand conversation fullscreen"}));
+  expect(screen.queryByRole("button", {name: "Move conversation"})).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Draft")).toBe(draft);
+  expect(draft).toHaveValue("Keep this");
+});

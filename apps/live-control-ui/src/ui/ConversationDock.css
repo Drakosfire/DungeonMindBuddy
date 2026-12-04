@@ -126,6 +126,20 @@
   max-block-size: calc(100% - 32px);
   z-index: 5;
 }
+.conversation-dock.has-reader[data-placement="float"].is-expanded:not(.is-fullscreen) > .conversation-dock__conversation {
+  inset-inline-end: auto;
+  right: calc(16px + min(var(--conversation-dock-float-right), max(0px, 100% - 32px - var(--conversation-dock-column-width))));
+  bottom: calc(16px + min(var(--conversation-dock-float-bottom), max(0px, 100% - 32px - var(--conversation-dock-height))));
+}
+.conversation-dock.has-reader[data-placement="float"].is-narrow.is-expanded:not(.is-fullscreen) > .conversation-dock__conversation { right: 16px; }
+.conversation-dock .conversation-dock__header .conversation-dock__move {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  white-space: nowrap;
+}
+.conversation-dock .conversation-dock__header .conversation-dock__move:active { cursor: grabbing; }
+
 .conversation-dock.has-reader[data-placement="side"].is-expanded:not(.is-fullscreen) > .conversation-dock__reader {
   inline-size: calc(100% - var(--conversation-dock-column-width) - 32px);
 }
