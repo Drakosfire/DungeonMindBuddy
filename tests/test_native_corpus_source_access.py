@@ -525,6 +525,8 @@ def test_named_recap_search_interleaves_sources_before_candidate_cap(monkeypatch
 
     left = SimpleNamespace(evidence_ref_ids={f'a{i:02d}' for i in range(64)})
     right = SimpleNamespace(evidence_ref_ids={f'b{i:02d}' for i in range(65)})
+    evidence = SimpleNamespace(domain_metadata=())
+    scoped_access = SimpleNamespace(parsed=SimpleNamespace(get_evidence=lambda _: evidence))
     sample = SimpleNamespace(text='A published passage.', pin=SimpleNamespace(
         evidence_ref_id='a00', source_artifact_id='a', source_revision_id='revision', start_byte=1, end_byte=21))
 
@@ -535,9 +537,61 @@ def test_named_recap_search_interleaves_sources_before_candidate_cap(monkeypatch
 
     monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_batch)
     monkeypatch.setattr(core, '_registered_recap_passage', lambda prepared, source, passage: passage)
-    passages, incomplete = core._capture_named_recap_passages(None, None, {'a': left, 'b': right})
+    passages, incomplete = core._capture_named_recap_passages(None, scoped_access, {'a': left, 'b': right})
     assert passages == (sample,)
     assert incomplete
+
+
+@pytest.mark.parametrize(
+    'total, name_matches, chronological, promoted',
+    [(34, 2, False, True), (34, 4, False, False), (34, 2, True, False), (32, 2, False, False)],
+    ids=['rare-name-before-cutoff', 'common-name', 'chronology-first', 'complete-shortlist'],
+)
+def test_published_recap_search_prioritizes_rare_names_at_the_read_limit(
+    monkeypatch, total, name_matches, chronological, promoted,
+):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from apps.live_control_server.services import native_source_candidate_scope
+
+    access = object()
+    transfer_budget = object()
+    pair = ('artifact', 'revision')
+    source = SimpleNamespace(source_revision=SimpleNamespace(content_sha256='source-digest'))
+    refs = tuple(f'passage-{index}' for index in range(total))
+    names = set(refs[-name_matches:])
+    matches = tuple(SimpleNamespace(
+        pin=SimpleNamespace(evidence_ref_id=ref, source_artifact_id=pair[0], source_revision_id=pair[1]),
+        matched_terms=('mara',) if ref in names else ('old', 'ruins'),
+    ) for ref in refs)
+    operations = []
+
+    def search(scoped_access, candidates, tokens, **_):
+        operations.append('nominate')
+        assert scoped_access is access and candidates == refs
+        assert {'mara', 'ruins'} <= set(tokens)
+        return SimpleNamespace(matches=matches, complete=True)
+
+    def open_passages(_prepared, scoped_access, by_ref, order, *, reserve_transfer):
+        operations.append('open')
+        assert scoped_access is access and reserve_transfer is transfer_budget
+        assert all(by_ref[ref] is source for ref in order)
+        return order, True
+
+    if chronological:
+        monkeypatch.setattr(native_source_candidate_scope, 'chronological_passage_handles', lambda *_: {refs[-1]})
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    monkeypatch.setattr(core, '_open_recap_passages', open_passages)
+    passages, incomplete = core._search_published_recaps(
+        SimpleNamespace(source_presentation={}), access, {pair: (source, refs, True)},
+        'What did Mara see in the old ruins?', reserve_transfer=transfer_budget,
+    )
+
+    ordered = refs[-name_matches:] + refs[:-name_matches] if promoted else refs
+    if chronological:
+        ordered = refs[-1:] + refs[:-1]
+    assert passages == ordered[:32]
+    assert incomplete is (total > 32)
+    assert operations == ['nominate', 'open']
 
 
 def test_selected_body_excerpt_outside_original_evidence_interval_is_distinct(lane):

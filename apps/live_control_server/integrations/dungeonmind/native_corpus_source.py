@@ -626,7 +626,9 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, res
         MAX_NATIVE_SPAN_SEARCH_TERMS, MAX_NATIVE_TEXT_PASSAGE_WAVES,
     )
     from application_state.agent_conversation.corpus_source_search import terms
-    from ...services.native_source_candidate_scope import chronological_passage_handles
+    from ...services.native_source_candidate_scope import (
+        chronological_passage_handles, rare_named_section_handles,
+    )
 
     query = terms(user_text)
     tokens = tuple(term for term in query if len(term) <= 64)[:MAX_NATIVE_SPAN_SEARCH_TERMS]
@@ -653,8 +655,12 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, res
     hits = {match.pin.evidence_ref_id: set(match.matched_terms) for match in result.matches}
     addresses = {match.pin.evidence_ref_id: (match.pin.source_artifact_id, match.pin.source_revision_id)
                  for match in result.matches}
-    chronology = chronological_passage_handles(user_text, hits, addresses, displays)
-    prioritized = sorted(result.matches, key=lambda match: match.pin.evidence_ref_id not in chronology)
+    priority = chronological_passage_handles(user_text, hits, addresses, displays)
+    if not priority and len(result.matches) > MAX_NATIVE_SPAN_SEARCH_MATCHES:
+        priority = rare_named_section_handles(user_text, hits)
+    prioritized = result.matches
+    if priority:
+        prioritized = sorted(prioritized, key=lambda match: match.pin.evidence_ref_id not in priority)
     selected = tuple(match.pin.evidence_ref_id for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
     incomplete |= not result.complete or len(selected) != len(result.matches)
     if not selected:
