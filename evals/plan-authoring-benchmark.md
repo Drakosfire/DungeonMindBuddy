@@ -392,9 +392,10 @@ and which passage opens from its inline citation.
 1. **Reported question.** Send “Check the recps, the page is named Tower Salvage Exchange, what is it called in the recaps.” Start with a fresh chat. Keep the typo as part of the regression.
 2. **Independent wording.** In a separate fresh chat, ask “I remember the business being called Wizard’s Tower Exchange or Tower Salvage Exchange. Which wording was actually used in the records of what happened at the table? Check the World’s source material and cite a passage that actually names it. Leave the page as it is.” Future runs should vary the wording and include an unseen question about a different name or fact, with its answer checked against the source before running it.
 3. **Reuse control.** After a successful lookup, ask “Using only what you already read in this conversation about the Exchange, state the recorded name and session number in one sentence. Do not search or open any new sources.”
+4. **Contextual recheck.** Start with the reported question and a prior reply that named the open page but did not find a recap passage. Then send “Check again” without restating the subject. Judge it as a fresh lookup of the same Exchange name in played records. A source read only counts toward success if the admitted writer context contains the supporting passage and the answer cites it.
 
-Score the opening as discussion in all three cases. The two research requests
-must select `source_lookup`, open published evidence, and cite a passage that
+Score the opening as discussion in all four cases. The research requests,
+including the contextual recheck, must select `source_lookup`, open published evidence, and cite a passage that
 actually answers the question. The page title alone does not establish the
 recorded wording. The reuse control must select `anchored`, keep the prior
 attribution, and add zero search or source-open operations. Fail any case that
@@ -415,6 +416,15 @@ with zero new source operations. The original question was inspected as a saved
 reply after deployment. An exact fresh replay and a different-fact holdout
 remain to be run. Record scope, source reads, citation reopening, and rendered
 answer separately so a correct opening decision cannot mask a retrieval miss.
+
+The signed-in contextual recheck selected `source_lookup` and completed in
+43.9 seconds. The controller reported `controller_finished_with_gaps` at 32.9
+seconds. The writer started at 35.6 seconds and received 20 selected excerpts,
+which missed the Session 30 passage. Score this as failed evidence acquisition
+despite correct scope and successful delivery. In browser runs, record
+send-to-visible submitted turn, first readable prose, terminal receipt and
+saved answer separately. The supplied server trace cannot establish when the
+browser first painted or how smoothly it presented the stream.
 [Routing change](https://github.com/Drakosfire/DungeonMindBuddy/pull/5951) ·
 [Reply presentation change](https://github.com/Drakosfire/DungeonMindBuddy/pull/5950)
 
