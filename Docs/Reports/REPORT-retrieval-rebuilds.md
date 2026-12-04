@@ -1143,13 +1143,44 @@ seeding the allowance with the first lexical pass rejected 10 prior range
 requests in Q03, 12 in Q06 and 11 in Q08. They were exact supports for 26, 30
 and 18 previously returned assertions respectively. The check ends before
 requalification, replacement, and writer admission. Keep the order unchanged
-until a candidate qualifies both proof sets
-and the writer packet under the same limit. Preserve grant-before-read and
+in production until a candidate qualifies both proof sets and the writer
+packet under the same limit. Preserve grant-before-read and
 unfinished-grant recovery at each owner, and leave request-owned Plan opening
 discovery at its existing boundary. Address the shortlist exclusions and
 geometry gaps at their owners. Keep the full cohort gate and use a case failure
 to record a missing packet while continuing independent cases.
 [Shared driver](../../apps/live_control_server/services/plan_jev_driver.py) · [Graph object expansion](../../apps/live_control_server/services/native_object_navigation.py) · [Independent include votes](../../src/application_state/agent_conversation/jev_retrieval_contract.py)
+
+##### Account for what the pre-search reads contribute
+
+The ordered pre-search capture contains 566 distinct exact transfers across
+Q03, Q06 and Q08. Eleven transfers totaling 8,397 bytes lack a matching
+successful Graph or direct observation at that boundary. Dropping just those
+11 from the held allowance recovers zero of the five blocked witnesses.
+Almost all the exact ranges appear in the authenticated writer citation
+readback. That establishes their presence, while the required evidence audit
+tests what the reply needed. [Held prefix and writer readback](evidence/shared-recap-mixed-ballot-prefix-use-9df62ec3bdf.json)
+
+| Case | Exact prefix transfers / exact matches in writer citation reopens | Writer assertion handles with displaced support | Required items in retained packet / held after displacement / held plus lexical ranges |
+| --- | ---: | ---: | ---: |
+| Q03 | 179 / 175 | 28 | 0 / 0 / 3 |
+| Q06 | 184 / 181 | 30 | 4 / 4 / 5 |
+| Q08 | 203 / 200 | 18 | 4 / 4 / 5 |
+
+The projection holds authority, passage identity and the per-recap limits
+fixed. It starts with the authenticated writer frame and removes a citation
+handle when seeding the captured lexical ranges before the original prefix
+displaces its exact support. It then measures the available evidence if the
+controller carries the new ranges forward. The same first ballot selected
+all three early read groups in each case. This qualifies a scoped ordering
+candidate and identifies what evidence it can displace. A selected
+Graph object can contain the only useful support for a different question.
+Require actual Jev selection, exact writer citation reopening and held timing
+on the changed ordinary route before treating this as a quality or speed gain.
+Before verified writer-ready, the held Graph support-open intervals occupied
+321, 384 and 611 ms by interval union on the three local host traces. The
+source-materialization intervals occupied 1,184, 1,438 and 1,093 ms. These
+measure the owning components. Measure the combined critical path separately.
 
 ##### Rank direct recap passages before transfer
 

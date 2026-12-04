@@ -89,6 +89,12 @@ ranges. When the ordinary published shortlist would exceed 32 ranges, use
 the existing rare-name priority on the matched terms before opening text.
 Preserve any established chronological ordering and keep the same read limit.
 [Held shortlist comparison](../Reports/REPORT-retrieval-rebuilds.md#use-named-evidence-before-the-published-passage-cutoff)
+On the held recap-cap candidate, when an acknowledged ballot selects both a
+fresh corpus search and fresh native Graph records, settle that search before
+issuing the first Graph grant. Both reads keep their own grant and observation.
+Previously settled choices and request-owned opening discovery retain their
+existing owners. Retain partial results and verify both kinds of evidence in
+the final packet. [Held mixed-ballot allocation](../Reports/REPORT-retrieval-rebuilds.md#account-for-what-the-pre-search-reads-contribute)
 Count acquired recap bytes across all source and Graph reads in the
 turn. Qualify evidence survival and exact reopening as well as the removed
 reads. Moving the same scan into PostgreSQL increased fixed-input nomination

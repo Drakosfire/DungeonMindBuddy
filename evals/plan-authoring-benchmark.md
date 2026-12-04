@@ -45,6 +45,8 @@ Published recap geometry uses bounded term nomination in the default ordinary so
 
 The [published recap shortlist check](../tests/test_native_corpus_source_access.py) preserves rare explicit name matches before text acquisition on a truncated search. Chronological and complete shortlists retain their order. Verify one nomination and one bounded open with the same transfer authority and explicit partial coverage.
 
+The [mixed Graph and corpus check](../tests/test_native_direct_source_selection.py) settles an acknowledged corpus search before the first fresh Graph grant on the cap candidate. Both acquisitions bind the same producing ballot and preserve exact citations. A pending search refuses a new offer and a settled search disappears from the remaining work. The [unresolved Graph control](../tests/test_surface_native_build_ordinary.py) confirms that a pending Graph grant starts neither another Core read nor an early search.
+
 The [ordinary Plan ballot check](../tests/test_agent_native_corpus_sources.py) keeps a bounded published passage alongside stronger legacy lexical matches. It exercises selection through the actual opening Jev request, one authorized passage read, and exact citation reopening.
 
 The [anchored current-page edit control](right-action-decision-benchmarks.md#3-anchored-evidence-enforcement) separates optional page opens from catalog and Graph discovery. A resolved anchored edit skips optional saved-page opens. The complete zero-read workflow still needs evidence.
