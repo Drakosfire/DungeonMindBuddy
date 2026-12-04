@@ -19,10 +19,10 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
     from tests.test_native_plan_assertions import install_passage_reader
     install_passage_reader(monkeypatch, view_type, requested)
     batch = view_type.read_native_evidence_spans
-    def read_passages(view, keys, *, allow, verify_body_digest, transfer_waves):
+    def read_passages(view, keys, *, allow, transfer_waves):
         assert transfer_waves in (1, 4)
         # The memory fixture loads verified source records to simulate bounded reads.
-        return batch(view, keys, allow=allow, verify_body_digest=True, transfer_waves=4)
+        return batch(view, keys, allow=allow, transfer_waves=4)
     monkeypatch.setattr(view_type, 'read_native_evidence_spans', read_passages)
     def reopen(view, pin, *, allow):
         from dungeonmind.application.vnext.ports import StoredNativeTextSpan

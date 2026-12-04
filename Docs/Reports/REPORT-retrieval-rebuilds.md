@@ -510,6 +510,50 @@ prepared ranges. Candidate survival under the live limits, passage
 acquisition across read owners, packet coverage, and dispatch-to-ready
 latency still need ordinary-path evidence. [Passage-only design](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps)
 
+Core #331 merged at `3875058b23746d86a58b5c2ea61b486e0b57d42b`. On the
+fixed 48-source synthetic case, the published-term reader returned the same
+432 ordered nominations as the slice reader. It extracted zero source
+bytes where the slice reader examined 422,796 bytes. Median repeat time
+was **29.612 → 22.370 ms**. This isolates Core nomination under a shared
+qualification path. Exact selected reads still verify source and slice
+digests. [Core implementation and evidence](https://github.com/Drakosfire/DungeonMind/pull/331)
+
+For Buddy adoption, apply Core migration `0025_native_span_terms` from
+the exact landed source tree to the WorldGraph authority. The Buddy
+dependency wheel does not contain Core's migrations. Prepare the retained
+published pins under the serving interpreter's Unicode term policy and
+confirm the runtime role can read the derived rows before switching Buddy's
+pin. Check both missing metadata and current authority through discovery
+and exact reopen. [Core cutover contract](https://github.com/Drakosfire/DungeonMind/blob/3875058b23746d86a58b5c2ea61b486e0b57d42b/Docs/Handoffs/HANDOFF-RETRIEVAL-core-event-passage-read.md#prepare-retained-passages-before-consumer-cutover)
+
+The [preparation command](../../scripts/prepare_published_recap_terms.py)
+pins the current Graph and source epoch, discovers published recap passage
+proofs, and emits a preparation digest. Apply that digest with the serving
+Python and runtime role. The command uses Core's exact-pin preparation and
+checks a literal nomination and exact reopen for each source with searchable
+terms. It emits counts and identifiers for the authority, while source text
+stays in the process. The current serving reader found **12 passages in two
+sources** at `rev:411f545f871957f493621ed3e7e98662`, epoch 1234. This covers
+already published passages. It authorizes no broader corpus publication.
+
+The isolated migration rehearsal started on `0024_selective_read_projection`
+with two published recaps and four proper passages. The generated Core DDL
+applied atomically with `SELECT`, `INSERT` and `UPDATE` on the derived table
+for `dmb_graph_runtime`. The current reader returned identical exact hits
+after migration. Preparation refused a changed plan, produced identical
+results on retry, preserved the Graph head and source epoch, and gave the new
+reader the same exact hits and reopens. The disposable database was removed.
+
+Production WorldGraph advanced to `0025_native_span_terms` while Buddy
+continued serving on its existing image. Preparation under `dmb_graph_runtime`
+wrote terms for all 12 pinned passages. Both sources produced a literal
+nomination and an exact reopen under the same Graph revision and epoch.
+The release candidate's ordinary Build and Plan published-recap tests and
+Play selected-source control passed with fixed provider responses in one
+owned App clone. These checks qualify the cutover boundary and leave
+production turn latency to the ordinary serving trace.
+[Production preparation receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5887#issuecomment-7410267463)
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph
