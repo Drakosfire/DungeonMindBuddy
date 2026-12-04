@@ -7522,7 +7522,7 @@ export function WorldPlanAgentConversation({
         <span aria-hidden="true">{open ? "▾" : "▸"}</span> Retrieval trail
       </button>
       <div id={panelId} hidden={!open}>
-        {awaitingSavedRetrieval && <p role="status">Connection interrupted. Buddy is checking for the saved reply.</p>}
+        {awaitingSavedRetrieval && <p role="status">Connection interrupted. Showing retrieval events received so far.</p>}
         {open && <LiveRetrieval frames={liveRetrieval.frames} />}
       </div>
     </div>;
