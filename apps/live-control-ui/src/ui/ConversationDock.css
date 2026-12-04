@@ -79,6 +79,8 @@
 
 .conversation-dock__actions { display: flex; gap: 0.25rem; margin-inline-start: auto; }
 .conversation-dock__messages { flex: 1 1 0; min-block-size: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
+.conversation-dock__messages:has([data-build-reply-reading-space]) { container-type: size; }
+.conversation-dock__messages [data-build-reply-reading-space] { min-block-size: 100cqh; }
 .conversation-dock__context {
   flex: 0 0 auto;
   max-block-size: min(3.5rem, calc(var(--conversation-dock-height) * 0.16));
