@@ -1,0 +1,99 @@
+"""Backfill exercises real Core memory publication without a database or provider."""
+from datetime import UTC, datetime
+from hashlib import sha256
+from types import SimpleNamespace
+
+import pytest
+from dungeonmind.application.vnext import (
+    initialize_empty_knowledge_space, open_admitted_native_text,
+    publish_native_source_evidence_extension, publish_native_text_source_evidence,
+)
+from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionV1, NativeTextSourceAdmissionV1
+from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
+from graph_memory.vnext.domain_runtime import GM_LABEL, dungeonbuddy_world_domain_contract, dungeonbuddy_dnd5e_custom_predicate_profile
+from scripts import prepare_recap_substantive_extents as backfill
+
+NOW = datetime(2026, 11, 20, tzinfo=UTC)
+SPACE = 'world:extent-test'
+BODY = '---\ntitle: Épisode\n---\n\nThe party met a dragon.\n'
+RAW = BODY.encode()
+
+
+@pytest.fixture
+def lane(monkeypatch):
+    repo = InMemoryNativeSourceEvidenceRepository()
+    domain, profile = dungeonbuddy_world_domain_contract(), dungeonbuddy_dnd5e_custom_predicate_profile()
+    genesis = initialize_empty_knowledge_space(repository=repo, space_id=SPACE, initialization_id='genesis',
+        created_at=NOW, domain_contract=domain, semantic_profile=profile)
+    def span(ref, start, end):
+        return dict(client_ref=ref, evidence_role='context', start_byte=start, end_byte=end,
+                    expected_slice_sha256=sha256(RAW[start:end]).hexdigest())
+    root = publish_native_text_source_evidence(repository=repo, domain_contract=domain, semantic_profile=profile,
+        request=NativeTextSourceAdmissionV1(space_id=SPACE, admission_id='recap-root',
+            expected_parent_revision_id=genesis.published_revision_id, created_at=NOW, body_text=BODY,
+            expected_body_sha256=sha256(RAW).hexdigest(), source_classification='dungeonbuddy.source:session_recap',
+            authority='primary', visibility={'kind':'labels_any','labels':[GM_LABEL]},
+            origin={'namespace':'dungeonbuddy.app-recap-source.v1','object_id':'recap','revision_id':'1'},
+            spans=[span('original-section', 0, RAW.index(b'The party'))]))
+    prior = publish_native_source_evidence_extension(repository=repo, domain_contract=domain, semantic_profile=profile,
+        audience_labels=(GM_LABEL,), request=NativeSourceEvidenceExtensionV1(space_id=SPACE, extension_id='prior',
+            original_admission_id=root.admission_id, source_artifact_id=root.source_artifact_id,
+            source_revision_id=root.source_revision_id, expected_body_sha256=sha256(RAW).hexdigest(),
+            expected_parent_revision_id=repo.get_head(SPACE).head_revision_id,
+            expected_source_authority_epoch=repo.open_native_source_view(SPACE).epoch, created_at=NOW,
+            spans=[span('occupied', 0, 1), span('content', RAW.index(b'The party'), len(RAW))]))
+    view_type = type(repo.open_native_source_view(SPACE))
+    def metadata(view, keys):
+        result = []
+        for artifact, revision, span_id in keys:
+            stored = view.get_native_text_source(source_artifact_id=artifact, source_revision_id=revision, span_id=span_id)
+            result.append(None if stored is None else SimpleNamespace(artifact=stored.source_artifact,
+                revision=stored.source_revision, proof=stored.span_proof, body_size=len(stored.body_bytes),
+                admission_id=root.admission_id))
+        return result
+    monkeypatch.setattr(view_type, 'get_native_span_metadata', metadata, raising=False)
+    binding = {'native_world_id': SPACE, 'binding_version': 1}
+    monkeypatch.setattr(backfill.native, 'binding', lambda _: binding)
+    monkeypatch.setattr(backfill.native, 'descriptors', lambda *_: (domain, profile))
+    return SimpleNamespace(repo=repo, root=root, prior=prior, binding=binding)
+
+
+def test_backfill_preserves_proofs_and_is_idempotent(lane):
+    repo = lane.repo
+    old_basis, old_access = backfill.native.access_context(repo, SPACE)
+    old_source, = backfill.inspect_recaps(old_access)
+    old_refs = set(old_source[0].evidence_ref_ids)
+    old_open = open_admitted_native_text(old_access, lane.root.bindings[0].evidence_ref_id)
+    proof = next(p for p in lane.prior.proofs if p.start_byte == RAW.index(b'The party'))
+    old_passage = open_admitted_native_text(old_access, proof.evidence_ref_id)
+    assert old_passage.status == 'available'
+    selected = old_passage.body_text.encode()[proof.start_byte:proof.end_byte]
+    assert selected == b'The party met a dragon.\n'
+    assert sha256(selected).hexdigest() == proof.slice_sha256
+    plan = backfill.prepare(repo, 'managed', lane.binding)
+    assert plan['recaps'] == 1 and len(plan['items']) == 1
+    item = plan['items'][0]
+    assert item['admission_id'] == lane.root.admission_id
+    assert item['span']['start_byte'] == 0 and item['span']['end_byte'] == 2
+    assert item['span']['expected_slice_sha256'] == sha256(RAW[:2]).hexdigest()
+    annotation = item['span']['domain_metadata'][0]['payload']
+    assert annotation['substantive_start_byte'] == RAW.index(b'The party')
+    assert annotation['body_bytes'] == len(RAW) and annotation['body_sha256'] == sha256(RAW).hexdigest()
+    backfill.apply(plan, repo, repo)
+    _, access = backfill.native.access_context(repo, SPACE)
+    source, extent = next(backfill.inspect_recaps(access))
+    assert extent == (len(RAW), RAW.index(b'The party'))
+    assert set(source.evidence_ref_ids) - old_refs and old_refs <= set(source.evidence_ref_ids)
+    assert source.source_artifact.source_artifact_id == lane.root.source_artifact_id
+    assert source.source_revision.source_revision_id == lane.root.source_revision_id
+    assert open_admitted_native_text(access, lane.root.bindings[0].evidence_ref_id) == old_open
+    assert open_admitted_native_text(access, proof.evidence_ref_id) == old_passage
+    assert backfill.prepare(repo, 'managed', lane.binding)['items'] == []
+
+
+def test_stale_plan_fails_before_write(lane, monkeypatch):
+    plan = backfill.prepare(lane.repo, 'managed', lane.binding)
+    plan['basis']['source_epoch'] -= 1
+    monkeypatch.setattr(backfill, 'publish_native_source_evidence_extension', lambda **_: pytest.fail('stale plan wrote'))
+    with pytest.raises(ValueError, match='authority changed'):
+        backfill.apply(plan, lane.repo, lane.repo)

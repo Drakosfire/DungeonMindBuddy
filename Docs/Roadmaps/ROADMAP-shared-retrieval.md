@@ -74,6 +74,15 @@ It must add zero Core reads, whole-body hashes, or App writes per turn. Check
 whether eligible recovery can cross prior acquisitions and preserve the
 allowance at that boundary if it can.
 
+Run the [extent preparation command](../../scripts/prepare_recap_substantive_extents.py)
+for the managed World. Review the read-only `--world` receipt, then apply that
+exact plan digest with `--apply` on the same source basis. The publisher adds
+one context-only proof per missing extent. Existing passage pins and citation
+proofs stay at their original versions. Recheck the receipt on the resulting
+Graph head and require zero missing extents before enabling the reader. After
+an interrupted run, regenerate the plan from the current head to pick up the
+remaining sources.
+
 Qualify the Session 16 single span, the Session 14 adjacent ranges, and a mixed
 source-and-Graph case where either path alone fits and their union exceeds the
 limit. Verify exact surviving citations, the existing Q04/Q09 evidence checks,

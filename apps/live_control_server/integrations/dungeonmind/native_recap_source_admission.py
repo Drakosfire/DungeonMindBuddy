@@ -42,6 +42,7 @@ from graph_memory.ingestion.native_recap_source import (
 from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_descriptors
 
 CLASSIFICATION = "dungeonbuddy.source:session_recap"
+SUBSTANTIVE_EXTENT = "recap_substantive_extent_v1"
 
 
 def _recap_passage_spans(markdown, body, sections, body_start):
@@ -77,22 +78,38 @@ def _recap_passage_spans(markdown, body, sections, body_start):
             start = stop
 
 
+def recap_publication_sections(markdown, body_bytes):
+    """Return the substantive byte start and the shared publication sections."""
+    if body_bytes > MAX_NATIVE_TEXT_BYTES or not markdown.strip():
+        return 0, iter(())
+    sections = iter_section_ranges(markdown, selector_policy=RECAP_AUTHORITY_SELECTOR)
+    first = next(sections, None)
+    if first is None:
+        return 0, sections
+    label, _, _, _, char_end, _ = first
+    if label == FRONTMATTER_LABEL:
+        return len(markdown[:char_end].encode()), sections
+    return 0, chain((first,), sections)
+
+
+def recap_extent_annotation(body_sha256, body_bytes, substantive_start_byte):
+    return DomainMetadataEntry(
+        schema_term="dungeonbuddy.domain_metadata:world_context_v1",
+        payload={
+            "context_type": SUBSTANTIVE_EXTENT,
+            "body_sha256": body_sha256,
+            "body_bytes": body_bytes,
+            "substantive_start_byte": substantive_start_byte,
+        },
+    )
+
+
 def _recap_source_spans(markdown, body, body_sha256):
-    body_start = 0
-    candidates = []
-    if len(body) <= MAX_NATIVE_TEXT_BYTES and markdown.strip():
-        sections = iter_section_ranges(markdown, selector_policy=RECAP_AUTHORITY_SELECTOR)
-        first = next(sections, None)
-        if first is not None:
-            label, _, _, _, char_end, _ = first
-            if label == FRONTMATTER_LABEL:
-                body_start = len(markdown[:char_end].encode())
-            else:
-                sections = chain((first,), sections)
-        # Read one extra candidate to distinguish a full publication from a cap.
-        candidates = list(islice(
-            _recap_passage_spans(markdown, body, sections, body_start), MAX_NATIVE_TEXT_SPANS,
-        ))
+    body_start, sections = recap_publication_sections(markdown, len(body))
+    # Read one extra candidate to distinguish a full publication from a cap.
+    candidates = list(islice(
+        _recap_passage_spans(markdown, body, sections, body_start), MAX_NATIVE_TEXT_SPANS,
+    ))
     complete = 0 < len(candidates) < MAX_NATIVE_TEXT_SPANS
     return [
         NativeTextEvidenceSpanRequestV1(
@@ -106,14 +123,7 @@ def _recap_source_spans(markdown, body, body_sha256):
                     schema_term="dungeonbuddy.domain_metadata:world_context_v1",
                     payload={"context_type": "recap_passage_coverage", "complete": complete},
                 ),
-                DomainMetadataEntry(
-                    schema_term="dungeonbuddy.domain_metadata:world_context_v1",
-                    payload={
-                        "context_type": "recap_substantive_extent_v1",
-                        "body_sha256": body_sha256, "body_bytes": len(body),
-                        "substantive_start_byte": body_start,
-                    },
-                ),
+                recap_extent_annotation(body_sha256, len(body), body_start),
             ],
         ),
         *candidates[:MAX_NATIVE_TEXT_SPANS - 1],

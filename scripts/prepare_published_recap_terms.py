@@ -73,16 +73,6 @@ def published_pins(access):
         yield tuple(pins)
 
 
-def verify_current(repo, space, basis):
-    head = repo.get_head(space)
-    if (
-        head is None
-        or head.head_revision_id != basis["revision_id"]
-        or repo.open_native_source_view(space).epoch != basis["source_epoch"]
-    ):
-        raise ValueError("WorldGraph head or source authority changed during preparation")
-
-
 def verify_nomination(access, pins):
     # Exercise the exact read and a literal nomination in the same authority and role.
     for pin in pins:
@@ -129,10 +119,10 @@ def main():
         repo = native.repository()
         prepared = nominated = 0
         for pins in batches:
-            verify_current(read_repo, space, basis)
+            native.verify_current_source_basis(read_repo, space, basis)
             prepared += repo.prepare_native_span_terms(space_id=space, pins=pins)
             nominated += verify_nomination(access, pins)
-        verify_current(read_repo, space, basis)
+        native.verify_current_source_basis(read_repo, space, basis)
         receipt.update(prepared=prepared, sources_with_exact_nomination=nominated)
     print(json.dumps(receipt, sort_keys=True))
 

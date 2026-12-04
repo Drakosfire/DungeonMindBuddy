@@ -70,6 +70,13 @@ def access_context(repo, space_id):
     return context, access
 
 
+def verify_current_source_basis(repo, space_id, basis):
+    head = repo.get_head(space_id)
+    if (head is None or head.head_revision_id != basis["revision_id"]
+            or repo.open_native_source_view(space_id).epoch != basis["source_epoch"]):
+        raise ValueError("WorldGraph head or source authority changed during preparation")
+
+
 def read_repository(*, verification_cache=None):
     """Every inspection connection is read-only, including Core source reads."""
     dsn = config.world_graph_authority_database_url()
