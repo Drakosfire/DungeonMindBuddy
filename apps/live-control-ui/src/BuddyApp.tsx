@@ -1,4 +1,5 @@
 import "./statblocks/render/statblockCampaignTheme.css";
+import "./selectedWorld/WorldStart.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { createBuddyIndexGraphApi, type GuestSource } from "./nativeGraphDemo/buddyIndexGraphApi";
@@ -47,24 +48,28 @@ const BuddyHome = deferredComponent(() => import("./home/BuddyHome").then(module
 function SignedInHome({ createWorld }: { createWorld: boolean }) {
   const world = useSelectedWorld();
   const retryWorld = useRetrySelectedWorld();
+  if (createWorld || world.kind === "legacy") return (
+    <AppChrome activeRoute="index" workspaceLayout="bounded">
+      <main className="workspace-start workspace-start--world" aria-labelledby="world-start-title">
+        <h1 id="world-start-title">{createWorld ? "Create a World" : "Where does your next story begin?"}</h1>
+        {!createWorld && <p>Open a World to pick up your adventure, or give a new setting a name.</p>}
+        <WorldSelector inline selectionPath="/build" creationPath="/build" openForCreation={createWorld} />
+        {!createWorld && <a className="world-start__direct-build" href="/build" onClick={interceptPrimaryNavigationClick}>Start writing in Build</a>}
+      </main>
+    </AppChrome>
+  );
   return (
     <AppChrome activeRoute="index" workspaceLayout="bounded">
       <main className="app-status">
-        {createWorld ? <>
-            <h1>Create a World</h1>
-            <WorldSelector creationPath="/build" openForCreation />
-          </> : world.kind === "loading" ? <p role="status">Opening workspace…</p>
+        {world.kind === "loading" ? <p role="status">Opening workspace…</p>
           : world.kind === "error" ? <>
             <h1>World selection unavailable</h1>
             <p role="alert">{world.message}</p>
             <button type="button" onClick={retryWorld}>Retry selection</button>
             <WorldSelector creationPath="/" />
-          </> : world.kind === "managed" ? <>
+          </> : <>
             <h1>{world.name}</h1>
             <a href={worldScopedSurfaceHref("/build", world.worldId)} onClick={interceptPrimaryNavigationClick}>Open Build workspace</a>
-          </> : <>
-            <h1>Choose a World</h1>
-            <WorldSelector creationPath="/" />
           </>}
       </main>
     </AppChrome>
@@ -261,12 +266,11 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   if (auth.status === "authenticated" && selectedWorld.kind !== "managed" && !buildDraftWithoutWorld) {
     return <IsolatedEntry>
       <AppChrome activeRoute={route} workspaceLayout="bounded">
-        {isWorkspaceStartRoute(route) ? <WorkspaceStart route={route}
-          status="Choose or create a World to get started.">
-          <WorldSelector creationPath="/build" />
-        </WorkspaceStart> : <main className="app-status">
-          <h1>Choose a World</h1>
-          <p>Select a World to open this workspace.</p>
+        {isWorkspaceStartRoute(route) ? <WorkspaceStart route={route}>
+          <WorldSelector inline creationPath="/build" />
+        </WorkspaceStart> : <main className="workspace-start workspace-start--world">
+          <h1>Open a World</h1>
+          <WorldSelector inline creationPath="/build" />
         </main>}
       </AppChrome>
     </IsolatedEntry>;
