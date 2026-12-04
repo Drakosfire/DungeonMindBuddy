@@ -446,12 +446,12 @@ The provider responses in these tests are simulated.
   Paragraph candidates and placement questions appear only after Jev chooses
   an edit. Clarification from the same editor state completes with one intent
   ballot and creates no proposal.
-- The ordinary Build scope ballot distinguishes a missing fact from ambiguity
-  about what the user wants looked up. Verify a factual lookup without a search
-  verb, a request limited to the current Page and a tied unresolved scope.
-  The Page-only control skips fresh preparation. A selected `uncertain` vote
-  at the highest probability returns the existing clarification error before
-  acquisition or writer dispatch, whether or not the highest score is tied.
+- The ordinary Build scope ballot offers `anchored` and `source_lookup`.
+  Verify a factual lookup without a search verb, a request limited to the
+  current Page and a tied scope vote. The Page-only control skips fresh
+  preparation. A tie returns the existing clarification error before
+  acquisition or writer dispatch. An unclear task uses the opening
+  clarification action.
 
 Image movement and explicit Graph-reference placement have separate ordinary
 transport controls. Their first request carries the visible image affordance

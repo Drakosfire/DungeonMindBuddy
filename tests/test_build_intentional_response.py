@@ -456,8 +456,8 @@ def test_tied_source_need_does_not_override_build_clarification(monkeypatch):
     monkeypatch.setattr(c, "_captured_semantics", lambda _: (None, None, c.SCOPED_BUILD_MENU_DIGEST, None))
     menu = c.opening_work_question(c.SCOPED_BUILD_MENU_DIGEST)["criteria"]
     request = {"questions": {"source_need": c.source_need_question()}}
-    source_vote = {"selected": "uncertain", "probabilities": {
-        "anchored": .24, "source_lookup": .38, "uncertain": .38,
+    source_vote = {"selected": "source_lookup", "probabilities": {
+        "anchored": .5, "source_lookup": .5,
     }}
 
     def response(label):
@@ -594,7 +594,7 @@ def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(mo
         },
         "source_need": {
             "selected": "source_lookup",
-            "probabilities": {"anchored": .24, "source_lookup": .61, "uncertain": .15},
+            "probabilities": {"anchored": .39, "source_lookup": .61},
         },
     }}
 
@@ -614,15 +614,14 @@ def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(mo
     with pytest.raises(ValueError, match="requires a question-only retry"):
         RetryTurnReference(turn_id=uuid4(), revision=1, answer_in_conversation=True)
 
-    ballot["answers"]["source_need"] = {"selected": "uncertain", "probabilities": {
-        "anchored": .20, "source_lookup": .30, "uncertain": .50,
+    ballot["answers"]["source_need"] = {"selected": "source_lookup", "probabilities": {
+        "anchored": .5, "source_lookup": .5,
     }}
-    assert opening(question_only=True) == ("write_current_page", "uncertain")
     with pytest.raises(c.UnresolvedDiscussionSource):
         opening(question_only=True, answer_in_conversation=True)
 
 
-def test_unresolved_current_scope_stops_read_only_retry_and_keeps_retained_ballot():
+def test_build_scope_requires_binary_choice_for_new_ballot_and_keeps_retained_proof():
     from copy import deepcopy
     from types import SimpleNamespace
     from uuid import uuid4
@@ -643,23 +642,29 @@ def test_unresolved_current_scope_stops_read_only_retry_and_keeps_retained_ballo
             for key in opening["questions"]["requested_work"]["criteria"]})},
         observation=observation).model_dump(mode="json")
     scope = c.build_source_followup_wire(opening["state"], "write_current_page", menu_digest=menu)
-    response = DecisionResult(answers={"source_need": ChoiceDecisionAnswer(
+    assert tuple(scope["questions"]["source_need"]["criteria"]) == ("anchored", "source_lookup")
+    historical = DecisionResult(answers={"source_need": ChoiceDecisionAnswer(
         selected="uncertain", probabilities={"anchored": .20, "source_lookup": .30, "uncertain": .50})},
         observation=observation).model_dump(mode="json")
+    tied = DecisionResult(answers={"source_need": ChoiceDecisionAnswer(
+        selected="source_lookup", probabilities={"anchored": .5, "source_lookup": .5})},
+        observation=observation).model_dump(mode="json")
 
-    def verify(wire):
+    def verify(wire, response):
         return c.verify_build_source_followup(opening, opening_response,
             menu_digest=menu, wire=wire, response=response, policy=policy)
 
+    with pytest.raises(ValueError, match="Invalid actual semantic selection"):
+        verify(scope, historical)
     with pytest.raises(c.UnresolvedDiscussionSource):
-        verify(scope)
+        verify(scope, tied)
 
     retained = deepcopy(scope)
-    retained["questions"]["source_need"]["instructions"] = c._DISCUSSION_SOURCE_NEED_GUIDANCE
-    assert verify(retained) == "uncertain"
+    retained["questions"]["source_need"] = c._retained_source_need_question(c._DISCUSSION_SOURCE_NEED_GUIDANCE)
+    assert verify(retained, historical) == "uncertain"
     retained["state"]["user_question"] = "Use a different request."
     with pytest.raises(ValueError, match="differs from the verified intent context"):
-        verify(retained)
+        verify(retained, historical)
 
 
 @pytest.mark.parametrize("retry_mode,opening,resolved,allowed", [

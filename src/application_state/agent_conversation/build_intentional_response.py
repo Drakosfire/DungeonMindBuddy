@@ -204,7 +204,8 @@ def question(*, guidance=None, work_options=None):
     }
 
 
-SOURCE_NEED_OPTIONS = ("anchored", "source_lookup", "uncertain")
+SOURCE_NEED_OPTIONS = ("anchored", "source_lookup")
+_RETAINED_SOURCE_NEED_OPTIONS = (*SOURCE_NEED_OPTIONS, "uncertain")
 _RETAINED_SOURCE_NEED_GUIDANCE = (
     "Does answering this turn require looking beyond the current page, explicitly referenced or "
     "carried material, and dialogue? Choose anchored for creative feedback on a supplied premise "
@@ -227,19 +228,19 @@ _DISCUSSION_SOURCE_NEED_GUIDANCE = _PAGE_SOURCE_NEED_GUIDANCE + (
 )
 
 SOURCE_NEED_GUIDANCE = (
+    "Read the request as ordinary language, including minor misspellings. "
     "Choose anchored if the request can be answered from the current Page, supplied or carried "
     "material, and dialogue. Also choose anchored when the author limits the answer to that "
-    "material, even if a fact is missing. Preserve gaps, disagreements and corrections when the "
+    "material or asks for no new search, even if a fact is missing. Preserve gaps, disagreements and corrections when the "
     "author asks to discuss, draft or recap what is already known. "
-    "Choose source_lookup for a request to check another source or a fresh revision. For a factual "
+    "Choose source_lookup when asked to research the World corpus, verify a fact, resolve competing names or accounts, "
+    "or check another source or a fresh revision. Treat names and facts in the request or draft as leads for that research. For a factual "
     "question about what happened, choose source_lookup if the answer needs new evidence and the "
-    "author did not limit the answer to the current material. No search verb or source name is required. "
-    "Choose uncertain only if clarifying the user's intended subject or evidence scope would change "
-    "what to look for. A missing fact alone is a reason to look it up when the request allows it."
+    "author did not limit the answer to the current material, even without specifying where to look."
 )
 
 
-_EXPLICIT_SOURCE_NEED_GUIDANCE = SOURCE_NEED_GUIDANCE + (
+_EXPLICIT_SOURCE_NEED_GUIDANCE = _DISCUSSION_SOURCE_NEED_GUIDANCE + (
     " Read the current request as ordinary language, including minor misspellings. "
     "Choose source_lookup when the author wants to research the World corpus, verify a fact, "
     "or resolve competing names or accounts using evidence outside the material already supplied. "
@@ -249,10 +250,14 @@ _EXPLICIT_SOURCE_NEED_GUIDANCE = SOURCE_NEED_GUIDANCE + (
 )
 
 
-def source_need_question(*, menu_digest=None):
-    guidance = _EXPLICIT_SOURCE_NEED_GUIDANCE if menu_digest == SCOPED_BUILD_MENU_DIGEST else SOURCE_NEED_GUIDANCE
-    return {"type": "choice", "instructions": guidance,
+def source_need_question():
+    return {"type": "choice", "instructions": SOURCE_NEED_GUIDANCE,
             "criteria": dict.fromkeys(SOURCE_NEED_OPTIONS)}
+
+
+def _retained_source_need_question(guidance):
+    return {"type": "choice", "instructions": guidance,
+            "criteria": dict.fromkeys(_RETAINED_SOURCE_NEED_OPTIONS)}
 
 
 class UnresolvedDiscussionSource(ValueError):
@@ -262,23 +267,23 @@ class UnresolvedDiscussionSource(ValueError):
         super().__init__("Should I answer from this Page alone, or look for other sources?")
 
 
-def source_need(request, response, *, tie_fallback=None, clarify_uncertain=False):
+def source_need(request, response, *, tie_fallback=None, clarify_scope_tie=False):
     question = request["questions"].get("source_need")
     if question is None:
         return None
-    expected = source_need_question()
-    if question not in (expected | {"instructions": guidance} for guidance in (
-        _EXPLICIT_SOURCE_NEED_GUIDANCE, SOURCE_NEED_GUIDANCE, _DISCUSSION_SOURCE_NEED_GUIDANCE,
+    if question == source_need_question():
+        options, clarification_choices = SOURCE_NEED_OPTIONS, SOURCE_NEED_OPTIONS
+    elif question in (_retained_source_need_question(guidance) for guidance in (
+        _EXPLICIT_SOURCE_NEED_GUIDANCE, _DISCUSSION_SOURCE_NEED_GUIDANCE,
         _PAGE_SOURCE_NEED_GUIDANCE, _RETAINED_SOURCE_NEED_GUIDANCE,
     )):
+        options, clarification_choices = _RETAINED_SOURCE_NEED_OPTIONS, ("uncertain",)
+    else:
         raise ValueError("Build source scope differs from its offered decision")
-    label = _selected_choice(
-        response["answers"]["source_need"], SOURCE_NEED_OPTIONS,
-        tie_fallback=tie_fallback, clarify_uncertain_tie=clarify_uncertain,
+    return _selected_choice(
+        response["answers"]["source_need"], options, tie_fallback=tie_fallback,
+        clarify_tie_for=clarification_choices if clarify_scope_tie else (),
     )
-    if clarify_uncertain and label == "uncertain" and question["instructions"] == SOURCE_NEED_GUIDANCE:
-        raise UnresolvedDiscussionSource()
-    return label
 
 
 def has_explicit_build_graph_reference(references):
@@ -301,7 +306,7 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
     from application_state.build_proposal.prose_decision import OPENING_STATE_KEY, build_boundary_opening
 
     followup_state = deepcopy(state) | {"selected_work": requested_work}
-    questions = {"source_need": source_need_question(menu_digest=menu_digest)}
+    questions = {"source_need": source_need_question()}
     catalog = catalog_for_build_capability(write_capability)
     if requested_work in PARAGRAPH_TARGET_WORK and catalog is not None:
         placement_state, placement = build_boundary_opening(
@@ -376,11 +381,13 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
         write_capability=write_capability, graph_reference=graph_reference, related_pages=related_pages, image_move=image_move)
     # An already authorized ballot can finish with its captured guidance. New
     # authorizations still compare the exact current wire at their App boundary.
-    retained_question = source_need_question() | {"instructions": _DISCUSSION_SOURCE_NEED_GUIDANCE}
-    retained = wire.get("questions", {}).get("source_need") == retained_question
+    offered_question = wire.get("questions", {}).get("source_need")
+    retained = offered_question in (_retained_source_need_question(guidance) for guidance in (
+        _DISCUSSION_SOURCE_NEED_GUIDANCE, _EXPLICIT_SOURCE_NEED_GUIDANCE,
+    ))
     if retained:
-        expected["questions"]["source_need"] = retained_question
-    if wire != expected or tuple(wire["questions"]["source_need"]["criteria"]) != SOURCE_NEED_OPTIONS:
+        expected["questions"]["source_need"] = offered_question
+    if wire != expected or tuple(offered_question["criteria"]) != tuple(expected["questions"]["source_need"]["criteria"]):
         raise ValueError("Build source-scope request differs from the verified intent context")
     result = DecisionResult.model_validate(response)
     validated_choice_answers(result, set(expected["questions"]))
@@ -392,7 +399,7 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
         if admitted_image_move_choice(image_move.opening_answers(wire, result), image_move.question) in {"move_existing", "unresolved"}:
             return "anchored"
     scope_work = requested_work if retained else resolve_question_retry_work(policy, requested_work)
-    return source_need(wire, response, clarify_uncertain=scope_work == "discuss")
+    return source_need(wire, response, clarify_scope_tie=scope_work == "discuss")
 
 
 def selected(response, *, menu=None, tie_fallback=None):
@@ -430,7 +437,7 @@ def opening_work(policy, request, response, image_choice):
     current_scope = request["questions"].get("source_need") == source_need_question()
     scope = source_need(
         request, response, tie_fallback="anchored" if terminal or source_independent else None,
-        clarify_uncertain=not terminal and (work if current_scope else label) == "discuss",
+        clarify_scope_tie=not terminal and (work if current_scope else label) == "discuss",
     )
     return work, scope
 
@@ -444,7 +451,7 @@ def resolve_question_retry_work(policy, label):
     return label
 
 
-def _selected_choice(answer, options, *, tie_fallback=None, clarify_uncertain_tie=False):
+def _selected_choice(answer, options, *, tie_fallback=None, clarify_tie_for=()):
     label, probabilities = answer["selected"], answer["probabilities"]
     if (
         label not in options
@@ -462,7 +469,7 @@ def _selected_choice(answer, options, *, tie_fallback=None, clarify_uncertain_ti
         raise ValueError("Invalid actual semantic selection")
     maximum = max(probabilities.values())
     tied = sum(value == maximum for value in probabilities.values()) != 1
-    if tied and clarify_uncertain_tie and label == "uncertain" and probabilities[label] == maximum:
+    if tied and label in clarify_tie_for and probabilities[label] == maximum:
         raise UnresolvedDiscussionSource()
     if tied and tie_fallback is not None:
         # A settled action can make the tied choice irrelevant. Preserve its
@@ -874,7 +881,7 @@ def resolution_for(policy, label, *, source_scope=None):
         raise ValueError("Unknown semantic menu or resolver")
     resolution = json.loads(canonical(resolve(label, caps, work_options=_menu_work(menu))))
     if source_scope is not None:
-        if source_scope not in SOURCE_NEED_OPTIONS:
+        if source_scope not in _RETAINED_SOURCE_NEED_OPTIONS:
             raise ValueError("Invalid Build source scope")
         resolution["source_scope"] = source_scope
     return resolution

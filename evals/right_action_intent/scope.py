@@ -345,7 +345,7 @@ def verify_build_followup_capture(path):
             choice = "skip"
         else:
             choice = verify_build_source_followup(opening_wire, opening_row["response"],
-                menu_digest=SCOPED_BUILD_MENU_DIGEST, wire=row["request"], response=row["response"])
+                menu_digest=SCOPED_BUILD_MENU_DIGEST, wire=row["request"], response=row["response"], policy=None)
         if choice != row["choice"] or gold[case_id] != row["expected"]:
             raise ValueError("Build source follow-up scoring differs from retained evidence")
         count["correct" if choice == gold[case_id] else "incorrect"] += 1
