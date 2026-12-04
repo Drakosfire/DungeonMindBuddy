@@ -49,6 +49,8 @@ The surface owns intent, target and access policy, including Build's page-only s
 
 ### Retrieve passages, never whole recaps
 
+The [restoration sequence](../Roadmaps/ROADMAP-shared-retrieval.md#2-restore-passage-only-retrieval-and-proven-batching) is the active retrieval goal's top priority. It starts with exact bounded recap geometry, then moves through passage-only admission and the proven batching changes.
+
 Ordinary Buddy retrieval in Build, Plan and Play uses exact, bounded passages from recaps. Source names, match terms and Graph links can nominate those passages. A whole recap is ineligible at offer, grant, acquisition and writer admission, including direct-source shortcuts, lexical fallbacks, and authored recap references. A read batch can combine selected spans under one verified authority. Enforce limits on individual passages, cumulative bytes per recap and total packet bytes. Apply the per-recap limit across batches so adjacent selections cannot reconstruct the recap.
 
 Use an indexed passage or another bounded Core read path for discovery and acquisition. Build the index at publication or preparation independently of live corpus search. Preserve exact original byte ranges and revision identity. Split heading-free recaps into bounded passages, keep frontmatter out of offers, and retain the distinction between played and planned text. A reference to a recap can scope lookup to that document. The explicit document viewer remains available to the user. Historical replies reopen the evidence they actually cited.
