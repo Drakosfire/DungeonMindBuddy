@@ -141,7 +141,8 @@ def test_neighborhood_replay_keeps_only_recorded_discovery_with_visible_endpoint
         "truncated": True,
         "neighborhood_replay": {
             "hops": [
-                {"relationship_id": "discovery", "from_node_id": "node:1", "to_node_id": "node:0"},
+                {"relationship_id": "discovery", "from_node_id": "node:1", "to_node_id": "node:0",
+                 "predicate": "knows", "predicate_direction": "incoming"},
                 {"relationship_id": "omitted", "from_node_id": "node:0", "to_node_id": "node:64"},
             ],
             "object_limit_pruned_ids": ["discarded"],
@@ -156,6 +157,8 @@ def test_neighborhood_replay_keeps_only_recorded_discovery_with_visible_endpoint
     ))
     assert trace.result.discovery_relationship_ids == ["discovery"]
     assert trace.result.neighborhood_replay.hops[0].from_node_id == "node:1"
+    assert trace.result.neighborhood_replay.hops[0].predicate == "knows"
+    assert trace.result.neighborhood_replay.hops[0].predicate_direction == "incoming"
     assert trace.result.neighborhood_replay.object_limit_pruned_ids == ["discarded"]
     from application_state.agent_conversation.context_trace_store import _validate_graph_tool_observation
 

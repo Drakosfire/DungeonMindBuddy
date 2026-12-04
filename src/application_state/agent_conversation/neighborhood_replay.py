@@ -1,5 +1,7 @@
 """Host-only provenance for a bounded neighborhood read."""
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -8,6 +10,8 @@ class NeighborhoodReplayHop(BaseModel):
     relationship_id: str = Field(min_length=1, max_length=256)
     from_node_id: str = Field(min_length=1, max_length=256)
     to_node_id: str = Field(min_length=1, max_length=256)
+    predicate: str | None = Field(default=None, min_length=1, max_length=256, exclude_if=lambda value: value is None)
+    predicate_direction: Literal["incoming", "outgoing"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class NeighborhoodReplay(BaseModel):

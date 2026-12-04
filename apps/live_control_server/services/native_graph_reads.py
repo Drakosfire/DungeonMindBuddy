@@ -188,7 +188,7 @@ def _assertion_matches(entities, *, excluded_subjects, name_scope=None, discover
 
                 discovery_hops.append(NeighborhoodReplayHop(
                     relationship_id=parsed.assertion_id, from_node_id=entity_id,
-                    to_node_id=parsed.subject_entity_id,
+                    to_node_id=parsed.subject_entity_id, predicate=parsed.predicate, predicate_direction='incoming',
                 ))
                 reached.add(parsed.subject_entity_id)
     return tuple(NativePlanAssertionMatchV1(assertion_id=a.assertion_id,
@@ -252,6 +252,7 @@ def _entity_catalog(identities, pinned, *, space, revision_id, scope_mode, campa
             source_id, assertions = paths[0]
             discovery_hops.append(NeighborhoodReplayHop(
                 relationship_id=assertions[0], from_node_id=source_id, to_node_id=statement_id,
+                predicate=statements.mapping.ABOUT, predicate_direction='incoming',
             ))
         logical = clause['logical_source']
         campaign = clause['campaign']

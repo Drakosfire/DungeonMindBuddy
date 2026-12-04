@@ -4140,11 +4140,19 @@ class _PolicyExecutionAdapter:
             )
             neighborhood_replay = None
             if request.operation == "neighborhood":
+                relationships = {relationship.edge_id: relationship for relationship in result.relationships}
+                hops = []
+                for edge, start, end in result._discovery_hops:
+                    hop = {"relationship_id": edge, "from_node_id": start, "to_node_id": end}
+                    relationship = relationships.get(edge)
+                    if relationship is not None:
+                        endpoints = relationship.source_node_id, relationship.target_node_id
+                        if endpoints in ((start, end), (end, start)):
+                            hop["predicate"] = relationship.predicate
+                            hop["predicate_direction"] = "outgoing" if endpoints == (start, end) else "incoming"
+                    hops.append(hop)
                 neighborhood_replay = {
-                    "hops": [
-                        {"relationship_id": edge, "from_node_id": start, "to_node_id": end}
-                        for edge, start, end in result._discovery_hops
-                    ],
+                    "hops": hops,
                     "object_limit_pruned_ids": list(result._object_limit_pruned_ids),
                     "object_limit_pruned_count": result._object_limit_pruned_count,
                 }
