@@ -2834,6 +2834,8 @@ export function WorldPlanAgentConversation({
     return()=>cancelSurfaceConversationTarget(verifiedWorldId,'build',surfaceObjectId);
   },[isBuild,verifiedWorldId,surfaceObjectId]);
   const isReadOnly = playMode !== null || isBuild;
+  // The chrome mounts this host after opening the pane. Follow the viewport once its portal exists.
+  const portalHost = isReadOnly && !presentationHosts ? askSlot?.hostElement : null;
   const currentReadOnlyContext = isBuild ? buildMode?.savedSource : playMode?.admittedRun;
   const planReady = Boolean(!isReadOnly && pageReady
     && verifiedWorldId === worldId
@@ -3471,7 +3473,7 @@ export function WorldPlanAgentConversation({
     updateFollowState();
     viewport.addEventListener("scroll", updateFollowState, { passive: true });
     return () => viewport.removeEventListener("scroll", updateFollowState);
-  }, [agent.paneState.isOpen, presentationHosts, isReadOnly]);
+  }, [agent.paneState.isOpen, presentationHosts, portalHost, isReadOnly]);
   useLayoutEffect(() => {
     const anchor = olderPageScrollAnchorRef.current;
     if (!anchor) return;
@@ -3531,7 +3533,7 @@ export function WorldPlanAgentConversation({
     }
     const frame = window.requestAnimationFrame(scrollToLatest);
     return () => window.cancelAnimationFrame(frame);
-  }, [agent.paneState.isOpen, history, historyLoading, latestAssistantReplyKey, presentationHosts, isReadOnly]);
+  }, [agent.paneState.isOpen, history, historyLoading, latestAssistantReplyKey, presentationHosts, portalHost, isReadOnly]);
 
   function jumpToLatestReply() {
     const viewport = presentationHosts?.messages?.parentElement ?? playMessagesHostRef.current?.parentElement;
@@ -8736,7 +8738,7 @@ export function WorldPlanAgentConversation({
     </section>
   );
   if (isReadOnly && !presentationHosts) {
-    if (!askSlot?.hostElement || !agent.paneState.isOpen) return null;
+    if (!askSlot || !portalHost || !agent.paneState.isOpen) return null;
     const admittedRun = playMode?.admittedRun;
     return createPortal(
       <section className="world-plan-agent-conversation world-agent-conversation" aria-label="World conversation" data-testid="world-agent-conversation-host">
@@ -8752,7 +8754,7 @@ export function WorldPlanAgentConversation({
             {!currentReadOnlyContext && !isBuild ? <p role="status">Choose a verified World Run to ask about Play.</p> : null}
 
 </div>} />
-      </section>, askSlot.hostElement,
+      </section>, portalHost,
     );
   }
   if (presentationHosts) {
