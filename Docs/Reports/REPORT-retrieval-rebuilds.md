@@ -498,6 +498,34 @@ the final batch boundary after its fourth Jev response. It recorded 28 body
 and 15 direct source observations before writer selection. Preserve a first
 text-aware decision for material acquired in that terminal batch. This pair
 rules out deleting the final call across both paths on the same premise.
+An offline sizing check composed both unchanged Q09 question sets and
+states. The 153-question request occupied 175,319 bytes, with an 82,124
+input estimate and a 65,458 peak per-question estimate. The current
+accounting accepted it under the existing 262,000 long-context limit. It
+would move the earlier navigation call from default to long context. This
+establishes capacity only. Sending all 97 navigation questions and 56
+relevance questions together has no measured quality or latency benefit.
+
+An offline packet reconstruction checked the alternative of forwarding all
+acquired evidence. It reproduced both published writer requests byte for
+byte and matched their recorded input estimates before changing only the
+evidence frame. Bypassing the vote kept every existing exact body proof and
+left Graph support unchanged. It made the omitted Q09 evidence available
+again in the packet. The existing Plan passage-only projection produced the
+same evidence frame as the unfiltered Build projection on both captures.
+
+| Published Build capture | Body supports, recorded → unfiltered | Writer request bytes | Writer input estimate |
+| --- | ---: | ---: | ---: |
+| Q04 | 3 → 48 | 237,936 → 313,355 | 107,672 → 141,436 |
+| Q09 | 3 → 56 | 69,639 → 166,714 | 34,074 → 77,816 |
+
+Neither packet policy had a local writer context limit or output reserve.
+Exact recap body range overlap accounted for at most 9,768 bytes in Q04 and
+9,109 bytes in Q09. Eliminating that overlap alone would leave most of the
+extra prose. These are retained-input composition checks. The altered
+packets did not go through admission or a provider. The relevance vote
+therefore has a measured compression purpose, but its separate dispatch
+and loss of useful evidence still need to be addressed together.
 
 The exact retained Q09 ballot used the same generic source label for all
 55 published recap units. Each unit already had a verified presentation
