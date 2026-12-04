@@ -1,7 +1,7 @@
 """One explicitly selected corpus scan; no prose is added to model context."""
 from hashlib import sha256
 from contextlib import ExitStack, closing, nullcontext
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property, partial
 from types import SimpleNamespace
@@ -656,9 +656,16 @@ class NativeBodyNavigation:
             raise ValueError("Native source read has an unresolved durable grant")
         if grant is not None and search is None:
             raise ValueError("Native source search has an unresolved durable grant")
+
+        def source_identity(catalog):
+            source = catalog.source
+            revision = source.revision
+            return (source.artifact.source_artifact_id, revision.source_revision_id,
+                    revision.content_sha256)
+
         attempted = {self._handle(auth) for auth in auths}
         acquired = view.acquired
-        opened_pairs = {(catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
+        opened_pairs = {source_identity(catalog)[:2]
                         for read, catalog in acquired if read.excerpt.selector_policy == 'native_full_document_v1'}
         rows = []
         direct = self._source_choices() if type(turn.graph_context_receipt) in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1) else {}
@@ -692,14 +699,16 @@ class NativeBodyNavigation:
             return self._scoped_offers(rows, search, view=view)
         plan = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None) == "plan"
 
-        def opened(catalog, start, end, *, section_vote=False):
-            return any((known.source.artifact.source_artifact_id, known.source.revision.source_revision_id,
-                            known.source.revision.content_sha256) == (catalog.source.artifact.source_artifact_id,
-                            catalog.source.revision.source_revision_id, catalog.source.revision.content_sha256)
-                and read.excerpt.section.byte_start <= start and read.excerpt.section.byte_end >= end
+        acquired_by_source = defaultdict(list)
+        for read, catalog in acquired:
+            acquired_by_source[source_identity(catalog)].append(read.excerpt)
+
+        def opened(excerpts, start, end, *, section_vote=False):
+            return any(excerpt.section.byte_start <= start and excerpt.section.byte_end >= end
                 and not (section_vote and plan
-                         and read.excerpt.selector_policy == 'native_full_document_v1')
-                for read, known in acquired)
+                         and excerpt.selector_policy == 'native_full_document_v1')
+                for excerpt in excerpts)
+
         hits = {(row.catalog_sha256, row.section_id): row.matched_terms for row in search.matches}
         event_labels = {}
         if search.event_passage_projection is not None:
@@ -708,6 +717,8 @@ class NativeBodyNavigation:
         event_nominations = set()
         direct_pairs = {pair for pair, _, _ in direct.values()}
         for catalog in search.catalogs:
+            identity = source_identity(catalog)
+            excerpts = acquired_by_source.get(identity, ())
             name = self._source_name(catalog)
             matched = [row for row in catalog.sections if (catalog.catalog_sha256, row.section_id) in hits]
             for section in catalog.sections:
@@ -719,7 +730,7 @@ class NativeBodyNavigation:
                 if section.byte_start == 0 and section.byte_end == catalog.body_bytes:
                     continue
                 handle = native_body_handle(catalog.catalog_sha256, section.section_id)
-                if handle not in attempted and not opened(catalog, section.byte_start, section.byte_end, section_vote=True):
+                if handle not in attempted and not opened(excerpts, section.byte_start, section.byte_end, section_vote=True):
                     label = section.label
                     if plan:
                         label += f" · lines {section.line_start}–{section.line_end}"
@@ -733,8 +744,7 @@ class NativeBodyNavigation:
                         label=name + " · " + label,
                         kind="Exact source section"))
             handle = native_full_document_handle(catalog.catalog_sha256)
-            pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
-            if pair not in direct_pairs and matched and handle not in attempted and not opened(catalog, 0, catalog.body_bytes):
+            if identity[:2] not in direct_pairs and matched and handle not in attempted and not opened(excerpts, 0, catalog.body_bytes):
                 terms = sorted({term for section in matched
                                 for term in hits[(catalog.catalog_sha256, section.section_id)]})
                 rows.append(RetrievalCandidate(handle=handle,
