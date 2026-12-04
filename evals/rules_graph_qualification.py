@@ -1,6 +1,7 @@
 """Replay the qualified rules pilot or stage a new, unreviewed batch."""
 
 import argparse
+import fcntl
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -83,26 +84,40 @@ def main():
                         ("docling_export", args.docling_export)):
         verify(path, manifest["inputs"][label])
     if args.replay is None:
-        pages = read(args.batch)["pages"]
+        batch = read(args.batch)
+        pages = batch["pages"]
         if not pages or any(type(page) is not int or not 1 <= page <= 364 for page in pages):
             raise ValueError("The batch must list physical SRD pages")
         if len(set(pages)) != len(pages):
             raise ValueError("The batch lists duplicate pages")
+        focal_pages = batch["focal_pages"]
+        if not focal_pages or not set(focal_pages) <= set(pages):
+            raise ValueError("The reserved focal pages must be part of the batch")
+        if set(focal_pages).intersection(manifest["staging_pages"]):
+            raise ValueError("A staging fixture cannot be a qualification focal page")
+        mechanics.PhysicalCitationIndex(read(args.packets), read(args.citations), pages)
         identity = {
             "manifest_sha256": sha256(MANIFEST.read_bytes()).hexdigest(),
             "batch_sha256": sha256(args.batch.read_bytes()).hexdigest(),
         }
         marker = args.output / "qualification-inputs.json"
+        lock_path = args.output / ".qualification.lock"
         args.output.mkdir(parents=True, exist_ok=True)
-        if marker.exists():
-            if read(marker) != identity:
-                raise ValueError("The output belongs to a different qualification batch")
-        else:
-            if any(args.output.iterdir()):
-                raise ValueError("Use a fresh output directory for a new qualification batch")
-            with marker.open("x") as output:
-                json.dump(identity, output)
-        run_batch(args, route, pages)
+        with lock_path.open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise ValueError("Another process is running this qualification") from error
+            if marker.exists():
+                if read(marker) != identity:
+                    raise ValueError("The output belongs to a different qualification batch")
+            else:
+                if any(path != lock_path for path in args.output.iterdir()):
+                    raise ValueError("Use a fresh output directory for a new qualification batch")
+                pending = marker.with_suffix(".pending")
+                pending.write_text(json.dumps(identity))
+                pending.replace(marker)
+            run_batch(args, route, pages)
         return
 
     args.output.mkdir(parents=True, exist_ok=False)
