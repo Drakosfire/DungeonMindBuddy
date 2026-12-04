@@ -848,10 +848,31 @@ The candidate transferred 270 recap ranges and 191,049 bytes in Q04 and
 81 ranges and 90,091 bytes in Q09. No recap exceeded the individual range,
 substantive union, or physical transfer allowance. All 594 citations reopened
 exactly. Both missing Q09 items had exact published proof coverage and were
-already absent from the union of materialized ranges. They could not be
-recovered by changing writer selection. Duplicate proof geometry, nomination,
-controller choices, and cap competition still need to be distinguished at
-the first exclusion. The runtime, geometry, and Jev decisions changed across
+already absent from the union of materialized ranges. Each recap received a
+direct grant. Read-only nomination on the pinned serving Graph found all
+three exact witness-bearing child proofs in the ordinary term results. The
+captured direct winners scored higher than their corresponding children. This
+establishes the ranking preference on that snapshot. The grant-time budget
+and choice sequence on the candidate Graph remain unverified.
+
+Adding the score-ordered matches that still fit after the captured reads
+would add two proofs and 867 bytes. Even sending both to the writer would
+recover only one missing item. An offline feasibility check held the rest of
+the packet fixed and reached 8/8 with five exact ranges totaling 3,837 bytes
+across the two recaps. It used evaluation labels locally after capture. The
+cap and required evidence can coexist. Selection must preserve that evidence
+within the allowance on the registered cases and on an unseen recap.
+
+The same term check exposed a separate Core defect. Ordinary term nomination
+scanned 10 of 11 and 9 of 10 proof pins. Partitioning the same inputs exposed
+one oversized matching parent per source. Core charges nominal span widths
+against a physical per-source limit when returning only terms. All three
+required child proofs were already in the ordinary results. Both skipped
+parents would fail Buddy's cap if opened. Preserve the physical limit for
+prose transfer and handle the term-only defect at its Core owner separately.
+[Core term and transfer owner](https://github.com/Drakosfire/DungeonMind/blob/88c56794a85ab4fc0efb6b9861d9e3234aa37eb0/src/dungeonmind/infrastructure/postgres/vnext_sources.py#L1620)
+
+The runtime, geometry, and Jev decisions changed across
 the comparison. The timings are observed differences, and the faster Q09 run
 fails the release quality gate. Keep the serving reader unchanged until the
 missing evidence is recovered within the cap.
