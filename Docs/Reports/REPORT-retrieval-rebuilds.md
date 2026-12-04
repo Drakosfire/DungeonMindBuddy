@@ -1065,10 +1065,15 @@ occurred at two different boundaries.
   missing witness intervals. The matching-section and selected-section unions
   failed the same check. Nine of those intervals had their exact source both
   present in the host catalog and directly granted. None of the 13 was fully
-  covered by a successful source or Graph assertion observation. These
-  records leave each interval's eligibility at Core nomination and any
-  cap refusal unproven. Check the pinned index and the actual offered sections
-  before adjusting transfer policy.
+  covered by a successful source or Graph assertion observation. Original
+  publication receipts matched their planned coordinates and digests on all
+  48 pinned recaps. Their ranges could independently cover six of the 13
+  intervals within an empty allowance. Four needed more bytes and three lacked
+  coverage in those receipts. The 56 added passage proofs were counted and
+  reopened during fixture preparation. The receipt lacks their coordinates and
+  the complete nomination results. Recover the exact ranges and term matches
+  for these cases before changing transfer policy. The geometry test leaves
+  the live ordering, cumulative allowance and individual refusals unproven.
 - **Before writer admission.** Q09 acquired both fragments of one required
   item. Build's final relevance vote marked one producing read `irrelevant`.
   Its excerpt was absent from the exact serialized writer request and the

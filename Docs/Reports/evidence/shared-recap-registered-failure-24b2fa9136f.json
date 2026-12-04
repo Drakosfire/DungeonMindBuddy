@@ -55,7 +55,8 @@
     "test_conversation_cleanup": "6cff2fd7472894a380ce3685cab5ece1de954dd5d26b395fb598e460aa0da004",
     "q10_diagnostic": "8fc7dc3b8cd5423f26838374669744036fb2dccaf3b1a9bc153ce5b3b001b77f",
     "local_witness_stage_join": "682137748a061bcf20e463df9ee88d5c5d3f2448e9cb0ba2b338e2e4bc75f221",
-    "local_q09_projection": "b6b3d616130dec93413134d99f6160466c7745305d14eded6f469599f5d79cd1"
+    "local_q09_projection": "b6b3d616130dec93413134d99f6160466c7745305d14eded6f469599f5d79cd1",
+    "local_original_publication_geometry_join": "f8d7a49419daad1a2162d7353797e3f1279f3765d5278b922875acc3d3bdcb97"
   },
   "cases": {
     "Q01": {
@@ -412,6 +413,42 @@
       "variant_compact_evidence_frame_bytes": 80345,
       "final_relevance_dispatch_to_sdk_ms": 674,
       "full_document_reads_blocking_existing_forwarding": 1
+    },
+    "available_original_geometry": {
+      "scope": "Independent per-interval union starting with empty allowance. Exact original publication plans and receipt extents only.",
+      "matching_source_and_passage_receipts": 48,
+      "within_allowance": 6,
+      "above_allowance": 4,
+      "absent_from_original_receipt_ranges": 3,
+      "cases": {
+        "Q03": [
+          3,
+          0,
+          2
+        ],
+        "Q06": [
+          2,
+          1,
+          1
+        ],
+        "Q07": [
+          0,
+          3,
+          0
+        ],
+        "Q08": [
+          1,
+          0,
+          0
+        ]
+      },
+      "case_columns": [
+        "within_allowance",
+        "above_allowance",
+        "absent_from_original_receipt_ranges"
+      ],
+      "added_passages_without_retained_coordinates": 56,
+      "pinned_expected_extents_sha256": "110ec2181dbb4a2b7e1d3b6037283c926ddc48c07bdf493883f9f45dcdb3a385"
     }
   }
 }
