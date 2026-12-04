@@ -5,7 +5,7 @@ import json
 from time import perf_counter
 
 from evals.rules_pilot_cli import add_paid_arguments, pilot_runner
-from evals.rules_pilot_spend import DEEPSEEK_FLASH
+from evals.rules_pilot_spend import route_identity
 from graph_memory.extraction.extraction_profile import (
     ExtractionPassSpec,
     register_extraction_profile,
@@ -92,6 +92,7 @@ def main():
     parser.add_argument("--page", type=int)
     parser.add_argument("--variant", choices=("evidence-first", "distinct-endpoints"))
     args = parser.parse_args()
+    route = route_identity(args.model)
     profile = PROFILE
     if args.variant:
         profile = register_extraction_profile(replace(
@@ -126,9 +127,10 @@ def main():
         if receipt.exists():
             previous = json.loads(receipt.read_text())
             if (previous.get("profile") != profile.qualified_id
+                    or previous.get("pilot_route") != route
                     or previous.get("source_artifact_id") != packet["source_artifact_id"]
                     or previous.get("source_sha256") != packet["source_sha256"]):
-                parser.error(f"{receipt} uses another extraction profile or source. Use a fresh output directory.")
+                parser.error(f"{receipt} uses another extraction profile, route, or source. Use a fresh output directory.")
             if previous.get("status") == "reviewable":
                 continue
         pending.append((packet, receipt))
@@ -156,12 +158,13 @@ def main():
             profile_id=profile.profile_id,
             profile_version=profile.profile_version,
             category_client=client,
-            model_id=DEEPSEEK_FLASH,
+            model_id=args.model,
             allow_llm=True,
         ))
         receipt.write_text(json.dumps({
             "page": page,
             "profile": profile.qualified_id,
+            "pilot_route": route,
             "source_artifact_id": source.source_artifact_id,
             "source_sha256": source.source_sha256,
             "run_id": result.run.run_id,
