@@ -32,6 +32,7 @@ explains capture, offline reporting and independent assessment.
 | --- | --- | --- |
 | `buddy.right-action-intent.v1` | Jev baseline captured | [Right Action intent benchmark](right-action-intent.md) |
 | `buddy.right-action-intent.v2` | Jev baseline captured | [Supported-action cohort](right-action-intent.md#v2-supported-action-cohort) |
+| `BUILD-CORPUS-RESEARCH-1` | Signed-in research and reuse contrast captured. Fresh exact replay and holdout pending. | [Build corpus research regression](plan-authoring-benchmark.md#build-corpus-research-1) |
 | `buddy.right-action-surface-probe.v1` | Paired Jev comparison captured | [Surface-scoped action menus](right-action-intent.md#explicit-build-surface-in-the-ordinary-intent-wire) |
 | `buddy.cpu-decision-models.v1` | Registered, unrun | [CPU decision models and MPNet-seeded Graph retrieval](../Docs/Experiments/EXPERIMENT-CPU-Decision-Models.md) |
 | `buddy.intent-utterance.v1` | Registered, unrun | [Utterance-only first action](right-action-decision-benchmarks.md#1-utterance-only-first-action) |
