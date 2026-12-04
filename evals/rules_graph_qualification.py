@@ -91,8 +91,10 @@ def main():
         if len(set(pages)) != len(pages):
             raise ValueError("The batch lists duplicate pages")
         focal_pages = batch["focal_pages"]
-        if not focal_pages or not set(focal_pages) <= set(pages):
+        if not focal_pages or any(type(page) is not int or page not in pages for page in focal_pages):
             raise ValueError("The reserved focal pages must be part of the batch")
+        if len(set(focal_pages)) != len(focal_pages):
+            raise ValueError("The batch lists duplicate focal pages")
         if set(focal_pages).intersection(manifest["staging_pages"]):
             raise ValueError("A staging fixture cannot be a qualification focal page")
         mechanics.PhysicalCitationIndex(read(args.packets), read(args.citations), pages)
