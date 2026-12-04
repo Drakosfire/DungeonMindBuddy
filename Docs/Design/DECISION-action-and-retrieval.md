@@ -85,10 +85,18 @@ proofs leave a demonstrated coverage gap.
 [Retained passage coverage and nomination checks](../Reports/REPORT-retrieval-rebuilds.md#retained-recap-passages-already-exist-for-the-two-historical-misses)
 
 For an ordinary direct choice of a registered recap, the source offer scopes
-one revision. After App commits the exact source grant, the shared reader opens
-one bounded batch of published passages and uses the existing lexical score to
-pick one. Core verifies the range, digest and source length without returning
-the source body. An empty or unmatched batch produces an unavailable read.
+one revision. After App commits the exact source grant, the shared reader uses
+Core's published terms to rank eligible passages and opens only the highest
+match. Keep content words from source titles eligible. Generic recap and
+session markers and the admitted session number serve as scope when the
+question has separate content terms. For equal matches prefer the broader
+bounded passage. Evaluate up to four Core term batches of words up to 64
+characters. A query beyond these limits leaves the direct read unavailable
+and keeps later bounded discovery available. Core rechecks the same pin,
+range, digest and source length. This leaves the recap transfer budget available for later
+lexical or Graph reads. Recaps
+without tagged geometry can still resolve their older proper spans under the
+shared limit. An empty or unmatched request produces an unavailable read.
 Limits can leave other evidence unexplored. App keeps the same grant and
 settlement boundaries and stores the chosen passage identity with the exact
 text. The saved citation viewer reopens that range under current access.
@@ -96,7 +104,7 @@ Line numbers are relative to the published passage. New proofs distinguish
 planned text from text outside the planning section. An older proof without
 the marker leaves the status unknown. Broad lexical nomination, authored recap
 references and the cumulative per-recap budget still need independent checks.
-[Named recap release, exact reopens and timing](../Reports/REPORT-retrieval-rebuilds.md#direct-choices-open-published-recap-passages)
+[Named recap release, exact reopens and timing](../Reports/REPORT-retrieval-rebuilds.md#direct-choices-open-published-recap-passages) · [Direct-read budget regression and repair](../Reports/REPORT-retrieval-rebuilds.md#rank-direct-recap-passages-before-transfer)
 
 Classify recaps before lexical acquisition. Nominate tagged passages from
 published terms and keep a verified name as scope for an exact bounded

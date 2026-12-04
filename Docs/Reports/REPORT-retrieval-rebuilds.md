@@ -825,6 +825,45 @@ all 722 offered citations reopened exactly. The larger writer packets
 leave signed-in reply latency open. Q09 retained 96 of 121 App operations.
 The writer never made an external request and both fixtures were removed.
 
+##### Rank direct recap passages before transfer
+
+Buddy `c8069ef12ef` served the published terms for all 48 recap sources at
+Graph `rev:2fd387a661f326b09aa8084b00c4961e`, epoch 1280. Fresh signed-in
+Build, Plan and Play turns asked the same Session 6 question used on #5887.
+All three saved an answer that did not establish the requested party action.
+Plan and Play each reopened one stored citation with HTTP 200. The Build
+reply had no citation and still used the final Jev ballot. The following
+measurements begin at HTTP POST and include live provider variation.
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47352809400) · [Exact request and timing receipt](evidence/live-direct-recap-regression-c8069ef12ef.json)
+
+| Surface | POST → first Jev | Jev calls / source groups | POST → writer-ready | Browser Send → saved render |
+| --- | ---: | ---: | ---: | ---: |
+| Build | 2.567 s | 5 / 2 | 39.907 s | 52.289 s |
+| Plan | 2.203 s | 3 / 2 | 24.530 s | 34.439 s |
+| Play | 2.343 s | 4 / 2 | 52.259 s | 74.974 s |
+
+Build and Play made the direct read before lexical discovery. In both turns
+the exact Session 6 revision offered only its 20-byte heading after discovery.
+Play sent the heading to the writer. Build's vote dropped it. The Plan turn
+searched first. Its exact writer request carried the heading and three full
+body passages, including the same byte range Plan previously cited for an
+action. The new Plan writer nonetheless described its input as heading-only
+and cited the body range. Treat that as an observed writer failure. The
+acquisition defect explains Build and Play's missing body evidence.
+
+The same pinned source and budget reproduced the direct-first loss without
+Jev or the writer. The direct scorer transferred nine proper ranges totaling
+9,417 bytes of a 9,528-byte recap, including overlapping untagged variants,
+and returned the heading on the ordinary path. Under the same budget the
+replayed later discovery could reopen only one of eight candidates. Direct
+data reuse alone could recover three of those exact ranges and lacked the
+previous Build witness. Ranking the eight tagged spans from published terms
+first opens one 1,645-byte content range. The identical subsequent sequence
+reopens seven of eight ranges, including the previous Build witness. The
+per-recap cap and grant-before-read boundary stay. This one-source replay
+qualifies the mechanism and leaves ordinary answer coverage and latency to
+the next signed-in check.
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph

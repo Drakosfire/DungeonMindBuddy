@@ -1,0 +1,703 @@
+{
+  "candidate_revision": "c8069ef12efd9342496dc4dd51320a31a20d3cab",
+  "graph_epoch": 1280,
+  "graph_revision": "rev:2fd387a661f326b09aa8084b00c4961e",
+  "lexical_rank": {
+    "all_refs": 19,
+    "complete": true,
+    "matches": [
+      {
+        "prior_build_witness": false,
+        "range": [
+          3215,
+          4860
+        ]
+      },
+      {
+        "prior_build_witness": false,
+        "range": [
+          1369,
+          2340
+        ]
+      },
+      {
+        "prior_build_witness": false,
+        "range": [
+          2340,
+          3215
+        ]
+      },
+      {
+        "prior_build_witness": false,
+        "range": [
+          227,
+          247
+        ]
+      },
+      {
+        "prior_build_witness": false,
+        "range": [
+          247,
+          1369
+        ]
+      },
+      {
+        "prior_build_witness": true,
+        "range": [
+          4860,
+          6354
+        ]
+      },
+      {
+        "prior_build_witness": false,
+        "range": [
+          7660,
+          8697
+        ]
+      },
+      {
+        "prior_build_witness": false,
+        "range": [
+          6354,
+          7660
+        ]
+      }
+    ],
+    "tag_refs": 8
+  },
+  "limitations": [
+    "Durable read and catalog observations do not establish physical transfer totals.",
+    "Retained App counts are lower bounds: spans crossing writer-ready and retained overflow are excluded.",
+    "Browser and server clocks are distinct; null indicates unavailable.",
+    "Budget replay is provider-free diagnostic, not an ordinary live turn."
+  ],
+  "previous_citations": [
+    {
+      "citations": [
+        {
+          "excerpt_sha256": "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88",
+          "native_source_revision_id": "srev:cb8ff2759f83f04c9b6edff30f0c383f22d093fd1ae9ee7a38c99eaf77e59c5f",
+          "selector_policy": "native_published_recap_passage_v1"
+        }
+      ],
+      "surface": "plan",
+      "turn": "036cba94-e298-462c-80b1-2bcc16cf34dc"
+    },
+    {
+      "citations": [
+        {
+          "excerpt_sha256": "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88",
+          "native_source_revision_id": "srev:cb8ff2759f83f04c9b6edff30f0c383f22d093fd1ae9ee7a38c99eaf77e59c5f",
+          "selector_policy": "native_published_recap_passage_v1"
+        }
+      ],
+      "surface": "play",
+      "turn": "0ea7be97-15c6-4f95-b1d1-aeaadc5ecfba"
+    },
+    {
+      "citations": [
+        {
+          "excerpt_sha256": "7b8397253ad68f7c6bc14e768a3a71045351880e615755e42e7204bfae9a8395",
+          "native_source_revision_id": "srev:cb8ff2759f83f04c9b6edff30f0c383f22d093fd1ae9ee7a38c99eaf77e59c5f",
+          "selector_policy": "native_published_recap_passage_v1"
+        }
+      ],
+      "surface": "build",
+      "turn": "9f48f24a-e7e9-49fc-a8cd-9f99ec9bde9d"
+    }
+  ],
+  "previous_revision": "4ac985e2d8200c6ad5949c55fb06ce849af3f754",
+  "provenance": "Sanitized retained live evidence and provider-free replay; source prose, credentials, tokens and raw payloads excluded.",
+  "provider_free_budget_replay": {
+    "body_bytes": 9528,
+    "direct_contains_old_witness": false,
+    "direct_transferred_bytes": 9417,
+    "direct_verified_ranges": 9,
+    "epoch": 1280,
+    "exact_ranges_available_for_reuse": 3,
+    "graph": "rev:2fd387a661f326b09aa8084b00c4961e",
+    "records": [
+      {
+        "accepted": true,
+        "phase": "direct",
+        "range": [
+          1369,
+          2339
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "direct",
+        "range": [
+          7660,
+          8697
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "direct",
+        "range": [
+          1369,
+          2340
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "direct",
+        "range": [
+          6354,
+          7659
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "direct",
+        "range": [
+          3215,
+          4859
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "direct",
+        "range": [
+          7660,
+          8696
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "direct",
+        "range": [
+          6718,
+          7659
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "direct",
+        "range": [
+          4860,
+          6353
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "direct",
+        "range": [
+          227,
+          247
+        ]
+      },
+      {
+        "accepted": false,
+        "phase": "repeat_lexical",
+        "range": [
+          3215,
+          4860
+        ]
+      },
+      {
+        "accepted": false,
+        "phase": "repeat_lexical",
+        "range": [
+          1369,
+          2340
+        ]
+      },
+      {
+        "accepted": false,
+        "phase": "repeat_lexical",
+        "range": [
+          2340,
+          3215
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "repeat_lexical",
+        "range": [
+          227,
+          247
+        ]
+      },
+      {
+        "accepted": false,
+        "phase": "repeat_lexical",
+        "range": [
+          247,
+          1369
+        ]
+      },
+      {
+        "accepted": false,
+        "phase": "repeat_lexical",
+        "range": [
+          4860,
+          6354
+        ]
+      },
+      {
+        "accepted": false,
+        "phase": "repeat_lexical",
+        "range": [
+          7660,
+          8697
+        ]
+      },
+      {
+        "accepted": false,
+        "phase": "repeat_lexical",
+        "range": [
+          6354,
+          7660
+        ]
+      }
+    ],
+    "repeat_contains_old_witness": false,
+    "repeat_denied": 7,
+    "repeat_verified_ranges": 1,
+    "reuse_contains_old_witness": false
+  },
+  "surfaces": [
+    {
+      "app_counts_before_ready": {
+        "commit": 78,
+        "excluded_crossing_or_after_ready": 5,
+        "select": 842
+      },
+      "browser_ms": {
+        "send_to_context_ready": 37923.4,
+        "send_to_dispatch": 6.7,
+        "send_to_first_render": 44805.7,
+        "send_to_saved": 52288.8
+      },
+      "citation_gets": [],
+      "citations": [],
+      "durable_counts": {
+        "body_read_observations": 0,
+        "body_search_observations": 1,
+        "build_writer_selection_receipts": 1,
+        "direct_read_observations": 1,
+        "graph_operations_v3": 0,
+        "native_writer_authorization_events": {
+          "native_build_writer_authorized_v2": 1
+        },
+        "published_recap_catalogs": 29,
+        "published_recap_read_observations": 1,
+        "stored_citation_count": 0,
+        "writer_selection_authorizations": 1
+      },
+      "jev_calls": 5,
+      "route": "ordinary signed-in build",
+      "server_post_ms": {
+        "first_jev": 2566.9,
+        "writer_ready": 39906.8
+      },
+      "source_grant_groups": 2,
+      "status": "completed",
+      "surface": "build",
+      "target_lexical_ranges": [
+        {
+          "digest": "ba6843f3145502e9420b699187dbcbc7f71da1ee89eff2fa518586b961a8e8f7",
+          "range": [
+            227,
+            247
+          ]
+        }
+      ],
+      "target_settled_ranges": [
+        {
+          "excerpt_bytes": 20,
+          "excerpt_sha256": "ba6843f3145502e9420b699187dbcbc7f71da1ee89eff2fa518586b961a8e8f7",
+          "heading_only": true,
+          "kind": "native_direct_source_observed_v1",
+          "range": [
+            227,
+            247
+          ]
+        }
+      ],
+      "trace_retention": {
+        "complete": false,
+        "original_app_storage_operations": 62,
+        "original_jev_transport_attempts": 5,
+        "original_model_calls": 6,
+        "original_retrieval_work_intervals": 94,
+        "original_spans": 102,
+        "scope": "allowlisted_metadata"
+      },
+      "turn": "dfd1eccd-6613-432d-8983-01ecc5d52d5a",
+      "writer_packet": {
+        "bytes": 17619,
+        "range_presence": [
+          {
+            "digest": "ba6843f3145502e9420b699187dbcbc7f71da1ee89eff2fa518586b961a8e8f7",
+            "included_exactly": false,
+            "included_stripped": false,
+            "range": [
+              227,
+              247
+            ]
+          }
+        ],
+        "sha256": "4f58aac9c64c565f9245f348cbb1491e13c106e477b2f797112df505781fa530"
+      }
+    },
+    {
+      "app_counts_before_ready": {
+        "commit": 49,
+        "excluded_crossing_or_after_ready": 5,
+        "select": 322
+      },
+      "browser_ms": {
+        "send_to_context_ready": null,
+        "send_to_dispatch": 243.1,
+        "send_to_first_render": 34438.9,
+        "send_to_saved": 34438.9
+      },
+      "citation_gets": [
+        {
+          "citation_index": 0,
+          "http_status": 200
+        }
+      ],
+      "citations": [
+        {
+          "excerpt_sha256": "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88",
+          "native_source_revision_id": "srev:cb8ff2759f83f04c9b6edff30f0c383f22d093fd1ae9ee7a38c99eaf77e59c5f",
+          "selector_policy": "native_published_recap_passage_v1"
+        }
+      ],
+      "durable_counts": {
+        "body_read_observations": 3,
+        "body_search_observations": 1,
+        "build_writer_selection_receipts": 0,
+        "direct_read_observations": 1,
+        "graph_operations_v3": 0,
+        "native_writer_authorization_events": {
+          "native_writer_authorized_v1": 1
+        },
+        "published_recap_catalogs": 32,
+        "published_recap_read_observations": 4,
+        "stored_citation_count": 1,
+        "writer_selection_authorizations": 0
+      },
+      "jev_calls": 3,
+      "route": "ordinary signed-in plan",
+      "server_post_ms": {
+        "first_jev": 2202.7,
+        "writer_ready": 24530.1
+      },
+      "source_grant_groups": 2,
+      "status": "completed",
+      "surface": "plan",
+      "target_lexical_ranges": [
+        {
+          "digest": "5453338d493797196fe46c6c01a3cc52e3f4ea310024a70659ad9c002e8aa318",
+          "range": [
+            3215,
+            4860
+          ]
+        },
+        {
+          "digest": "daef2c746652d3f145cc24eca93b23c28cafb7b4cf5aedf0b920ad667272baba",
+          "range": [
+            1369,
+            2340
+          ]
+        },
+        {
+          "digest": "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88",
+          "range": [
+            2340,
+            3215
+          ]
+        },
+        {
+          "digest": "ba6843f3145502e9420b699187dbcbc7f71da1ee89eff2fa518586b961a8e8f7",
+          "range": [
+            227,
+            247
+          ]
+        }
+      ],
+      "target_settled_ranges": [
+        {
+          "excerpt_bytes": 20,
+          "excerpt_sha256": "ba6843f3145502e9420b699187dbcbc7f71da1ee89eff2fa518586b961a8e8f7",
+          "heading_only": true,
+          "kind": "native_direct_source_observed_v1",
+          "range": [
+            227,
+            247
+          ]
+        },
+        {
+          "excerpt_bytes": 1645,
+          "excerpt_sha256": "5453338d493797196fe46c6c01a3cc52e3f4ea310024a70659ad9c002e8aa318",
+          "heading_only": false,
+          "kind": "native_body_read_observed_v1",
+          "range": [
+            3215,
+            4860
+          ]
+        },
+        {
+          "excerpt_bytes": 971,
+          "excerpt_sha256": "daef2c746652d3f145cc24eca93b23c28cafb7b4cf5aedf0b920ad667272baba",
+          "heading_only": false,
+          "kind": "native_body_read_observed_v1",
+          "range": [
+            1369,
+            2340
+          ]
+        },
+        {
+          "excerpt_bytes": 875,
+          "excerpt_sha256": "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88",
+          "heading_only": false,
+          "kind": "native_body_read_observed_v1",
+          "range": [
+            2340,
+            3215
+          ]
+        }
+      ],
+      "trace_retention": {
+        "complete": true,
+        "original_app_storage_operations": 44,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 58,
+        "original_spans": 69,
+        "scope": "allowlisted_metadata"
+      },
+      "turn": "397085de-0317-42c3-8889-2fb9c928c755",
+      "writer_packet": {
+        "bytes": 9438,
+        "range_presence": [
+          {
+            "digest": "ba6843f3145502e9420b699187dbcbc7f71da1ee89eff2fa518586b961a8e8f7",
+            "included_exactly": true,
+            "included_stripped": true,
+            "range": [
+              227,
+              247
+            ]
+          },
+          {
+            "digest": "5453338d493797196fe46c6c01a3cc52e3f4ea310024a70659ad9c002e8aa318",
+            "included_exactly": true,
+            "included_stripped": true,
+            "range": [
+              3215,
+              4860
+            ]
+          },
+          {
+            "digest": "daef2c746652d3f145cc24eca93b23c28cafb7b4cf5aedf0b920ad667272baba",
+            "included_exactly": true,
+            "included_stripped": true,
+            "range": [
+              1369,
+              2340
+            ]
+          },
+          {
+            "digest": "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88",
+            "included_exactly": true,
+            "included_stripped": true,
+            "range": [
+              2340,
+              3215
+            ]
+          }
+        ],
+        "sha256": "48c341c2148462aa7dddb8733d3f5fce8c75619232f65aedc50c00ef2f7b1e7e"
+      }
+    },
+    {
+      "app_counts_before_ready": {
+        "commit": 61,
+        "excluded_crossing_or_after_ready": 5,
+        "select": 573
+      },
+      "browser_ms": {
+        "send_to_context_ready": null,
+        "send_to_dispatch": 4.9,
+        "send_to_first_render": 74974.3,
+        "send_to_saved": 74974.3
+      },
+      "citation_gets": [
+        {
+          "citation_index": 0,
+          "http_status": 200
+        }
+      ],
+      "citations": [
+        {
+          "excerpt_sha256": "ba6843f3145502e9420b699187dbcbc7f71da1ee89eff2fa518586b961a8e8f7",
+          "native_source_revision_id": "srev:cb8ff2759f83f04c9b6edff30f0c383f22d093fd1ae9ee7a38c99eaf77e59c5f",
+          "selector_policy": "native_published_recap_passage_v1"
+        }
+      ],
+      "durable_counts": {
+        "body_read_observations": 0,
+        "body_search_observations": 1,
+        "build_writer_selection_receipts": 0,
+        "direct_read_observations": 1,
+        "graph_operations_v3": 0,
+        "native_writer_authorization_events": {
+          "native_writer_authorized_v1": 1
+        },
+        "published_recap_catalogs": 29,
+        "published_recap_read_observations": 1,
+        "stored_citation_count": 1,
+        "writer_selection_authorizations": 0
+      },
+      "jev_calls": 4,
+      "route": "ordinary signed-in play",
+      "server_post_ms": {
+        "first_jev": 2343.1,
+        "writer_ready": 52259.3
+      },
+      "source_grant_groups": 2,
+      "status": "completed",
+      "surface": "play",
+      "target_lexical_ranges": [
+        {
+          "digest": "ba6843f3145502e9420b699187dbcbc7f71da1ee89eff2fa518586b961a8e8f7",
+          "range": [
+            227,
+            247
+          ]
+        }
+      ],
+      "target_settled_ranges": [
+        {
+          "excerpt_bytes": 20,
+          "excerpt_sha256": "ba6843f3145502e9420b699187dbcbc7f71da1ee89eff2fa518586b961a8e8f7",
+          "heading_only": true,
+          "kind": "native_direct_source_observed_v1",
+          "range": [
+            227,
+            247
+          ]
+        }
+      ],
+      "trace_retention": {
+        "complete": true,
+        "original_app_storage_operations": 55,
+        "original_jev_transport_attempts": 4,
+        "original_model_calls": 5,
+        "original_retrieval_work_intervals": 100,
+        "original_spans": 87,
+        "scope": "allowlisted_metadata"
+      },
+      "turn": "9138f6bf-4530-4bad-acee-7c4697a1100c",
+      "writer_packet": {
+        "bytes": 226717,
+        "range_presence": [
+          {
+            "digest": "ba6843f3145502e9420b699187dbcbc7f71da1ee89eff2fa518586b961a8e8f7",
+            "included_exactly": true,
+            "included_stripped": true,
+            "range": [
+              227,
+              247
+            ]
+          }
+        ],
+        "sha256": "7611a0dd32e88d26a3cd8a1a62a99dc25999d7b07477b94beaf1805ef8c96a9d"
+      }
+    }
+  ],
+  "provider_free_ranked_first_replay": {
+    "body_bytes": 9528,
+    "direct_contains_old_witness": false,
+    "direct_transferred_bytes": 1645,
+    "direct_verified_ranges": 1,
+    "epoch": 1280,
+    "exact_ranges_available_for_reuse": 1,
+    "graph": "rev:2fd387a661f326b09aa8084b00c4961e",
+    "records": [
+      {
+        "accepted": true,
+        "phase": "direct",
+        "range": [
+          3215,
+          4860
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "repeat_lexical",
+        "range": [
+          3215,
+          4860
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "repeat_lexical",
+        "range": [
+          1369,
+          2340
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "repeat_lexical",
+        "range": [
+          2340,
+          3215
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "repeat_lexical",
+        "range": [
+          227,
+          247
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "repeat_lexical",
+        "range": [
+          247,
+          1369
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "repeat_lexical",
+        "range": [
+          4860,
+          6354
+        ]
+      },
+      {
+        "accepted": true,
+        "phase": "repeat_lexical",
+        "range": [
+          7660,
+          8697
+        ]
+      },
+      {
+        "accepted": false,
+        "phase": "repeat_lexical",
+        "range": [
+          6354,
+          7660
+        ]
+      }
+    ],
+    "repeat_contains_old_witness": true,
+    "repeat_denied": 1,
+    "repeat_verified_ranges": 7,
+    "reuse_contains_old_witness": false
+  }
+}
