@@ -151,6 +151,15 @@ it('routes a short reversed edge through a full-size readable span at narrow wid
   expect(Number(row)).toBeGreaterThan(bounds.top)
 })
 
+it('routes a long upper edge inward when its wide label would clip', () => {
+  const bounds = {left: -240, top: -230, right: 240, bottom: 230}
+  const label = retrievalEdgeLabel({x: 200, y: -201}, {x: -200, y: -201}, {x: 0, y: -235},
+    'occurred at', bounds, {width: 200, height: 320}, [])
+  expect(label.path).toMatch(/^M 200 -201 .+ -200 -201$/)
+  const row = Number(label.labelPath.split(' ')[2])
+  expect(row - label.fontSize * 1.7).toBeGreaterThan(bounds.top)
+})
+
 it('keeps the first neighborhood in place when a later root supplies another branch', () => {
   vi.useFakeTimers()
   const frames: RetrievalFrame[] = [
