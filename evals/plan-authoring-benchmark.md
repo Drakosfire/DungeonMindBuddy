@@ -11,6 +11,8 @@ The [action and retrieval decision](../Docs/Design/DECISION-action-and-retrieval
 
 The [bounded recap geometry check](../tests/test_native_corpus_source_access.py) exercises the shared lexical producer. Verify that recap frontmatter has no match, heading-free passages reopen by exact UTF-8 extent, and a played passage following planning prose has its own handle. Score a citation against the selector on its producing catalog.
 
+The [grouped source progress check](../tests/test_agent_context_trace_collector.py) verifies one ordered queued append for a committed group and a live label when each item starts. On interruption only the settled prefix can be marked read. Compare source progress App operations separately from the durable grants and outcomes.
+
 The [writer selection prefix check](../Docs/Design/DECISION-action-and-retrieval.md#reuse-the-locked-prefix-for-writer-selection) compares the authorization and closure suffixes against the full codec and refuses mutation by an open callback after the exact selection proof.
 
 The [opening checkpoint check](../Docs/Design/DECISION-action-and-retrieval.md#use-the-shared-checkpoint-from-ordinary-builds-opening-authorization) verifies that ordinary Build stores the initial provider authorization and SDK entry in its shared suffix, with exact prompt capture and downstream recovery.

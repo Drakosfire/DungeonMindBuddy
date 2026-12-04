@@ -39,6 +39,14 @@ Exercise out-of-scope source, mismatched revision or digest, and an extent cross
 - After activation, link the serving and rollback revisions, deployment receipt and signed-in Build, Plan and Play traces from the retrieval evidence record. Include a no-read draft, bound confirmation and a successful second hop.
 
 
+## Dependency for passage-only recap acquisition
+
+Buddy's serving `789f5f4462f` pins Core `2206af191f2b`. The [Event read](https://github.com/Drakosfire/DungeonMind/blob/2206af191f2b/src/dungeonmind/infrastructure/postgres/selective_query.py#L790) returns verified range identities. The [native text open](https://github.com/Drakosfire/DungeonMind/blob/2206af191f2b/src/dungeonmind/application/vnext/native_source_access.py#L458) still returns the whole source to Buddy. Buddy opens full bodies for lexical source priorities before it calls the Event reader. These transfers survive both Event nomination and the restored recap geometry. [Current discovery caller](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py)
+
+MIND and Core own the selective source contract. Reuse the existing exact source pins, admitted Graph evidence, and Event projection wherever they suffice. Buddy needs metadata-first nominations and an ordered exact-range reopen under current World, audience, revision and source authority. Return only the selected UTF-8 bytes, original start and end, source revision digest and slice digest. Revoked, unavailable or invalid members return no text. Preserve the accepted prefix in a batch. Return no full-body fallback. Show how ordinary lexical evidence outside Event nominations, including source-only recap admissions, gets an eligible bounded offer or an explicit partial result. Keep authored recap references as search scope. The document viewer keeps its own explicit full-text read.
+
+Pin the work and return limits independently. Show rows and bytes examined, bytes crossing into Buddy, first and repeat timings, deterministic order, and when omitted evidence stays unexplored. Verify a sparse match, two ranges from different revisions with a failure after the first, and the exact Q04 and Q09 witnesses against the candidate. Keep source text and Gold out of any exported witness receipt. Existing Event limits still apply to its nomination call. Buddy must verify actual first-ballot, grant, physical read, and provider packet bounds on ordinary Build, Plan and Play before retiring the current fallback.
+
 ## Intent order and preparation timing
 
 Two ordinary Build fixtures passed on the release candidate runtime using disposable PostgreSQL 16, synthetic source and provider boundaries, and temporary timing wrappers. The probe required the recorded opening intent at each placement check. The Stafl edit asked for placement before retrieval. The anchored discussion asked no placement question and made zero Core source resolutions, Graph query preparations or source settlements.
