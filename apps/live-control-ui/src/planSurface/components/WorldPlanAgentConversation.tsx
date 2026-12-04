@@ -3736,7 +3736,8 @@ export function WorldPlanAgentConversation({
           return;
         }
         if (!active || generation !== historyGenerationRef.current) return;
-        sharedConversation?.setPendingTurn((current) => current && current.surface !== "plan" && page.turns.some((turn) =>
+        sharedConversation?.setPendingTurn((current) => current && current.surface !== "plan"
+          && current.turnId !== pendingPlayTurn?.request.turn_id && page.turns.some((turn) =>
           turn.turn_id === current.turnId && ["completed", "failed", "interrupted"].includes(turn.lifecycle_status)) ? null : current);
         setHistoryError(null);
         const finishReconciliation = observe?.("history-reconciliation");
@@ -4208,11 +4209,51 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  function startNewConversation() {
+  async function startNewConversation() {
     const pointer = historySnapshotRef.current;
-    if (!verifiedWorldId || !pointer
-      || historyLoading || sending || composing || newConversationSending
-      || pendingCommands.some((item) => item.envelope !== null)) return;
+    if (!verifiedWorldId || !pointer || newConversationRef.current !== null
+      || historyLoading || sending || composing || newConversationSending || requestRef.current !== null
+      || pendingPlayLoadError || pendingCommands.some((item) => item.envelope !== null)) return;
+    const world = verifiedWorldId, preparation = Symbol("new-conversation-preparation");
+    newConversationRef.current = preparation;
+    setNewConversationSending(true);
+    try {
+      // Preserve each unresolved request before releasing its active slot. The
+      // old request is never retried or cancelled by starting a conversation.
+      if (pendingPlayTurn || pendingTurnEntries(window.localStorage, world).length) await withPendingTurnSlot(world, () => {
+        if (!latestRef.current.mounted || latestRef.current.verifiedWorldId !== world)
+          throw new Error("The World changed. Saved requests were kept.");
+        if (requestRef.current !== null || surfacePreparationRef.current)
+          throw new Error("A request is running. Try again when it finishes.");
+        const entries = pendingTurnEntries(window.localStorage, world);
+        for (const entry of entries) {
+          const stored = parsePendingPlayTurn(world, entry.bytes, entry.key);
+          if (!stored) throw new Error("The saved request could not be read.");
+          const kept = keptTurnKey(stored), existing = localStorage.getItem(kept);
+          if (existing !== null && existing !== stored.serialized) throw new Error("Saved requests have conflicting copies; both were kept.");
+          if (existing === null) localStorage.setItem(kept, stored.serialized);
+          if (localStorage.getItem(kept) !== stored.serialized) throw new Error("The saved request could not be kept.");
+          if (!clearSavedPlayTurnUnlocked(stored)) throw new Error("The saved request could not be kept.");
+        }
+        if (pendingPlayTurn && pendingPlayTurn.storageKey === keptTurnKey(pendingPlayTurn)) {
+          if (localStorage.getItem(pendingPlayTurn.storageKey) !== pendingPlayTurn.serialized)
+            throw new Error("The retained request changed. It was kept for inspection.");
+          setPendingPlayTurn(null);
+          sharedConversation?.setPendingTurn(current => current?.turnId === pendingPlayTurn.request.turn_id ? null : current);
+        }
+      });
+      if (latestRef.current.mounted && latestRef.current.verifiedWorldId === world) refreshKeptTurns(world);
+      if (!latestRef.current.mounted || latestRef.current.verifiedWorldId !== world
+        || !historySnapshotRef.current || !sameHistoryPointer(historySnapshotRef.current, pointer)) throw new Error("The conversation changed. Refresh and try again.");
+    } catch (reason) {
+      if (latestRef.current.mounted && latestRef.current.verifiedWorldId === world)
+        setNewConversationError(reason instanceof Error ? reason.message : "Saved requests could not be kept.");
+      if (newConversationRef.current === preparation) newConversationRef.current = null;
+      setNewConversationSending(false);
+      return;
+    }
+    if (newConversationRef.current === preparation) newConversationRef.current = null;
+    setNewConversationSending(false);
     const request: WorldAgentNewConversationRequestV1 = {
       schema: "dmb_agent_new_conversation_v1",
       command_id: crypto.randomUUID(),
@@ -4407,6 +4448,12 @@ export function WorldPlanAgentConversation({
       if (requestRef.current?.token === token) {
         requestRef.current = null;
         setSending(false);
+        try {
+          if (window.localStorage.getItem(stored.storageKey) === stored.serialized)
+            sharedConversation?.setPendingTurn(current => current?.turnId === envelope.request.turn_id ? null : current);
+        } catch {
+          // Keep the guard when the exact saved request cannot be verified.
+        }
       }
     }
   }
@@ -4432,7 +4479,7 @@ export function WorldPlanAgentConversation({
     if(planReferenceInput&&!useWorldGraphForAsk){setError('Enable World context to include this request’s references. No request was sent.');return;}
     const planReferenceDraft=isRetry ? null : composerReferenceState.draft;
     if (intent !== "discuss" || !planReady || !scopeMatches || !namespace || !documentId || !surfaceInstanceId
-      || !isPositiveRevision(revision) || saveInFlight || !message || sending || requestRef.current
+      || !isPositiveRevision(revision) || saveInFlight || !message || sending || requestRef.current || newConversationRef.current
       || sharedConversation?.pendingTurn
       || historyLoading || historyError || !pointerSnapshot || playableTargetStale
       || (targetAtSubmit && (!targetBasisAtSubmit || targetBasisAtSubmit.revision !== revision))) return;
@@ -4713,12 +4760,13 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function keepSavedTurnForLater(stored: StoredPendingPlayTurn) {
+  async function preservePendingTurn(stored: StoredPendingPlayTurn) {
     if (verifiedWorldId !== stored.request.owner_scope.world_id || sending || requestRef.current !== null
       || buildCompose.busy || playCompose.busy) return;
     try {
       const cleared=await withPendingTurnSlot(stored.request.owner_scope.world_id,()=>{
         if(!latestRef.current.mounted||latestRef.current.verifiedWorldId!==stored.request.owner_scope.world_id)throw new Error('The World changed. The saved request was retained.');
+        if (requestRef.current !== null || newConversationRef.current !== null || surfacePreparationRef.current) return false;
         const key = keptTurnKey(stored), existing = localStorage.getItem(key);
         if (localStorage.getItem(stored.storageKey) !== stored.serialized) throw new Error('The pending request changed. Its recovery copy was kept.');
         if (existing !== null && existing !== stored.serialized) throw new Error('A different retained request already uses this identity. Both copies were kept.');
@@ -4732,12 +4780,19 @@ export function WorldPlanAgentConversation({
       const notice = uncertainPlayNoticeRef.current;
       if (notice?.turnId === stored.request.turn_id) {
         uncertainPlayNoticeRef.current = null;
-        setError(current => current === notice.message ? null : current);
+        setError(current => current === notice.message ? 'The reply was interrupted. Your request was saved.' : current);
       }
-      setConversationNotice('Request kept for later. Nothing was cancelled or retried.');
     } catch (reason) { if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===stored.request.owner_scope.world_id)setError(reason instanceof Error ? reason.message : 'The pending request could not be kept for later.'); }
     finally { if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===stored.request.owner_scope.world_id)refreshKeptTurns(stored.request.owner_scope.world_id); }
   }
+
+  useEffect(() => {
+    if (!pendingPlayTurn || pendingPlayTurn.storageKey === keptTurnKey(pendingPlayTurn)
+      || pendingPlayLoadedWorldId !== verifiedWorldId || sending || composing || buildCompose.busy
+      || playCompose.busy || requestRef.current !== null || newConversationSending) return;
+    void preservePendingTurn(pendingPlayTurn);
+  }, [pendingPlayTurn, pendingPlayLoadedWorldId, verifiedWorldId, sending, composing,
+    buildCompose.busy, playCompose.busy, newConversationSending]);
 
   function restoreKeptTurn(stored: StoredPendingPlayTurn) {
     if (verifiedWorldId !== stored.request.owner_scope.world_id || sending || requestRef.current !== null
@@ -4796,13 +4851,13 @@ export function WorldPlanAgentConversation({
 
   async function dispatchSavedPlayTurn(stored: StoredPendingPlayTurn, tourDispatch:TourDispatchScope|null=null, sendStartedAt?: number) {
     const request = stored.request;
-    if (verifiedWorldId !== request.owner_scope.world_id || requestRef.current || sending || buildCompose.busy) return;
+    if (verifiedWorldId !== request.owner_scope.world_id || requestRef.current || newConversationRef.current || sending || buildCompose.busy) return;
     try {
       if (stored.storageKey === keptTurnKey(stored)) {
         const retained=stored;
         stored=await withPendingTurnSlot(request.owner_scope.world_id,()=>{
-          if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.verifiedWorldId!==request.owner_scope.world_id)
-            throw new Error('The World changed. Nothing was retried.');
+          if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.verifiedWorldId!==request.owner_scope.world_id || newConversationRef.current !== null)
+            throw new Error('The conversation changed. Nothing was retried.');
           if(localStorage.getItem(retained.storageKey)!==retained.serialized)throw new Error('The saved request changed. Nothing was retried.');
           const current=readPendingPlayTurn(request.owner_scope.world_id);
           if(current){
@@ -4816,7 +4871,7 @@ export function WorldPlanAgentConversation({
           if(localStorage.getItem(storageKey)!==retained.serialized)throw new Error('The exact saved request could not be reserved. Nothing was retried.');
           return {storageKey,serialized:retained.serialized,request};
         });
-        if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.verifiedWorldId!==request.owner_scope.world_id)return;
+        if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.verifiedWorldId!==request.owner_scope.world_id || newConversationRef.current !== null)return;
         setPendingPlayTurn(stored);
       } else if(localStorage.getItem(stored.storageKey)!==stored.serialized)throw new Error('The saved request changed. Nothing was retried.');
     } catch (reason) {
@@ -5158,7 +5213,7 @@ export function WorldPlanAgentConversation({
     event?.preventDefault();
     const sendStartedAt = event ? performance.now() : undefined;
     const tourDispatch=guidance?.captureScope()??null;
-    if(surfacePreparationRef.current&&!explicitRequest)return;
+    if(newConversationRef.current || surfacePreparationRef.current&&!explicitRequest)return;
     if (questionOverride === undefined) setRetryPresentationOrigin(null);
     const admittedRun = playMode?.admittedRun;
     const source = buildMode?.savedSource;
@@ -5292,7 +5347,7 @@ export function WorldPlanAgentConversation({
         replySend: timing?.sendCheckpoint() });
       try {
         await withPendingTurnSlot(source.worldId,()=>{
-          if(!buildStorageGuard())throw new Error('The page changed. Nothing was sent.');
+          if(!buildStorageGuard() || newConversationRef.current)throw new Error('The page or conversation changed. Nothing was sent.');
           if(pendingTurnEntries(window.localStorage,source.worldId).length)throw new Error("An earlier request still needs recovery.");
           assertSavedTurnIdentity({storageKey,serialized,request});
           window.localStorage.setItem(storageKey,serialized);
@@ -5314,7 +5369,7 @@ export function WorldPlanAgentConversation({
         return;
       }
       recoverySaved?.();
-      if(!buildStorageGuard())return;
+      if(!buildStorageGuard() || newConversationRef.current)return;
 
       if(explicitRequest)acceptSurfaceConversationRequest(explicitRequest.id);
       const stored = { storageKey, serialized, request };
@@ -5375,7 +5430,7 @@ export function WorldPlanAgentConversation({
       replySend: timing?.sendCheckpoint() });
     try {
       await withPendingTurnSlot(admittedRun.worldId,()=>{
-        if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
+        if(newConversationRef.current || !latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
           ||latestRef.current.verifiedWorldId!==admittedRun.worldId||latestRef.current.playRunFence!==playRunFence)throw new Error('The session changed. Nothing was sent.');
         if (readPendingPlayTurn(admittedRun.worldId) !== null) throw new Error("An earlier Play request still needs recovery.");
         assertSavedTurnIdentity({storageKey, serialized, request});
@@ -5391,7 +5446,7 @@ export function WorldPlanAgentConversation({
       return;
     }
     recoverySaved?.();
-    if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
+    if(newConversationRef.current || !latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.buildSurface
       ||latestRef.current.verifiedWorldId!==admittedRun.worldId||latestRef.current.playRunFence!==playRunFence)return;
     const stored = { storageKey, serialized, request };
     setPendingPlayTurn(stored);
@@ -7616,7 +7671,8 @@ export function WorldPlanAgentConversation({
     ? "A new conversation is already starting."
     : pendingNewConversation
       ? "A previous new-conversation request is awaiting confirmation. Check its status before starting another."
-    : surfacePreparing || sending || composing || Boolean(sharedConversation?.pendingTurn) || Boolean(pendingPlayTurn) || Boolean(pendingPlayLoadError)
+    : surfacePreparing || sending || composing || Boolean(pendingPlayLoadError)
+        || Boolean(sharedConversation?.pendingTurn && sharedConversation.pendingTurn.turnId !== pendingPlayTurn?.request.turn_id)
         ? "Wait for the current message to finish before starting a new conversation."
         : historyLoading
           ? "Conversation history is still loading."
@@ -7862,7 +7918,6 @@ export function WorldPlanAgentConversation({
           {pendingPlayTurn.request.primary_work.kind === "build" ? <p>Source digest: {pendingPlayTurn.request.primary_work.expected_content_sha256}</p> : null}
         </details>
         <button type="button" onClick={refreshWorldHistory} disabled={historyLoading}>Refresh World history</button>
-        <button type="button" onClick={() => keepSavedTurnForLater(pendingPlayTurn)} disabled={sending || requestRef.current !== null || buildCompose.busy || playCompose.busy}>Keep for later</button>
         <button type="button" onClick={() => { void dispatchSavedPlayTurn(pendingPlayTurn); }} disabled={sending || buildCompose.busy || requestRef.current !== null}>
           Retry exact saved turn
         </button>
@@ -8208,20 +8263,6 @@ export function WorldPlanAgentConversation({
 
       {activityInComposer && replyActivity}
 
-      {!sending && !composing && !buildCompose.busy && !playCompose.busy
-        && Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError) ? (
-          <p className="world-plan-agent-conversation__notice" role="status">
-            Check the previous request before sending. You can keep drafting.{" "}
-            <button type="button" onClick={() => {
-              const options = presentationHosts?.header?.closest("details") ?? connectionOptionsRef.current;
-              if (options instanceof HTMLDetailsElement) options.open = true;
-            }}>Check saved request</button>{" "}
-            {pendingPlayTurn ? <>{!isBuild && <button type="button"
-              disabled={requestRef.current !== null}
-              onClick={() => { void dispatchSavedPlayTurn(pendingPlayTurn); }}>Retry</button>}{" "}
-              <button type="button" disabled={requestRef.current !== null} onClick={() => keepSavedTurnForLater(pendingPlayTurn)}>Keep for later</button></> : null}
-          </p>
-        ) : null}
       {visibleBuildPlacementFailure ? <section aria-label="Page proposal unavailable">
         <p role="alert">Buddy could not prepare a page proposal. {visibleBuildPlacementFailure.reason} Your message has not been sent.</p>
         <p>You can correct the page or insertion point and send again. Discussion includes your current draft. It won’t place writing on the page.</p>

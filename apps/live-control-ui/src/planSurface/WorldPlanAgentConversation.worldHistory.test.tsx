@@ -1,3 +1,4 @@
+import { canonicalPendingKey, legacyPendingKey } from '../agentInteraction/pendingTurnSlot';
 import pendingBuildWire from '../test/pending-build-page-api.json';
 import {writeComposerReferences,readComposerReferences} from '../agentInteraction/authoredGraphReferences';
 import {BrowserReplyTiming} from '../agentInteraction/browserReplyTiming';
@@ -6761,14 +6762,19 @@ it('retains mixed references through Play submission and pending-request reload'
  fireEvent.click(screen.getByRole('button',{name:'Send message'}));
  await waitFor(()=>expect(post).toHaveBeenCalledTimes(1));
  expect(post.mock.calls[0]![0].authored_references).toEqual({schema:'dmb_authored_references_v2',references:refs});
- const key=`dmb:world-play-pending-turn:v1:${worldId}`,saved=localStorage.getItem(key);
+ const id=post.mock.calls[0]![0].turn_id,key=canonicalPendingKey(worldId,id),saved=localStorage.getItem(key);
  expect(saved).not.toBeNull();
  view.unmount();render(conversationElement({playMode}));await waitForConversationReady(false);
- fireEvent.click(await screen.findByRole('button',{name:'Check saved request'}));
+ const retainedKey=`${legacyPendingKey(worldId)}:retained:${id}`;
+ await waitFor(()=>expect(localStorage.getItem(retainedKey)).toBe(saved));
+ fireEvent.click(screen.getByTitle('Conversation options'));
+ const kept=await screen.findByLabelText('Requests kept for later');
+ fireEvent.click(within(kept).getByText(/Kept for later/));
+ fireEvent.click(within(kept).getByRole('button',{name:'Restore request'}));
  const recovery=await screen.findByRole('region',{name:'Saved turn recovery'});
  fireEvent.click(within(recovery).getByText('Saved request details',{selector:'summary'}));
  expect(within(recovery).getByRole('button',{name:'Inspect Selected Play object'})).toBeInTheDocument();
- expect(localStorage.getItem(key)).toBe(saved);
+ expect(localStorage.getItem(retainedKey)).toBe(saved);
  expect(post).toHaveBeenCalledTimes(1);
  fireEvent.click(within(recovery).getByRole('button',{name:'Retry exact saved turn'}));
  await waitFor(()=>expect(post).toHaveBeenCalledTimes(2));
