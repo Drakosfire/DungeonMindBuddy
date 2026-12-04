@@ -471,9 +471,13 @@ size and relevance, so measure both. [Writer selection and closure](../../src/ap
 The exact retained Q09 ballot used the same generic source label for all
 55 published recap units. Each unit already had a verified presentation
 name, campaign and session in its acquired catalog. The omitted witness
-unit had those fields too. Reuse that admitted label in the semantic ballot
-without acquiring more text. Compare outcomes on the same evidence and
-model before attributing the omission to the missing provenance.
+unit had those fields too. Two fixed-input Jev calls changed only those
+verified presentation names, with the original model and context mode.
+The Q04 call retained the same three units. In Q09, the omitted witness
+slot was again classified `irrelevant` and one other previously retained
+unit was dropped. No writer ran. This observed comparison leaves the
+Q09 gate open and provides no basis to ship the label change alone.
+[Exact ballot receipts](https://github.com/Drakosfire/DungeonMindBuddy/pull/5889#issuecomment-7411142753)
 
 **Range-shaped calls still reassembled recaps.** The instrumented Core
 source view recorded zero whole-recap requests. It transferred 972 and
