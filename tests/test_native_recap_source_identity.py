@@ -150,8 +150,13 @@ def test_ordinary_recap_publication_seals_exact_passage_geometry(lane):
         repository=repo, space_id=space, revision_id=record.receipt.published_revision_id,
         domain_contract=dungeonbuddy_world_domain_contract(), audience_labels=[GM_LABEL],
     )
-    coverage, = context.parsed.get_evidence(whole.evidence_ref_id).domain_metadata
+    coverage, extent = context.parsed.get_evidence(whole.evidence_ref_id).domain_metadata
     assert dict(coverage.payload) == {"context_type": "recap_passage_coverage", "complete": True}
+    assert dict(extent.payload) == {
+        "context_type": "recap_substantive_extent_v1",
+        "body_sha256": digest, "body_bytes": len(markdown.encode()),
+        "substantive_start_byte": len(markdown[:markdown.index(passages[0])].encode()),
+    }
     for binding, passage, planned in zip(bindings, passages, (False, True, False), strict=True):
         encoded = passage.encode()
         start = len(markdown[:markdown.index(passage)].encode())
@@ -190,6 +195,22 @@ def test_publication_passage_bounds_preserve_utf8_and_exclude_whole_body():
     assert coverage.domain_metadata[0].payload["complete"] is False
     assert len(selected) == MAX_NATIVE_TEXT_SPANS - 1
     assert selected[-1].end_byte < len(raw)
+
+
+def test_publication_records_exact_substantive_extent_even_with_incomplete_passages():
+    frontmatter = "---\r\ntitle: été\r\n---\r\n\r\n"
+    markdown = frontmatter + "\r\n\r\n".join(f"Épisode {i}" for i in range(MAX_NATIVE_TEXT_SPANS + 2))
+    raw = markdown.encode()
+    digest = sha256(raw).hexdigest()
+    coverage, first, *_ = _recap_source_spans(markdown, raw, digest)
+    assert coverage.domain_metadata[0].payload["complete"] is False
+    assert coverage.domain_metadata[1].payload == {
+        "context_type": "recap_substantive_extent_v1",
+        "body_sha256": digest, "body_bytes": len(raw),
+        "substantive_start_byte": len(frontmatter.encode()),
+    }
+    assert first.start_byte == len(frontmatter.encode())
+    assert raw[first.start_byte:first.end_byte].decode().startswith("Épisode 0")
 
 
 def test_opaque_key_still_requires_exact_source_and_scope(lane, monkeypatch):
