@@ -152,6 +152,35 @@ occurrences. A release using smaller proofs must qualify the evidence in
 its changed packet. A change claiming identical selected reads needs exact
 proofs for those original ranges. [Ordinary replay evidence](#current-q04-and-q09-on-the-ordinary-build-route) · [Aggregate read-only receipt](evidence/retained-recap-passage-coverage-q04-q09.json)
 
+### Exact Graph assertion batches
+
+Replay of the retained Q04 and Q09 assertion grants at Graph
+`rev:5293c1b237a0064bd16fffd080bfa6b1`, source epoch 194, produced identical
+ordered assertion read records through the old and new Buddy owners. The
+changed owner checks the same exact grant, reads Core's bounded published
+spans and returns the existing citation payload. It removed whole-body
+transfers in the two replayed cases. Independent review found that a
+single capped batch could omit an otherwise valid support. The conservative
+Buddy-only grouping preserved output and increased Q04 from 156 to 302 SQL
+statements. Core now schedules transfers from the actual verified widths in
+one snapshot. Q04 uses one proof lookup and two physical range statements.
+[Review finding and discarded repair](https://github.com/Drakosfire/DungeonMindBuddy/pull/5869#issuecomment-7402749272) · [Core wave contract](https://github.com/Drakosfire/DungeonMind/pull/327) · [Matched replay receipt](evidence/retained-graph-assertion-passage-batches.json)
+
+| Case | App grants / identical assertion reads | Core source bytes before → after | SQL statements before → after | Selected read ms before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Q04 | 1 / 609 | 313,839 → 184,988 | 156 → 159 | 114.8 → 113.1 |
+| Q09 | 2 / 100 | 200,400 → 51,307 | 88 → 92 | 48.5 → 48.5 |
+
+These are medians of five alternating component pairs on the same read-only
+evaluator, with the recorded assertion choices held fixed. The extra
+statements cover the bounded range and snapshot work and the second Q04 wave.
+The timings vary between pairs and leave ordinary dispatch-to-writer-ready
+savings unproven. A focused ordinary Plan HTTP fixture used the exact-range
+adapter boundary, checked the committed grant before the read and reopened
+the saved citation. The retained PostgreSQL replay supplies the adapter
+evidence. Broad lexical discovery remains in the passage-only restoration
+queue.
+
 ### Search experiments
 
 The 31-case Q/D/Forest comparison held ordinary Jev and the writer transport stop constant while changing seeded navigation. There was no hard final-packet cap. MPNet depth 10/20/30/40/50 achieved 95/93/93/99/101 of 119 versus 119 ordinary. Writer-ready medians were 7.31/6.90/6.98/6.94/7.05 s versus 7.34; p95 13.73/16.66/16.70/24.04/15.50 versus 12.50. Jev calls were 106/103/112/107/103 versus 113. Median writer text shrank from 11,023 tokens to 6,506 at depth 50, yet Jev input nearly doubled. Two Q16 trace-binding failures remain in the denominator. Across 184 delivered packets, 47,963 handles reopened (74,828 constituent spans). The four raw artifact digests match the published inventory. More Graph recovery beyond seeds and smaller writer packets did not offset lost evidence. The treatment also changed offer/overlap handling; this does not isolate encoder quality. [Per-case measurements and raw capture inventory](mpnet-jev-2026-11-28/README.md)

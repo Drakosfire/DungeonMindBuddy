@@ -77,12 +77,14 @@ def _reopen_record(context, grant, identity, principal, *, assertion):
     from application_state.agent_conversation.authored_graph_references import BuildAuthoredReferenceAuthorizedV2
     from .native_graph_reads import read_authored_reference, read_selected
     if isinstance(grant, BuildAuthoredReferenceAuthorizedV2):
-        support = read_authored_reference(context, grant, principal)
+        support = read_authored_reference(context, grant, principal, historical_view=assertion)
         reads = support.assertion_reads if assertion else support.statement_reads
         return next(read for read in reads if
             (read.assertion.assertion_id if assertion else read.support.statement_id) == identity)
     ids = 'assertion_ids' if assertion else 'statement_ids'
-    reopened, unavailable = read_selected(context, grant.model_copy(update={ids: (identity,)}), principal)
+    reopened, unavailable = read_selected(
+        context, grant.model_copy(update={ids: (identity,)}), principal, historical_view=assertion,
+    )
     if unavailable or len(reopened) != 1:
         raise ValueError('Pinned native record no longer admits the original support')
     return reopened[0]

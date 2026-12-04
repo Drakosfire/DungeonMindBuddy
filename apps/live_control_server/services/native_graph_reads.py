@@ -13,13 +13,15 @@ from dataclasses import dataclass
 import json
 import re
 from dungeonmind.application.vnext import (
-    SearchReadService, EntityReadService, EvidenceReadService, open_admitted_native_text,
-    open_admitted_native_text_batch,
+    SearchReadService, EntityReadService, EvidenceReadService, list_admitted_native_text_sources,
+    open_admitted_native_evidence_spans, open_admitted_native_text,
 )
 from apps.live_control_server.integrations.dungeonmind.native_registry_source import assertion_contract
-from dungeonmind.application.vnext.errors import NativeTextSourceAccessIntegrityError
+from dungeonmind.contracts.vnext.native_source import (
+    MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS,
+    MAX_NATIVE_TEXT_PASSAGE_WAVES,
+)
 from dungeonmind.contracts.vnext.source import EvidenceRefV3
-from dungeonmind.domain.errors import PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.selective_query import RetainedSelectiveQuery
 from application_state.agent_conversation.native_statement_input import digest
 from application_state.agent_conversation.native_plan_assertions import (
@@ -640,7 +642,10 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     return QueryContext(query, bound, pinned, repo, principal, resolve, replay_neighborhood), query
 
 
-def read_selected(context, authorization, principal, *, measure_work=None, measure_detail=nullcontext):
+def read_selected(
+    context, authorization, principal, *, measure_work=None, measure_detail=nullcontext,
+    historical_view=False,
+):
     """Open support only for records in an exact APP-authorized query selection."""
     measure = measure_work or nullcontext
     with measure("native_selected_graph_authority_check"):
@@ -658,7 +663,7 @@ def read_selected(context, authorization, principal, *, measure_work=None, measu
                 raise ValueError('Selected assertions require an assertion-capable native query')
             identities = authorization.assertion_ids
             discovered = {m.assertion_id for m in query.assertion_matches}
-            reader = _read_assertions
+            reader = partial(_read_assertions, historical_view=historical_view)
             family = "assertion"
         else:
             identities = authorization.statement_ids
@@ -693,7 +698,7 @@ class AuthoredSupport:
     status: str
 
 
-def read_authored_reference(context, authorization, principal):
+def read_authored_reference(context, authorization, principal, *, historical_view=False):
     """Use the same pinned support readers for an explicitly human-origin grant."""
     from application_state.agent_conversation.authored_graph_references import BuildAuthoredReferenceAuthorizedV2
     _require_gm(principal)
@@ -714,7 +719,8 @@ def read_authored_reference(context, authorization, principal):
     statement_reads, unavailable_statements = _read_statements(context,
         tuple(match.statement_id for match in target.matches), matches=target.matches)
     assertion_reads, unavailable_assertions = _read_assertions(context,
-        tuple(match.assertion_id for match in target.assertion_matches), matches=target.assertion_matches)
+        tuple(match.assertion_id for match in target.assertion_matches),
+        matches=target.assertion_matches, historical_view=historical_view)
     if context.resolve_binding(query.authority.managed_world_id) != context.binding:
         raise ValueError('Native query binding changed during authored read')
     require_guest_read_access(principal, query.authority.managed_world_id)
@@ -749,7 +755,66 @@ def _read_statements(context, identities, *, matches=None, measure_detail=nullco
     return tuple(reads), tuple(unavailable)
 
 
-def _read_assertions(context, identities, *, matches=None, measure_detail=nullcontext):
+def _bounded_assertion_passages(access, support_ids, measure_detail):
+    with measure_detail("native_graph_source_batch"):
+        batch = open_admitted_native_evidence_spans(
+            access, support_ids, transfer_waves=MAX_NATIVE_TEXT_PASSAGE_WAVES,
+        )
+    return dict(zip(support_ids, batch.passages, strict=True))
+
+
+def _read_assertion_text_span(access, ref, *, opened, historical_view, measure_detail):
+    identity = ref.evidence_ref_id
+    if opened is not None:
+        passage = opened.get(identity)
+        if passage is not None:
+            pin = passage.pin
+            with measure_detail("native_graph_span_projection"):
+                return NativeAssertionSpanV1(
+                    evidence_ref_id=pin.evidence_ref_id, source_artifact_id=pin.source_artifact_id,
+                    source_revision_id=pin.source_revision_id, body_sha256=pin.content_sha256,
+                    start_byte=pin.start_byte, end_byte=pin.end_byte,
+                    span_sha256=pin.slice_sha256, text=passage.text,
+                )
+        if not historical_view:
+            # Keep ids beyond the read's work bound unexplored. A permitted
+            # non-recap support can still cover a complete source.
+            if identity not in opened:
+                return None
+            with measure_detail("native_graph_source_open"):
+                metadata = list_admitted_native_text_sources(access, evidence_ref_ids=(identity,))
+            if not metadata.complete or len(metadata.sources) != 1:
+                return None
+            source, = metadata.sources
+            if source.source_artifact.source_classification == "dungeonbuddy.source:session_recap":
+                return None
+            # A dropped proper span is still unexplored, even on a non-recap.
+            # The full-source exception requires a proof covering the body.
+            if not ref.source_revision_id or not ref.source_span_ref_id:
+                return None
+            key = (ref.source_artifact_id, ref.source_revision_id, ref.source_span_ref_id)
+            with measure_detail("native_graph_source_open"):
+                record, = access.source_view.get_native_span_metadata((key,))
+            if record is None or (record.proof.start_byte, record.proof.end_byte) != (0, record.body_size):
+                return None
+
+    with measure_detail("native_graph_source_open"):
+        original = open_admitted_native_text(access, identity)
+    if original.status != "available":
+        return None
+    with measure_detail("native_graph_span_projection"):
+        return NativeAssertionSpanV1(
+            evidence_ref_id=identity, source_artifact_id=original.source_artifact_id,
+            source_revision_id=original.source_revision_id, body_sha256=original.body_sha256,
+            start_byte=original.span_start_byte, end_byte=original.span_end_byte,
+            span_sha256=original.span_sha256,
+            text=original.body_text.encode()[original.span_start_byte:original.span_end_byte].decode(),
+        )
+
+
+def _read_assertions(
+    context, identities, *, matches=None, measure_detail=nullcontext, historical_view=False,
+):
     query = context.query
     authority = query.authority
     inventory = {m.assertion_id: m for m in (query.assertion_matches if matches is None else matches)}
@@ -783,27 +848,15 @@ def _read_assertions(context, identities, *, matches=None, measure_detail=nullco
             return identity, assertion, refs, supports
 
     selected = (admitted_supports(identity, result) for identity, result in zip(identities, evidence_results, strict=True))
-    opened_in_batch = {}
-    if callable(getattr(access.source_view, 'get_native_text_sources', None)):
+    bounded = callable(getattr(access.source_view, "read_native_evidence_spans", None))
+    opened = None
+    if bounded:
         selected = tuple(selected)
+        limit = MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS * MAX_NATIVE_TEXT_PASSAGE_WAVES
         support_ids = tuple(dict.fromkeys(
             ref.evidence_ref_id for _, _, _, supports in selected for ref in supports
-        ))
-        # Mixed PDF/text grants retain their ordered source-specific open path.
-        if support_ids and all(not identity.startswith('pdf-region:') for identity in support_ids):
-            try:
-                with measure_detail("native_graph_source_batch"):
-                    batch = open_admitted_native_text_batch(access, support_ids)
-            except (NativeTextSourceAccessIntegrityError, PersistenceUnavailableError):
-                # Replay the exact order so a failure that earlier unavailable
-                # support would have skipped cannot change the grant's outcome.
-                pass
-            else:
-                opened_in_batch = {
-                    identity: opened
-                    for identity, opened in zip(support_ids, batch, strict=True)
-                    if opened.status == 'available'
-                }
+            if not ref.evidence_ref_id.startswith('pdf-region:')
+        ))[:limit]
 
     for identity, assertion, refs, supports in selected:
         if assertion is None:
@@ -830,20 +883,14 @@ def _read_assertions(context, identities, *, matches=None, measure_detail=nullco
                     )
                 verified_spans[ref.evidence_ref_id] = span
             if span is None:
-                opened = opened_in_batch.get(ref.evidence_ref_id)
-                if opened is None:
-                    with measure_detail("native_graph_source_open"):
-                        opened = open_admitted_native_text(access, ref.evidence_ref_id)
-                if opened.status != 'available':
+                if bounded and opened is None:
+                    opened = _bounded_assertion_passages(access, support_ids, measure_detail)
+                span = _read_assertion_text_span(
+                    access, ref, opened=opened, historical_view=historical_view,
+                    measure_detail=measure_detail,
+                )
+                if span is None:
                     break
-                # Core owns membership, visibility, identity, digests and UTF8
-                # admission. Proof age is not current query authority.
-                with measure_detail("native_graph_span_projection"):
-                    text = opened.body_text.encode()[opened.span_start_byte:opened.span_end_byte].decode()
-                    span = NativeAssertionSpanV1(evidence_ref_id=ref.evidence_ref_id,
-                        source_artifact_id=opened.source_artifact_id, source_revision_id=opened.source_revision_id,
-                        body_sha256=opened.body_sha256, start_byte=opened.span_start_byte, end_byte=opened.span_end_byte,
-                        span_sha256=opened.span_sha256, text=text)
                 verified_spans[ref.evidence_ref_id] = span
             spans.append(span)
         if len(spans) != len(supports):

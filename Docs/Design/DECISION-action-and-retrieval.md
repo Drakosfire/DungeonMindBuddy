@@ -71,6 +71,19 @@ ballot before switching acquisition. Publish missing ranges when retained
 proofs leave a demonstrated coverage gap.
 [Retained passage coverage and nomination checks](../Reports/REPORT-retrieval-rebuilds.md#retained-recap-passages-already-exist-for-the-two-historical-misses)
 
+After a Graph assertion grant, the shared reader opens its admitted text
+support in one Core snapshot. Core plans up to four physical transfers from
+one proof lookup. Each transfer is bounded by 128 spans and 256 KiB. The
+source-wide byte count spans all four transfers and stays below each body's
+size. The consumer settles in grant order and keeps recap evidence omitted
+by a limit unexplored. An integrity or storage failure refuses the read without
+retrying individual spans. Authorized non-recap support can still reopen from
+the exact-read owner when its published proof covers the entire source. A user
+reopening an existing saved citation can see the exact originally cited bytes
+under current access. That explicit viewer path is outside retrieval and
+writer inputs.
+[Matched assertion acquisition](../Reports/REPORT-retrieval-rebuilds.md#exact-graph-assertion-batches)
+
 Check both acquisition and admission on fresh ordinary routes. The first ballot has zero whole-recap offers, the committed grants and observed extents have zero whole-recap reads, and the exact provider inputs contain zero whole-recap text, including reassembly through adjacent selections. Count distinct and cumulative admitted bytes per source, and compare total writer packet size. Report partial coverage when bounded evidence leaves an unresolved gap. Qualify required evidence, a productive second hop and exact citation reopening before claiming the passage route is ready. The historical #5260 writer guard and #5320 geometry are evidence for parts of this contract. The current route still exposes whole-recap options and requires a runtime change. [Serving-branch audit](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep)
 
 ### What every successor must preserve
