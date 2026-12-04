@@ -29,6 +29,8 @@ The [selected body batch check](../tests/test_surface_native_build_ordinary.py) 
 
 Published recap geometry uses bounded term nomination in the default ordinary source search. The [unnamed recap check](../tests/test_native_direct_source_selection.py) exercises the existing search and read actions with exact citation reopening and refuses full-body discovery for that recap. Older unnamed recaps need publication coverage before their legacy search path can retire.
 
+The [ordinary Plan ballot check](../tests/test_agent_native_corpus_sources.py) keeps a bounded published passage alongside stronger legacy lexical matches. It exercises selection through the actual opening Jev request, one authorized passage read, and exact citation reopening.
+
 The [anchored current-page edit control](right-action-decision-benchmarks.md#3-anchored-evidence-enforcement) separates optional page opens from catalog and Graph discovery. A resolved anchored edit skips optional saved-page opens. The complete zero-read workflow still needs evidence.
 
 This is Buddy’s canonical action inventory. Follow the

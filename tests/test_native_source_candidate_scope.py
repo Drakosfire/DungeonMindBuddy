@@ -281,6 +281,48 @@ def test_source_ballot_keeps_one_turn_and_refreshes_on_next_call(monkeypatch):
     assert bindings == [first, next_turn]
 
 
+@pytest.mark.parametrize('cutoff', [False, True])
+def test_plan_opening_keeps_published_matches_inside_scope(monkeypatch, cutoff):
+    from types import SimpleNamespace as Row
+    from application_state.agent_conversation import native_corpus
+    from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation, _NativeSourceView
+
+    question = 'Did the keeper say to repair the bridge gate?'
+    if cutoff:
+        question = 'As of session 5, ' + question
+    receipt = SurfaceNativeContextReceiptV1.model_construct(native_query=Row())
+    turn = Row(graph_context_receipt=receipt, user_text=question, graph_context_execution=Row(events=()))
+    nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    nav._direct_sources = {}
+    nav._source_display = {}
+    nav._source_choices = lambda: {}
+    nav.expansion_handle = lambda _view: 'expand'
+    nav._expanded = lambda _view: False
+    nav._selected_keywords = lambda _view: set()
+    monkeypatch.setattr(native_corpus, 'request_source_discovery_enabled', lambda *_: True)
+
+    catalogs, matches, rows = [], [], []
+    for index in range(6):
+        pair = (f'artifact-{index}', f'revision-{index}')
+        nav._source_display[pair] = display('campaign-c1', 'session-6' if index == 5 else 'session-2')
+        digest, section_id = str(index) * 64, 'a' * 64
+        catalog_type = native_corpus.NativePublishedRecapCatalogV1.model_construct if index == 5 else Row
+        catalogs.append(catalog_type(catalog_sha256=digest, sections=(Row(section_id=section_id),),
+            source=Row(artifact=Row(source_artifact_id=pair[0]), revision=Row(source_revision_id=pair[1]))))
+        matches.append(Row(catalog_sha256=digest, section_id=section_id,
+            matched_terms=('keeper', 'say', 'repair', 'bridge', 'gate') if index < 4 else ('gate',),
+            distinctiveness_rank=1 if index == 5 else index + 2))
+        rows.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest, section_id),
+            kind='Exact source section', label=pair[0]))
+    search = Row(catalogs=catalogs, matches=matches)
+    offered = nav._scoped_offers(rows, search, view=_NativeSourceView(turn, None))
+    assert tuple(row.handle for row in offered) == (
+        *(row.handle for row in rows[:4]), *((rows[5].handle,) if not cutoff else ()), 'expand',
+    )
+
+
 @pytest.mark.parametrize("question,preferred", [
     ("This page is going to be a timeline of the player character Stafl, retrieve the first several session and summarize Stafl's impact", {"three", "five", "stale", "unknown"}),
     ("Summarize the first three sessions", {"three", "stale", "unknown"}),
