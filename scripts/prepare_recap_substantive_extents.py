@@ -1,0 +1,205 @@
+"""Backfill exact recap byte extents through the existing Core evidence publisher."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import UTC, datetime
+from hashlib import sha256
+import json
+
+from dungeonmind.application.vnext import (
+    list_admitted_native_text_sources,
+    open_admitted_native_text,
+    publish_native_source_evidence_extension,
+)
+from dungeonmind.contracts.vnext.native_source import (
+    MAX_NATIVE_TEXT_BYTES,
+    NativeSourceEvidenceExtensionV1,
+    NativeTextEvidenceSpanRequestV1,
+)
+from dungeonmind.domain.canonical import canonical_sha256
+
+from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
+from apps.live_control_server.integrations.dungeonmind.native_corpus_source import (
+    _recap_annotations,
+    is_recap_artifact,
+    is_registered_recap,
+)
+from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import (
+    SUBSTANTIVE_EXTENT,
+    recap_extent_annotation,
+    recap_publication_sections,
+)
+
+
+def inspect_recaps(access):
+    catalog = list_admitted_native_text_sources(access)
+    if not catalog.complete:
+        raise ValueError("Current native source catalogue is incomplete")
+    for source in catalog.sources:
+        if not is_recap_artifact(source.source_artifact):
+            continue
+        if not is_registered_recap(source):
+            raise ValueError("Recap source lacks its exact registered origin")
+        digest = source.source_revision.content_sha256
+        extent = None
+        for ref in source.evidence_ref_ids:
+            for annotation in _recap_annotations(access, ref):
+                if annotation.get("context_type") != SUBSTANTIVE_EXTENT:
+                    continue
+                body_bytes = annotation.get("body_bytes")
+                start = annotation.get("substantive_start_byte")
+                if (annotation.get("body_sha256") != digest or type(body_bytes) is not int
+                        or type(start) is not int or not 0 <= start <= body_bytes <= MAX_NATIVE_TEXT_BYTES
+                        or body_bytes == 0):
+                    raise ValueError("Published recap extent differs from the exact source")
+                if extent is not None and extent != (body_bytes, start):
+                    raise ValueError("Conflicting extent proofs for the same recap revision")
+                extent = body_bytes, start
+        yield source, extent
+
+
+def _plan_source(access, source, recorded_extent):
+    artifact = source.source_artifact.source_artifact_id
+    revision = source.source_revision.source_revision_id
+    digest = source.source_revision.content_sha256
+    evidence = [access.parsed.get_evidence(ref) for ref in source.evidence_ref_ids]
+    keys = [(artifact, revision, ref.source_span_ref_id) for ref in evidence]
+    records = access.source_view.get_native_span_metadata(keys)
+    prefix_ends = set()
+    anchor = None
+    for ref, record in zip(evidence, records, strict=True):
+        if (record is None or record.revision.content_sha256 != digest
+                or (record.artifact.source_artifact_id, record.revision.source_revision_id) != (artifact, revision)
+                or record.proof.evidence_ref_id != ref.evidence_ref_id
+                or record.proof.span_id != ref.source_span_ref_id):
+            raise ValueError("Cannot bind a registered recap span to its exact source")
+        if anchor is None:
+            anchor = record
+        elif (record.admission_id, record.body_size) != (anchor.admission_id, anchor.body_size):
+            raise ValueError("Recap proofs differ on the original admission")
+        if record.proof.start_byte == 0:
+            prefix_ends.add(record.proof.end_byte)
+    if anchor is None:
+        raise ValueError("No current evidence can reopen the recap for publication")
+    # The publication owner opens the immutable source even when the current
+    # Graph carries only proper passages. Turn retrieval never uses this command.
+    opened = open_admitted_native_text(access, anchor.proof.evidence_ref_id)
+    if (opened.status != "available" or opened.body_sha256 != digest
+            or (opened.source_artifact_id, opened.source_revision_id) != (artifact, revision)):
+        raise ValueError("Cannot open the admitted publication source")
+    body = opened.body_text.encode()
+    if len(body) != anchor.body_size:
+        raise ValueError("Admitted publication bytes differ from their proof")
+    start, _ = recap_publication_sections(opened.body_text, len(body))
+    extent = len(body), start
+    if recorded_extent is not None:
+        if recorded_extent != extent:
+            raise ValueError("Published recap extent differs from the authenticated source geometry")
+        return extent, None
+    end = 0
+    for char in opened.body_text:
+        end += len(char.encode())
+        if end < len(body) and end not in prefix_ends:
+            break
+    else:
+        raise ValueError("No unused proper UTF-8 prefix can carry the recap extent")
+    span = NativeTextEvidenceSpanRequestV1(
+        client_ref=SUBSTANTIVE_EXTENT,
+        evidence_role="context",
+        start_byte=0,
+        end_byte=end,
+        expected_slice_sha256=sha256(body[:end]).hexdigest(),
+        domain_metadata=[recap_extent_annotation(digest, len(body), start)],
+    )
+    return extent, {
+        "admission_id": anchor.admission_id,
+        "artifact": artifact,
+        "revision": revision,
+        "digest": digest,
+        "span": span.model_dump(mode="json"),
+    }
+
+
+def _extent_identity(source, extent):
+    revision = source.source_revision
+    return revision.source_artifact_id, revision.source_revision_id, revision.content_sha256, extent
+
+
+def prepare(read_repo, managed_world, binding):
+    space = binding["native_world_id"]
+    basis, access = native.access_context(read_repo, space)
+    items, expected = [], []
+    for source, recorded_extent in inspect_recaps(access):
+        extent, item = _plan_source(access, source, recorded_extent)
+        expected.append(_extent_identity(source, extent))
+        if item is not None:
+            items.append(item)
+    native.verify_current_source_basis(read_repo, space, basis)
+    return {"world": managed_world, "binding": binding, "basis": basis,
+            "recaps": len(expected), "expected_extents": expected, "items": items}
+
+
+def apply(plan, read_repo, write_repo):
+    basis = plan["basis"].copy()
+    space = basis["space_id"]
+    domain, profile = native.descriptors(read_repo, space, basis["revision_id"])
+    for item in plan["items"]:
+        if native.binding(plan["world"]) != plan["binding"]:
+            raise ValueError("World binding changed during recap extent preparation")
+        native.verify_current_source_basis(read_repo, space, basis)
+        result = publish_native_source_evidence_extension(
+            repository=write_repo, domain_contract=domain, semantic_profile=profile,
+            audience_labels=(native.GM_LABEL, native.PLAYER_LABEL),
+            request=NativeSourceEvidenceExtensionV1(
+                space_id=space,
+                extension_id=f"buddy-recap-extent-v1:{canonical_sha256(item)}",
+                original_admission_id=item["admission_id"],
+                source_artifact_id=item["artifact"],
+                source_revision_id=item["revision"],
+                expected_body_sha256=item["digest"],
+                expected_parent_revision_id=basis["revision_id"],
+                expected_source_authority_epoch=basis["source_epoch"],
+                created_at=datetime.now(UTC),
+                spans=[item["span"]],
+            ),
+        )
+        basis.update(revision_id=result.publication_receipt.published_revision_id,
+                     source_epoch=result.source_authority_epoch)
+    native.verify_current_source_basis(read_repo, space, basis)
+    checked_basis, access = native.access_context(read_repo, space)
+    observed = [_extent_identity(source, extent) for source, extent in inspect_recaps(access)]
+    if (checked_basis["revision_id"] != basis["revision_id"] or checked_basis["source_epoch"] != basis["source_epoch"]
+            or observed != plan["expected_extents"]):
+        raise ValueError("Current Graph lacks the verified recap extent coverage from the plan")
+    return checked_basis
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--world", required=True)
+    parser.add_argument("--apply", metavar="PLAN_SHA256")
+    args = parser.parse_args()
+    binding = native.binding(args.world)
+    read_repo = native.read_repository()
+    plan = prepare(read_repo, args.world, binding)
+    digest = canonical_sha256(plan)
+    receipt = {
+        "world": args.world,
+        "graph_revision": plan["basis"]["revision_id"],
+        "source_epoch": plan["basis"]["source_epoch"],
+        "plan_sha256": digest,
+        "recaps": plan["recaps"],
+        "missing_extents": len(plan["items"]),
+    }
+    if args.apply is not None:
+        if args.apply != digest:
+            raise ValueError("Recap extent plan changed")
+        basis = apply(plan, read_repo, native.repository())
+        receipt.update(published=len(plan["items"]), result_graph_revision=basis["revision_id"],
+                       result_source_epoch=basis["source_epoch"])
+    print(json.dumps(receipt, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

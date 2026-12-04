@@ -743,6 +743,7 @@
       "tests/test_native_recap_source_admission.py",
       "tests/test_reserved_world_pdf_admission.py",
       "tests/test_native_recap_source_identity.py",
+      "tests/test_prepare_recap_substantive_extents.py",
       "tests/test_native_reference_navigation.py",
       "tests/test_native_source_inspection.py",
       "tests/test_native_threat_creation.py",
