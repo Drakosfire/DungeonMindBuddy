@@ -3,6 +3,11 @@ import type { BuddyTraceObservation } from '../../api/buddyContextTraceTypes'
 /** Display-only projections of the native owner's issued operation. */
 export function nativeRetrievalActivity(event: BuddyTraceObservation): string | null {
   if (event.kind !== 'context_decision') return null
+  if (/^native_source_(section|document)_read_progress_v3$/.test(event.policy_version)) {
+    const label = event.item_ids[1]?.trim()
+    return event.action === 'expanded' && event.item_ids.length === 2 && label
+      ? `Queued ${label} for reading…` : null
+  }
   const named = event.policy_version.startsWith('native_source_') && event.policy_version.endsWith('_progress_v2')
   if (event.item_ids.length !== (named ? 2 : 1)) return null
   const subjects: Record<string, string> = {

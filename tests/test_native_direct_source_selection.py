@@ -603,8 +603,11 @@ def test_ordinary_multiple_direct_sources_are_granted_before_each_read(publicati
             and e.authorization_event_id in {g.event_id for g in grants}]
         assert not observations or max(g.sequence for g in grants) < min(e.sequence for e in observations)
         trace = a.service.list_context_trace_attempts(world_id=a.world_id, turn_id=turn.turn_id)[-1]
-        activity = [e for e in trace.observations if e.kind == 'context_decision' and e.policy_version == 'native_source_document_read_progress_v2']
-        assert activity[-1].action == 'expanded'
+        activity = [e for e in trace.observations if e.kind == 'context_decision' and e.policy_version == 'native_source_document_read_progress_v3']
+        assert [item.item_ids[0] for item in activity] == [native_direct_source_handle(
+            grant.authority, grant.source_artifact_id, grant.source_revision_id, grant.content_sha256,
+        ) for grant in grants]
+        assert all(item.action == 'expanded' for item in activity)
         reads.append((kwargs['source_artifact_id'], kwargs['source_revision_id']))
         return original_read(context, **kwargs)
 
@@ -659,6 +662,15 @@ def test_mid_group_read_failure_retains_grants_and_prior_observation(publication
     assert observed[0].authorization_event_id == grants[0].event_id
     assert not any(type(e) is NativeWriterAuthorizedV1 for e in events)
     assert turn.status == 'interrupted' and turn.completion is None
+    trace = a.service.list_context_trace_attempts(world_id=a.world_id, turn_id=turn.turn_id)[-1]
+    queued = [e.item_ids[0] for e in trace.observations if e.kind == 'context_decision'
+        and e.policy_version == 'native_source_document_read_progress_v3']
+    completed = [e.item_ids[0] for e in trace.observations if e.kind == 'context_decision'
+        and e.policy_version == 'native_source_document_read_progress_v2' and e.action == 'retrieved']
+    assert queued == [native_direct_source_handle(
+        grant.authority, grant.source_artifact_id, grant.source_revision_id, grant.content_sha256,
+    ) for grant in grants]
+    assert completed == queued[:1]
 
 
 @pytest.mark.parametrize('component', ['graph_context_receipt', 'graph_context_execution'])

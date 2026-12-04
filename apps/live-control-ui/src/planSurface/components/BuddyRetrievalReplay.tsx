@@ -20,7 +20,7 @@ export type RetrievalStep = Pick<GraphStep, 'sequence' | 'revision_pin' | 'reque
     writerEvidence?: boolean
     frame?: string
     hop?: { relationship_id: string; from_node_id: string; to_node_id: string }
-    source?: { operation: "search" | "read"; label: string | null; separatelyOrdered?: boolean }
+    source?: { operation: "search" | "read" | "queued"; label: string | null; separatelyOrdered?: boolean }
     intent?: NonNullable<BuddyTurnContextTrace['retrieval_intent']>
     pruning?: { reason: string; total: number; ids: string[] }
   }
@@ -50,9 +50,10 @@ export function RetrievalIntent({ options, selected }: NonNullable<BuddyTurnCont
 }
 
 export function RetrievalSourceBeat({ operation, label, separatelyOrdered }: NonNullable<RetrievalStep['source']>) {
-  return <div className="buddy-crawl__source-beat"><p>{operation === 'search'
-    ? 'Searching saved World sources…'
-    : label ? `Reading ${label}` : 'Reading a saved World source…'}</p>
+  const activity = operation === 'search' ? 'Searching saved World sources…'
+    : operation === 'queued' ? `Queued ${label} for reading…`
+    : label ? `Reading ${label}` : 'Reading a saved World source…'
+  return <div className="buddy-crawl__source-beat"><p>{activity}</p>
     {separatelyOrdered && <small>The saved trace records source order separately from graph steps.</small>}
   </div>
 }
@@ -116,12 +117,16 @@ export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
   }
   const sourceSteps = trace.observations.flatMap((event): RetrievalStep[] => {
     if (event.kind !== 'context_decision' || event.action !== 'expanded') return []
-    const match = /^native_source_(search|document_read|section_read)_progress_v([12])$/.exec(event.policy_version)
-    if (!match || event.item_ids.length !== Number(match[2])) return []
+    const match = /^native_source_(search|document_read|section_read)_progress_v([123])$/.exec(event.policy_version)
+    if (!match || event.item_ids.length !== (match[2] === '1' ? 1 : 2)) return []
     const search = match[1] === 'search'
     const label = search ? null : event.item_ids[1]?.trim() || null
-    return [{ ...discoveryFrame(search ? 'Search saved World sources' : label ? `Read ${label}` : 'Read a saved World source', []),
-      sequence: event.sequence, source: { operation: search ? 'search' : 'read', label,
+    const queued = match[2] === '3'
+    if (queued && !label) return []
+    const title = search ? 'Search saved World sources' : queued ? `Queue ${label}`
+      : label ? `Read ${label}` : 'Read a saved World source'
+    return [{ ...discoveryFrame(title, []),
+      sequence: event.sequence, source: { operation: search ? 'search' : queued ? 'queued' : 'read', label,
         separatelyOrdered: steps.length > 0 || Boolean(discovery?.hops.length) } }]
   })
   const intent = trace.retrieval_intent

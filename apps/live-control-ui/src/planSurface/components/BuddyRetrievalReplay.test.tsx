@@ -495,6 +495,14 @@ it('keeps native ledger and saved-source observation ordering separate', () => {
   expect(steps.slice(1).map(step => step.source?.separatelyOrdered)).toEqual([true, true])
 })
 
+it('shows a durably issued source as queued even when the read never settled', () => {
+  const trace = { observations: [{ sequence: 1, kind: 'context_decision', action: 'expanded',
+    policy_version: 'native_source_section_read_progress_v3', item_ids: ['queued', 'Session 3 recap'] }] } as BuddyTurnContextTrace
+  render(<BuddyRetrievalReplay steps={replaySteps(trace)} />)
+  expect(screen.getByText('Queued Session 3 recap for reading…')).toBeVisible()
+  expect(screen.queryByText('Reading Session 3 recap')).toBeNull()
+})
+
 it('uses a compact step control and keeps the graph on source beats in Evidence', () => {
   const start = lookup(1, 'Lysandra')
   const source: RetrievalStep = {

@@ -32,11 +32,11 @@ class Store:
         )
         return self.trace
 
-    def append_context_trace(self, *, observation, following_authorization=None, **binding):
+    def append_context_trace(self, *, observation, following_authorization=None, following_decisions=(), **binding):
         self.bindings.append(binding)
         if self.failure:
             raise self.failure
-        additions = [observation] if following_authorization is None else [observation, following_authorization]
+        additions = [observation, *following_decisions] if following_authorization is None else [observation, following_authorization]
         self.trace = self.trace.model_copy(update={"observations": [*self.trace.observations, *additions]})
         return self.trace
 
@@ -89,6 +89,33 @@ def test_progress_batch_keeps_last_trace_slot_and_marks_capacity():
     assert operation["operation"] == "record_native_source_progress"
     assert operation["metrics"]["context_trace_observation_validation"]["count"] == 1
     assert len(operation["storage_intervals"]["context_trace_observation_validation"]) == 1
+
+
+@pytest.mark.parametrize('operation', ['source_document_read', 'source_section_read'])
+def test_group_issues_one_append_before_reads_and_records_only_settled_prefix(monkeypatch, operation):
+    from apps.live_control_server.services import build_construction_stream
+    from apps.live_control_server.services.native_retrieval_activity import (
+        observe_native_retrieval_completions, observed_native_source_reads,
+    )
+
+    capture, store, _ = collector()
+    adapter = SimpleNamespace(context_capture=capture)
+    live = []
+    monkeypatch.setattr(build_construction_stream, 'observe_retrieval', live.append)
+    selected = (('one', object(), 'First'), ('two', object(), 'Second'), ('three', object(), 'Third'))
+    reads = observed_native_source_reads(adapter, operation, selected)
+
+    assert next(reads) == selected[0]
+    assert len(store.bindings) == 1
+    assert [(row.policy_version, row.action, row.item_ids) for row in store.trace.observations] == [
+        (f'native_{operation}_progress_v3', 'expanded', [handle, label]) for handle, _, label in selected
+    ]
+    assert next(reads) == selected[1]
+    reads.close()  # Second read started and interrupted the group.
+    observe_native_retrieval_completions(adapter, operation, (('one', 'First', False),))
+    assert [event['label'] for event in live] == ['First', 'Second']
+    assert len(store.bindings) == 2
+    assert [row.item_ids[0] for row in store.trace.observations if row.action == 'retrieved'] == ['one']
 
 
 def test_trace_observations_keep_first_jev_timing_before_transport_only():
