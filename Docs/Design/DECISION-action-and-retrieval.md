@@ -104,6 +104,16 @@ relative line numbers. Keep the broader candidate-ranking and cumulative
 per-recap budget checks before qualifying passage-only retrieval for the cohort.
 [Named lexical release and timing limits](../Reports/REPORT-retrieval-rebuilds.md#named-recap-lexical-discovery-uses-published-ranges) · [Live Build host partition](../Reports/REPORT-retrieval-rebuilds.md#host-partition-of-the-slower-build-turn)
 
+Broad lookup needs passage nomination before source body I/O. The current
+publication geometry reproduces Q09's selected lexical section and contains
+the checked historical occurrences. The current lexical score over that
+geometry still leaves those occurrences outside its first 32 on the retained
+Q04 and Q09 questions. Preserve Q04's qualified Graph support and qualify
+Q09's writer evidence where the retained route selected whole recaps. Apply
+work and return limits after considering the available nomination signals,
+then record exact passage grants and partial coverage when a limit cuts off
+evidence. [Geometry and nomination comparison](../Reports/REPORT-retrieval-rebuilds.md#what-publication-alone-would-preserve)
+
 Apply an explicit session cutoff before the shared discovery body batch.
 Reuse the capture's registered recap origin, revision and digest to establish
 its session. Skip bodies for verified later recaps. Keep unknown and stale
