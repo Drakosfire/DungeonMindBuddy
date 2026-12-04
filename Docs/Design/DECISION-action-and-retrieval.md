@@ -55,6 +55,17 @@ Ordinary Buddy retrieval in Build, Plan and Play uses exact, bounded passages fr
 
 Use an indexed passage or another bounded Core read path for discovery and acquisition. Build the index at publication or preparation independently of live corpus search. Preserve exact original byte ranges and revision identity. Split heading-free recaps into bounded passages, keep frontmatter out of offers, and retain the distinction between played and planned text. A reference to a recap can scope lookup to that document. The explicit document viewer remains available to the user. Historical replies reopen the evidence they actually cited.
 
+New recap admission publishes passage geometry in the existing Core source
+command. The producer uses the shared recap parser, excludes frontmatter, and
+seals each selected UTF-8 byte range and its planning status as context evidence.
+The budget is 63 passages of up to 32 KiB each. Longer sections split without
+changing source bytes. A passage equal to the whole body is ineligible. The
+intake proof marks coverage partial when the cap omits later ranges or there
+are no eligible passages. The receipt still includes that proof for admission
+recovery. This is publication
+work. Existing recaps need coverage qualification and the ordinary shared
+ballot still needs to adopt the exact passage reader.
+
 Check both acquisition and admission on fresh ordinary routes. The first ballot has zero whole-recap offers, the committed grants and observed extents have zero whole-recap reads, and the exact provider inputs contain zero whole-recap text, including reassembly through adjacent selections. Count distinct and cumulative admitted bytes per source, and compare total writer packet size. Report partial coverage when bounded evidence leaves an unresolved gap. Qualify required evidence, a productive second hop and exact citation reopening before claiming the passage route is ready. The historical #5260 writer guard and #5320 geometry are evidence for parts of this contract. The current route still exposes whole-recap options and requires a runtime change. [Serving-branch audit](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep)
 
 ### What every successor must preserve

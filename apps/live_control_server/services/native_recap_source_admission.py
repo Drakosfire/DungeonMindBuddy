@@ -162,7 +162,7 @@ def _status(run, record, source, authority, *, busy=False):
                 else None
             )
         )
-    binding = receipt.bindings[0] if receipt and len(receipt.bindings) == 1 else None
+    binding = receipt.bindings[0] if receipt else None
     values = {
         k: getattr(record, k)
         for k in (

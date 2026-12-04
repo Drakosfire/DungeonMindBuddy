@@ -1,31 +1,106 @@
 """Exact APP recap source composition over Core's owning native source contracts."""
 
 from __future__ import annotations
+
+from hashlib import sha256
+from itertools import islice
+
 from dungeonmind.application.vnext import (
     open_admitted_native_text,
     open_native_text_source_access_context,
     publish_native_text_source_evidence,
 )
-from dungeonmind.contracts.vnext.common import LabelsAllVisibility
+from dungeonmind.contracts.vnext.common import DomainMetadataEntry, LabelsAllVisibility
 from dungeonmind.contracts.vnext.native_source import (
+    MAX_NATIVE_TEXT_BYTES,
+    MAX_NATIVE_TEXT_PASSAGE_BYTES,
+    MAX_NATIVE_TEXT_SPANS,
+    NativeTextEvidenceSpanRequestV1,
     NativeTextSourceAdmissionV1,
     NativeTextSourceOriginV1,
-    NativeTextEvidenceSpanRequestV1,
 )
 from dungeonmind.domain.canonical import canonical_sha256
 from dungeonmind.infrastructure.postgres import (
     PostgresDatabase,
     PostgresNativeSourceEvidenceRepository,
 )
-from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_descriptors
-from graph_memory.ingestion.native_recap_source import Command, Opening
+
+from application_state.agent_conversation.native_source_catalog import (
+    FRONTMATTER_LABEL,
+    RECAP_AUTHORITY_SELECTOR,
+    iter_section_ranges,
+)
 from apps.live_control_server import config
 from apps.live_control_server.services.managed_world_graph_projection import (
     resolve_managed_source_identity,
 )
+from graph_memory.ingestion.native_recap_source import (
+    WHOLE_RECAP_SPAN_REF,
+    Command,
+    Opening,
+)
+from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_descriptors
 
 CLASSIFICATION = "dungeonbuddy.source:session_recap"
-SPAN = "whole-canonical-recap-v1"
+
+
+def _recap_passage_spans(markdown, body):
+    """Build exact searchable subranges while the publisher owns the source."""
+    if len(body) > MAX_NATIVE_TEXT_BYTES or not markdown.strip():
+        return
+    end = 0
+    for label, _, _, char_start, char_end, planned in iter_section_ranges(
+        markdown, selector_policy=RECAP_AUTHORITY_SELECTOR,
+    ):
+        start = end
+        end = start + len(markdown[char_start:char_end].encode())
+        if start == 0 and label == FRONTMATTER_LABEL:
+            continue
+        while start < end:
+            stop = min(end, start + MAX_NATIVE_TEXT_PASSAGE_BYTES)
+            if stop < end:
+                line_end = body.rfind(b"\n", start + MAX_NATIVE_TEXT_PASSAGE_BYTES // 2, stop)
+                if line_end != -1:
+                    stop = line_end + 1
+                else:
+                    while body[stop] & 0xC0 == 0x80:
+                        stop -= 1
+                    if body[stop - 1:stop + 1] == b"\r\n":
+                        stop -= 1
+            fragment = body[start:stop]
+            if (start != 0 or stop != len(body)) and fragment.strip():
+                yield NativeTextEvidenceSpanRequestV1(
+                    client_ref=f"recap-passage-v1:{start}:{stop}",
+                    evidence_role="context",
+                    start_byte=start,
+                    end_byte=stop,
+                    expected_slice_sha256=sha256(fragment).hexdigest(),
+                    domain_metadata=[DomainMetadataEntry(
+                        schema_term="dungeonbuddy.domain_metadata:world_context_v1",
+                        payload={"context_type": "recap_passage", "planned": planned},
+                    )],
+                )
+            start = stop
+
+
+def _recap_source_spans(markdown, body, body_sha256):
+    # Read one extra candidate to distinguish a full publication from a cap.
+    candidates = list(islice(_recap_passage_spans(markdown, body), MAX_NATIVE_TEXT_SPANS))
+    complete = 0 < len(candidates) < MAX_NATIVE_TEXT_SPANS
+    return [
+        NativeTextEvidenceSpanRequestV1(
+            client_ref=WHOLE_RECAP_SPAN_REF,
+            evidence_role="context",
+            start_byte=0,
+            end_byte=len(body),
+            expected_slice_sha256=body_sha256,
+            domain_metadata=[DomainMetadataEntry(
+                schema_term="dungeonbuddy.domain_metadata:world_context_v1",
+                payload={"context_type": "recap_passage_coverage", "complete": complete},
+            )],
+        ),
+        *candidates[:MAX_NATIVE_TEXT_SPANS - 1],
+    ]
 
 
 class NativeRecapError(RuntimeError):
@@ -67,6 +142,7 @@ class NativeRecapAuthority:
             snapshot.revision.semantic_profile_ref,
         )
         resolve_dungeonbuddy_descriptors(domain_ref=domain_ref, profile_ref=profile_ref)
+        body = markdown.encode()
         request = NativeTextSourceAdmissionV1(
             space_id=record.native_world_id,
             admission_id=record.admission_id,
@@ -82,15 +158,7 @@ class NativeRecapAuthority:
                 object_id=record.app_source_artifact_id,
                 revision_id=str(record.app_source_revision_id),
             ),
-            spans=[
-                NativeTextEvidenceSpanRequestV1(
-                    client_ref=SPAN,
-                    evidence_role="context",
-                    start_byte=0,
-                    end_byte=len(markdown.encode()),
-                    expected_slice_sha256=record.app_body_sha256,
-                )
-            ],
+            spans=_recap_source_spans(markdown, body, record.app_body_sha256),
         )
         wire = request.model_dump(mode="json")
         sha = canonical_sha256(
@@ -143,13 +211,15 @@ class NativeRecapAuthority:
             or receipt.space_id != record.native_world_id
             or receipt.origin is None
             or receipt.origin.model_dump() != origin
-            or len(receipt.bindings) != 1
-            or receipt.bindings[0].client_ref != SPAN
             or len(commands) != 1
         ):
             raise NativeRecapError("native_recap_receipt_mismatch")
         command = commands[0]
-        command.resolve(markdown)
+        requested = command.resolve(markdown)
+        if requested.spans[0].client_ref != WHOLE_RECAP_SPAN_REF or [
+            binding.client_ref for binding in receipt.bindings
+        ] != [span.client_ref for span in requested.spans]:
+            raise NativeRecapError("native_recap_receipt_mismatch")
         domain, _ = resolve_dungeonbuddy_descriptors(
             domain_ref=command.domain_ref, profile_ref=command.profile_ref
         )

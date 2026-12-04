@@ -5,22 +5,44 @@ from hashlib import sha256
 from uuid import uuid4
 
 import pytest
+from dungeonmind.application.vnext import (
+    initialize_empty_knowledge_space,
+    open_admitted_native_text,
+    open_native_text_source_access_context,
+)
+from dungeonmind.contracts.vnext.native_source import (
+    MAX_NATIVE_TEXT_PASSAGE_BYTES,
+    MAX_NATIVE_TEXT_SPANS,
+)
+from dungeonmind.infrastructure.memory.vnext_sources import (
+    InMemoryNativeSourceEvidenceRepository,
+)
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from application_state.ingest import service as ingest
 from application_state.source import service as sources
-from dungeonmind.application.vnext import initialize_empty_knowledge_space
-from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
-from graph_memory.evidence.source_artifact import GraphMemorySourceArtifact, build_world_scoped_recap_source_artifact_id
-from graph_memory.ingestion.native_recap_source import KEY, Record, SourceSelection
-from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_custom_predicate_profile, dungeonbuddy_world_domain_contract
 from apps.live_control_server import config
-from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import NativeRecapAuthority
+from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import (
+    NativeRecapAuthority,
+    _recap_source_spans,
+)
 from apps.live_control_server.routes import recap_ingest as route
 from apps.live_control_server.services import native_recap_source_admission as service
-from apps.live_control_server.services.world_container_registry import create_world_container
+from apps.live_control_server.services.world_container_registry import (
+    create_world_container,
+)
+from graph_memory.evidence.source_artifact import (
+    GraphMemorySourceArtifact,
+    build_world_scoped_recap_source_artifact_id,
+)
+from graph_memory.ingestion.native_recap_source import KEY, Record, SourceSelection
+from graph_memory.vnext.domain_runtime import (
+    GM_LABEL,
+    dungeonbuddy_dnd5e_custom_predicate_profile,
+    dungeonbuddy_world_domain_contract,
+)
 
 TOKEN = "synthetic-source-identity-operator"
 IDS = ["artifact:recap:campaign:session-8:retained", "opaque/database/source-key", "generated-current-key"]
@@ -89,6 +111,85 @@ def test_exact_opaque_key_admits_preserves_origin_and_replays(lane):
     assert client.post(status["path"], json=status["body"]).json()["native_recap_source"] == value
     assert repo.get_head(space) == head and len(ingest.list_extraction_runs()) == 1
     assert sources.get_source_markdown(**body["native_recap_source"]) == source
+
+
+def test_ordinary_recap_publication_seals_exact_passage_geometry(lane):
+    client, body, _, repo, space = lane
+    intro = "---\r\ntitle: Fixture recap\r\n---\r\n\r\n"
+    passages = (
+        "Éphanna opened the gate.\r\n\r\n",
+        "Planning notes: Check the ward before travel.\r\n",
+        "**Recap:** The party camped at the mill.",
+    )
+    markdown = intro + passages[0] + passages[1] + "\r\n" + passages[2]
+    digest = sha256(markdown.encode()).hexdigest()
+    descriptor = GraphMemorySourceArtifact(
+        source_artifact_id="recap/passage-publication", source_domain="recap",
+        artifact_kind="recap_markdown", world_id=space, campaign_id="campaign", session_id="session-8",
+        content_sha256=digest, uri="file:///nonexistent/unused.md",
+    )
+    selected = sources.persist_source_markdown(
+        source_artifact_id=descriptor.source_artifact_id, source_domain="recap",
+        world_id=space, campaign_id="campaign", session_id="session-8", markdown=markdown,
+        input_descriptor=descriptor.model_dump(mode="json"),
+    )
+    body["native_recap_source"] = {
+        "source_artifact_id": selected.source_artifact_id,
+        "source_revision_id": str(selected.source_revision_id),
+        "content_sha256": digest,
+    }
+    response = client.post("/api/live/recap-ingest", json=body)
+    assert response.status_code == 200, response.text
+    value = response.json()["native_recap_source"]
+    assert value["state"] == "admitted" and value["opening"]["state"] == "verified"
+    record = Record.model_validate(ingest.get_extraction_run(value["run_id"]).lineage[KEY])
+    whole, *bindings = record.receipt.bindings
+    assert whole.client_ref == "whole-canonical-recap-v1"
+    assert len(bindings) == len(passages)
+    context = open_native_text_source_access_context(
+        repository=repo, space_id=space, revision_id=record.receipt.published_revision_id,
+        domain_contract=dungeonbuddy_world_domain_contract(), audience_labels=[GM_LABEL],
+    )
+    coverage, = context.parsed.get_evidence(whole.evidence_ref_id).domain_metadata
+    assert dict(coverage.payload) == {"context_type": "recap_passage_coverage", "complete": True}
+    for binding, passage, planned in zip(bindings, passages, (False, True, False), strict=True):
+        encoded = passage.encode()
+        start = len(markdown[:markdown.index(passage)].encode())
+        end = start + len(encoded)
+        assert binding.client_ref == f"recap-passage-v1:{start}:{end}"
+        evidence = context.parsed.get_evidence(binding.evidence_ref_id)
+        annotation, = evidence.domain_metadata
+        assert annotation.schema_term == "dungeonbuddy.domain_metadata:world_context_v1"
+        assert dict(annotation.payload) == {"context_type": "recap_passage", "planned": planned}
+        opened = open_admitted_native_text(context, binding.evidence_ref_id)
+        assert opened.status == "available" and opened.body_sha256 == digest
+        assert (opened.span_start_byte, opened.span_end_byte, opened.span_sha256) == (
+            start, end, sha256(encoded).hexdigest(),
+        )
+    head = repo.get_head(space)
+    assert client.post("/api/live/recap-ingest", json=body).json() == response.json()
+    assert repo.get_head(space) == head
+
+
+def test_publication_passage_bounds_preserve_utf8_and_exclude_whole_body():
+    limit = MAX_NATIVE_TEXT_PASSAGE_BYTES
+    markdown = "x" * (limit - 1) + "é" + "ending"
+    raw = markdown.encode()
+    _, first, second = _recap_source_spans(markdown, raw, sha256(raw).hexdigest())
+    assert (first.start_byte, first.end_byte) == (0, limit - 1)
+    assert (second.start_byte, second.end_byte) == (limit - 1, len(raw))
+    assert raw[second.start_byte:].decode() == "éending"
+    for span in (first, second):
+        assert span.expected_slice_sha256 == sha256(raw[span.start_byte:span.end_byte]).hexdigest()
+    short, = _recap_source_spans("One line", b"One line", sha256(b"One line").hexdigest())
+    assert short.domain_metadata[0].payload["complete"] is False
+
+    markdown = "\n\n".join(f"Paragraph {i}" for i in range(MAX_NATIVE_TEXT_SPANS + 2))
+    raw = markdown.encode()
+    coverage, *selected = _recap_source_spans(markdown, raw, sha256(raw).hexdigest())
+    assert coverage.domain_metadata[0].payload["complete"] is False
+    assert len(selected) == MAX_NATIVE_TEXT_SPANS - 1
+    assert selected[-1].end_byte < len(raw)
 
 
 def test_opaque_key_still_requires_exact_source_and_scope(lane, monkeypatch):
