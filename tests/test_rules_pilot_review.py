@@ -117,3 +117,18 @@ def test_review_cli_preserves_partial_decisions_and_reopens_original_queue(tmp_p
         main()
     assert "queue no longer matches the source and receipts" in capsys.readouterr().err
     assert paths["result"].read_bytes() == first
+
+    paths["queue"].write_bytes(raw)
+    paths["decisions"].write_text(
+        '{"queue_sha256":"' + sha256(raw).hexdigest()
+        + '","decisions":[{"task_id":"3:test-alert","outcome":"reject","outcome":"preserve",'
+          '"claim":"The lantern emits dim light.","reason":"Checked printed clause."}]}'
+    )
+    refused = tmp_path / "refused"
+    args = sys.argv.copy()
+    args[args.index("--output") + 1] = str(refused)
+    monkeypatch.setattr(sys, "argv", args)
+    with pytest.raises(SystemExit, match="2"):
+        main()
+    assert "Duplicate review JSON key: outcome" in capsys.readouterr().err
+    assert not refused.exists()

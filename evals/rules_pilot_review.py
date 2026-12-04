@@ -14,8 +14,20 @@ def _canonical(value):
     return json.dumps(value, sort_keys=True)
 
 
+def _decode(raw):
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"Duplicate review JSON key: {key}")
+            result[key] = value
+        return result
+
+    return json.loads(raw, object_pairs_hook=unique_object)
+
+
 def _receipt(raw):
-    value = json.loads(raw)
+    value = _decode(raw)
     if not isinstance(value, dict):
         raise ValueError("Malformed mechanics receipt")
     proposals = value.get("proposals")
@@ -45,7 +57,7 @@ def prepare_queue(packets, manifest_bytes, receipt_bytes):
     if (not selected or any(type(page) is not int or page < 1 for page in selected)
             or len(set(selected)) != len(selected)):
         raise ValueError("Review needs exactly one mechanics receipt per selected physical page")
-    index = PhysicalCitationIndex(packets, json.loads(manifest_bytes), selected)
+    index = PhysicalCitationIndex(packets, _decode(manifest_bytes), selected)
     manifest_sha = sha256(manifest_bytes).hexdigest()
     receipt_digests = {page: sha256(raw).hexdigest()
                        for page, raw in zip(selected, receipt_bytes, strict=True)}
@@ -125,22 +137,22 @@ def main():
     args = parser.parse_args()
     try:
         queue = prepare_queue(
-            json.loads(args.packets.read_bytes()), args.physical_citations.read_bytes(),
+            _decode(args.packets.read_bytes()), args.physical_citations.read_bytes(),
             [path.read_bytes() for path in args.receipt],
         )
         if args.action == "apply":
             if not args.queue or not args.decisions:
                 raise ValueError("Applying a review requires --queue and --decisions")
             raw = args.queue.read_bytes()
-            if _canonical(json.loads(raw)) != _canonical(queue):
+            if _canonical(_decode(raw)) != _canonical(queue):
                 raise ValueError("Review queue no longer matches the source and receipts")
-            result = apply_decisions(queue, sha256(raw).hexdigest(), json.loads(args.decisions.read_bytes()))
+            result = apply_decisions(queue, sha256(raw).hexdigest(), _decode(args.decisions.read_bytes()))
         else:
             if args.queue or args.decisions:
                 raise ValueError("Preparing a review does not take --queue or --decisions")
             result = queue
         if args.output.exists():
-            if _canonical(json.loads(args.output.read_bytes())) != _canonical(result):
+            if _canonical(_decode(args.output.read_bytes())) != _canonical(result):
                 raise ValueError("Existing review output differs. Use a fresh output file.")
         else:
             publish_receipt(args.output, result)
