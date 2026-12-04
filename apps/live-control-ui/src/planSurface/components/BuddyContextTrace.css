@@ -8,3 +8,7 @@
 .buddy-context-trace__failure { color: #f5b3a2; }
 @media (max-width: 640px) { .buddy-context-trace__context-columns { grid-template-columns: 1fr; } }
 .buddy-context-trace__error-report{border:1px solid #b95f55;border-radius:8px;padding:12px;margin:12px 0;background:#482c2c33}.buddy-context-trace__error-report h5{margin:0 0 10px}.buddy-context-trace__error-report code{overflow-wrap:anywhere}
+
+.buddy-context-trace__summary li { padding-bottom: 12px; }
+.buddy-context-trace__summary li p { margin: 4px 0 0; }
+.buddy-context-trace__summary li > .buddy-context-trace__failure { border-left-color: currentColor; }

@@ -90,6 +90,8 @@ export interface BuddyTurnContextTrace {
   started_at: string; closed_at: string | null; terminal_status: 'completed' | 'failed' | 'interrupted' | null
   capture_status: 'recording' | 'complete' | 'incomplete'; capture_failure_code: string | null
   observations: BuddyTraceObservation[]
+  decision_actions?: { provider_attempt_id: string; action: 'opening_validated' | 'work_validated' | 'source_prepared' | 'graph_need_validated' | 'reply_completed'; choice?: string | null }[] | null
+  stop_reason?: 'source_preparation_missing' | null
   writer_evidence_sequences?: number[] | null
   effective_retrieval_selections?: { sequence: number; controller_attempt_id: string; operation: 'select_candidates' | 'discover_more' | 'finish_retrieval'; selected_count: number }[] | null
   graph_replay_order?: Record<string, number> | null
