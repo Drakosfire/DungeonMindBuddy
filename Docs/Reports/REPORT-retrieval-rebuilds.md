@@ -1069,11 +1069,10 @@ occurred at two different boundaries.
   publication receipts matched their planned coordinates and digests on all
   48 pinned recaps. Their ranges could independently cover six of the 13
   intervals within an empty allowance. Four needed more bytes and three lacked
-  coverage in those receipts. The 56 added passage proofs were counted and
-  reopened during fixture preparation. The receipt lacks their coordinates and
-  the complete nomination results. Recover the exact ranges and term matches
-  for these cases before changing transfer policy. The geometry test leaves
-  the live ordering, cumulative allowance and individual refusals unproven.
+  coverage in those receipts. The original receipt lacked the coordinates of
+  the 56 added passages. The replay below restores the exact final index and
+  locates the separate losses at publication, cumulative allowance and
+  shortlisting.
 - **Before writer admission.** Q09 acquired both fragments of one required
   item. Build's final relevance vote marked one producing read `irrelevant`.
   Its excerpt was absent from the exact serialized writer request and the
@@ -1090,6 +1089,55 @@ occurred at two different boundaries.
 Q10 failed before the cap could affect it. Keep the candidate out of the
 serving baseline while these gaps are resolved.
 [Per-case proof and timing boundaries](evidence/shared-recap-registered-failure-24b2fa9136f.json)
+
+##### Exact lexical replay locates thirteen missing intervals
+
+The probe restored the same Graph revision, authority epoch, publication plan
+digests and 464 indexed passage pins. It read exact source presentation metadata
+from the retained App template. For each case, it kept the captured question
+and committed search grant, reconstructed the preceding transfers from the
+ordered range receipt, and ran the existing lexical search owner. All four
+replays opened the same ordered passage refs as the recorded searches. The
+fixture was removed without creating conversations or calling a provider.
+[Exact replay receipt](evidence/shared-recap-lexical-first-exclusion-f18fe1dc187.json)
+
+| Case | Recap ranges transferred before search | Graph assertions granted before search | Missing published geometry | Excluded by earlier transfers | Missed the 32-passage shortlist |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Q03 | 179 | 329 | 2 | 3 | 0 |
+| Q06 | 184 | 482 | 1 | 1 | 2 |
+| Q07 | 0 | 0 | 0 | 0 | 3 |
+| Q08 | 203 | 578 | 0 | 1 | 0 |
+
+All ten missing intervals with bounded published geometry were nominated by
+Core. The existing index scanned 454 of 464 candidate proofs in each case.
+Querying the omitted eligible pins individually added no witness coverage.
+Removing the earlier transfers in the diagnostic reopened exactly the five
+allowance exclusions. This is a held lexical comparison. It leaves later
+Graph support, writer coverage and end-to-end latency open. None of the five
+missing intervals or their complete candidate pins was already covered by the
+earlier transfer union. Keeping that union and removing only repeat physical
+charges could make one interval eligible. The other four still exceed the
+unique coverage limit. For each shortlist loss, at least one eligible
+containing passage fell beyond the 32-item cutoff.
+
+The shared driver opens selected Graph objects and expands their support
+before running selected corpus work from the same ballot. This gives the
+first Graph grant access to the entire shared recap allowance even when the
+ballot also chose lexical discovery. The model casts independent include
+votes, and the decoder lists them in host offer order. Changing execution
+order therefore changes host allocation. A separate review challenged whether
+lexical-first would preserve Graph support. In the held reverse-order check,
+seeding the allowance with the first lexical pass rejected 10 prior range
+requests in Q03, 12 in Q06 and 11 in Q08. They were exact supports for 26, 30
+and 18 previously returned assertions respectively. The check ends before
+requalification, replacement, and writer admission. Keep the order unchanged
+until a candidate qualifies both proof sets
+and the writer packet under the same limit. Preserve grant-before-read and
+unfinished-grant recovery at each owner, and leave request-owned Plan opening
+discovery at its existing boundary. Address the shortlist exclusions and
+geometry gaps at their owners. Keep the full cohort gate and use a case failure
+to record a missing packet while continuing independent cases.
+[Shared driver](../../apps/live_control_server/services/plan_jev_driver.py) · [Graph object expansion](../../apps/live_control_server/services/native_object_navigation.py) · [Independent include votes](../../src/application_state/agent_conversation/jev_retrieval_contract.py)
 
 ##### Rank direct recap passages before transfer
 

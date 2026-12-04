@@ -278,6 +278,16 @@ After intent and access are settled, the coordinator owns offer construction, se
 
 Count progress in newly usable evidence. Once the writer has an exact passage, remove it from subsequent offers, including lexical matches. A newly eligible passage from a previously searched recap can still add support. Keep discovery and writer admission distinct. Demonstrate how the bounded writer packet preserves the required evidence. Exact reopening of everything selected proves integrity. Coverage also depends on what the system offered and what Jev chose.
 
+Treat execution order within a mixed Graph and source ballot as part of the
+shared recap cap. Three captured turns opened Graph support before lexical
+discovery and excluded five otherwise eligible lexical witness intervals.
+Reopening those five under an empty allowance does not establish that Graph
+support survives the opposite order. Qualify both proof sets and final packet
+coverage on held committed selections. Preserve grant-before-read and recovery
+at each owner. Keep publication gaps, nomination and shortlist exclusions
+separate from this allowance decision.
+[Exact replay and review](../Reports/REPORT-retrieval-rebuilds.md#exact-lexical-replay-locates-thirteen-missing-intervals)
+
 Recheck the value of a final relevance vote on mixed settled evidence. In the
 registered Build Q09 run, one automatic non-recap full-document read forced a
 vote over 39 acquired reads. The vote dropped a necessary verified excerpt.
