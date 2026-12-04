@@ -61,6 +61,11 @@ it('accepts v4 discovery hops only when the retained query admits them', () => {
   const hop = { relationship_id: 'assertion:1', from_node_id: 'ent:edge', to_node_id: 'ent:neighbor' };
   expect(isNativeGraphQuery(query, 'managed')).toBe(true);
   expect(isNativeGraphQuery({ ...query, discovery_hops: [hop] }, 'managed')).toBe(true);
+  const described = { ...hop, predicate: 'located_in', predicate_direction: 'incoming' };
+  expect(isNativeGraphQuery({ ...query, discovery_hops: [described] }, 'managed')).toBe(true);
+  expect(isNativeGraphQuery({ ...query, discovery_hops: [{ ...described, predicate_direction: 'sideways' }] }, 'managed')).toBe(false);
+  expect(isNativeGraphQuery({ ...query, discovery_hops: [{ ...described, predicate: '' }] }, 'managed')).toBe(false);
+  expect(isNativeGraphQuery({ ...query, discovery_hops: [{ ...described, to_node_id: 'ent:other' }] }, 'managed')).toBe(false);
   expect(isNativeGraphQuery({ ...query, discovery_hops: [hop, hop] }, 'managed')).toBe(false);
   expect(isNativeGraphQuery({ ...query, discovery_hops: [{ ...hop, to_node_id: 'ent:other' }] }, 'managed')).toBe(false);
 });

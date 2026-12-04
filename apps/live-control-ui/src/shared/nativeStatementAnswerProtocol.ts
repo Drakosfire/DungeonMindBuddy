@@ -207,7 +207,12 @@ export function isNativeGraphQuery(v:unknown,worldId:string):v is Exclude<import
     const assertions = new Map((q.assertion_matches as import('../api/types').NativeGraphQueryV4['assertion_matches']).map(match => [match.assertion_id, match]));
     const targets = new Set(q.discovered_entity_ids);
     for (const hop of q.discovery_hops) {
-      if (!exact(hop, ['relationship_id', 'from_node_id', 'to_node_id'])
+      const hasPredicate = typeof hop === 'object' && hop !== null && 'predicate' in hop;
+      const hasDirection = typeof hop === 'object' && hop !== null && 'predicate_direction' in hop;
+      if (!exact(hop, ['relationship_id', 'from_node_id', 'to_node_id',
+        ...(hasPredicate ? ['predicate'] : []), ...(hasDirection ? ['predicate_direction'] : [])])
+        || (hasPredicate && (!text(hop.predicate) || Array.from(hop.predicate).length > 256))
+        || (hasDirection && hop.predicate_direction !== 'incoming' && hop.predicate_direction !== 'outgoing')
         || !text(hop.relationship_id) || !text(hop.from_node_id) || !text(hop.to_node_id)
         || [hop.relationship_id, hop.from_node_id, hop.to_node_id].some(id => Array.from(id).length > 256)
         || targets.has(hop.to_node_id)) return false;
