@@ -64,6 +64,9 @@ ranges. Count acquired recap bytes across all source and Graph reads in the
 turn. Qualify evidence survival and exact reopening as well as the removed
 reads. Moving the same scan into PostgreSQL increased fixed-input nomination
 time. [Matched timings and retained term parity](../Reports/REPORT-retrieval-rebuilds.md#compute-literal-passage-terms-at-publication)
+The prepared reader is live for the already published ranges. The ordinary
+checks separate component savings from the full-turn timing and retain the
+interrupted Build attempt. [Serving trace and remaining gates](../Reports/REPORT-retrieval-rebuilds.md#ordinary-turns-after-the-term-cutover)
 
 New recap admission publishes passage geometry in the existing Core source
 command. The producer uses the shared recap parser, excludes frontmatter, and
