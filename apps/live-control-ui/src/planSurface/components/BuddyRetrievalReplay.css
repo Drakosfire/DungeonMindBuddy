@@ -103,6 +103,24 @@
   stroke-width: 2px;
 }
 .buddy-crawl__node-type { text-transform: capitalize; }
+.buddy-crawl__relationship-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12px;
+  vector-effect: non-scaling-stroke;
+}
+.buddy-crawl__relationship-label {
+  visibility: hidden;
+  fill: var(--crawl-ink);
+  stroke: var(--crawl-map);
+  stroke-width: 3px;
+  paint-order: stroke;
+  font: 700 9px system-ui;
+  pointer-events: none;
+}
+.buddy-crawl__relationship[data-active] .buddy-crawl__relationship-label,
+.buddy-crawl__relationship:hover .buddy-crawl__relationship-label,
+.buddy-crawl__relationship:focus-visible .buddy-crawl__relationship-label { visibility: visible; }
 
 .buddy-retrieval-replay__steps button { width: 100%; text-align: start; overflow-wrap: normal; }
 .buddy-retrieval-replay { container-type: inline-size; }

@@ -41,6 +41,13 @@ export type BuddyTraceGraphRequest =
   | { operation: 'support'; target_node_id: string; max_source_anchors?: number | null }
   | { operation: 'observations'; observation_ids: string[]; max_bytes: number }
 export interface BuddyTraceGraphCounts { nodes: number; relationships: number; claims: number; evidence_refs: number }
+export interface BuddyTraceGraphHop {
+  relationship_id: string
+  from_node_id: string
+  to_node_id: string
+  predicate?: string | null
+  predicate_direction?: 'incoming' | 'outgoing' | null
+}
 export interface BuddyTraceGraphResult {
   outcome: 'enough' | 'partial' | 'truncated' | 'empty' | 'denied' | 'unavailable'
   graph_revision: string; coverage_status: 'complete' | 'incomplete'; projection_status: 'complete' | 'limited'
@@ -48,7 +55,7 @@ export interface BuddyTraceGraphResult {
   relationships?: { relationship_id: string; source_node_id: string; target_node_id: string }[]
   discovery_relationship_ids?: string[]
   neighborhood_replay?: {
-    hops: { relationship_id: string; from_node_id: string; to_node_id: string }[]
+    hops: BuddyTraceGraphHop[]
     object_limit_pruned_ids: string[]
     object_limit_pruned_count: number
   }
@@ -90,7 +97,7 @@ export interface BuddyTurnContextTrace {
     revision_id: string
     seed_ids: string[]
     labels: Record<string, string>
-    hops: { relationship_id: string; from_node_id: string; to_node_id: string }[]
+    hops: BuddyTraceGraphHop[]
   } | null
   retrieval_intent?: { options: string[]; selected: string } | null
   retrieval_exclusion_steps?: {

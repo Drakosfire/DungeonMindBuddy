@@ -76,6 +76,8 @@ def observe_native_discovery(query, *, context=None) -> None:
                 'to_id': hop.to_node_id,
                 'from_label': labels.get(hop.from_node_id),
                 'to_label': labels.get(hop.to_node_id),
+                **({'predicate': hop.predicate, 'predicate_direction': hop.predicate_direction}
+                   if getattr(hop, 'predicate', None) else {}),
                 **({'neighborhood': sample} if index == 0 and sample else {}),
             })
         publish_names = retrieval_names_sink.get()

@@ -424,7 +424,9 @@ def test_native_discovery_projects_only_recorded_endpoints_and_short_labels():
         object_matches=[Row(entity_id='start', label='Caelynn'), Row(entity_id='unrelated', label='Omitted')],
         matches=[Row(statement_id='event', label='Entered the duel')],
         assertion_matches=[Row(subject_entity_id='clerk', label='Mossglade · approved entry')],
-        discovery_hops=[Row(from_node_id='start', to_node_id='event'), Row(from_node_id='event', to_node_id='clerk')],
+        discovery_hops=[Row(from_node_id='start', to_node_id='event',
+            predicate='dungeonbuddy:about', predicate_direction='incoming'),
+            Row(from_node_id='event', to_node_id='clerk')],
     )
     frames = []
     token = stream.retrieval_sink.set(frames.append)
@@ -434,7 +436,8 @@ def test_native_discovery_projects_only_recorded_endpoints_and_short_labels():
         stream.retrieval_sink.reset(token)
 
     assert frames == [
-        {'stage': 'hop', 'from_id': 'start', 'to_id': 'event', 'from_label': 'Caelynn', 'to_label': 'Entered the duel'},
+        {'stage': 'hop', 'from_id': 'start', 'to_id': 'event', 'from_label': 'Caelynn',
+         'to_label': 'Entered the duel', 'predicate': 'dungeonbuddy:about', 'predicate_direction': 'incoming'},
         {'stage': 'hop', 'from_id': 'event', 'to_id': 'clerk', 'from_label': 'Entered the duel', 'to_label': 'Mossglade'},
     ]
 
