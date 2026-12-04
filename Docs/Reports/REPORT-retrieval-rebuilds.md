@@ -291,6 +291,40 @@ baseline while those differences are isolated. The writer-off cohort gate
 stays open.
 [Local pair and measurement limits](https://github.com/Drakosfire/DungeonMindBuddy/pull/5875#issuecomment-7405267743)
 
+#### Host partition of the slower Build turn
+
+The exact #5875 provider attempts joined to the allowlisted host timing
+records for all three turns. Offsets below start at server ingress. Browser
+context-ready receipt is a separate milestone from verified writer-ready.
+The predecessor container was gone when the logs were collected. Its complete
+host record remains unavailable, so this partitions the slow turn without
+assigning the between-release difference.
+
+| Surface | Ingress → first Jev dispatch | Ingress → verified writer-ready |
+| --- | ---: | ---: |
+| Build | 1.609 s | 53.278 s |
+| Plan | 2.818 s | 27.001 s |
+| Play | 2.959 s | 33.230 s |
+
+In Build, **19.921 s** passed from Jev's fourth response body to the fifth
+dispatch. App operation intervals covered **16.381 s**, other retained work
+covered **3.470 s**, and **69.8 ms** remained uncovered. The selected body
+grant and observation took **4.112 s** and **3.076 s**. They each issued 23
+SELECT tags and one commit. The two source materialization intervals totaled
+**1.439 s**, including **1.328 s** overlapping a lease renewal. Count that
+overlap once. After the fifth response body, App intervals covered **7.164 s**
+of the **8.599 s** interval before verified writer-ready.
+
+The body grant and observation producers resolve the pending owner again
+after the service has validated the locked Turn. The existing closed owner
+handoff covers direct source and lexical discovery producers. Apply that same
+handoff to the selected body pair after verifying their exact authority,
+execution prefix and recovery boundaries. Preserve the prospective suffix
+validation and independent current access checks on either side of Core I/O.
+Use a fixed writer-off pair to count the removed validation passes before
+accepting a latency improvement.
+[Retained timing partition](evidence/live-named-recap-lexical-c751a5269b.json) · [Pending App owner](../../src/application_state/agent_conversation/service.py) · [Selected body producers](../../src/application_state/agent_conversation/native_reads.py)
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph
