@@ -250,6 +250,7 @@ def test_support_materialization_is_once_per_exact_ref_and_never_crosses_invocat
 
 
 def install_passage_reader(monkeypatch, view_type, requested):
+    from types import SimpleNamespace
     from dungeonmind.application.vnext.ports import StoredNativeTextSpan
 
     def batch(view, keys, *, allow, verify_body_digest, transfer_waves):
@@ -280,6 +281,18 @@ def install_passage_reader(monkeypatch, view_type, requested):
         return tuple(passages), complete
 
     monkeypatch.setattr(view_type, 'read_native_evidence_spans', batch, raising=False)
+
+    def span_metadata(view, keys):
+        assert len(keys) == 1
+        artifact, revision, span = keys[0]
+        source = view.get_native_text_source(
+            source_artifact_id=artifact, source_revision_id=revision, span_id=span,
+        )
+        return (None if source is None else SimpleNamespace(
+            proof=source.span_proof, body_size=len(source.body_bytes),
+        ),)
+
+    monkeypatch.setattr(view_type, 'get_native_span_metadata', span_metadata, raising=False)
 
 
 def test_exact_text_batch_opens_one_ordered_unique_set_per_grant(lane, monkeypatch):
@@ -370,6 +383,28 @@ def test_refused_whole_support_only_reopens_a_nonrecap(lane, monkeypatch, recap)
     else:
         assert reads[0].spans[0].text == BODY and not unavailable
         assert fallback == list(lane.meta.evidence_ref_ids)
+
+
+def test_omitted_proper_nonrecap_support_cannot_reopen_a_body(lane, monkeypatch):
+    from apps.live_control_server.services import native_graph_reads as native
+    from dungeonmind.application.vnext import NativeTextPassageBatch
+
+    publish(lane, qualified=True)
+    context, _ = query(lane)
+    authorization = grant(context)
+    install_passage_reader(monkeypatch, type(context.pinned[1].source_view), [])
+    accepted, unavailable = read_selected(context, authorization, GM)
+    assert accepted and not unavailable
+    ids = tuple(dict.fromkeys(span.evidence_ref_id for row in accepted for span in row.spans))
+    catalog = native.list_admitted_native_text_sources(context.pinned[1], evidence_ref_ids=ids)
+    assert catalog.complete and catalog.sources
+    assert all(source.source_artifact.source_classification != 'dungeonbuddy.source:session_recap'
+               for source in catalog.sources)
+    monkeypatch.setattr(native, 'open_admitted_native_evidence_spans',
+                        lambda _, ids, **kwargs: NativeTextPassageBatch((None,) * len(ids), False))
+    monkeypatch.setattr(native, 'open_admitted_native_text',
+                        lambda *_: pytest.fail('Omitted proper span reached a whole-body open'))
+    assert read_selected(context, authorization, GM) == ((), authorization.assertion_ids)
 
 
 def test_support_materialization_keeps_distinct_spans_from_the_same_source(lane, monkeypatch):

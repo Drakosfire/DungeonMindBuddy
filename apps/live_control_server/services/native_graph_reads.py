@@ -788,6 +788,15 @@ def _read_assertion_text_span(access, ref, *, opened, historical_view, measure_d
             source, = metadata.sources
             if source.source_artifact.source_classification == "dungeonbuddy.source:session_recap":
                 return None
+            # A dropped proper span is still unexplored, even on a non-recap.
+            # The full-source exception requires a proof covering the body.
+            if not ref.source_revision_id or not ref.source_span_ref_id:
+                return None
+            key = (ref.source_artifact_id, ref.source_revision_id, ref.source_span_ref_id)
+            with measure_detail("native_graph_source_open"):
+                record, = access.source_view.get_native_span_metadata((key,))
+            if record is None or (record.proof.start_byte, record.proof.end_byte) != (0, record.body_size):
+                return None
 
     with measure_detail("native_graph_source_open"):
         original = open_admitted_native_text(access, identity)
