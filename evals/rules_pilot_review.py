@@ -3,22 +3,52 @@
 import argparse
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 
 from evals.rules_pilot_citations import PhysicalCitationIndex
 from evals.rules_pilot_mechanics import publish_receipt
 
 
-def prepare_queue(packets, manifest_bytes, receipts):
-    """Verify receipts against original source and materialize page-scoped tasks."""
-    if any(not isinstance(receipt, dict) for receipt in receipts):
+def _canonical(value):
+    return json.dumps(value, sort_keys=True)
+
+
+def _receipt(raw):
+    value = json.loads(raw)
+    if not isinstance(value, dict):
         raise ValueError("Malformed mechanics receipt")
+    proposals = value.get("proposals")
+    elapsed = value.get("elapsed_s")
+    if (not isinstance(proposals, dict) or not isinstance(proposals.get("rules"), list)
+            or not isinstance(value.get("model"), str) or not value["model"]
+            or type(elapsed) not in (int, float) or elapsed < 0
+            or (type(elapsed) is float and not math.isfinite(elapsed))
+            or not isinstance(value.get("usage"), dict) or not isinstance(value.get("rejected"), list)
+            or not isinstance(value.get("bindings"), list)
+            or not isinstance(value.get("owner_context"), list)
+            or not len(value["bindings"]) == len(value["owner_context"]) == len(proposals["rules"])):
+        raise ValueError("Expected a final mechanics receipt with physical citation context")
+    return value
+
+
+def prepare_queue(packets, manifest_bytes, receipt_bytes):
+    """Verify receipts against original source and materialize page-scoped tasks."""
+    if (not isinstance(packets, list) or any(
+            not isinstance(packet, dict) or type(packet.get("pdf_page")) is not int
+            or any(not isinstance(packet.get(k), str)
+                   for k in ("source_text", "source_sha256", "source_artifact_id"))
+            for packet in packets)):
+        raise ValueError("Malformed review source packets")
+    receipts = [_receipt(raw) for raw in receipt_bytes]
     selected = [receipt.get("page") for receipt in receipts]
     if (not selected or any(type(page) is not int or page < 1 for page in selected)
             or len(set(selected)) != len(selected)):
         raise ValueError("Review needs exactly one mechanics receipt per selected physical page")
     index = PhysicalCitationIndex(packets, json.loads(manifest_bytes), selected)
     manifest_sha = sha256(manifest_bytes).hexdigest()
+    receipt_digests = {page: sha256(raw).hexdigest()
+                       for page, raw in zip(selected, receipt_bytes, strict=True)}
     tasks = []
     for receipt in sorted(receipts, key=lambda row: row["page"]):
         page = receipt["page"]
@@ -31,12 +61,13 @@ def prepare_queue(packets, manifest_bytes, receipts):
         if receipt.get("physical_citation_input") != expected:
             raise ValueError(f"Review receipt source or manifest mismatch for PDF page {page}")
         review = index.review[page]
-        if json.dumps(receipt.get("source_review", []), sort_keys=True) != json.dumps(review, sort_keys=True):
+        if _canonical(receipt.get("source_review", [])) != _canonical(review):
             raise ValueError(f"Review receipt spans differ from physical source for PDF page {page}")
         tasks.extend({"task_id": f"{page}:{bundle['id']}", **bundle} for bundle in review)
     return {
         "schema": "buddy_rules_source_review_queue_v1",
         "manifest_sha256": manifest_sha,
+        "receipt_sha256": {str(page): receipt_digests[page] for page in sorted(selected)},
         "selected_pages": sorted(selected),
         "tasks": tasks,
     }
@@ -95,13 +126,13 @@ def main():
     try:
         queue = prepare_queue(
             json.loads(args.packets.read_bytes()), args.physical_citations.read_bytes(),
-            [json.loads(path.read_bytes()) for path in args.receipt],
+            [path.read_bytes() for path in args.receipt],
         )
         if args.action == "apply":
             if not args.queue or not args.decisions:
                 raise ValueError("Applying a review requires --queue and --decisions")
             raw = args.queue.read_bytes()
-            if json.loads(raw) != queue:
+            if _canonical(json.loads(raw)) != _canonical(queue):
                 raise ValueError("Review queue no longer matches the source and receipts")
             result = apply_decisions(queue, sha256(raw).hexdigest(), json.loads(args.decisions.read_bytes()))
         else:
@@ -109,7 +140,7 @@ def main():
                 raise ValueError("Preparing a review does not take --queue or --decisions")
             result = queue
         if args.output.exists():
-            if json.loads(args.output.read_bytes()) != result:
+            if _canonical(json.loads(args.output.read_bytes())) != _canonical(result):
                 raise ValueError("Existing review output differs. Use a fresh output file.")
         else:
             publish_receipt(args.output, result)

@@ -42,7 +42,7 @@ Preflight validates each referenced artifact and reopens each span against its p
 
 To review selected mechanics receipts, run `python -m evals.rules_pilot_review prepare` with `--packets`, `--physical-citations`, one `--receipt` per selected page, and `--output queue.json`. A decision file contains the queue file's SHA-256 as `queue_sha256` and an array of `decisions`. Each decision names its `task_id`, an `outcome` of `preserve`, `reject`, or `needs_context`, and a `reason`. Preserving a rule also requires a reviewer-written `claim`.
 
-Run the same command with `apply`, `--queue queue.json`, `--decisions`, and a separate output file. It reconstructs the queue from the original receipt and source inputs, records reviewed claims alongside their citations, and keeps skipped or incomplete decisions unresolved. The output records human-reviewed source evidence for a later ingestion replay. It does not compile or activate a rule.
+Run the same command with `apply`, `--queue queue.json`, `--decisions`, and a separate output file. It reconstructs the queue from the original source and exact receipt bytes, records reviewed claims alongside their citations, and keeps skipped tasks or explicit `needs_context` decisions unresolved. A malformed decision aborts validation. The output records human-reviewed source evidence for a later ingestion replay. It does not compile or activate a rule.
 
 ### Historical pilot
 

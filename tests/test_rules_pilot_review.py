@@ -22,10 +22,11 @@ def inputs():
     })
     raw = json.dumps(manifest).encode()
     verified = PhysicalCitationIndex([packet], manifest, [3])
-    receipt = dict(page=3, proposals={"rules": []}, source_review=verified.review[3], physical_citation_input={
+    receipt = dict(page=3, model="fixture", usage={}, elapsed_s=0, bindings=[], owner_context=[], rejected=[],
+                   proposals={"rules": []}, source_review=verified.review[3], physical_citation_input={
         "manifest_sha256": sha256(raw).hexdigest(), "source_sha256": source_sha, "source_artifact_id": "fixture-3",
     })
-    return [packet], raw, [receipt]
+    return [packet], raw, [json.dumps(receipt).encode()]
 
 
 def test_queue_reopens_receipt_and_refuses_changed_or_missing_bundles():
@@ -33,18 +34,28 @@ def test_queue_reopens_receipt_and_refuses_changed_or_missing_bundles():
     queue = prepare_queue(packets, manifest, receipts)
     assert queue["selected_pages"] == [3]
     assert queue["tasks"][0]["primary"]["text"] == "Emit Dim Light."
+    assert queue["receipt_sha256"] == {"3": sha256(receipts[0]).hexdigest()}
+    assert prepare_queue(packets, manifest, [receipts[0]+b" "]) != queue
     with pytest.raises(ValueError, match="one mechanics receipt"):
         prepare_queue(packets, manifest, receipts*2)
     with pytest.raises(ValueError, match="source or manifest mismatch"):
         prepare_queue(packets, manifest+b" ", receipts)
     for mode in ("changed", "missing"):
-        edited = deepcopy(receipts)
+        edited = json.loads(receipts[0])
         if mode == "changed":
-            edited[0]["source_review"][0]["primary"]["text"] = "Emit bright light."
+            edited["source_review"][0]["primary"]["text"] = "Emit bright light."
         else:
-            edited[0].pop("source_review")
+            edited.pop("source_review")
         with pytest.raises(ValueError, match="spans differ"):
-            prepare_queue(packets, manifest, edited)
+            prepare_queue(packets, manifest, [json.dumps(edited).encode()])
+    malformed = deepcopy(packets)
+    malformed[0]["source_text"] = None
+    with pytest.raises(ValueError, match="Malformed review source packets"):
+        prepare_queue(malformed, manifest, receipts)
+    incomplete = json.loads(receipts[0])
+    incomplete.pop("bindings")
+    with pytest.raises(ValueError, match="Expected a final mechanics receipt"):
+        prepare_queue(packets, manifest, [json.dumps(incomplete).encode()])
 
 
 def test_review_requires_explicit_claim_and_keeps_unaddressed_work():
@@ -83,7 +94,7 @@ def test_review_cli_preserves_partial_decisions_and_reopens_original_queue(tmp_p
     paths = {name: tmp_path / name for name in ("packets", "manifest", "receipt", "queue", "decisions", "result")}
     paths["packets"].write_text(json.dumps(packets))
     paths["manifest"].write_bytes(manifest)
-    paths["receipt"].write_text(json.dumps(receipts[0]))
+    paths["receipt"].write_bytes(receipts[0])
     common = ["--packets", str(paths["packets"]), "--physical-citations", str(paths["manifest"]),
               "--receipt", str(paths["receipt"])]
     monkeypatch.setattr(sys, "argv", ["review", "prepare", *common, "--output", str(paths["queue"])])
@@ -100,7 +111,7 @@ def test_review_cli_preserves_partial_decisions_and_reopens_original_queue(tmp_p
     assert not record["reviewed_source"] and record["unresolved"][0]["outcome"] == "pending"
 
     changed = json.loads(raw)
-    changed["tasks"][0]["owner"] = ["Different owner"]
+    changed["tasks"][0]["primary"]["pdf_page"] = 3.0
     paths["queue"].write_text(json.dumps(changed))
     with pytest.raises(SystemExit, match="2"):
         main()
