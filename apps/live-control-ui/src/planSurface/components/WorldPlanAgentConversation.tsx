@@ -3387,6 +3387,8 @@ export function WorldPlanAgentConversation({
     const nearBottom = () => viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 48;
     const updateFollowState = () => {
       followsLatestRef.current = nearBottom();
+      const origin = buildReplyFollowOrigin.current;
+      if (origin?.viewport === viewport && origin.scrollTop !== viewport.scrollTop) buildReplyFollowOrigin.current = null;
       const preview = previewSeenInViewport.current;
       if (preview?.viewport === viewport && preview.node.hasAttribute("data-build-reply-preview")) {
         const bounds = viewport.getBoundingClientRect();

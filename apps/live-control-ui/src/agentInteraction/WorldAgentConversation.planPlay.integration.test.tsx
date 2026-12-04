@@ -2194,7 +2194,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
   });
 
-  it.each([false, true])("preserves Build follow intent when pending content grows and reader scrolls=%s", async scrolledBack => {
+  it.each(["still", "away", "away and back"])("preserves Build follow intent when the reader stays %s", async scroll => {
     vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(() => {}));
     render(<Harness initial="build" />);
     fireEvent.click(await screen.findByRole("button", {name: "Open"}));
@@ -2206,8 +2206,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     Object.defineProperty(viewport, "scrollHeight", {value: 600});
     Object.defineProperty(viewport, "clientHeight", {value: 200});
-    if (scrolledBack) viewport.scrollTop = 30;
+    if (scroll !== "still") viewport.scrollTop = 30;
     fireEvent.scroll(viewport);
+    if (scroll === "away and back") {
+      viewport.scrollTop = 0;
+      fireEvent.scroll(viewport);
+    }
     const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       return this.classList.contains("world-plan-agent-conversation__streamed-text")
         ? new DOMRect(0, 260 - viewport.scrollTop, 300, 30)
@@ -2220,8 +2224,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
         observe({kind: "text", sequence: 1, text: "A lantern lights the path."});
         await new Promise<void>(done => requestAnimationFrame(() => done()));
       });
-      if (!scrolledBack) await waitFor(() => expect(viewport.scrollTop).toBe(260));
-      else expect(viewport.scrollTop).toBe(30);
+      if (scroll === "still") await waitFor(() => expect(viewport.scrollTop).toBe(260));
+      else expect(viewport.scrollTop).toBe(scroll === "away" ? 30 : 0);
     } finally {
       geometry.mockRestore();
     }
