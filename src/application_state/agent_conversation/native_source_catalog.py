@@ -1,17 +1,18 @@
 """Claim-owned immutable source catalogs. Labels are navigation, never evidence."""
 from __future__ import annotations
 
-from hashlib import sha256
-from dataclasses import dataclass, field
-from uuid import UUID
 import re
+from dataclasses import dataclass, field
+from hashlib import sha256
 from time import perf_counter
+from uuid import UUID
 
 from application_state.errors import ApplicationStateValidationError
 from application_state.source import repository as sources
+
 from . import types as t
-from .native_source_navigation import origin_payload, origin_artifact
-from .native_source_scope import source_scope_matches, SCOPE_FIELDS
+from .native_source_navigation import origin_artifact, origin_payload
+from .native_source_scope import SCOPE_FIELDS, source_scope_matches
 
 SELECTOR = "markdown_sections_v1"
 RECAP_AUTHORITY_SELECTOR = "markdown_sections_v4"
@@ -57,6 +58,20 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
                     selector_policy=SELECTOR):
     if sha256(markdown.encode("utf-8")).hexdigest() != content_sha256 or not markdown.strip():
         raise ValueError("Catalog source bytes differ from immutable revision")
+    result = []
+    for label, line_start, line_end, char_start, char_end, _ in iter_section_ranges(
+        markdown, selector_policy=selector_policy,
+    ):
+        identity = {"selector_policy": selector_policy, "source_artifact_id": source_artifact_id,
+            "native_source_revision_id": native_source_revision_id, "content_sha256": content_sha256,
+            "line_start": line_start, "line_end": line_end}
+        result.append(t.NativeSourceSectionDescriptorV1(section_id=t._canonical_sha256(identity), label=label,
+            line_start=line_start, line_end=line_end, char_start=char_start, char_end=char_end))
+    return result
+
+
+def iter_section_ranges(markdown, *, selector_policy):
+    """Yield labels, exact ranges, and whether each section is planning text."""
     lines = markdown.splitlines(keepends=True)
     starts, cursor = [], 0
     for line in lines:
@@ -115,6 +130,7 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
             headings = [(first_body, "Full source")] if first_body < len(lines) else []
     elif headings[0][0] > first_body:
         headings.insert(0, (first_body, "Introduction"))
+    planning_lines: set[int] = set()
     if recap_selector:
         from graph_memory.extraction.recap_source_authority import recap_planning_lines
 
@@ -133,16 +149,10 @@ def section_catalog(markdown, *, source_artifact_id, native_source_revision_id, 
             headings[0] = (0, "Source metadata heading")
     if first_body:
         headings.insert(0, (0, FRONTMATTER_LABEL))
-    result = []
     for ordinal, (start, label) in enumerate(headings):
         end = headings[ordinal+1][0] if ordinal+1 < len(headings) else len(lines)
-        identity = {"selector_policy": selector_policy, "source_artifact_id": source_artifact_id,
-            "native_source_revision_id": native_source_revision_id, "content_sha256": content_sha256,
-            "line_start": start+1, "line_end": end}
-        result.append(t.NativeSourceSectionDescriptorV1(section_id=t._canonical_sha256(identity), label=label,
-            line_start=start+1, line_end=end, char_start=starts[start],
-            char_end=starts[end] if end < len(lines) else len(markdown)))
-    return result
+        char_end = starts[end] if end < len(starts) else len(markdown)
+        yield label, start + 1, end, starts[start], char_end, start + 1 - first_body in planning_lines
 
 
 def catalog_digest(event):

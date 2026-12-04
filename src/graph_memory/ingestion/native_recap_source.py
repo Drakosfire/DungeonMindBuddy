@@ -15,6 +15,7 @@ from dungeonmind.domain.canonical import canonical_sha256
 
 KEY = "native_recap_source"
 PROFILE = "fresh_recap_native_source_v1"
+WHOLE_RECAP_SPAN_REF = "whole-canonical-recap-v1"
 # Frozen identity ingredient only; no normalization or provenance authority.
 _ADMISSION_IDENTITY_TAG = "utf8-universal-newlines-terminal-lf-v1"
 
@@ -257,7 +258,7 @@ class Status(Closed):
                 or r.space_id != self.native_world_id
                 or r.origin is None
                 or r.origin.model_dump() != self.origin
-                or len(r.bindings) != 1
+                or r.bindings[0].client_ref != WHOLE_RECAP_SPAN_REF
                 or (
                     self.published_revision_id,
                     self.source_artifact_id,
