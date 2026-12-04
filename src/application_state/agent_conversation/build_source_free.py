@@ -706,8 +706,7 @@ def can_forward_pending_passages(execution):
     from .native_execution import NativeWriterEstimatedBudgetV1
 
     if (pending_native_terminal(execution) is None
-            or type(execution.policy.writer_context_budget) is not NativeWriterEstimatedBudgetV1
-            or execution.policy.action.intent.build_draft_context_sha256 is not None):
+            or type(execution.policy.writer_context_budget) is not NativeWriterEstimatedBudgetV1):
         return False
     work = next((e for e in execution.events if type(e) is t.BuildRequestedWorkResolutionV1), None)
     if (work is None or (work.requested_work, work.operation) != ('discuss', 'answer_from_sources')
