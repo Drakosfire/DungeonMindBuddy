@@ -20,7 +20,9 @@ export function retrievalEdgeLabel(start: Point, end: Point, control: Point, phr
 
   const safeVerticalBounds = Math.min(start.y, end.y, control.y) >= bounds.top + fontSize * 1.8
     && Math.max(start.y, end.y, control.y) <= bounds.bottom - fontSize
-  if (safeVerticalBounds && Math.hypot(end.x - start.x, end.y - start.y) >= span) {
+  const safeHorizontalBounds = Math.min(start.x, end.x, control.x) >= bounds.left + fontSize * 1.8
+    && Math.max(start.x, end.x, control.x) <= bounds.right - fontSize * 1.8
+  if (safeVerticalBounds && safeHorizontalBounds && Math.hypot(end.x - start.x, end.y - start.y) >= span) {
     return { text, fontSize, textLength, path: undefined,
       labelPath: `M ${head.x} ${head.y} Q ${control.x} ${control.y} ${tail.x} ${tail.y}` }
   }
