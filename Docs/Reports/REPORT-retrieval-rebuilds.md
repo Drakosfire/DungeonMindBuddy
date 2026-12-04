@@ -186,6 +186,27 @@ latency and evidence qualification to the signed-in and writer-off checks.
 
 [Matched replay receipt](evidence/retained-post-cutoff-capture-q14-q15.json)
 
+Buddy #5871 activated as `a968df6823b`. In signed-in Build, a Session 3
+question reopened one passage whose session could not be verified. The
+reply reported independently acquired Graph evidence from Session 23 and
+stated partial coverage. The first Plan Session 5 question read an eligible
+passage and returned partial without a citation. A narrower Session 5 guardhouse
+question in Plan and Play found the correct supporting sentence. Both citations
+reopened as full documents. Play finished that direct read before lexical
+discovery and retained the citation after reload. These are observed route
+and evidence results. The paired component receipt supplies the read-count
+and timing comparison.
+[Production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47282399674) · [First coverage gaps](https://github.com/Drakosfire/DungeonMindBuddy/pull/5871#issuecomment-7403731884) · [Signed-in verification](https://github.com/Drakosfire/DungeonMindBuddy/pull/5871#issuecomment-7403798837)
+
+Scope the next direct recap slice to exact named revisions. On the retained
+evaluator, the Session 5 origin resolved one revision with four bounded
+proofs. Lexical search scanned 6,561 passage bytes and returned all four
+matches. All reopened exactly, and a 1,635-byte range contained the complete
+supporting sentence from the live replies. The reader transferred zero whole
+bodies. The remaining checks are ordinary bounded offer, durable selection,
+and saved citation reopening. Keep the broader Q09 ranking gate separate.
+[Named recap proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/5871#issuecomment-7403815719)
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph
