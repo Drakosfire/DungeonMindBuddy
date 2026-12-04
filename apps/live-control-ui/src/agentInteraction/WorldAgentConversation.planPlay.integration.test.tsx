@@ -2482,7 +2482,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(savedHistory());
       await waitFor(() => {
         expect(screen.getByText(savedAnswer).closest(".world-plan-agent-conversation__message--assistant"))
-          .toHaveAttribute("data-build-reply-reading-space");
+          .not.toHaveAttribute("data-build-reply-reading-space");
         expect(screen.queryByText("Buddy is checking saved history for this reply.")).not.toBeInTheDocument();
       }, {timeout: 7000});
       if (arrival === "disconnect with scrollback") {
@@ -2556,14 +2556,14 @@ describe("one App-level World conversation host across Plan and Play", () => {
       // The dock moves as pending status settles. The reply follows the viewport, not the old screen coordinate.
       settledGeometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
         if (this === viewport) return new DOMRect(0, 100, 300, 200);
-        if (this.hasAttribute("data-build-reply-reading-space")) return new DOMRect(0, 160 - viewport.scrollTop, 300, 200);
+        if (this.matches(".world-plan-agent-conversation__message--assistant")) return new DOMRect(0, 160 - viewport.scrollTop, 300, 200);
         return new DOMRect(0, 0, 300, 200);
       });
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(savedHistory());
       fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));
     }
     await waitFor(() => expect(screen.getByText(savedAnswer).closest(".world-plan-agent-conversation__message--assistant")).toBe(preview));
-    expect(preview).toHaveAttribute("data-build-reply-reading-space");
+    expect(preview).not.toHaveAttribute("data-build-reply-reading-space");
     expect(screen.queryByText("A lantern lights the path")).not.toBeInTheDocument();
     try {
       await waitFor(() => expect(mark("saved-reply-render")).toBeDefined());
@@ -2614,7 +2614,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const geometry = ending === "terminal" ? vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
       .mockImplementation(function (this: HTMLElement) {
         if (this === viewport) return new DOMRect(0, 0, 300, 200);
-        if (this.closest("[data-build-reply-reading-space]")) {
+        if (this.closest(".world-plan-agent-conversation__message--assistant")) {
           return new DOMRect(0, assistantOffset - viewport.scrollTop, 300, 120);
         }
         return new DOMRect();
@@ -2706,6 +2706,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => {
       const settled = screen.getByText(finalText).closest(".world-plan-agent-conversation__message--assistant");
       expect(settled).not.toBeNull();
+      expect(settled).not.toHaveAttribute("data-build-reply-reading-space");
       if (ending !== "disconnect") expect(settled).toBe(preview);
     });
     if (geometry) await waitFor(() => expect(viewport.scrollTop).toBe(140));

@@ -3521,7 +3521,7 @@ export function WorldPlanAgentConversation({
       if ((followsLatestRef.current && !stayedBack) || (savedPreviewTurn && preview?.following)) {
         if (!savedPreviewTurn) positionLatestAssistantReply(viewport);
         else if (preview && viewport === preview.viewport && savedPreviewTurn.provenance.surface_id === "build") {
-          const saved = Array.from(viewport.querySelectorAll<HTMLElement>("[data-build-reply-reading-space]"))
+          const saved = Array.from(viewport.querySelectorAll<HTMLElement>(".world-plan-agent-conversation__message--assistant"))
             .find(node => node.closest("article")?.getAttribute("data-turn-id") === savedPreviewTurn.turn_id);
           if (saved) {
             viewport.scrollTop += saved.getBoundingClientRect().top - viewport.getBoundingClientRect().top - preview.top;
@@ -7578,7 +7578,7 @@ export function WorldPlanAgentConversation({
     "data-play-reply-sequence": visibleReplyProse.surface === "play" ? visibleReplyProse.sequence : undefined,
   } : undefined;
   // Leave enough scroll range to keep the reading position when the pending area shrinks.
-  const replyReadingSpace = Boolean(boundReplyProse && (presentationHosts || playMode));
+  const replyReadingSpace = Boolean(visibleReplyProse && (presentationHosts || playMode));
   const observeReplyPreview = (node: HTMLDivElement | null) => {
     const timing = replyTiming.current;
     if (!node || !visibleReplyProse || timing?.turnId !== visibleReplyProse.turnId) return;
@@ -7733,7 +7733,7 @@ export function WorldPlanAgentConversation({
         {renderTurnRetrieval(turn)}
         {(hasLightweightReply || showReplyPreview) && <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
           {...(showReplyPreview ? previewAttributes : undefined)}
-          data-build-reply-reading-space={matchesSubmittedProseTurn(turn) && replyReadingSpace ? true : undefined}
+          data-build-reply-reading-space={showReplyPreview && replyReadingSpace || undefined}
           ref={node => {
             if (showReplyPreview) return observeReplyPreview(node);
             if (turn.lifecycle_status !== "completed" || turn.assistant_text?.trim() || pageSuggestion || reviewedDraftReply) {
@@ -7835,7 +7835,7 @@ export function WorldPlanAgentConversation({
         {turn.assistant_text || hasObjectOnlyBuildReply(turn) || showReplyPreview ? (
           <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
             {...(!turn.assistant_text && !hasObjectOnlyBuildReply(turn) ? previewAttributes : undefined)}
-            data-build-reply-reading-space={matchesSubmittedProseTurn(turn) && replyReadingSpace ? true : undefined}
+            data-build-reply-reading-space={showReplyPreview && replyReadingSpace || undefined}
             ref={node => turn.assistant_text || hasObjectOnlyBuildReply(turn)
               ? observeSavedReply(node, turn, history) : observeReplyPreview(node)}>
             <div className="world-plan-agent-conversation__reply-heading">
