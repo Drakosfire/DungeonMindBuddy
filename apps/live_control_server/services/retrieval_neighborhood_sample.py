@@ -1,7 +1,7 @@
 """Display-only sample assembled from already admitted, revision-pinned reads."""
 from dungeonmind.application.vnext.records import ParsedEntityRefValue
 
-from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import map_entity_result
+from apps.live_control_server.integrations.dungeonmind.vnext_complete_object import world_object_display_values
 
 MAX_SAMPLE_NODES = 24
 MAX_SAMPLE_LINKS = 32
@@ -21,17 +21,21 @@ def sample_admitted_neighborhood(*, world_id, revision_id, entities, roots, hops
     }
     roots = set(roots) & admitted.keys()
     walked = {hop.relationship_id for hop in hops}
-    candidates = {
-        assertion.assertion_id: (assertion.subject_entity_id, assertion.value.entity_id)
-        for entity in admitted.values()
-        for assertion in entity.assertions
-        if isinstance(assertion.value, ParsedEntityRefValue)
-        and assertion.assertion_id not in walked
-        and assertion.subject_entity_id in admitted
-        and assertion.value.entity_id in admitted
-        and (assertion.subject_entity_id in roots or assertion.value.entity_id in roots)
-        and assertion.subject_entity_id != assertion.value.entity_id
-    }
+    candidates = {}
+    display_claims = {}
+    for node_id, entity in admitted.items():
+        claims = []
+        for assertion in entity.assertions:
+            source = assertion.subject_entity_id
+            if source == node_id and assertion.predicate in ('dnd5e:name', 'dnd5e:classification'):
+                claims.append(assertion)
+            if not isinstance(assertion.value, ParsedEntityRefValue):
+                continue
+            target = assertion.value.entity_id
+            if (assertion.assertion_id not in walked and source != target
+                    and source in admitted and target in admitted and (source in roots or target in roots)):
+                candidates[assertion.assertion_id] = (source, target)
+        display_claims[node_id] = tuple(claims)
     nodes = {}
     links = []
     for assertion_id, (source, target) in sorted(candidates.items()):
@@ -39,8 +43,8 @@ def sample_admitted_neighborhood(*, world_id, revision_id, entities, roots, hops
             continue
         for identity in (source, target):
             if identity not in nodes:
-                node = map_entity_result(admitted[identity], identity, allow_multiple=True)
-                nodes[identity] = {'node_id': identity, 'label': node.label[:128], 'kind': node.kind[:64]}
+                label, kind, _ = world_object_display_values(display_claims[identity], identity, allow_multiple=True)
+                nodes[identity] = {'node_id': identity, 'label': label[:128], 'kind': kind[:64]}
         links.append({'relationship_id': assertion_id, 'source_node_id': source, 'target_node_id': target})
         if len(links) == MAX_SAMPLE_LINKS:
             break
