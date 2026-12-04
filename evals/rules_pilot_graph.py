@@ -23,6 +23,8 @@ from graph_memory.evidence.source_artifact import GraphMemorySourceArtifact
 PROFILE = register_extraction_profile(replace(
     WORLDBUILDING_PLUMBING_PROFILE,
     profile_id="rulebook_pilot",
+    profile_version="0.4",
+    use_model_evidence_aliases=True,
     admitted_source_domains=frozenset({"rules"}),
     admitted_document_classes=frozenset({"rulebook_page"}),
     node_passes=(ExtractionPassSpec(
@@ -87,7 +89,7 @@ def main():
     if args.variant:
         profile = register_extraction_profile(replace(
             PROFILE,
-            profile_version="0.2" if args.variant == "evidence-first" else "0.3",
+            profile_version="0.5" if args.variant == "evidence-first" else "0.6",
             edge_pass=replace(PROFILE.edge_pass, instruction=(
                 "Before emitting an edge, select the exact source lines that "
                 "establish the proposed relationship. Cite those lines on the "
@@ -110,6 +112,8 @@ def main():
         page = packet["pdf_page"]
         receipt = output / f"page-{page:03}.json"
         if receipt.exists():
+            if json.loads(receipt.read_text()).get("profile") != profile.qualified_id:
+                parser.error(f"{receipt} uses another extraction profile. Use a fresh output directory.")
             continue
         client = MeteredPassClient(pilot_runner(args, output / f"page-{page:03}.provider.jsonl"))
         client.receipt = output / f"page-{page:03}.usage.jsonl"
@@ -137,6 +141,7 @@ def main():
         ))
         receipt.write_text(json.dumps({
             "page": page,
+            "profile": profile.qualified_id,
             "run_id": result.run.run_id,
             "status": str(result.run.status),
             "failure_kind": result.failure_kind,

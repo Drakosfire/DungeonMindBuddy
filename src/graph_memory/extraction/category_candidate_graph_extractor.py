@@ -1898,9 +1898,10 @@ def _run_category_pipeline_impl(
     deferred_planning = deferred_source_rows(withheld_rows)
     original_client = client
     world_aliases = None
-    if active_profile.admitted_source_domains == frozenset({"worldbuilding"}):
+    if (active_profile.use_model_evidence_aliases
+            or active_profile.admitted_source_domains == frozenset({"worldbuilding"})):
         if options.source_text is None:
-            raise ValueError("Worldbuilding extraction requires the exact source text")
+            raise ValueError("Extraction with model evidence aliases requires the exact source text")
         from graph_memory.extraction.worldbuilding_prompt_aliases import WorldbuildingPromptAliases
         world_aliases = WorldbuildingPromptAliases(source_rows)
 

@@ -156,3 +156,55 @@ def test_unresolved_vocabulary_caution_fails_before_provider_dispatch(target):
     with pytest.raises(ValueError, match="lacks a resolved label"):
         run_category_pipeline(client, options)
     assert client.calls == []
+
+
+@pytest.mark.parametrize("forged", [False, True])
+def test_rulebook_profile_resolves_pass_handles(forged):
+    from evals.rules_pilot_graph import PROFILE
+    from graph_memory.extraction.category_candidate_graph_extractor import (
+        CategoryGraphExtractionOptions,
+        run_category_pipeline,
+    )
+
+    source = "Apply Fatigue when a March ends."
+    host_span = "private-rulebook:span-1"
+
+    class Client:
+        def run_pass(self, pass_name, *, user_content, **kwargs):
+            assert "private-rulebook" not in user_content
+            assert "candidate-march" not in user_content
+            handle = re.search(r"### (S[a-f0-9]+_1) / lines", user_content).group(1)
+            evidence = [{"source_span_ref_id": handle, "anchor_quotes": [source]}]
+            if pass_name == "object_pass":
+                parsed = {"observation_nodes": [
+                    {"node_id": f"candidate-{name.lower()}", "label": name, "node_type": "concept",
+                     "description": source, "evidence_refs": [dict(evidence[0])]}
+                    for name in ("March", "Fatigue")
+                ]}
+            else:
+                assert pass_name == "edge_pass"
+                left, right = re.findall(r'"node_id":\s*"(N[a-f0-9]+_\d+)"', user_content)
+                if forged:
+                    evidence = [{"source_span_ref_id": host_span, "anchor_quotes": [source]}]
+                parsed = {"observation_edges": [
+                    {"edge_id": "march-fatigue", "from_node_id": left, "to_node_id": right,
+                     "label": "triggers", "relationship_type": "causes", "evidence_refs": evidence},
+                ]}
+            return {"parsed": parsed, "usage": {}, "cost_usd": 0, "elapsed_ms": 0, "response_id": None}
+
+    options = CategoryGraphExtractionOptions(
+        campaign_id="", session_id=None, session_number=None, source_text=source,
+        source_artifact_id="private-rulebook", model_id="test-model", profile=PROFILE,
+        source_span_index={"source_artifact_id": "private-rulebook", "spans": [
+            {"source_span_ref_id": host_span, "text": source, "line_start": 1, "line_end": 1},
+        ]},
+    )
+    if forged:
+        with pytest.raises(ValueError, match="unknown source evidence handle"):
+            run_category_pipeline(Client(), options)
+        return
+    result = run_category_pipeline(Client(), options).candidate_graph
+    assert len(result["nodes"]) == 2
+    edge, = result["edges"]
+    assert {edge["from_node_id"], edge["to_node_id"]} == {"candidate-march", "candidate-fatigue"}
+    assert edge["evidence_refs"][0]["source_span_ref_id"] == host_span

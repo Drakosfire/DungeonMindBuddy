@@ -61,6 +61,7 @@ class ExtractionProfile:
     source_section_retainer: Callable[..., tuple[dict[str, Any], dict[str, Any]]] | None = None
 
     edge_review_pass: ExtractionPassSpec | None = None
+    use_model_evidence_aliases: bool = False
 
     @property
     def qualified_id(self) -> str:
