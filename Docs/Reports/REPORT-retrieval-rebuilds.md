@@ -1552,8 +1552,40 @@ successful acquisition supplies no permission to bypass those decisions.
 Use the existing prospective-finish and writer selection rules to test which
 later operations can be removed with equal coverage and recovery. The new Q06
 packet still lacks three required items. Q08's changed first Graph choice,
-Q10's source-scope refusal and the full serving gates remain open. [Aggregate
+Q10's source-scope refusal and the full serving gates remained open at this
+revision. [Aggregate
 receipt](evidence/shared-recap-episode-q06-7f674408654.json)
+
+#### Q08 changed selection on the same first ballot
+
+Both retained Q08 arms sent the same 55,367 bytes for the first acquisition
+ballot. The SHA-256 hash was
+`1108ce46ffc392361427535ca1e83232f26fd80cfb31b606068252202f9667df`.
+Both authorization events match those retained bytes. The ballot offered
+117 candidates from the same pinned Graph query. Jev selected four Graph
+objects in the retained arm and two of those four in the mixed-order arm.
+
+After rebasing the cap draft onto `eec747cd662`, projecting each committed
+choice through both retained query catalogs reproduced the exact ordered
+assertion ID lists. The four-object choice expands to 578 assertions in
+either catalog. The two-object choice expands to 219 in either catalog.
+All three assertions covering the lost required item were outside the
+two-object choice. The first observed loss occurred before a Graph grant,
+text transfer or shared-cap reservation. This projection establishes the
+grant inputs. A full read with a fixed selection is still needed to measure
+what the cap changes after the grant. [Ordinary replay
+comparison](evidence/shared-recap-mixed-ordinary-da26949802e.json)
+
+#### Q10 passed source routing on main
+
+[#5953](https://github.com/Drakosfire/DungeonMindBuddy/pull/5953#issuecomment-7426910005)
+removed `uncertain` from the fresh Build scope ballot. The ordinary writer-off
+Q10 at that head chose `source_lookup` and reached verified writer-ready in
+15.584 s. It covered 5/6 required items and reopened all five offered citations.
+The prior refusal ended before acquisition and has no writer-ready timing.
+The cap draft now includes that routing fix and the ordinary Plan ballot
+fix from [#5958](https://github.com/Drakosfire/DungeonMindBuddy/pull/5958#issuecomment-7427534835)
+through its main base. Q10 coverage on the combined cap runtime remains open.
 
 ### Locating the private evidence
 
