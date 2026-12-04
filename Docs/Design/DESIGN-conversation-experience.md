@@ -22,6 +22,8 @@ See the [world conversation host](../../apps/live-control-ui/src/agentInteractio
 
 In Conversation history, select a conversation and choose **Delete permanently** from its actions. The same confirmation works for a selection of conversations. Confirm once to remove the conversation and its chat-owned content. Saved World work remains available. The existing Trash filter lets readers restore or delete conversations already there.
 
+In Float, drag **Move** to reposition the conversation within the workspace. With **Move** focused, use the arrow keys to move it or Home to return it to the lower-right corner. On narrow workspaces, the full-width float moves vertically.
+
 ## From Send to the next turn
 
 | Moment | What the GM should experience |
