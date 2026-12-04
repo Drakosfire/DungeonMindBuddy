@@ -445,7 +445,7 @@ it('reports where a partial capture ends and keeps a recorded successful outcome
       provider: 'openai', model: 'writer-model', outcome: 'response_received'}]),
     capture_status: 'incomplete', decision_actions: [{provider_attempt_id: 'writer', action: 'reply_completed'}]}} />
   </TraceTabContext.Provider>)
-  expect(screen.getByText('Buddy completed the reply using this result.')).toBeVisible()
+  expect(screen.getByText('A response came back and was used in the saved result.')).toBeVisible()
   expect(screen.getByRole('note')).toHaveTextContent('The capture is partial')
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
@@ -461,4 +461,25 @@ it('distinguishes a retained passage from a new read of the same source', () => 
   expect(rows[0]).toHaveTextContent('Reused a saved source passage')
   expect(rows[0]).not.toHaveTextContent('Read a saved source')
   expect(rows[1]).toHaveTextContent('Read a saved source')
+})
+
+it('summarizes Plan placement ballots and shows when Buddy recorded request scope', () => {
+  const captured = trace([
+    {kind:'provider_call', sequence:0, elapsed_ms:500, provider:'typesafe', model:'jev',
+      provider_attempt_id:'scope', outcome:'response_received'},
+    {kind:'context_snapshot', sequence:1, elapsed_ms:600, stage:'after',
+      materials:[{item_id:'unvalidated-plan-jev-result:scope', state:'model_context', role:'assistant',
+        text: JSON.stringify({answers:{requested_work:{selected:'discuss'},
+          ...Object.fromEntries(Array.from({length:21}, (_, index) => [`anchor_${index}`, {selected:index < 2 ? 'include' : 'exclude'}])),
+          candidate_0:{selected:'exclude'}, operation:{selected:'finish_retrieval'}}), source_reads:[]}]},
+  ])
+  render(<TraceTabContext.Provider value="timeline"><BuddyContextTrace replyDetails ownerActive={false}
+    trace={{...captured, decision_actions:[{provider_attempt_id:'scope', action:'scope_recorded'}]}} />
+  </TraceTabContext.Provider>)
+  const row = within(screen.getByRole('list', {name:'What happened'})).getByRole('listitem')
+  expect(row).toHaveTextContent('2 of 21 marked for inclusion')
+  expect(row).toHaveTextContent('0 of 1 marked for inclusion')
+  expect(row).toHaveTextContent('Choose a fallback if no candidates are relevant')
+  expect(row).toHaveTextContent('Buddy validated and recorded the request scope')
+  expect(row).not.toHaveTextContent('Returned exclude')
 })
