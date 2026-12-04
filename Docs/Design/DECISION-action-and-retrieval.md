@@ -95,8 +95,9 @@ ranges unexplored. An Event match needs a verified containing passage before it
 can nominate that span.
 
 Jev selects a passage by its ordinary section handle. The current grant names
-its exact catalog and section. One ordered Core batch reopens the selected
-published ranges under refreshed access before App settles the selected reads.
+its exact catalog and section. One ordered Core batch reopens each consecutive
+run of selected published ranges under refreshed access. A legacy read keeps
+its position in a mixed group. App settles only the known prefix after failure.
 The writer and saved citation viewer use the same commitments as direct recap
 reads. Match a covered selection by exact geometry when published passages use
 relative line numbers. Keep the broader candidate-ranking and cumulative

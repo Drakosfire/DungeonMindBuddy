@@ -4,6 +4,7 @@ from contextlib import ExitStack, closing, nullcontext
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property, partial
+from itertools import groupby
 from types import SimpleNamespace
 from uuid import uuid4
 from application_state.agent_conversation import types as t
@@ -1030,21 +1031,26 @@ class NativeBodyNavigation:
             if not is_direct and not is_search:
                 captures = {}
                 reads = []
-                bounded = tuple(c for c in catalogs.values() if isinstance(c, NativePublishedRecapCatalogV1))
-                published_texts = None
+                bounded_runs = {}
+                ordered_catalogs = (catalogs[grant.catalog_sha256] for _, grant, _ in body_group)
+                for published, run in groupby(ordered_catalogs, lambda c: isinstance(c, NativePublishedRecapCatalogV1)):
+                    if published:
+                        batch = tuple(run)
+                        bounded_runs[batch[0].catalog_sha256] = batch
+                published_texts = {}
                 try:
                     for _, grant, _ in observed_native_source_reads(a, operation, body_group):
                         digest = grant.catalog_sha256
                         if digest not in captures:
                             catalog = catalogs[digest]
                             if isinstance(catalog, NativePublishedRecapCatalogV1):
-                                if published_texts is None:
+                                if batch := bounded_runs.get(digest):
                                     with measure('native_source_materialization'):
                                         ensure_read_connection()
                                         texts = reopen_published_recap_passages(context, authority=body_authority,
-                                            catalogs=bounded, principal=context.principal)
-                                    published_texts = dict(zip((c.catalog_sha256 for c in bounded), texts, strict=True))
-                                text = published_texts[digest]
+                                            catalogs=batch, principal=context.principal)
+                                    published_texts.update(zip((c.catalog_sha256 for c in batch), texts, strict=True))
+                                text = published_texts.pop(digest)
                             else:
                                 with measure('native_source_materialization'):
                                     ensure_read_connection()

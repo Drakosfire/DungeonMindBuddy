@@ -346,8 +346,10 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
     from apps.live_control_server.services import native_source_display
     from tests.test_surface_native_build_ordinary import _fresh_case
 
-    body = 'Préface.\n\nÉphanna repaired the bridge.\n\nA later unrelated detail.\n'
+    body = ('Préface.\n\nÉphanna repaired the bridge.\n\n'
+            + ('The guard inspected the bridge.\n\n' if lexical else '') + 'A later unrelated detail.\n')
     fragment = 'Éphanna repaired the bridge.\n'.encode()
+    second = 'The guard inspected the bridge.\n'.encode()
     start = body.encode().index(fragment)
     published = []
     original_publish = vnext.publish_native_text_source_evidence
@@ -357,8 +359,10 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
             request = type(request).model_validate(request.model_dump() | {
                 'origin': {'namespace': 'dungeonbuddy.app-recap-source.v1',
                            'object_id': 'fixture-recap', 'revision_id': 'fixture-revision'},
-                'spans': [dict(client_ref='support', evidence_role='support', start_byte=start,
-                    end_byte=start + len(fragment), expected_slice_sha256=sha256(fragment).hexdigest())],
+                'spans': [dict(client_ref=f'support-{i}', evidence_role='support',
+                    start_byte=body.encode().index(part), end_byte=body.encode().index(part) + len(part),
+                    expected_slice_sha256=sha256(part).hexdigest())
+                    for i, part in enumerate((fragment, second) if lexical else (fragment,))],
             })
             kwargs['request'] = request
         result = original_publish(*args, **kwargs)
@@ -379,6 +383,14 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
     requested = []
     install_recap_passage_reader(monkeypatch,
         type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id)), requested)
+    selected_batches = []
+    original_reopen = core.reopen_published_recap_passages
+    def reopen(*args, **kwargs):
+        before = len(requested)
+        result = original_reopen(*args, **kwargs)
+        selected_batches.append((tuple(kwargs['catalogs']), requested[before:]))
+        return result
+    monkeypatch.setattr(core, 'reopen_published_recap_passages', reopen)
     full_batch = core.open_admitted_native_text_batch
     def no_recap_body(access, evidence_ids):
         assert not published or not set(evidence_ids) & {b.evidence_ref_id for b in published[0].bindings}
@@ -397,16 +409,26 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
         native_source_text=body, finish_after_reads=True)
     assert requested and published
     if lexical:
-        assert any(e.kind == 'native_body_search_observed_v1' for e in case.turn.graph_context_execution.events)
-        assert any(e.kind == 'native_body_read_observed_v1' for e in case.turn.graph_context_execution.events)
+        events = case.turn.graph_context_execution.events
+        searches = [e for e in events if e.kind == 'native_body_search_observed_v1']
+        grants = [e for e in events if e.kind == 'native_body_read_authorized_v1']
+        reads = [e for e in events if e.kind == 'native_body_read_observed_v1']
+        assert len(searches) == 1 and len(grants) == len(reads) == 2
+        assert {r.authorization_event_id for r in reads} == {g.event_id for g in grants}
+        assert {r.excerpt.text.encode() for r in reads} == {fragment, second}
+        assert len(selected_batches) == 1
+        catalogs, physical_batches = selected_batches[0]
+        assert len(catalogs) == 2 and len(physical_batches) == 1 and len(physical_batches[0]) == 2
+        assert {c.span_pin.start_byte for c in catalogs} == {start, body.encode().index(second)}
     citations = case.turn.completion.native_body_citations
     index, citation = next((i, c) for i, c in enumerate(citations)
                            if c.source_artifact_id == published[0].source_artifact_id)
     opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}')
     assert opened.status_code == 200, opened.text
-    assert opened.json()['content'].encode() == fragment
+    expected = {sha256(part).hexdigest(): part for part in ((fragment, second) if lexical else (fragment,))}
+    assert opened.json()['content'].encode() == expected[citation.excerpt_sha256]
     assert citation.selector_policy == 'native_published_recap_passage_v1'
-    assert citation.excerpt_sha256 == sha256(fragment).hexdigest()
+    assert opened.json()['citation']['excerpt_sha256'] == citation.excerpt_sha256
 
 
 @pytest.mark.parametrize('outcome',['unavailable','integrity','binding'])
