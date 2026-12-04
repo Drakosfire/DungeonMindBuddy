@@ -53,6 +53,13 @@ The [restoration sequence](../Roadmaps/ROADMAP-shared-retrieval.md#2-restore-pas
 
 Ordinary Buddy retrieval in Build, Plan and Play uses exact, bounded passages from recaps. Source names, match terms and Graph links can nominate those passages. A whole recap is ineligible at offer, grant, acquisition and writer admission, including direct-source shortcuts, lexical fallbacks, and authored recap references. A read batch can combine selected spans under one verified authority. Enforce limits on individual passages, cumulative bytes per recap and total packet bytes. Apply the per-recap limit across batches so adjacent selections cannot reconstruct the recap.
 
+The shared cap must also prevent near-whole coverage. Measure the union of
+acquired ranges against the substantive recap body under the exact source
+revision. Source passage and Graph support paths share that allowance before
+they acquire text. Frontmatter cannot increase the allowance. Keep a separate
+physical transfer count so repeated bytes remain visible. [Priority and
+acceptance cases](../Roadmaps/ROADMAP-shared-retrieval.md#prevent-near-whole-recap-reads)
+
 Use an indexed passage or another bounded Core read path for discovery and acquisition. Build the index at publication or preparation independently of live corpus search. Preserve exact original byte ranges and revision identity. Split heading-free recaps into bounded passages, keep frontmatter out of offers, and retain the distinction between played and planned text. A reference to a recap can scope lookup to that document. The explicit document viewer remains available to the user. Historical replies reopen the evidence they actually cited.
 
 For literal discovery, derive the existing normalized terms from the exact

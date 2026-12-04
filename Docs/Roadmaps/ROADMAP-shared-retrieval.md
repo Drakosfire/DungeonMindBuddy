@@ -37,10 +37,39 @@ Use this order for the active goal. For each executable slice, obtain independen
 | --- | --- | --- |
 | 1 | **Restore bounded recap geometry** in the shared producer using [#5319](https://github.com/Drakosfire/DungeonMindBuddy/pull/5319) and [#5320](https://github.com/Drakosfire/DungeonMindBuddy/pull/5320). Preserve exact byte ranges and split frontmatter, heading-free text, and played/planned boundaries correctly. | Check representative exact selectors and an ordinary source-required path. Trace whether the Q04 range becomes offerable and preserve citation reopening. Anchored controls still skip fresh preparation. |
 | 2 | **Enforce passage-only admission and acquisition.** Recover the Build and Play admission rules in one shared owner. Replace live recap body scans with bounded discovery and exact reads. Keep named and authored recap references as scope for bounded passage selection. Reuse existing exact proofs and qualified Graph evidence. | Zero whole-recap offers, reads, or provider inputs in ordinary Build, Plan, and Play, including reassembly across batches. Bound per-recap and packet bytes. Follow Q04 and Q09 through offer, grant, read and exact writer citation. Show which useful passages survive both nomination limits. Record unresolved evidence as partial. [Retained coverage](../Reports/REPORT-retrieval-rebuilds.md#retained-recap-passages-already-exist-for-the-two-historical-misses) |
-| 3 | **Examine the remaining direct-source reads.** Selected published recap ranges already share an ordered Core scope across source revisions. Consecutive direct source choices share the connection and catalog but still refresh scope per source. Use [#5523](https://github.com/Drakosfire/DungeonMindBuddy/pull/5523) only for remaining repeated work. | For fixed selections, preserve exact ordered citations and the verified prefix on interruption. Count Core reads, App SELECTs and commits, and dispatch-to-ready before choosing the next batch boundary. |
-| 4 | **Preserve issued source progress batching.** [#5859](https://github.com/Drakosfire/DungeonMindBuddy/pull/5859) restored the queued append after each committed grant group. | The fixed pair kept exact writer bytes and reduced progress commits from nine to four and SELECTs from 36 to 16. The signed-in Build control recorded two queued reads and their completions, and reopened both citations. [Serving receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5859#issuecomment-7400404083) |
+| 3 | **Priority · Close the near-whole recap gap.** Apply one per-recap budget before text acquisition across source passages and Graph support in Build, Plan, and Play. Bound how much substantive recap text any single span or the union of spans can expose. [Acceptance cases](#prevent-near-whole-recap-reads) | Replay the known large spans and adjacent ranges. In ordinary turns on all three surfaces, prove that a source read and Graph support cannot each spend a separate allowance against the same recap. Preserve required evidence and exact citation reopening. |
+| 4 | **Examine the remaining direct-source reads.** Selected published recap ranges already share an ordered Core scope across source revisions. Consecutive direct source choices share the connection and catalog but still refresh scope per source. Use [#5523](https://github.com/Drakosfire/DungeonMindBuddy/pull/5523) only for remaining repeated work. | For fixed selections, preserve exact ordered citations and the verified prefix on interruption. Count Core reads, App SELECTs and commits, and dispatch-to-ready before choosing the next batch boundary. |
+| 5 | **Preserve issued source progress batching.** [#5859](https://github.com/Drakosfire/DungeonMindBuddy/pull/5859) restored the queued append after each committed grant group. | The fixed pair kept exact writer bytes and reduced progress commits from nine to four and SELECTs from 36 to 16. The signed-in Build control recorded two queued reads and their completions, and reopened both citations. [Serving receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5859#issuecomment-7400404083) |
 
-Passage-only acquisition and cumulative recap limits are live. The isolated
+### Prevent near-whole recap reads
+
+Take this as the next passage-acquisition slice, ahead of further direct-read
+tuning. A signed-in Build turn (`bec1d7df-8495-4085-b99d-ad5030a09018`) sent
+37 passages from 23 recap revisions. Longmont C1 Session 16 returned 5,674 of
+5,954 bytes in one passage. Session 14 returned 7,072 of 7,471 bytes across two
+adjacent passages. No result used a full-document selector. The current cap
+compares transferred bytes with the stored document length, so a range that
+skips a small prefix can still cover nearly the entire recap. Adding the
+exact ranges behind Graph support brought the turn to 194,374 distinct recap
+bytes across 47 revisions. [Current cap](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py)
+
+Use one shared coverage budget per turn and exact recap revision. Count the
+union of byte ranges against the substantive recap body, excluding frontmatter
+from the coverage denominator. Direct and lexical passages and Graph-backed
+support all spend from the same allowance. Enforce both a single-span limit and
+a cumulative limit at acquisition, with a separate count of physical transfer
+bytes. Keep exact scope and citation checks in place. When a bound excludes
+evidence, record partial coverage and keep the highest-value eligible support.
+Pin the numeric limits in the implementation PR against the named regression
+cases and retained evidence requirements.
+
+Qualify the Session 16 single span, the Session 14 adjacent ranges, and a mixed
+source-and-Graph case where either path alone fits and their union exceeds the
+limit. Verify exact surviving citations, the existing Q04/Q09 evidence checks,
+and the writer-ready packet on ordinary Build, Plan, and Play. Anchored controls
+still skip fresh acquisition. Keep the full writer-off cohort gate.
+
+Passage-only acquisition and the current raw-byte cap are live. The isolated
 Q04/Q09 qualification reached 12/12 evidence items and 722 exact reopens
 with the writer off. A later signed-in named recap check exposed direct
 ranking's redundant transfers. [#5892](https://github.com/Drakosfire/DungeonMindBuddy/pull/5892)
@@ -50,9 +79,9 @@ removed the final Jev ballot for a bounded draft-bound Build discussion.
 The live writer request was byte-identical. The fixed check removed nine
 commits and 98 SELECT tags before writer-ready. [#5896](https://github.com/Drakosfire/DungeonMindBuddy/pull/5896)
 then removed a locked reload, one Turn decode and three SELECT tags from
-Build claim. Prioritize the remaining measured opening and direct
-materialization costs. The full writer-off cohort still has to qualify
-the serving candidate.
+Build claim. After closing the near-whole recap gap, prioritize the remaining
+measured opening and direct materialization costs. The full writer-off cohort
+still has to qualify the serving candidate.
 [Q04/Q09 writer-off qualification](../Reports/REPORT-retrieval-rebuilds.md#forward-bounded-passages-without-a-final-jev-vote) · [Production recovery and timing](../Reports/REPORT-retrieval-rebuilds.md#rank-direct-recap-passages-before-transfer)
 [Draft-bound Build comparison](../Reports/REPORT-retrieval-rebuilds.md#forward-bounded-build-passages-with-the-captured-draft)
 [Build claim work and skip-preparation control](../Reports/REPORT-retrieval-rebuilds.md#reuse-the-build-claim-readback-for-draft-capture)
