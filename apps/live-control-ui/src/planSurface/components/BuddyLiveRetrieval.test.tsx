@@ -111,6 +111,24 @@ it('shows bounded nearby links behind the real hop without turning them into ste
   expect(screen.queryByRole('img', {name: 'Nearby'})).toBeNull()
 })
 
+it('orients recorded relationship text independently from the directed arrow', () => {
+  vi.useFakeTimers()
+  const {container} = render(<BuddyLiveRetrieval frames={[
+    {sequence: 1, stage: 'hop', from_id: 'a', to_id: 'b', from_label: 'Caelynn', to_label: 'Duel',
+      predicate: 'dungeonbuddy:participated_in', predicate_direction: 'incoming'},
+    {sequence: 2, stage: 'hop', from_id: 'b', to_id: 'c', from_label: 'Duel', to_label: 'Arena'},
+  ]} />)
+  const relationship = screen.getByRole('img', {name: 'participated in, followed in reverse'})
+  const line = relationship.querySelector('[marker-end]')!
+  const readablePath = relationship.querySelector('defs path')!
+  expect(relationship.querySelector('textPath')).toHaveTextContent('participated in')
+  expect(readablePath.getAttribute('d')).not.toEqual(line.getAttribute('d'))
+  expect(screen.getByText('participated in (incoming)')).toBeInTheDocument()
+  act(() => vi.advanceTimersByTime(500))
+  expect(relationship).toHaveAttribute('tabindex', '0')
+  expect(container.querySelectorAll('.buddy-crawl__relationship-label')).toHaveLength(1)
+})
+
 it('keeps the first neighborhood in place when a later root supplies another branch', () => {
   vi.useFakeTimers()
   const frames: RetrievalFrame[] = [

@@ -42,7 +42,8 @@ export type RetrievalFrame =
   | { sequence: number; stage: 'source'; operation: 'search' | 'read'; label: string | null }
   | { sequence: number; stage: 'pruning'; total: number; labels: string[] }
   | { sequence: number; stage: 'names'; labels: Record<string, string>; kinds?: Record<string, string> }
-  | { sequence: number; stage: 'hop'; from_id: string; to_id: string; from_label: string | null; to_label: string | null; neighborhood?: RetrievalNeighborhood | null };
+  | { sequence: number; stage: 'hop'; from_id: string; to_id: string; from_label: string | null; to_label: string | null;
+      predicate?: string | null; predicate_direction?: 'incoming' | 'outgoing' | null; neighborhood?: RetrievalNeighborhood | null };
 
 function isRetrievalFrame(value: unknown, previous: number): value is RetrievalFrame {
   if (!value || typeof value !== 'object') return false;
@@ -74,7 +75,9 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
   const id = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 256;
   const label = (value: unknown) => value === null || typeof value === 'string' && value.length <= 128;
   return frame.stage === 'hop' && id(frame.from_id) && id(frame.to_id)
-    && label(frame.from_label) && label(frame.to_label);
+    && label(frame.from_label) && label(frame.to_label)
+    && (frame.predicate == null || id(frame.predicate))
+    && (frame.predicate_direction == null || frame.predicate_direction === 'incoming' || frame.predicate_direction === 'outgoing');
 }
 
 export type StreamedWorldTurn = WorldBuildAgentTurnRequestV1 | WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1;

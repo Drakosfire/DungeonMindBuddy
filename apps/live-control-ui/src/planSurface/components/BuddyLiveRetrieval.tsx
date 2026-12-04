@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RetrievalFrame } from '../../api/buildConstructionStream'
 import { GraphNodeViewer } from '../../graphLens/GraphNodeViewer'
-import { displayNodeName, layoutTrail, Trail, RetrievalIntent, RetrievalSourceBeat } from './BuddyRetrievalReplay'
+import { displayNodeName, hopPredicateCaption, layoutTrail, Trail, RetrievalIntent, RetrievalSourceBeat } from './BuddyRetrievalReplay'
 
 const noPruning = new Set<string>()
 const resolve = <T,>(node: T) => node
@@ -45,7 +45,8 @@ export default function BuddyLiveRetrieval({ frames: observed }: { frames: reado
   }, [hasNext, index, inspectedId])
 
   const layout = useMemo(() => layoutTrail(frames.map(frame => frame.stage === 'hop' ? {
-    hop: { relationship_id: String(frame.sequence), from_node_id: frame.from_id, to_node_id: frame.to_id },
+    hop: { relationship_id: String(frame.sequence), from_node_id: frame.from_id, to_node_id: frame.to_id,
+      predicate: frame.predicate, predicate_direction: frame.predicate_direction },
     result: {
       nodes: [
         { node_id: frame.from_id, label: frame.from_label ?? '', kind: frame.fromKind ?? 'object' },
@@ -109,6 +110,7 @@ export default function BuddyLiveRetrieval({ frames: observed }: { frames: reado
           <span>Hop {frames.slice(0, index + 1).filter(item => item.stage === 'hop').length}</span>
           <strong>{displayNodeName({ node_id: frame.from_id, label: frame.from_label ?? '', kind: 'object' })}
             {' → '}{displayNodeName({ node_id: frame.to_id, label: frame.to_label ?? '', kind: 'object' })}</strong>
+          {frame.predicate && <span>{hopPredicateCaption(frame.predicate, frame.predicate_direction)}</span>}
         </p>}
     </div>
   </section>

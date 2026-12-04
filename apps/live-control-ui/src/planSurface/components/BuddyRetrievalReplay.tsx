@@ -1,4 +1,5 @@
 import { graphTypeColor } from '../../localWorld/worldGraphCanvas/graphTypeStyles'
+import { predicatePhrase } from '../../localWorld/worldGraphCanvas/edgeCaption'
 import { isRetrievalNeighborhood, type RetrievalNeighborhood } from '../../api/retrievalNeighborhood'
 import { displayClassification } from "../../nativeGraphDemo/nativeGraphPresentation"
 import { ReplayNodeFinding } from "./ReplayNodeFinding"
@@ -8,7 +9,7 @@ import { getWorldAgentReplayIdentities } from '../../api/liveApi'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { BuddyReplayAssertion } from './BuddyReplayAssertion'
 import { BuddyHistoricalSourcePassage } from './BuddyHistoricalSourcePassage'
-import type { BuddyTraceObservation, BuddyTraceSourcePassage, BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
+import type { BuddyTraceGraphHop, BuddyTraceObservation, BuddyTraceSourcePassage, BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
 import './BuddyRetrievalReplay.css'
 
 type GraphStep = Extract<BuddyTraceObservation, { kind: 'graph_tool' }>
@@ -19,7 +20,7 @@ export type RetrievalStep = Pick<GraphStep, 'sequence' | 'revision_pin' | 'reque
     assertionIdsBySubject?: Readonly<Record<string, readonly string[]>>
     writerEvidence?: boolean
     frame?: string
-    hop?: { relationship_id: string; from_node_id: string; to_node_id: string }
+    hop?: BuddyTraceGraphHop
     source?: { operation: "search" | "read" | "queued"; label: string | null; separatelyOrdered?: boolean }
     intent?: NonNullable<BuddyTurnContextTrace['retrieval_intent']>
     pruning?: { reason: string; total: number; ids: string[] }
@@ -246,6 +247,12 @@ function rimLines(name: string) {
     rest.length <= 13 ? rest.join('') : rest.slice(0, 12).join('') + '…']
 }
 
+export function hopPredicateCaption(predicate?: string | null, direction?: BuddyTraceGraphHop['predicate_direction']) {
+  if (!predicate) return ''
+  const label = predicatePhrase(predicate.split(':').at(-1) ?? predicate)
+  return direction === 'incoming' ? `${label} (incoming)` : label
+}
+
 export function layoutTrail(steps: readonly {
   hop?: RetrievalStep['hop'];
   result: Pick<RetrievalStep['result'], 'nodes' | 'discovery_relationship_ids' | 'relationships'>;
@@ -265,14 +272,16 @@ export function layoutTrail(steps: readonly {
     if (hop) {
       const from = objects.get(hop.from_node_id)
       const to = objects.get(hop.to_node_id)
-      return from && to ? [{ id: hop.relationship_id, from, to, directed: true }] : []
+      return from && to ? [{ id: hop.relationship_id, from, to, directed: true,
+        predicate: hop.predicate, predicateDirection: hop.predicate_direction }] : []
     }
     const discovery = new Set(result.discovery_relationship_ids)
     return (result.relationships ?? []).flatMap(edge => {
       if (!discovery.has(edge.relationship_id)) return []
       const from = objects.get(edge.source_node_id)
       const to = objects.get(edge.target_node_id)
-      return from && to ? [{ id: edge.relationship_id, from, to, directed: false }] : []
+      return from && to ? [{ id: edge.relationship_id, from, to, directed: false,
+        predicate: undefined, predicateDirection: undefined }] : []
     })
   })
   // Place the first root at the center and space later nodes evenly by area.
@@ -395,7 +404,7 @@ export const Trail = memo(function Trail({ layout, active, resolve, pruned, reve
         ))}
       </g>}
       {layout.edgesByStep.slice(0, active + 1).flatMap((edges, position) =>
-        edges.filter(edge => position === active || edge.directed).map(({ id, from, to, directed }) => {
+        edges.filter(edge => position === active || edge.directed).map(({ id, from, to, directed, predicate, predicateDirection }, edgeIndex) => {
           const dx = to.x - from.x
           const dy = to.y - from.y
           const distance = Math.hypot(dx, dy)
@@ -404,15 +413,32 @@ export const Trail = memo(function Trail({ layout, active, resolve, pruned, reve
           const startY = from.y + dy * inset
           const endX = to.x - dx * inset
           const endY = to.y - dy * inset
-          const bend = Math.min(24, distance / 5)
+          const bend = predicate ? Math.min(34, distance * .55) : Math.min(24, distance / 5)
           const controlX = (startX + endX) / 2 - (distance ? dy / distance * bend : 0)
           const controlY = (startY + endY) / 2 + (distance ? dx / distance * bend : 0)
-          return <path key={`${position}:${id}`} className="buddy-retrieval-replay__hop" aria-hidden="true"
+          const curve = `Q ${controlX} ${controlY}`
+          const path = directed ? `M ${startX} ${startY} ${curve} ${endX} ${endY}` : `M ${startX} ${startY} L ${endX} ${endY}`
+          const textId = `${arrow}-edge-${position}-${edgeIndex}`
+          const phrase = hopPredicateCaption(predicate)
+          const activeEdge = position === active
+          const line = <path className="buddy-retrieval-replay__hop" aria-hidden="true"
             pathLength="1" data-current-hop={directed && position === active || undefined}
-            opacity={position === active ? 1 : 0.28} markerEnd={directed ? `url(#${arrow})` : undefined}
-            d={directed
-              ? `M ${startX} ${startY} Q ${controlX} ${controlY} ${endX} ${endY}`
-              : `M ${startX} ${startY} L ${endX} ${endY}`} />
+            opacity={activeEdge ? 1 : 0.28} markerEnd={directed ? `url(#${arrow})` : undefined} d={path} />
+          if (!phrase || !directed) return <g key={`${position}:${id}`}>{line}</g>
+          const upright = dx < 0 || dx === 0 && dy < 0
+            ? `M ${endX} ${endY} ${curve} ${startX} ${startY}` : path
+          const arcRoom = Math.max(6, Math.hypot(distance * (1 - 2 * inset), bend) - 3)
+          return <g key={`${position}:${id}`} className="buddy-crawl__relationship" data-active={activeEdge || undefined}
+            role="img" tabIndex={activeEdge ? undefined : 0}
+            aria-label={predicateDirection === 'incoming' ? `${phrase}, followed in reverse` : phrase}>
+            <defs><path id={textId} d={upright} /></defs>
+            {line}
+            <path d={path} className="buddy-crawl__relationship-hit" />
+            <text className="buddy-crawl__relationship-label" aria-hidden="true" dy="-4"
+              textLength={Math.min(arcRoom, phrase.length * 5.5)} lengthAdjust="spacingAndGlyphs">
+              <textPath href={`#${textId}`} startOffset="50%" textAnchor="middle">{phrase}</textPath>
+            </text>
+          </g>
         }))}
       {visibleNodes.map(({ node, visits, x, y }, offset) => {
         const current = visits.includes(active)
@@ -691,7 +717,8 @@ export function BuddyRetrievalReplay({ steps, trace, active = true, graphFirst =
   const readableStep = (item: RetrievalStep, position: number) => {
     if (item.hop) {
       const label = labelForStep(position)
-      return `${label(item.hop.from_node_id) ?? 'Unnamed object'} → ${label(item.hop.to_node_id) ?? 'Unnamed object'}`
+      const predicate = hopPredicateCaption(item.hop.predicate, item.hop.predicate_direction)
+      return `${label(item.hop.from_node_id) ?? 'Unnamed object'} → ${label(item.hop.to_node_id) ?? 'Unnamed object'}${predicate ? ` · ${predicate}` : ''}`
     }
     if (item.pruning) return `Exclude ${item.pruning.total} ${item.pruning.total === 1 ? 'candidate' : 'candidates'}`
     if (item.native) return item.writerEvidence ? 'Read Graph evidence for the answer writer' : 'Read Graph evidence'
