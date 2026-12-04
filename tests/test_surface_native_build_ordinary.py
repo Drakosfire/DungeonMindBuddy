@@ -421,9 +421,13 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
 @pytest.mark.parametrize("lexical", [False, True], ids=["nomination", "relabel"])
 def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypatch, lexical):
     from contextvars import ContextVar
+    from dungeonmind.application import vnext
     from dungeonmind.application.vnext.event_passage_reads import EventPassage, EventPassageResult
     from dungeonmind.infrastructure.postgres import selective_query
     from application_state.agent_conversation import AgentConversationService, build_pending_native, corpus_source_search
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+    from apps.live_control_server.services import native_source_display
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
 
     active = ContextVar("lexical_app_operation", default=None)
     owner_calls = {"search_grant": [], "search_observe": [], "body_grant": [], "body_observe": []}
@@ -452,11 +456,41 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
                             record_operation(operation, getattr(AgentConversationService, name)))
 
     monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1")
-    if not lexical:
-        monkeypatch.setattr(corpus_source_search, "terms", lambda _: ["no_lexical_match"])
+    monkeypatch.setattr(corpus_source_search, "terms", lambda _: ["stafl"] if lexical else ["no_lexical_match"])
     label = "The party returns to the inn"
     captures = []
-    raw = STAFL_RECAP.encode()
+    recap = STAFL_RECAP.replace("A separate recap section.",
+        "A separate recap section. The guards inspected the bridge and posted the new crossing rules.")
+    raw = recap.encode()
+    recap_digest = sha256(raw).hexdigest()
+    view = lane.repo.open_native_source_view(lane.world.world_id)
+    install_recap_passage_reader(monkeypatch, type(view), [])
+
+    publish = vnext.publish_native_text_source_evidence
+
+    def publish_recap(*args, **kwargs):
+        request = kwargs['request']
+        if request.admission_id == 'human-selected-source':
+            kwargs['request'] = type(request).model_validate(request.model_dump() | {
+                'origin': {'namespace': 'dungeonbuddy.app-recap-source.v1',
+                           'object_id': 'event-test-recap', 'revision_id': 'event-test-revision'},
+                'spans': _recap_source_spans(recap, raw, recap_digest),
+            })
+        return publish(*args, **kwargs)
+
+    source_displays = native_source_display.source_display_metadata
+
+    def display_recap(items, world_id):
+        rows = source_displays(items, world_id)
+        for item, row in zip(items, rows, strict=True):
+            if item.origin and item.origin.object_id == 'event-test-recap':
+                row.update(label='Longmont Session 3', kind='recap', campaign_id='longmont-c1',
+                    session_id='session-3', status='available', metadata_revision='event-test-revision',
+                    origin_matches_current_metadata=True)
+        return rows
+
+    monkeypatch.setattr(vnext, 'publish_native_text_source_evidence', publish_recap)
+    monkeypatch.setattr(native_source_display, 'source_display_metadata', display_recap)
     start = raw.index(b"The party heads back")
     end = raw.index(b".", start) + 1
 
@@ -465,7 +499,7 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
         assert request.revision_id == passage_request.graph_revision_id
         assert passage_request.terms.label_predicate == "dnd5e:name"
         assert scope["source_audience_labels"]
-        pins = [pin for pin in passage_request.sources if pin.content_sha256 == sha256(raw).hexdigest()]
+        pins = [pin for pin in passage_request.sources if pin.content_sha256 == recap_digest]
         assert len(pins) == 1
         pin = pins[0]
         captures.append(passage_request)
@@ -477,7 +511,7 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
 
     monkeypatch.setattr(selective_query, "read_selective_event_passages", event_read)
     replay = _stafl_placement_replay(lane, tmp_path, monkeypatch, "page_body",
-                                    finish_after_reads=True)
+                                    finish_after_reads=True, target_recap=recap)
     assert owner_calls == {"search_grant": [True], "search_observe": [True],
                            "body_grant": [True], "body_observe": [True]}
     assert len(captures) == 1, (replay.measurements,
