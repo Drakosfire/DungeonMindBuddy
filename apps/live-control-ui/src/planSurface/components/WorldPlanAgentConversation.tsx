@@ -60,7 +60,7 @@ import { BuildSourcePassageEvidence, isBuildSourceCompletion, isSurfaceSourceCom
 import { useBuildCompose } from "./BuildComposeProposal";
 import { positionLatestAssistantReply } from "./conversationReplyPosition";
 import { LoadedWorldGraphExplorer } from "../../graphLens/LoadedWorldGraphExplorer";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { BuddyReadiness } from "../../agentInteraction/BuddyReadiness";
 import { ConversationRecovery } from "../../agentInteraction/ConversationRecovery";
@@ -2814,6 +2814,12 @@ export function WorldPlanAgentConversation({
   const askSlot = useAskPluginSlotOptional();
   const verifiedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const isBuild = buildMode !== null;
+  const launcherFocus = askSlot?.launcherFocus;
+  const takeLauncherFocus = useCallback(() => {
+    if (launcherFocus?.current !== (isBuild ? "build" : "play")) return false;
+    launcherFocus.current = null;
+    return true;
+  }, [isBuild, launcherFocus]);
   const surfaceRequests = useSurfaceConversationRequests();
   const surfacePreparationRef = useRef(false);
   const [surfacePreparing,setSurfacePreparing] = useState(false);
@@ -8737,7 +8743,7 @@ export function WorldPlanAgentConversation({
         <ConversationDock className="plan-conversation-dock world-agent-conversation__dock" reader={null} readerLabel={isBuild ? "Build workspace" : "Play workspace"}
           conversationLabel="World conversation" title="Conversation" showTitle={false}
           contextLabel={isBuild ? `${worldName} · ${buildMode?.savedSource?.title ?? "Build"}` : `${worldName} · Play${admittedRun?.beatTitle ? ` · ${admittedRun.beatTitle}` : ""}${admittedRun?.sceneTitle ? ` · ${admittedRun.sceneTitle}` : ""}`}
-          initialHeight={360} minHeight={240} minimumReaderHeight={0} collapseMode="launcher" fullscreenEnabled
+          initialHeight={360} minHeight={240} minimumReaderHeight={0} collapseMode="launcher" fullscreenEnabled takeInitialFocus={takeLauncherFocus}
           expanded={agent.paneState.isOpen} onExpandedChange={agent.setPaneOpen}
           headerActions={newConversationButton} menuRef={connectionOptionsRef} menuActions={<><div ref={askSlot.setMenuHost}/>{headerActions}{managementDetails}</>}
           contextDetails={isBuild ? buildContextDetails : playContextDetails}

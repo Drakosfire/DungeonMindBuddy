@@ -50,6 +50,7 @@ vi.mock("../api/playRunContentApi", () => ({ getWorldPlayRunContent: vi.fn(), ge
 import { SESSION_COPY_AGENT_UNAVAILABLE } from "../playSurface/playRunEffectiveContent";
 import { useMemo, useState } from "react";
 import { webcrypto } from "node:crypto";
+import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { getNativeGraphCatalog, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead, postWorldPlanDocumentEditProposal } from "../api/liveApi";
@@ -1076,6 +1077,30 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(()=>expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled());
     expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument();
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it("hands keyboard focus between the Play launcher and its mounted dock", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial="play" />);
+    const launcher = await screen.findByRole("button", {name:"Open", exact:true});
+    launcher.focus();
+    await user.keyboard("{Enter}");
+    const composer = await screen.findByRole("textbox", {name:"Message DungeonBuddy"});
+    expect(composer).toHaveFocus();
+    screen.getByRole("button", {name:"Close conversation", exact:true}).focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("button", {name:"Open", exact:true})).toHaveFocus();
+  });
+
+  it("preserves navigation focus when Play mounts an already-open dock", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial="plan" />);
+    await user.click(await screen.findByRole("button", {name:"Open", exact:true}));
+    const navigation = screen.getByRole("button", {name:"Switch surface"});
+    navigation.focus();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("button", {name:"Close conversation", exact:true});
+    expect(navigation).toHaveFocus();
   });
 
   it('starts a new conversation while preserving an unresolved saved request', async () => {

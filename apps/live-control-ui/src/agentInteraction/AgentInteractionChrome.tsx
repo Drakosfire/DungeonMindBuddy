@@ -18,7 +18,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
  */
 export function AgentInteractionChrome() {
   const { paneState, setPaneOpen, activeThread, activeSurfaceContext } = useAgentInteraction();
-  const { askPluginPresent, layoutOwner, launcherHost } = useAskPluginSlot();
+  const { askPluginPresent, layoutOwner, launcherHost, launcherFocus } = useAskPluginSlot();
   const setHostElement = useOwnedAskHostRef();
   const workspaceOwned = layoutOwner === "plan-workspace";
   const open = paneState.isOpen;
@@ -29,6 +29,15 @@ export function AgentInteractionChrome() {
   const isPlan = surfaceId === "plan";
   const isPlay = surfaceId === "play" || surfaceId === "build";
   const exactPlay = surfaceId === "play";
+  const launcherButton = useRef<HTMLButtonElement>(null);
+  const previousOpenSurface = useRef<typeof surfaceId>(null);
+  useLayoutEffect(() => {
+    if (!open && isPlay && previousOpenSurface.current === surfaceId) {
+      launcherButton.current?.focus({preventScroll: true});
+    }
+    previousOpenSurface.current = open ? surfaceId : null;
+    if (!open || launcherFocus.current !== surfaceId) launcherFocus.current = null;
+  }, [open, isPlay, surfaceId, launcherFocus]);
   const [placement] = useConversationPlacement();
   const [narrowPlay, setNarrowPlay] = useState(() => typeof window.matchMedia === "function" && window.matchMedia("(max-width: 42rem)").matches);
   useEffect(() => {
@@ -151,8 +160,12 @@ export function AgentInteractionChrome() {
   const launcher = (
     <div className="plan-agent-bar agent-interaction-bar" data-testid="agent-interaction-bar">
       <button
+        ref={launcherButton}
         type="button"
-        onClick={() => setPaneOpen(true)}
+        onClick={() => {
+          if (surfaceId === "play" || surfaceId === "build") launcherFocus.current = surfaceId;
+          setPaneOpen(true);
+        }}
         aria-expanded={open}
         aria-label="Open"
         title={[

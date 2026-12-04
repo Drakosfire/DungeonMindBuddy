@@ -7,9 +7,11 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 interface AskPluginSlotValue {
+  launcherFocus: RefObject<"build" | "play" | null>;
   layoutOwner: "chrome" | "plan-workspace";
   setLayoutOwner: (owner: "chrome" | "plan-workspace") => void;
   launcherHost: HTMLElement | null;
@@ -26,6 +28,7 @@ interface AskPluginSlotValue {
 const AskPluginSlotContext = createContext<AskPluginSlotValue | null>(null);
 
 export function AskPluginSlotProvider({ children }: { children: ReactNode }) {
+  const launcherFocus = useRef<"build" | "play" | null>(null);
   const [menuHost, setMenuHost] = useState<HTMLElement | null>(null);
   const [hostElement, setHostElementState] = useState<HTMLElement | null>(null);
   const [askPluginPresent, setAskPluginPresent] = useState(false);
@@ -42,7 +45,7 @@ export function AskPluginSlotProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      layoutOwner, setLayoutOwner, launcherHost, setLauncherHost,
+      layoutOwner, setLayoutOwner, launcherHost, setLauncherHost, launcherFocus,
       menuHost, setMenuHost, hostElement,
       setHostElement, clearHostElement,
       askPluginPresent,
