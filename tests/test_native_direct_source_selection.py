@@ -137,7 +137,8 @@ def prepared(lane):
 @pytest.mark.parametrize('query', [
     'Which guard repaired the stone bridge in Session 6 recap?',
     'What happened at Northgate in Session 6 recap? ' + ' '.join(f'alpha{i:02}' for i in range(17)),
-], ids=['content-terms', 'past-first-term-batch'])
+    'What happened at Northgate?',
+], ids=['content-terms', 'past-first-term-batch', 'title-and-body-term'])
 def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_budget(lane, monkeypatch, query):
     from hashlib import sha256
 
@@ -145,7 +146,7 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
     from apps.live_control_server.services import native_source_display
 
     answer = 'The guard repaired the stone bridge at Northgate.'
-    body = ('---\ntitle: Fixture recap\n---\n\n# Session 6 recap\n\n'
+    body = ('---\ntitle: Fixture recap\n---\n\n# Session 6 recap: Northgate\n\n'
             f'{answer}\n\nThe party searched the tower.\n')
     raw = body.encode()
     digest = sha256(raw).hexdigest()
@@ -157,7 +158,7 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
         expected_slice_sha256=sha256(raw[legacy_start:legacy_end]).hexdigest()))
     receipt = admit(lane, 'direct-published-terms', body=body, recap=True, spans=spans)
     monkeypatch.setattr(native_source_display, 'captured_source_presentation', lambda *_: {
-        (receipt.source_artifact_id, receipt.source_revision_id, digest): ('Session 6 recap', 6, 'fixture-c1'),
+        (receipt.source_artifact_id, receipt.source_revision_id, digest): ('Session 6 recap: Northgate', 6, 'fixture-c1'),
     })
     context = prepared(lane)
     requested = []
@@ -165,9 +166,11 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
     transfers = core.NativeRecapTransferBudget()
     with ExitStack() as scope:
         direct = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=transfers.reserve)
-        catalog, excerpt = direct.read(source_artifact_id=receipt.source_artifact_id,
-            source_revision_id=receipt.source_revision_id, content_sha256=digest,
-            user_text=query)
+        pin = dict(source_artifact_id=receipt.source_artifact_id,
+            source_revision_id=receipt.source_revision_id, content_sha256=digest)
+        assert direct.read(user_text='Northgate ' + 'x' * 65, **pin) is None
+        assert not requested
+        catalog, excerpt = direct.read(user_text=query, **pin)
     assert excerpt.text.strip() == answer
     assert len(requested) == 1 and len(requested[0]) == 1
     assert requested[0][0][2] == catalog.span_pin.span_id

@@ -781,17 +781,16 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
     ))
     if published:
         revision = source.source_revision
-        label, session, campaign = fresh.source_presentation.get(
+        _, session, _ = fresh.source_presentation.get(
             (source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256),
             ('', 'unestablished', None),
         )
-        locator_terms = {'session', 'recap', *terms(campaign or '')}
-        if label != 'Source name unavailable':
-            locator_terms.update(terms(label))
+        locator_terms = {'session', 'recap'}
         if isinstance(session, int):
             locator_terms.add(str(session))
-        tokens = tuple(term for term in sorted(query - locator_terms or query) if len(term) <= 64)
-        if not tokens or len(tokens) > MAX_NATIVE_SPAN_SEARCH_TERMS * MAX_NATIVE_TEXT_PASSAGE_WAVES:
+        tokens = tuple(sorted(query - locator_terms or query))
+        if (len(tokens) > MAX_NATIVE_SPAN_SEARCH_TERMS * MAX_NATIVE_TEXT_PASSAGE_WAVES
+                or any(len(term) > 64 for term in tokens)):
             return None
         candidates = published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
         pins = {}
@@ -806,7 +805,9 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
                 scores[key] += len(match.matched_terms)
         if not scores:
             return None
-        pin = pins[max(scores, key=lambda key: (scores[key], -pins[key].start_byte))]
+        pin = pins[max(scores, key=lambda key: (
+            scores[key], pins[key].end_byte - pins[key].start_byte, -pins[key].start_byte,
+        ))]
         passage, = open_admitted_native_evidence_spans(
             fresh.access, (pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
         ).passages

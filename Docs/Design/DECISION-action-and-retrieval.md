@@ -87,11 +87,13 @@ proofs leave a demonstrated coverage gap.
 For an ordinary direct choice of a registered recap, the source offer scopes
 one revision. After App commits the exact source grant, the shared reader uses
 Core's published terms to rank eligible passages and opens only the highest
-match. Use the admitted source label, campaign and session as scope when the
-question has separate content terms. Evaluate up to four Core term batches.
-A query beyond that bound leaves the direct read unavailable and keeps later
-bounded discovery available. Core rechecks the same pin, range, digest and
-source length. This leaves the recap transfer budget available for later
+match. Keep content words from source titles eligible. Generic recap and
+session markers and the admitted session number serve as scope when the
+question has separate content terms. For equal matches prefer the broader
+bounded passage. Evaluate up to four Core term batches of words up to 64
+characters. A query beyond these limits leaves the direct read unavailable
+and keeps later bounded discovery available. Core rechecks the same pin,
+range, digest and source length. This leaves the recap transfer budget available for later
 lexical or Graph reads. Recaps
 without tagged geometry can still resolve their older proper spans under the
 shared limit. An empty or unmatched request produces an unavailable read.
