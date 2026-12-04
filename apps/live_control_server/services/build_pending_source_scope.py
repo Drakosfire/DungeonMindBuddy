@@ -102,6 +102,7 @@ class PendingBuildSourceScopeDriver:
             scope = verify_build_source_followup(
                 self.opening_wire, self.opening_response, menu_digest=self.menu,
                 wire=json.loads(self.prepared.body), response=actual_response.model_dump(mode="json"),
+                policy=self.before.policy,
                 write_capability=self.before.policy.action.write_capability, graph_reference=self.graph_reference,
             related_pages=self.related_pages, image_move=self.image_move,
             )

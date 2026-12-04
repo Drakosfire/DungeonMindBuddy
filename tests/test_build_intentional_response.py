@@ -603,7 +603,7 @@ def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(mo
         policy = SimpleNamespace(action=SimpleNamespace(intent=SimpleNamespace(retry_of=retry)))
         split_label = c.resolve_question_retry_work(policy, "write_current_page")
         combined = c.opening_work(policy, request, ballot, None)
-        assert (split_label, "source_lookup") == combined
+        assert (split_label, ballot["answers"]["source_need"]["selected"]) == combined
         return combined
 
     assert opening(question_only=True) == ("write_current_page", "source_lookup")
@@ -613,6 +613,53 @@ def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(mo
     ).model_dump()
     with pytest.raises(ValueError, match="requires a question-only retry"):
         RetryTurnReference(turn_id=uuid4(), revision=1, answer_in_conversation=True)
+
+    ballot["answers"]["source_need"] = {"selected": "uncertain", "probabilities": {
+        "anchored": .20, "source_lookup": .30, "uncertain": .50,
+    }}
+    assert opening(question_only=True) == ("write_current_page", "uncertain")
+    with pytest.raises(c.UnresolvedDiscussionSource):
+        opening(question_only=True, answer_in_conversation=True)
+
+
+def test_unresolved_current_scope_stops_read_only_retry_and_keeps_retained_ballot():
+    from copy import deepcopy
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from application_state.agent_conversation.jev_retrieval_contract import MODEL
+    from application_state.agent_conversation.types import RetryTurnReference
+    from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
+
+    menu = c.SCOPED_BUILD_MENU_DIGEST
+    retry = RetryTurnReference(turn_id=uuid4(), revision=1, question_only=True, answer_in_conversation=True)
+    policy = SimpleNamespace(action=SimpleNamespace(intent=SimpleNamespace(retry_of=retry)))
+    opening = {"model": MODEL, "state": {"user_question": "What happened at the bridge?", "interaction": {}},
+               "questions": {"requested_work": c.opening_work_question(menu)}}
+    observation = InferenceObservation(provider="typesafe", resolved_model=MODEL, response_model=MODEL,
+        latency_ms=1, retry_count=0, state="completed", provider_attempt_count=1)
+    opening_response = DecisionResult(answers={"requested_work": ChoiceDecisionAnswer(
+        selected="write_current_page", probabilities={key: float(key == "write_current_page")
+            for key in opening["questions"]["requested_work"]["criteria"]})},
+        observation=observation).model_dump(mode="json")
+    scope = c.build_source_followup_wire(opening["state"], "write_current_page", menu_digest=menu)
+    response = DecisionResult(answers={"source_need": ChoiceDecisionAnswer(
+        selected="uncertain", probabilities={"anchored": .20, "source_lookup": .30, "uncertain": .50})},
+        observation=observation).model_dump(mode="json")
+
+    def verify(wire):
+        return c.verify_build_source_followup(opening, opening_response,
+            menu_digest=menu, wire=wire, response=response, policy=policy)
+
+    with pytest.raises(c.UnresolvedDiscussionSource):
+        verify(scope)
+
+    retained = deepcopy(scope)
+    retained["questions"]["source_need"]["instructions"] = c._DISCUSSION_SOURCE_NEED_GUIDANCE
+    assert verify(retained) == "uncertain"
+    retained["state"]["user_question"] = "Use a different request."
+    with pytest.raises(ValueError, match="differs from the verified intent context"):
+        verify(retained)
 
 
 @pytest.mark.parametrize("retry_mode,opening,resolved,allowed", [
