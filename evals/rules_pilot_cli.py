@@ -1,10 +1,12 @@
 """Host-side configuration shared by both paid pilot entry points."""
 
+import json
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from evals.rules_pilot_runner import RulesPilotRunner
-from evals.rules_pilot_spend import DEEPSEEK_FLASH, PILOT_ROUTES, PilotSpend, PilotTariff
+from evals.rules_pilot_spend import DEEPSEEK_FLASH, PILOT_ROUTES, PilotSpend, PilotTariff, route_identity
 
 
 def add_paid_arguments(parser):
@@ -33,3 +35,24 @@ def pilot_runner(args, receipt):
         spend=spend, arm=args.arm, api_key=os.environ.get("OPENROUTER_API_KEY", ""),
         receipt=receipt,
     )
+
+
+
+def claim_output_route(directory: Path, model: str) -> None:
+    """Bind first dispatch and later retries to the same route."""
+    directory.mkdir(parents=True, exist_ok=True)
+    marker = directory / ".rules-pilot-route.json"
+    identity = route_identity(model)
+    if not marker.exists():
+        if any(directory.glob("*.provider.jsonl")) or any(directory.glob("*/*.provider.jsonl")):
+            if not marker.exists():
+                raise ValueError("Provider receipts have no route marker. Use a fresh output directory.")
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory) as pending:
+            json.dump(identity, pending)
+            pending.flush()
+            try:
+                os.link(pending.name, marker)
+            except FileExistsError:
+                pass
+    if json.loads(marker.read_text()) != identity:
+        raise ValueError("Output directory uses another extraction route. Use a fresh output directory.")

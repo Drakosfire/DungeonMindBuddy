@@ -220,12 +220,13 @@ def test_rulebook_profile_resolves_pass_handles(forged, tmp_path):
 
 
 @pytest.mark.parametrize("resume", [
-    "reviewable", "failed", "old profile", "different bytes", "different artifact", "duplicate page",
+    "reviewable", "failed", "old profile", "different bytes", "different artifact", "different route", "duplicate page",
 ])
 def test_rulebook_resume_preflights_receipts_before_provider_dispatch(resume, tmp_path, monkeypatch):
     from hashlib import sha256
     from types import SimpleNamespace
     from evals import rules_pilot_graph as pilot
+    from evals.rules_pilot_spend import DEEPSEEK_FLASH, GLM_FLASH, route_identity
 
     def packet(page):
         text = f"Fixture rules on page {page}."
@@ -242,12 +243,13 @@ def test_rulebook_resume_preflights_receipts_before_provider_dispatch(resume, tm
     previous.write_text(json.dumps(dict(
         status="failed" if resume == "failed" else "reviewable",
         profile="rulebook_pilot@0.1" if resume == "old profile" else pilot.PROFILE.qualified_id,
+        pilot_route=route_identity(GLM_FLASH if resume == "different route" else DEEPSEEK_FLASH),
         source_artifact_id=pages[0 if resume == "different artifact" else 1]["source_artifact_id"],
         source_sha256=pages[0 if resume == "different bytes" else 1]["source_sha256"],
     )))
 
     def pilot_options(parser):
-        parser.set_defaults(packets=inputs, output=tmp_path)
+        parser.set_defaults(packets=inputs, output=tmp_path, model=DEEPSEEK_FLASH)
 
     checked = []
 

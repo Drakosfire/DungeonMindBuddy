@@ -4,7 +4,7 @@ from dataclasses import replace
 import json
 from time import perf_counter
 
-from evals.rules_pilot_cli import add_paid_arguments, pilot_runner
+from evals.rules_pilot_cli import add_paid_arguments, claim_output_route, pilot_runner
 from evals.rules_pilot_spend import route_identity
 from graph_memory.extraction.extraction_profile import (
     ExtractionPassSpec,
@@ -134,6 +134,11 @@ def main():
             if previous.get("status") == "reviewable":
                 continue
         pending.append((packet, receipt))
+
+    try:
+        claim_output_route(args.output, args.model)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
 
     for packet, receipt in pending:
         page = packet["pdf_page"]

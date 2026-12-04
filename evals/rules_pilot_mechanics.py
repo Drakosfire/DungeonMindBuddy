@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import perf_counter
 
-from evals.rules_pilot_cli import add_paid_arguments, pilot_runner
+from evals.rules_pilot_cli import add_paid_arguments, claim_output_route, pilot_runner
 from evals.rules_pilot_citations import PhysicalCitationIndex
 from evals.rules_pilot_source_branches import repeat_termination_evidence
 from evals.rules_pilot_spend import route_identity
@@ -58,6 +58,7 @@ def main():
                     or entry["input_bytes"] != len(packet["source_text"].encode())):
                 parser.error(f"page {page} does not match a staged continuation delta")
     args.citation_index = None
+    prepared = {}
     try:
         if args.physical_citations:
             raw = args.physical_citations.read_bytes()
@@ -71,14 +72,17 @@ def main():
                 if (prior.get("physical_citation_input") != identity
                         or prior.get("pilot_route") != route_identity(args.model)):
                     raise ValueError(f"{output} uses another citation manifest, route, or source. Use a fresh output directory.")
-            elif output.with_suffix(".raw.json").exists():
-                _, _, _, _, _, input_sha = mechanics_input(packet, args)
-                read_resume(output.with_suffix(".raw.json"), input_sha, identity, args.model)
+            else:
+                fields = mechanics_input(packet, args)
+                prepared[packet["pdf_page"]] = fields
+                saved = output.with_suffix(".raw.json")
+                if saved.exists():
+                    read_resume(saved, fields[-1], identity, args.model)
+        claim_output_route(args.output, args.model)
     except (OSError, ValueError, TypeError, KeyError) as error:
         parser.error(str(error))
-    args.output.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=4) as workers:
-        list(workers.map(lambda packet: propose(packet, args), selected))
+        list(workers.map(lambda packet: propose(packet, args, prepared.get(packet["pdf_page"])), selected))
 
 
 
@@ -112,7 +116,7 @@ def receipt_identity(packet, args):
             "source_artifact_id": packet["source_artifact_id"]}
 
 
-def propose(packet, args):
+def propose(packet, args, prepared=None):
     page = packet["pdf_page"]
     output = receipt_path(packet, args)
     if output.exists():
@@ -129,7 +133,7 @@ def propose(packet, args):
     raw_path = output.with_suffix(".raw.json")
     resume = raw_path.exists()
     runner = None if resume else pilot_runner(args, output.with_suffix(".provider.jsonl"))
-    lines, offsets, payload, instructions, user_content, input_sha = mechanics_input(packet, args)
+    lines, offsets, payload, instructions, user_content, input_sha = prepared or mechanics_input(packet, args)
     identity = receipt_identity(packet, args)
     route = route_identity(args.model)
     if resume:

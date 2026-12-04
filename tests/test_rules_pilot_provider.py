@@ -22,8 +22,14 @@ from generationengine.providers.openrouter_text import OpenRouterTextProvider
 ])
 def test_saved_packet_entrypoints_reject_unbounded_input(tmp_path, monkeypatch, module, flags):
     packets = tmp_path / "packets.json"
-    packets.write_text('[{"pdf_page": 4}]')
     ledger = tmp_path / "budget.sqlite"
+    if module is rules_pilot_mechanics:
+        hints = tmp_path / "out" / "initial"
+        hints.mkdir(parents=True)
+        (hints / "page-004.json").write_text(json.dumps({
+            "status": "reviewable", "pilot_route": route_identity(DEEPSEEK_FLASH), "candidate_graph": {},
+        }))
+    packets.write_text('[{"pdf_page": 4, "source_text": "rule"}]')
     monkeypatch.setattr(sys, "argv", [
         str(module.__file__), "--packets", str(packets), "--output", str(tmp_path / "out"),
         "--arm", "control", "--ledger", str(ledger), "--cap", "100",
@@ -206,3 +212,65 @@ def test_runner_serializes_pinned_request_and_records_provider_usage(tmp_path, m
     assert failure["response_model"] == model
     assert failure["uncached_input_tokens"] == 6
     assert failure["output_tokens"] == 3
+
+
+
+@pytest.mark.parametrize(("first", "second"), [(DEEPSEEK_FLASH, GLM_FLASH), (GLM_FLASH, DEEPSEEK_FLASH)])
+def test_failed_first_dispatch_keeps_output_route_owned(tmp_path, monkeypatch, first, second):
+    receipts = tmp_path / "out"
+    packets = tmp_path / "packets.json"
+    source = "A test rule.\n"
+    packets.write_text(json.dumps([{
+        "pdf_page": 4, "source_artifact_id": "test-page",
+        "source_domain": "rules", "document_class": "rulebook_page",
+        "source_text": source, "source_sha256": sha256(source.encode()).hexdigest(),
+        "source_uri": "urn:test:page:4",
+    }]))
+    called = []
+
+    def fail(*args):
+        called.append(True)
+        raise RuntimeError("provider dispatch failed")
+
+    monkeypatch.setattr(rules_pilot_graph, "pilot_runner", fail)
+    args = ["graph", "--packets", str(packets), "--output", str(receipts),
+            "--arm", "candidate", "--ledger", str(tmp_path / "first.db"), "--no-cap",
+            "--input-tokens-ceiling", "1048576", "--input-rate", "100", "--output-rate", "600"]
+    with monkeypatch.context() as initial:
+        initial.setattr(sys, "argv", [*args, "--model", first])
+        with pytest.raises(RuntimeError, match="dispatch failed"):
+            rules_pilot_graph.main()
+    assert not (receipts / "initial" / "page-004.json").exists()
+    retry = [str(tmp_path / "second.db") if arg == str(tmp_path / "first.db") else arg for arg in args]
+    monkeypatch.setattr(sys, "argv", [*retry, "--model", second])
+    with pytest.raises(SystemExit, match="2"):
+        rules_pilot_graph.main()
+    assert called == [True]
+    got = json.loads((receipts / ".rules-pilot-route.json").read_text())
+    assert got == route_identity(first)
+
+
+
+def test_mechanics_rejects_mixed_graph_routes_before_any_dispatch(tmp_path, monkeypatch, capsys):
+    layer = tmp_path / "initial"
+    layer.mkdir()
+    packets = tmp_path / "packets.json"
+    packets.write_text(json.dumps([{"pdf_page": p, "source_text": "Rule."} for p in (1, 2)]))
+    for p, model in ((1, GLM_FLASH), (2, DEEPSEEK_FLASH)):
+        (layer / f"page-{p:03}.json").write_text(json.dumps({
+            "status": "reviewable", "candidate_graph": {}, "pilot_route": route_identity(model),
+        }))
+
+    def unexpected(*args):
+        pytest.fail("No page may dispatch from an invalid batch")
+
+    monkeypatch.setattr(rules_pilot_mechanics, "pilot_runner", unexpected)
+    monkeypatch.setattr(sys, "argv", [
+        "mechanics", "--packets", str(packets), "--output", str(tmp_path / "out"),
+        "--graph-dir", str(layer), "--arm", "candidate", "--ledger", str(tmp_path / "ledger.db"),
+        "--no-cap", "--input-tokens-ceiling", "1048576", "--input-rate", "100",
+        "--output-rate", "600", "--stage", "mechanics", "--model", GLM_FLASH,
+    ])
+    with pytest.raises(SystemExit, match="2"):
+        rules_pilot_mechanics.main()
+    assert "page 2 graph uses another extraction route" in capsys.readouterr().err
