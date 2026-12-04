@@ -23,6 +23,9 @@ export async function withPendingTurnSlot<T>(worldId: string, mutate: () => T): 
       return mutate();
     });
     return await Promise.race([pending, timeout]);
+  } catch (reason) {
+    if (expired) throw new Error('Saving the request took too long. Your draft was kept; try again.');
+    throw reason;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
