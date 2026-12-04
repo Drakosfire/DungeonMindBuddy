@@ -447,7 +447,9 @@ export const Trail = memo(function Trail({ layout, active, resolve, pruned, reve
             <path id={rim} d="M -19 0 A 19 19 0 0 1 19 0" />
             <path id={`${rim}-lower`} d="M -20 0 A 20 20 0 0 0 20 0" />
           </defs>
-          {rimLines(name).map((line, index) => <text key={index} className="buddy-crawl__rim-name" aria-hidden="true">
+          {rimLines(name).map((line, index) => <text key={index} className="buddy-crawl__rim-name" aria-hidden="true"
+            textLength={Array.from(line).length >= 7 ? Math.min(53, Array.from(line).length * 5) : undefined}
+            lengthAdjust="spacingAndGlyphs">
             <textPath href={`#${rim}${index ? '-lower' : ''}`} startOffset="50%" textAnchor="middle">{line}</textPath>
           </text>)}
           <text className="buddy-crawl__node-type" aria-hidden="true" textAnchor="middle" dominantBaseline="central"
