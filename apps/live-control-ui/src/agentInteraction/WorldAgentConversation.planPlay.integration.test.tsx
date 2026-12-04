@@ -2194,20 +2194,27 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
   });
 
-  it.each(["still", "away", "away and back"])("preserves Build follow intent when the reader stays %s", async scroll => {
+  it.each(["still", "away", "away and back", "above the latest before Send"])("preserves Build follow intent when the reader stays %s", async scroll => {
     vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(() => {}));
     render(<Harness initial="build" />);
     fireEvent.click(await screen.findByRole("button", {name: "Open"}));
     const viewport = screen.getByLabelText("Conversation messages");
     const input = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(input).toBeEnabled());
+    const aboveBeforeSend = scroll === "above the latest before Send";
+    if (aboveBeforeSend) {
+      Object.defineProperty(viewport, "scrollHeight", {value: 600});
+      Object.defineProperty(viewport, "clientHeight", {value: 200});
+    }
     fireEvent.change(input, {target: {value: "Describe Mirathorn"}});
     fireEvent.click(screen.getByRole("button", {name: "Send message"}));
     await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     Object.defineProperty(viewport, "scrollHeight", {value: 600});
     Object.defineProperty(viewport, "clientHeight", {value: 200});
-    if (scroll !== "still") viewport.scrollTop = 30;
-    fireEvent.scroll(viewport);
+    if (!aboveBeforeSend) {
+      if (scroll !== "still") viewport.scrollTop = 30;
+      fireEvent.scroll(viewport);
+    }
     if (scroll === "away and back") {
       viewport.scrollTop = 0;
       fireEvent.scroll(viewport);
