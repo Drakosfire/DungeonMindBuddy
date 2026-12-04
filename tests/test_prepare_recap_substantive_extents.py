@@ -97,3 +97,48 @@ def test_stale_plan_fails_before_write(lane, monkeypatch):
     monkeypatch.setattr(backfill, 'publish_native_source_evidence_extension', lambda **_: pytest.fail('stale plan wrote'))
     with pytest.raises(ValueError, match='authority changed'):
         backfill.apply(plan, lane.repo, lane.repo)
+
+
+def test_legacy_helpers_exclude_extent_evidence(lane, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as corpus
+
+    seen = []
+    def capture(_access, refs, **_kwargs):
+        seen.append(tuple(refs))
+        return SimpleNamespace(passages=(), complete=True)
+    monkeypatch.setattr(corpus, 'open_admitted_native_evidence_spans', capture)
+    def exercise():
+        _, access = backfill.native.access_context(lane.repo, SPACE)
+        source, _ = next(backfill.inspect_recaps(access))
+        fresh = SimpleNamespace(access=access)
+        corpus._capture_named_recap_passages(fresh, access, {'recap': source})
+        corpus._read_recap_passage(fresh, source, 'dragon')
+        return source, seen[-2:]
+    source_before, before = exercise()
+    assert before[0] == before[1] == tuple(sorted(source_before.evidence_ref_ids))
+    backfill.apply(backfill.prepare(lane.repo, 'managed', lane.binding), lane.repo, lane.repo)
+    source_after, after = exercise()
+    metadata_ids = set(source_after.evidence_ref_ids) - set(source_before.evidence_ref_ids)
+    assert len(metadata_ids) == 1
+    assert after == before
+    assert not metadata_ids.intersection(after[0])
+
+
+def test_prepare_rejects_wrong_preexisting_extent(lane):
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import recap_extent_annotation
+
+    repo = lane.repo
+    domain, profile = backfill.native.descriptors(repo, SPACE, repo.get_head(SPACE).head_revision_id)
+    publish_native_source_evidence_extension(repository=repo, domain_contract=domain, semantic_profile=profile,
+        audience_labels=(GM_LABEL,), request=NativeSourceEvidenceExtensionV1(space_id=SPACE,
+            extension_id='incorrect-extent', original_admission_id=lane.root.admission_id,
+            source_artifact_id=lane.root.source_artifact_id, source_revision_id=lane.root.source_revision_id,
+            expected_body_sha256=sha256(RAW).hexdigest(),
+            expected_parent_revision_id=repo.get_head(SPACE).head_revision_id,
+            expected_source_authority_epoch=repo.open_native_source_view(SPACE).epoch, created_at=NOW,
+            spans=[dict(client_ref='wrong', evidence_role='context', start_byte=0, end_byte=2,
+                expected_slice_sha256=sha256(RAW[:2]).hexdigest(),
+                domain_metadata=[recap_extent_annotation(sha256(RAW).hexdigest(), len(RAW),
+                    RAW.index(b'The party') + 1)])]))
+    with pytest.raises(ValueError, match='extent'):
+        backfill.prepare(repo, 'managed', lane.binding)

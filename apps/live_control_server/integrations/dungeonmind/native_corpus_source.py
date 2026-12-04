@@ -40,6 +40,7 @@ from application_state.agent_conversation.native_corpus import (
 from application_state.world_catalog.service import reuse_world_read_connection
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, resolve_dungeonbuddy_descriptors
 from . import native_registry_source as native
+from .native_recap_source_admission import SUBSTANTIVE_EXTENT
 
 
 # One exact immutable proof and parsed revision per worker. The source view is request-owned.
@@ -668,8 +669,11 @@ def _capture_named_recap_passages(prepared, scoped_access, sources, *, reserve_t
     from itertools import islice, zip_longest
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
 
-    by_ref = {ref: source for source in sources.values() for ref in source.evidence_ref_ids}
-    interleaved = zip_longest(*(sorted(source.evidence_ref_ids) for source in sources.values()))
+    groups = [sorted(ref for ref in source.evidence_ref_ids
+                     if SUBSTANTIVE_EXTENT not in _recap_context_types(scoped_access, ref))
+              for source in sources.values()]
+    by_ref = {ref: source for source, refs in zip(sources.values(), groups, strict=True) for ref in refs}
+    interleaved = zip_longest(*groups)
     order = tuple(islice((ref for row in interleaved for ref in row if ref is not None),
                          MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS))
     passages, complete = _open_recap_passages(
@@ -757,6 +761,11 @@ def _recap_annotations(access, evidence_ref_id):
             yield entry.payload
 
 
+def _recap_context_types(access, evidence_ref_id):
+    return {kind for metadata in _recap_annotations(access, evidence_ref_id)
+            if isinstance(kind := metadata.get('context_type'), str)}
+
+
 def _recap_passage_planning(access, pin):
     for metadata in _recap_annotations(access, pin.evidence_ref_id):
         if metadata.get('context_type') == 'recap_passage' and isinstance(metadata.get('planned'), bool):
@@ -775,10 +784,14 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
     query = set(terms(user_text))
     if not query:
         return None
-    evidence_ids = tuple(sorted(source.evidence_ref_ids))
-    published = tuple(ref for ref in evidence_ids if any(
-        metadata.get('context_type') == 'recap_passage' for metadata in _recap_annotations(fresh.access, ref)
-    ))
+    published, legacy = [], []
+    for ref in sorted(source.evidence_ref_ids):
+        kinds = _recap_context_types(fresh.access, ref)
+        if SUBSTANTIVE_EXTENT in kinds:
+            continue
+        if 'recap_passage' in kinds:
+            published.append(ref)
+        legacy.append(ref)
     if published:
         revision = source.source_revision
         _, session, _ = fresh.source_presentation.get(
@@ -818,7 +831,7 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
         return _registered_recap_passage(fresh, source, passage)
 
     batch = open_admitted_native_evidence_spans(
-        fresh.access, evidence_ids[:MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS],
+        fresh.access, tuple(legacy[:MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS]),
         reserve_transfer=reserve_transfer,
     )
     hits = []

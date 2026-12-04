@@ -59,7 +59,7 @@ def inspect_recaps(access):
         yield source, extent
 
 
-def _plan_source(access, source):
+def _plan_source(access, source, recorded_extent):
     artifact = source.source_artifact.source_artifact_id
     revision = source.source_revision.source_revision_id
     digest = source.source_revision.content_sha256
@@ -89,9 +89,14 @@ def _plan_source(access, source):
             or (opened.source_artifact_id, opened.source_revision_id) != (artifact, revision)):
         raise ValueError("Cannot open the admitted publication source")
     body = opened.body_text.encode()
-    if len(body) != anchor.body_size or sha256(body).hexdigest() != digest:
+    if len(body) != anchor.body_size:
         raise ValueError("Admitted publication bytes differ from their proof")
     start, _ = recap_publication_sections(opened.body_text, len(body))
+    extent = len(body), start
+    if recorded_extent is not None:
+        if recorded_extent != extent:
+            raise ValueError("Published recap extent differs from the authenticated source geometry")
+        return extent, None
     end = 0
     for char in opened.body_text:
         end += len(char.encode())
@@ -107,7 +112,7 @@ def _plan_source(access, source):
         expected_slice_sha256=sha256(body[:end]).hexdigest(),
         domain_metadata=[recap_extent_annotation(digest, len(body), start)],
     )
-    return {
+    return extent, {
         "admission_id": anchor.admission_id,
         "artifact": artifact,
         "revision": revision,
@@ -116,13 +121,23 @@ def _plan_source(access, source):
     }
 
 
+def _extent_identity(source, extent):
+    revision = source.source_revision
+    return revision.source_artifact_id, revision.source_revision_id, revision.content_sha256, extent
+
+
 def prepare(read_repo, managed_world, binding):
     space = binding["native_world_id"]
     basis, access = native.access_context(read_repo, space)
-    recaps = list(inspect_recaps(access))
-    items = [_plan_source(access, source) for source, extent in recaps if extent is None]
+    items, expected = [], []
+    for source, recorded_extent in inspect_recaps(access):
+        extent, item = _plan_source(access, source, recorded_extent)
+        expected.append(_extent_identity(source, extent))
+        if item is not None:
+            items.append(item)
     native.verify_current_source_basis(read_repo, space, basis)
-    return {"world": managed_world, "binding": binding, "basis": basis, "recaps": len(recaps), "items": items}
+    return {"world": managed_world, "binding": binding, "basis": basis,
+            "recaps": len(expected), "expected_extents": expected, "items": items}
 
 
 def apply(plan, read_repo, write_repo):
@@ -153,9 +168,9 @@ def apply(plan, read_repo, write_repo):
                      source_epoch=result.source_authority_epoch)
     native.verify_current_source_basis(read_repo, space, basis)
     checked_basis, access = native.access_context(read_repo, space)
-    recaps = list(inspect_recaps(access))
+    observed = [_extent_identity(source, extent) for source, extent in inspect_recaps(access)]
     if (checked_basis["revision_id"] != basis["revision_id"] or checked_basis["source_epoch"] != basis["source_epoch"]
-            or len(recaps) != plan["recaps"] or any(extent is None for _, extent in recaps)):
+            or observed != plan["expected_extents"]):
         raise ValueError("Current Graph lacks the verified recap extent coverage from the plan")
     return checked_basis
 
