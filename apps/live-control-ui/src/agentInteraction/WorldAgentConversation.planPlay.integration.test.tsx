@@ -4592,6 +4592,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
         world_id:WORLD,conversation_id:savedId,
         expected_pointer_revision:pointer.pointer_revision,expected_active_conversation_id:pointer.active_conversation_id,
       }));
+      fireEvent.click(screen.getByRole("button",{name:"Seed newer pending request"}));
+      fireEvent.click(screen.getByRole("button",{name:"Conversation history"}));
+      const blocked = await screen.findByRole("button",{name:"Continue conversation"});
+      expect(blocked).toBeDisabled();
+      expect(blocked).toHaveAttribute("title","Wait for the current message to finish.");
+      expect(resumeConversation).toHaveBeenCalledTimes(1);
     } else {
       fireEvent.click(await screen.findByRole("checkbox",{name:"Select Archived named work"}));
       const deleteSelected=screen.getByRole("button",{name:"Delete selected permanently"});
