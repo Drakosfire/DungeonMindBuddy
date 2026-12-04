@@ -940,7 +940,7 @@ proofs already in the earlier lexical catalogs. The matching intervals had
 repeat physical transfers and account for 13,963 and 11,226 bytes respectively.
 The aggregate acquisition log does not identify each individual invocation.
 
-The reuse candidate indexes the existing same-attempt capture by evidence
+The first reuse candidate indexed the existing same-attempt capture by evidence
 reference. It performs the fresh source check and ordinary exact nomination.
 An unchanged authority, epoch and winning pin let the reader use the already
 verified excerpt bytes. It preserves the same allowance charge and constructs
@@ -956,7 +956,52 @@ ordinary Build check verified lexical search, direct grant, reuse, settlement,
 and exact saved citation reopening. These checks establish parity and work
 removed at this boundary. They do not measure an end-to-end saving.
 
-The signed-in, unseen-case, and broader serving gates remain open.
+##### Reused bytes must remain available when new transfer is exhausted
+
+The exact `5709c372265` writer-off observation used the same prepared Graph
+and fresh Jev responses. Q04 and Q09 kept 12/12 required items and all 536
+citations reopened exactly. Thirteen Q04 and four Q09 direct results matched
+the earlier same-attempt lexical proofs. Both labeled chats were deleted and
+both fixtures removed. [Fresh capture](evidence/shared-recap-direct-reuse-5709c372265.json)
+
+| Dispatch-clock measure | Q04 route window → reuse | Q09 route window → reuse |
+| --- | ---: | ---: |
+| Required items / exact reopens | 4/4 / 505 → 4/4 / 462 | 8/8 / 131 → 8/8 / 74 |
+| First Jev transport entry | 343 → 346 ms | 240 → 258 ms |
+| Verified writer-ready | 16.216 → 21.078 s | 20.123 → 7.713 s |
+| Local writer transport | 16.831 → 21.700 s | 20.364 → 7.928 s |
+| Jev calls / source groups | 6 / 6 → 8 / 7 | 10 / 11 → 4 / 4 |
+| Retained App SELECT / commit tags before ready | 1,107 / 105 → ≥1,349 / ≥127 | ≥1,362 / ≥126 → 838 / 80 |
+| Recap ranges / transferred bytes | 271 / 192,512 → 257 / 178,955 | 103 / 108,052 → 62 / 63,125 |
+| Writer request bytes | 242,231 → 186,680 | 114,411 → 73,599 |
+
+Q09's second batch used the existing prospective finish proof. It reached
+writer-ready 0.436 s after that pass settled. This is observed controller
+behavior, with no evidence that reuse caused the six-call difference. The
+previous slow Q09 had 11 outside-window direct grants in passes 3 through 7.
+Its committed lexical passages establish the same three-session window as the
+term replay. Holding the other evidence fixed, deferring all 15 successful
+outside-window direct reads after search still covers 8/8. This supports a
+reversible source scope check using the existing expansion choice. It does
+not establish ordinary throughput or readiness for a new heuristic.
+
+Q04 also asked to finish after pass 2. It had one unavailable direct result
+and continued another 10.296 s to writer-ready. The exact 1,833-byte passage
+was already captured under the grant's authority. The source had transferred
+4,408 of 4,585 bytes and covered only 2,576 unique bytes. Charging the captured
+passage again would exceed the physical limit, even though its unique
+coverage and stored bytes do not change. A later selected read in that same
+pass reopened the exact passage from the capture. Substituting that excerpt
+and catalog for the unavailable direct observation made the existing closure
+proof accept the 36 settled observations under the recorded finish plan.
+This is a fixed-grant closure check. Ordinary choices and timing still need
+verification under the corrected accounting.
+
+The corrected direct reader reuses an exact captured pin when it is already
+within the shared coverage union. It charges physical bytes for actual
+opens. Keep the existing fresh source, exact nomination, excerpt digest,
+grant, and successful-batch closure checks. The signed-in, unseen-case and
+broader serving gates remain open.
 
 ##### Rank direct recap passages before transfer
 

@@ -229,17 +229,40 @@ def test_direct_published_recap_reuses_captured_bytes_only_at_matching_epoch(lan
     requested.clear()
     reused, actual = captured_attempt(True)
     assert len(requested) == 1 and actual == expected
-    assert previous._charged == reused._charged and previous._covered == reused._covered
     catalog, excerpt = actual
+    pin = catalog.span_pin
+    assert previous._covered == reused._covered and reused.covers_pin(pin)
+    assert sum(previous._charged.values()) - sum(reused._charged.values()) == len(excerpt.text.encode())
+
+    # Legal earlier transfers can exhaust the remaining physical allowance.
+    # An already admitted exact range can still fulfill the direct grant.
+    assert reused.reserve(source.source_artifact, source.source_revision, pin, catalog.body_bytes)
+    assert not reused.allows_pin(pin)
+    cached = {catalog.source.evidence_ref_id: (catalog, excerpt.text)}
+    with ExitStack() as scope:
+        batch = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=reused,
+                                            captured_passages=cached)
+        assert batch.read(**query) == actual
+        batch.captured_passages = None
+        assert batch.read(**query) is None
+    assert len(requested) == 1
+
     assert core.reopen_published_recap_passage(context, authority=context.authority,
         catalog=catalog, principal=GM) == excerpt.text
+
+    requested.clear()
+    with ExitStack() as scope:
+        batch = core.DirectNativeSourceBatch(context, context.authority, scope,
+            reserve_transfer=core.NativeRecapTransferBudget(lambda: context.access), captured_passages=cached)
+        assert batch.read(**query) == actual
+    assert len(requested) == 1  # The capture had no reservation in this attempt.
 
     admit(lane, 'advance-source-authority')
     requested.clear()
     with ExitStack() as scope:
         batch = core.DirectNativeSourceBatch(context, context.authority, scope,
             reserve_transfer=core.NativeRecapTransferBudget(lambda: context.access),
-            captured_passages={catalog.source.evidence_ref_id: (catalog, excerpt.text)})
+            captured_passages=cached)
         refreshed, reopened = batch.read(**query)
         assert reopened.text == excerpt.text and refreshed.span_pin == catalog.span_pin
         assert refreshed.authority.acquisition_epoch > catalog.authority.acquisition_epoch

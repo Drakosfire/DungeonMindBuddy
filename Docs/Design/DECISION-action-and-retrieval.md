@@ -137,10 +137,13 @@ unmatched request produces an unavailable read.
 
 Use the same-attempt lexical capture when fresh Core nomination returns its
 exact pin under the same authority and source epoch. Rebuild the direct
-observation with current source presentation. The allowance charges the same
-admitted range, preserving later grants and refusals. Skip the second Core
-text transfer. Changed authority or an unmatched pin requires the ordinary
-fresh path. Saved citation reopening still checks current access and bytes.
+observation with current source presentation. Verify that the exact range is
+already covered by the shared allowance. The direct grant adds neither new
+coverage nor physical transfer bytes. Charging this reuse as a transfer
+can make already admitted evidence unavailable and defeat the existing
+prospective finish proof. Changed authority or an unmatched pin requires the
+ordinary fresh path. Saved citation reopening still checks current access and
+bytes.
 
 Limits can leave other evidence unexplored. App keeps the same grant and
 settlement boundaries and stores the chosen passage identity with the exact

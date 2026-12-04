@@ -624,20 +624,18 @@ class NativeRecapTransferBudget:
         with self._lock:
             return self._reservation(key, pin.start_byte, pin.end_byte) is not None
 
+    def covers_pin(self, pin):
+        """Prove that replaying captured bytes adds no new coverage."""
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return any(lo <= pin.start_byte < pin.end_byte <= hi for lo, hi in self._covered.get(key, ()))
+
     def reserve(self, artifact, revision, proof, body_size):
         if not is_recap_artifact(artifact):
             return True
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
-        return self._reserve_extent(key, proof.start_byte, proof.end_byte, body_size)
-
-    def reserve_pinned(self, pin, body_size):
-        """Keep the same admission when nominated bytes are already captured."""
-        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
-        return self._reserve_extent(key, pin.start_byte, pin.end_byte, body_size)
-
-    def _reserve_extent(self, key, start, end, body_size):
         with self._lock:
-            reservation = self._reservation(key, start, end, body_size)
+            reservation = self._reservation(key, proof.start_byte, proof.end_byte, body_size)
             if reservation is None:
                 return False
             self._charged[key], self._covered[key] = reservation
@@ -895,20 +893,26 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
         if not scores:
             return None
         allows_pin = getattr(reserve_transfer, 'allows_pin', None)
-        eligible_scores = (key for key in scores if allows_pin is None or allows_pin(pins[key]))
-        winner = max(eligible_scores, key=lambda key: (
+        covers_pin = getattr(reserve_transfer, 'covers_pin', None)
+        reusable, eligible = {}, []
+        for key in scores:
+            pin = pins[key]
+            captured = captured_passages.get(key) if captured_passages else None
+            if (covers_pin is not None and captured is not None
+                    and captured[0].authority == fresh.authority and captured[0].span_pin == pin
+                    and covers_pin(pin)):
+                reusable[key] = captured
+                eligible.append(key)
+            elif allows_pin is None or allows_pin(pin):
+                eligible.append(key)
+        winner = max(eligible, key=lambda key: (
             scores[key], pins[key].end_byte - pins[key].start_byte, -pins[key].start_byte,
         ), default=None)
         if winner is None:
             return None
         pin = pins[winner]
-        captured = captured_passages.get(pin.evidence_ref_id) if captured_passages else None
-        reserve_pinned = getattr(reserve_transfer, 'reserve_pinned', None)
-        if (reserve_pinned is not None and captured is not None
-                and captured[0].authority == fresh.authority and captured[0].span_pin == pin):
-            catalog, text = captured
-            if not reserve_pinned(pin, catalog.body_bytes):
-                return None
+        if winner in reusable:
+            catalog, text = reusable[winner]
             passage = NativeTextPassage(pin, text, catalog.source.proof_epoch, catalog.body_bytes)
         else:
             passage, = open_admitted_native_evidence_spans(
