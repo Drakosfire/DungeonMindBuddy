@@ -1,0 +1,62 @@
+{
+  "graph": "rev:5293c1b237a0064bd16fffd080bfa6b1",
+  "source_authority_epoch": 194,
+  "evaluator_read_only": true,
+  "authorized_source_revisions": 71,
+  "all_native_recaps": {
+    "sources": 48,
+    "with_bounded_existing_proof": 48,
+    "zero_bounded_existing_proof": 0,
+    "bounded_proofs": 681,
+    "whole_proofs": 47,
+    "oversized_proper_proofs": 0,
+    "planned_geometry_publication_markers": 0,
+    "published_geometry_passages": 0
+  },
+  "cases": {
+    "Q04": {
+      "requested_limit": 512,
+      "eligible_pins": 620,
+      "scanned_spans": 492,
+      "scanned_bytes": 284306,
+      "complete": false,
+      "component_scan_ms": 41.534,
+      "literal_match_count": 318,
+      "witness_count": 2,
+      "witnesses_in_scan": 2,
+      "witnesses_with_literal_match": 1,
+      "witnesses_in_first_32": 0,
+      "chronological_handles": 0,
+      "witnesses_in_chronological_offers": 0,
+      "chronological_source_count": 0,
+      "chronological_source_hit_count": 0,
+      "witnesses_in_source_window_matched_pins": 0,
+      "witnesses_in_source_window_first_32": 0
+    },
+    "Q09": {
+      "requested_limit": 512,
+      "eligible_pins": 600,
+      "scanned_spans": 493,
+      "scanned_bytes": 283968,
+      "complete": false,
+      "component_scan_ms": 40.958,
+      "literal_match_count": 284,
+      "witness_count": 2,
+      "witnesses_in_scan": 2,
+      "witnesses_with_literal_match": 2,
+      "witnesses_in_first_32": 0,
+      "chronological_handles": 0,
+      "witnesses_in_chronological_offers": 0,
+      "chronological_source_count": 0,
+      "chronological_source_hit_count": 0,
+      "witnesses_in_source_window_matched_pins": 0,
+      "witnesses_in_source_window_first_32": 0
+    }
+  },
+  "core_revision": "0534bb6f7fe643abd8c5304bb1120a13307ca41b",
+  "source_order": "Retained ballot campaign and numeric session, interleaved by verified proof start byte",
+  "max_result_count": 32,
+  "provider_calls": 0,
+  "database_writes": 0,
+  "raw_aggregate_sha256": "fbe85b4d03e7c785c417e20f2e959b9a193eccc5e578a2acdfba4267cc5bb56b"
+}

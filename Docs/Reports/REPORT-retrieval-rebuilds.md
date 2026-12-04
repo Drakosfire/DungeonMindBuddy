@@ -125,6 +125,15 @@ selection, end-to-end latency, and present production corpus coverage still
 need measurement. Gold and witness positions stayed local.
 [Core bounded lexical read](https://github.com/Drakosfire/DungeonMind/pull/325) · [Aggregate read-only receipt](evidence/retained-recap-passage-coverage-q04-q09.json)
 
+A later read-only diagnostic used the four Core #327 transfer waves with the
+same source order and literal terms. Q04 scanned 492 spans and Q09 493. Both
+Q09 witnesses reached the scan and matched literally. Neither survived the
+first 32 results. Reusing Buddy's chronology rule on passage hits or on
+per-source unions of those hits produced no unique window. Q04 still had one
+witness without a literal match, so keep its qualified Graph path. The
+larger scan moves the Q09 failure to ranking. It supplies no ordinary
+selection or latency proof. [Aggregate diagnostic](evidence/bounded-lexical-nomination-waves-q04-q09.json)
+
 Two retained #323 Event result sets also contained zero complete witness
 occurrences for these misses. Each returned 32 incomplete results per case.
 The visible-scope and full-capture top-48 sets shared 24 exact rows for Q04
@@ -151,6 +160,31 @@ range. The historical witness check qualifies the narrower evidence
 occurrences. A release using smaller proofs must qualify the evidence in
 its changed packet. A change claiming identical selected reads needs exact
 proofs for those original ranges. [Ordinary replay evidence](#current-q04-and-q09-on-the-ordinary-build-route) · [Aggregate read-only receipt](evidence/retained-recap-passage-coverage-q04-q09.json)
+
+### Skip post-cutoff recap bodies before lexical capture
+
+The ordinary offer producer already excluded recaps after an explicit
+session cutoff, even after expansion. Discovery still opened and parsed
+those bodies under the shared search grant. Build, Plan and Play now apply
+that cutoff before the body batch when the capture's exact registered
+origin, revision and digest establish a later session. Unknown placement
+keeps its existing behavior. The offer filter remains, and human-adopted
+source reads keep their separate grant.
+
+Three alternating pairs on the retained Q14 and Q15 questions held the
+evaluator Graph and source epoch fixed. They replayed acquisition and
+lexical scoring, without a provider. The surviving catalogs and literal term
+sets matched exactly, and all eight retained selected source reads remained
+in scope. Distinctiveness ranks changed because they now use only the scanned
+scope. The replay measures these components. It leaves ordinary production
+latency and evidence qualification to the signed-in and writer-off checks.
+
+| Case | Full bodies before → after | Body bytes before → after | SQL statements before → after | Capture and scoring median |
+| --- | ---: | ---: | ---: | ---: |
+| Q14, through Session 9 | 71 → 42 | 370,084 → 170,475 | 150 → 69 | 99.278 → 54.202 ms |
+| Q15, through Session 10 | 71 → 44 | 370,084 → 180,229 | 150 → 75 | 98.449 → 55.519 ms |
+
+[Matched replay receipt](evidence/retained-post-cutoff-capture-q14-q15.json)
 
 ### Exact Graph assertion batches
 

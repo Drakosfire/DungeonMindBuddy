@@ -39,7 +39,7 @@ def lane():
     return SimpleNamespace(repo=repo, domain=domain, profile=profile, bound=bound)
 
 
-def admit(lane, name="first", *, body=BODY, multiple=False):
+def admit(lane, name="first", *, body=BODY, multiple=False, origin=None):
     raw = body.encode()
     first = len(body.splitlines(keepends=True)[0].encode())
     spans = [dict(client_ref="opening", evidence_role="support", start_byte=0,
@@ -54,7 +54,7 @@ def admit(lane, name="first", *, body=BODY, multiple=False):
             created_at=NOW, body_text=body, expected_body_sha256=sha256(raw).hexdigest(),
             source_classification="dungeonbuddy.source:session_recap", authority="primary",
             visibility={"kind": "labels_any", "labels": [GM_LABEL]},
-            origin={"namespace": "test.source", "object_id": name, "revision_id": "1"},
+            origin=origin or {"namespace": "test.source", "object_id": name, "revision_id": "1"},
             spans=spans))
 
 

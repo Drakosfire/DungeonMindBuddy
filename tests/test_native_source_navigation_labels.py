@@ -73,6 +73,59 @@ def test_capture_and_navigation_share_only_pinned_core_metadata(inspection, monk
     assert len(catalog_reads) == reads_after_capture + 1
 
 
+@pytest.mark.parametrize('question, keep_later', [
+    ('By the end of Session 9, what happened?', False),
+    ('What happened in Session 9?', True),
+])
+def test_capture_applies_explicit_session_cutoff_before_opening_bodies(lane, monkeypatch, question, keep_later):
+    from hashlib import sha256
+    from uuid import UUID, uuid4
+
+    from application_state.agent_conversation.types import SurfaceNativeContextReceiptV1
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+    from tests.test_native_corpus_source_access import BODY, admit
+
+    sources_by_name = {}
+    app_metadata = []
+    for index, (name, session, current) in enumerate((('earlier', 8, True), ('later', 10, True),
+                                                      ('stale', 11, False)), 1):
+        revision = str(UUID(int=index))
+        body = BODY + '\n' + name
+        sources_by_name[name] = admit(lane, name, body=body, origin={
+            'namespace': 'dungeonbuddy.app-recap-source.v1', 'object_id': name, 'revision_id': revision,
+        })
+        app_metadata.append(recap_metadata(source_artifact_id=name, source_revision_id=revision,
+            session_id=f'session-{session}', content_sha256=sha256(body.encode()).hexdigest() if current else '0'*64))
+    monkeypatch.setattr(sources, 'get_source_revision_metadata', lambda **_: app_metadata)
+    context = owner.prepare_native_source_context(managed_world_id='managed', principal=GM,
+        repository=lane.repo, resolve_identity=lambda _: lane.bound)
+    turn = SimpleNamespace(user_text=question, graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct())
+    navigation = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    navigation.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
+    opened = []
+    observed = []
+    batch = owner.open_admitted_native_text_batch
+
+    def record(access, evidence_ids):
+        opened.extend(evidence_ids)
+        return batch(access, evidence_ids)
+
+    def commit(method, **fields):
+        assert method == 'observe_native_body_search' and fields['authorization_event_id'] == grant.event_id
+        observed.append(fields['capture'])
+
+    monkeypatch.setattr(owner, 'open_admitted_native_text_batch', record)
+    monkeypatch.setattr(navigation, '_commit', commit)
+    grant = SimpleNamespace(event_id=uuid4())
+    navigation._capture_search(grant, 'managed', context)
+    expected = {'earlier', 'stale'} | ({'later'} if keep_later else set())
+    expected_ids = {sources_by_name[name].bindings[0].evidence_ref_id for name in expected}
+    assert len(opened) == len(expected_ids) and set(opened) == expected_ids
+    settled, = observed
+    assert {member.evidence_ref_id for member in settled.members} == expected_ids
+    assert settled.unavailable_source_count == 0
+
+
 @pytest.mark.parametrize('changes', [
     {'world_id':'foreign'}, {'source_artifact_id':'foreign'},
     {'source_revision_id':'22222222-2222-4222-8222-222222222222'},
