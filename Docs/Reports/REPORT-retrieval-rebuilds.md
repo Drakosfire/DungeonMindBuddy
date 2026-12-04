@@ -415,7 +415,7 @@ separate writer-off measurement.
 ### Published-recap pair failed broad activation
 
 On Buddy `a3b2306f61fb4431727b7caf9b74bb33f8e1d824`, the two ordinary
-Build turns reached writer-ready and reopened all 715 offered citations.
+Build turns reached writer-ready with 715 exact citation reopens.
 Q04 kept 4/4 required items and Q09 fell from 8/8 to 7/8. Each turn also
 reassembled one whole recap across proper range reads. Keep broad
 activation and the full writer-off cohort gate open.
@@ -461,10 +461,11 @@ Both exact supporting occurrences were published, acquired, and selected.
 They reached the final Jev selection together in a single unit, as verified
 against the retained request bytes and ledger catalog. The 56-unit,
 117,387-byte ballot classified that unit `irrelevant`, which excluded
-it from the writer packet. Tuning lexical rank cannot repair this observed
-drop. Preserve admitted supporting passages through writer admission and
-make the final relevance decision justify its work with a fixed-input
-comparison. Passing all acquired text forward would also change packet
+it from the writer packet. The fourth Jev call selected the range. The
+eleventh and final call was the first exact Jev request to include the
+complete projected passage. A change to this decision needs to preserve
+text-aware relevance and evidence coverage. Make the final decision
+justify its work with a fixed-input comparison. Passing all acquired text forward would also change packet
 size and relevance, so measure both. [Writer selection and closure](../../src/application_state/agent_conversation/writer_evidence_selection.py)
 
 **Range-shaped calls still reassembled recaps.** The instrumented Core
@@ -472,8 +473,11 @@ source view recorded zero whole-recap requests. It transferred 972 and
 850 recap range records, totaling 713,224 and 663,622 bytes during Q04
 and Q09 acquisition. The union of intervals reached one entire source in
 each turn. With repeated ranges counted, the total transferred bytes met
-or exceeded body size for 47 and 37 recap revisions. These are adapter
-transfer counts. SQL-internal payload reads and digest work have a separate
+or exceeded body size for 47 and 37 recap revisions. Each case recorded
+one lexical search. The reassembled source appeared in both a lexical
+catalog and a Graph assertion read in each case. Q09 also issued a direct
+grant for its reassembled source. These observations identify overlapping
+owners. The transfer counts cover the adapter boundary. SQL-internal payload reads and digest work have a separate
 boundary. Core reads span bytes to produce term hits and exact pins.
 The match shortlist and selected reads open ranges again. The per-source
 Core check applies to one call. Check the exact interval union across

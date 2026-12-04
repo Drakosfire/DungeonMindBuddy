@@ -117,7 +117,12 @@
           "recap_complete_source_reassembly_count": 1,
           "recap_cumulative_bytes_at_least_body_count": 47,
           "exact_range_calls_all_sources": 24,
-          "partial_range_calls_all_sources": 21
+          "partial_range_calls_all_sources": 21,
+          "owners_on_reassembled_source": {
+            "lexical_search_catalogs": 1,
+            "graph_assertion_read_observations_with_pin": 1,
+            "direct_grants": 0
+          }
         },
         "citation_readback": {
           "recap_whole_requests": 0,
@@ -173,7 +178,12 @@
           "recap_complete_source_reassembly_count": 1,
           "recap_cumulative_bytes_at_least_body_count": 37,
           "exact_range_calls_all_sources": 39,
-          "partial_range_calls_all_sources": 33
+          "partial_range_calls_all_sources": 33,
+          "owners_on_reassembled_source": {
+            "lexical_search_catalogs": 1,
+            "graph_assertion_read_observations_with_pin": 1,
+            "direct_grants": 1
+          }
         },
         "citation_readback": {
           "recap_whole_requests": 0,
@@ -211,7 +221,9 @@
               "jev_judgment": "irrelevant",
               "included_after_selection": false
             }
-          ]
+          ],
+          "witness_unit_grant_jev_call": 4,
+          "first_jev_request_with_complete_projected_witness_unit": 11
         }
       }
     }
