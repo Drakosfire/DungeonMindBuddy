@@ -161,6 +161,42 @@ occurrences. A release using smaller proofs must qualify the evidence in
 its changed packet. A change claiming identical selected reads needs exact
 proofs for those original ranges. [Ordinary replay evidence](#current-q04-and-q09-on-the-ordinary-build-route) · [Aggregate read-only receipt](evidence/retained-recap-passage-coverage-q04-q09.json)
 
+#### What publication alone would preserve
+
+On the same read-only evaluator, Buddy's current recap publisher generated
+passages from the exact saved source revisions. The ordinary Q04 writer
+selected one uncertain whole-recap read alongside the Graph evidence. The Q09
+writer selected three whole recaps and one lexical section. All five saved
+intervals verified against the source bytes. The current publisher reproduced
+the Q09 section's byte range and digest exactly. The four whole-recap
+selections require passage-level qualification. The generated passages
+contained all four checked historical evidence occurrences across the cases.
+[Read-only geometry and ranking receipt](evidence/broad-recap-publication-check-q04-q09.json)
+
+Generate the current geometry for each exact recap revision in the retained
+ordinary ballot, then score the generated passages with the existing Buddy
+lexical score and ordinary question. The read-only comparison considered
+**429 Q04 passages** and **420 Q09 passages** before any scan cap, and ranked
+**246** and **209** literal hits. The exact Q09 section ranked third in this recap-only
+scope. The ordinary whole-body search had ranked it second. Neither top 32
+contained a checked historical occurrence. This isolates the ranking gap
+even when every generated passage can compete. The comparison generated
+publication inputs locally and made no publication, provider calls, or
+ordinary passage selections.
+
+The shared broad path still enumerates exact source revisions and opens
+whole recaps before it can score their sections. Core's landed
+`search_admitted_native_spans` searches a bounded caller-selected prefix.
+Its Event projection covers Graph-backed evidence and the Buddy consumer
+currently derives source priority after lexical capture. Preserve the
+qualified Q04 Graph path. For Q09, reuse the publisher's geometry and
+existing lexical score as the starting point for metadata-first nomination.
+Trace the three whole-recap selections to the evidence the bounded route
+must supply and measure survival at the candidate and return limits. A
+publication-only backfill cannot qualify this cutover, and a higher scan cap
+still leaves the observed ranking failure.
+[Shared capture owner](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py) · [Pinned Core search](https://github.com/Drakosfire/DungeonMind/blob/05526a899acd8d5f70aee3f71b13b00500457f27/src/dungeonmind/application/vnext/native_source_access.py#L560)
+
 ### Skip post-cutoff recap bodies before lexical capture
 
 The ordinary offer producer already excluded recaps after an explicit

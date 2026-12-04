@@ -1,0 +1,47 @@
+{
+  "buddy_revision": "ef00660bfdfa113f2aba287676d241ad7f20b70f",
+  "core_revision": "05526a899acd8d5f70aee3f71b13b00500457f27",
+  "graph_revision": "rev:5293c1b237a0064bd16fffd080bfa6b1",
+  "source_authority_epoch": 194,
+  "ordinary_writer_stop_qualification_sha256": "98fb3443064dedaac3934e7e3bf99414174968e441540eca87d1f19b91baa18b",
+  "writer_citation_and_historical_check_source_set_sha256": "eb782b5666ae00521e38496ff3efffa7f678f3841845e22512dd40bed2029505",
+  "writer_citation_and_historical_check_source_revisions": 4,
+  "writer_citation_and_historical_check_revisions_complete_at_publication_cap": 4,
+  "method": [
+    "Used the read-only evaluator and exact authorized recap revisions matched to the retained #5376 ordinary ballots.",
+    "Called the current Buddy recap publication geometry function on the verified native bytes in memory. No publication or other writes were made.",
+    "Compared saved writer citation intervals and SHA-256 with the generated proper passages. Checked historical occurrence containment locally.",
+    "Scored the generated recap passages with the ordinary question, Buddy term extraction and score_source_match. Frequency and eligible counts cover the generated recap passages only. Ties use exact source pair and byte range.",
+    "Checked survival at rank 32 after ranking. The comparison does not run through a Core scan cap, App discovery, Jev or writer transport."
+  ],
+  "cases": {
+    "Q04": {
+      "authorized_recap_revisions": 47,
+      "revisions_complete_at_publication_cap": 47,
+      "generated_passages": 429,
+      "literal_hits": 246,
+      "verified_ordinary_writer_intervals": 1,
+      "ordinary_whole_recap_intervals": 1,
+      "ordinary_intervals_equal_to_generated_range_and_digest": 0,
+      "exact_ordinary_interval_ranks": [],
+      "historical_occurrences_checked": 2,
+      "historical_occurrences_contained_in_generated_passages": 2,
+      "historical_occurrences_with_a_literal_rank": 1,
+      "historical_occurrences_in_first_32": 0
+    },
+    "Q09": {
+      "authorized_recap_revisions": 46,
+      "revisions_complete_at_publication_cap": 46,
+      "generated_passages": 420,
+      "literal_hits": 209,
+      "verified_ordinary_writer_intervals": 4,
+      "ordinary_whole_recap_intervals": 3,
+      "ordinary_intervals_equal_to_generated_range_and_digest": 1,
+      "exact_ordinary_interval_ranks": [3],
+      "historical_occurrences_checked": 2,
+      "historical_occurrences_contained_in_generated_passages": 2,
+      "historical_occurrences_with_a_literal_rank": 2,
+      "historical_occurrences_in_first_32": 0
+    }
+  }
+}
