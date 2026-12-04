@@ -32,6 +32,10 @@ Provider receipts are written alongside the existing benchmark artifacts.
 
 Graph profile `rulebook_pilot@0.4` gives the model request-local source and candidate handles. Buddy resolves these to canonical evidence spans and graph endpoints before review. The two experimental edge prompts use versions 0.5 and 0.6. The host keeps the alias map alongside each raw pass response for later evidence review. Use a fresh output directory when changing profile or source. The graph pilot resumes by skipping matching reviewable pages and retrying failed ones.
 
+For citation qualification, pass `--physical-citations` to the mechanics pilot with a host-generated `buddy_rules_physical_citations_v1` manifest. Its `pages` map keys are physical page numbers. Each entry binds `source_artifact_id`, `source_sha256`, and numbered `lines` to the same packet bytes. Each line carries `pdf_pages` and `structural_path`. For a copied owner heading, the adapter supplies `owner_origin` with the actual `pdf_page` and `line`. Include the origin packet when running a page subset.
+
+The mechanics receipt keeps local clause evidence in `bindings` and resolved copied headings in `owner_context`. A copied heading alone cannot substantiate a proposal. Missing or inconsistent physical proof rejects the affected proposal while retaining valid siblings. The CLI records source and manifest identity and keeps the manifest and its resolved context on the host. Older runs without a physical manifest retain packet-local evidence only.
+
 ### Historical pilot
 
 The pilot registered a lab-only `rulebook_pilot` profile derived from the worldbuilding profile. It supplied already prepared Mark III rulebook-page packets to the production runner with a rules-clause node pass and a source-constrained edge pass. It disabled session relationship sweeps, automatic identity consolidation and edge evidence inheritance. The pilot added downstream mechanics extraction, per-proposal evidence filtering and physical PDF citation checks. The matched arms used OpenAI `gpt-5.4-mini`.

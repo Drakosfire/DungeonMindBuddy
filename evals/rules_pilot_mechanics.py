@@ -7,6 +7,7 @@ from pathlib import Path
 from time import perf_counter
 
 from evals.rules_pilot_cli import add_paid_arguments, pilot_runner
+from evals.rules_pilot_citations import PhysicalCitationIndex
 from evals.rules_pilot_source_branches import repeat_termination_evidence
 from evals.rules_pilot_spend import DEEPSEEK_FLASH
 
@@ -38,6 +39,7 @@ def main():
     parser.add_argument("--continuation-report", type=Path, help="Saved continuation delta staging report")
     parser.add_argument("page", type=int, nargs="?")
     parser.add_argument("--explicit-branches", action="store_true")
+    parser.add_argument("--physical-citations", type=Path, help="Host-only citation manifest bound to the source packets")
     args = parser.parse_args()
     packets = json.loads(args.packets.read_text())
     selected = [p for p in packets if args.page is None or p["pdf_page"] == args.page]
@@ -53,6 +55,18 @@ def main():
             if (not entry or entry["novel_lines"] < 1
                     or entry["input_bytes"] != len(packet["source_text"].encode())):
                 parser.error(f"page {page} does not match a staged continuation delta")
+    args.citation_index = None
+    if args.physical_citations:
+        raw = args.physical_citations.read_bytes()
+        args.citation_sha256 = sha256(raw).hexdigest()
+        try:
+            args.citation_index = PhysicalCitationIndex(packets, json.loads(raw), [p["pdf_page"] for p in selected])
+            for packet in selected:
+                output = receipt_path(packet, args)
+                if output.exists() and json.loads(output.read_text()).get("physical_citation_input") != receipt_identity(packet, args):
+                    raise ValueError(f"{output} uses another citation manifest or source. Use a fresh output directory.")
+        except (ValueError, TypeError, KeyError) as error:
+            parser.error(str(error))
     args.output.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=4) as workers:
         list(workers.map(lambda packet: propose(packet, args), selected))
@@ -76,10 +90,20 @@ def bind_rules(rules, source, lines, offsets, page):
     return valid, rejected, bindings
 
 
-def propose(packet, args):
+def receipt_path(packet, args):
     page = packet["pdf_page"]
     suffix = "-explicit-branches" if args.explicit_branches else ""
-    output = args.output / f"{args.stage}-page-{page:03}{suffix}.json"
+    return args.output / f"{args.stage}-page-{page:03}{suffix}.json"
+
+
+def receipt_identity(packet, args):
+    return {"manifest_sha256": args.citation_sha256, "source_sha256": packet["source_sha256"],
+            "source_artifact_id": packet["source_artifact_id"]}
+
+
+def propose(packet, args):
+    page = packet["pdf_page"]
+    output = receipt_path(packet, args)
     if output.exists():
         if args.explicit_branches:
             source_text = packet["source_text"]
@@ -120,11 +144,16 @@ def propose(packet, args):
         json.dump(raw, stream, indent=2)
     result = response["parsed"]
     valid, rejected, bindings = bind_rules(result["rules"], payload["source"], lines, offsets, page)
+    citation_fields = {}
+    citations = getattr(args, "citation_index", None)
+    if citations is not None:
+        valid, rejected, bindings, contexts = citations.route(page, valid, bindings, rejected)
+        citation_fields.update(physical_citation_input=receipt_identity(packet, args), owner_context=contexts)
     result["rules"] = valid
     with output.open("x") as f:
         record = {"page": page, "model": DEEPSEEK_FLASH, "elapsed_s": elapsed,
                   "usage": response["usage"], "proposals": result,
-                  "bindings": bindings, "rejected": rejected}
+                  "bindings": bindings, "rejected": rejected, **citation_fields}
         if args.explicit_branches:
             record["source_branch_evidence"] = repeat_termination_evidence(packet["source_text"], page)
         json.dump(record, f, indent=2)
