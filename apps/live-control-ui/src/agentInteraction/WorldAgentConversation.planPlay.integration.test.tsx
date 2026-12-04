@@ -1106,6 +1106,29 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(()=>expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${second.turn_id}`)).not.toBeNull());
   });
 
+  it('settles a completed Plan request without browser locks', async () => {
+    Object.defineProperty(navigator,'locks',{configurable:true,value:undefined});
+    vi.mocked(postWorldPlanAgentTurn).mockImplementation(async request=>({...planResponse(request),schema:'dmb_agent_turn_response_v2' as const,plan_context:await planGraphContext('plan_only_graph_unused',{request})}));
+    render(<Harness/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'A successful Plan request'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1));
+    await waitFor(()=>expect(Object.keys(localStorage).filter(k=>k.startsWith('dmb:world-plan-pending-ask:v1:'))).toEqual([]));
+    expect(screen.queryByText(/outcome.*unconfirmed/i)).not.toBeInTheDocument();
+  });
+
+  it('lets Plan send without browser locks and retains an uncertain request', async () => {
+    Object.defineProperty(navigator,'locks',{configurable:true,value:undefined});
+    vi.mocked(postWorldPlanAgentTurn).mockRejectedValue(new Error('Connection lost'));
+    render(<Harness/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'Plan request without locks'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1));
+    const key=Object.keys(localStorage).find(k=>k.startsWith('dmb:world-plan-pending-ask:v1:'))!;
+    expect(localStorage.getItem(key)).not.toBeNull();
+    await waitFor(()=>expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled());
+  });
+
   it('allows a new Plan question after an uncertain request while keeping its original bytes', async () => {
     vi.mocked(postWorldPlanAgentTurn).mockRejectedValue(new Error('Connection lost'));
     render(<Harness/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));

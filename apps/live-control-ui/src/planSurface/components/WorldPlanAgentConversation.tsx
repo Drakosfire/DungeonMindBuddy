@@ -1,3 +1,4 @@
+import { removeConversationRequest, saveConversationRequest } from '../../agentInteraction/conversationRequestStorage';
 import { BrowserReplyTiming, type HistoryPublicationTiming, type ObserveHistoryStep, type ReplyRecoveryCandidate, type ReplySendCheckpoint } from "../../agentInteraction/browserReplyTiming";
 import { markRecoveryStartup } from "../../agentInteraction/recoveryStartupTiming";
 import { AppearanceControl } from "../../ui/AppearanceControl";
@@ -748,15 +749,15 @@ type PendingAskClearResult =
   | { kind: "changed" }
   | { kind: "unavailable"; message: string };
 
-function clearPendingAskIfUnchanged(stored: StoredPendingAsk): PendingAskClearResult {
+async function clearPendingAskIfUnchanged(stored: StoredPendingAsk, isCurrent: () => boolean = () => true): Promise<PendingAskClearResult> {
   const envelope = stored.envelope;
   if (!envelope) return { kind: "changed" };
 
   try {
-    const storage = window.localStorage;
-    if (storage.getItem(stored.storageKey) !== stored.serialized) return { kind: "changed" };
-    storage.removeItem(stored.storageKey);
-    if (storage.getItem(stored.storageKey) !== null) return { kind: "changed" };
+    const remove = () => isCurrent() && removeConversationRequest(window.localStorage, stored.storageKey, stored.serialized);
+    // Preserve Plan's existing no-lock behavior when the browser lacks Web Locks.
+    const cleared = navigator.locks ? await withPendingTurnSlot(envelope.origin.worldId, remove) : remove();
+    if (!cleared) return { kind: "changed" };
   } catch (reason) {
     return {
       kind: "unavailable",
@@ -2484,7 +2485,7 @@ function reconcileCompletedPendingAsks(
   return Promise.all(pending.map(async (stored) => ({
     stored,
     key: await pendingPlanAskIdempotencyKey(stored),
-  }))).then((correlated) => {
+  }))).then(async (correlated) => {
     if (!isCurrent()) return { refreshPendingList: false, storageError: null, confirmedTurnIds: [] };
     const candidates = correlated.flatMap(({ stored, key }) => {
       if (!key) return [];
@@ -2504,7 +2505,7 @@ function reconcileCompletedPendingAsks(
     for (const candidate of candidates) {
       if (!isCurrent()) break;
       if (matchesByKey.get(candidate.key) !== 1) continue;
-      const result = clearPendingAskIfUnchanged(candidate.stored);
+      const result = await clearPendingAskIfUnchanged(candidate.stored, isCurrent);
       if (result.kind === "cleared") {
         confirmedTurnIds.push(candidate.stored.envelope!.request.turn_id);
         dispatchPendingAskSettlement(candidate.stored, result);
@@ -4383,7 +4384,7 @@ export function WorldPlanAgentConversation({
         timing.mark("reply-validated");
       }
 
-      const clearResult = clearPendingAskIfUnchanged(stored);
+      const clearResult = await clearPendingAskIfUnchanged(stored, isCurrent);
       dispatchPendingAskSettlement(stored, clearResult);
       sharedConversation?.setPendingTurn((current) => current?.turnId === envelope.request.turn_id ? null : current);
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
@@ -4426,7 +4427,7 @@ export function WorldPlanAgentConversation({
       }
       const definitivePreDispatchFailure = graphContextPreDispatchFailure(reason);
       if (definitivePreDispatchFailure) {
-        const clearResult = clearPendingAskIfUnchanged(stored);
+        const clearResult = await clearPendingAskIfUnchanged(stored, isCurrent);
         if (clearResult.kind === "cleared") dispatchPendingAskSettlement(stored, clearResult);
         if (isCurrent()) {
           if (clearResult.kind === "unavailable") setPendingAskLoadError(clearResult.message);
@@ -4647,10 +4648,13 @@ export function WorldPlanAgentConversation({
       const storageKey = pendingAskStorageKey(worldId, documentId, origin, request.turn_id);
       const serialized = JSON.stringify(envelope);
       try {
-        window.localStorage.setItem(storageKey, serialized);
-        if (window.localStorage.getItem(storageKey) !== serialized) {
-          throw new Error("Browser storage did not preserve the exact Ask envelope.");
-        }
+        const save = () => {
+          if (!stillPreparing()) throw new Error("The conversation changed. Nothing was sent.");
+          saveConversationRequest(window.localStorage, storageKey, serialized);
+        };
+        // Preserve Plan's existing no-lock path when Web Locks are unavailable.
+        if (navigator.locks) await withPendingTurnSlot(worldId, save);
+        else save();
       } catch (reason) {
         throw new Error(`The Ask was not sent because its recovery envelope could not be saved. ${reason instanceof Error ? reason.message : "Browser storage is unavailable."}`);
       }
@@ -4867,8 +4871,7 @@ export function WorldPlanAgentConversation({
           }
           const storageKey=canonicalPendingKey(request.owner_scope.world_id, request.turn_id);
           assertSavedTurnIdentity({storageKey, serialized: retained.serialized, request});
-          localStorage.setItem(storageKey,retained.serialized);
-          if(localStorage.getItem(storageKey)!==retained.serialized)throw new Error('The exact saved request could not be reserved. Nothing was retried.');
+          saveConversationRequest(localStorage,storageKey,retained.serialized);
           return {storageKey,serialized:retained.serialized,request};
         });
         if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.verifiedWorldId!==request.owner_scope.world_id || newConversationRef.current !== null)return;
@@ -5181,8 +5184,7 @@ export function WorldPlanAgentConversation({
           ||!sameHistoryPointer(originalHistory,historySnapshotRef.current))throw new Error('The page or conversation changed. Nothing was sent.');
         if(readPendingPlayTurn(world)!==null)throw new Error('An earlier request still needs recovery.');
         assertSavedTurnIdentity({storageKey, serialized, request});
-        window.localStorage.setItem(storageKey,serialized);
-        if(window.localStorage.getItem(storageKey)!==serialized)throw new Error('The exact retry could not be retained. Nothing was sent.');
+        saveConversationRequest(window.localStorage,storageKey,serialized);
       });
       if(requestRef.current?.token!==token||!latestRef.current.mounted||!surfaceVisibleRef.current
         ||latestRef.current.verifiedWorldId!==world||!originalHistory||!historySnapshotRef.current
@@ -5350,8 +5352,7 @@ export function WorldPlanAgentConversation({
           if(!buildStorageGuard() || newConversationRef.current)throw new Error('The page or conversation changed. Nothing was sent.');
           if(pendingTurnEntries(window.localStorage,source.worldId).length)throw new Error("An earlier request still needs recovery.");
           assertSavedTurnIdentity({storageKey,serialized,request});
-          window.localStorage.setItem(storageKey,serialized);
-          if(window.localStorage.getItem(storageKey)!==serialized)throw new Error("Could not preserve the exact request.");
+          saveConversationRequest(window.localStorage,storageKey,serialized);
 
         });
       } catch (reason) {
@@ -5434,8 +5435,7 @@ export function WorldPlanAgentConversation({
           ||latestRef.current.verifiedWorldId!==admittedRun.worldId||latestRef.current.playRunFence!==playRunFence)throw new Error('The session changed. Nothing was sent.');
         if (readPendingPlayTurn(admittedRun.worldId) !== null) throw new Error("An earlier Play request still needs recovery.");
         assertSavedTurnIdentity({storageKey, serialized, request});
-        window.localStorage.setItem(storageKey, serialized);
-        if (window.localStorage.getItem(storageKey) !== serialized) throw new Error("Browser storage did not preserve the exact Play request.");
+        saveConversationRequest(window.localStorage, storageKey, serialized);
       });
     } catch (reason) {
       if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===admittedRun.worldId&&latestRef.current.playRunFence===playRunFence) {

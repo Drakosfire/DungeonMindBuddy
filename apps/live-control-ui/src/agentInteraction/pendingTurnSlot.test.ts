@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {canonicalPendingKey, legacyPendingKey, pendingTurnEntries, retirePendingTurn} from './pendingTurnSlot';
+import {canonicalPendingKey, legacyPendingKey, pendingTurnEntries, retirePendingTurn, withPendingTurnSlot} from './pendingTurnSlot';
 
 afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
 
@@ -54,5 +54,39 @@ describe('per-turn recovery storage', () => {
     localStorage.setItem(one, a); localStorage.setItem(two, b);
     localStorage.setItem(canonicalPendingKey(world + 'x', 'three'), 'foreign');
     expect(pendingTurnEntries(localStorage, world)).toEqual([{key: one, bytes: a}, {key: two, bytes: b}]);
+  });
+});
+
+describe('shared conversation request storage', () => {
+  it.each(['plan', 'build', 'play'])('keeps a conflicting %s request instead of replacing it', async surface => {
+    const {saveConversationRequest} = await import('./conversationRequestStorage');
+    const key = `request:${surface}`;
+    saveConversationRequest(localStorage, key, 'original');
+    expect(() => saveConversationRequest(localStorage, key, 'different')).toThrow(/different saved request/);
+    expect(localStorage.getItem(key)).toBe('original');
+  });
+  it('serializes competing surface reservations under the shared World lock', async () => {
+    const {saveConversationRequest} = await import('./conversationRequestStorage');
+    let release!: () => void;
+    const first = withPendingTurnSlot('world', () => new Promise<void>(resolve => { release = resolve; }));
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const plan = withPendingTurnSlot('world', () => saveConversationRequest(localStorage, 'same-request', 'plan'));
+    const build = withPendingTurnSlot('world', () => saveConversationRequest(localStorage, 'same-request', 'build'));
+    release();
+    await first; await plan;
+    await expect(build).rejects.toThrow(/different saved request/);
+    expect(localStorage.getItem('same-request')).toBe('plan');
+  });
+  it('does not retire a request whose saved bytes changed', async () => {
+    const {removeConversationRequest} = await import('./conversationRequestStorage');
+    localStorage.setItem('request', 'newer');
+    expect(removeConversationRequest(localStorage, 'request', 'old')).toBe(false);
+    expect(localStorage.getItem('request')).toBe('newer');
+  });
+  it('does not claim a request was saved when storage rejects it', async () => {
+    const {saveConversationRequest} = await import('./conversationRequestStorage');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    expect(() => saveConversationRequest(localStorage, 'request', 'original')).toThrow('quota');
+    expect(localStorage.getItem('request')).toBeNull();
   });
 });
