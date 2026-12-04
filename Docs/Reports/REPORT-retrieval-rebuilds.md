@@ -489,6 +489,16 @@ selection. To combine those decisions, show the exact bounded passage at an
 existing decision after acquisition and prove that useful evidence survives
 to the writer without a second decision on the same input.
 
+Q09 has a specific boundary to test. Its tenth call returned
+`finish_retrieval`, and no source read or Graph observation landed before
+writer selection. Those calls sent 57,950 and 117,387 bytes. Their recorded
+authorization-to-first-response waits were 670 ms and 1,289 ms. A combined
+finish and evidence decision could remove one dispatch on that path. Q04 hit
+the final batch boundary after its fourth Jev response. It recorded 28 body
+and 15 direct source observations before writer selection. Preserve a first
+text-aware decision for material acquired in that terminal batch. This pair
+rules out deleting the final call across both paths on the same premise.
+
 The exact retained Q09 ballot used the same generic source label for all
 55 published recap units. Each unit already had a verified presentation
 name, campaign and session in its acquired catalog. The omitted witness
