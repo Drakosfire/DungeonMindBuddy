@@ -155,7 +155,10 @@ export function isRetrievalBoilerplate(text: string) {
 
 export const noSupportedAnswer = "I couldn’t find an answer in the sources I checked.";
 
-const conflictQualification = "The retrieved evidence leaves a conflict unresolved.";
+const conflictQualifications = new Set([
+  "The retrieved evidence leaves a conflict unresolved.",
+  "The related sources leave a conflict unresolved.",
+]);
 
 function withoutRetrievalFooter(answer: string, displaySegments: readonly string[] | undefined, citations: readonly InlineAnswerCitation[]) {
   const lines = answer.split("\n");
@@ -175,7 +178,7 @@ function withoutRetrievalFooter(answer: string, displaySegments: readonly string
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const line = lines[index]!;
     const text = line.trimEnd();
-    if (!text || text === conflictQualification) continue;
+    if (!text || conflictQualifications.has(text)) continue;
     if (!isRetrievalBoilerplate(text)) break;
     if (protectedLines.has(index)) continue;
     // Keep the original offsets so an earlier citation or one in a subsequent

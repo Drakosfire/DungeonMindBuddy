@@ -209,9 +209,11 @@ it('places first and final repeated table-row citations inside their exact last 
   expect(final).toHaveBeenCalledOnce(); expect(first).not.toHaveBeenCalled();
 });
 
-it('hides generated retrieval footers in replies while retaining prose and its citation', () => {
+it.each([
+  "The retrieved evidence leaves a conflict unresolved.",
+  "The related sources leave a conflict unresolved.",
+])('hides generated retrieval footers in replies while retaining prose and its citation before %s', conflict => {
   const fact = 'The recap calls it **Copper House**.';
-  const conflict = "The retrieved evidence leaves a conflict unresolved.";
   const footer = [
     'This answer uses partial retrieval and does not establish corpus completeness.',
     'The retrieved evidence does not establish all the requested details.',
