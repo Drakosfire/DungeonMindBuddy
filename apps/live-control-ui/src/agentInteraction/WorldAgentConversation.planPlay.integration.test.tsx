@@ -1113,14 +1113,20 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(()=>expect(send).toHaveBeenCalledTimes(1));
     const first=send.mock.calls[0]![0],retained=`${legacyPendingKey(WORLD)}:retained:${first.turn_id}`;
     await waitFor(()=>expect(localStorage.getItem(retained)).not.toBeNull());
-    expect(await screen.findByText('The reply was interrupted. Your request was saved.')).toBeInTheDocument();
+    expect(await screen.findByText('Buddy is checking saved history for this reply.')).toHaveAttribute('role', 'status');
     fireEvent.change(input,{target:{value:'A different question'}});
     await waitFor(()=>expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled());
     expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button',{name:'Check saved request'})).not.toBeInTheDocument();
     expect(screen.queryByRole('button',{name:'Keep for later'})).not.toBeInTheDocument();
+    let rejectSecond!: (reason: Error) => void;
+    send.mockReturnValueOnce(new Promise((_, reject) => { rejectSecond = reject; }));
     fireEvent.click(screen.getByRole('button',{name:'Send message'}));
     await waitFor(()=>expect(send).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Buddy is checking saved history for this reply.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Send message'})).toBeDisabled();
+    await act(async () => rejectSecond(new Error('Second connection lost')));
+    expect(await screen.findByText('Buddy is checking saved history for earlier replies.')).toHaveAttribute('role', 'status');
     expect(send.mock.calls[1]![0].message).toBe('A different question');
     expect(send.mock.calls[1]![0].turn_id).not.toBe(first.turn_id);
     expect(JSON.parse(localStorage.getItem(retained)!).request).toEqual(first);
@@ -2307,18 +2313,17 @@ describe("one App-level World conversation host across Plan and Play", () => {
     if (arrival.startsWith("disconnect")) {
       await act(async () => reject(new Error("Lost connection")));
       await waitFor(() => expect(screen.queryByText("A lantern lights the path")).not.toBeInTheDocument());
-      await screen.findByText("The reply was interrupted. Your request was saved.");
+      await screen.findByText("Buddy is checking saved history for this reply.");
       if (arrival === "disconnect with scrollback") {
         viewport.scrollTop = 75;
         fireEvent.scroll(viewport);
       }
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(savedHistory());
-      fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));
       await waitFor(() => {
         expect(screen.getByText(savedAnswer).closest(".world-plan-agent-conversation__message--assistant"))
           .toHaveAttribute("data-build-reply-reading-space");
-        expect(screen.queryByText("The reply was interrupted. Your request was saved.")).not.toBeInTheDocument();
-      });
+        expect(screen.queryByText("Buddy is checking saved history for this reply.")).not.toBeInTheDocument();
+      }, {timeout: 7000});
       if (arrival === "disconnect with scrollback") {
         await screen.findByRole("button", {name: /jump to latest/i});
         expect(viewport.scrollTop).toBe(75);
@@ -2626,7 +2631,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(diagnostics).toHaveTextContent(`${(mark("saved-reply-render").startTime - mark("send").startTime).toFixed(1)} ms`);
     expect(within(diagnostics).getByRole("table", {name:"Browser history refreshes"}))
       .toHaveTextContent("Transcript message projection and validation");
-    if (!validReply) expect(diagnostics).toHaveTextContent("Reply validatedUnobserved");
+    if (!validReply) {
+      expect(diagnostics).toHaveTextContent("Reply validatedUnobserved");
+      if (surface === "play") {
+        expect(screen.queryByText("Buddy is checking saved history for this reply.")).not.toBeInTheDocument();
+        expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
+      }
+    }
     const work = within(diagnostics).getByRole("table", {name:"Browser Send preparation"});
     const recovery = within(work).getByRole("row", {name:/Save recovery request/});
     const recoveryEnd = parseFloat(within(recovery).getAllByRole("cell")[1].textContent!);
@@ -2644,7 +2655,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
   it.each([
     {surface:"plan", acquired:false}, {surface:"play", acquired:false},
     {surface:"plan", acquired:true}, {surface:"play", acquired:true},
-  ] as const)("validates and reopens the ordinary $surface deferred source reply with Graph acquired=$acquired", async ({surface, acquired}) => {
+    {surface:"play", acquired:true, disconnect:true},
+  ] as const)("validates and reopens the ordinary $surface deferred source reply (%j)", async options => {
+    const {surface, acquired} = options;
+    const disconnect = "disconnect" in options;
+    let publishRecovered: (() => void) | undefined;
     let current: WorldAgentConversationHistoryResponse = history();
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
     const savedAnswer = acquired ? "Saved reply with settled Graph evidence." : "Saved reply without fresh acquisition.";
@@ -2696,10 +2711,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
           native_body_citations:[],native_clause_citations:[],native_assertion_citations:acquired ? [citation] : []}};
       const field = surface === "plan" ? "plan_context" : "play_context";
       const idempotency_key = await expectedHistoryCorrelationKey(WORLD, request.turn_id);
-      current = {...history(),schema:"dmb_agent_conversation_history_v3",turns:[{
+      const completedHistory: WorldAgentConversationHistoryResponse = {...history(),schema:"dmb_agent_conversation_history_v3",turns:[{
         ...summary,turn_id:"44444444-4444-4444-8444-444444444444",user_text:request.message,idempotency_key,provenance,
         [field]:{...context,delivery_replay:true},
       }]};
+      if (disconnect) publishRecovered = () => { current = completedHistory; };
+      else current = completedHistory;
       return context;
     }
     if (surface === "plan") vi.mocked(postWorldPlanAgentTurn).mockImplementation(async (request, _, observer) => {
@@ -2709,9 +2726,14 @@ describe("one App-level World conversation host across Plan and Play", () => {
       const base = planResponse(request);
       return {...base,schema:"dmb_agent_turn_response_v2",plan_context:context,answer:{...base.answer,text:savedAnswer,graph_grounded:acquired}} as Awaited<ReturnType<typeof postWorldPlanAgentTurn>>;
     });
-    else vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (request, _, observer) => {
+    else vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (request, _, observer, reply) => {
       observer?.onDispatch?.();
       const context = await pendingReply(request);
+      if (disconnect) {
+        reply?.({kind:"context_ready"});
+        reply?.({kind:"text",sequence:1,text:"Part of a Play reply."});
+        throw new Error("Reply observer disconnected");
+      }
       observer?.onTerminal?.();
       const base = playResponse(request);
       const graph = {...base.graph,status:"replayed",world_id:acquired ? nativeWorld : null,revision_id:acquired ? graphRevision : null,campaign_id:null,
@@ -2725,7 +2747,20 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(input).toBeEnabled());
     fireEvent.change(input, {target:{value:acquired ? "Look up this claim in my World." : "Use only these words, with no sources."}});
     fireEvent.click(screen.getByRole("button", {name:"Send message"}));
-    await waitFor(() => expect(performance.getEntriesByName(`buddy-reply:${surface}:reply-validated`)).toHaveLength(1));
+    if (disconnect) {
+      const checking = await screen.findByText("Buddy is checking saved history for this reply.");
+      expect(checking).toHaveAttribute("role", "status");
+      expect(screen.queryByText("This reply did not finish.")).not.toBeInTheDocument();
+      publishRecovered?.();
+      await waitFor(() => {
+        expect(screen.getAllByText(savedAnswer)).toHaveLength(1);
+        expect(screen.queryByText("Buddy is checking saved history for this reply.")).not.toBeInTheDocument();
+      }, {timeout: 7000});
+      expect(screen.queryByText("Part of a Play reply.")).not.toBeInTheDocument();
+      expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
+    } else {
+      await waitFor(() => expect(performance.getEntriesByName(`buddy-reply:${surface}:reply-validated`)).toHaveLength(1));
+    }
     const article = await waitFor(() => {
       const saved = document.querySelector('article[data-turn-id="44444444-4444-4444-8444-444444444444"]');
       expect(saved).toHaveTextContent(savedAnswer);

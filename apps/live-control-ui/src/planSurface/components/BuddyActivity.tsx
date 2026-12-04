@@ -91,7 +91,7 @@ export function BuddyActivity({ worldId, conversationId, turnId, lifecycle, onIn
   const failed = lifecycle === 'failed' || lifecycle === 'interrupted' || trace?.terminal_status === 'failed' || trace?.terminal_status === 'interrupted'
   // A failed reply already has its own Trace disclosure alongside Retry.
   if (failed && !inspection.running) return null
-  const label = inspection.running ? progress && !failed ? activity(progress) : 'Getting the notes together…' : 'Reply details'
+  const label = inspection.running ? progress && !failed && progress.kind !== 'failure' ? activity(progress) : 'Getting the notes together…' : 'Reply details'
   return <button type="button" className="buddy-activity buddy-activity--shortcut" data-running={inspection.running} onClick={onInspect}>
       {inspection.running && <svg className="buddy-activity__bubble" viewBox="0 0 32 28" width="28" height="25" aria-hidden="true" focusable="false">
         <path d="M8 20c-4-1-6-4-6-8C2 6 8 2 16 2s14 4 14 10-6 10-14 10h-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
