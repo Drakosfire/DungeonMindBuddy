@@ -146,8 +146,24 @@ function renderMarkdown(root: Root, source: string, allowedInternalLinks: Readon
   return <>{rendered}{citations.map((_,i)=>!placed.has(i) ? citation(i) : null)}</>;
 }
 
-export const WorldPlanAgentAnswer = memo(function WorldPlanAgentAnswerView({ answer, className, allowedInternalLinks = [], displaySegments, inlineCitations = [] }: {
+/** Match only the canonical generated footer, leaving the answer and its citation offsets intact. */
+export function isRetrievalBoilerplate(text: string) {
+  return text === "This answer uses partial retrieval and does not establish corpus completeness."
+    || text === "The retrieved evidence does not establish all the requested details."
+    || /^The selected source excerpts do not establish: “[^\r\n]+”\.$/.test(text);
+}
+
+export const noSupportedAnswer = "I couldn’t find an answer in the sources I checked.";
+
+function withoutRetrievalFooter(answer: string) {
+  const lines = answer.trimEnd().split("\n");
+  while (lines.length && isRetrievalBoilerplate(lines[lines.length - 1]!.trimEnd())) lines.pop();
+  return lines.join("\n").trimEnd() || noSupportedAnswer;
+}
+
+export const WorldPlanAgentAnswer = memo(function WorldPlanAgentAnswerView({ answer, conversationReply = false, className, allowedInternalLinks = [], displaySegments, inlineCitations = [] }: {
   answer: string;
+  conversationReply?: boolean;
   className?: string;
   /** Exact server-validated session citations; other relative links stay inert. */
   allowedInternalLinks?: readonly string[];
@@ -155,18 +171,19 @@ export const WorldPlanAgentAnswer = memo(function WorldPlanAgentAnswerView({ ans
   displaySegments?: readonly string[];
   inlineCitations?: readonly InlineAnswerCitation[];
 }) {
+  const displayedAnswer = conversationReply ? withoutRetrievalFooter(answer) : answer;
   const root = useMemo(() => {
-    try { return parseMarkdownAst(answer); } catch { return null; }
-  }, [answer]);
+    try { return parseMarkdownAst(displayedAnswer); } catch { return null; }
+  }, [displayedAnswer]);
   const content = useMemo(() => {
     const offsets: number[] = [];
     if (displaySegments?.join("\n") === answer) {
       let offset = 0;
       for (const text of displaySegments) { offsets.push(offset + text.trimEnd().length); offset += text.length + 1; }
     }
-    const citations = inlineCitations.flatMap(item => Number.isInteger(item.segmentIndex) && offsets[item.segmentIndex] !== undefined
+    const citations = inlineCitations.flatMap(item => Number.isInteger(item.segmentIndex) && offsets[item.segmentIndex] !== undefined && offsets[item.segmentIndex]! <= displayedAnswer.length
       ? [{ ...item, offset: offsets[item.segmentIndex] }] : []);
-    return root ? renderMarkdown(root, answer, new Set(allowedInternalLinks), citations) : <p style={{ whiteSpace: "pre-wrap" }}>{answer}</p>;
-  }, [root, answer, allowedInternalLinks, displaySegments, inlineCitations]);
+    return root ? renderMarkdown(root, displayedAnswer, new Set(allowedInternalLinks), citations) : <p style={{ whiteSpace: "pre-wrap" }}>{displayedAnswer}</p>;
+  }, [root, answer, displayedAnswer, allowedInternalLinks, displaySegments, inlineCitations]);
   return <div className={["world-plan-agent-answer", className].filter(Boolean).join(" ")}>{content}</div>;
 });

@@ -8,7 +8,7 @@ import {nativeChoices,nativeSavedChoices,relatedPageChoice} from './sourceCitati
 
 /** Retained display metadata; executable work and admission stay in full history. */
 export function SavedCitationAnswer({preview,answer,worldId,turnId}:{preview:SavedCitationPreview;answer:string;worldId:string;turnId:string}) {
-  if(preview?.status!=='ready'||preview.answer_segments.map(s=>s.text).join('\n')!==answer)return <WorldPlanAgentAnswer answer={answer}/>;
+  if(preview?.status!=='ready'||preview.answer_segments.map(s=>s.text).join('\n')!==answer)return <WorldPlanAgentAnswer conversationReply answer={answer}/>;
   let next=0;
   const displaySegments:string[]=[],targets:string[]=[];
   const statements=preview.answer_segments.map((segment,index)=>{

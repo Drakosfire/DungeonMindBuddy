@@ -55,7 +55,7 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
   const aligned=displaySegments?.join("\n")===answer;
   return <div className="source-citation-evidence">
     {answer!==undefined ? <>
-      <WorldPlanAgentAnswer answer={answer} allowedInternalLinks={allowedInternalLinks} displaySegments={displaySegments} inlineCitations={aligned ? choices.map(c=>({
+      <WorldPlanAgentAnswer conversationReply answer={answer} allowedInternalLinks={allowedInternalLinks} displaySegments={displaySegments} inlineCitations={aligned ? choices.map(c=>({
         segmentIndex:c.segmentIndex!,label:String(c.number),title:c.title,ariaLabel:c.label,
         expanded:opened?.choice.key===c.key,controls:opened?.choice.key===c.key ? panel : undefined,onOpen:()=>{void open(c);},
       })) : []}/>
