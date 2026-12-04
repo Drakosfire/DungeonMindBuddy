@@ -683,6 +683,52 @@ Reuse that plan and qualify required Q04 and Q09 evidence before switching
 the serving path. Authored references and the cumulative acquisition limit
 across separate Graph and source reads remain separate verification boundaries.
 
+The exact retirement reader at `fa9dd5dab11` was then exercised on the
+same isolated derived Graph revision `rev:47b0b4ccb43405f0c8f2c79b3e27b514`
+and epoch 242. The landed Core term migration ran before publication. All
+408 new ranges reopened exactly, and term preparation produced an exact
+nomination for each of the 48 recap sources. The ordinary Build turns used
+live Jev, a read-only Core login and one disposable App clone. The writer
+stopped at local transport. Both owned fixtures were removed.
+
+| Dispatch-clock measure | Q04 | Q09 |
+| --- | ---: | ---: |
+| First Jev transport | 317 ms | 240 ms |
+| Verified writer-ready | 19.847 s | 20.029 s |
+| Local writer transport | 20.188 s | 20.614 s |
+| Jev calls / source grant groups | 7 / 6 | 10 / 9 |
+| App SELECT / commit tags retained before ready | 1,205 / 114 | ≥1,382 / ≥127 |
+| Writer request bytes | 235,167 | 75,505 |
+| Required evidence / exact citation reopens | 4/4 / 612 | 8/8 / 105 |
+| Whole recap requests / complete recap range unions | 0 / 2 | 0 / 1 |
+| Recap transfer bytes / distinct bytes | 477,251 / 232,769 | 364,192 / 179,032 |
+
+Q09's final Jev ballot classified the same 4,110-byte witness-bearing
+passage `uncertain` and kept it, with both complete occurrences in the
+writer request. The earlier published ballot called it `irrelevant`. The
+new ballot had 52 units and 112,013 bytes and used a fresh provider
+response. The result qualifies this pair's observed evidence. It leaves
+repeatable quality and the 15-case speed gate open. Q09 retained 96 of
+121 App operations. Q04 retained all 91. Counts refer to completed App
+operations ending before readiness. The pair recorded 235,862 Jev input
+and 45,825 output tokens across 17 calls. Cost was unavailable.
+[Qualification receipt](evidence/exact-passage-only-reader-fa9dd5dab11.json)
+
+Range reassembly still blocks the production switch. The Q04 turn
+acquired one 5,303-byte recap whose retained Graph support alone covered
+5,299 bytes, and both turns acquired all 4,353 bytes of another recap
+through 31 returned ranges each. Lexical offers, selected body reads,
+direct observations and Graph supports shared that source. Removing every
+citation from the reassembled revisions retained all 12 required items
+when scored locally. A second fixed-capture check charged each returned
+recap range in order and refused a transfer once the source's cumulative
+bytes would reach its body size. It retained 610 of 612 and 102 of 105
+existing citation proof sets and all 12 required items. Recap transfers
+would have been 241,676 and 215,670 bytes respectively. The check holds
+all later decisions fixed. It qualifies the proposed regression fixture
+and leaves changed choices, partial results and live timing to the actual
+shared pre-transfer bound.
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph

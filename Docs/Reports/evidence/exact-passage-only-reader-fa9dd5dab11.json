@@ -1,0 +1,226 @@
+{
+  "revision": "fa9dd5dab11630893b859662af59ef6efeaec799",
+  "geometry_preparation": {
+    "migration": "0025_native_span_terms",
+    "graph": "rev:47b0b4ccb43405f0c8f2c79b3e27b514",
+    "epoch": 242,
+    "passages": 408,
+    "sources_with_exact_nomination": 48
+  },
+  "private_qualification_sha256": "be797745133beec59d76f6f94d72ad9a17feb08604448be13ca91cdd0b01cdfa",
+  "source_tree_sha256": "efd5489ff1c2c470e21a8a2d5aaa60f940547bea43b1cbaefd07d9c45cbd4345",
+  "stable_graph": true,
+  "app_clone_cleaned": true,
+  "core_clone_cleaned": true,
+  "cases": {
+    "Q04": {
+      "qualified": true,
+      "covered": 4,
+      "required": 4,
+      "exact_citations": 612,
+      "jev_calls": 7,
+      "jev_metered_calls": 7,
+      "jev_input_tokens": 91467,
+      "jev_output_tokens": 17147,
+      "writer_ready_ms": 19847.431745,
+      "transport_ms": 20188.376212,
+      "acquisition": {
+        "whole_body_requests": 0,
+        "range_records": 666,
+        "range_transfer_bytes": 477251,
+        "distinct_range_bytes": 232769,
+        "full_union_sources": 2,
+        "max_retained_recap_fraction": 1.0,
+        "cumulative_body_size_sources": 29
+      },
+      "writer_bytes": 235167,
+      "writer_request_sha256": "e44a369b9484cc710e664e6ba8e3cde07f2c8d89b0353bd365d90027d5f99f87",
+      "dispatch_to_first_jev_transport_ms": 317.175729,
+      "source_groups": 6,
+      "body_grants": 31,
+      "direct_grants": 27,
+      "app_pre_ready_count": {
+        "commit": 114,
+        "sql_select": 1205,
+        "sql_mutation": 108
+      },
+      "app_retained_rows": 91,
+      "app_original_rows": 91
+    },
+    "Q09": {
+      "qualified": true,
+      "covered": 8,
+      "required": 8,
+      "exact_citations": 105,
+      "jev_calls": 10,
+      "jev_metered_calls": 10,
+      "jev_input_tokens": 144395,
+      "jev_output_tokens": 28678,
+      "writer_ready_ms": 20029.158246,
+      "transport_ms": 20567.47742,
+      "acquisition": {
+        "whole_body_requests": 0,
+        "range_records": 405,
+        "range_transfer_bytes": 362802,
+        "distinct_range_bytes": 179032,
+        "full_union_sources": 1,
+        "max_retained_recap_fraction": 1.0,
+        "cumulative_body_size_sources": 25
+      },
+      "writer_bytes": 75505,
+      "writer_request_sha256": "576097b06d3998b9417d37d22a5fed277e4d6b8c16a3db81d3cb25ee47bb8631",
+      "dispatch_to_first_jev_transport_ms": 240.065101,
+      "source_groups": 9,
+      "body_grants": 24,
+      "direct_grants": 29,
+      "app_pre_ready_count": {
+        "commit": 127,
+        "sql_select": 1382,
+        "sql_mutation": 123
+      },
+      "app_retained_rows": 96,
+      "app_original_rows": 121
+    }
+  },
+  "schema": "buddy_exact_passage_only_reader_qualification_v1",
+  "writer_provider_calls": 0,
+  "reported_provider_cost": null,
+  "attribution_of_reassembled_recap_revisions": {
+    "Q04": [
+      {
+        "source_body_bytes": 4353,
+        "acquisition_range_repeats": 31,
+        "retained_observed_union_bytes": 3976,
+        "retained_intervals_by_owner": {
+          "direct_observations": {
+            "count": 1,
+            "union_bytes": 224
+          },
+          "graph_support_locations": {
+            "count": 1,
+            "union_bytes": 377
+          },
+          "lexical_offers": {
+            "count": 1,
+            "union_bytes": 3976
+          },
+          "selected_body_observations": {
+            "count": 1,
+            "union_bytes": 3976
+          }
+        },
+        "sources_full_even_without_each_owner": {
+          "direct_observations": false,
+          "graph_support_locations": false,
+          "lexical_offers": false,
+          "selected_body_observations": false
+        }
+      },
+      {
+        "source_body_bytes": 5303,
+        "acquisition_range_repeats": 6,
+        "retained_observed_union_bytes": 5300,
+        "retained_intervals_by_owner": {
+          "direct_observations": {
+            "count": 1,
+            "union_bytes": 1888
+          },
+          "graph_support_locations": {
+            "count": 2,
+            "union_bytes": 5299
+          },
+          "lexical_offers": {
+            "count": 1,
+            "union_bytes": 1888
+          }
+        },
+        "sources_full_even_without_each_owner": {
+          "direct_observations": false,
+          "graph_support_locations": false,
+          "lexical_offers": false
+        }
+      }
+    ],
+    "Q09": [
+      {
+        "source_body_bytes": 4353,
+        "acquisition_range_repeats": 31,
+        "retained_observed_union_bytes": 3976,
+        "retained_intervals_by_owner": {
+          "direct_observations": {
+            "count": 1,
+            "union_bytes": 224
+          },
+          "graph_support_locations": {
+            "count": 1,
+            "union_bytes": 52
+          },
+          "lexical_offers": {
+            "count": 1,
+            "union_bytes": 3976
+          },
+          "selected_body_observations": {
+            "count": 1,
+            "union_bytes": 3976
+          }
+        },
+        "sources_full_even_without_each_owner": {
+          "direct_observations": false,
+          "graph_support_locations": false,
+          "lexical_offers": false,
+          "selected_body_observations": false
+        }
+      }
+    ]
+  },
+  "retained_coverage_after_omitting_all_reassembled_recap_revisions": {
+    "Q04": 4,
+    "Q09": 8
+  },
+  "bounded_transfer_fixed_capture": {
+    "Q04": {
+      "original_coverage": 4,
+      "original_citations": 612,
+      "strict_count": {
+        "accepted_acquisition_bytes": 241676,
+        "extra_transfers_reused": 0,
+        "budget_refusals": 216,
+        "citations_with_original_proofs": 610,
+        "retained_coverage": 4
+      },
+      "exact_reuse": {
+        "accepted_acquisition_bytes": 239877,
+        "extra_transfers_reused": 96,
+        "budget_refusals": 120,
+        "citations_with_original_proofs": 610,
+        "retained_coverage": 4
+      }
+    },
+    "Q09": {
+      "original_coverage": 8,
+      "original_citations": 105,
+      "strict_count": {
+        "accepted_acquisition_bytes": 215670,
+        "extra_transfers_reused": 0,
+        "budget_refusals": 176,
+        "citations_with_original_proofs": 102,
+        "retained_coverage": 8
+      },
+      "exact_reuse": {
+        "accepted_acquisition_bytes": 211946,
+        "extra_transfers_reused": 66,
+        "budget_refusals": 111,
+        "citations_with_original_proofs": 103,
+        "retained_coverage": 8
+      }
+    }
+  },
+  "Q09_final_jev_retained_support": {
+    "ballot_units": 52,
+    "request_bytes": 112013,
+    "request_sha256": "765beb1bae963ebb0344505bf05cdda0a807f4a6ef2ac73ec692ffc047099654",
+    "judgment": "uncertain",
+    "support_passage_bytes": 4110,
+    "witness_occurrences_in_writer_request": 2
+  }
+}
