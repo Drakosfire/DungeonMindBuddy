@@ -931,6 +931,36 @@ vote. Both openings still did the same nine retained App operations with
 opening work and its latency as a separate investigation. The full
 15-case production gate remains open.
 
+##### Reuse the Build claim readback for draft capture
+
+[#5896](https://github.com/Drakosfire/DungeonMindBuddy/pull/5896) reused
+the freshly claimed Turn at the draft append while App still held its row
+lock. The transaction still writes the claim, trace origin and exact draft
+together. The append keeps its expiry and basis checks. A configured
+authorization callback retains the load after the callback. Failure after
+the draft write rolled back the claim and trace, and concurrent attempts
+produced one claim and one pending result in the focused App checks.
+
+The fixed ordinary HTTP pair removed a locked reload, a Turn decode and
+three SELECT tags. Both arms had three claim mutations and one commit.
+The two exact citation reopens, four Jev calls, one source group and
+7,073-byte writer request matched. Trace entry to writer-ready was
+1,040.0 → 1,038.1 ms in that local transport check.
+[Exact-head review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5896#issuecomment-7415766165) · [Image activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47364828259) · [Fixed and production receipts](evidence/live-build-claim-reuse-a708a90cace.json)
+
+| Ordinary signed-in Build | Pre-Jev App SELECTs | Claim SELECTs / decodes | POST → first Jev / writer-ready | Browser Send → saved |
+| --- | ---: | ---: | ---: | ---: |
+| Source on `13089453226` | 87 | 19 / 4 | 1.597 / 32.770 s | 46.084 s |
+| Source on `a708a90cace` | 84 | 16 / 3 | 1.238 / 32.717 s | 44.781 s |
+| Anchored on `a708a90cace` | 84 | 16 / 3 | 1.788 / 5.135 s | 9.264 s |
+
+Both live source turns used four Jev calls and three source groups. Their
+exact 20,932-byte writer requests matched, and each saved citation reopened
+with HTTP 200. The anchored control entered no fresh source preparation,
+made no Graph or body acquisition, and disclosed that it could not verify
+the saved title from its context. The claim work reduction survived rollout.
+The two fresh source runs leave the latency effect within ordinary variation.
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph

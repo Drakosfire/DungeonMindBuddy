@@ -304,7 +304,8 @@ current, so that path loads the Turn after the callback. The draft hash and
 saved basis must still match, both append checks must see a live claim, and a
 failed capture must roll back the claim and trace together. [Claim and capture
 owner](../../src/application_state/agent_conversation/service.py) · [Atomicity
-and duplicate-claim checks](../../tests/test_surface_native_build_decision.py)
+and duplicate-claim checks](../../tests/test_surface_native_build_decision.py) ·
+[Fixed and deployed claim comparison](../Reports/REPORT-retrieval-rebuilds.md#reuse-the-build-claim-readback-for-draft-capture)
 
 | Material step and owner | What the ordinary route does and what it costs | Decision and regression check |
 | --- | --- | --- |

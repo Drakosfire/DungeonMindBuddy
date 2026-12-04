@@ -48,11 +48,14 @@ returned the named quote and its exact citation across all three surfaces
 by ranking published terms before opening prose. [#5894](https://github.com/Drakosfire/DungeonMindBuddy/pull/5894)
 removed the final Jev ballot for a bounded draft-bound Build discussion.
 The live writer request was byte-identical. The fixed check removed nine
-commits and 98 SELECT tags before writer-ready. Prioritize the remaining
-Build opening and direct materialization costs. The full writer-off cohort
-still has to qualify the serving candidate.
+commits and 98 SELECT tags before writer-ready. [#5896](https://github.com/Drakosfire/DungeonMindBuddy/pull/5896)
+then removed a locked reload, one Turn decode and three SELECT tags from
+Build claim. Prioritize the remaining measured opening and direct
+materialization costs. The full writer-off cohort still has to qualify
+the serving candidate.
 [Q04/Q09 writer-off qualification](../Reports/REPORT-retrieval-rebuilds.md#forward-bounded-passages-without-a-final-jev-vote) · [Production recovery and timing](../Reports/REPORT-retrieval-rebuilds.md#rank-direct-recap-passages-before-transfer)
 [Draft-bound Build comparison](../Reports/REPORT-retrieval-rebuilds.md#forward-bounded-build-passages-with-the-captured-draft)
+[Build claim work and skip-preparation control](../Reports/REPORT-retrieval-rebuilds.md#reuse-the-build-claim-readback-for-draft-capture)
 [Direct recap evidence](../Reports/REPORT-retrieval-rebuilds.md#direct-choices-open-published-recap-passages) · [Named lexical evidence](../Reports/REPORT-retrieval-rebuilds.md#named-recap-lexical-discovery-uses-published-ranges) · [Selected body owner evidence](../Reports/REPORT-retrieval-rebuilds.md#selected-body-transactions-reuse-the-current-owner)
 
 If an external dependency holds a passage slice, record the exact gate and continue with the first independent slice in this sequence. Return to the held slice when it clears. Keep broader state-reuse and incidental latency work behind this restoration sequence. [Decision and verification boundaries](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps) · [Benchmarks and surviving mechanisms](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep)
