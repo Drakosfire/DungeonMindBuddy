@@ -22,6 +22,12 @@ Assigned work and goals that require independent blind audits authorize spawning
 
 Use [focused checks](Docs/Guides/GUIDE-development-verification.md). Never run full backend contracts, frontend suites or project suites locally. Use owned disposable test data. Preserve branch protections and the [hosted CI rollback gate](Docs/Plans/HANDOFF-CI-local-verification-standard.md).
 
+## Buddy test conversations
+
+Create a dedicated conversation for chat tests and hosted dogfood. Prefix its visible title with `[TEST]` and include the workstream or fixture name. Keep a list of the exact conversation IDs created by the run. Use a disposable World when it can exercise the required behavior.
+
+After capturing the evidence needed for review or replay, delete the run’s test conversations through Buddy’s normal conversation controls and verify they no longer appear in the library. If testing Trash, restore, or permanent deletion, complete the required checks before cleanup. If a failed run needs its chat for debugging, keep its test label and record the reason and cleanup trigger. Leave user conversations and shared fixtures outside the run alone.
+
 ## Agent action catalog
 
 Update the [action catalog](evals/plan-authoring-benchmark.md#action-catalog) when behavior or evidence changes and the [owning benchmark](evals/README.md) when action selection or permission changes.
