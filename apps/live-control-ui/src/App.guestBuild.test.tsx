@@ -103,6 +103,61 @@ it("keeps a Build starting place and navigation visible during a guest outage", 
   expect(screen.getByRole("button", { name: "Open the example" })).toBeInTheDocument();
 });
 
+it.each(["wrong World", "expired session"])("reuses the guest World across Build, Plan and Play and handles a saved page with %s", async (failure) => {
+  vi.stubEnv("PROD", true);
+  vi.stubEnv("VITE_HOSTED_GUEST_GRAPH", "1");
+  vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "1");
+  vi.stubEnv("VITE_HOSTED_GUEST_PLAN", "1");
+  vi.stubEnv("VITE_HOSTED_GUEST_PLAY", "1");
+  const worldId = `guest-${"a".repeat(32)}`;
+  const documentId = "792026bc-6600-4c2d-ae55-05c045d1502f";
+  const documentPath = `/api/live/workspace-documents/${documentId}`;
+  let finishDocument!: (value: Response) => void;
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path === "/api/auth/session") return response(401, { status: "signed_out" });
+    if (path === "/api/live/index-graph/session") return response(200, { csrf_token: "guest-csrf" });
+    if (path === "/api/live/index-graph/world") return response(200, { world_id: worldId, name: "Sizzek World" });
+    if (path === documentPath) return new Promise<Response>(resolve => { finishDocument = resolve; });
+    if (path.startsWith("/api/live/workspace-documents/")) return response(200, { records: [], campaign_tags: [] });
+    return response(404, {});
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const bootstrapRequests = () => fetchMock.mock.calls.map(([path]) => String(path))
+    .filter(path => path.startsWith("/api/live/index-graph/"));
+  window.history.replaceState({}, "", "/build");
+  render(<App />);
+  await screen.findByRole("textbox", { name: "Page title" });
+  const user = userEvent.setup();
+  const header = screen.getByTestId("app-chrome-header");
+  for (const name of ["Plan", "Play", "Build"]) {
+    const link = within(header).getByRole("link", { name, exact: true });
+    await user.click(link);
+    expect(link).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByText("Verifying World selection…")).not.toBeInTheDocument();
+  }
+  expect(bootstrapRequests()).toEqual(["/api/live/index-graph/session", "/api/live/index-graph/world"]);
+
+  act(() => {
+    window.history.pushState({}, "", `/build?world=${worldId}&documentId=${documentId}`);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await waitFor(() => expect(finishDocument).toBeDefined());
+  expect(screen.getByText("Verifying page selection…")).toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "Page title" })).not.toBeInTheDocument();
+  await act(async () => finishDocument(failure === "expired session"
+    ? response(401, { detail: { code: "session_expired" } }) : response(200, {
+    schema_version: "dmb_workspace_document_record_v1", document_id: documentId,
+    kind: "worldbuilding_source", world_id: `guest-${"b".repeat(32)}`,
+  })));
+  expect(await screen.findByRole("heading", { name: "Start with a page" })).toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "Page title" })).not.toBeInTheDocument();
+  expect(bootstrapRequests()).toHaveLength(2);
+  await user.click(within(header).getByRole("link", { name: "Build", exact: true }));
+  await screen.findByRole("textbox", { name: "Page title" });
+  expect(bootstrapRequests()).toHaveLength(failure === "expired session" ? 4 : 2);
+});
+
 
 it("keeps the header while a signed-out visitor enters and leaves the guest workspace", async () => {
   vi.stubEnv("PROD", true);
