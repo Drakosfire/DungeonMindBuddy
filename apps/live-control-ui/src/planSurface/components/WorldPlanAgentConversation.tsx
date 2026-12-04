@@ -3121,6 +3121,15 @@ export function WorldPlanAgentConversation({
     if (!matched && !awaitingKey) return;
     const publication = snapshot ? historyPublications.current?.get(snapshot) : undefined;
     const committedAt = publication ? performance.now() : null;
+    const restorePlanReadingPosition = () => {
+      const origin = replyFollowOrigin.current;
+      const preview = previewSeenInViewport.current;
+      if (!completed || timing.surface !== "plan" || !preview?.following || preview.turnId !== timing.turnId
+        || origin?.turnId !== timing.turnId || !preview.viewport.contains(node)) return;
+      const viewport = preview.viewport;
+      viewport.scrollTop += node.getBoundingClientRect().top - viewport.getBoundingClientRect().top - preview.top;
+      origin.scrollTop = viewport.scrollTop;
+    };
     let attached = true;
     const observesCommit = () => attached && node.isConnected && replyTiming.current === timing && surfaceVisibleRef.current;
     requestAnimationFrame(() => {
@@ -3129,6 +3138,7 @@ export function WorldPlanAgentConversation({
       const record = () => {
         if (!observesCommit() || !timing.matchesSaved(turn, conversationId)) return;
         if (completed) {
+          restorePlanReadingPosition();
           if (committedAt !== null) timing.recordSavedPublication(publication, committedAt);
           timing.mark("first-reply-render", renderedAt, turn.turn_id);
           if (timing.surface === "build" && timing.failure) {
@@ -7435,8 +7445,12 @@ export function WorldPlanAgentConversation({
       const following = origin?.turnId === visibleReplyProse.turnId && !origin.moved
         && origin.viewport === viewport && origin.scrollTop === viewport.scrollTop
         ? origin.following : followsLatestRef.current;
-      if (timing.needs("first-reply-render") && following) {
+      const followingPlan = visibleReplyProse.surface === "plan" && origin?.turnId === visibleReplyProse.turnId
+        && origin.viewport === viewport && origin.following && !origin.moved;
+      // The pending row above the prose can grow as retrieval details arrive.
+      if (followingPlan || (timing.needs("first-reply-render") && following)) {
         viewport.scrollTop += node.getBoundingClientRect().top - bounds.top;
+        if (followingPlan) origin.scrollTop = viewport.scrollTop;
       }
       const shown = prose.getBoundingClientRect();
       if (shown.height > 0 && shown.bottom > bounds.top && shown.top < bounds.bottom) {
@@ -7447,6 +7461,10 @@ export function WorldPlanAgentConversation({
             scrollRange: Math.max(0, viewport.scrollHeight - viewport.clientHeight), following};
         } else {
           previous.node = node;
+          if (followingPlan) {
+            previous.scrollTop = viewport.scrollTop;
+            previous.scrollRange = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+          }
         }
         timing.mark("first-reply-render");
       }
