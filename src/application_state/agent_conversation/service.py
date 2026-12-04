@@ -4109,6 +4109,7 @@ class AgentConversationService:
         reuse_locked_owner = closed_access and producer in (
             authorize_direct_sources_locked, observe_direct_sources_locked, observe_selected_read_locked,
             authorize_body_search_locked, observe_body_search_locked,
+            authorize_body_reads_locked, observe_body_reads_locked,
         )
         guarded_prefix = None
         if type(checkpoint_handoff) is NativeCheckpointHandoff:

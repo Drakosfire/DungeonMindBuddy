@@ -423,7 +423,7 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
     from application_state.agent_conversation import AgentConversationService, build_pending_native, corpus_source_search
 
     active = ContextVar("lexical_app_operation", default=None)
-    owner_calls = {"grant": [], "observe": []}
+    owner_calls = {"search_grant": [], "search_observe": [], "body_grant": [], "body_observe": []}
     bind_owner = build_pending_native.pending_native_owner
 
     def record_owner(turn, *, reuse_locked_turn=False):
@@ -441,7 +441,10 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
         return call
 
     monkeypatch.setattr(build_pending_native, "pending_native_owner", record_owner)
-    for operation, name in (("grant", "authorize_native_body_search"), ("observe", "observe_native_body_search")):
+    for operation, name in (("search_grant", "authorize_native_body_search"),
+                            ("search_observe", "observe_native_body_search"),
+                            ("body_grant", "authorize_native_body_reads"),
+                            ("body_observe", "observe_native_body_reads")):
         monkeypatch.setattr(AgentConversationService, name,
                             record_operation(operation, getattr(AgentConversationService, name)))
 
@@ -472,7 +475,8 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
     monkeypatch.setattr(selective_query, "read_selective_event_passages", event_read)
     replay = _stafl_placement_replay(lane, tmp_path, monkeypatch, "page_body",
                                     finish_after_reads=True)
-    assert owner_calls == {"grant": [True], "observe": [True]}
+    assert owner_calls == {"search_grant": [True], "search_observe": [True],
+                           "body_grant": [True], "body_observe": [True]}
     assert len(captures) == 1, (replay.measurements,
         [[row["label"] for row in ballot if "Longmont" in row["label"] or "Search admitted" in row["label"]]
          for ballot in replay.source_ballots if ballot])

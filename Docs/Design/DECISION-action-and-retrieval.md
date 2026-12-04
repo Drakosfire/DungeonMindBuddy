@@ -483,6 +483,19 @@ The grant still commits before the Core call. The observation binds the current 
 
 The writer-off pair removed three full Turn codecs from each App transaction. Each kept one binding of its already freshly decoded Turn. Grant and observation elapsed **15.256 → 11.131 ms** and **20.045 → 14.972 ms** with the same observed catalog, ordered excerpts, Jev and writer bytes, and durable work counts. [Fixed comparison and live baseline](../Reports/REPORT-send-to-saved-reply-observability.md#after-binding-the-lexical-source-owner-once)
 
+#### Reuse the locked owner for selected body batches
+
+The closed pending Build owner also supplies the selected body grant and
+observation with the exact receipt, execution and source authority already
+validated in that transaction. The live named recap trace spent **4.112 s**
+in the grant and **3.076 s** in the observation. Both producers previously
+resolved the same pending owner again. Each continues to check the selected
+handles and ordered grants. Observation receives detached Core material and
+checks the new suffix under the current lock. Reuse ends at each transaction.
+Keep the detached guard for an access callback and the surface's existing
+owner on the shared Plan and Play routes.
+[Live host partition](../Reports/REPORT-retrieval-rebuilds.md#host-partition-of-the-slower-build-turn) · [Pending App owner](../../src/application_state/agent_conversation/service.py)
+
 ### Use the shared checkpoint from ordinary Build's opening authorization
 
 In the deployed Build recap turn, the first two controller outcome mutations rewrote the inline execution in **215.1 and 280.4 ms**. Later checkpoint outcome mutations each took **4.9–5.2 ms**. The later calls ran at different phases with different prefixes. Compare the same request, packet and source reads across the change before attributing elapsed savings. [Production trace](../Reports/evidence/live-shared-prompt-activity-75b9c5fae52.json)
