@@ -2172,7 +2172,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     });
     const preview = container.ownerDocument.querySelector("[data-build-reply-preview]");
     expect(preview).toHaveTextContent("A lantern");
-    expect(preview).toHaveAttribute("aria-hidden", "true");
+    expect(preview?.querySelector("p")).toHaveAttribute("aria-live", "off");
     await act(async () => observe({kind: "text", sequence: 2, text: " lights the path"}));
     expect(preview).toHaveTextContent("A lantern lights the path");
     expect(input).toHaveFocus();
@@ -2210,11 +2210,17 @@ describe("one App-level World conversation host across Plan and Play", () => {
       observe!({kind: "context_ready"});
       observe!({kind: "text", sequence: 1, text: "A lantern"});
     });
+    const preview = screen.getByText("A lantern").closest(".world-plan-agent-conversation__message--assistant");
+    const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 300, 40));
     await waitFor(() => expect(performance.getEntriesByName("buddy-reply:build:first-reply-render")).toHaveLength(1));
     await act(async () => {
       observe!({kind: "text", sequence: 2, text: " lights the path"});
     });
     await waitFor(() => expect(performance.getEntriesByName("buddy-reply:build:first-reply-render")).toHaveLength(1));
+
+    expect(screen.getByText("A lantern lights the path").closest(".world-plan-agent-conversation__message--assistant")).toBe(preview);
+    geometry.mockRestore();
 
     const context = structuredClone(pendingBuildWire);
     const chat = history().conversation_id!;
@@ -2289,16 +2295,20 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(mark("terminal-received").startTime).toBeGreaterThan(mark("first-reply-render").startTime);
     expect(mark("terminal-received").detail).toEqual({ turnId: request.turn_id });
     expect(mark("reply-validated").startTime).toBeGreaterThanOrEqual(mark("terminal-received").startTime);
-    expect(screen.queryByText("A lantern lights the path")).not.toBeInTheDocument();
     if (historyFirst) {
       expect(mark("saved-reply-render").startTime).toBeLessThan(mark("terminal-received").startTime);
       await act(async () => releaseFullReceipt?.());
     } else {
       expect(mark("saved-reply-render")).toBeUndefined();
+      expect(screen.getByText("A lantern lights the path").closest(".world-plan-agent-conversation__message--assistant")).toBe(preview);
+      expect(screen.getByRole("button", {name: "Send message"})).toBeDisabled();
+      expect(screen.queryByText("Retry exact saved turn")).not.toBeInTheDocument();
+      expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(savedHistory());
       fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));
     }
-    await screen.findByText(savedAnswer);
+    expect((await screen.findByText(savedAnswer)).closest(".world-plan-agent-conversation__message--assistant")).toBe(preview);
+    expect(screen.queryByText("A lantern lights the path")).not.toBeInTheDocument();
     await waitFor(() => expect(mark("saved-reply-render")).toBeDefined());
     if (!historyFirst) expect(mark("saved-reply-render").startTime).toBeGreaterThan(mark("terminal-received").startTime);
     const article = screen.getByText(savedAnswer).closest("article")!;
