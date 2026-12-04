@@ -1015,6 +1015,14 @@
   cursor: pointer;
 }
 
+.buddy-inline-retrieval > button.buddy-inline-retrieval__toggle {
+  min-block-size: 28px;
+  padding: .15rem .35rem;
+  border-color: transparent;
+  background: transparent;
+  font-size: .8rem;
+}
+
 .world-plan-agent-conversation__turn-details[open] {
   inline-size: min(100%, 48rem);
 }

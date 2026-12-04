@@ -215,7 +215,7 @@ function hasRecordedName(label?: string): label is string {
   return Boolean(label?.trim() && !/^(?:(?:ent|entity|asrt):|Unnamed object(?: \d+)?$)/i.test(label))
 }
 
-function displayNodeName(node: RetrievalStep['result']['nodes'][number]) {
+export function displayNodeName(node: RetrievalStep['result']['nodes'][number]) {
   const recordedNames = /^Multiple recorded names \(object \d+\): (.+)$/.exec(node.label)
   if (recordedNames) {
     try {
@@ -360,7 +360,8 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
   return <>
     {samplePoints.size > 0 && <p className="buddy-crawl__sample-label">Sample of nearby World Graph</p>}
     <div className="buddy-retrieval-replay__canvas">
-    <svg viewBox={`0 0 ${layout.width} ${bottom}`} role="group" aria-label="Recorded graph nodes">
+    <svg viewBox={`0 0 ${layout.width} ${bottom}`} preserveAspectRatio="xMidYMid meet"
+      role="group" aria-label="Recorded graph nodes">
       <defs><marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
         <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--crawl-gold)" />
       </marker></defs>
