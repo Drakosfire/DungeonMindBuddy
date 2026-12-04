@@ -19,6 +19,11 @@ RECAP_AUTHORITY_SELECTOR = "markdown_sections_v4"
 FRONTMATTER_LABEL = "Source metadata"
 
 
+def recap_coverage_limit(substantive_bytes):
+    """Byte ceiling for published recap passages and the shared coverage allowance."""
+    return min(4096, substantive_bytes * 4 // 5)
+
+
 @dataclass(frozen=True)
 class NativeSourceCatalogMaterial:
     """Ephemeral host cache material; never a writer/model input or citation."""

@@ -177,19 +177,19 @@ def test_ordinary_recap_publication_seals_exact_passage_geometry(lane):
 
 
 def test_publication_passage_bounds_preserve_utf8_and_exclude_whole_body():
-    limit = MAX_NATIVE_TEXT_PASSAGE_BYTES
-    markdown = "x" * (limit - 1) + "é" + "ending"
+    limit = 4096
+    markdown = "x" * (limit - 1) + "é" + "y" * 2000
     raw = markdown.encode()
     _, first, second = _recap_source_spans(markdown, raw, sha256(raw).hexdigest())
     assert (first.start_byte, first.end_byte) == (0, limit - 1)
     assert (second.start_byte, second.end_byte) == (limit - 1, len(raw))
-    assert raw[second.start_byte:].decode() == "éending"
+    assert raw[second.start_byte:].decode() == "é" + "y" * 2000
     for span in (first, second):
         assert span.expected_slice_sha256 == sha256(raw[span.start_byte:span.end_byte]).hexdigest()
-    short, = _recap_source_spans("One line", b"One line", sha256(b"One line").hexdigest())
+    short, = _recap_source_spans("é", "é".encode(), sha256("é".encode()).hexdigest())
     assert short.domain_metadata[0].payload["complete"] is False
 
-    markdown = "\n\n".join(f"Paragraph {i}" for i in range(MAX_NATIVE_TEXT_SPANS + 2))
+    markdown = "\n\n".join(f"Paragraph {i} " + "x" * 800 for i in range(MAX_NATIVE_TEXT_SPANS + 2))
     raw = markdown.encode()
     coverage, *selected = _recap_source_spans(markdown, raw, sha256(raw).hexdigest())
     assert coverage.domain_metadata[0].payload["complete"] is False
@@ -199,7 +199,7 @@ def test_publication_passage_bounds_preserve_utf8_and_exclude_whole_body():
 
 def test_publication_records_exact_substantive_extent_even_with_incomplete_passages():
     frontmatter = "---\r\ntitle: été\r\n---\r\n\r\n"
-    markdown = frontmatter + "\r\n\r\n".join(f"Épisode {i}" for i in range(MAX_NATIVE_TEXT_SPANS + 2))
+    markdown = frontmatter + "\r\n\r\n".join(f"Épisode {i} " + "x" * 800 for i in range(MAX_NATIVE_TEXT_SPANS + 2))
     raw = markdown.encode()
     digest = sha256(raw).hexdigest()
     coverage, first, *_ = _recap_source_spans(markdown, raw, digest)
@@ -255,3 +255,40 @@ def test_blank_identity_rejected_without_normalizing(identifier):
         created_by="fixture", created_authority_basis="local_gm", created_at=datetime.now(UTC))
     with pytest.raises(ValidationError):
         Record.model_validate(record)
+
+
+def test_publication_splits_oversized_section_on_paragraphs_and_keeps_small_sections():
+    frontmatter = '---\ntitle: Voyage\n---\n\n'
+    small = '# Arrival\nA brief arrival.\n\n'
+    heading = '# Journey\n'
+    first = 'First paragraph ' + 'a' * 2500 + '\n\n'
+    second = 'Second paragraph ' + 'é' * 1250 + '\n\n'
+    last = '# Home\nA brief return.\n'
+    markdown = frontmatter + small + heading + first + second + last
+    raw = markdown.encode()
+    coverage, *spans = _recap_source_spans(markdown, raw, sha256(raw).hexdigest())
+    assert coverage.domain_metadata[0].payload['complete'] is True
+    slices = [raw[span.start_byte:span.end_byte] for span in spans]
+    assert slices == [small.encode(), (heading + first).encode(), second.encode(), last.encode()]
+    assert b''.join(slices) == raw[len(frontmatter.encode()):]
+    for span, content in zip(spans, slices, strict=True):
+        assert 0 < len(content) <= 4096
+        assert content.decode('utf-8')
+        assert span.expected_slice_sha256 == sha256(content).hexdigest()
+
+
+def test_oversized_section_groups_short_paragraphs_without_crossing_headings():
+    frontmatter = '---\ntitle: Grouping\n---\n\n'
+    paragraphs = [f'Paragraph {i}: ' + 'x' * 180 + '\n\n' for i in range(25)]
+    first_heading = '# First\n'
+    second_section = '# Second\nA short closing section.\n'
+    raw = (frontmatter + first_heading + ''.join(paragraphs) + second_section).encode()
+    coverage, *spans = _recap_source_spans(raw.decode(), raw, sha256(raw).hexdigest())
+    slices = [raw[span.start_byte:span.end_byte] for span in spans]
+    assert coverage.domain_metadata[0].payload['complete'] is True
+    assert b''.join(slices) == raw[len(frontmatter.encode()):]
+    assert slices[-1] == second_section.encode()
+    assert any(chunk.count(b'Paragraph ') > 1 for chunk in slices)
+    assert all(len(chunk) <= 4096 for chunk in slices)
+    assert all(sha256(chunk).hexdigest() == span.expected_slice_sha256
+               for chunk, span in zip(slices, spans, strict=True))
