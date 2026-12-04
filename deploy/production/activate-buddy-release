@@ -295,7 +295,7 @@ retire_fence_containers() {
 record_forward_attempt() {
   local attempt
   attempt=$(mktemp "$config_dir/.forward-attempt.XXXXXX") || return 1
-  if ! printf '%s %s %s\n' "$revision" "$candidate_id" "$release_digest" > "$attempt" ||
+  if ! printf '%s %s %s %s\n' "$revision" "$candidate_id" "$release_digest" "$slot_image" > "$attempt" ||
     ! sync -f -- "$attempt" || ! mv -fT -- "$attempt" "$forward_attempt" ||
     ! sync -f -- "$config_dir"; then
     rm -f -- "$attempt"
@@ -386,18 +386,16 @@ attempt_id=
 if [[ -e "$forward_attempt" || -L "$forward_attempt" ]]; then
   [[ "$forward_only" == 1 && -f "$forward_attempt" ]] || fail "finish the pending forward-only activation first"
   trusted "$forward_attempt"
-  read -r attempt_revision attempt_id attempt_digest extra < "$forward_attempt" || fail "invalid forward attempt"
+  read -r attempt_revision attempt_id attempt_digest attempt_slot_id extra < "$forward_attempt" || fail "invalid forward attempt"
   [[ -z "$extra" && "$attempt_revision" =~ ^[0-9a-f]{40}$ && "$attempt_id" =~ ^sha256:[0-9a-f]{64}$ &&
-     "$attempt_digest" =~ ^[0-9a-f]{64}$ &&
-     "$(<"$forward_attempt")" == "$attempt_revision $attempt_id $attempt_digest" ]] || fail "invalid forward attempt"
+     "$attempt_digest" =~ ^[0-9a-f]{64}$ && ( "$attempt_slot_id" == none || "$attempt_slot_id" =~ ^sha256:[0-9a-f]{64}$ ) &&
+     "$(<"$forward_attempt")" == "$attempt_revision $attempt_id $attempt_digest $attempt_slot_id" ]] || fail "invalid forward attempt"
   attempt_release="$config_dir/releases/$attempt_revision.conf"
   [[ -f "$attempt_release" ]] || fail "forward attempt lost its staged approval"
   trusted "$attempt_release"
   [[ "$(sha256sum -- "$attempt_release" | cut -d' ' -f1)" == "$attempt_digest" ]] &&
     grep -Fxq "candidate_id=$attempt_id" "$attempt_release" &&
     grep -Fxq 'forward_only=1' "$attempt_release" || fail "forward attempt differs from its staged approval"
-  attempt_predecessor_id=$(sed -n 's/^rollback_id=//p' "$attempt_release")
-  [[ "$attempt_predecessor_id" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "forward attempt lost its predecessor pin"
   [[ "$attempt_revision $attempt_id" == "$revision $candidate_id" ||
      "$attempt_revision $attempt_id" == "$rollback_revision $rollback_id" ]] ||
     fail "candidate must retry the forward attempt or name it as predecessor"
@@ -418,14 +416,20 @@ if verify_serving "$candidate_id"; then
 fi
 if verify_serving "$rollback_id"; then
   retire_fence_containers "$rollback_id" || fail "Buddy Compose slot contains an unverified container; serving rollback was left running"
+  slot_image=$rollback_id
 elif [[ -n "$attempt_id" ]]; then
-  if ! retire_fence_containers "$attempt_id" 1 && ! retire_fence_containers "$attempt_predecessor_id" 1; then
+  if retire_fence_containers "$attempt_id" 1; then
+    slot_image=$attempt_id
+  elif [[ "$attempt_slot_id" != none ]] && retire_fence_containers "$attempt_slot_id" 1; then
+    slot_image=$attempt_slot_id
+  else
     containers=$(docker container ls --all --quiet --no-trunc \
       --filter label=com.docker.compose.project=buddy --filter label=com.docker.compose.service=buddy) ||
       fail "cannot inspect Buddy Compose slot for forward recovery"
     named_container=$(docker container ls --all --quiet --no-trunc --filter 'name=^/buddy-buddy-1$') ||
       fail "cannot inspect Buddy Compose container name for forward recovery"
     [[ -z "$containers$named_container" ]] || fail "Buddy Compose slot differs from the pinned forward attempt"
+    slot_image=none
   fi
 else
   fail "serving Buddy does not match the healthy approved predecessor"

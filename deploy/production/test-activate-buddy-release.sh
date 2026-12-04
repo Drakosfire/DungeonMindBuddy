@@ -572,7 +572,7 @@ if FAIL_PUBLIC=1 run; then exit 1; fi
 [[ $(<"$scratch/activations") == "$candidate_id" && ! -e "$scratch/completed/$candidate" ]]
 grep -F 'candidate did not become healthy; retry or recover forward' "$scratch/stderr"
 release_digest=$(sha256sum "$scratch/releases/$candidate.conf" | cut -d' ' -f1)
-grep -Fx "$candidate $candidate_id $release_digest" "$scratch/forward-attempt"
+grep -Fx "$candidate $candidate_id $release_digest $rollback_id" "$scratch/forward-attempt"
 reset "$referenced_id"
 if run; then exit 1; fi
 grep -F 'Buddy Compose slot differs from the pinned forward attempt' "$scratch/stderr"
@@ -597,6 +597,8 @@ grep -Fx "BUDDY_LIVE $successor $successor_id" "$scratch/stdout"
 reset "$rollback_id"
 if INTERRUPT_ATTEMPT=1 run; then exit 1; fi
 [[ ! -s "$scratch/activations" && -f "$scratch/forward-attempt" ]]
-TEST_SLOT_HEALTH=unhealthy run || { cat "$scratch/stderr" >&2; exit 1; }
-[[ $(<"$scratch/activations") == "$candidate_id" && ! -e "$scratch/forward-attempt" ]]
+if INTERRUPT_ATTEMPT=1 run "$successor"; then exit 1; fi
+[[ ! -s "$scratch/activations" && -f "$scratch/forward-attempt" ]]
+TEST_SLOT_HEALTH=unhealthy run "$successor" || { cat "$scratch/stderr" >&2; exit 1; }
+[[ $(<"$scratch/activations") == "$successor_id" && ! -e "$scratch/forward-attempt" ]]
 printf 'Activation, no-op, rollback, image, guest baseline and cache retention checks passed.\n'

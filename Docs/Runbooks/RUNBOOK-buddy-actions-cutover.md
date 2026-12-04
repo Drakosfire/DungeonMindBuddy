@@ -385,10 +385,11 @@ mode and document pins. Install the reviewed helper bundle before selecting
 this option.
 
 The host saves the forward-only setting with the staged release. Before
-replacing Buddy, it records the exact candidate and staged approval digest
-under the deployment lock. If activation fails, the host keeps that attempt
-and does not start the predecessor. Retry the exact release or publish a
-reviewed successor with the attempted source and image as its parent. The
+replacing Buddy, it records the exact candidate, staged approval digest and
+observed slot image under the deployment lock. After an activation failure, the
+host preserves the attempt and leaves the slot as-is for forward recovery.
+Retry the exact release or publish a reviewed successor with the attempted
+source and image as its parent. The
 review must verify that the successor can read any state the attempted image
 could have committed. Recovery requires the pinned Compose slot or an empty
 slot. The host refuses an unrelated container or changed approval.
