@@ -1,3 +1,5 @@
+import { removeConversationRequest } from './conversationRequestStorage';
+
 /** Serialize all mutations of a World's exact pending Build/Play request. */
 export function pendingTurnSlotLock(worldId: string): string {
   return `dmb:world-pending-turn:${encodeURIComponent(worldId)}`;
@@ -59,6 +61,5 @@ export function retirePendingTurn(storage: Storage, worldId: string, key: string
     return;
   }
   if (!key.startsWith(canonicalPendingPrefix(worldId))) throw new Error("Unknown request recovery location.");
-  storage.removeItem(key);
-  if (storage.getItem(key) !== null) throw new Error("The pending recovery copy could not be cleared. It was retained.");
+  if (!removeConversationRequest(storage, key, bytes)) throw new Error("The pending recovery copy could not be cleared. It was retained.");
 }
