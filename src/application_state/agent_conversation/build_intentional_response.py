@@ -231,12 +231,13 @@ SOURCE_NEED_GUIDANCE = (
     "Read the request as ordinary language, including minor misspellings. "
     "Choose anchored if the request can be answered from the current Page, supplied or carried "
     "material, and dialogue. Also choose anchored when the author limits the answer to that "
-    "material or asks for no new search, even if a fact is missing. Preserve gaps, disagreements and corrections when the "
-    "author asks to discuss, draft or recap what is already known. "
-    "Choose source_lookup when asked to research the World corpus, verify a fact, resolve competing names or accounts, "
-    "or check another source or a fresh revision. Treat names and facts in the request or draft as leads for that research. For a factual "
-    "question about what happened, choose source_lookup if the answer needs new evidence and the "
-    "author did not limit the answer to the current material, even without specifying where to look."
+    "material or asks for no new search, even if a fact is missing. Preserve gaps, disagreements "
+    "and corrections when the author asks to discuss, draft or recap what is already known. "
+    "Choose source_lookup when asked to research the World corpus, verify a fact, resolve competing "
+    "names or accounts, or check another source or a fresh revision. Treat names and facts in the "
+    "request or draft as leads for that research. For a factual question about what happened, choose "
+    "source_lookup if the answer needs new evidence and the author did not limit the answer to "
+    "the current material, even without specifying where to look."
 )
 
 
@@ -382,12 +383,15 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
     # An already authorized ballot can finish with its captured guidance. New
     # authorizations still compare the exact current wire at their App boundary.
     offered_question = wire.get("questions", {}).get("source_need")
-    retained = offered_question in (_retained_source_need_question(guidance) for guidance in (
+    retained_questions = (_retained_source_need_question(guidance) for guidance in (
         _DISCUSSION_SOURCE_NEED_GUIDANCE, _EXPLICIT_SOURCE_NEED_GUIDANCE,
     ))
-    if retained:
-        expected["questions"]["source_need"] = offered_question
-    if wire != expected or tuple(offered_question["criteria"]) != tuple(expected["questions"]["source_need"]["criteria"]):
+    retained = next((question for question in retained_questions if offered_question == question), None)
+    if retained is not None:
+        expected["questions"]["source_need"] = retained
+    if wire != expected or tuple(offered_question["criteria"]) != tuple(
+        expected["questions"]["source_need"]["criteria"]
+    ):
         raise ValueError("Build source-scope request differs from the verified intent context")
     result = DecisionResult.model_validate(response)
     validated_choice_answers(result, set(expected["questions"]))
@@ -398,7 +402,7 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
 
         if admitted_image_move_choice(image_move.opening_answers(wire, result), image_move.question) in {"move_existing", "unresolved"}:
             return "anchored"
-    scope_work = requested_work if retained else resolve_question_retry_work(policy, requested_work)
+    scope_work = requested_work if retained is not None else resolve_question_retry_work(policy, requested_work)
     return source_need(wire, response, clarify_scope_tie=scope_work == "discuss")
 
 
