@@ -2388,9 +2388,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
     await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     if (aboveBeforeSend) expect(viewport.scrollTop).toBe(400);
+    if (awayDuringPreparation) expect(viewport.scrollTop).toBe(30);
     Object.defineProperty(viewport, "scrollHeight", {value: 600});
     Object.defineProperty(viewport, "clientHeight", {value: 200});
-    if (!aboveBeforeSend) {
+    if (!aboveBeforeSend && !awayDuringPreparation) {
       if (scroll !== "still") viewport.scrollTop = 30;
       fireEvent.scroll(viewport);
     }
