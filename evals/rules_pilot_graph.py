@@ -116,11 +116,17 @@ def main():
     output = args.output / mode
     output.mkdir(parents=True, exist_ok=True)
     pending = []
+    seen_pages = set()
     for packet in packets[:args.limit]:
-        receipt = output / f"page-{packet['pdf_page']:03}.json"
+        page = packet["pdf_page"]
+        if page in seen_pages:
+            parser.error(f"Duplicate source packet for PDF page {page}.")
+        seen_pages.add(page)
+        receipt = output / f"page-{page:03}.json"
         if receipt.exists():
             previous = json.loads(receipt.read_text())
             if (previous.get("profile") != profile.qualified_id
+                    or previous.get("source_artifact_id") != packet["source_artifact_id"]
                     or previous.get("source_sha256") != packet["source_sha256"]):
                 parser.error(f"{receipt} uses another extraction profile or source. Use a fresh output directory.")
             if previous.get("status") == "reviewable":
@@ -156,6 +162,7 @@ def main():
         receipt.write_text(json.dumps({
             "page": page,
             "profile": profile.qualified_id,
+            "source_artifact_id": source.source_artifact_id,
             "source_sha256": source.source_sha256,
             "run_id": result.run.run_id,
             "status": str(result.run.status),

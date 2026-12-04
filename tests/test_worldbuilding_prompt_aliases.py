@@ -219,7 +219,9 @@ def test_rulebook_profile_resolves_pass_handles(forged, tmp_path):
     assert edge["evidence_refs"][0]["source_span_ref_id"] == host_span
 
 
-@pytest.mark.parametrize("resume", ["reviewable", "failed", "old profile", "different source"])
+@pytest.mark.parametrize("resume", [
+    "reviewable", "failed", "old profile", "different bytes", "different artifact", "duplicate page",
+])
 def test_rulebook_resume_preflights_receipts_before_provider_dispatch(resume, tmp_path, monkeypatch):
     from hashlib import sha256
     from types import SimpleNamespace
@@ -233,14 +235,15 @@ def test_rulebook_resume_preflights_receipts_before_provider_dispatch(resume, tm
 
     pages = [packet(page) for page in (1, 2)]
     inputs = tmp_path / "source.json"
-    inputs.write_text(json.dumps(pages))
+    inputs.write_text(json.dumps([*pages, pages[0]] if resume == "duplicate page" else pages))
     initial = tmp_path / "initial"
     initial.mkdir()
     previous = initial / "page-002.json"
     previous.write_text(json.dumps(dict(
         status="failed" if resume == "failed" else "reviewable",
         profile="rulebook_pilot@0.1" if resume == "old profile" else pilot.PROFILE.qualified_id,
-        source_sha256=pages[0 if resume == "different source" else 1]["source_sha256"],
+        source_artifact_id=pages[0 if resume == "different artifact" else 1]["source_artifact_id"],
+        source_sha256=pages[0 if resume == "different bytes" else 1]["source_sha256"],
     )))
 
     def pilot_options(parser):
@@ -258,7 +261,7 @@ def test_rulebook_resume_preflights_receipts_before_provider_dispatch(resume, tm
     monkeypatch.setattr(pilot, "_register_page_source", lambda *args: None)
     monkeypatch.setattr(pilot, "run_production_extraction", extract)
     monkeypatch.setattr("sys.argv", ["rules_pilot_graph"])
-    if resume in {"old profile", "different source"}:
+    if resume not in {"reviewable", "failed"}:
         with pytest.raises(SystemExit) as caught:
             pilot.main()
         assert caught.value.code == 2 and checked == []
