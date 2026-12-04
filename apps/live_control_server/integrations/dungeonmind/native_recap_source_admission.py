@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from hashlib import sha256
-from itertools import islice
+from itertools import chain, islice
 
 from dungeonmind.application.vnext import (
     open_admitted_native_text,
@@ -44,18 +44,12 @@ from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_des
 CLASSIFICATION = "dungeonbuddy.source:session_recap"
 
 
-def _recap_passage_spans(markdown, body):
+def _recap_passage_spans(markdown, body, sections, body_start):
     """Build exact searchable subranges while the publisher owns the source."""
-    if len(body) > MAX_NATIVE_TEXT_BYTES or not markdown.strip():
-        return
-    end = 0
-    for label, _, _, char_start, char_end, planned in iter_section_ranges(
-        markdown, selector_policy=RECAP_AUTHORITY_SELECTOR,
-    ):
+    end = body_start
+    for _, _, _, char_start, char_end, planned in sections:
         start = end
         end = start + len(markdown[char_start:char_end].encode())
-        if start == 0 and label == FRONTMATTER_LABEL:
-            continue
         while start < end:
             stop = min(end, start + MAX_NATIVE_TEXT_PASSAGE_BYTES)
             if stop < end:
@@ -84,8 +78,21 @@ def _recap_passage_spans(markdown, body):
 
 
 def _recap_source_spans(markdown, body, body_sha256):
-    # Read one extra candidate to distinguish a full publication from a cap.
-    candidates = list(islice(_recap_passage_spans(markdown, body), MAX_NATIVE_TEXT_SPANS))
+    body_start = 0
+    candidates = []
+    if len(body) <= MAX_NATIVE_TEXT_BYTES and markdown.strip():
+        sections = iter_section_ranges(markdown, selector_policy=RECAP_AUTHORITY_SELECTOR)
+        first = next(sections, None)
+        if first is not None:
+            label, _, _, _, char_end, _ = first
+            if label == FRONTMATTER_LABEL:
+                body_start = len(markdown[:char_end].encode())
+            else:
+                sections = chain((first,), sections)
+        # Read one extra candidate to distinguish a full publication from a cap.
+        candidates = list(islice(
+            _recap_passage_spans(markdown, body, sections, body_start), MAX_NATIVE_TEXT_SPANS,
+        ))
     complete = 0 < len(candidates) < MAX_NATIVE_TEXT_SPANS
     return [
         NativeTextEvidenceSpanRequestV1(
@@ -94,10 +101,20 @@ def _recap_source_spans(markdown, body, body_sha256):
             start_byte=0,
             end_byte=len(body),
             expected_slice_sha256=body_sha256,
-            domain_metadata=[DomainMetadataEntry(
-                schema_term="dungeonbuddy.domain_metadata:world_context_v1",
-                payload={"context_type": "recap_passage_coverage", "complete": complete},
-            )],
+            domain_metadata=[
+                DomainMetadataEntry(
+                    schema_term="dungeonbuddy.domain_metadata:world_context_v1",
+                    payload={"context_type": "recap_passage_coverage", "complete": complete},
+                ),
+                DomainMetadataEntry(
+                    schema_term="dungeonbuddy.domain_metadata:world_context_v1",
+                    payload={
+                        "context_type": "recap_substantive_extent_v1",
+                        "body_sha256": body_sha256, "body_bytes": len(body),
+                        "substantive_start_byte": body_start,
+                    },
+                ),
+            ],
         ),
         *candidates[:MAX_NATIVE_TEXT_SPANS - 1],
     ]

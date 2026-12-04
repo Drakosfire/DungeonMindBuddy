@@ -63,6 +63,17 @@ evidence, record partial coverage and keep the highest-value eligible support.
 Pin the numeric limits in the implementation PR against the named regression
 cases and retained evidence requirements.
 
+Deliver the publication basis first. Calculate the substantive start with the
+existing recap parser while exact bytes are already in memory. Seal the byte
+start, stored length, and content digest in verified Graph evidence for that
+source revision. Passage publication completeness is a separate fact. Prepare
+the same extent for existing revisions and check coverage before switching the
+reader. Reject an unknown or conflicting basis as partial. The automatic
+reader must use the loaded proof metadata and the existing pre-transfer check.
+It must add zero Core reads, whole-body hashes, or App writes per turn. Check
+whether eligible recovery can cross prior acquisitions and preserve the
+allowance at that boundary if it can.
+
 Qualify the Session 16 single span, the Session 14 adjacent ranges, and a mixed
 source-and-Graph case where either path alone fits and their union exceeds the
 limit. Verify exact surviving citations, the existing Q04/Q09 evidence checks,
