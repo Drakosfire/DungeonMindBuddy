@@ -2446,7 +2446,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     });
     await waitFor(() => expect(performance.getEntriesByName("buddy-reply:build:first-reply-render")).toHaveLength(1));
 
-    expect(screen.getByText("A lantern lights the path").closest(".world-plan-agent-conversation__message--assistant")).toBe(preview);
+    expect((await screen.findByText("A lantern lights the path")).closest(".world-plan-agent-conversation__message--assistant")).toBe(preview);
     const viewport = screen.getByLabelText("Conversation messages");
     if (arrival === "disconnect with scrollback") {
       Object.defineProperty(viewport, "scrollHeight", {value: 900});
@@ -2666,7 +2666,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       await waitFor(() => expect(viewport.scrollTop).toBe(310));
     }
     await act(async () => reply?.({kind:"text",sequence:2,text:" lights the path."}));
-    expect(screen.getByText(phrase).closest(`[data-${surface}-reply-preview]`)).toBe(preview);
+    expect((await screen.findByText(phrase)).closest(`[data-${surface}-reply-preview]`)).toBe(preview);
 
     const saved = request.surface.surface_id === "plan"
       ? planResponse(request as WorldPlanAgentTurnRequestV1)

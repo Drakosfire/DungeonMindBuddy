@@ -59,6 +59,7 @@ import { BuildSavedSectionEvidence, isSavedSectionTargets } from "./BuildSavedSe
 import { BuildSourcePassageEvidence, isBuildSourceCompletion, isSurfaceSourceCompletion } from "./BuildSourcePassageEvidence";
 import { useBuildCompose } from "./BuildComposeProposal";
 import { positionLatestAssistantReply } from "./conversationReplyPosition";
+import { createReplyProsePaintBuffer } from "./replyProsePaintBuffer";
 import { LoadedWorldGraphExplorer } from "../../graphLens/LoadedWorldGraphExplorer";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -4551,6 +4552,12 @@ export function WorldPlanAgentConversation({
     if (observeProse) {
       replyProseObserver.current = {token, scopeKey: originScopeKey, conversationId: originConversationId};
     }
+    const canPresentProse = () => isCurrent() && surfaceVisibleRef.current && replyProseObserver.current?.token === token
+      && latestRef.current.presentationFenceKey === submittedPresentationFenceKey
+      && (historySnapshotRef.current?.conversation_id ?? null) === originConversationId;
+    const prosePaint = observeProse ? createReplyProsePaintBuffer(delta => {
+      if (canPresentProse()) appendReplyProse("plan", originScopeKey, originConversationId, envelope.request.turn_id, delta);
+    }) : null;
     try {
       let idempotencyKey: string | null = null;
       if (timing) timing.conversationId = originConversationId;
@@ -4567,16 +4574,14 @@ export function WorldPlanAgentConversation({
           scopeKey: originScopeKey, conversationId: originConversationId, turnId: envelope.request.turn_id, surface: "plan", idempotencyKey,
           frames: [...(current?.turnId === envelope.request.turn_id && !current.interrupted ? current.frames : []), ...frames],
         }));
-      }, observeReplyTransport(timing), observeProse ? event => {
-        if (!isCurrent() || !surfaceVisibleRef.current || replyProseObserver.current?.token !== token
-          || latestRef.current.presentationFenceKey !== submittedPresentationFenceKey
-          || (historySnapshotRef.current?.conversation_id ?? null) !== originConversationId) return;
+      }, observeReplyTransport(timing), prosePaint ? event => {
+        if (!canPresentProse()) return;
         if (event.kind === "context_ready") {
           timing?.mark("context-ready");
           return;
         }
         if (event.text.trim()) streamedPlanTurn.current = envelope.request.turn_id;
-        appendReplyProse("plan", originScopeKey, originConversationId, envelope.request.turn_id, event);
+        prosePaint.append(event);
       } : undefined);
       // The captured request is authoritative even when this SPA component has unmounted.
       const validation = await validateWorldPlanResponse(response, envelope.request);
@@ -4672,6 +4677,7 @@ export function WorldPlanAgentConversation({
         setError(graphNotice);
       }
     } finally {
+      prosePaint?.close(keepPreviewUntilHistory);
       if (replyProseObserver.current?.token === token) replyProseObserver.current = null;
       if (observeProse && !keepPreviewUntilHistory) {
         setReplyProse(current => current?.turnId !== envelope.request.turn_id ? current
@@ -5145,6 +5151,15 @@ export function WorldPlanAgentConversation({
     if (observeProse) {
       replyProseObserver.current = {token, scopeKey, conversationId: originConversationId, runFence};
     }
+    const ownsRetrievalObservation = () => requestOwner.owns(token) && latestRef.current.mounted
+      && latestRef.current.verifiedWorldId === request.owner_scope.world_id && surfaceVisibleRef.current
+      && (historySnapshotRef.current?.conversation_id ?? null) === originConversationId;
+    const canPresentProse = () => ownsRetrievalObservation() && replyProseObserver.current?.token === token
+      && (replySurface !== "play" || (timing && replyTiming.current === timing
+        && latestRef.current.playRunFence === runFence));
+    const prosePaint = observeProse ? createReplyProsePaintBuffer(delta => {
+      if (canPresentProse()) appendReplyProse(replySurface, scopeKey, originConversationId, request.turn_id, delta, runFence);
+    }) : null;
     let constructionRetired=false;
     let retrievalInterrupted = false;
     let replyDelivered = false;
@@ -5168,9 +5183,6 @@ export function WorldPlanAgentConversation({
         if (timing) timing.idempotencyKey = key;
         setSubmittedMessage(current => current?.id === request.turn_id ? {...current, idempotencyKey: key} : current);
       });
-      const ownsRetrievalObservation = () => requestOwner.owns(token) && latestRef.current.mounted
-        && latestRef.current.verifiedWorldId === request.owner_scope.world_id && surfaceVisibleRef.current
-        && (historySnapshotRef.current?.conversation_id ?? null) === originConversationId;
       const observeRetrieval = (frames: RetrievalFrame[]) => {
         if (!ownsRetrievalObservation()) return;
         setPendingRetrieval(current => ({
@@ -5180,9 +5192,7 @@ export function WorldPlanAgentConversation({
         }));
       };
       const observeReply = (event: import("../../api/buildConstructionStream").BuildReplyEvent) => {
-        if (!ownsRetrievalObservation() || replyProseObserver.current?.token !== token
-          || (replySurface === "play" && (!timing || replyTiming.current !== timing
-            || latestRef.current.playRunFence !== runFence))) return;
+        if (!canPresentProse()) return;
         if (event.kind === "context_ready") {
           timing?.mark("context-ready");
           return;
@@ -5191,7 +5201,7 @@ export function WorldPlanAgentConversation({
           if (replySurface === "build") receivedBuildProse = true;
           else receivedPlayProse = true;
         }
-        appendReplyProse(replySurface, scopeKey, originConversationId, request.turn_id, event, runFence);
+        prosePaint?.append(event);
       };
       const response = await (request.primary_work.kind === "build"
         ? postWorldBuildAgentTurn(request as WorldBuildAgentTurnRequestV1, progress=>{
@@ -5380,6 +5390,7 @@ export function WorldPlanAgentConversation({
       setError(checking ? null : notice);
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
     } finally {
+      prosePaint?.close(keepBuildPreviewUntilHistory || keepPlayPreview);
       if (replyProseObserver.current?.token === token) replyProseObserver.current = null;
       if (observeProse && !keepBuildPreviewUntilHistory && !keepPlayPreview) {
         setReplyProse(current => current?.turnId !== request.turn_id ? current
