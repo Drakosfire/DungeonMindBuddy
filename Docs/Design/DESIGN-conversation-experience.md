@@ -16,7 +16,7 @@ The composer has one primary Send action. The surface supplies the active work o
 | Plan | The session preparation document and relevant selection | A streamed Ask can show retrieval. Answer prose arrives with the completed result or saved history. |
 | Play | The admitted run and its session context | A streamed question can show retrieval. The completed answer becomes readable through the terminal or history path. |
 | Index | The Index question and its context | Its separate Ask controller waits for a JSON response. |
-| Hosted guest | The capabilities of the guest surface | The configured guest transport uses JSON. A guest can receive a complete reply without observing intermediate events. |
+| Hosted guest | No AI access | AI conversation is unavailable in guest sessions. |
 
 See the [world conversation host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx), [placement preference](../../apps/live-control-ui/src/ui/conversationPlacement.ts), [World turn transport](../../apps/live-control-ui/src/api/liveApi.ts), and [Index controller](../../apps/live-control-ui/src/agentInteraction/IndexAgentConversation.tsx).
 
@@ -56,6 +56,6 @@ The desired handoff keeps one assistant message anchored to its turn. The first 
 - Complete a turn while graph beats remain queued, after the last beat, with the trail collapsed, and while inspecting a node. Check focus, answer position, access to the trail, and the absence of duplicate user or assistant messages.
 - Follow the latest exchange, then repeat while scrolled back. Exercise a narrow side dock, bottom dock, and floating dock with a long answer. Check the first sentence stays readable and earlier history stays put until the reader chooses to jump.
 - Deliver history before the terminal and reverse the order. Disconnect after the first fragment, reload, and switch conversations during delivery. Verify one saved answer or an accurate recovery state, with no stale text in the destination and no automatic resend.
-- Exercise terminal-only guest and Index questions, an object-producing Build turn, keyboard inspection, and reduced motion. Check that status, evidence, and review controls correspond to the actual work performed.
+- Exercise terminal-only Index questions, an object-producing Build turn, keyboard inspection, and reduced motion. Check that status, evidence, and review controls correspond to the actual work performed.
 
 Existing [stream-reader tests](../../apps/live-control-ui/src/api/buildConstructionStream.test.ts), [graph playback tests](../../apps/live-control-ui/src/planSurface/components/BuddyLiveRetrieval.test.tsx), and [shared host integration tests](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx) cover parts of this sequence. The [browser timing recorder](../../apps/live-control-ui/src/agentInteraction/browserReplyTiming.ts) and [production retrieval evidence](../Reports/evidence/retrieval-live-published-terms-4ac985e2d8.json) help locate delays. A render mark alone cannot establish that text was visible in the reader’s viewport. Use a real send and observe the handoff for that claim.

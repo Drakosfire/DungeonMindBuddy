@@ -10,7 +10,7 @@ The [experience guide](DESIGN-conversation-experience.md) maps the current imple
 | **G2. Read while Buddy answers** | An eligible, sufficiently long discussion reply shows meaningful prose inside the visible transcript before completion. A later update extends that same message. A complete-only reply gives an accurate pending status and becomes readable when ready. |
 | **G3. Keep the reader’s place** | A reader following a long answer can keep reading the same sentence as formatting settles. A reader looking at an older exchange stays there until choosing to jump. Keyboard focus survives settlement. Screen readers receive a concise completion announcement and can navigate the answer without hearing every fragment. |
 | **G4. Trust the saved result** | The final message, citations, and review actions refer to the verified turn and its originating work. A citation opens its support. A proposal still requires its normal review and apply action. A disconnect, retry, or reload leads to one saved outcome or a clear recovery state. |
-| **G5. Continue the conversation** | After a follow-up, dock move, or return to a saved conversation, the GM can recover the relevant exchange. A new World or thread never inherits another turn’s provisional prose. Guest and Index flows remain intelligible when delivery is complete-only. |
+| **G5. Continue the conversation** | After a follow-up, dock move, or return to a saved conversation, the GM can recover the relevant exchange. A new World or thread never inherits another turn’s provisional prose. Index remains intelligible with complete-only delivery. Guests have no AI access. |
 
 ## Evidence that counts
 
