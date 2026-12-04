@@ -818,18 +818,48 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
     assert case.turn.status=='completed'
 
 
-def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(publication_lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize('boundary', ['fresh', 'retained-selection', 'before-search-grant', 'after-search-grant'])
+def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(
+    publication_lane, tmp_path, monkeypatch, boundary,
+):
     from application_state.agent_conversation.native_corpus import native_corpus_search_handle
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
     from tests.test_surface_native_build_ordinary import _fresh_case
 
     view = publication_lane.repo.open_native_source_view(publication_lane.world.world_id)
     install_recap_passage_reader(monkeypatch, type(view), [])
     capture_search = NativeBodyNavigation._capture_search
+    resumed = []
+
+    if boundary == 'retained-selection':
+        advance = PlanJevDriver._settled_build_arguments
+
+        def resume_without_volatile_dispatch(driver, previous):
+            if previous is not None and not resumed:
+                handles = previous.selection_event.selected_handles
+                if (any(h.startswith('native-object:') for h in handles)
+                        and any(h.startswith('native-corpus-search:') for h in handles)):
+                    resumed.append(previous.selection_event.event_id)
+                    return advance(driver, None)
+            return advance(driver, previous)
+
+        monkeypatch.setattr(PlanJevDriver, '_settled_build_arguments', resume_without_volatile_dispatch)
+    if boundary == 'before-search-grant':
+        commit = NativeBodyNavigation._commit
+
+        def fail_before_search_grant(nav, method, **fields):
+            if method == 'authorize_native_body_search':
+                raise ValueError('Synthetic failure before the mixed search grant')
+            return commit(nav, method, **fields)
+
+        monkeypatch.setattr(NativeBodyNavigation, '_commit', fail_before_search_grant)
 
     def capture_once(nav, grant, world_id, context):
         with pytest.raises(ValueError, match='search has an unresolved durable grant'):
             nav.offered()
+        if boundary == 'after-search-grant':
+            raise ValueError('Synthetic failure after the mixed search grant')
         capture_search(nav, grant, world_id, context)
         assert native_corpus_search_handle(grant.query_sha256) not in {row.handle for row in nav.offered()}
 
@@ -841,12 +871,27 @@ def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(publica
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, 'deferred_graph_citation', False, False, False,
         native_body='direct_support', direct_source='mixed', message='What connects A and B in the recaps?',
         dispatch=send, capture_pending=True)
-    assert case.response.status_code == 200, case.response.text
     events = case.turn.graph_context_execution.events
     selection = next(e for e in events if e.kind.startswith('native_retrieval_selected_'))
     assert any(handle.startswith('native-object:') for handle in selection.selected_handles)
     assert any(handle.startswith('native-corpus-search:') for handle in selection.selected_handles)
-    search_grant, = [e for e in events if e.kind == 'native_body_search_authorized_v1']
+    grants = [e for e in events if e.kind == 'native_body_search_authorized_v1']
+    if boundary in ('before-search-grant', 'after-search-grant'):
+        assert case.response.status_code == 503 and case.turn.status == 'interrupted'
+        assert len(grants) == (boundary == 'after-search-grant')
+        assert not any(e.kind in ('native_body_search_observed_v1', 'native_plan_assertion_read_authorized_v1',
+                                  'native_direct_source_authorized_v1') for e in events)
+        assert not case.writer.calls
+        provider_calls = len(case.decisions.calls)
+        response = case.client.post('/api/live/agent/turn', json=case.request)
+        assert response.status_code in (409, 503) and len(case.decisions.calls) == provider_calls
+        retained = case.writer.adapter.service.inspect_turn(world_id=case.world, turn_id=case.turn.turn_id)
+        assert retained.graph_context_execution.events == events
+        return
+    assert case.response.status_code == 200, case.response.text
+    if boundary == 'retained-selection':
+        assert resumed == [selection.event_id]
+    search_grant, = grants
     search_observation, = [e for e in events if e.kind == 'native_body_search_observed_v1']
     graph_grant = next(e for e in events if e.kind == 'native_plan_assertion_read_authorized_v1')
     direct_grant = next(e for e in events if e.kind == 'native_direct_source_authorized_v1')

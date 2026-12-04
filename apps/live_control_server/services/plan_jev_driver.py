@@ -851,7 +851,10 @@ class PlanJevDriver:
         source_view = self.native_sources.projection_view() if isinstance(self.native_sources, NativeBodyNavigation) else None
         examined.extend(self.native_sources.examined(view=source_view) if source_view is not None
                         else self.native_sources.examined())
-        from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
+        from application_state.agent_conversation.native_plan_assertions import (
+            NativeGraphQueryV4, NativePlanAssertionReadAuthorizedV1, object_record_catalog,
+        )
+        from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadAuthorizedV1
         query = getattr(self.adapter, 'native_query', None)
         object_catalog = None
         if isinstance(query, NativeGraphQueryV4):
@@ -945,8 +948,11 @@ class PlanJevDriver:
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.
             eligible_reads = native_offers - settled - metadata
+            graph_started = previous is None and any(isinstance(
+                event, (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1),
+            ) for event in execution.events[selected.sequence + 1:])
             before_graph = (selected_search_before_graph(selected.selected_handles, eligible_reads, sources.select)
-                            if previous is not None else None)
+                            if not graph_started else None)
             read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog,
                 before_first_grant=before_graph)
             for batch in selected_corpus_batches(selected.selected_handles, eligible_reads):

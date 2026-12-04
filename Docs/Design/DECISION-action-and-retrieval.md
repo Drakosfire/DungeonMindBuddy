@@ -93,7 +93,9 @@ On the held recap-cap candidate, when an acknowledged ballot selects both a
 fresh corpus search and fresh native Graph records, settle that search before
 issuing the first Graph grant. Both reads keep their own grant and observation.
 Previously settled choices and request-owned opening discovery retain their
-existing owners. Retain partial results and verify both kinds of evidence in
+existing owners. A retained mixed selection keeps search-first ordering until
+it has a durable Graph grant. An unresolved grant still prevents reopening.
+Retain partial results and verify both kinds of evidence in
 the final packet. [Held mixed-ballot allocation](../Reports/REPORT-retrieval-rebuilds.md#account-for-what-the-pre-search-reads-contribute)
 Count acquired recap bytes across all source and Graph reads in the
 turn. Qualify evidence survival and exact reopening as well as the removed
