@@ -19,7 +19,7 @@ from .native_corpus import (
     NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled, validate_request_source_search,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySectionMatchV1,
     NativeEventPassageOfferV1, NativeEventPassageProjectionV1,
-    build_native_body_catalog, native_corpus_search_handle, native_body_handle,
+    build_native_body_catalog, is_corpus_metadata_section, native_corpus_search_handle, native_body_handle,
     plan_opening_excludes_corpus_discovery,
     native_full_document_handle, select_native_full_document, select_native_body_excerpt, selected_batch_covering_reads,
 )
@@ -325,6 +325,8 @@ def authorize_request_source_search_locked(turn, *, event_id):
 
 
 def _event_passage_projection(capture, catalogs):
+    from .native_source_catalog import RECAP_AUTHORITY_SELECTOR
+
     result = capture.event_passages
     authority = capture.authority
     if result is None or (result.graph_revision_id, result.source_authority_epoch) != (
@@ -336,6 +338,7 @@ def _event_passage_projection(capture, catalogs):
     }
     passages = []
     bodies = {}
+    complete = result.complete
     for row in result.passages:
         key = (row.source_artifact_id, row.source_revision_id)
         catalog = by_source.get(key)
@@ -350,20 +353,26 @@ def _event_passage_projection(capture, catalogs):
             return None
         section = next((section for section in catalog.sections
             if section.byte_start <= start < end <= section.byte_end
+            and not is_corpus_metadata_section(catalog, section)
             and (section.byte_start != 0 or section.byte_end != catalog.body_bytes)), None)
         if section is not None:
             passages.append(NativeEventPassageOfferV1(
                 catalog_sha256=catalog.catalog_sha256, section_id=section.section_id,
                 label=row.label, start_byte=start, end_byte=end, slice_sha256=row.slice_sha256,
             ))
+        elif catalog.selector_policy == RECAP_AUTHORITY_SELECTOR:
+            # A verified span can cross the new geometry. Keep ordinary offers
+            # and record partial nomination instead of widening the read.
+            complete = False
     return NativeEventPassageProjectionV1(
-        graph_revision_id=result.graph_revision_id, complete=result.complete, passages=tuple(passages),
+        graph_revision_id=result.graph_revision_id, complete=complete, passages=tuple(passages),
     )
 
 
-def score_native_body_search(capture, authority, user_text):
+def score_native_body_search(capture, authority, user_text, *, retained_catalogs=()):
     """Build the ordinary lexical ballot inputs from admitted source bodies."""
     from .corpus_source_search import terms
+    from .native_source_catalog import RECAP_AUTHORITY_SELECTOR, SELECTOR
 
     from collections import Counter
     from math import log1p
@@ -373,12 +382,24 @@ def score_native_body_search(capture, authority, user_text):
     query = set(terms(user_text))
     frequency = Counter()
     eligible_count = 0
+    retained_selectors = {
+        (row.source.artifact.source_artifact_id, row.source.revision.source_revision_id): row.selector_policy
+        for row in retained_catalogs
+    }
     for member in capture.members:
-        key = (member.artifact.source_artifact_id, member.revision.source_revision_id)
+        artifact = member.artifact
+        key = (artifact.source_artifact_id, member.revision.source_revision_id)
         body = capture.bodies[key]
-        catalog = build_native_body_catalog(authority, member, body)
+        selector = retained_selectors.get(key)
+        if selector is None:
+            selector = (RECAP_AUTHORITY_SELECTOR
+                        if artifact.source_classification == "dungeonbuddy.source:session_recap"
+                        else SELECTOR)
+        catalog = build_native_body_catalog(authority, member, body, selector_policy=selector)
         catalogs.append(catalog)
         for section in catalog.sections:
+            if is_corpus_metadata_section(catalog, section):
+                continue
             words = Counter(re.findall(r"\w+", body[section.char_start:section.char_end].casefold()))
             matched = tuple(sorted(query & words.keys()))
             eligible = section.byte_start != 0 or section.byte_end != catalog.body_bytes
@@ -439,11 +460,12 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
         raise ValueError("Native source capture differs from its frozen authority")
     catalog_authority = capture.authority if pending else authority
     prepared = capture.lexical_search
-    if (prepared is not None and catalog_authority == capture.authority
+    if (prior is None and prepared is not None and catalog_authority == capture.authority
             and prepared[0] == sha256(turn.user_text.encode()).hexdigest()):
         _, catalogs, matches = prepared
     else:
-        catalogs, matches = score_native_body_search(capture, catalog_authority, turn.user_text)
+        catalogs, matches = score_native_body_search(capture, catalog_authority, turn.user_text,
+            retained_catalogs=prior.catalogs if prior is not None else ())
     result = NativeBodySearchObservedV1(event_id=event_id,
         sequence=len(execution.events) if prior is None else prior.sequence,
         authorization_event_id=grant.event_id, catalogs=tuple(catalogs), matches=tuple(matches),

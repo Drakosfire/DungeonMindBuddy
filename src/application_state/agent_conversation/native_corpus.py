@@ -137,7 +137,7 @@ class NativeCorpusCatalogV1(Strict):
     schema_version: Literal["dmb_native_body_catalog_v1"] = "dmb_native_body_catalog_v1"
     authority: NativeCorpusAuthorityV1
     source: NativeCorpusMemberV1
-    selector_policy: Literal["markdown_sections_v1"] = "markdown_sections_v1"
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4"] = "markdown_sections_v1"
     sections: tuple[NativeCorpusSectionV1, ...]
     body_chars: int = Field(gt=0, strict=True)
     body_bytes: int = Field(gt=0, strict=True)
@@ -180,7 +180,7 @@ class NativeCorpusExcerptV1(Strict):
     """Selected body text; neither an APP source nor an admitted assertion span."""
     schema_version: Literal["dmb_native_body_excerpt_v1"] = "dmb_native_body_excerpt_v1"
     catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    selector_policy: Literal["markdown_sections_v1", "native_full_document_v1"]
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "native_full_document_v1"]
     section: NativeCorpusSectionV1
     text: str = Field(min_length=1)
     excerpt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -205,14 +205,14 @@ class NativeCorpusExcerptV1(Strict):
         return self
 
 
-def build_native_body_catalog(authority, source, markdown):
+def build_native_body_catalog(authority, source, markdown, *, selector_policy="markdown_sections_v1"):
     """Reuse the existing Markdown selector over a verified native source body."""
     from .native_source_catalog import section_catalog
     source.verify_body(markdown)
     artifact, revision = source.artifact, source.revision
     selected = section_catalog(markdown, source_artifact_id=artifact.source_artifact_id,
         native_source_revision_id=revision.source_revision_id,
-        content_sha256=revision.content_sha256)
+        content_sha256=revision.content_sha256, selector_policy=selector_policy)
     sections, cursor = [], 0
     for row in selected:
         end = cursor + len(markdown[row.char_start:row.char_end].encode("utf-8"))
@@ -220,19 +220,34 @@ def build_native_body_catalog(authority, source, markdown):
         cursor = end
     payload = dict(schema_version="dmb_native_body_catalog_v1",
         authority=authority.model_dump(mode="json"), source=source.model_dump(mode="json"),
-        selector_policy="markdown_sections_v1", sections=sections,
+        selector_policy=selector_policy, sections=sections,
         body_chars=len(markdown), body_bytes=len(markdown.encode("utf-8")))
     return NativeCorpusCatalogV1.model_validate(payload | {
         "catalog_sha256": sha256(canonical(payload).encode()).hexdigest()})
 
 
+def is_corpus_metadata_section(catalog, section):
+    from .native_source_catalog import FRONTMATTER_LABEL, RECAP_AUTHORITY_SELECTOR
+
+    return (catalog.selector_policy == RECAP_AUTHORITY_SELECTOR
+            and section.byte_start == 0 and section.label == FRONTMATTER_LABEL)
+
+
 def _recap_planning_ranges(catalog, markdown, section):
-    if catalog.source.session_scope == "unestablished":
+    from .native_source_catalog import RECAP_AUTHORITY_SELECTOR
+
+    if catalog.source.session_scope == "unestablished" and catalog.selector_policy != RECAP_AUTHORITY_SELECTOR:
         return None
     from graph_memory.extraction.recap_source_authority import recap_planning_lines
 
+    first_section = catalog.sections[0]
+    skip_lines = 0
+    if is_corpus_metadata_section(catalog, first_section):
+        markdown = markdown[first_section.char_end:]
+        skip_lines = first_section.line_end
     ranges = []
-    for line in sorted(recap_planning_lines(markdown)):
+    for body_line in sorted(recap_planning_lines(markdown)):
+        line = body_line + skip_lines
         if section.line_start <= line <= section.line_end:
             if ranges and ranges[-1][1] + 1 == line:
                 ranges[-1] = (ranges[-1][0], line)
@@ -243,17 +258,20 @@ def _recap_planning_ranges(catalog, markdown, section):
 
 def select_native_body_excerpt(catalog, markdown, section_id):
     """Revalidate the source and catalog before selecting any writer text."""
-    actual = build_native_body_catalog(catalog.authority, catalog.source, markdown)
+    actual = build_native_body_catalog(catalog.authority, catalog.source, markdown,
+        selector_policy=catalog.selector_policy)
     if actual != catalog:
         raise ValueError("Native catalog differs from the exact source body")
     section = next((row for row in catalog.sections if row.section_id == section_id), None)
     if section is None:
         raise ValueError("Selected native body section is not in its catalog")
+    if is_corpus_metadata_section(catalog, section):
+        raise ValueError("Recap metadata is outside passage selection")
     if section.byte_start == 0 and section.byte_end == catalog.body_bytes:
         raise ValueError("An explicit full-document decision is required for whole-body exposure")
     text = markdown[section.char_start:section.char_end]
     return NativeCorpusExcerptV1(catalog_sha256=catalog.catalog_sha256,
-        selector_policy="markdown_sections_v1", section=section,
+        selector_policy=catalog.selector_policy, section=section,
         text=text, excerpt_sha256=sha256(text.encode()).hexdigest(),
         planning_ranges=_recap_planning_ranges(catalog, markdown, section))
 
@@ -296,7 +314,8 @@ def full_document_section(catalog):
 
 def select_native_full_document(catalog, markdown):
     """Only the explicit full-document action may call this producing selector."""
-    if build_native_body_catalog(catalog.authority, catalog.source, markdown) != catalog:
+    if build_native_body_catalog(catalog.authority, catalog.source, markdown,
+            selector_policy=catalog.selector_policy) != catalog:
         raise ValueError("Native catalog differs from the exact source body")
     return _project_native_full_document(catalog, markdown)
 
@@ -517,7 +536,8 @@ class NativeBodySearchObservedV1(NativeBodyEvent):
         if projection is None:
             return self
         sections = {(catalog.catalog_sha256, section.section_id): section
-                    for catalog in self.catalogs for section in catalog.sections}
+                    for catalog in self.catalogs for section in catalog.sections
+                    if not is_corpus_metadata_section(catalog, section)}
         for passage in projection.passages:
             section = sections.get((passage.catalog_sha256, passage.section_id))
             if section is None or not (
@@ -777,7 +797,8 @@ def validate_native_body_events(execution):
                 if not same_authority or pair in pairs:
                     raise ValueError("Native search repeated or changed its source authority")
                 pairs.add(pair)
-                catalogs[catalog.catalog_sha256] = {section.section_id for section in catalog.sections}
+                catalogs[catalog.catalog_sha256] = {section.section_id for section in catalog.sections
+                    if not is_corpus_metadata_section(catalog, section)}
             matches = [(row.catalog_sha256, row.section_id) for row in event.matches]
             if len(matches) != len(set(matches)) or any(
                     sid not in catalogs.get(cid, set()) for cid, sid in matches):
@@ -805,10 +826,11 @@ def validate_native_body_events(execution):
                 full = authorized.retrieval_kind == "full_document"
                 section = full_document_section(catalog) if full else next(
                     row for row in catalog.sections if row.section_id == authorized.section_id)
-                expected_policy = "native_full_document_v1" if full else "markdown_sections_v1"
+                expected_policy = "native_full_document_v1" if full else catalog.selector_policy
                 if (event.excerpt.catalog_sha256 != catalog.catalog_sha256 or event.excerpt.section != section
                         or event.excerpt.selector_policy != expected_policy
-                        or not full and section.byte_start == 0 and section.byte_end == catalog.body_bytes):
+                        or not full and (is_corpus_metadata_section(catalog, section)
+                                         or section.byte_start == 0 and section.byte_end == catalog.body_bytes)):
                     raise ValueError("Native body text differs from its explicitly authorized extent")
             reads[event.event_id] = event
         elif isinstance(event, NativeBodyProviderIncludedV1):
