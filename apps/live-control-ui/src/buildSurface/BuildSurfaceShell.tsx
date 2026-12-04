@@ -10,7 +10,9 @@ import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import type { JSONContent } from "@tiptap/core";
 import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { SurfaceContextAction, SurfaceContextStatus } from "../surfaceInteraction/contextHost";
 
 import { DocumentConversationDock, type PlanConversationPresentationHosts } from "../planSurface/components/PlanConversationDockAdapter";
 import { usePublishWorldBuildConversation, type SavedWorldBuildConversationContext } from "../agentInteraction/WorldAgentConversation";
@@ -187,13 +189,15 @@ function BuildConversationBinding({ source, hosts, composeBridge }: { source: Sa
 }
 
 /** An editable local draft until the creator chooses to save it in a World. */
-export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, focusTitle = false }: {
+export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, focusTitle = false, actionsHost }: {
   loadStatus: "idle" | "loading" | "ready" | "empty" | "error";
   saving: boolean;
   worldId: string | null;
   draftScope: string;
   focusTitle?: boolean;
+  actionsHost: HTMLDivElement | null;
 }) {
+  const formId = useId();
   const isLoading = loadStatus === "idle" || loadStatus === "loading";
   const storageKey = buildUnsavedStarterPrefix + draftScope;
   const [draft, setDraft] = useState<BuildStarterDraft>(() => {
@@ -242,23 +246,13 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
         aria-label="New Build page" aria-busy={isLoading || saving}>
         {loadStatus === "error" && <p role="alert">The requested page couldn’t open. You can write a new page or open a saved one.</p>}
         {isLoading && <p role="status">Opening page…</p>}
-        <form className="build-starter-form" onSubmit={event => {
+        <form id={formId} className="build-starter-form" onSubmit={event => {
           event.preventDefault();
           if (canSave && !isLoading && !saving) requestBuildStudioAction({ kind: "save-draft", draft: draftRef.current, worldId });
         }}>
           <input type="text" aria-label="Page title" className="build-starter-title"
             placeholder="Give this page a title" value={draft.title} disabled={isLoading || saving} autoFocus={focusTitle}
             onChange={event => updateDraft({ title: event.target.value })} />
-          <footer className="build-starter-actions">
-            <button type="submit" className="build-studio-start" disabled={!canSave || isLoading || saving}>
-              {saving ? "Creating page…" : "Save page"}
-            </button>
-            <button type="button" onClick={() => requestBuildStudioAction("open")} disabled={saving}>Open a saved page</button>
-            <button type="button" onClick={() => requestBuildStudioAction("import")} disabled={saving}>Bring existing notes</button>
-            {changed && <button type="button" disabled={isLoading || saving} onClick={discardDraft}>Delete draft</button>}
-            {changed && <span role="status">{browserStorageUnavailable ? "Unsaved. Browser draft recovery is unavailable." : "Draft on this device"}</span>}
-          </footer>
-          {discardError && <p role="alert">The browser couldn’t delete this draft. Your text is still here.</p>}
           <div className="build-starter-body" data-empty={!hasBody}>
             {!hasBody && <span aria-hidden="true">Start with a spark. What does the party notice first?</span>}
             <MarkdownEditorCore content={draft.content} documentKey={resetGeneration} editable={!isLoading && !saving}
@@ -275,6 +269,16 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
 
   return (
     <div className="build-workspace-projection">
+      {actionsHost && createPortal(<>
+        <SurfaceContextAction type="submit" form={formId} disabled={!canSave || isLoading || saving}>
+          {saving ? "Creating page…" : "Save page"}
+        </SurfaceContextAction>
+        {changed && <SurfaceContextAction disabled={isLoading || saving} onClick={discardDraft}>Delete draft</SurfaceContextAction>}
+        {changed && <SurfaceContextStatus tone={browserStorageUnavailable ? "warning" : "neutral"}>
+          <span role="status">{browserStorageUnavailable ? "Unsaved. Browser draft recovery is unavailable." : "Draft on this device"}</span>
+        </SurfaceContextStatus>}
+        {discardError && <SurfaceContextStatus tone="error"><span role="alert">The browser couldn’t delete this draft. Your text is still here.</span></SurfaceContextStatus>}
+      </>, actionsHost)}
       <DocumentConversationDock surface="build" contextLabel="Worldbuilding source" reader={reader}>
         {hosts => <BuildConversationBinding source={null} hosts={hosts} />}
       </DocumentConversationDock>

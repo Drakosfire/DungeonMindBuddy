@@ -7,7 +7,7 @@ export interface BuildStarterDraft {
   content: JSONContent;
   storageKey: string;
 }
-export type BuildStudioAction = "import" | "open" | "image"
+export type BuildStudioAction = "image"
   | { kind: "save-draft"; draft: BuildStarterDraft; worldId: string | null };
 export function requestBuildStudioAction(action: BuildStudioAction) {
   window.dispatchEvent(new CustomEvent(BUILD_STUDIO_ACTION, { detail: action }));

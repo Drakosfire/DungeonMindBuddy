@@ -289,12 +289,11 @@ describe("BuildSurfacePage", () => {
     expect(landing.closest(".build-surface-shell")).toBe(landing);
     expect(landing.closest('[data-document-surface="build"]')).not.toBeNull();
     expect(await within(landing).findByRole("textbox", { name: "Page text" })).toHaveAttribute("contenteditable", "true");
-    expect(within(landing).getByRole("button", { name: "Save page" })).toBeEnabled();
-    expect(within(landing).getByRole("button", { name: "Open a saved page" })).toBeInTheDocument();
-    expect(within(landing).getByRole("button", { name: "Bring existing notes" })).toBeInTheDocument();
+    expect(within(landing).queryByRole("button", { name: /save page|open (a saved page|document)|bring existing notes|import source|delete draft/i })).not.toBeInTheDocument();
     expect(container.querySelector(".plan-conversation-dock")).toBeInTheDocument();
     expect(screen.queryByText("Page details")).not.toBeInTheDocument();
     const toolbar = within(screen.getByTestId("surface-context-host"));
+    expect(toolbar.getByRole("button", { name: "Save page" })).toBeEnabled();
     const navigation = within(screen.getByRole("navigation", { name: "Command board navigation" }));
     expect(toolbar.getByRole("button", { name: "New page" })).toBeInTheDocument();
     expect(toolbar.getByRole("button", { name: "Import source" })).toBeInTheDocument();
@@ -314,20 +313,25 @@ describe("BuildSurfacePage", () => {
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
   });
 
-  it("opens the centered document and import dialogs from the Build starter", async () => {
+  it("opens the centered document and import dialogs from the Build toolbar", async () => {
     const user = userEvent.setup();
     mockUntitledDraftCreate();
     renderBuildPage();
-    await user.click(await screen.findByRole("button", { name: "Open a saved page" }));
+    const toolbar = within(await screen.findByTestId("surface-context-host"));
+    const open = await toolbar.findByRole("button", { name: "Open document" });
+    await user.click(open);
     const picker = await screen.findByRole("dialog", { name: "Open document" });
     expect(picker).toHaveClass("build-document-picker");
     await user.click(within(picker).getByRole("button", { name: "Close document picker" }));
-    await user.click(screen.getByRole("button", { name: "Bring existing notes" }));
+    expect(open).toHaveFocus();
+    const importSource = toolbar.getByRole("button", { name: "Import source" });
+    await user.click(importSource);
     const importer = await screen.findByRole("dialog", { name: "Import source" });
     expect(importer).toHaveClass("build-document-picker");
     expect(within(importer).getByRole("textbox", { name: "Markdown" })).toBeInTheDocument();
     await user.click(within(importer).getByRole("button", { name: "Close import source" }));
     expect(importer).not.toBeInTheDocument();
+    expect(importSource).toHaveFocus();
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
   });
 
@@ -538,7 +542,11 @@ describe("BuildSurfacePage", () => {
     await user.type(within(page).getByRole("textbox", { name: "Page title" }), "Keep this draft");
     const editor = await within(page).findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
     act(() => { editor.editor.commands.insertContent("Keep this paragraph.", { updateSelection: false }); });
-    await user.click(within(page).getByRole("button", { name: "Save page", exact: true }));
+    const toolbar = within(screen.getByTestId("surface-context-host"));
+    expect(toolbar.getByText("Draft on this device")).toBeInTheDocument();
+    expect(toolbar.getByRole("button", { name: "Delete draft" })).toBeInTheDocument();
+    expect(within(page).queryByRole("button", { name: "Delete draft" })).not.toBeInTheDocument();
+    await user.click(toolbar.getByRole("button", { name: "Save page", exact: true }));
     const form = await screen.findByTestId("build-document-create-form");
     await user.selectOptions(within(form).getByTestId("build-document-create-destination"), "campaign:longmont-c2");
 
