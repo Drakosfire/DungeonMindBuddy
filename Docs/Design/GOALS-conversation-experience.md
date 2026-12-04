@@ -1,0 +1,19 @@
+# Goals for the Buddy conversation
+
+A GM should be able to send a question, read the first useful sentence as soon as Buddy can safely show it, and act on the saved answer without losing their place. During Play, that sentence can be enough to keep a session moving. During Plan and Build, the GM also needs to check a citation or review a suggested edit against the work that prompted it.
+
+The [experience guide](DESIGN-conversation-experience.md) maps the current implementation. These goals define success for the [delivery roadmap](../Roadmaps/ROADMAP-conversation-experience.md). The conversation team owns the composer, transcript, prose delivery, reading position, and reconciliation with saved history. The graph crawl has a separate owner. The transcript must work whether activity is present, absent, or still running.
+
+| Goal | What success looks like at the screen |
+|---|---|
+| **G1. Send with confidence** | The GM can tell which World and work item the question concerns. One Send produces one visible user message. Acknowledgment appears while work is pending. Reopening the dock or moving between surfaces does not silently dispatch it again. |
+| **G2. Read while Buddy answers** | An eligible, sufficiently long discussion reply shows meaningful prose inside the visible transcript before completion. A later update extends that same message. A complete-only reply gives an accurate pending status and becomes readable when ready. |
+| **G3. Keep the reader’s place** | A reader following a long answer can keep reading the same sentence as formatting settles. A reader looking at an older exchange stays there until choosing to jump. Keyboard focus survives settlement. Screen readers receive a concise completion announcement and can navigate the answer without hearing every fragment. |
+| **G4. Trust the saved result** | The final message, citations, and review actions refer to the verified turn and its originating work. A citation opens its support. A proposal still requires its normal review and apply action. A disconnect, retry, or reload leads to one saved outcome or a clear recovery state. |
+| **G5. Continue the conversation** | After a follow-up, dock move, or return to a saved conversation, the GM can recover the relevant exchange. A new World or thread never inherits another turn’s provisional prose. Guest and Index flows remain intelligible when delivery is complete-only. |
+
+## Evidence that counts
+
+For each changed surface, use an ordinary Send in the signed-in hosted product with owned test data. Record release, surface, turn type, dock placement, and whether the reader was following the latest turn. Capture the first readable words within the viewport, a later visible update when eligible, terminal arrival, and the saved message. Note whether the first words arrived provisionally or through history. A received event or an attached DOM node alone cannot establish G2. Use focused controlled tests for arrival-order races and interruptions that are difficult to induce reliably live.
+
+Measure send-to-first-readable-text and send-to-saved-answer separately. Record missing observations and complete-only turns explicitly. Compare like requests and report sample count and spread before choosing a latency target. A faster first sentence only helps if the final answer, source support, and recovery behavior still satisfy G4.

@@ -4,6 +4,8 @@ Build, Plan, and Play give the GM one conversation in the context of their World
 
 This companion to the [surface interaction architecture](ARCHITECTURE-surface-interaction-layer.md) defines the reading and interaction experience. The delivery table records the implementation at `dc65f813fbc`. The turn lifecycle and acceptance scenarios below describe the design target, including gaps in the current implementation. The [surface contributor map](../Guides/GUIDE-surface-contributor-map.md) identifies the owners of the surrounding workspaces.
 
+The [conversation goals](GOALS-conversation-experience.md) and [delivery roadmap](../Roadmaps/ROADMAP-conversation-experience.md) govern conversation improvements. Graph crawl design and implementation belong to a separate owner. Its behavior below provides integration context.
+
 ## Where the conversation belongs
 
 The composer has one primary Send action. The surface supplies the active work object and authorized context. A question yields an answer. When a request leads to a proposed document change, the GM can inspect the target and review the change before applying it. A conversational preview has no authority to apply an edit. A placement change between side, bottom, and floating docks changes where the GM reads the exchange. The World, conversation, and originating work object still identify what the exchange concerns.
