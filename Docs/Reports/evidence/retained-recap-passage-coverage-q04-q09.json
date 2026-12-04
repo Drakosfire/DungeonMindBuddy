@@ -1,0 +1,73 @@
+{
+  "core_revision": "ab1758df4aa18c1af2e4e138e71ba2cc8a99742e",
+  "graph_revision": "rev:5293c1b237a0064bd16fffd080bfa6b1",
+  "graph_source_authority_epoch": 194,
+  "surface_of_retained_ballots": "Build",
+  "activation_used_for_this_read": "existing evaluator activation",
+  "evaluation_boundary": "read-only Core component on retained ballot coordinates",
+  "provider_calls": 0,
+  "database_writes": 0,
+  "source_order": "campaign and numeric session, interleaved by ascending proof start byte",
+  "terms": "first 16 normalized distinct ordinary question terms in Buddy term order",
+  "authorized_source_revisions": 71,
+  "eligible_native_recap_revisions_with_bounded_proof": 48,
+  "eligible_native_recap_revisions": 48,
+  "case_independent_bounded_recap_proofs": 681,
+  "recap_publication_coverage_markers": 0,
+  "recap_passage_geometry_markers": 0,
+  "cases": {
+    "Q04": {
+      "retained_ordinary_manifest_sha256": "2cc677d38f71529907f23f9965213a45c06e53c178fd5766a5a30cb10d43a7ec",
+      "ballot_recap_pairs": 47,
+      "resolved_pairs_with_bounded_proof": 47,
+      "eligible_bounded_proofs": 620,
+      "scanned_spans": 128,
+      "scanned_bytes": 100285,
+      "returned_pins": 32,
+      "complete": false,
+      "component_search_ms_observed": [74.745, 32.915],
+      "sample_exact_reopen_bytes": 319,
+      "historical_witness_occurrences": 2,
+      "occurrences_contained_in_any_eligible_proof": 2,
+      "occurrences_excluded_at_candidate_prefix": 1,
+      "occurrences_with_matching_pin_excluded_at_return_cap": 1,
+      "occurrences_contained_in_returned_pin": 0
+    },
+    "Q09": {
+      "retained_ordinary_manifest_sha256": "6a4467b2adfa4179bdda4d347f2b66d7cdb0cd957af1031e3f611f9a6048a971",
+      "ballot_recap_pairs": 46,
+      "resolved_pairs_with_bounded_proof": 46,
+      "eligible_bounded_proofs": 600,
+      "scanned_spans": 128,
+      "scanned_bytes": 103048,
+      "returned_pins": 32,
+      "complete": false,
+      "component_search_ms_observed": [30.782, 30.141],
+      "sample_exact_reopen_bytes": 272,
+      "historical_witness_occurrences": 2,
+      "occurrences_contained_in_any_eligible_proof": 2,
+      "occurrences_excluded_at_candidate_prefix": 2,
+      "occurrences_with_matching_pin_excluded_at_return_cap": 0,
+      "occurrences_contained_in_returned_pin": 0
+    }
+  },
+  "retained_event_comparison": {
+    "core_revision": "2206af191f2b494b70f89e6fcbe6e541ced1d428",
+    "activation_digest": "ffce154e00de798c7632600b7feff708009a28a709b2ac3da58c0aa619103d49",
+    "visible_scope_results_sha256": "8e1b5c229c212ef464b2b15a1dfcb08fe6a036a5f1f82b8a1854ada69b27dafa",
+    "full_capture_top48_results_sha256": "1b5508691a0b844aee148f6b8ebfe4e1c1a4208401362a80bde451b5aff4b002",
+    "returned_pins_per_case_per_result_set": 32,
+    "complete": false,
+    "q04_row_identities_shared_between_result_sets": 24,
+    "q09_row_identities_shared_between_result_sets": 25,
+    "full_witness_occurrences_contained_per_case_per_result_set": 0
+  },
+  "later_ordinary_writer_citation_check": {
+    "buddy_revision": "3bea8d80f9fc733ceb21debc8ece3b7c2378302a",
+    "fresh_citation_readback_sha256": "14eceb1ba3ff64a025c52d39d788656509d9e546b81535d9e23ab1ee91368b62",
+    "q04_verified_retained_passage_ranges": 1,
+    "q09_verified_retained_passage_ranges": 4,
+    "covered_by_a_single_existing_proof": 0,
+    "exact_range_has_existing_proof": 0
+  }
+}

@@ -98,6 +98,60 @@ The last vote left one uncertain unit in Q04 and four direct-support units in Q0
 
 The historical pair used the same registered questions and scoring rule with a different runtime and different selections. The timing changes are observed differences. Jev `duration_ms` includes host/transport work and is distinct from dispatch to response headers. Source append spans sit inside larger retrieval intervals and do not count transactions. The capture establishes neither SQL transaction counts nor browser reply latency. Pricing was unavailable. The private capture is under `.codex/buddy-0226-fingerprint/DungeonMindBuddy/out/app-settlement-check/current-q04-q09.O5jFZF`. Its qualification SHA-256 is `98fb3443064dedaac3934e7e3bf99414174968e441540eca87d1f19b91baa18b`.
 
+### Retained recap passages already exist for the two historical misses
+
+The retained `#5376` Build ballots resolve all 47 Q04 and 46 Q09 recap pairs
+to exact authorized native revisions. Every resolved recap has at least one
+bounded published proof. On the pinned evaluator Graph at epoch 194, all 48
+authorized native recaps have bounded proofs and none carry the geometry
+markers added for new intake by #5863. Existing root and extension proofs
+already contain all four checked witness occurrences for the two historical
+misses. Both sampled proof ranges reopened exactly at 319 and 272 bytes.
+[New intake publication](https://github.com/Drakosfire/DungeonMindBuddy/pull/5863) · [Aggregate read-only receipt](evidence/retained-recap-passage-coverage-q04-q09.json)
+
+| Retained ordinary Build question | Bounded published proofs | Scanned spans / bytes | Returned pins | First exclusion of the historical occurrences |
+| --- | ---: | ---: | ---: | --- |
+| Q04 | 620 | 128 / 100,285 | 32 | One occurrence was outside the candidate prefix. The other had a literal match inside the prefix and missed the return cut. |
+| Q09 | 600 | 128 / 103,048 | 32 | Both occurrences were outside the candidate prefix. |
+
+The qualification used the Core #325 lexical reader. It interleaved each
+ballot's authorized source revisions by campaign and session and each source's
+proofs by start byte. The terms came from the ordinary question. Both reads
+reported incomplete and neither result contained a checked witness. Measured
+component samples were 32.9–74.7 ms for Q04 and 30.1–30.8 ms for Q09. These
+are read-only evaluator observations from the retained Graph. They establish
+the effect of the work and result limits under that order. Ordinary Buddy
+selection, end-to-end latency, and present production corpus coverage still
+need measurement. Gold and witness positions stayed local.
+[Core bounded lexical read](https://github.com/Drakosfire/DungeonMind/pull/325) · [Aggregate read-only receipt](evidence/retained-recap-passage-coverage-q04-q09.json)
+
+Two retained #323 Event result sets also contained zero complete witness
+occurrences for these misses. Each returned 32 incomplete results per case.
+The visible-scope and full-capture top-48 sets shared 24 exact rows for Q04
+and 25 for Q09. The earlier ordinary controls established Event relabeling
+and reopening of surrounding passages. Their source priority was derived
+from full-body lexical scores. A passage-only reader needs its own qualified
+priority signal before the work cap, and evidence at the return cut.
+[Event read and ballot qualification](../Plans/HANDOFF-RETRIEVAL-buddy-event-passage-consumer.md#ordinary-ballot-qualification-and-current-witnesses)
+
+Use the existing bounded proofs before scheduling retained publication.
+Nomination was the first observed exclusion in the fixed-order Core check.
+Preserve the ordinary Graph evidence that already covers Q04 with Event offers off.
+For Q09, follow a containing proof through the admitted candidate set, exact
+passage offer, grant, reopen and writer evidence. Keep source-only coverage
+checks on a case with no supporting assertion. Publish a missing range when
+authorized proofs cannot cover it. Carry incomplete coverage when a limit
+leaves evidence unexplored. [Shared retrieval decision](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps)
+
+The later ordinary `3bea8d80f9fc` replay cited five successful writer
+passages, one in Q04 and four in Q09. A separate read verified all five
+saved ranges against the exact evaluator source revisions and slice digests.
+Zero had a single existing published proof covering the complete saved
+range. The historical witness check qualifies the narrower evidence
+occurrences. A release using smaller proofs must qualify the evidence in
+its changed packet. A change claiming identical selected reads needs exact
+proofs for those original ranges. [Ordinary replay evidence](#current-q04-and-q09-on-the-ordinary-build-route) · [Aggregate read-only receipt](evidence/retained-recap-passage-coverage-q04-q09.json)
+
 ### Search experiments
 
 The 31-case Q/D/Forest comparison held ordinary Jev and the writer transport stop constant while changing seeded navigation. There was no hard final-packet cap. MPNet depth 10/20/30/40/50 achieved 95/93/93/99/101 of 119 versus 119 ordinary. Writer-ready medians were 7.31/6.90/6.98/6.94/7.05 s versus 7.34; p95 13.73/16.66/16.70/24.04/15.50 versus 12.50. Jev calls were 106/103/112/107/103 versus 113. Median writer text shrank from 11,023 tokens to 6,506 at depth 50, yet Jev input nearly doubled. Two Q16 trace-binding failures remain in the denominator. Across 184 delivered packets, 47,963 handles reopened (74,828 constituent spans). The four raw artifact digests match the published inventory. More Graph recovery beyond seeds and smaller writer packets did not offset lost evidence. The treatment also changed offer/overlap handling; this does not isolate encoder quality. [Per-case measurements and raw capture inventory](mpnet-jev-2026-11-28/README.md)
