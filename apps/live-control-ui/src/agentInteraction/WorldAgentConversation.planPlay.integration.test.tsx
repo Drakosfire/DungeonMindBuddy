@@ -3279,7 +3279,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
     render(<Harness initial='build'/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     fireEvent.click(await screen.findByRole('button',{name:'Retry'}));
-    expect(await screen.findByText(/This saved attempt cannot be retried safely/)).toBeVisible();
+    expect(await screen.findByText(/Retry is unavailable for this reply/)).toBeVisible();
+    expect(screen.queryByRole("button", {name:"Retry", exact:true})).not.toBeInTheDocument();
+    expect(screen.queryByText("Original request options")).not.toBeInTheDocument();
     expect(vi.mocked(getWorldAgentConversationHistory).mock.calls.some(([, options]) =>
       options?.limit === 1 && options.beforeSequence === reviewed.sequence + 1 && options.includeTurnCorrelation)).toBe(true);
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
@@ -5026,11 +5028,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
     if(change.startsWith('read-'))expect(bridge.capture).not.toHaveBeenCalled();
   });
 
-  it.each(['details-failure','ineligible','retained-failure','late-world','late-surface'] as const)('keeps a lightweight Build retry unsent after %s',async failure=>{
+  it.each(['details-failure','ineligible','ineligible-original','retained-failure','late-world','late-surface'] as const)('keeps a lightweight Build retry unsent after %s',async failure=>{
+    const ineligible = failure === 'ineligible' || failure === 'ineligible-original';
     const prior=turn('plan',1,''),id='22222222-2222-4222-8222-000000000001',cid=history().conversation_id!;
     const terminal={...prior,turn_id:id,idempotency_key:'11111111-1111-4111-8111-000000000001',lifecycle_status:'interrupted' as const,
       provenance:{...prior.provenance,surface_id:'build',primary_work:{...prior.provenance.primary_work,kind:'build',object_id:'source-one'}},
-      retry_context:{world_id:WORLD,conversation_id:cid,turn_id:id,revision:4,root_id:id,predecessor_id:null,successor_id:null,ordinal:0,eligible:failure!=='ineligible',reason:failure==='ineligible'?'unknown_outcome' as const:'ready' as const}};
+      retry_context:{world_id:WORLD,conversation_id:cid,turn_id:id,revision:4,root_id:id,predecessor_id:null,successor_id:null,ordinal:0,eligible:!ineligible,reason:ineligible?'unknown_outcome' as const:'ready' as const}};
     const saved={...history([terminal]),schema:'dmb_agent_conversation_history_v3' as const};
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(saved);
     const snapshot=draftSnapshot();
@@ -5051,12 +5054,18 @@ describe("one App-level World conversation host across Plan and Play", () => {
       fireEvent.click(screen.getByRole('button',{name:failure==='late-world'?'Switch World':'Switch surface'}));
       await act(async()=>resolveOriginal(original));
     }else{
-      await waitFor(()=>expect(screen.getByRole('button',{name:label})).toHaveAttribute('aria-busy','false'));
-      const message=failure==='details-failure'?'Exact attempt unavailable':failure==='retained-failure'?'Original draft unavailable':'This saved attempt cannot be retried safely. Inspect its result or continue from its reviewed plan. Nothing was sent.';
-      expect(screen.getByText(message)).toHaveAttribute('role','alert');expect(input).toHaveValue('Keep this newer note');
+      if (ineligible) {
+        expect(await screen.findByText(/Retry is unavailable for this reply/)).toHaveAttribute('role','status');
+        expect(screen.queryByRole('button',{name:'Retry',exact:true})).not.toBeInTheDocument();
+        expect(screen.queryByText('Original request options')).not.toBeInTheDocument();
+      } else {
+        await waitFor(()=>expect(screen.getByRole('button',{name:label})).toHaveAttribute('aria-busy','false'));
+        expect(screen.getByText(failure==='details-failure'?'Exact attempt unavailable':'Original draft unavailable')).toHaveAttribute('role','alert');
+      }
+      expect(input).toHaveValue('Keep this newer note');
     }
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();expect(bridge.captureContext).not.toHaveBeenCalled();
-    if(failure==='ineligible'||failure==='details-failure')expect(readDiscussionRetryInput).not.toHaveBeenCalled();
+    if(ineligible||failure==='details-failure')expect(readDiscussionRetryInput).not.toHaveBeenCalled();
   });
 
   it.each(['references','text'])('preserves a deliberate empty composer selection after newer %s edits and rejection',async kind=>{

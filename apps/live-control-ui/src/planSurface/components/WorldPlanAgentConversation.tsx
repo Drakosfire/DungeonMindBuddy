@@ -3171,6 +3171,7 @@ export function WorldPlanAgentConversation({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const connectionOptionsRef = useRef<HTMLDetailsElement | null>(null);
   const [traceVisible, setTraceVisible] = useState(false);
+  const [buildRetryAvailability, setBuildRetryAvailability] = useState<Record<string, "unavailable" | "retry-only">>({});
   const [openedTraceTurns, setOpenedTraceTurns] = useState<Record<string, boolean>>({});
   const [historyLoading, setHistoryLoading] = useState(false);
   const [olderLoading, setOlderLoading] = useState(false);
@@ -5590,8 +5591,13 @@ export function WorldPlanAgentConversation({
       return page.turns[0];
     } finally { finishVerification?.(); }
   }
+  const buildRetryKey = (turn: WorldAgentConversationHistoryTurn, conversationId = history?.conversation_id) =>
+    JSON.stringify([scopeKey, conversationId, turn.turn_id, turn.lifecycle_status,
+      messagePageRef.current?.messages.find(message => message.turn_id === turn.turn_id)?.revision]);
+
   async function retrySavedMessage(row: WorldAgentConversationHistoryTurn, originalRequest?: "resume" | "selection") {
     const snapshot = messagePageRef.current ? messagePresentation(messagePageRef.current) : null;
+    const availabilityKey = buildRetryKey(row, snapshot?.conversation_id);
     const generation = historyGenerationRef.current, fence = askPresentationFenceKey;
     const placementEpoch = buildPlacementEpoch, placementFence = buildPlacementFenceKey;
     if ((!isBuild && isReadOnly) || !snapshot || !snapshot.turns.some(item => sameSavedMessage(item, row)))
@@ -5607,8 +5613,14 @@ export function WorldPlanAgentConversation({
       const savedRetry = full.retry_context;
       if (full.assistant_text || !['failed','interrupted'].includes(full.lifecycle_status)
         || full.provenance.surface_id !== 'build'
-        || !savedRetry || (!savedRetry.eligible && (originalRequest || savedRetry.reason !== 'send_again')))
-        throw new Error('This saved attempt cannot be retried safely. Inspect its result or continue from its reviewed plan. Nothing was sent.');
+        || !savedRetry || (!savedRetry.eligible && (originalRequest || savedRetry.reason !== 'send_again'))) {
+        const availability = originalRequest && !full.assistant_text && savedRetry?.reason === "send_again"
+          ? "retry-only" : "unavailable";
+        setBuildRetryAvailability(previous => ({
+          ...previous, [availabilityKey]: availability,
+        }));
+        return;
+      }
       if (!originalRequest) {
         if (current.active_conversation_id !== snapshot.conversation_id)
           throw new Error('The conversation changed while checking this question. Nothing was sent.');
@@ -7497,6 +7509,8 @@ export function WorldPlanAgentConversation({
       ? <p>Open the statblock draft to review the mechanics.</p> : null;
     const showBuildPreview = !historicalAttempt && matchesSubmittedBuildTurn(turn) && visibleBuildReply
       && (turn.lifecycle_status === "accepted" || turn.lifecycle_status === "running");
+    const retryAvailability = isBuild ? buildRetryAvailability[buildRetryKey(turn)] : undefined;
+    const retryUnavailableNotice = <p role="status">Retry is unavailable for this reply. Open Trace for details.</p>;
     const hasLightweightReply = Boolean(pageSuggestion || turn.assistant_text || ['completed','failed','interrupted'].includes(turn.lifecycle_status));
     if (!history?.turns.some(full => sameSavedMessage(full, turn))) return <BuddyTurnInspection key={historicalAttempt ? turn.turn_id : undefined} worldId={verifiedWorldId ?? ''} conversationId={history?.conversation_id ?? ''} turnId={turn.turn_id} lifecycle={turn.lifecycle_status}>
       <article className={`world-plan-agent-conversation__turn world-plan-agent-conversation__turn--${turn.assistant_text ? 'complete' : turn.lifecycle_status}`} data-turn-id={turn.turn_id} data-sequence={turn.sequence} tabIndex={-1}>
@@ -7521,12 +7535,12 @@ export function WorldPlanAgentConversation({
             && (isBuild ? turn.provenance.surface_id === 'build'
               : turn.provenance.surface_id === 'plan' && turn.provenance.primary_work.object_id === documentId)
             && history?.active_conversation_id === history?.conversation_id
-            && <>
+            && (retryAvailability === "unavailable" ? retryUnavailableNotice : <>
               <ConversationRecovery question={turn.user_text} blocked={composerBusy} label={isBuild ? "Retry" : undefined} onRetry={() => retrySavedMessage(turn)}/>
-              {isBuild && <details><summary>Original request options</summary>{selectPassage ? passagePrompt(() => retrySavedMessage(turn, "selection"))
+              {isBuild && retryAvailability !== "retry-only" && <details><summary>Original request options</summary>{selectPassage ? passagePrompt(() => retrySavedMessage(turn, "selection"))
                 : <ConversationRecovery question={turn.user_text} blocked={composerBusy}
                     label="Resume original request" onRetry={() => retrySavedMessage(turn, "resume")}/>}</details>}
-            </>}
+            </>)}
         </div>}
         <div className="world-plan-agent-conversation__turn-debug">{renderReplyDetails(turn, false, previousAttempts.length ? <details>
           <summary>Previous attempts · {previousAttempts.length}</summary>
@@ -7719,10 +7733,10 @@ export function WorldPlanAgentConversation({
         ) : failed || interrupted ? (
           <div className="world-plan-agent-conversation__turn-status" ref={node => observeSavedReply(node, turn)}>
           {!historicalAttempt && isBuild && turn.provenance.surface_id==='build'
-            && (turn.retry_context?.eligible || turn.retry_context?.reason === 'send_again')
-            ? <>
+            ? retryAvailability === "unavailable" || (!turn.retry_context?.eligible && turn.retry_context?.reason !== "send_again")
+              ? retryUnavailableNotice : <>
                 <ConversationRecovery question={turn.user_text} blocked={composerBusy} label={isBuild ? "Retry" : undefined} onRetry={() => retrySavedMessage(turn)}/>
-                {turn.retry_context?.eligible && <details><summary>Original request options</summary>{selectPassage
+                {turn.retry_context?.eligible && retryAvailability !== "retry-only" && <details><summary>Original request options</summary>{selectPassage
                   ? passagePrompt(async () => {setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);})
                   : <ConversationRecovery question={turn.user_text} blocked={composerBusy}
                       label="Resume original request"
