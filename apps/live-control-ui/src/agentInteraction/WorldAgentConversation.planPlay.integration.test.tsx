@@ -2656,9 +2656,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     {surface:"plan", acquired:false}, {surface:"play", acquired:false},
     {surface:"plan", acquired:true}, {surface:"play", acquired:true},
     {surface:"play", acquired:true, disconnect:true},
+    {surface:"play", acquired:true, reload:true},
   ] as const)("validates and reopens the ordinary $surface deferred source reply (%j)", async options => {
     const {surface, acquired} = options;
     const disconnect = "disconnect" in options;
+    const reload = "reload" in options;
     let publishRecovered: (() => void) | undefined;
     let current: WorldAgentConversationHistoryResponse = history();
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
@@ -2715,7 +2717,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
         ...summary,turn_id:"44444444-4444-4444-8444-444444444444",user_text:request.message,idempotency_key,provenance,
         [field]:{...context,delivery_replay:true},
       }]};
-      if (disconnect) publishRecovered = () => { current = completedHistory; };
+      if (disconnect || reload) publishRecovered = () => { current = completedHistory; };
       else current = completedHistory;
       return context;
     }
@@ -2729,9 +2731,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     else vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (request, _, observer, reply) => {
       observer?.onDispatch?.();
       const context = await pendingReply(request);
-      if (disconnect) {
+      if (disconnect || reload) {
         reply?.({kind:"context_ready"});
         reply?.({kind:"text",sequence:1,text:"Part of a Play reply."});
+        if (reload) return new Promise<Awaited<ReturnType<typeof postWorldPlayAgentTurn>>>(() => {});
         throw new Error("Reply observer disconnected");
       }
       observer?.onTerminal?.();
@@ -2741,13 +2744,26 @@ describe("one App-level World conversation host across Plan and Play", () => {
       return {...base,play_context:context,answer:{...base.answer,text:savedAnswer,graph_grounded:acquired},graph} as Awaited<ReturnType<typeof postWorldPlayAgentTurn>>;
     });
 
-    render(<Harness initial={surface} />);
+    let mounted = render(<Harness initial={surface} />);
     fireEvent.click(await screen.findByRole("button", {name:"Open"}));
     const input = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(input).toBeEnabled());
     fireEvent.change(input, {target:{value:acquired ? "Look up this claim in my World." : "Use only these words, with no sources."}});
     fireEvent.click(screen.getByRole("button", {name:"Send message"}));
-    if (disconnect) {
+    if (reload) {
+      await screen.findByText("Part of a Play reply.");
+      mounted.unmount();
+      const reopened = render(<Harness initial="play" />);
+      fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+      const request = vi.mocked(postWorldPlayAgentTurn).mock.calls[0]![0];
+      await waitFor(() => expect(localStorage.getItem(canonicalPendingKey(WORLD, request.turn_id))).toBeNull());
+      const retained = `${legacyPendingKey(WORLD)}:retained:${request.turn_id}`;
+      expect(localStorage.getItem(retained)).not.toBeNull();
+      reopened.unmount();
+      mounted = render(<Harness initial="play" />);
+      fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+    }
+    if (disconnect || reload) {
       const checking = await screen.findByText("Buddy is checking saved history for this reply.");
       expect(checking).toHaveAttribute("role", "status");
       expect(screen.queryByText("This reply did not finish.")).not.toBeInTheDocument();
@@ -2772,6 +2788,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect.objectContaining({limit:1,beforeSequence:2,includeTurnCorrelation:true})));
     await waitFor(() => expect(screen.queryByText("Loading reply details…")).not.toBeInTheDocument());
     expect(within(article).queryByText(/invalid Graph-context receipt/)).not.toBeInTheDocument();
+    if (reload) {
+      mounted.unmount();
+      current = history([turn("play", 2, "Newer saved answer on the active page.")]);
+      render(<Harness initial="play" />);
+      fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+      await screen.findByText("Newer saved answer on the active page.");
+      expect(screen.queryByText("Buddy is checking saved history for this reply.")).not.toBeInTheDocument();
+      expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
+    }
   });
 
   it("shows recovery only after an active Build request becomes uncertain, including after remount", async () => {
@@ -4146,10 +4171,18 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const storageKey = `dmb:world-play-pending-turn:v1:${encodeURIComponent(WORLD)}`;
     const serialized = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request });
     window.localStorage.setItem(storageKey, serialized);
+    const kept = {...nativePlayRequestFixture(), turn_id: "11111111-1111-4111-8111-111111111111",
+      client_thread_id: "22222222-2222-4222-8222-222222222222", message: "Independently retained question"};
+    window.localStorage.setItem(`${storageKey}:retained:${kept.turn_id}`,
+      JSON.stringify({schema:"dmb_world_play_pending_turn_v1", request:kept}));
     vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (posted) => playResponse(posted));
     render(<Harness initial="play" />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     await screen.findByText(/saved Play request is malformed/i);
+    openConversationOptions();
+    const retained = await screen.findByLabelText("Requests kept for later");
+    fireEvent.click(within(retained).getByText(/Kept for later/));
+    expect(within(retained).getByText(kept.message)).toBeVisible();
     expect(window.localStorage.getItem(storageKey)).toBe(serialized);
     expect(screen.queryByRole("button", { name: "Retry exact saved turn" })).not.toBeInTheDocument();
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
