@@ -164,9 +164,10 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
 
  function makePlan(operation:BulkConversationOperation,selection:ReadonlyMap<string,string>):BulkConversationPlan|null{
   if(!pointer||!selection.size)return null;
+  const loadedTitles=new Map(items.map(item=>[item.conversation_id,item.title]));
   return {
    worldId, pointer, operation,
-   targets:Array.from(selection,([conversationId,title])=>({conversationId,title,commandId:crypto.randomUUID()})),
+   targets:Array.from(selection,([conversationId,title])=>({conversationId,title:loadedTitles.get(conversationId)??title,commandId:crypto.randomUUID()})),
   };
  }
 
@@ -204,7 +205,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const appliedLabel=bulkOperation==='delete'?'permanently deleted':bulkOperation==='restore'?'restored':'moved to Trash';
  const lifecycleDisabled=libraryBusy||!pointer||Boolean(continueDisabledReason);
  const batchDisabled=lifecycleDisabled||Boolean(pendingResume.current);
- const batchBlocker=pendingResume.current?'Finish or refresh the previous conversation action first.'
+ const batchBlocker=pendingResume.current?'A previous action is unconfirmed. Reopen Conversations to check its saved state.'
   :continueDisabledReason??(!pointer?'Conversation history is loading.':null);
  const visibleItems=(listOwner===worldId?items:[]).filter(item=>item.title.toLocaleLowerCase().includes(titleFilter.trim().toLocaleLowerCase()));
  const hiddenSelectionCount=bulkSelection.size-visibleItems.filter(item=>bulkSelection.has(item.conversation_id)).length;

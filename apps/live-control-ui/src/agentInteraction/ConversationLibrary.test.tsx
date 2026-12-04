@@ -187,11 +187,17 @@ it('explains why a checked conversation cannot be deleted while history loads',a
  const deleteSelected=screen.getByRole('button',{name:'Delete selected permanently'});
  expect(deleteSelected).toBeDisabled();
  expect(deleteSelected).toHaveAccessibleDescription('Deletion unavailable. Conversation history is still loading.');
+ vi.mocked(api.listConversations).mockResolvedValueOnce({
+  schema:'dmb_conversation_library_v1',world_id:'world-one',status:'recent',
+  items:[{...meta(),title:'Renamed piece'}],next_before:null,
+ });
  fireEvent.click(screen.getByRole('button',{name:'Refresh conversations'}));
  expect(onRefreshHistory).toHaveBeenCalledTimes(1);
  viewer.rerender(<ConversationLibrary {...props} pointer={{revision:8,activeId:current}}/>);
  expect(deleteSelected).toBeEnabled();
- expect(screen.getByRole('checkbox',{name:'Select Current piece'})).toBeChecked();
+ expect(await screen.findByRole('checkbox',{name:'Select Renamed piece'})).toBeChecked();
+ fireEvent.click(deleteSelected);
+ expect(within(screen.getByRole('dialog',{name:'Permanently delete this conversation?'})).getByText('Renamed piece')).toBeVisible();
  expect(onBulkLifecycle).not.toHaveBeenCalled();
 });
 

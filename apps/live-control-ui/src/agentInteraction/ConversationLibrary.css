@@ -72,7 +72,8 @@
 @media (max-width: 650px) {
   .conversation-library { width: calc(100vw - var(--ui-space-4)); height: calc(100dvh - var(--ui-space-4)); max-height: calc(100dvh - var(--ui-space-4)); }
   .conversation-library__panes { grid-template-columns: 1fr; grid-template-rows: minmax(8rem, 30%) minmax(0, 1fr); }
-  .conversation-library nav { border-right: 0; border-bottom: 1px solid var(--ui-border-subtle); }
+  .conversation-library nav { border-right: 0; border-bottom: 1px solid var(--ui-border-subtle); overflow: auto; }
+  .conversation-library__list { flex: none; overflow: visible; }
   .conversation-library__list-tools { padding: var(--ui-space-2) var(--ui-space-3); }
   .conversation-library__shell-header { padding: 0 var(--ui-space-4); }
   .conversation-library__conversation-header { padding: var(--ui-space-4); }
@@ -133,6 +134,9 @@
 .conversation-library__bulk input[type="search"] {
   min-width: 0;
   width: 100%;
+  padding: var(--ui-space-2);
+  border: 1px solid var(--ui-border-subtle);
+  background: var(--ui-background-chrome);
 }
 
 .conversation-library__batch-actions {
