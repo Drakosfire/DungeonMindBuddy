@@ -19,19 +19,19 @@ The three Build dock runs showed a first readable sentence in **8.2–10.6 secon
 
 ## Delivery sequence
 
-Each row is an independently reviewable outcome. Build, Plan, and Play share the conversation controller. Use Index and hosted guest as complete-only controls. Expanding streaming to those routes remains a separate product decision.
+Each row is an independently reviewable outcome. Build, Plan, and Play share the conversation controller. Use Index as the complete-only control. Guests have no AI access.
 
 | Slice | Scope and dependency | Exit evidence |
 |---|---|---|
 | **1. Stream ordinary Plan discussion** | Shipped. Connected the shared transport and transcript to ordered Plan prose while keeping Plan edits in review. | Signed-in delivery, citation reopening, viewport behavior, and focused recovery checks are recorded above. |
 | **2. Stream ordinary Play discussion** | Shipped. Reused the Build and Plan contract for ordered, run-scoped replies. Keep scene edit proposals in review and deliver structured replies that can reorder only after assembly. | A hosted source-backed Ask shows a readable sentence and a later update in the same message before terminal receipt. Record first readable prose, terminal receipt, and saved render separately. |
-| **3. Verify continuity and recovery across routes** | Cover scope and recovery in each adopting PR. After Plan and Play ship, close remaining reproducible cross-surface gaps. Include guest and Index controls, keyboard focus, and assistive-technology announcements. | Check both history and terminal arrival orders, disconnect after partial text, reload before terminal, reopen an older exchange, and send a follow-up. Verify one saved outcome or an accurate recovery state, no silent resend, and no stale preview in another conversation. Retest the graph-backed receipt case when the owning receipt behavior is corrected. |
+| **3. Verify continuity and recovery across routes** | Cover scope and recovery in each adopting PR. After Plan and Play ship, close remaining reproducible cross-surface gaps. Include the Index control, keyboard focus, and assistive-technology announcements. | Check both history and terminal arrival orders, disconnect after partial text, reload before terminal, reopen an older exchange, and send a follow-up. Verify one saved outcome or an accurate recovery state, no silent resend, and no stale preview in another conversation. Retest the graph-backed receipt case when the owning receipt behavior is corrected. |
 
 ## Cross-surface recovery acceptance
 
 - Signed-in hosted Play recovered one saved answer after a reload during the reply. A follow-up stayed in the original run, and a separate hosted replay kept the older exchange in view through completion. Hosted keyboard checks moved focus into the dock and back to its launcher. [Reload recovery](https://github.com/Drakosfire/DungeonMindBuddy/pull/5934) · [Keyboard focus](https://github.com/Drakosfire/DungeonMindBuddy/pull/5935) · [Scrollback](https://github.com/Drakosfire/DungeonMindBuddy/pull/5936)
 - Focused checks cover both terminal and history arrival orders, failure after partial prose, and recovery without resending. When checking pauses, the dock explains the state and offers a history-only check. Broader exact-retry and reference checks also reproduced failures on the pre-milestone baseline. [Interrupted replies](https://github.com/Drakosfire/DungeonMindBuddy/pull/5932) · [Paused recovery](https://github.com/Drakosfire/DungeonMindBuddy/pull/5937)
-- Remaining hosted checks are a transport drop after visible prose with saved-history recovery in the same page, screen-reader playback for pending, interrupted, and saved states, and a complete-only guest reply on a hosted release with guest discussion enabled. Focused checks exercised Index and the complete-only guest transport.
+- Remaining hosted checks are a transport drop after visible prose with saved-history recovery on the same page and screen-reader playback for pending, interrupted, and saved states. Focused checks exercised the complete-only Index control.
 
 ## Play milestone acceptance
 
