@@ -10,14 +10,16 @@ from collections.abc import Callable
 from functools import partial
 from contextlib import nullcontext
 from dataclasses import dataclass
+from itertools import batched
 import json
 import re
 from dungeonmind.application.vnext import (
-    SearchReadService, EntityReadService, EvidenceReadService, open_admitted_native_text,
-    open_admitted_native_text_batch,
+    SearchReadService, EntityReadService, EvidenceReadService, list_admitted_native_text_sources,
+    open_admitted_native_evidence_spans, open_admitted_native_text,
 )
 from apps.live_control_server.integrations.dungeonmind.native_registry_source import assertion_contract
 from dungeonmind.application.vnext.errors import NativeTextSourceAccessIntegrityError
+from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
 from dungeonmind.contracts.vnext.source import EvidenceRefV3
 from dungeonmind.domain.errors import PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.selective_query import RetainedSelectiveQuery
@@ -749,6 +751,61 @@ def _read_statements(context, identities, *, matches=None, measure_detail=nullco
     return tuple(reads), tuple(unavailable)
 
 
+def _bounded_assertion_passages(access, support_ids, measure_detail):
+    opened = {}
+    for group in batched(support_ids, MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS):
+        try:
+            with measure_detail("native_graph_source_batch"):
+                batch = open_admitted_native_evidence_spans(access, group)
+        except (NativeTextSourceAccessIntegrityError, PersistenceUnavailableError):
+            # Read a failed group in assertion order. A later failure cannot
+            # invalidate an assertion that stops at its earlier missing support.
+            continue
+        opened.update(zip(group, batch.passages, strict=True))
+    return opened
+
+
+def _read_assertion_text_span(access, ref, *, bounded, opened, measure_detail):
+    identity = ref.evidence_ref_id
+    if bounded:
+        if identity in opened:
+            passage = opened[identity]
+        else:
+            with measure_detail("native_graph_source_open"):
+                passage, = open_admitted_native_evidence_spans(access, (identity,)).passages
+        if passage is not None:
+            pin = passage.pin
+            with measure_detail("native_graph_span_projection"):
+                return NativeAssertionSpanV1(
+                    evidence_ref_id=pin.evidence_ref_id, source_artifact_id=pin.source_artifact_id,
+                    source_revision_id=pin.source_revision_id, body_sha256=pin.content_sha256,
+                    start_byte=pin.start_byte, end_byte=pin.end_byte,
+                    span_sha256=pin.slice_sha256, text=passage.text,
+                )
+        # An existing non-recap support can legitimately cover a complete source.
+        # Source metadata allows that path without reopening a refused recap.
+        with measure_detail("native_graph_source_open"):
+            metadata = list_admitted_native_text_sources(access, evidence_ref_ids=(identity,))
+        if not metadata.complete or len(metadata.sources) != 1:
+            return None
+        source, = metadata.sources
+        if source.source_artifact.source_classification == "dungeonbuddy.source:session_recap":
+            return None
+
+    with measure_detail("native_graph_source_open"):
+        original = open_admitted_native_text(access, identity)
+    if original.status != "available":
+        return None
+    with measure_detail("native_graph_span_projection"):
+        return NativeAssertionSpanV1(
+            evidence_ref_id=identity, source_artifact_id=original.source_artifact_id,
+            source_revision_id=original.source_revision_id, body_sha256=original.body_sha256,
+            start_byte=original.span_start_byte, end_byte=original.span_end_byte,
+            span_sha256=original.span_sha256,
+            text=original.body_text.encode()[original.span_start_byte:original.span_end_byte].decode(),
+        )
+
+
 def _read_assertions(context, identities, *, matches=None, measure_detail=nullcontext):
     query = context.query
     authority = query.authority
@@ -783,27 +840,25 @@ def _read_assertions(context, identities, *, matches=None, measure_detail=nullco
             return identity, assertion, refs, supports
 
     selected = (admitted_supports(identity, result) for identity, result in zip(identities, evidence_results, strict=True))
-    opened_in_batch = {}
-    if callable(getattr(access.source_view, 'get_native_text_sources', None)):
+    bounded = callable(getattr(access.source_view, "read_native_evidence_spans", None))
+    opened = {}
+    if bounded:
         selected = tuple(selected)
-        support_ids = tuple(dict.fromkeys(
-            ref.evidence_ref_id for _, _, _, supports in selected for ref in supports
-        ))
+        support_refs = {
+            ref.evidence_ref_id: ref for _, _, _, supports in selected for ref in supports
+        }
+        support_ids = tuple(support_refs)
         # Mixed PDF/text grants retain their ordered source-specific open path.
         if support_ids and all(not identity.startswith('pdf-region:') for identity in support_ids):
-            try:
-                with measure_detail("native_graph_source_batch"):
-                    batch = open_admitted_native_text_batch(access, support_ids)
-            except (NativeTextSourceAccessIntegrityError, PersistenceUnavailableError):
-                # Replay the exact order so a failure that earlier unavailable
-                # support would have skipped cannot change the grant's outcome.
-                pass
-            else:
-                opened_in_batch = {
-                    identity: opened
-                    for identity, opened in zip(support_ids, batch, strict=True)
-                    if opened.status == 'available'
-                }
+            if len(support_ids) > MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS:
+                # Keep a source's spans together across physical waves so Core
+                # can reuse one source proof. Settlement still follows the grant.
+                by_source = {}
+                for identity, ref in support_refs.items():
+                    key = (ref.source_artifact_id, ref.source_revision_id)
+                    by_source.setdefault(key, []).append(identity)
+                support_ids = tuple(identity for group in by_source.values() for identity in group)
+            opened = _bounded_assertion_passages(access, support_ids, measure_detail)
 
     for identity, assertion, refs, supports in selected:
         if assertion is None:
@@ -830,20 +885,11 @@ def _read_assertions(context, identities, *, matches=None, measure_detail=nullco
                     )
                 verified_spans[ref.evidence_ref_id] = span
             if span is None:
-                opened = opened_in_batch.get(ref.evidence_ref_id)
-                if opened is None:
-                    with measure_detail("native_graph_source_open"):
-                        opened = open_admitted_native_text(access, ref.evidence_ref_id)
-                if opened.status != 'available':
+                span = _read_assertion_text_span(
+                    access, ref, bounded=bounded, opened=opened, measure_detail=measure_detail,
+                )
+                if span is None:
                     break
-                # Core owns membership, visibility, identity, digests and UTF8
-                # admission. Proof age is not current query authority.
-                with measure_detail("native_graph_span_projection"):
-                    text = opened.body_text.encode()[opened.span_start_byte:opened.span_end_byte].decode()
-                    span = NativeAssertionSpanV1(evidence_ref_id=ref.evidence_ref_id,
-                        source_artifact_id=opened.source_artifact_id, source_revision_id=opened.source_revision_id,
-                        body_sha256=opened.body_sha256, start_byte=opened.span_start_byte, end_byte=opened.span_end_byte,
-                        span_sha256=opened.span_sha256, text=text)
                 verified_spans[ref.evidence_ref_id] = span
             spans.append(span)
         if len(spans) != len(supports):

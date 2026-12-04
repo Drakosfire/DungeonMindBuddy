@@ -71,6 +71,14 @@ ballot before switching acquisition. Publish missing ranges when retained
 proofs leave a demonstrated coverage gap.
 [Retained passage coverage and nomination checks](../Reports/REPORT-retrieval-rebuilds.md#retained-recap-passages-already-exist-for-the-two-historical-misses)
 
+After a Graph assertion grant, the shared reader opens its admitted support
+as exact Core passages. It groups large physical waves by source and settles
+in grant order. Core checks current access, the stored source digest and each
+slice. A refused recap stays unavailable. Existing non-recap support that
+covers a complete source still has an authorized read path. Saved assertion
+citations reopen through the same selected-read owner.
+[Matched assertion acquisition](../Reports/REPORT-retrieval-rebuilds.md#exact-graph-assertion-batches)
+
 Check both acquisition and admission on fresh ordinary routes. The first ballot has zero whole-recap offers, the committed grants and observed extents have zero whole-recap reads, and the exact provider inputs contain zero whole-recap text, including reassembly through adjacent selections. Count distinct and cumulative admitted bytes per source, and compare total writer packet size. Report partial coverage when bounded evidence leaves an unresolved gap. Qualify required evidence, a productive second hop and exact citation reopening before claiming the passage route is ready. The historical #5260 writer guard and #5320 geometry are evidence for parts of this contract. The current route still exposes whole-recap options and requires a runtime change. [Serving-branch audit](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep)
 
 ### What every successor must preserve

@@ -32,7 +32,7 @@ def publish(lane, *, qualified=False, extra_name=None):
     ))), confirmed_by=GM.subject)
 
 
-def admit_unrelated(lane, identity):
+def admit_unrelated(lane, identity, *, evidence_role="context"):
     body = "An unrelated later session."
     raw = body.encode()
     return publish_native_text_source_evidence(
@@ -44,7 +44,7 @@ def admit_unrelated(lane, identity):
             created_at=NOW, body_text=body, expected_body_sha256=sha256(raw).hexdigest(),
             source_classification="dungeonbuddy.source:session_recap", authority="primary",
             visibility={"kind":"labels_any", "labels":["dungeonbuddy.visibility:gm"]},
-            spans=[dict(client_ref="context", evidence_role="context", start_byte=0,
+            spans=[dict(client_ref="context", evidence_role=evidence_role, start_byte=0,
                         end_byte=len(raw), expected_slice_sha256=sha256(raw).hexdigest())],
         ),
     )
@@ -249,6 +249,38 @@ def test_support_materialization_is_once_per_exact_ref_and_never_crosses_invocat
     assert opens == Counter({ref: 3 for ref in refs})
 
 
+def install_passage_reader(monkeypatch, view_type, requested):
+    from dungeonmind.application.vnext.ports import StoredNativeTextSpan
+
+    def batch(view, keys, *, allow, verify_body_digest):
+        assert verify_body_digest
+        requested.append(keys)
+        passages = []
+        complete = True
+        for key in keys:
+            artifact, revision, span = key
+            source = view.get_native_text_source(
+                source_artifact_id=artifact, source_revision_id=revision, span_id=span,
+            )
+            if source is None:
+                complete = False
+                continue
+            proof = source.span_proof
+            if not allow(key, source.source_artifact, source.source_revision, proof):
+                continue
+            body = source.body_bytes
+            if proof.start_byte == 0 and proof.end_byte == len(body):
+                complete = False
+                continue
+            passages.append(StoredNativeTextSpan(
+                source.source_revision.content_sha256, body[proof.start_byte:proof.end_byte],
+                proof, source.authority_epoch, len(body),
+            ))
+        return tuple(passages), complete
+
+    monkeypatch.setattr(view_type, 'read_native_evidence_spans', batch, raising=False)
+
+
 def test_exact_text_batch_opens_one_ordered_unique_set_per_grant(lane, monkeypatch):
     from apps.live_control_server.services import native_graph_reads as native
 
@@ -257,22 +289,12 @@ def test_exact_text_batch_opens_one_ordered_unique_set_per_grant(lane, monkeypat
     authorization = grant(context)
     expected, unavailable = read_selected(context, authorization, GM)
     assert expected and not unavailable
-    view_type = type(context.pinned[1].source_view)
     requested = []
-
-    def batch(view, keys):
-        requested.append(keys)
-        return tuple(
-            view.get_native_text_source(
-                source_artifact_id=artifact, source_revision_id=revision, span_id=span
-            )
-            for artifact, revision, span in keys
-        )
+    install_passage_reader(monkeypatch, type(context.pinned[1].source_view), requested)
 
     def unexpected_single(*args):
         raise AssertionError('available spans must come from the batch')
 
-    monkeypatch.setattr(view_type, 'get_native_text_sources', batch, raising=False)
     monkeypatch.setattr(native, 'open_admitted_native_text', unexpected_single)
     assert read_selected(context, authorization, GM) == (expected, unavailable)
     assert len(requested) == 1
@@ -284,6 +306,7 @@ def test_exact_text_batch_opens_one_ordered_unique_set_per_grant(lane, monkeypat
 
 def test_exact_batch_failure_preserves_the_ordered_unavailable_support(lane, monkeypatch):
     from apps.live_control_server.services import native_graph_reads as native
+    from dungeonmind.application.vnext import NativeTextPassageBatch
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceAccessV1
     from dungeonmind.domain.errors import PersistenceUnavailableError
 
@@ -315,15 +338,47 @@ def test_exact_batch_failure_preserves_the_ordered_unavailable_support(lane, mon
     attempts = []
 
     def failed_batch(access, identities):
+        if identities == (first,):
+            return NativeTextPassageBatch((None,), False)
         assert identities.index(first) < identities.index(later)
         attempts.append(identities)
         raise PersistenceUnavailableError('later span source failed')
 
-    monkeypatch.setattr(type(context.pinned[1].source_view), 'get_native_text_sources',
+    monkeypatch.setattr(type(context.pinned[1].source_view), 'read_native_evidence_spans',
                         lambda *_: None, raising=False)
-    monkeypatch.setattr(native, 'open_admitted_native_text_batch', failed_batch)
+    monkeypatch.setattr(native, 'open_admitted_native_evidence_spans', failed_batch)
     assert read_selected(context, authorization, GM) == expected
     assert len(attempts) == 1 and tuple(singles) == previous_singles
+
+
+@pytest.mark.parametrize('recap', [False, True])
+def test_refused_whole_support_only_reopens_a_nonrecap(lane, monkeypatch, recap):
+    from apps.live_control_server.services import native_graph_reads as native
+
+    if recap:
+        receipt = admit_unrelated(lane, 'fixture:whole-recap', evidence_role='support')
+        lane.meta = replace(lane.meta, evidence_ref_ids=(receipt.bindings[0].evidence_ref_id,))
+    else:
+        select_extension_support(lane)
+    publish(lane)
+    context, result = query(lane)
+    account, = [m for m in result.assertion_matches if m.label.endswith('dnd5e:summary')]
+    install_passage_reader(monkeypatch, type(context.pinned[1].source_view), [])
+    original = native.open_admitted_native_text
+    fallback = []
+
+    def record_full(access, identity):
+        fallback.append(identity)
+        return original(access, identity)
+
+    monkeypatch.setattr(native, 'open_admitted_native_text', record_full)
+    reads, unavailable = read_selected(context, grant(context, ids=(account.assertion_id,)), GM)
+    if recap:
+        assert not reads and unavailable == (account.assertion_id,)
+        assert not fallback
+    else:
+        assert reads[0].spans[0].text == BODY and not unavailable
+        assert fallback == list(lane.meta.evidence_ref_ids)
 
 
 def test_support_materialization_keeps_distinct_spans_from_the_same_source(lane, monkeypatch):
@@ -881,8 +936,9 @@ def _ordinary_native_case(
         app.include_router(workspace_documents.router)
     client=TestClient(app,client=('127.0.0.1',42000),headers={'Authorization':'Bearer '+token})
     original_open=native_reads.open_admitted_native_text
+    original_batch=native_reads.open_admitted_native_evidence_spans
     opened_with_grant=[]
-    def source_after_grant(access,identity):
+    def assert_source_grant():
         current=AgentConversationService().inspect_turn(world_id=world,turn_id=wire.adapter.turn.turn_id)
         from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
         if isinstance(current,MixedCompletedTurnV1):
@@ -898,9 +954,16 @@ def _ordinary_native_case(
         from application_state.agent_conversation.native_execution import effective_native_query
         query = effective_native_query(current.graph_context_receipt, current.graph_context_execution)
         assert grants and query.sha256 == grants[-1].query_sha256
+    def source_after_grant(access,identity):
+        assert_source_grant()
         opened_with_grant.append(identity)
         return original_open(access,identity)
+    def batch_after_grant(access,identities):
+        assert_source_grant()
+        opened_with_grant.extend(identities)
+        return original_batch(access,identities)
     monkeypatch.setattr(native_reads,'open_admitted_native_text',source_after_grant)
+    monkeypatch.setattr(native_reads,'open_admitted_native_evidence_spans',batch_after_grant)
     original_head=lane.repo.get_head(world)
     if failure=='query_missing':
         prepare_query=native_query.prepare_query
@@ -1415,6 +1478,25 @@ def _ordinary_native_case(
 def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_source(
         lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes):
     _ordinary_native_case(lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes)
+
+
+def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
+        lane, tmp_path, monkeypatch, native_read_admission_probes):
+    from apps.live_control_server.services import native_graph_reads as native
+
+    requested = []
+    install_passage_reader(
+        monkeypatch, type(lane.repo.open_native_source_view(lane.world.world_id)), requested,
+    )
+
+    def unexpected_body(*_args):
+        pytest.fail('Ordinary assertion selection and citation reopen need only the exact passage')
+
+    monkeypatch.setattr(native, 'open_admitted_native_text', unexpected_body)
+    _ordinary_native_case(
+        lane, tmp_path, monkeypatch, False, False, None, None, False, native_read_admission_probes,
+    )
+    assert len(requested) >= 2
 
 
 def test_native_source_answer_with_synthetic_guest_principal(lane, tmp_path, monkeypatch, native_read_admission_probes):

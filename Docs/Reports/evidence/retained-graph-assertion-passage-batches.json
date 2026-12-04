@@ -1,0 +1,50 @@
+{
+  "before_buddy_revision": "2f4e186c5dad6a1bc72f6a383c2c6ce852ef2303",
+  "core_revision": "71b32abd93738e4241a68df2256510437056e520",
+  "graph_revision": "rev:5293c1b237a0064bd16fffd080bfa6b1",
+  "source_authority_epoch": 194,
+  "boundary": "Buddy selected assertion owner replay using recorded Q04 and Q09 grant groups",
+  "evaluator_read_only": true,
+  "provider_calls": 0,
+  "raw_aggregate_sha256": "e942ec2aa4dbd5c0d3bab9f473be0d544ed8c62ec908282e988c5368cbe77901",
+  "cases": {
+    "Q04": {
+      "groups": 1,
+      "assertion_reads": 609,
+      "ordered_identical_read_sha256": "b85c7d18c6d4884b2eeb489680bfe61661de5929660338c5b72e94deab645ff9",
+      "before": {
+        "ms": 172.996,
+        "transport_bytes": 313839,
+        "sql_statements": 156,
+        "whole_body_calls": 1,
+        "passage_batch_calls": 0
+      },
+      "after": {
+        "ms": 145.618,
+        "transport_bytes": 184988,
+        "sql_statements": 165,
+        "whole_body_calls": 0,
+        "passage_batch_calls": 2
+      }
+    },
+    "Q09": {
+      "groups": 2,
+      "assertion_reads": 100,
+      "ordered_identical_read_sha256": "26642e8135afa0ab51d173cb4d4e3492a2b39664438342f62ee02738d86a9590",
+      "before": {
+        "ms": 60.914,
+        "transport_bytes": 200400,
+        "sql_statements": 88,
+        "whole_body_calls": 2,
+        "passage_batch_calls": 0
+      },
+      "after": {
+        "ms": 64.032,
+        "transport_bytes": 51307,
+        "sql_statements": 92,
+        "whole_body_calls": 0,
+        "passage_batch_calls": 2
+      }
+    }
+  }
+}
