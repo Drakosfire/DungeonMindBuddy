@@ -7180,9 +7180,10 @@ export function WorldPlanAgentConversation({
     const open = collapsedRetrievalTurn !== liveRetrieval.turnId;
     const panelId = `buddy-live-retrieval-${liveRetrieval.turnId}`;
     return <div className="buddy-inline-retrieval" key={liveRetrieval.turnId}>
-      <button type="button" aria-controls={panelId} aria-expanded={open}
+      <button type="button" className="buddy-inline-retrieval__toggle" aria-controls={panelId} aria-expanded={open}
+        aria-label={open ? "Collapse retrieval trail" : "Trace · Retrieval trail"}
         onClick={() => setCollapsedRetrievalTurn(open ? liveRetrieval.turnId : null)}>
-        {open ? "Collapse retrieval trail" : "Trace · Retrieval trail"}
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span> Retrieval trail
       </button>
       <div id={panelId} hidden={!open}>
         {awaitingSavedRetrieval && <p role="status">Connection interrupted. Buddy is checking for the saved reply.</p>}

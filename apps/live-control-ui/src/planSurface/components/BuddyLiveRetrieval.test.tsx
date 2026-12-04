@@ -1,7 +1,22 @@
-import { act, cleanup, render, screen } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import type { RetrievalFrame } from '../../api/buildConstructionStream'
 import BuddyLiveRetrieval from './BuddyLiveRetrieval'
+
+const dialogMethods = Object.getOwnPropertyDescriptors(HTMLDialogElement.prototype)
+beforeAll(() => {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.setAttribute('open', '') } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute('open') } },
+  })
+})
+afterAll(() => {
+  for (const name of ['showModal', 'close']) {
+    const original = dialogMethods[name]
+    if (original) Object.defineProperty(HTMLDialogElement.prototype, name, original)
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, name)
+  }
+})
 
 afterEach(() => {
   cleanup()
@@ -49,6 +64,19 @@ it('shows saved-source operations before any recorded graph hop', () => {
   act(() => vi.advanceTimersByTime(500))
   expect(screen.getByText('Reading Session 1 recap')).toBeTruthy()
   expect(pending.container.querySelectorAll('.buddy-retrieval-replay__hop')).toHaveLength(0)
+})
+
+it('opens a visited node after the last hop and restores focus on Escape', () => {
+  render(<BuddyLiveRetrieval frames={[
+    { sequence: 1, stage: 'hop', from_id: 'a', to_id: 'b', from_label: 'Caelynn', to_label: 'Mossglade' },
+  ]} />)
+  const node = screen.getByRole('button', { name: 'Mossglade' })
+  fireEvent.keyDown(node, { key: 'Enter' })
+  const dialog = screen.getByRole('dialog', { name: 'Live retrieval node details' })
+  expect(screen.getByRole('heading', { name: 'Mossglade' })).toBeInTheDocument()
+  fireEvent(dialog, new Event('cancel', { cancelable: true }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(node).toHaveFocus()
 })
 
 it('shows bounded nearby links behind the real hop without turning them into steps', () => {

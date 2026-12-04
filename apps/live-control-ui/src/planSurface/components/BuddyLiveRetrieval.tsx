@@ -1,18 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RetrievalFrame } from '../../api/buildConstructionStream'
-import { layoutTrail, Trail, RetrievalIntent, RetrievalSourceBeat } from './BuddyRetrievalReplay'
+import { GraphNodeViewer } from '../../graphLens/GraphNodeViewer'
+import { displayNodeName, layoutTrail, Trail, RetrievalIntent, RetrievalSourceBeat } from './BuddyRetrievalReplay'
 
 const noPruning = new Set<string>()
 const resolve = <T,>(node: T) => node
 
 export default function BuddyLiveRetrieval({ frames }: { frames: readonly RetrievalFrame[] }) {
   const [index, setIndex] = useState(0)
+  const [inspectedId, setInspectedId] = useState<string | null>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const triggerRef = useRef<SVGGElement>(null)
   const hasNext = index + 1 < frames.length
   useEffect(() => {
-    if (!hasNext) return
+    if (!hasNext || inspectedId !== null) return
     const timer = window.setTimeout(() => setIndex(index + 1), 500)
     return () => window.clearTimeout(timer)
-  }, [hasNext, index])
+  }, [hasNext, index, inspectedId])
 
   const layout = useMemo(() => layoutTrail(frames.map(frame => frame.stage === 'hop' ? {
     hop: { relationship_id: String(frame.sequence), from_node_id: frame.from_id, to_node_id: frame.to_id },
@@ -24,6 +28,19 @@ export default function BuddyLiveRetrieval({ frames }: { frames: readonly Retrie
     },
   } : { result: { nodes: [] } })), [frames])
 
+  const inspected = inspectedId === null ? undefined : layout.objects.get(inspectedId)
+  const showNodeDialog = Boolean(inspected)
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!showNodeDialog || !dialog) return
+    dialog.showModal()
+    return () => { if (dialog.open) dialog.close() }
+  }, [showNodeDialog])
+  const closeNode = () => {
+    dialogRef.current?.close()
+    setInspectedId(null)
+    triggerRef.current?.focus()
+  }
   const frame = frames[index]
   if (!frame) return null
   const sample = frame.stage === 'intent' ? undefined : frames.slice(0, index + 1)
@@ -31,7 +48,26 @@ export default function BuddyLiveRetrieval({ frames }: { frames: readonly Retrie
   const neighborhood = sample?.stage === 'hop' ? sample.neighborhood ?? undefined : undefined
   return <section className="buddy-retrieval-replay buddy-crawl" aria-label="Live retrieval trail">
     {layout.objects.size > 0 && frames.slice(0, index + 1).some(item => item.stage === 'hop') && <Trail layout={layout} active={index} wide={false} resolve={resolve}
-      pruned={noPruning} reveal inspectedId={null} neighborhood={neighborhood} />}
+      pruned={noPruning} reveal inspectedId={inspectedId} neighborhood={neighborhood}
+      inspect={(id, trigger) => { triggerRef.current = trigger; trigger.focus(); setInspectedId(id) }} />}
+    {inspected && <dialog ref={dialogRef} className="buddy-retrieval-replay__node-details" aria-label="Live retrieval node details"
+      onCancel={event => { event.preventDefault(); event.stopPropagation(); closeNode() }}
+      onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation() }}>
+      <GraphNodeViewer dialog label={displayNodeName(inspected.node)}
+        controls={<button type="button" autoFocus aria-label="Close node details" onClick={closeNode}>×</button>}>
+        <p>Recorded hops involving this node</p>
+        <ul>
+          {inspected.visits.filter(position => position <= index).map(position => {
+            const hop = frames[position]
+            if (hop.stage !== 'hop') return null
+            const otherId = hop.from_id === inspectedId ? hop.to_id : hop.from_id
+            const other = layout.objects.get(otherId)?.node
+            const otherLabel = other ? displayNodeName(other) : 'Unnamed object'
+            return <li key={hop.sequence}>{hop.from_id === inspectedId ? 'To' : 'From'} {otherLabel}</li>
+          })}
+        </ul>
+      </GraphNodeViewer>
+    </dialog>}
     <div role="status">
       {frame.stage === 'intent' ? <>
         <p>How Buddy will find context</p>
