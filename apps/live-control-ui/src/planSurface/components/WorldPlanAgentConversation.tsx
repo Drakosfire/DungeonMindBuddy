@@ -3055,7 +3055,7 @@ export function WorldPlanAgentConversation({
   } | null>(null);
   const streamedPlanTurn = useRef<string | null>(null);
   const buildReplyAwaitingHistory = useRef<string | null>(null);
-  const replyProseObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null} | null>(null);
+  const replyProseObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null; runFence?: string} | null>(null);
   const previewSeenInViewport = useRef<{
     turnId: string; node: HTMLDivElement; viewport: HTMLElement; top: number; scrollTop: number; scrollRange: number; following: boolean;
   } | null>(null);
@@ -3073,14 +3073,16 @@ export function WorldPlanAgentConversation({
   }, [visible, agent.paneState.isOpen, scopeKey]);
   const historyPublications = useRef<WeakMap<object, HistoryPublicationTiming> | null>(null);
   const observedProseConversationId = history?.conversation_id;
+  const currentPlayRunFence = JSON.stringify(playMode?.admittedRun);
   useLayoutEffect(() => {
     const observer = replyProseObserver.current;
-    if (observer && (observer.scopeKey !== scopeKey || (observedProseConversationId !== undefined
-      && observedProseConversationId !== observer.conversationId))) {
+    if (observer && (observer.scopeKey !== scopeKey
+      || (observedProseConversationId !== undefined && observedProseConversationId !== observer.conversationId)
+      || (observer.runFence !== undefined && (!visible || observer.runFence !== currentPlayRunFence)))) {
       replyProseObserver.current = null;
       setReplyProse(null);
     }
-  }, [scopeKey, observedProseConversationId]);
+  }, [scopeKey, observedProseConversationId, currentPlayRunFence, visible]);
   const retrievalSurface = isBuild ? "build" : playMode ? "play" : "plan";
   useLayoutEffect(() => {
     const timing = replyTiming.current;
@@ -3283,7 +3285,7 @@ export function WorldPlanAgentConversation({
   const sectionOperationRef = useRef<symbol | null>(null);
   const latestRef = useRef({
     buildSurface: isBuild,
-    playRunFence: JSON.stringify(playMode?.admittedRun),
+    playRunFence: currentPlayRunFence,
     fenceKey: requestFenceKey,
     presentationFenceKey: askPresentationFenceKey,
     buildPlacementFenceKey,
@@ -3513,7 +3515,7 @@ export function WorldPlanAgentConversation({
   latestRef.current.buildSurface = isBuild;
   latestRef.current.fenceKey = requestFenceKey;
   latestRef.current.presentationFenceKey = askPresentationFenceKey;
-  latestRef.current.playRunFence = JSON.stringify(playMode?.admittedRun);
+  latestRef.current.playRunFence = currentPlayRunFence;
   latestRef.current.buildPlacementFenceKey = buildPlacementFenceKey;
   latestRef.current.buildPlacementEpoch = buildPlacementEpoch;
   latestRef.current.buildPlacementBridge = buildMode?.composeBridge;
@@ -5020,7 +5022,7 @@ export function WorldPlanAgentConversation({
     let receivedPlayProse = false;
     let keepPlayPreview = false;
     if (observeProse) {
-      replyProseObserver.current = {token, scopeKey, conversationId: originConversationId};
+      replyProseObserver.current = {token, scopeKey, conversationId: originConversationId, runFence};
       captureReplyFollowOrigin(request.turn_id, replySurface);
     }
     let constructionRetired=false;
