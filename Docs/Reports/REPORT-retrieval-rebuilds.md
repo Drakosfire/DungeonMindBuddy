@@ -181,6 +181,25 @@ the saved citation. The retained PostgreSQL replay supplies the adapter
 evidence. Broad lexical discovery remains in the passage-only restoration
 queue.
 
+The matched ordinary Build writer-off pair held the World and Graph identity
+fixed. It preserved all four Jev request bodies, three ordered assertion
+payloads and the exact 7,262-byte writer request. An earlier pair generated
+different fixture Graph identities and changed assertion order in the writer
+packet. The corrected run pinned the inputs before dispatch. Its single
+parent-first timing pair does not isolate a latency effect.
+[Exact ordinary pair and failed comparison](https://github.com/Drakosfire/DungeonMindBuddy/pull/5869#issuecomment-7403024319)
+
+Buddy #5869 is live on `7fdc49d7ca9` with Core #327 at `0534bb6f7fe6`. Signed-in
+Build, Plan and Play all started and completed selected Graph assertion reads
+for a Stafl question. The exact citation viewer reopened **4/4 Build, 4/4 Plan,
+and 2/2 Play** Graph citations. Each reply and its citation handles survived
+reload. The reply-details panel still reported an invalid Graph-context receipt
+on all three surfaces. The saved replies, selected-read timelines and citation
+viewer worked. These live turns qualify the shared acquisition route and
+saved evidence. The production writer-off latency and evidence cohort remains
+open.
+[Activation receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47278781107) · [Signed-in verification](https://github.com/Drakosfire/DungeonMindBuddy/pull/5869#issuecomment-7403261639)
+
 ### Search experiments
 
 The 31-case Q/D/Forest comparison held ordinary Jev and the writer transport stop constant while changing seeded navigation. There was no hard final-packet cap. MPNet depth 10/20/30/40/50 achieved 95/93/93/99/101 of 119 versus 119 ordinary. Writer-ready medians were 7.31/6.90/6.98/6.94/7.05 s versus 7.34; p95 13.73/16.66/16.70/24.04/15.50 versus 12.50. Jev calls were 106/103/112/107/103 versus 113. Median writer text shrank from 11,023 tokens to 6,506 at depth 50, yet Jev input nearly doubled. Two Q16 trace-binding failures remain in the denominator. Across 184 delivered packets, 47,963 handles reopened (74,828 constituent spans). The four raw artifact digests match the published inventory. More Graph recovery beyond seeds and smaller writer packets did not offset lost evidence. The treatment also changed offer/overlap handling; this does not isolate encoder quality. [Per-case measurements and raw capture inventory](mpnet-jev-2026-11-28/README.md)
